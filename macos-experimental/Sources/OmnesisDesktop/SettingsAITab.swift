@@ -116,7 +116,7 @@ struct DesktopModelsView: View {
             }
         }
         .desktopPage(item: $route) { destination($0) }
-        .desktopSettingsKeepsCurrent(every: { model.hasDownloads ? .seconds(1) : .seconds(30) }, id: model.context?.id) {
+        .desktopSettingsKeepsCurrent(every: { model.refreshInterval }, id: model.context?.id) {
             if loadModels { await model.load() }
         }
         .onAppear { model.observe = { [weak store] in store?.observeModelOverview($0) } }
@@ -194,7 +194,9 @@ struct DesktopModelsView: View {
         DesktopSection(title: "What AI does in Omnesis") {
             DesktopRowList(items: DesktopAIRolePresentation.visible(overview)) { capability in
                 DesktopAICapabilityRow(
-                    capability: capability, overview: overview, setup: model.setupLine(for: capability.role)
+                    capability: capability, overview: overview, setup: model.setupLine(for: capability.role),
+                    progress: capability.role == DesktopImageSearch.role ? model.imageSearch?.progress : nil,
+                    failing: capability.role == DesktopImageSearch.role && model.imageSearch?.status.state == .unavailable
                 ) {
                     route = .capability(capability.role)
                 }
@@ -226,6 +228,7 @@ struct DesktopAIProviderPage: View {
         case .credential(let fileKey): DesktopAIKeyPage(provider: provider, target: .credential(fileKey), model: model)
         case .preset(let id): DesktopAIKeyPage(provider: provider, target: .preset(id), model: model)
         case .local: DesktopAILocalModelsPage(model: model, title: provider.name)
+        case .server(let preset): DesktopAIServerPage(provider: provider, preset: preset, model: model)
         case .more: DesktopAIMoreServicesPage(model: model)
         }
     }
@@ -256,6 +259,10 @@ struct DesktopAICapabilityRow: View {
     let overview: ModelsOverview
     /// The private model the library is setting up for this work on its own, while it is unassigned.
     var setup: (setup: DesktopLocalModelSetup, line: String)?
+    /// How far the work itself is, in place of what it does.
+    var progress: String?
+    /// The work itself is not getting done, though its model is listed as available.
+    var failing = false
     let action: () -> Void
 
     private var assigned: ModelDisplay? {
@@ -272,7 +279,7 @@ struct DesktopAICapabilityRow: View {
 
     private var status: (DesktopStatusKind, String)? {
         if capability.unresolvedModelReason(in: overview) != nil { return (.attention, "Unavailable") }
-        if let assigned { return assigned.available ? nil : (.attention, "Not responding") }
+        if let assigned { return assigned.available && !failing ? nil : (.attention, "Not responding") }
         return setup?.setup.settingUp == true ? (.working, "Setting up") : nil
     }
 
@@ -280,7 +287,7 @@ struct DesktopAICapabilityRow: View {
         let presentation = DesktopAIRolePresentation.presentation(for: capability)
         DesktopSettingsRow(
             title: presentation.title,
-            detail: capability.modelChoiceLabel(in: overview) ?? (assigned == nil ? setup?.line : nil) ?? presentation.detail,
+            detail: capability.modelChoiceLabel(in: overview) ?? (assigned == nil ? setup?.line : nil) ?? progress ?? presentation.detail,
             symbol: presentation.symbol,
             value: value,
             status: status,

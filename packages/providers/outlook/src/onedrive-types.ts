@@ -3,7 +3,7 @@
 
 import { MULTIPART_TOO_LARGE, makeCursorValidator } from "@omnesis/source-sdk";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { MultipartRecord, SyncCursor } from "@omnesis/source-sdk";
+import type { MultipartRecord, SyncCursor, SourcePictures } from "@omnesis/source-sdk";
 
 /** Graph `driveItem` delta page size (`$top`). */
 export const ONEDRIVE_PAGE_SIZE = 100;
@@ -211,6 +211,8 @@ export interface GraphClientLike {
 export interface OneDriveSourceOptions {
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   /**
    * Inject a Graph transport in place of the default real `GraphClient`. The
    * synthetic twin passes a fixture-backed implementation so the production

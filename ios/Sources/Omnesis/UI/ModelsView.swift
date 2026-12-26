@@ -98,6 +98,7 @@ struct ModelsView: View {
             ModelsContent(
                 overview: overview,
                 system: system,
+                imageSearch: store.statusSnapshot?.imageSearch,
                 onAssign: { role, option in try await assign(role: role, option: option) },
                 onClear: { role in try await clear(role: role) },
                 onSaveBehavior: { role, assignment, values, expectedValues in
@@ -259,6 +260,7 @@ struct ModelsView: View {
         }) else { return }
         guard !Task.isCancelled, store.admin === client else { return }
         overview = fresh
+        if store.statusSnapshot?.imageSearch?.state == .indexing { await store.refreshGatewayStats() }
     }
 }
 
@@ -273,6 +275,7 @@ enum ModelCapabilityIcon {
         case "binary": "number.square"
         case "bot": "bubble.left.and.text.bubble.right"
         case "shield-check": "checkmark.shield"
+        case "image": "photo"
         case "mic": "mic"
         case "scan-text": "doc.text.viewfinder"
         case "scan-search": "magnifyingglass"

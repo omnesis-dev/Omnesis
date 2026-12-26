@@ -45,6 +45,9 @@ data class DocumentDetail(
     /** Where the document sits among the parts of a split whole. Absent for a whole on its own. */
     @Serializable(with = DocumentContinuationViewSerializer::class)
     val continuation: DocumentContinuationView? = null,
+    /** The small picture kept for this document, when there is one. */
+    @Serializable(with = DocumentPreviewSerializer::class)
+    val preview: DocumentPreview? = null,
 )
 
 /** `GET /documents/:id/dates` — the dates the gateway found in the document's text. */
@@ -148,6 +151,8 @@ data class DocumentAttachment(
     val truncated: Boolean? = null,
     val sourceUrl: String? = null,
     val appUrl: String? = null,
+    @Serializable(with = DocumentPreviewSerializer::class)
+    val preview: DocumentPreview? = null,
 )
 
 /**

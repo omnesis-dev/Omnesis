@@ -341,10 +341,10 @@ async function request(method, path, opts = {}) {
  * "POST /search → 500". Hand-rolled so we can pull `.message` /
  * `.error` out of the JSON body before throwing.
  */
-export async function search(text, { verbose = false, limit = 30 } = {}) {
+export async function search(text, { verbose = false, limit = 30, imagesOnly = false } = {}) {
   // The browser's zone, so "yesterday" or "last week" in a query is the user's.
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const body = { text, verbose, limit, ...(timeZone ? { timeZone } : {}) };
+  const body = { text, verbose, limit, ...(timeZone ? { timeZone } : {}), ...(imagesOnly ? { imagesOnly } : {}) };
   const res = await fetch("/search", {
     method: "POST",
     ...fetchOpts(),
@@ -2026,6 +2026,13 @@ export const setBriefItemReaction = (conversationId, day, observationId, body) =
 // --- Model management ---
 
 export const getModelsOverview = () => request("GET", "/admin/models");
+/** Image search: its state, how much is embedded, and the kept copies by source. */
+export const getImageSearch = () => request("GET", "/admin/image-search");
+/** Forget what the image model made of every kept copy and embed them all again. */
+export const reembedImages = () => request("POST", "/admin/image-search/reembed", { body: {} });
+/** Delete the small copies kept for one source; its documents stay. Returns `{ deleted }`. */
+export const deleteSourcePreviews = (sourceId) =>
+  request("DELETE", "/documents/previews", { query: { sourceId } });
 export const saveModelBehavior = (role, assignment, values, expectedValues) =>
   request("PATCH", `/admin/models/behavior/${encodeURIComponent(role)}`, {
     body: { assignment, values, expectedValues },

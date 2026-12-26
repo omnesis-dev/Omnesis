@@ -14,7 +14,7 @@ export function providerBrand(id) {
 }
 
 // Runtimes the models.dev catalog carries no logo for.
-const WITHOUT_LOGO = new Set(["local", "replay", "typesafe", "http", "none"]);
+const WITHOUT_LOGO = new Set(["local", "replay", "typesafe", "http", "vllm", "jina", "voyage", "none"]);
 
 /** Whether a provider id can have a served logo at all (built-in runtimes never do). */
 export function mayHaveServedLogo(providerId) {

@@ -1908,6 +1908,42 @@
     <string name="add_source_scope_missing">Este teléfono no tiene permiso para gestionar fuentes.</string>
     <string name="add_source_empty_body">Añade aquí tu primera fuente.</string>
     <string name="add_source_use_different_creds">Cambiar las credenciales</string>
+    <string name="document_picture_matched">Encontrado por la imagen</string>
+    <string name="document_picture_of">Imagen de %1$s</string>
+    <string name="document_picture_enlarge">Ampliar la imagen</string>
+    <string name="document_picture_close">Cerrar</string>
+    <string name="image_search_unavailable">La búsqueda de imágenes no funciona en este momento.</string>
+    <string name="image_search_remote">Tu gateway envía las copias pequeñas a %1$s para que se puedan buscar.</string>
+    <string name="image_search_previous_model">Hasta que termine, las búsquedas siguen usando el modelo anterior.</string>
+    <string name="image_search_remote_recipient">Tu gateway envía las copias pequeñas a %1$s, donde se ejecuta %2$s.</string>
+    <string name="image_search_no_copies">Aún no hay copias pequeñas. Las imágenes nuevas reciben una al sincronizarse; resincroniza una fuente para incluir las anteriores.</string>
+    <string name="image_search_bytes">Las copias pequeñas ocupan %1$s en tu gateway.</string>
+    <string name="image_search_confirm_title">¿Enviar copias pequeñas de tus imágenes a %1$s?</string>
+    <string name="image_search_confirm_body">%1$s recibirá la copia pequeña de cada imagen que Omnesis guarda, incluidas las fotos del teléfono, las imágenes de mensajes, correos y archivos, y las capturas de páginas web, además de las palabras que buscas. Los originales no se envían.</string>
+    <string name="image_search_confirm_action">Enviar copias y usar</string>
+    <plurals name="image_search_indexing">
+        <item quantity="one">%1$s de %2$s imagen de todas las fuentes se puede buscar en tu gateway</item>
+        <item quantity="other">%1$s de %2$s imágenes de todas las fuentes se pueden buscar en tu gateway</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">%1$s imagen de todas las fuentes se puede buscar en tu gateway</item>
+        <item quantity="other">%1$s imágenes de todas las fuentes se pueden buscar en tu gateway</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">%1$s copia pequeña guardada. Elige un modelo para buscar en ella.</item>
+        <item quantity="other">%1$s copias pequeñas guardadas. Elige un modelo para buscar en ellas.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">El modelo no pudo leer %1$s imagen.</item>
+        <item quantity="other">El modelo no pudo leer %1$s imágenes.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">%1$s imagen coincide</item>
+        <item quantity="other">%1$s imágenes coinciden</item>
+    </plurals>
+    <string name="search_pictures_show_only">Mostrar solo imágenes</string>
+    <string name="search_pictures_only">Se muestran solo imágenes</string>
+    <string name="search_pictures_show_all">Mostrar todos los resultados</string>
     <string name="source_admin_details">Detalles</string>
     <string name="source_admin_device_offline">Sin conexión</string>
     <string name="source_admin_detach_shared_details">Si en el momento de hacerlo cada dispositivo guarda sus propios datos, se elimina lo que envió este dispositivo.</string>

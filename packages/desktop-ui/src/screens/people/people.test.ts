@@ -371,6 +371,19 @@ describe("a person", () => {
     expect(ui.page.props.title).toBe("Jamie Lopez");
   });
 
+  it("shows the picture of a document that has one", async () => {
+    const preview = { url: "/documents/d1/preview", width: 300, height: 200 };
+    library.on("POST", "/documents/bulk", {
+      docs: { d1: { title: "Harbour", preview }, d2: { title: "Packing list" } },
+    });
+    library.on("GET", "/documents/d1/preview", null);
+    const { ui } = await openMaya();
+    const pictures = ui.all().filter(({ kind }) => kind === "image");
+    expect(pictures.map(({ props }) => props)).toMatchObject([
+      { asset: expect.any(String), description: "Preview of Harbour" },
+    ]);
+  });
+
   it("filters the documents by source and by role", async () => {
     const { ui } = await openMaya();
     await ui.act("person-document-filters", "select", "mail");

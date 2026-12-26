@@ -1426,5 +1426,12 @@ export const content = {
   "content.document.parts.label": "このドキュメントの構成部分",
   "content.document.parts.position": "パート{part}/{parts}",
   "content.document.parts.previous": "前のパート",
-  "content.document.parts.next": "次のパート"
+  "content.document.parts.next": "次のパート",
+  "content.resultCard.imageMatch": "画像で一致",
+  "content.score.image": "画像: #{rank}",
+  "content.search.picturesMatch": { other: "{count}件の画像が一致" },
+  "content.search.picturesShowOnly": "画像だけを表示",
+  "content.search.picturesOnly": "画像だけを表示しています",
+  "content.search.picturesShowAll": "すべての結果を表示",
+  "content.score.imageStrength": "一致の強さ: {strength}",
 };

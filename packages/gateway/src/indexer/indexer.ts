@@ -39,6 +39,7 @@ import {
   recordIndexDegraded,
   clearIndexError,
   getErroredDocumentIds,
+  indexedRelevance,
   type ChunkUpsertInput,
 } from "./db.js";
 import { buildDocumentEmbeddingPreamble } from "./chunker.js";
@@ -553,7 +554,7 @@ export class Indexer {
               const metadataTouched = updateChunkNonEmbeddingMetadata(this.db, doc.id, {
                 sourceUrl: doc.metadata.sourceUrl ?? null,
                 tags: doc.metadata.tags,
-                relevanceScore: doc.metadata.relevanceScore,
+                relevanceScore: indexedRelevance(doc.metadata),
               });
               const eventTouched = markIndexedDocumentEvent(this.db, doc.id, doc.updatedAt);
               if (eventTouched || metadataTouched > 0) updated++;
@@ -1429,7 +1430,7 @@ function buildChunkRows(
       sourceCreatedAt: doc.metadata.sourceCreatedAt,
       author: deriveAuthor(doc.metadata.people),
       tags: doc.metadata.tags,
-      relevanceScore: doc.metadata.relevanceScore,
+      relevanceScore: indexedRelevance(doc.metadata),
     });
   }
   return rows;

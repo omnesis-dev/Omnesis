@@ -939,6 +939,12 @@ export {
   DEFAULT_MAX_TEXT_LENGTH,
   ATTACHMENT_PART_CHARS,
   isInlineDecorationImage,
+  isPictureMimeType,
+  isDecorativePicture,
+  isRepeatableDecoration,
+  isShownInline,
+  describeChatPicture,
+  describeMessagePicture,
 } from "./attachments.js";
 
 export type {
@@ -947,6 +953,7 @@ export type {
   AttachmentExtractionConfig,
   ExtractionResult,
   AttachmentExtractFn,
+  PictureFacts,
 } from "./attachments.js";
 
 export type {
@@ -1242,6 +1249,7 @@ export {
   CODEX_SUPPORTED_ROLES,
   CLAUDE_CODE_SUPPORTED_ROLES,
   CAPABILITY_METADATA,
+  ImageUnreadableError,
   CATALOG,
   catalogForRole,
   defaultForRole,
@@ -1270,6 +1278,7 @@ export {
   backendConfidential,
   fillDecisionPresetUrl,
   providerPresetView,
+  providersOfferedFor,
   splitPresetViews,
   backendTranscriptionProtocol,
   decisionUrlPlaceholders,
@@ -1337,6 +1346,8 @@ export type {
   TranscriptionResult,
   TranscriptSegment,
   OcrCapability,
+  EmbeddableImage,
+  ImageEmbedCapability,
   EntailCapability,
   EntailVerdict,
   DecisionAnswer,

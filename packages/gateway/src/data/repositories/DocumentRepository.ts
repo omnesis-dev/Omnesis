@@ -324,11 +324,6 @@ function invalidateTombstoneCache(): void {
   tombstonePresenceCache = null;
 }
 
-/** Escape SQLite LIKE metacharacters (`%`, `_`, and the `\` escape char). */
-function escapeLikePattern(s: string): string {
-  return s.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-}
-
 /**
  * Split incoming documents into those to write and those the user has
  * tombstoned via a single-document privacy delete (`DELETE /documents/:id`).
@@ -1089,6 +1084,28 @@ function nextChunkEnd(
  */
 export const DELETE_IN_LIST_CHUNK = 500;
 
+/**
+ * The stored attachments of `externalIds` (`<external id>/att/<attachment>`).
+ * One range of the unique key per id: `0` is the character after `/`.
+ */
+function attachmentExternalIds(
+  db: Db,
+  providerId: string,
+  sourceId: string,
+  streamId: string,
+  externalIds: readonly string[],
+): string[] {
+  const read = db.prepare<[string, string, string, string, string], { external_id: string }>(
+    `SELECT external_id FROM documents
+      WHERE provider_id = ? AND source_id = ? AND external_id >= ? AND external_id < ? AND stream_id = ?`,
+  );
+  return externalIds.flatMap((id) =>
+    read
+      .all(providerId, sourceId, `${id}/att/`, `${id}/att0`, streamId)
+      .map((row) => row.external_id),
+  );
+}
+
 export function deleteDocuments(
   db: Db,
   providerId: string,
@@ -1098,6 +1115,7 @@ export function deleteDocuments(
   cursorRow = "",
   streamId = "",
   enqueueCascade = false,
+  withAttachments = true,
 ): string[] {
   if (
     externalIds.length === 0 ||
@@ -1107,6 +1125,11 @@ export function deleteDocuments(
   }
   // A split document is deleted as one: naming any of its parts names them all.
   externalIds = wholeExternalIds(db, sourceId, streamId, externalIds);
+  if (withAttachments) {
+    // An attachment goes with what carried it, which is all a source may name.
+    const attachments = attachmentExternalIds(db, providerId, sourceId, streamId, externalIds);
+    externalIds = [...new Set([...externalIds, ...attachments])];
+  }
   const deletedIds: string[] = [];
   for (let i = 0; i < externalIds.length; i += DELETE_IN_LIST_CHUNK) {
     const chunk = externalIds.slice(i, i + DELETE_IN_LIST_CHUNK);
@@ -1293,10 +1316,7 @@ export function deleteDocumentForUser(
   streamId = "",
   tombstone = true,
 ): string[] {
-  // Expand to the attachment children co-ingested under this parent. The
-  // suffix match is anchored on the literal `/att/`; LIKE metacharacters
-  // in the external_id (URLs carry `_`, `%`) are escaped so it can't
-  // over-select an unrelated doc.
+  // Expand to the attachment children co-ingested under this parent.
   // A split document goes as one, whichever of its parts was named. A delete
   // for good also tombstones the whole's own id when only a later part is
   // stored, so neither the whole nor any part it has later can return; a
@@ -1304,14 +1324,7 @@ export function deleteDocumentForUser(
   const whole = tombstone
     ? wholeExternalIdsWithBases(db, sourceId, streamId, [externalId])
     : wholeExternalIds(db, sourceId, streamId, [externalId]);
-  const readChildren = db.prepare<[string, string, string, string], { external_id: string }>(
-    `SELECT external_id FROM documents WHERE provider_id = ? AND source_id = ? AND stream_id = ? AND external_id LIKE ? ESCAPE '\\'`,
-  );
-  const children = whole.flatMap((part) =>
-    readChildren
-      .all(providerId, sourceId, streamId, `${escapeLikePattern(part)}/att/%`)
-      .map((r) => r.external_id),
-  );
+  const children = attachmentExternalIds(db, providerId, sourceId, streamId, whole);
   const allExternalIds = [...new Set([...whole, ...children])];
   const originalDocumentIds = new Map(
     db
@@ -1374,7 +1387,17 @@ export function deleteDocumentForRetention(
           .get(providerId, sourceId, externalId)?.original_document_id ?? null
       );
     }
-    const deleted = deleteDocuments(db, providerId, sourceId, [externalId]);
+    const deleted = deleteDocuments(
+      db,
+      providerId,
+      sourceId,
+      [externalId],
+      undefined,
+      "",
+      "",
+      false,
+      false,
+    );
     // The caller cleans up after the one document it named. Any further part
     // of a split whole went with it, and its cleanup is queued for the sweep.
     enqueueDocumentCascade(

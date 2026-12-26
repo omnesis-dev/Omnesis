@@ -10,6 +10,8 @@ import kotlinx.serialization.Serializable
 data class SearchBody(
     val text: String,
     val limit: Int? = null,
+    /** Only documents whose picture matched. Sent only when asked for, since older gateways do not know it. */
+    val imagesOnly: Boolean? = null,
     val verbose: Boolean? = null,
     val includeGraphContext: Boolean? = null,
 )
@@ -23,6 +25,8 @@ data class SearchResponse(
     val timing: SearchTiming? = null,
     val stages: SearchStages? = null,
     val debug: SearchDebugInfo? = null,
+    /** How many pictures matched; null when images were not searched, or on a gateway that does not say. */
+    val imageMatches: Int? = null,
 )
 
 @Serializable
@@ -70,6 +74,8 @@ data class SearchStages(
     val fusion: SearchStageReport? = null,
     val boost: SearchStageReport? = null,
     val refCount: SearchStageReport? = null,
+    /** The pass that compares the query with what pictures show. */
+    val image: SearchStageReport? = null,
 )
 
 @Serializable
@@ -105,12 +111,18 @@ data class SearchResultItem(
     val scoreBreakdown: SearchScoreBreakdown? = null,
     @Serializable(with = LenientSearchProvenanceSerializer::class)
     val provenance: SearchProvenance? = null,
+    /** The small picture kept for this document, when there is one. */
+    @Serializable(with = DocumentPreviewSerializer::class)
+    val preview: DocumentPreview? = null,
+    /** The result was found by what its picture shows. */
+    val imageMatch: Boolean = false,
 )
 
 @Serializable
 data class SearchScoreBreakdown(
     val bm25Rank: Int? = null,
     val vectorRank: Int? = null,
+    val imageRank: Int? = null,
     val rrfScore: Double? = null,
     val rankBonus: Double? = null,
     val typeBoost: Double? = null,

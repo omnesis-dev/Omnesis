@@ -671,4 +671,5 @@ export const debug = {
   "debug.cognition.loadMoreLedgerEntries": "Carica altre voci del registro",
   "debug.cognition.filterAllKinds": "Tutti i tipi",
   "debug.cognition.provenanceNotRecorded": "non registrata — precede l'attribuzione delle esecuzioni ({runId})",
+  "debug.pipeline.stageImage": "Immagine",
 };

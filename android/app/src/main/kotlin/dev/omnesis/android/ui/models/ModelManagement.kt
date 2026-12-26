@@ -558,6 +558,7 @@ object ModelManagement {
         "watch-judge" -> "Watch judge"
         "transcriber" -> "Transcriber"
         "ocr" -> "OCR"
+        "image-embedder" -> "Image search"
         else -> role
     }
 

@@ -19,14 +19,24 @@ describe("the search route", () => {
     expect(route("/portal/search", "?q=dentist%20next%20month")).toEqual({
       view: "search",
       query: "dentist next month",
+      imagesOnly: false,
     });
     expect(route("/portal/search/", "?q=invoice+from+March")).toEqual({
       view: "search",
       query: "invoice from March",
+      imagesOnly: false,
+    });
+  });
+
+  test("keeps to picture matches with images=1", () => {
+    expect(route("/portal/search", "?q=red+car&images=1")).toEqual({
+      view: "search",
+      query: "red car",
+      imagesOnly: true,
     });
   });
 
   test("opens empty without one", () => {
-    expect(route("/portal/search")).toEqual({ view: "search", query: "" });
+    expect(route("/portal/search")).toEqual({ view: "search", query: "", imagesOnly: false });
   });
 });

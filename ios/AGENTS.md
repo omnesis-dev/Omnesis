@@ -466,6 +466,8 @@ Stalls: a loaded simulator can hold every request for over a minute and then rec
 
 The suite also runs the real `DeviceSocket` over the real WebSocket and TLS stack: a `LoopbackForwarder` takes the gateway away and brings it back, and path reports are scripted, because a simulator shares its host's network and `NWPathMonitor` never sees a change there. Radio transitions and iOS suspension can only be checked on a device.
 
+`GatewayLiveE2EPhotosTests` drives PhotoKit itself: the wrapper grants the app access to Photos, and the test adds a few drawn pictures to the simulator's library, once per simulator, before it sends the library and its small copies. Deleting a photo is not driven, because iOS asks the owner first.
+
 Not covered by this suite (intentional follow-up): pairing UI E2E (the wrapper pairs a registered owner phone through the real API).
 
 ## Remote deploy via TestFlight

@@ -1123,11 +1123,27 @@ const { content, items } = out.finish();</pre>
         </p>
         <p>
           The owner can switch a declaring source's previews off with its
-          <code>documentPreviews</code> setting, shown as <em>Save previews</em> in the source's
-          settings on the Sources page. A source switched off is not lent
+          <code>documentPreviews</code> setting, shown as <em>Keep small image copies</em> in the
+          source's settings on the Sources page. A source switched off is not lent
           <code>host.previews</code> and so makes none; the previews it saved before stay. When the
           setting is turned back on, the source is lent the sink again, and one that wants the
           documents written meanwhile to get their previews offers them on its own schedule.
+        </p>
+
+        <h3 id="picture-attachments">Picture attachments</h3>
+        <p>
+          A source whose items carry pictures does not render them itself. It declares
+          <code>documentPreviews: true</code> and reads each attachment with
+          <code>readAttachmentWithPicture(host, attachment)</code>, which extracts the text and
+          hands a picture to <code>host.pictures</code>. The host leaves out decoration (icons,
+          tracking pixels, signature logos, animated reactions), keeps the same file for at most
+          three documents of a source, makes the small copy and sends it once the page is written.
+          When <code>describe</code> comes back true, the picture holds no readable text and
+          deserves a document of its own: emit one that says what the picture is, who sent it and
+          when, under the id its text would have had. <code>withDescribedPictures</code> joins those
+          documents with the ones holding text. The copies are what
+          <a href="search#image-search">image search</a> reads, so a source needs nothing more for
+          its pictures to be found.
         </p>
 
         <h3 id="describing-records">Describing your records</h3>
@@ -1473,8 +1489,9 @@ src/
           contract — its declared capabilities, its configuration, and its state, given sample saved
           states to decode — and <code>formatConformanceReport</code> prints the result.
           <code>fakeSourceHost</code> and <code>fakeProviderHost</code> stand in for the host in
-          unit tests, and <code>fakePreviewSink</code> for <code>host.previews</code>. For a sign-in
-          that catches its redirect on a loopback listener, <code>withLoopbackCallbackPort</code>
+          unit tests, <code>fakePreviewSink</code> for <code>host.previews</code> and
+          <code>fakePictures</code> for <code>host.pictures</code>. For a sign-in that catches its
+          redirect on a loopback listener, <code>withLoopbackCallbackPort</code>
           picks the port the redirect URI names and runs the setup again on a fresh port if
           something else takes it before your listener binds.
         </p>

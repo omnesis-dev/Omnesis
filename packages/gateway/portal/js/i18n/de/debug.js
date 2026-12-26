@@ -669,5 +669,6 @@ export const debug = {
   "debug.cognition.ledgerRun": "Lauf ",
   "debug.cognition.loadMoreLedgerEntries": "Mehr Registereinträge laden",
   "debug.cognition.filterAllKinds": "Alle Arten",
-  "debug.cognition.provenanceNotRecorded": "nicht erfasst — stammt aus der Zeit vor der Laufzuordnung ({runId})"
+  "debug.cognition.provenanceNotRecorded": "nicht erfasst — stammt aus der Zeit vor der Laufzuordnung ({runId})",
+  "debug.pipeline.stageImage": "Bild",
 };

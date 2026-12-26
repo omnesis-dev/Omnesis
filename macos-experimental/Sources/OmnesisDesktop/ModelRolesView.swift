@@ -19,6 +19,8 @@ struct DesktopModelCapabilityPage: View {
     /// The heading of the service connected from this page, whose recommended model is offered first.
     @State private var connected: String?
     @State private var opened: DesktopAIProvider?
+    /// The services connected when that page opened.
+    @State private var before: Set<String> = []
     @State private var selectedBackend: String?
     @State private var query = ""
     @FocusState private var searchFocused: Bool
@@ -44,11 +46,18 @@ struct DesktopModelCapabilityPage: View {
     }
 
     private var groups: [DesktopModelChoiceGroup] {
-        DesktopModelSelection.groups(model.overview.map { DesktopModelSelection.allChoices(for: role, overview: $0) } ?? [])
+        DesktopModelSelection
+            .groups(model.overview.map { DesktopModelSelection.allChoices(for: role, overview: $0, providers: providers) } ?? [])
+    }
+
+    /// The services offered for this work alone, when it has its own.
+    private var providers: [ProviderPreset]? {
+        model.roleProviders[role]
     }
 
     private var services: [DesktopAIProvider] {
         guard let overview = model.overview else { return [] }
+        if let providers { return DesktopAIProviderCatalog.servers(providers, overview: overview) }
         return DesktopAIProviderCatalog.connectable(
             for: role, overview: overview, credentials: model.credentials, libraryOnThisMac: store.state.mode == "home"
         )
@@ -73,7 +82,9 @@ struct DesktopModelCapabilityPage: View {
                 .foregroundStyle(DesktopTheme.accent).frame(width: 44, height: 44)
                 .background(DesktopTheme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.large)))
         ) {
-            current
+            // While no model reads pictures, the image search state below says so and what a model adds.
+            if !(role == DesktopImageSearch.role && model.imageSearch?.status.state == .off) { current }
+            if role == DesktopImageSearch.role { DesktopImageSearchSection(model: model) }
             if let notice { DesktopInlineNotice(tone: .success, text: notice) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
             if !shortcuts.isEmpty {
@@ -124,8 +135,9 @@ struct DesktopModelCapabilityPage: View {
             Text("The model you choose for answers will also receive the information needed for this task.")
         }
         .confirmationDialog(
-            "Send information to \(pending?.provider ?? "this service")?",
+            pendingTitle,
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+            titleVisibility: .visible,
             presenting: pending
         ) { choice in
             Button("Use \(choice.model.isEmpty ? choice.title : choice.model)") {
@@ -134,9 +146,40 @@ struct DesktopModelCapabilityPage: View {
             }
             .accessibilityIdentifier("model-role-confirm-" + role)
         } message: { choice in
-            Text(role == "embedder"
-                ? "\(choice.provider) receives your documents as Omnesis indexes them. Other models you chose outside your library’s computer may also receive information."
-                : "\(choice.provider) receives what Omnesis needs for this work. Other models you chose outside your library’s computer may also receive information.")
+            Text("\(recipient(choice)) \(received) Other models you chose outside your library’s computer may also receive information.")
+        }
+    }
+
+    private var pendingTitle: String {
+        let provider = pending.map(recipient) ?? "this service"
+        return role == DesktopImageSearch.role ? "Send small copies of your pictures to \(provider)?" : "Send information to \(provider)?"
+    }
+
+    /// Who receives it: for the copies of pictures, the computer they go to.
+    private func recipient(_ choice: DesktopModelChoice) -> String {
+        guard role == DesktopImageSearch.role else { return choice.provider }
+        return host(choice.backend) ?? choice.provider
+    }
+
+    private func host(_ backend: String?) -> String? {
+        backend.flatMap { model.overview?.inference.backends[$0]?.url }.flatMap(URL.init(string:))?.host
+    }
+
+    /// Where the model in use runs, for work whose services can be anywhere.
+    private var location: String? {
+        guard providers != nil, let backend = model.overview?.inference.assignments[role]?.backendKey,
+              let url = model.overview?.inference.backends[backend]?.url else { return nil }
+        return DesktopModelSelection.isOnHost(url) ? "On your library’s computer" : host(backend)
+    }
+
+    /// What a service outside the library's computer is given for this work.
+    private var received: String {
+        switch role {
+        case "embedder": "receives your documents as Omnesis indexes them."
+        case DesktopImageSearch.role:
+            "will receive the small copy of every image Omnesis keeps, including phone photos, pictures from messages, email and files, "
+                + "and web page screenshots, and the words you search for. Originals are not sent."
+        default: "receives what Omnesis needs for this work."
         }
     }
 
@@ -163,7 +206,7 @@ struct DesktopModelCapabilityPage: View {
             DesktopStatusCard(
                 kind: display.available ? .ready : .attention,
                 title: display.available ? "Using \(name) · \(provider)" : native ? "\(name) can’t run yet" : "\(name) · \(provider) isn’t responding",
-                message: display.available ? choice : [
+                message: display.available ? choice ?? location : [
                     choice,
                     native ? "Choose another model below, or set \(name) up on your library’s computer."
                         : "Choose another model below, or reconnect \(provider).",
@@ -260,6 +303,7 @@ struct DesktopModelCapabilityPage: View {
             Spacer(minLength: DesktopDesignTokens.Space.medium)
             Button("Connect…") {
                 opened = service
+                before = Set(groups.map(\.id))
                 connecting = service
             }
                 .accessibilityIdentifier("model-connect-\(role)-\(service.id)")
@@ -274,7 +318,8 @@ struct DesktopModelCapabilityPage: View {
     private func noteConnection() {
         guard let overview = model.overview, let service = opened else { return }
         let name = DesktopAIProviderCatalog.groupName(for: service, overview: overview)
-        guard let group = groups.first(where: { $0.provider == name }) else { return }
+        let added = groups.first { !before.contains($0.id) }
+        guard let group = service.isServer ? added : groups.first(where: { $0.provider == name }) else { return }
         connected = group.id
         selectedBackend = group.id
         query = ""
@@ -337,7 +382,11 @@ struct DesktopModelCapabilityPage: View {
     private var defaultRow: some View {
         let usesAgent = capability?.defaultsToAgent == true
         let selected = usesAgent ? followsAgent : model.overview?.assignmentDisplays[role]?.configured != true && !settingUp
-        let detail = role == "agent" ? "Search keeps working; Omnesis won’t write answers." : "This work is skipped."
+        let detail = switch role {
+        case "agent": "Search keeps working; Omnesis won’t write answers."
+        case DesktopImageSearch.role: "Pictures are found by their text only. The small copies stay until you delete them."
+        default: "This work is skipped."
+        }
         return DesktopListRow(
             title: usesAgent ? "Use Agent model" : "Don’t use a model for this",
             detail: usesAgent ? "Follows changes to the model you choose for answers." : detail,

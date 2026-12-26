@@ -6,6 +6,7 @@ import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
 import type { App } from "../../app/app.js";
+import type { CitedPictures } from "./cited-pictures.js";
 import type { Evidence, Quote } from "./evidence.js";
 
 /** One quiet colour for each author, in the order they appear. */
@@ -24,7 +25,11 @@ const fieldValue = (value: unknown): string =>
   value === null || value === undefined || value === "" ? "—" : String(value);
 
 /** What the conversation cites, in the order it happened, with the words that were quoted. */
-export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
+export function sourcesView(
+  app: App,
+  evidence: readonly Evidence[],
+  pictures: CitedPictures,
+): UiNode {
   const authors = new Map<string, string>();
   const colour = (author: string | undefined): string | undefined => {
     if (!author) return undefined;
@@ -90,12 +95,13 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
       const { ref, note, quotes } = item.document;
       const source = ref.sourceId ? sourceIdentity(app, ref.sourceId) : undefined;
       const original = [ref.url, ref.appUrl].find(canOpen);
+      const title = ref.title?.trim() || "Untitled";
       const spoken = ref.documentType === "conversation";
       return ui.timelineItem(
         {
           key: `document-${item.key}`,
           name: `chat-document-${item.key}`,
-          title: ref.title?.trim() || "Untitled",
+          title,
           icon: source?.icon ?? { symbol: "document" },
           ...when,
           onActivate: () => openDocument(app, ref.documentId),
@@ -110,6 +116,7 @@ export function sourcesView(app: App, evidence: readonly Evidence[]): UiNode {
               onActivate: () => app.run(app.call("openUrl", { url: original })),
             }),
         },
+        pictures.draw(ref.documentId, title),
         note && ui.text({ key: "note", text: note, tone: "secondary" }),
         quotes.map((quote, index) => quotation(quote, index, spoken)),
       );

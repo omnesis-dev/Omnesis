@@ -177,6 +177,8 @@ import {
 } from "./scheduler/tasks/transcription-vocabulary.js";
 import { appleRuntimes } from "./apple/native-runtimes.js";
 import { availableNativeOcr, OcrService } from "./ocr/index.js";
+import { ImageSearchService } from "./image-search/service.js";
+import { createImageIndexClient } from "./image-search/image-index-client.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
@@ -2474,6 +2476,26 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
   });
 
+  // Image search: embeds the kept previews and finds those a query describes.
+  const imageSearch = previewStore
+    ? new ImageSearchService({
+        store: previewStore,
+        client: createImageIndexClient({
+          path: previewDbPath,
+          backgroundWorkerNice: runtime.backgroundWorkerNice,
+          ...(storageEncryption.previewDbKeyHex
+            ? { keyHex: storageEncryption.previewDbKeyHex }
+            : {}),
+        }),
+        resolveAssigned: () => inferenceRegistry.resolve("image-embedder"),
+        resolveValue: (value) => inferenceRegistry.resolveValue("image-embedder", value),
+        getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
+        health: inferenceRegistry.health,
+        assertDiskSpace: () => storagePressure.assertCanGrow(),
+      })
+    : undefined;
+  if (imageSearch) searchPipeline.setImageSearch(imageSearch);
+
   // Entailment verifier — the annotation write gate's entailment firewall.
   // Resolves through the InferenceRegistry and self-heals on assignment change
   // like the transcriber/OCR services. Without a usable override or Agent the
@@ -3243,6 +3265,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   });
   const storagePressure: StoragePressureManager = storageRuntime.pressure;
   storagePressureHandle = storagePressure;
+  imageSearch?.start();
   // The first capacity measurement runs alongside the rest of startup; the
   // listener waits for it, within a bound, before opening (see below).
   void storageRuntime.start();
@@ -3299,6 +3322,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     storageProtection,
     sqlQueryRunner,
     previewStore,
+    ...(imageSearch ? { imageSearch } : {}),
     localMcp: () => localMcp.state(),
     portalSignals,
     onDoctorCleanupOwner: (owner) => {
@@ -3990,6 +4014,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   // always reflects the latest assignments and backends.
   configStore.onChange((_before, after) => {
     inferenceRegistry.loadConfig(after);
+    imageSearch?.configChanged();
   });
 
   // An installed model or native OCR can be assigned immediately. Start
@@ -5101,6 +5126,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     }
     try {
       stopOrphanPreviewSweep?.();
+      await imageSearch?.close();
       previewStore?.close();
     } catch (err) {
       log.error(`previewStore.close threw: ${err instanceof Error ? err.message : String(err)}`);

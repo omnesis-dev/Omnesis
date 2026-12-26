@@ -137,6 +137,7 @@ class GatewayHttp(
                                 envelope?.code,
                                 envelope?.detail,
                                 envelope?.userMessage,
+                                it.header("Retry-After")?.trim()?.toLongOrNull()?.takeIf { seconds -> seconds >= 0 },
                             )
                     }
                 }
@@ -366,8 +367,8 @@ suspend fun GatewayHttp.deleteSegments(segments: List<String>, query: Map<String
 }
 
 /** DELETE, decoding the response into [T]. */
-suspend inline fun <reified T> GatewayHttp.deleteJson(path: String): T =
-    decodeBody(execute(newRequest(urlFor(path)).delete().build()))
+suspend inline fun <reified T> GatewayHttp.deleteJson(path: String, query: Map<String, String> = emptyMap()): T =
+    decodeBody(execute(newRequest(urlFor(path, query)).delete().build()))
 
 /** DELETE with dynamic raw path segments encoded exactly once, decoding the response into [T]. */
 suspend inline fun <reified T> GatewayHttp.deleteJsonSegments(segments: List<String>): T =

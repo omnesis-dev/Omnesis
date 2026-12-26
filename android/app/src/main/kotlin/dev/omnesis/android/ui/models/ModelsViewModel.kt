@@ -82,6 +82,9 @@ class ModelsViewModel @Inject constructor(
     private val _logos = MutableStateFlow<Map<String, String>>(emptyMap())
     val logos = _logos.asStateFlow()
 
+    /** How far the gateway has got with its pictures; null on a gateway that cannot search them. */
+    val imageSearch = session.imageSearch
+
     /** Active download-progress poll loop, cancelled when nothing is downloading. */
     private var pollJob: Job? = null
     private val behaviorBaseline = BehaviorSaveBaseline()

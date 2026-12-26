@@ -669,5 +669,6 @@ export const debug = {
   "debug.cognition.ledgerRun": "запуск ",
   "debug.cognition.loadMoreLedgerEntries": "Загрузить ещё записи журнала",
   "debug.cognition.filterAllKinds": "Все виды",
-  "debug.cognition.provenanceNotRecorded": "не записано — создано до появления привязки к запускам ({runId})"
+  "debug.cognition.provenanceNotRecorded": "не записано — создано до появления привязки к запускам ({runId})",
+  "debug.pipeline.stageImage": "Изображение",
 };

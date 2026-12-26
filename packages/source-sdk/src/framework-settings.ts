@@ -75,8 +75,8 @@ export const FRAMEWORK_SETTINGS: readonly FrameworkSettingSpec[] = [
   {
     name: "documentPreviews",
     kind: "boolean",
-    label: "Save previews",
-    help: "Save a thumbnail of each item that has one. Turning it off keeps the previews already saved.",
+    label: "Keep small image copies",
+    help: "Lets pictures show in results and, with an Image search model, be found by what they show. Turning it off stops new copies. Delete saved ones in Settings → Models → Image search.",
     default: true,
     change: "resync",
   },

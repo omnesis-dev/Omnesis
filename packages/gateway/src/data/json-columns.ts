@@ -150,6 +150,8 @@ export interface ParsedDocumentMetadata {
   appUrl?: string;
   /** Source-computed relevance score (0.0–1.0). */
   relevanceScore?: number;
+  /** The source marked the document as saying next to nothing. */
+  lowSignal?: boolean;
   /** Tags / labels from the source system. */
   tags?: unknown;
   /** Structured people mentions. The opaque `unknown` shape mirrors

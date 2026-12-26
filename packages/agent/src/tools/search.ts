@@ -21,6 +21,11 @@ import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
 
+/** Told to the model wherever it can search documents. */
+export const IMAGE_SEARCH_HINT =
+  "When the user has image search on, photos and picture attachments are also " +
+  'found by what they show: to look for one, describe the scene ("red bicycle").';
+
 /**
  * Build the `search_documents` argument schema. A fresh instance per call so
  * each tool owns its own schema object.
@@ -85,7 +90,8 @@ export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
       "Search the user's indexed documents (email, chat, notes, calendar, files) " +
       "by free-text query plus optional filters. Returns the most relevant " +
       "documents with brief snippets — call fetch_document to read a full " +
-      "body. Prefer one specific search over many broad ones.",
+      "body. Prefer one specific search over many broad ones. " +
+      IMAGE_SEARCH_HINT,
     schema,
     summarize(args: unknown): string | undefined {
       if (!args || typeof args !== "object") return undefined;
@@ -122,6 +128,7 @@ export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
           durationMs: r.durationMs,
           candidates: r.totalCandidates,
           ...(r.coverage ? { coverage: r.coverage } : {}),
+          ...(r.note ? { note: r.note } : {}),
           results: [...r.results],
         };
       } catch (err) {

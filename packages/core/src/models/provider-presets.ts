@@ -31,6 +31,7 @@ import {
 import type { DecisionModelOption, ProviderPresetView } from "./types.js";
 import type { ConfidentialInferenceConfig } from "./confidential-inference.js";
 import type { TranscriptionProtocol } from "./backends.js";
+import type { CapabilityRole } from "./capabilities.js";
 
 /** A provider's decision API, as a preset describes it. */
 export interface ProviderDecisionPreset {
@@ -104,6 +105,12 @@ export interface ProviderPreset {
    * this preset, or whose host is `domain` or under it, uses `protocol`.
    */
   transcription?: { protocol: TranscriptionProtocol; domain: string };
+  /**
+   * The roles this provider is offered for, when a general model picker should
+   * not list it. Such a preset is served on each of these roles' capability
+   * (`CapabilityMetadata.providers`) and not in `presets`.
+   */
+  offeredFor?: readonly CapabilityRole[];
   /**
    * Set on the one preset that is not added as a backend: TypeSafe, served by
    * the built-in `typesafe/<model>` Decision assignment and its credential.
@@ -320,6 +327,30 @@ export const PROVIDER_PRESETS: readonly ProviderPreset[] = [
     transcription: { protocol: "assemblyai", domain: "assemblyai.com" },
   },
   // Providers that serve only decision models.
+  {
+    id: "vllm",
+    name: "vLLM",
+    kind: "local",
+    defaultUrl: "http://localhost:8004",
+    capabilities: ["image-embed"],
+    offeredFor: ["image-embedder"],
+  },
+  {
+    id: "jina",
+    name: "Jina",
+    kind: "cloud",
+    defaultUrl: "https://api.jina.ai",
+    capabilities: ["image-embed"],
+    offeredFor: ["image-embedder"],
+  },
+  {
+    id: "voyage",
+    name: "Voyage",
+    kind: "cloud",
+    defaultUrl: "https://api.voyageai.com",
+    capabilities: ["image-embed"],
+    offeredFor: ["image-embedder"],
+  },
   {
     id: "ollaya",
     name: "Ollaya",
@@ -665,18 +696,26 @@ export function providerPresetView(
   return { ...rest, decision: { ...decision, models } };
 }
 
+/** The only providers to offer for `role`, or undefined when every general one fits. */
+export function providersOfferedFor(role: CapabilityRole): ProviderPresetView[] | undefined {
+  const offered = PROVIDER_PRESETS.filter((preset) => preset.offeredFor?.includes(role));
+  return offered.length > 0 ? offered.map((preset) => providerPresetView(preset)) : undefined;
+}
+
 /**
  * Split preset views by wire field: `presets` holds the providers with an
  * OpenAI-compatible or speech-to-text API (every entry has `defaultUrl`, which
  * released apps require), and `decisionProviders` the ones that serve only decisions,
- * TypeSafe among them. Clients that set up decision models read both.
+ * TypeSafe among them. Clients that set up decision models read both. A
+ * provider offered for some roles only is in neither: see {@link providersOfferedFor}.
  */
 export function splitPresetViews(views: readonly ProviderPresetView[]): {
   presets: ProviderPresetView[];
   decisionProviders: ProviderPresetView[];
 } {
+  const general = views.filter((view) => !view.offeredFor);
   return {
-    presets: views.filter((view) => view.defaultUrl !== undefined),
-    decisionProviders: views.filter((view) => view.defaultUrl === undefined),
+    presets: general.filter((view) => view.defaultUrl !== undefined),
+    decisionProviders: general.filter((view) => view.defaultUrl === undefined),
   };
 }

@@ -1891,6 +1891,37 @@
     <string name="add_source_scope_missing">此手机无权管理来源。</string>
     <string name="add_source_empty_body">从这里添加你的第一个来源。</string>
     <string name="add_source_use_different_creds">更改凭据</string>
+    <string name="document_picture_matched">按图片匹配</string>
+    <string name="document_picture_of">%1$s 的图片</string>
+    <string name="document_picture_enlarge">放大图片</string>
+    <string name="document_picture_close">关闭</string>
+    <string name="image_search_unavailable">图片搜索目前无法使用。</string>
+    <string name="image_search_remote">你的 gateway 会将小尺寸副本发送给 %1$s，使图片可供搜索。</string>
+    <string name="image_search_previous_model">完成之前，搜索仍使用之前的模型。</string>
+    <string name="image_search_remote_recipient">你的 gateway 会将小尺寸副本发送给 %1$s，该服务运行 %2$s。</string>
+    <string name="image_search_no_copies">还没有小尺寸副本。新图片会在同步时生成副本；重新同步数据源即可包含较早的图片。</string>
+    <string name="image_search_bytes">小尺寸副本在你的 gateway 上占用 %1$s。</string>
+    <string name="image_search_confirm_title">要将图片的小尺寸副本发送给 %1$s 吗？</string>
+    <string name="image_search_confirm_body">%1$s 将收到 Omnesis 保留的每张图片的小尺寸副本，包括手机照片，消息、邮件和文件里的图片，以及网页截图；还会收到你搜索的词语。原图不会发送。</string>
+    <string name="image_search_confirm_action">发送副本并使用</string>
+    <plurals name="image_search_indexing">
+        <item quantity="other">你的 gateway 上来自所有数据源的 %1$s/%2$s 张图片可搜索</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="other">你的 gateway 上来自所有数据源的 %1$s 张图片可搜索</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="other">已保留 %1$s 份小尺寸副本。请选择模型以搜索它们。</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="other">模型无法读取 %1$s 张图片。</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="other">%1$s 张图片匹配</item>
+    </plurals>
+    <string name="search_pictures_show_only">仅显示图片</string>
+    <string name="search_pictures_only">当前仅显示图片</string>
+    <string name="search_pictures_show_all">显示全部结果</string>
     <string name="source_admin_details">详情</string>
     <string name="source_admin_device_offline">离线</string>
     <string name="source_admin_detach_shared_details">如果执行时每台设备各自保存数据，则此设备发送的内容会被删除。</string>

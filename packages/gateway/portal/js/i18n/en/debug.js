@@ -671,4 +671,5 @@ export const debug = {
   "debug.cognition.loadMoreLedgerEntries": "Load more ledger entries",
   "debug.cognition.filterAllKinds": "All kinds",
   "debug.cognition.provenanceNotRecorded": "not recorded — this predates run attribution ({runId})",
+  "debug.pipeline.stageImage": "Image",
 };

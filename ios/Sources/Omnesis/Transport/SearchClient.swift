@@ -36,11 +36,13 @@ public final class SearchClient: Sendable {
     /// `verbose` requests the gateway's debug block (model readiness,
     /// query length). iOS always sends `true` because the
     /// search view renders a per-search pipeline footer below results.
+    /// `imagesOnly` asks for the documents whose picture matched and no others.
     public func search(
         text: String,
         limit: Int? = nil,
         verbose: Bool = true,
-        graphContext: Bool = false
+        graphContext: Bool = false,
+        imagesOnly: Bool = false
     ) async throws
         -> SearchResponse {
         struct Body: Encodable {
@@ -48,13 +50,15 @@ public final class SearchClient: Sendable {
             let limit: Int?
             let verbose: Bool?
             let includeGraphContext: Bool?
+            let imagesOnly: Bool?
         }
         let available = graphContext ? try await graphContextAvailable() : false
         let body = try encoder.encode(Body(
             text: text,
             limit: limit,
             verbose: verbose,
-            includeGraphContext: available ? true : nil
+            includeGraphContext: available ? true : nil,
+            imagesOnly: imagesOnly ? true : nil
         ))
         let (data, _) = try await dispatch(method: "POST", path: "/search", body: body)
         return try decodeOrThrow(SearchResponse.self, from: data)
@@ -631,10 +635,12 @@ public struct SearchResultItem: Decodable, Identifiable, Hashable, Sendable {
     public let scoreBreakdown: SearchScoreBreakdown?
     public var provenance: SearchProvenance?
     public var preview: DocumentPreview?
+    /// The document's picture shows what was searched for.
+    public var imageMatch = false
 
     private enum CodingKeys: String, CodingKey {
         case documentId, sourceId, documentType, title, sourceUrl, appUrl, sourceCreatedAt
-        case author, chunkText, score, refCount, scoreBreakdown, provenance, preview
+        case author, chunkText, score, refCount, scoreBreakdown, provenance, preview, imageMatch
     }
 }
 
@@ -658,6 +664,7 @@ extension SearchResultItem {
         scoreBreakdown = try container.decodeIfPresent(SearchScoreBreakdown.self, forKey: .scoreBreakdown)
         provenance = try? container.decodeIfPresent(SearchProvenance.self, forKey: .provenance)
         preview = container.decodeDocumentPreview(forKey: .preview)
+        imageMatch = (try? container.decodeIfPresent(Bool.self, forKey: .imageMatch)) == true
     }
 }
 
@@ -667,6 +674,7 @@ extension SearchResultItem {
 public struct SearchScoreBreakdown: Decodable, Hashable, Sendable {
     public let bm25Rank: Int?
     public let vectorRank: Int?
+    public var imageRank: Int?
     public let rrfScore: Double?
     public let rankBonus: Double?
     public let typeBoost: Double?
@@ -686,6 +694,9 @@ public struct SearchResponse: Decodable, Sendable {
     public let timing: SearchTiming?
     public let stages: SearchStages?
     public let debug: SearchDebugInfo?
+    /// How many pictures match, listed or not. Nil when image search did not
+    /// run, and from a gateway that does not count them.
+    public var imageMatches: Int?
 
     public struct SearchModels: Decodable, Sendable {
         public let embedding: String?
@@ -726,6 +737,7 @@ public struct SearchResponse: Decodable, Sendable {
     public struct SearchStages: Decodable, Sendable {
         public let bm25: StageReport?
         public let vector: StageReport?
+        public var image: StageReport?
         public let fusion: StageReport?
         public let boost: StageReport?
         public let refCount: StageReport?
@@ -1486,6 +1498,9 @@ public struct StatusSnapshot: Decodable, Sendable {
     /// The program that runs this gateway and what it depends on. Nil when
     /// nobody manages it.
     public var managed: ManagedInstallation?
+    /// Image search. `nil` from a gateway that cannot keep it, which keeps
+    /// every setting for it hidden.
+    public var imageSearch: ImageSearchStatus?
 
     public init(
         documents: Documents,
@@ -1551,6 +1566,7 @@ public struct StatusSnapshot: Decodable, Sendable {
         case transcriptionVocabulary
         case capabilities
         case managed
+        case imageSearch
     }
 
     public init(from decoder: Decoder) throws {
@@ -1581,6 +1597,7 @@ public struct StatusSnapshot: Decodable, Sendable {
         watchCompilerAssigned = (try? c.decodeIfPresent(WatchCompiler.self, forKey: .watchCompiler))?.modelAssigned
         transcriptionVocabulary = try c.decodeIfPresent(Bool.self, forKey: .transcriptionVocabulary) ?? false
         managed = try? c.decodeIfPresent(ManagedInstallation.self, forKey: .managed)
+        imageSearch = try? c.decodeIfPresent(ImageSearchStatus.self, forKey: .imageSearch)
         // An unreadable map offers no features rather than failing the snapshot.
         capabilities = (try? c.decodeIfPresent(GatewayCapabilities.self, forKey: .capabilities)) ?? GatewayCapabilities()
     }

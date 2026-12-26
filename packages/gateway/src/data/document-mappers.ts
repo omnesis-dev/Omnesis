@@ -54,6 +54,7 @@ export function toListedDocument(
       people: meta.people as PersonMention[] | undefined,
       tags: meta.tags as string[] | undefined,
       relevanceScore: meta.relevanceScore,
+      ...(meta.lowSignal ? { lowSignal: true } : {}),
       ...(meta.extra?.conversationTurns !== undefined || meta.extra?.chunkBoundaries !== undefined
         ? {
             extra: {

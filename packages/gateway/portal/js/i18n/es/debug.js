@@ -669,5 +669,6 @@ export const debug = {
   "debug.cognition.ledgerRun": "ejecución ",
   "debug.cognition.loadMoreLedgerEntries": "Cargar más entradas del registro",
   "debug.cognition.filterAllKinds": "Todos los tipos",
-  "debug.cognition.provenanceNotRecorded": "no registrado: es anterior a la atribución de ejecuciones ({runId})"
+  "debug.cognition.provenanceNotRecorded": "no registrado: es anterior a la atribución de ejecuciones ({runId})",
+  "debug.pipeline.stageImage": "Imagen",
 };

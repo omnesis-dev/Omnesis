@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.journeys
+
+import android.Manifest
+import android.content.Intent
+import android.os.Build
+import androidx.compose.ui.test.ComposeTimeoutException
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.rule.GrantPermissionRule
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import dev.omnesis.android.DebugPairingSeed
+import dev.omnesis.android.MainActivity
+import java.util.UUID
+import org.junit.After
+import org.junit.Rule
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+
+/** What every journey needs: the gateway, the app paired to it, and steps that wait for what they act on. */
+abstract class JourneyTest {
+    protected val compose: ComposeTestRule = createEmptyComposeRule()
+
+    @get:Rule
+    val rules: TestRule = RuleChain
+        .outerRule(notificationPermission())
+        .around(JourneyFailureCapture(compose))
+        .around(compose)
+
+    protected val gateway = JourneyGateway.fromInstrumentationArguments()
+    protected val device: UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    protected var scenario: ActivityScenario<MainActivity>? = null
+
+    @After
+    fun closeApp() {
+        scenario?.close()
+    }
+
+    /**
+     * Launches the app paired through the DEBUG seam, which runs the real code exchange. The
+     * seed is handed over in the app's own process, where this instrumentation runs.
+     */
+    protected fun launchAtPhoneSetup() {
+        val pairing = gateway.mintPairing("Journey Android ${UUID.randomUUID().toString().take(8)}")
+        DebugPairingSeed.offer(gateway.url, pairing.code, gateway.fingerprint)
+        val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
+        scenario = ActivityScenario.launch(intent)
+        waitFor(hasText("Connection verified"), "the seeded pairing never reached phone setup", PAIRING_TIMEOUT_MS)
+    }
+
+    protected fun launchPaired() {
+        launchAtPhoneSetup()
+        skipPhoneSetup()
+    }
+
+    protected fun skipPhoneSetup() {
+        tap("phoneSetup.choose")
+        tap("phoneSetup.skip")
+    }
+
+    protected fun tap(tag: String) {
+        waitForTag(tag)
+        compose.onAllNodesWithTag(tag).onFirst().performClick()
+    }
+
+    protected fun waitForTag(tag: String) = waitFor(hasTestTag(tag), "$tag never appeared")
+
+    /**
+     * Waits until a node matching [matcher] is on screen. While a system window
+     * such as a permission dialog covers the app there is no Compose hierarchy to
+     * search, which counts as "not yet" rather than as a failure.
+     */
+    protected fun waitFor(matcher: SemanticsMatcher, failure: String, timeoutMs: Long = STEP_TIMEOUT_MS) =
+        waitUntil(timeoutMs, { failure }) { onScreen(matcher) }
+
+    /** Waits through Compose, whose test clock stands still otherwise and leaves the app's screens as they were. */
+    protected fun waitUntil(timeoutMs: Long, failure: () -> String, condition: () -> Boolean) {
+        try {
+            compose.waitUntil(timeoutMs, condition)
+        } catch (timeout: ComposeTimeoutException) {
+            throw AssertionError(failure(), timeout)
+        }
+    }
+
+    /** Taps what Android itself shows: a permission question, its photo picker, its settings. */
+    protected fun tapSystem(
+        selector: BySelector,
+        failure: String = "Android never showed $selector",
+        timeoutMs: Long = STEP_TIMEOUT_MS,
+    ) {
+        waitUntil(timeoutMs, { failure }) {
+            // A system app that stalled while the emulator booted leaves its "isn't responding" window over everything else.
+            device.findObject(By.res("android:id/aerr_wait"))?.click()
+            device.hasObject(selector)
+        }
+        device.findObject(selector).click()
+    }
+
+    /** Taps [selector] until [next] shows: Android's settings drop a tap that lands while their page is still being drawn. */
+    protected fun tapSystemUntil(selector: BySelector, next: BySelector) {
+        tapSystem(selector)
+        waitUntil(STEP_TIMEOUT_MS, { "tapping $selector never led to $next" }) {
+            device.wait(Until.hasObject(next), SETTINGS_PAGE_MS) ||
+                try {
+                    device.findObject(selector)?.click()
+                    false
+                } catch (_: StaleObjectException) {
+                    false
+                }
+        }
+    }
+
+    protected fun onScreen(matcher: SemanticsMatcher): Boolean =
+        runCatching { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }.getOrDefault(false)
+
+    private fun notificationPermission(): TestRule =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            GrantPermissionRule.grant(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            RuleChain.emptyRuleChain()
+        }
+
+    protected companion object {
+        const val STEP_TIMEOUT_MS = 30_000L
+        const val PAIRING_TIMEOUT_MS = 60_000L
+        private const val SETTINGS_PAGE_MS = 3_000L
+    }
+}

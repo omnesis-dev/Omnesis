@@ -563,6 +563,14 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
   bounded in time and size, writes only to private temporary paths, and never
   modifies the user's original file. A JPEG at most 512 KB. Tests use
   `fakePreviewSink`.
+- **Picture attachments.** A source that holds the bytes of a picture reads it
+  through `readAttachmentWithPicture` and `host.pictures`, so one image is
+  downloaded once for its text and its small copy. A picture without readable
+  text still gets a document, whose line comes from `withDescribedPictures`;
+  the picture desk decides what is decoration or a repeat, and a source never
+  decides that itself. A failed read never replaces stored text with that
+  line. Tests use `fakePictures` and cover no text found, a failed read, a
+  picture the host turns down, and a host without `host.pictures`.
 - **Analytics reads.** The `analytics.query` handle reaches only the tables
   this source declares — its own, plus any shared with a sibling of the same
   type — and only as a single SELECT. A source that reads a table it does not

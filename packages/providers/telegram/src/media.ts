@@ -28,7 +28,9 @@ import {
   AUDIO_UNREADABLE,
   AudioUnreadableError,
   TRANSCRIBER_UNAVAILABLE,
+  attachmentDocumentIds,
   buildAttachmentDocuments,
+  buildMediaAttachmentDocument,
   computeContentHash,
   createLogger,
   deriveAttachmentStableId,
@@ -37,9 +39,10 @@ import {
   shouldExtractAttachment,
   toErrorMessage,
 } from "@omnesis/core";
+import { readAttachmentWithPicture, withDescribedPictures } from "@omnesis/source-sdk";
 import { VOICE_NOTE_MAX_BYTES } from "./limits.js";
 import { classifyDownloadFailure, type MediaOutcome } from "./media-retry.js";
-import { telegramPersonIdentifiers } from "./normalizer.js";
+import { describeTelegramPicture, telegramPersonIdentifiers } from "./normalizer.js";
 import type {
   AttachmentExtractFn,
   AttachmentExtractionConfig,
@@ -48,6 +51,7 @@ import type {
   ExtractionResult,
   TranscriptionPerson,
 } from "@omnesis/core";
+import type { SourcePictures } from "@omnesis/source-sdk";
 import type { DocumentInput, SourceId } from "@omnesis/types";
 import type { TelegramAdapter, TgDownloaded } from "./client/types.js";
 import type { MediaScope, StoredUser, TelegramArchive } from "./message-store.js";
@@ -65,6 +69,8 @@ export interface MediaPassDeps {
   selfId: number;
   transcribeAudio?: AudioTranscribeFn;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   attachmentConfig: AttachmentExtractionConfig;
 }
 
@@ -186,8 +192,9 @@ export class MediaPass {
 
   /**
    * The day's attachment documents: every photo and document with a kept
-   * extraction, plus the ones extracted now while the budget lasts. Adds the
-   * attachment markers and `extra.attachments` to `parent`.
+   * extraction, plus the ones extracted now while the budget lasts, and every
+   * picture the host keeps though it held no text. Adds the attachment markers
+   * and `extra.attachments` to `parent`.
    */
   async extractAttachments(parent: DocumentInput, day: DayContext): Promise<DocumentInput[]> {
     const extract = this.deps.extractAttachment;
@@ -195,6 +202,7 @@ export class MediaPass {
     if (!config.enabled || !extract) return [];
     const infos: AttachmentInfo[] = [];
     const docs: DocumentInput[] = [];
+    const described: DocumentInput[] = [];
     // Seqs depend only on which attachments the day holds, never on how far
     // their processing got, so an id changes only when an earlier twin is deleted.
     const seqByBase = new Map<string, number>();
@@ -208,19 +216,41 @@ export class MediaPass {
       const baseId = deriveAttachmentStableId(filename, size, mimeType);
       const seq = seqByBase.get(baseId) ?? 0;
       seqByBase.set(baseId, seq + 1);
-      const info = (reason?: AttachmentInfo["reason"]): void => {
-        infos.push({ filename, mimeType, size, extracted: !reason, ...(reason ? { reason } : {}) });
+      const attachmentId = deriveAttachmentStableId(filename, size, mimeType, seq);
+      const externalId = attachmentDocumentIds(parent.externalId, attachmentId)[0]!;
+      const childMeta = {
+        mimeType,
+        sizeBytes: size,
+        seq,
+        // The day spans hours; the file was sent with its message.
+        occurredAt: new Date(m.ts * 1000).toISOString(),
+      };
+      const info = (reason?: AttachmentInfo["reason"], ownDocument = false): void => {
+        infos.push({
+          filename,
+          mimeType,
+          size,
+          extracted: !reason,
+          ...(reason ? { reason } : {}),
+          // A picture's own document holds no text, so its marker names it.
+          ...(ownDocument ? { attachmentId } : {}),
+        });
       };
       const emit = (extraction: ExtractionResult): void => {
-        docs.push(
-          ...buildAttachmentDocuments(parent, filename, extraction, {
-            mimeType,
-            sizeBytes: size,
-            seq,
-            // The day spans hours; the file was sent with its message.
-            occurredAt: new Date(m.ts * 1000).toISOString(),
-          }),
-        );
+        docs.push(...buildAttachmentDocuments(parent, filename, extraction, childMeta));
+      };
+      // No text to show: the picture keeps the document it has without any.
+      const withoutText = (reason: AttachmentInfo["reason"]): void => {
+        const keeps = this.deps.pictures?.isDescribed(externalId) === true;
+        if (keeps) {
+          described.push(
+            buildMediaAttachmentDocument(parent, filename, {
+              ...childMeta,
+              description: describeTelegramPicture(m, day.chat, day.users, this.deps.selfId),
+            }),
+          );
+        }
+        info(reason, keeps);
       };
 
       const check = shouldExtractAttachment(mimeType, size, config);
@@ -239,11 +269,11 @@ export class MediaPass {
           emit(m.extraction);
           info();
         } else {
-          info(reason);
+          withoutText(reason);
         }
       };
       if (m.mediaState === "empty") {
-        info("no-text");
+        withoutText("no-text");
         continue;
       }
       if (m.mediaState !== "pending" && m.mediaState !== "skipped") {
@@ -261,9 +291,10 @@ export class MediaPass {
         continue;
       }
       try {
-        const extraction = await extract(result.data, mimeType, {
-          maxTextLength: config.maxTextLength,
-        });
+        const { result: extraction } = await readAttachmentWithPicture(
+          { extractAttachment: extract, pictures: this.deps.pictures },
+          { externalId, data: result.data, mimeType, maxTextLength: config.maxTextLength },
+        );
         if (!extraction) {
           // No extractor could run (no OCR model yet): retried until one can.
           this.record(m, { kind: "process-failed", error: "extraction-failed" });
@@ -272,7 +303,7 @@ export class MediaPass {
         }
         if (extraction.noText) {
           this.record(m, { kind: "empty" });
-          info("no-text");
+          withoutText("no-text");
           continue;
         }
         const complete = extraction.extra?.ocrIncomplete !== true;
@@ -296,7 +327,7 @@ export class MediaPass {
       parent.contentHash = computeContentHash(parent.content);
       parent.metadata.extra = { ...parent.metadata.extra, attachments: infos };
     }
-    return docs;
+    return withDescribedPictures(docs, described);
   }
 
   /**

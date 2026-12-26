@@ -4,6 +4,9 @@
 import {
   attachmentDocumentIds,
   buildAttachmentDocuments,
+  buildMediaAttachmentDocument,
+  describeMessagePicture,
+  isShownInline,
   computeContentHash,
   createLogger,
   deriveAttachmentStableId,
@@ -18,7 +21,11 @@ import {
   resolveEffectiveMimeType,
   shouldExtractAttachment,
 } from "@omnesis/core";
-import { makeCursorValidator, SnapshotEnumeration } from "@omnesis/source-sdk";
+import {
+  makeCursorValidator,
+  SnapshotEnumeration,
+  readAttachmentWithPicture,
+} from "@omnesis/source-sdk";
 import {
   SourceId,
   ProviderId,
@@ -34,7 +41,13 @@ import type {
   AttachmentInfo,
   ExtractionResult,
 } from "@omnesis/core";
-import type { SyncCursor, SyncOptions, SyncProgress, SyncResult } from "@omnesis/source-sdk";
+import type {
+  SyncCursor,
+  SyncOptions,
+  SyncProgress,
+  SyncResult,
+  SourcePictures,
+} from "@omnesis/source-sdk";
 import type {
   DocumentInput,
   ProviderId as ProviderIdType,
@@ -94,6 +107,8 @@ export interface ImapAttachmentPart {
   filename: string;
   mimeType: string;
   size: number | null;
+  /** The part's `Content-ID`, which the HTML names it by when it shows it. */
+  contentId?: string;
 }
 
 export interface ImapMessage {
@@ -149,6 +164,8 @@ export type ImapClientFactory = () => ImapClient;
 export interface ImapEmailSourceOptions {
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   /**
    * The most ids one account's enumeration may name, across every mailbox.
    *
@@ -207,6 +224,7 @@ export class ImapEmailSource {
 
   private readonly attachmentConfig: AttachmentExtractionConfig;
   private readonly extractAttachment?: AttachmentExtractFn;
+  private readonly pictures?: SourcePictures;
   private readonly maxPresentIds: number;
 
   constructor(
@@ -221,6 +239,7 @@ export class ImapEmailSource {
     this.cutoff = dataCutoff ? new Date(dataCutoff) : undefined;
     this.attachmentConfig = options?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = options?.extractAttachment;
+    this.pictures = options?.pictures;
     this.maxPresentIds = options?.maxPresentIds ?? MAX_PRESENT_IDS;
   }
 
@@ -738,7 +757,8 @@ export class ImapEmailSource {
     const attachmentInfos: AttachmentInfo[] = [...skipped];
     interface PendingAttachment {
       filename: string;
-      extractionResult: ExtractionResult;
+      /** Absent for a picture that has a document though it holds no text. */
+      extractionResult?: ExtractionResult;
       mimeType: string;
       sizeBytes: number | null;
     }
@@ -750,18 +770,31 @@ export class ImapEmailSource {
           part.part,
           this.attachmentConfig.maxSizeBytes,
         );
-        const result = await this.extractAttachment!(data, mimeType, {
-          maxTextLength: this.attachmentConfig.maxTextLength,
-        });
+        const attachmentId = deriveAttachmentStableId(part.filename, part.size, mimeType);
+        const { result, describe } = await readAttachmentWithPicture(
+          { extractAttachment: this.extractAttachment!, pictures: this.pictures },
+          {
+            externalId: attachmentDocumentIds(stableId, attachmentId)[0]!,
+            data,
+            mimeType,
+            maxTextLength: this.attachmentConfig.maxTextLength,
+            inline: isShownInline(part.contentId, message.html),
+          },
+        );
+        if (describe) {
+          pendingAttachments.push({ filename: part.filename, mimeType, sizeBytes: part.size });
+        }
         if (result?.noText) {
           // A successful extraction that found no text (a photo with nothing
-          // to OCR) — a marker, never an empty child document.
+          // to OCR) — a marker, and never an empty child document: a picture
+          // worth keeping has one that says what it is.
           attachmentInfos.push({
             filename: part.filename,
             mimeType,
             size: part.size,
             extracted: false,
             reason: "no-text",
+            ...(describe ? { attachmentId } : {}),
           });
         } else if (result) {
           attachmentInfos.push({
@@ -783,6 +816,7 @@ export class ImapEmailSource {
             size: part.size,
             extracted: false,
             reason: "extraction-failed",
+            ...(describe ? { attachmentId } : {}),
           });
         }
       } catch (error) {
@@ -885,11 +919,15 @@ export class ImapEmailSource {
     return [
       emailDoc,
       ...laterParts,
-      ...pendingAttachments.flatMap((pending) =>
-        buildAttachmentDocuments(emailDoc, pending.filename, pending.extractionResult, {
-          mimeType: pending.mimeType,
-          sizeBytes: pending.sizeBytes,
-        }),
+      ...pendingAttachments.flatMap(({ filename, extractionResult, ...meta }) =>
+        extractionResult
+          ? buildAttachmentDocuments(emailDoc, filename, extractionResult, meta)
+          : [
+              buildMediaAttachmentDocument(emailDoc, filename, {
+                ...meta,
+                description: describeMessagePicture(emailDoc),
+              }),
+            ],
       ),
     ];
   }

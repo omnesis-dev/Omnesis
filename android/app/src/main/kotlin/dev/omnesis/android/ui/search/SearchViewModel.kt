@@ -55,6 +55,8 @@ class SearchViewModel @Inject constructor(
         val status: Status = Status.Idle,
         val hasSearched: Boolean = false,
         val lastQuery: String = "",
+        /** The search of [lastQuery] asked for matching pictures only. */
+        val imagesOnly: Boolean = false,
     )
 
     private val _state = MutableStateFlow(State())
@@ -79,7 +81,7 @@ class SearchViewModel @Inject constructor(
     fun onClear() {
         resultFence.invalidate()
         _state.update {
-            it.copy(query = "", status = Status.Idle, hasSearched = false, lastQuery = "")
+            it.copy(query = "", status = Status.Idle, hasSearched = false, lastQuery = "", imagesOnly = false)
         }
     }
 
@@ -94,7 +96,7 @@ class SearchViewModel @Inject constructor(
             _state.value.query.isBlank() -> onQueryChange(query)
             else -> {
                 onQueryChange(query)
-                search()
+                search(_state.value.imagesOnly)
             }
         }
     }
@@ -102,15 +104,24 @@ class SearchViewModel @Inject constructor(
     /** Runs the current query again with one more filter. */
     fun narrow(key: String, value: String) {
         onQueryChange(narrowedQuery(_state.value.query, key, value))
-        search()
+        search(_state.value.imagesOnly)
     }
 
-    fun search() {
+    /** Runs the search on screen again, for its matching pictures only or for everything. */
+    fun showImagesOnly(imagesOnly: Boolean) {
+        onQueryChange(_state.value.lastQuery)
+        search(imagesOnly)
+    }
+
+    /** Runs the query as typed. Other words start again from every kind of result. */
+    fun search() = search(_state.value.keepsImagesOnly())
+
+    private fun search(imagesOnly: Boolean) {
         val s = _state.value
         val trimmed = s.query.trim()
         if (trimmed.isBlank()) return
         val previous = s.status
-        val isRerun = previous is Status.Results && trimmed == s.lastQuery
+        val isRerun = previous is Status.Results && trimmed == s.lastQuery && imagesOnly == s.imagesOnly
         val generation = resultFence.begin()
         _state.update {
             it.copy(
@@ -121,15 +132,17 @@ class SearchViewModel @Inject constructor(
                 },
                 hasSearched = true,
                 lastQuery = trimmed,
+                imagesOnly = imagesOnly,
             )
         }
         viewModelScope.launch {
             runCatching {
                 session.requireSession().search.search(
                     text = trimmed,
-                    limit = 30,
+                    limit = if (imagesOnly) MOST_IMAGE_MATCHES else 30,
                     verbose = true,
                     graphContext = true,
+                    imagesOnly = imagesOnly,
                 )
             }.fold(
                 onSuccess = { resp ->
@@ -145,6 +158,21 @@ class SearchViewModel @Inject constructor(
             )
         }
     }
+}
+
+/** The most pictures one search can match. */
+private const val MOST_IMAGE_MATCHES = 50
+
+/** The part of a result list read at a glance. */
+private const val TOP_RESULTS = 10
+
+internal fun SearchViewModel.State.keepsImagesOnly(): Boolean = imagesOnly && query.trim() == lastQuery
+
+/** The number of matching pictures to offer, or null when the top of the results already shows them all. */
+internal fun picturesToOffer(response: SearchResponse?): Int? {
+    val matches = response?.imageMatches ?: return null
+    val shown = response.results.take(TOP_RESULTS).count { it.imageMatch }
+    return matches.takeIf { it > shown }
 }
 
 /** Keeps late responses from an older manual/App Actions query from replacing newer results. */

@@ -16,6 +16,10 @@ final class DesktopAISettingsModel: Identifiable {
     private(set) var credentials: [ModelCredentialEntry] = []
     /// Private models the library is setting up on its own, by role.
     private(set) var localSetup: [String: DesktopLocalModelSetup] = [:]
+    /// The services offered for a role that has its own instead of the general list, by role.
+    private(set) var roleProviders: [String: [ProviderPreset]] = [:]
+    /// Finding pictures by what they show; nil until read, and from a library without it.
+    private(set) var imageSearch: DesktopImageSearch?
     /// One sentence when the library could not be read; the last good overview stays shown.
     private(set) var loadProblem: String?
     private var generation = UUID()
@@ -26,12 +30,16 @@ final class DesktopAISettingsModel: Identifiable {
         context: DesktopAPIContext?,
         overview: ModelsOverview? = nil,
         credentials: [ModelCredentialEntry] = [],
-        localSetup: [String: DesktopLocalModelSetup] = [:]
+        localSetup: [String: DesktopLocalModelSetup] = [:],
+        roleProviders: [String: [ProviderPreset]] = [:],
+        imageSearch: DesktopImageSearch? = nil
     ) {
         self.context = context
         self.overview = overview
         self.credentials = credentials
         self.localSetup = localSetup
+        self.roleProviders = roleProviders
+        self.imageSearch = imageSearch
     }
 
     /// What the library is doing to set up a private model for `role`, while the role is unassigned.
@@ -48,12 +56,19 @@ final class DesktopAISettingsModel: Identifiable {
         overview?.activeDownloads.isEmpty == false
     }
 
+    /// How often to read again: often while something is moving.
+    var refreshInterval: Duration {
+        if hasDownloads { return .seconds(1) }
+        return imageSearch?.status.state == .indexing ? .seconds(3) : .seconds(30)
+    }
+
     func load() async {
         let mark = UUID()
         generation = mark
         guard let context, context.isCurrent else {
             overview = nil
             credentials = []
+            imageSearch = nil
             return
         }
         do {
@@ -63,9 +78,11 @@ final class DesktopAISettingsModel: Identifiable {
             guard generation == mark, context.isCurrent else { return }
             overview = result.0.overview
             localSetup = result.0.localSetup
+            roleProviders = result.0.roleProviders
             credentials = result.1
             loadProblem = nil
             observe(result.0.overview)
+            await loadImageSearch()
         } catch is CancellationError {} catch {
             guard generation == mark, context.isCurrent else { return }
             loadProblem = DesktopSettingsError.sentence(error, "Omnesis couldn’t read your AI settings. It will try again shortly.")
@@ -109,9 +126,35 @@ final class DesktopAISettingsModel: Identifiable {
             if let keys = try? await context.perform({ try await $0.admin.listModelCredentials() }), generation == mark, context.isCurrent {
                 credentials = keys
             }
+            await loadImageSearch()
         } catch {
             DesktopSettingsError.record(error, "Reading AI settings after a change failed")
         }
+    }
+
+    // MARK: - Image search
+
+    /// Reads how far image search is. A failed read keeps what was read before; the next one follows on its own.
+    private func loadImageSearch() async {
+        guard let context, context.isCurrent,
+              overview?.capabilities.contains(where: { $0.role == DesktopImageSearch.role }) == true,
+              let fresh: DesktopImageSearch = try? await context.request("GET", "admin/image-search"), context.isCurrent
+        else { return }
+        imageSearch = fresh
+    }
+
+    /// Has the chosen model read every small copy from the beginning.
+    func readImagesAgain() async throws {
+        guard let context else { throw CancellationError() }
+        try await context.mutate("POST", "admin/image-search/reembed")
+        await loadImageSearch()
+    }
+
+    /// Deletes the small copies kept for one source. Its items and their text stay.
+    func deleteImageCopies(sourceId: String) async throws {
+        guard let context else { throw CancellationError() }
+        try await context.mutate("DELETE", "documents/previews?sourceId=" + pathPart(sourceId))
+        await loadImageSearch()
     }
 
     // MARK: - Services
@@ -145,6 +188,22 @@ final class DesktopAISettingsModel: Identifiable {
         let offered = models.isEmpty ? probe.models : models
         guard !offered.isEmpty else { throw ConnectFailure.noModels }
         return offered
+    }
+
+    /// Connects a server whose models the person then chooses for a kind of work; nothing is assigned.
+    /// A server that does not answer is not kept.
+    func connectServer(name: String, address: String, apiKey: String, preset: ProviderPreset?) async throws {
+        guard let context else { throw CancellationError() }
+        try await context.perform {
+            try await $0.admin.addHttpBackend(NewHttpBackend(
+                key: name, url: address, apiKey: apiKey.isEmpty ? nil : apiKey, apiPathPrefix: preset?.apiPathPrefix, preset: preset?.id
+            ))
+        }
+        let probe = try await context.perform { try await $0.admin.probeBackend(key: name) }
+        if !probe.ok { _ = try? await context.perform { try await $0.admin.removeHttpBackend(key: name) } }
+        await reloadAfterWrite()
+        guard probe.ok else { throw ConnectFailure.keyRefused }
+        guard !probe.models.isEmpty else { throw ConnectFailure.noModels }
     }
 
     /// Uses `model` from the connected `preset` for answers.

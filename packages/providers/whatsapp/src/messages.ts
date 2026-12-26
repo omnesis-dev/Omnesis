@@ -6,7 +6,9 @@ import {
   resolveAttachmentConfig,
   shouldExtractAttachment,
   resolveEffectiveMimeType,
+  attachmentDocumentIds,
   buildAttachmentDocuments,
+  buildMediaAttachmentDocument,
   formatAttachmentMarkers,
   deriveAttachmentStableId,
   transcriptionSyncIssues,
@@ -14,7 +16,11 @@ import {
   AUDIO_UNREADABLE,
   AudioUnreadableError,
 } from "@omnesis/core";
-import { makeCursorValidator } from "@omnesis/source-sdk";
+import {
+  makeCursorValidator,
+  readAttachmentWithPicture,
+  withDescribedPictures,
+} from "@omnesis/source-sdk";
 import {
   continuationExternalIds,
   SourceId,
@@ -22,7 +28,11 @@ import {
   SyncError,
   isTransientSyncError,
 } from "@omnesis/types";
-import { normalizeDayChatParts, whatsappPersonIdentifiers } from "./normalizer.js";
+import {
+  describeWhatsAppPicture,
+  normalizeDayChatParts,
+  whatsappPersonIdentifiers,
+} from "./normalizer.js";
 import { buildContactIndex, type ContactIndex } from "./contact-identity.js";
 import type {
   AttachmentInfo,
@@ -33,6 +43,7 @@ import type {
 } from "@omnesis/core";
 import type {
   HistoryCoverage,
+  SourcePictures,
   SyncCursor,
   SyncOptions,
   SyncResult,
@@ -106,6 +117,8 @@ export interface WhatsAppMessagesSourceOptions {
   dataCutoff?: string;
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   downloadMedia?: MediaDownloadFn;
   /**
    * Speech-to-text function (forwards bytes to the gateway). When set, voice
@@ -128,6 +141,22 @@ export interface WhatsAppMessagesSourceOptions {
  * Drains buffered messages from the MessageStore and produces
  * per-day-per-chat DocumentInputs.
  */
+/** The file of a message whose attachment gets documents, or null when it carries none. */
+function attachmentFile(
+  msg: StoredMessage,
+): { filename: string; fileLength: number; mimeType: string; stableId: string } | null {
+  if ((msg.type !== "document" && msg.type !== "image") || !msg.media?.mimetype) return null;
+  const fileLength = msg.media.fileLength ?? 0;
+  // Images rarely carry a filename; default to "photo" to match the inline
+  // placeholder the normalizer renders (`[Image: photo]`).
+  const filename = msg.media.filename ?? (msg.type === "image" ? "photo" : "document");
+  // Recover the real type when the media carries a generic MIME for a
+  // recognizable extension (e.g. a .pkpass sent as octet-stream).
+  const mimeType = resolveEffectiveMimeType(filename, msg.media.mimetype);
+  const stableId = deriveAttachmentStableId(filename, fileLength, mimeType);
+  return { filename, fileLength, mimeType, stableId };
+}
+
 export class WhatsAppMessagesSource {
   readonly id: SourceIdType;
   readonly providerId: ProviderIdType;
@@ -138,6 +167,7 @@ export class WhatsAppMessagesSource {
 
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private pictures?: SourcePictures;
   private downloadMedia?: MediaDownloadFn;
   private transcribeAudio?: AudioTranscribeFn;
   private mediaAttemptsPerPage: number;
@@ -156,6 +186,7 @@ export class WhatsAppMessagesSource {
     this.dataCutoff = options?.dataCutoff ? new Date(options.dataCutoff).toISOString() : undefined;
     this.attachmentConfig = options?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = options?.extractAttachment;
+    this.pictures = options?.pictures;
     this.downloadMedia = options?.downloadMedia;
     this.transcribeAudio = options?.transcribeAudio;
     this.isTranscriptionVocabularyEnabled = options?.isTranscriptionVocabularyEnabled;
@@ -362,7 +393,27 @@ export class WhatsAppMessagesSource {
       }
 
       // Extract text from document and image attachments if enabled
-      const attachmentDocs = await this.extractMediaAttachments(doc, filtered, mediaBudget);
+      const attachmentDocs = await this.extractMediaAttachments(
+        doc,
+        filtered,
+        mediaBudget,
+        (msg) =>
+          describeWhatsAppPicture(
+            msg,
+            { title: doc.title, date },
+            chat,
+            contacts,
+            lidPhoneMap,
+            contactIndex,
+          ),
+        (msg, docs) =>
+          this.store.recordAttachmentDocuments(
+            chatJid,
+            date,
+            msg.id,
+            docs.map((attachment) => attachment.externalId),
+          ),
+      );
 
       this.store.recordDayParts(chatJid, date, dayDocs.length);
       documents.push(...dayDocs);
@@ -391,11 +442,15 @@ export class WhatsAppMessagesSource {
     // emitted version is removed rather than left orphaned in the gateway.
     // Cutoff-skipped days still have rows in messagesByKey, so they are excluded.
     // A day that ever went out in parts is removed part by part.
-    const deletedExternalIds = [...dirtyKeys]
-      .filter((k) => !messagesByKey.has(k))
-      .flatMap((k) =>
-        continuationExternalIds(k, this.store.dayParts(k.slice(0, -11), k.slice(-10))),
-      );
+    // A day that goes takes its attachments with it; a day that stays names the
+    // ones whose message was deleted, including days too old to render.
+    const deletedExternalIds = [...dirtyKeys].flatMap((k) => {
+      const chatJid = k.slice(0, -11);
+      const date = k.slice(-10);
+      return messagesByKey.has(k)
+        ? this.retireAttachments(k, chatJid, date, emitSeq, committedSeq)
+        : continuationExternalIds(k, this.store.dayParts(chatJid, date));
+    });
 
     // `streaming` keeps the sync alive so the engine re-polls as history
     // batches land; `complete`/`interrupted` only continue while pages remain.
@@ -501,6 +556,29 @@ export class WhatsAppMessagesSource {
   }
 
   /**
+   * The attachment documents of a day that its deleted messages leave behind.
+   *
+   * An archive can hold files read before their documents were recorded. Those
+   * get the first document they would have, so it goes with a message already
+   * deleted and stays with one that is still there.
+   */
+  private retireAttachments(
+    dayId: string,
+    chatJid: string,
+    date: string,
+    emitSeq: number,
+    committedSeq: number,
+  ): string[] {
+    for (const msg of this.store.unrecordedAttachments(chatJid, date)) {
+      const file = attachmentFile(msg);
+      if (!file) continue;
+      const ids = attachmentDocumentIds(dayId, file.stableId);
+      this.store.recordAttachmentDocuments(chatJid, date, msg.id, ids);
+    }
+    return this.store.retireAttachmentDocuments(chatJid, date, emitSeq, committedSeq);
+  }
+
+  /**
    * Extract text from document and image attachments in a day-chat, via the
    * shared attachment extractor: documents are parsed (PDF/DOCX/…) and images
    * are OCR'd into a child attachment doc. Mutates the parent doc to add
@@ -511,11 +589,21 @@ export class WhatsAppMessagesSource {
    * both are excluded here. Whether an `image/*` is admitted, and whether OCR
    * actually runs, is governed by the resolved attachment config and the
    * gateway's OCR backend availability — the same path Gmail/Outlook/Drive use.
+   *
+   * A picture no text was read from becomes a child of its own too, holding
+   * the line `describe` writes, when the host's `pictures` finds it worth
+   * keeping. It has the id its text would have, so text read on a later retry
+   * replaces the line in place.
+   *
+   * `record` is told which documents each message's file went out as, so they
+   * can be deleted with the message.
    */
   private async extractMediaAttachments(
     parentDoc: DocumentInput,
     messages: StoredMessage[],
     mediaBudget: MediaAttemptBudget,
+    describe: (msg: StoredMessage) => string,
+    record: (msg: StoredMessage, documents: DocumentInput[]) => void,
   ): Promise<DocumentInput[]> {
     if (!this.attachmentConfig.enabled || !this.extractAttachment || !this.downloadMedia) {
       return [];
@@ -523,24 +611,39 @@ export class WhatsAppMessagesSource {
 
     const attachmentInfos: AttachmentInfo[] = [];
     const attachmentDocs: DocumentInput[] = [];
+    const describedDocs: DocumentInput[] = [];
     const now = Math.floor(Date.now() / 1000);
     // Track seq per (filename, size, mimeType) within this day-doc
     const seqByBase = new Map<string, number>();
 
-    const mediaMessages = messages.filter(
-      (m) => (m.type === "document" || m.type === "image") && m.media?.mimetype,
-    );
-
-    for (const msg of mediaMessages) {
-      const fileLength = msg.media!.fileLength ?? 0;
-      // Images rarely carry a filename; default to "photo" to match the inline
-      // placeholder the normalizer renders (`[Image: photo]`).
-      const filename = msg.media!.filename ?? (msg.type === "image" ? "photo" : "document");
-      // Recover the real type when the media carries a generic MIME for a
-      // recognizable extension (e.g. a .pkpass sent as octet-stream).
-      const mimeType = resolveEffectiveMimeType(filename, msg.media!.mimetype!);
+    for (const msg of messages) {
+      const file = attachmentFile(msg);
+      if (!file) continue;
+      const { filename, fileLength, mimeType, stableId: baseId } = file;
+      const seq = seqByBase.get(baseId) ?? 0;
+      const attachmentId = deriveAttachmentStableId(filename, fileLength, mimeType, seq);
+      const externalId = attachmentDocumentIds(parentDoc.externalId, attachmentId)[0]!;
+      const childMeta = {
+        mimeType,
+        sizeBytes: fileLength,
+        seq,
+        // The parent is a whole day of chat, so its timestamps bound the day
+        // rather than dating this file. Stamp the message that carried it,
+        // or every attachment sent that day sorts as if it arrived with the
+        // first message — and evidence shared in the evening reads as older
+        // than a document from that afternoon.
+        occurredAt: new Date(msg.timestamp * 1000).toISOString(),
+      };
       const info = (reason?: AttachmentInfo["reason"]): void => {
-        attachmentInfos.push({ filename, mimeType, size: fileLength, extracted: !reason, reason });
+        attachmentInfos.push({
+          filename,
+          mimeType,
+          size: fileLength,
+          extracted: !reason,
+          reason,
+          // A picture's own document holds no text, so its marker names it.
+          ...(reason && this.pictures?.isDescribed(externalId) ? { attachmentId } : {}),
+        });
       };
 
       // Terminal: the media is gone / never extractable. Render the placeholder
@@ -593,9 +696,23 @@ export class WhatsAppMessagesSource {
           continue;
         }
 
-        const result = await this.extractAttachment(dl.data, mimeType, {
-          maxTextLength: this.attachmentConfig.maxTextLength,
-        });
+        const { result, describe: worthDescribing } = await readAttachmentWithPicture(
+          { extractAttachment: this.extractAttachment, pictures: this.pictures },
+          {
+            externalId,
+            data: dl.data,
+            mimeType,
+            maxTextLength: this.attachmentConfig.maxTextLength,
+          },
+        );
+        if (worthDescribing) {
+          const described = buildMediaAttachmentDocument(parentDoc, filename, {
+            ...childMeta,
+            description: describe(msg),
+          });
+          record(msg, [described]);
+          describedDocs.push(described);
+        }
         if (!result) {
           // Downloaded but the extractor produced nothing (e.g. no OCR model
           // assigned yet, or the backend was down) — processing gap, not a lost
@@ -610,21 +727,10 @@ export class WhatsAppMessagesSource {
           continue;
         }
 
-        const baseId = deriveAttachmentStableId(filename, fileLength, mimeType);
-        const seq = seqByBase.get(baseId) ?? 0;
         seqByBase.set(baseId, seq + 1);
-        const attDocs = buildAttachmentDocuments(parentDoc, filename, result, {
-          mimeType,
-          sizeBytes: fileLength,
-          seq,
-          // The parent is a whole day of chat, so its timestamps bound the day
-          // rather than dating this file. Stamp the message that carried it,
-          // or every attachment sent that day sorts as if it arrived with the
-          // first message — and evidence shared in the evening reads as older
-          // than a document from that afternoon.
-          occurredAt: new Date(msg.timestamp * 1000).toISOString(),
-        });
-        attachmentDocs.push(...attDocs);
+        const read = buildAttachmentDocuments(parentDoc, filename, result, childMeta);
+        record(msg, read);
+        attachmentDocs.push(...read);
         if (result.extra?.ocrIncomplete === true) {
           // Keep the useful native PDF text, but leave the media enrolled for
           // retry so its scanned pages can be filled in after OCR recovers.
@@ -666,7 +772,7 @@ export class WhatsAppMessagesSource {
       parentDoc.metadata.extra = { ...parentDoc.metadata.extra, attachments: attachmentInfos };
     }
 
-    return attachmentDocs;
+    return withDescribedPictures(attachmentDocs, describedDocs);
   }
 
   /**

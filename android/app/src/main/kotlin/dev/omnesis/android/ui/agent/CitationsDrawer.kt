@@ -136,6 +136,9 @@ fun CitationsDrawer(
             val restingOffsetPx = (1f - (progressOverride ?: anim.value)) * panelWpx
             val offsetPx = (restingOffsetPx + dragOffset).coerceIn(0f, panelWpx)
             val progress = if (panelWpx > 0f) (panelWpx - offsetPx) / panelWpx else 0f
+            // The timeline is laid out even while closed; its pictures wait for the first look.
+            var seen by remember { mutableStateOf(progress > 0f) }
+            if (progress > 0f && !seen) seen = true
 
             // Per-event anchor frame, reported by each Timeline row in the drawer-root
             // coordinate space. Merged across recompositions so a brief un-render/re-render
@@ -286,6 +289,7 @@ fun CitationsDrawer(
                                     annotations = annotations,
                                     catalog = catalog,
                                     onOpenDocument = onOpenDocument,
+                                    showPictures = seen,
                                     modifier = Modifier.padding(
                                         start = OmTheme.spacing.sm,
                                         end = OmTheme.spacing.sm,

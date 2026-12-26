@@ -83,6 +83,7 @@ import {
   assemblyAiHeaders,
   assemblyAiRequestBody,
 } from "../transcribe/assemblyai-transcriber.js";
+import { detectDialect, isBackendFault } from "../image-search/dialects.js";
 import { InferenceHealth } from "./model-health.js";
 import type { OmnesisConfig } from "@omnesis/config";
 
@@ -217,6 +218,7 @@ type ChatBackendConfig = ResolvedHttpBackendConfig & { url: string };
  */
 const ROLE_TO_CATALOG_ROLE = {
   embedder: "embed",
+  "image-embedder": undefined,
   agent: undefined,
   "privacy-reviewer": undefined,
   transcriber: undefined,
@@ -340,6 +342,16 @@ const NATIVE_RUNTIMES: Partial<Record<CapabilityRole, readonly NativeRuntime[]>>
  * assignment regardless of `allowRemoteInference`, so an egress-off block is not
  * an actionable degradation for them.
  */
+/** Why a value that is not a declared HTTP backend cannot serve image search. */
+export const IMAGE_EMBEDDER_BACKEND_REASON =
+  "Image search needs a model served by a connected model server that embeds both pictures and text.";
+
+/** What a cloud account backend lacks for a role it cannot serve. */
+const MISSING_CAPABILITY: Partial<Record<CapabilityRole, string>> = {
+  embedder: "embedding vectors",
+  "image-embedder": "picture embedding",
+};
+
 const CLOUD_CAPABLE_ROLES = new Set<CapabilityRole>([
   "agent",
   "privacy-reviewer",
@@ -1178,8 +1190,10 @@ export class InferenceRegistry {
   }
 
   /**
-   * Whether an assignment may be written. Today only the transcriber is
-   * vetted: an HTTP backend is asked to transcribe one second of audio, and a
+   * Whether an assignment may be written. The image model is asked to embed a
+   * picture, and one that cannot is refused, as is anything but an HTTP
+   * backend. For the transcriber, an HTTP backend is asked to transcribe one
+   * second of audio, and a
    * backend that answers it cannot (no transcription endpoint, an unknown
    * model, a rejected key) is refused with that answer, so the operator learns
    * it at assignment time rather than from a log line after voice notes have
@@ -1192,8 +1206,13 @@ export class InferenceRegistry {
     role: CapabilityRole,
     value: AssignmentValue,
   ): Promise<{ ok: true } | { ok: false; reason: string }> {
-    if (role !== "transcriber" || value === null) return { ok: true };
+    if ((role !== "transcriber" && role !== "image-embedder") || value === null) {
+      return { ok: true };
+    }
     const resolved = this.resolveValue(role, value);
+    if (role === "image-embedder" && resolved.kind !== "http" && resolved.kind !== "unresolved") {
+      return { ok: false, reason: IMAGE_EMBEDDER_BACKEND_REASON };
+    }
     if (resolved.kind !== "http" || !resolved.model) return { ok: true };
     const verdict = await this.verifyModel(resolved.backendKey, resolved.model, role, {
       force: true,
@@ -1201,7 +1220,10 @@ export class InferenceRegistry {
     if (verdict.supported || verdict.inconclusive) return { ok: true };
     return {
       ok: false,
-      reason: `Backend "${resolved.backendKey}" cannot transcribe with ${resolved.model}: ${verdict.detail}`,
+      reason:
+        role === "transcriber"
+          ? `Backend "${resolved.backendKey}" cannot transcribe with ${resolved.model}: ${verdict.detail}`
+          : `Backend "${resolved.backendKey}" cannot search images with ${resolved.model}: ${verdict.detail}`,
     };
   }
 
@@ -1277,6 +1299,25 @@ export class InferenceRegistry {
           : fail("embeddings endpoint returned no vector");
       }
 
+      if (role === "image-embedder") {
+        const verdict = await detectDialect(model, post);
+        if (verdict.dialect) return ok("the model matched test pictures to their descriptions");
+        const { status, mismatched } = verdict;
+        if (mismatched) {
+          return fail(
+            "it embeds pictures and words here, but does not relate the two: test pictures did not match their descriptions. Check how the server runs it, or choose another model, such as Qwen3-VL-Embedding.",
+          );
+        }
+        // A key, a quota or a server still starting says nothing about the model.
+        return isBackendFault(status) && status !== 401 && status !== 403
+          ? inconclusive(`HTTP ${status}`)
+          : fail(
+              status === 401 || status === 403
+                ? `HTTP ${status}: the backend refused the key`
+                : "it does not embed pictures here. Choose a model that embeds both pictures and text, such as Qwen3-VL-Embedding.",
+            );
+      }
+
       if (
         role === "agent" ||
         role === "privacy-reviewer" ||
@@ -1318,7 +1359,9 @@ export class InferenceRegistry {
       const detail = err instanceof Error ? err.message : String(err);
       // No answer is not a refusal: the backend may be down, still loading
       // its model, or blocked by the URL policy until the operator allows it.
-      return role === "transcriber" ? inconclusive(detail) : fail(detail);
+      return role === "transcriber" || role === "image-embedder"
+        ? inconclusive(detail)
+        : fail(detail);
     }
   }
 
@@ -1607,6 +1650,7 @@ export class InferenceRegistry {
         if (role === "transcriber") return input.has("audio") && output.has("text");
         if (role === "ocr") return (input.has("image") || input.has("pdf")) && output.has("text");
         if (role === "embedder") return input.has("text") && output.has("text");
+        if (role === "image-embedder") return input.has("image") && input.has("text");
         if (!input.has("text") || !output.has("text")) return false;
         if (
           (role === "agent" || role === "background-agent" || role === "watch-compiler") &&
@@ -1963,7 +2007,7 @@ export class InferenceRegistry {
         model,
         allowRemoteInference,
         available: false,
-        reason: `Codex does not provide ${role === "embedder" ? "embedding vectors" : "audio transcription"}; assign a backend that supports "${role}"`,
+        reason: `Codex does not provide ${MISSING_CAPABILITY[role] ?? "audio transcription"}; assign a backend that supports "${role}"`,
       };
     }
     if (!model.trim()) {
@@ -1998,7 +2042,7 @@ export class InferenceRegistry {
       return {
         ...base,
         available: false,
-        reason: `Claude Code does not provide ${role === "embedder" ? "embedding vectors" : "audio transcription"}; assign a backend that supports "${role}"`,
+        reason: `Claude Code does not provide ${MISSING_CAPABILITY[role] ?? "audio transcription"}; assign a backend that supports "${role}"`,
       };
     }
     if (!model.trim()) {

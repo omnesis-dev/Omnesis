@@ -104,6 +104,7 @@ function FusionRow({ branch, report }) {
     if (report.bm25Weight != null) weights.push(`bm25=${report.bm25Weight}`);
     if (report.vectorWeight != null) weights.push(`vector=${report.vectorWeight}`);
     if (report.temporalWeight != null) weights.push(`time=${report.temporalWeight}`);
+    if (report.imageWeight != null) weights.push(`image=${report.imageWeight}`);
     const params = [];
     if (report.rrfK != null) params.push(`k=${report.rrfK}`);
     if (weights.length) params.push(weights.join(", "));
@@ -154,15 +155,17 @@ export function PipelineDebug({ response }) {
     ? { status: "ran", durationMs: timing.vectorMs, candidates: timing.vectorCandidates }
     : null);
   const temporalStage = stages?.temporal;
+  const imageStage = stages?.image;
   const fusionStage = stages?.fusion;
   const windows = query.temporal?.windows ?? [];
 
-  // Pick the last-visible stage in order [bm25, vector, temporal, fusion] so we
-  // draw "└─" instead of "├─" on the terminal row for a clean tree.
+  // Pick the last-visible stage in order [bm25, vector, temporal, image,
+  // fusion] so we draw "└─" instead of "├─" on the terminal row for a clean tree.
   const visibleStages = [
     bm25Stage ? "bm25" : null,
     vectorStage ? "vector" : null,
     temporalStage ? "temporal" : null,
+    imageStage ? "image" : null,
     fusionStage ? "fusion" : null,
   ].filter(Boolean);
   const lastStage = visibleStages[visibleStages.length - 1];
@@ -211,6 +214,7 @@ export function PipelineDebug({ response }) {
           <${StageRow} branch=${branch("bm25")} label=${t("debug.pipeline.stageBm25")} report=${bm25Stage} />
           <${StageRow} branch=${branch("vector")} label=${t("debug.pipeline.stageVector")} report=${vectorStage} modelId=${embeddingModel} />
           <${StageRow} branch=${branch("temporal")} label=${t("debug.pipeline.stageTemporal")} report=${temporalStage} />
+          <${StageRow} branch=${branch("image")} label=${t("debug.pipeline.stageImage")} report=${imageStage} />
           <${FusionRow} branch=${branch("fusion")} report=${fusionStage} />
           ${visibleStages.length === 0 && html`
             <div class="pipeline-row">

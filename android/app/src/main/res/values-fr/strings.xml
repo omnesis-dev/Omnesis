@@ -1908,6 +1908,42 @@
     <string name="add_source_scope_missing">Ce téléphone n’est pas autorisé à gérer les sources.</string>
     <string name="add_source_empty_body">Ajoutez ici votre première source.</string>
     <string name="add_source_use_different_creds">Modifier les identifiants</string>
+    <string name="document_picture_matched">Trouvé par l’image</string>
+    <string name="document_picture_of">Image de %1$s</string>
+    <string name="document_picture_enlarge">Agrandir l’image</string>
+    <string name="document_picture_close">Fermer</string>
+    <string name="image_search_unavailable">La recherche d’images ne fonctionne pas pour le moment.</string>
+    <string name="image_search_remote">Votre gateway envoie les petites copies à %1$s pour les rendre consultables par la recherche.</string>
+    <string name="image_search_previous_model">Jusqu’à la fin, les recherches utilisent encore le modèle précédent.</string>
+    <string name="image_search_remote_recipient">Votre gateway envoie les petites copies à %1$s, qui exécute %2$s.</string>
+    <string name="image_search_no_copies">Pas encore de petites copies. Les nouvelles images en reçoivent une lors de leur synchronisation ; resynchronisez une source pour inclure les anciennes.</string>
+    <string name="image_search_bytes">Les petites copies occupent %1$s sur votre gateway.</string>
+    <string name="image_search_confirm_title">Envoyer de petites copies de vos images à %1$s ?</string>
+    <string name="image_search_confirm_body">%1$s recevra la petite copie de chaque image conservée par Omnesis, y compris les photos du téléphone, les images des messages, e-mails et fichiers, et les captures de pages web, ainsi que les mots que vous recherchez. Les originaux ne sont pas envoyés.</string>
+    <string name="image_search_confirm_action">Envoyer les copies et utiliser</string>
+    <plurals name="image_search_indexing">
+        <item quantity="one">Image consultable par la recherche sur votre gateway, toutes sources confondues : %1$s sur %2$s</item>
+        <item quantity="other">Images consultables par la recherche sur votre gateway, toutes sources confondues : %1$s sur %2$s</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">%1$s image consultable par la recherche sur votre gateway, toutes sources confondues</item>
+        <item quantity="other">%1$s images consultables par la recherche sur votre gateway, toutes sources confondues</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">%1$s petite copie conservée. Choisissez un modèle pour la rendre consultable par la recherche.</item>
+        <item quantity="other">%1$s petites copies conservées. Choisissez un modèle pour les rendre consultables par la recherche.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">Le modèle n’a pas pu lire %1$s image.</item>
+        <item quantity="other">Le modèle n’a pas pu lire %1$s images.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">%1$s image correspond</item>
+        <item quantity="other">%1$s images correspondent</item>
+    </plurals>
+    <string name="search_pictures_show_only">Afficher seulement les images</string>
+    <string name="search_pictures_only">Seules les images sont affichées</string>
+    <string name="search_pictures_show_all">Afficher tous les résultats</string>
     <string name="source_admin_details">Détails</string>
     <string name="source_admin_device_offline">Hors ligne</string>
     <string name="source_admin_detach_shared_details">Si, au moment de l’opération, chaque appareil garde ses propres données, ce que cet appareil a envoyé est supprimé.</string>

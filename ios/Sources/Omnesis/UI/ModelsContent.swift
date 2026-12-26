@@ -12,6 +12,8 @@ struct ModelsContent: View {
     let overview: ModelsOverview
     /// Host capacity snapshot for the local-model fit badge (nil = no badge).
     var system: SystemInfo?
+    /// How far image search has got (nil from a gateway without it).
+    var imageSearch: ImageSearchStatus?
     /// Assign a model to a role; returns the banner text or throws.
     var onAssign: (String, ModelManagement.PickerOption) async throws -> String = { _, _ in "" }
     /// Clear a role; returns the banner text or throws.
@@ -91,6 +93,7 @@ struct ModelsContent: View {
                 cap: cap,
                 overview: overview,
                 system: system,
+                imageSearch: cap.role == ImageSearchProgressRows.role ? imageSearch : nil,
                 currentlyConfigured: cap.defaultsToAgent
                     ? !cap.followsAgent(in: overview)
                     : ModelManagement.isConfigured(overview.inference.assignments[cap.role]),
@@ -129,7 +132,12 @@ struct ModelsContent: View {
     @ViewBuilder
     private func capabilityRow(_ cap: CapabilityMeta) -> some View {
         let configurable = DecisionModelSetup.isConfigurable(cap, in: overview)
-        let row = ModelCapabilityRow(cap: cap, overview: overview, configurable: configurable)
+        let row = ModelCapabilityRow(
+            cap: cap,
+            overview: overview,
+            imageSearch: cap.role == ImageSearchProgressRows.role ? imageSearch : nil,
+            configurable: configurable
+        )
         if configurable {
             GroupedOpenRow {
                 outcome = nil
@@ -191,6 +199,7 @@ struct ModelsContent: View {
 private struct ModelCapabilityRow: View {
     let cap: CapabilityMeta
     let overview: ModelsOverview
+    var imageSearch: ImageSearchStatus?
     /// False for a role this app cannot configure.
     let configurable: Bool
 
@@ -205,6 +214,7 @@ private struct ModelCapabilityRow: View {
             shield: status.confidential ? .caption : nil,
             detail: lines([
                 status.state == .off ? nil : ModelManagement.capabilitySummary(cap, overview: overview),
+                imageSearch.flatMap { $0.state == .indexing || $0.state == .ready ? $0.summary : nil },
                 configurable ? nil : String(localized: "Configure this model from the portal."),
             ]),
             note: status.reason

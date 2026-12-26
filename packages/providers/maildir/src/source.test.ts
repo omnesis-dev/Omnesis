@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { resolveAttachmentConfig } from "@omnesis/core";
-import { expectUnchangedUpstreamIsNoOp } from "@omnesis/source-sdk/testing";
+import { expectUnchangedUpstreamIsNoOp, fakePictures } from "@omnesis/source-sdk/testing";
 import { MaildirSource } from "./source.js";
 import {
   createMailbox,
@@ -25,6 +25,7 @@ import {
 } from "./testing/maildir-writer.js";
 import { deniedFixturePaths } from "./testing/permission-fixture.js";
 import type { AttachmentExtractFn } from "@omnesis/core";
+import type { SourcePictures } from "@omnesis/source-sdk";
 import type { DocumentInput } from "@omnesis/types";
 import type { MaildirCursor, MaildirLimits } from "./source.js";
 import type { FixtureMessage } from "./testing/maildir-writer.js";
@@ -167,6 +168,7 @@ function makeSource(
     limits?: Partial<MaildirLimits>;
     dataCutoff?: string;
     extractAttachment?: AttachmentExtractFn;
+    pictures?: SourcePictures;
     attachmentsEnabled?: boolean;
     exclude?: string[];
     indexPath?: string;
@@ -184,6 +186,7 @@ function makeSource(
       { defaultEnabled: true },
     ),
     extractAttachment: opts.extractAttachment,
+    pictures: opts.pictures,
     limits: opts.limits,
   });
 }
@@ -1051,6 +1054,90 @@ describe("attachments", () => {
         reason: "extraction-failed",
       }),
     ]);
+  });
+});
+
+describe("pictures no text was read from", () => {
+  const withPicture = (messageId: string, content = "pixels") =>
+    message({
+      messageId,
+      subject: "Garden plans",
+      attachments: [{ filename: "plan.png", mimeType: "image/png", content }],
+    });
+  const noText: AttachmentExtractFn = () =>
+    Promise.resolve({ text: "", truncated: false, noText: true });
+  const noExtractor: AttachmentExtractFn = () =>
+    Promise.resolve({ text: "", truncated: false, noExtractor: true });
+  const children = (docs: Iterable<DocumentInput>) =>
+    [...docs].filter((d) => d.metadata.documentType === "attachment");
+
+  test.each([
+    ["OCR found none", noText, "no-text"],
+    ["no OCR is configured", noExtractor, "extraction-failed"],
+    ["the read failed", () => Promise.resolve(null), "extraction-failed"],
+  ])("become documents the snapshot names when %s", async (_name, extractAttachment, reason) => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", withPicture("one@example.org"));
+    const gateway = new FakeGateway();
+    const source = makeSource({ extractAttachment, pictures: fakePictures() });
+    const first = await gateway.cycle(source);
+    const [child] = children(first.emitted);
+    expect(child!.content).toMatch(/^Picture attached to "Garden plans" sent by /u);
+    expect(first.present).toContain(child!.externalId);
+    const email = first.emitted.find((d) => d.metadata.documentType === "email")!;
+    expect(email.metadata.extra?.attachments).toEqual([
+      expect.objectContaining({ extracted: false, reason, attachmentId: expect.any(String) }),
+    ]);
+
+    deliverMessage(inbox, "2.a.host", withPicture("two@example.org", "other pixels"));
+    const second = await gateway.cycle(source);
+    expect(children(second.emitted)).toHaveLength(1);
+    expect(second.present).toContain(child!.externalId);
+    expect(children(gateway.docs.values())).toHaveLength(2);
+  });
+
+  test("text read once their message changes replaces the line in place", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", withPicture("one@example.org", "Bed four: tomatoes"), {
+      flags: "S",
+    });
+    const gateway = new FakeGateway();
+    const pictures = fakePictures();
+    await gateway.cycle(makeSource({ extractAttachment: noExtractor, pictures }));
+    const [described] = children(gateway.docs.values());
+
+    renameSync(
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")),
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "FS")),
+    );
+    await gateway.cycle(makeSource({ extractAttachment: fakeExtract, pictures }));
+    expect(children(gateway.docs.values())).toEqual([
+      expect.objectContaining({
+        externalId: described!.externalId,
+        content: expect.stringContaining("Bed four: tomatoes"),
+      }),
+    ]);
+  });
+
+  test("stay markers when the host turns them down or keeps no small copies", async () => {
+    deliverMessage(folder("INBOX"), "1.a.host", withPicture("one@example.org"));
+    const results = [fakePictures(() => false), undefined].map((pictures, i) =>
+      new FakeGateway().cycle(
+        makeSource({
+          extractAttachment: noText,
+          pictures,
+          indexPath: join(scratch, `index-${i}.sqlite`),
+        }),
+      ),
+    );
+    for (const result of await Promise.all(results)) {
+      expect(result.emitted).toHaveLength(1);
+      const [marker] = result.emitted[0]!.metadata.extra?.attachments as Array<
+        Record<string, unknown>
+      >;
+      expect(marker).toMatchObject({ extracted: false, reason: "no-text" });
+      expect(marker!.attachmentId).toBeUndefined();
+    }
   });
 });
 

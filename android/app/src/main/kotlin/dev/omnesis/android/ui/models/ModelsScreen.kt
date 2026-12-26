@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.DocumentScanner
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Numbers
 import androidx.compose.material.icons.outlined.Shield
@@ -46,6 +47,7 @@ import dev.omnesis.android.transport.dto.CatalogEntry
 import dev.omnesis.android.transport.dto.CodexBackendStatus
 import dev.omnesis.android.transport.dto.CodexModelStatus
 import dev.omnesis.android.transport.dto.DownloadProgress
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.InferenceOverview
 import dev.omnesis.android.transport.dto.ManifestEntry
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
@@ -98,6 +100,7 @@ fun ModelsScreen(
     val behaviorError by vm.behaviorError.collectAsStateWithLifecycle()
     val behaviorStatus by vm.behaviorStatus.collectAsStateWithLifecycle()
     val behaviorEpoch by vm.behaviorEpoch.collectAsStateWithLifecycle()
+    val imageSearch by vm.imageSearch.collectAsStateWithLifecycle()
     val decision by decisionVm.state.collectAsStateWithLifecycle()
     LaunchedEffect(decisionVm) { decisionVm.changes.collect { vm.refresh() } }
     val decisionActions = remember(decisionVm, vm) {
@@ -138,6 +141,7 @@ fun ModelsScreen(
         onDismissNotice = vm::dismissNotice,
         decision = decision,
         decisionActions = decisionActions,
+        imageSearch = imageSearch,
     ) }
 }
 
@@ -177,6 +181,7 @@ fun ModelsContent(
     onDismissNotice: () -> Unit = {},
     decision: DecisionUiState = DecisionUiState(),
     decisionActions: DecisionActions = DecisionActions(),
+    imageSearch: ImageSearchStatus? = null,
 ) {
     var decisionOpen by remember { mutableStateOf(false) }
     GatewaySettingsScaffold(stringResource(R.string.models_title), onBack) { modifier ->
@@ -237,6 +242,7 @@ fun ModelsContent(
                 behaviorError = behaviorError,
                 behaviorStatus = behaviorStatus,
                 behaviorEpoch = behaviorEpoch,
+                imageSearch = imageSearch,
             )
         }
     }
@@ -379,6 +385,7 @@ object ModelCapabilityIcon {
         "shield-check" -> Icons.Outlined.Shield
         "mic" -> Icons.Outlined.Mic
         "scan-text" -> Icons.Outlined.DocumentScanner
+        "image" -> Icons.Outlined.Image
         else -> Icons.Outlined.SmartToy
     }
 }

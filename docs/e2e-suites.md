@@ -20,6 +20,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `sources-add-cli.e2e.test.ts` (the `cli` binary with no terminal against a real collector hosting the real Obsidian source on `MultiCollectorHarness`: `sources describe --json` names the keys, a missing setting, an unknown key and a refused folder each exit non-zero naming the fix and register nothing, and `--set` adds the vault unattended).
 
+- `image-search.e2e.test.ts` (on `MultiCollectorHarness` with two paired phones hosting one partitioned photo source and a loopback model server that embeds pictures and words: small copies are kept and nothing is embedded until a model is assigned; a photo whose text names nothing is found by what it shows, marked `imageMatch`, and an ordinary search brings up none; a photo arriving later is found; a changed model re-reads the kept copies while the previous one keeps answering; a restart asks the model about no picture again; reading all again; one phone deleting its copies leaves its photos and the other phone's copies; text results survive the model server going away).
+
 - `link-extraction.e2e.test.ts` (asserts linkBackfill + linkStatsRefresh populate `document_links` + `link_stats`).
 
 - `people-graph.e2e.test.ts` (asserts interactionScoresRefresh fires, mergeRulesEval propagates user-issued merges, autoDetect endpoint stays healthy).

@@ -392,6 +392,7 @@ private fun DocumentBody(
         ) {
             HeaderRow(doc, bundle.sourceDisplay)
             if (hasAnyFacts(bundle)) QuickFactsRow(bundle)
+            DocumentPicturesSection(bundle, readOnly, onOpenDocument)
         }
         return
     }
@@ -405,11 +406,19 @@ private fun DocumentBody(
     ) {
         HeaderRow(doc, bundle.sourceDisplay)
         if (hasAnyFacts(bundle)) QuickFactsRow(bundle)
+        DocumentPicturesSection(bundle, readOnly, onOpenDocument)
         if (continuation != null) DocumentPartBar(continuation, readOnly, onOpenDocument)
         if (doc.content.isNotBlank()) ContentSection(doc.content)
         if (continuation != null) DocumentPartBar(continuation, readOnly, onOpenDocument)
         Spacer(Modifier.height(40.dp))
     }
+}
+
+/** The document's own picture, then those of its attachments. Nothing when there are none. */
+@Composable
+private fun DocumentPicturesSection(bundle: DocumentBundle, readOnly: Boolean, onOpenDocument: (String) -> Unit) {
+    bundle.doc.preview?.let { DocumentPictureBanner(it, title = bundle.doc.title.ifBlank { "(untitled)" }) }
+    AttachmentPictures(bundle.attachments, onOpenDocument = { if (!readOnly) onOpenDocument(it) })
 }
 
 @Composable

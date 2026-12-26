@@ -119,7 +119,18 @@ class SearchClientTest {
         client().search("sample")
         val request = server.takeRequest()
         assertEquals("/search", request.path)
-        assertTrue(!request.body.readUtf8().contains("includeGraphContext"))
+        val body = request.body.readUtf8()
+        assertTrue(!body.contains("includeGraphContext"))
+        assertTrue(!body.contains("imagesOnly"))
+    }
+
+    @Test
+    fun a_search_for_pictures_only_says_so_and_reads_how_many_matched() = runTest {
+        server.enqueue(MockResponse().setBody("""{"results":[],"imageMatches":7}"""))
+        server.enqueue(MockResponse().setBody("""{"results":[]}"""))
+        assertEquals(7, client().search("sample", imagesOnly = true).imageMatches)
+        assertTrue(server.takeRequest().body.readUtf8().contains(""""imagesOnly":true"""))
+        assertEquals(null, client().search("sample").imageMatches)
     }
 
     @Test

@@ -1434,5 +1434,12 @@ export const content = {
   "content.document.parts.label": "Partes de este documento",
   "content.document.parts.position": "Parte {part} de {parts}",
   "content.document.parts.previous": "Parte anterior",
-  "content.document.parts.next": "Parte siguiente"
+  "content.document.parts.next": "Parte siguiente",
+  "content.resultCard.imageMatch": "Encontrado por la imagen",
+  "content.score.image": "Imagen: #{rank}",
+  "content.search.picturesMatch": { one: "{count} imagen coincide", other: "{count} imágenes coinciden" },
+  "content.search.picturesShowOnly": "Mostrar solo imágenes",
+  "content.search.picturesOnly": "Se muestran solo imágenes",
+  "content.search.picturesShowAll": "Mostrar todos los resultados",
+  "content.score.imageStrength": "Fuerza de la coincidencia: {strength}",
 };

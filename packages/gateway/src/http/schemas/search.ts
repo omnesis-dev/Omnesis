@@ -38,6 +38,13 @@ export const searchBody = z
       })
       .strict()
       .optional(),
+    // Per-request image-lane override, e.g. to compare results with and without it.
+    image: z
+      .object({ weight: z.number().min(0).max(10).optional() })
+      .strict()
+      .optional(),
+    // Only documents whose picture shows what the text describes.
+    imagesOnly: z.boolean().optional(),
   })
   .passthrough();
 export type SearchBody = z.infer<typeof searchBody>;

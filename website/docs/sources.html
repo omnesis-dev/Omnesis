@@ -399,8 +399,8 @@
                   <code>sips</code> and Quick Look, and the gateway keeps it as that document's
                   preview. A file still in iCloud gets its thumbnail once it is downloaded, and a
                   long history's thumbnails arrive a hundred per sync, newest first. Thumbnails are
-                  on by default; <em>Save previews</em>, under <strong>Settings…</strong> in the
-                  source's menu on the Sources page (<code
+                  on by default; <em>Keep small image copies</em>, under
+                  <strong>Settings…</strong> in the source's menu on the Sources page (<code
                     >sources.&lt;id&gt;.documentPreviews</code
                   >
                   in the configuration), turns them off for new files and keeps the ones already
@@ -2070,10 +2070,11 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 </td>
                 <td>
                   Text found in your photos and screenshots, recognized by on-device OCR, plus place
-                  names and scene labels derived on-device. Only that derived text is indexed — the
-                  image itself never leaves the phone. <a href="#several-devices">Per device</a>:
-                  each phone indexes its own library, so a photo synced to several phones through a
-                  cloud service appears once per phone.
+                  names and scene labels derived on-device. Only that derived text is sent, unless
+                  you turn on <a href="apps#photo-copies">Find photos by what they show</a>, which
+                  adds a small copy of each photo; the original never leaves the phone.
+                  <a href="#several-devices">Per device</a>: each phone indexes its own library, so
+                  a photo synced to several phones through a cloud service appears once per phone.
                 </td>
               </tr>
               <tr>

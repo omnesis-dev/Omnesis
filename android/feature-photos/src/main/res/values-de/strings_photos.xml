@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<resources>
+    <string name="photos_copies_title">Fotos nach ihrem Inhalt finden</string>
+    <string name="photos_copies_explained">Bewahrt eine kleine Kopie jedes Fotos auf Ihrem Gateway auf, damit Sie nach dem Inhalt suchen können. Die Originale bleiben auf diesem Telefon.</string>
+    <string name="photos_copies_remote">Ihr Gateway sendet die kleinen Kopien an %1$s, um sie durchsuchbar zu machen.</string>
+    <string name="photos_copies_no_model">Kleine Kopien werden aufbewahrt. Wählen Sie unter Einstellungen, Modelle ein Modell für die Bildsuche, um sie zu durchsuchen.</string>
+    <string name="photos_copies_unavailable">Die Bildsuche funktioniert gerade nicht.</string>
+    <string name="photos_copies_delete_title">Auch die kleinen Kopien löschen?</string>
+    <string name="photos_copies_delete">Kopien löschen</string>
+    <string name="photos_copies_keep">Kopien behalten</string>
+    <string name="photos_copies_cancel">Abbrechen</string>
+    <string name="photos_copies_deleting">Kleine Kopien werden gelöscht</string>
+    <string name="photos_how_it_works">Screenshots und Fotos werden auf diesem Telefon analysiert; der erkannte Text und die Metadaten gehen an Ihr Gateway. Kleine Kopien der Bilder werden nur gesendet, solange „Fotos nach ihrem Inhalt finden“ eingeschaltet ist. Die Originale bleiben auf diesem Telefon. Für Ortsnamen kann der Standortdienst Ihres Telefons verwendet werden. Die Mediathek wird schrittweise verarbeitet: Screenshots, neuere Fotos, dann der Rest.</string>
+    <string name="photos_copies_remote_recipient">Ihr Gateway sendet die kleinen Kopien an %1$s, wo %2$s läuft.</string>
+    <string name="photos_copies_cost">Jede Kopie ist etwa 60 KB groß. Vorhandene Fotos werden über WLAN gesendet, was Stunden oder Tage dauern kann.</string>
+    <string name="photos_copies_no_model_yet">Ihr Gateway hat noch kein Modell für die Bildsuche. Wählen Sie unter Modelle eines aus.</string>
+    <string name="photos_copies_unsupported">Dieses Gateway kann keine Bilder durchsuchen. Aktualisieren Sie es, um die kleinen Kopien zu nutzen.</string>
+    <string name="photos_copies_delete_body">Neue Fotos werden nicht mehr kopiert. Wenn Sie die Kopien löschen, lassen sich Fotos weiterhin über ihren Text finden, aber nicht über ihren Inhalt. Wenn Sie sie behalten, bleiben sie durchsuchbar.</string>
+    <string name="photos_copies_delete_now">Kleine Kopien löschen</string>
+    <string name="photos_copies_delete_now_title">Die kleinen Kopien löschen?</string>
+    <string name="photos_copies_delete_now_body">Fotos lassen sich weiterhin über ihren Text finden, aber nicht über ihren Inhalt.</string>
+    <string name="photos_copies_deletion_pending">Die kleinen Kopien werden gelöscht, sobald Ihr Gateway erreichbar ist.</string>
+    <string name="photos_copies_stop_note">Dies schließt kleine Kopien ein. Um sie zu löschen, schalten Sie zuerst „Fotos nach ihrem Inhalt finden“ aus.</string>
+    <string name="photos_copies_stop_note_off">Dies schließt kleine Kopien ein. Um sie zu löschen, verwenden Sie zuerst „Kleine Kopien löschen“.</string>
+    <string name="photos_copies_wait_wifi">Die übrigen werden gesendet, wenn dieses Telefon im WLAN ist.</string>
+    <string name="photos_copies_wait_storage">Auf Ihrem Gateway ist wenig Speicherplatz frei. Das Senden wird fortgesetzt, sobald Platz ist.</string>
+    <string name="photos_copies_wait_busy">Ihr Gateway ist ausgelastet. Das Senden wird gleich fortgesetzt.</string>
+    <string name="photos_copies_wait_unreachable">Ihr Gateway ist nicht erreichbar.</string>
+    <string name="photos_copies_wait_not_kept">Ihr Gateway ist so eingestellt, dass es keine kleinen Kopien von Fotos aufbewahrt.</string>
+    <string name="photos_copies_older_on_wifi">Ältere Fotos werden im WLAN gesendet.</string>
+    <string name="photos_how_it_works_without_copies">Screenshots und Fotos werden auf diesem Telefon analysiert; der erkannte Text und die Metadaten gehen an Ihr Gateway. Die Originale bleiben auf diesem Telefon. Für Ortsnamen kann der Standortdienst Ihres Telefons verwendet werden. Die Mediathek wird schrittweise verarbeitet: Screenshots, neuere Fotos, dann der Rest.</string>
+    <plurals name="photos_copies_sent">
+        <item quantity="one">%1$s von %2$s kleinen Kopie von diesem Telefon gesendet</item>
+        <item quantity="other">%1$s von %2$s kleinen Kopien von diesem Telefon gesendet</item>
+    </plurals>
+    <plurals name="photos_copies_indexing">
+        <item quantity="one">%1$s von %2$s Bild aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+        <item quantity="other">%1$s von %2$s Bildern aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+    </plurals>
+    <plurals name="photos_copies_ready">
+        <item quantity="one">%1$s Bild aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+        <item quantity="other">%1$s Bilder aus allen Quellen auf Ihrem Gateway durchsuchbar</item>
+    </plurals>
+</resources>

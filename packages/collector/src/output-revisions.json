@@ -18,7 +18,7 @@
     "filters": {}
   },
   "apple-imessage": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.chatIdentifier": 0,
       "people": 0
@@ -87,7 +87,7 @@
     }
   },
   "gmail": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.labelIds": 2,
       "people": 2
@@ -111,7 +111,7 @@
     }
   },
   "google-drive": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.folderIds": 2
     }
@@ -125,7 +125,7 @@
     "filters": {}
   },
   "imap": {
-    "revision": 2,
+    "revision": 3,
     "filters": {}
   },
   "immich": {
@@ -147,7 +147,7 @@
     "filters": {}
   },
   "maildir": {
-    "revision": 2,
+    "revision": 3,
     "filters": {}
   },
   "notion-databases": {
@@ -171,7 +171,7 @@
     "filters": {}
   },
   "onedrive": {
-    "revision": 2,
+    "revision": 3,
     "filters": {}
   },
   "openclaw": {
@@ -185,7 +185,7 @@
     }
   },
   "outlook-email": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.folderId": 2,
       "people": 2
@@ -236,7 +236,7 @@
     "filters": {}
   },
   "telegram-messages": {
-    "revision": 3,
+    "revision": 4,
     "filters": {
       "extra.chatId": 0
     }
@@ -250,7 +250,7 @@
     "filters": {}
   },
   "whatsapp-messages": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.chatJid": 0,
       "people": 0

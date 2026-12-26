@@ -1426,5 +1426,12 @@ export const content = {
   "content.document.parts.label": "此文档的各部分",
   "content.document.parts.position": "第 {part} 部分，共 {parts} 部分",
   "content.document.parts.previous": "上一部分",
-  "content.document.parts.next": "下一部分"
+  "content.document.parts.next": "下一部分",
+  "content.resultCard.imageMatch": "按图片匹配",
+  "content.score.image": "图片：#{rank}",
+  "content.search.picturesMatch": { other: "{count} 张图片匹配" },
+  "content.search.picturesShowOnly": "仅显示图片",
+  "content.search.picturesOnly": "当前仅显示图片",
+  "content.search.picturesShowAll": "显示全部结果",
+  "content.score.imageStrength": "匹配强度：{strength}",
 };

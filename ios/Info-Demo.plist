@@ -67,7 +67,7 @@
 	<key>NSMotionUsageDescription</key>
 	<string>Omnesis Demo reads the motion-activity history you enable and securely sends it to your paired gateway for your private search and analytics.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Omnesis Demo reads the photos you allow to extract text, captions, and metadata for your private search and analytics. Photos stay on your devices; extracted text and metadata are securely sent to your paired gateway.</string>
+	<string>Omnesis Demo reads the photos you allow to extract text, captions, and metadata for your private search and analytics. Your original photos stay on your devices. Extracted text and metadata are securely sent to your paired gateway, with a small copy of each photo only if you turn that on.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Omnesis Demo uses speech recognition to show your words as you dictate to the agent, a brief or Tell Omnesis, instead of typing.</string>
 	<key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>

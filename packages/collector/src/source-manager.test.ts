@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
@@ -1982,6 +1982,28 @@ describe("SourceManager", () => {
 
     expect(cleanupCalls).toContain("acct1");
     expect(cleanupContextCalls).toContainEqual({ accountId: "acct1", configDir: tmpDir });
+  });
+
+  test("removeSources() deletes the source's record of pictures, a switched-off source's too", async () => {
+    const config: CollectorInternalConfig = {
+      sources: {
+        "test-source:acct1": { enabled: false },
+        "test-source-sibling:acct1": { enabled: true },
+      },
+    };
+    const descriptors = testDescriptors.map((d) => ({ ...d, documentPreviews: true }));
+    const descriptor = descriptors.find((d) => String(d.id) === "test-source")!;
+    const manager = createManager(config, { descriptors });
+    await seedFromConfig(manager, config);
+    const stateDir = join(tmpDir, String(descriptor.provider.id), "acct1");
+    mkdirSync(stateDir, { recursive: true });
+    const own = join(stateDir, "pictures-test-source.db");
+    const siblings = join(stateDir, "pictures-test-source-sibling.db");
+    writeFileSync(own, "");
+    writeFileSync(siblings, "");
+    await manager.removeSources(["test-source:acct1"]);
+    expect(existsSync(own)).toBe(false);
+    expect(existsSync(siblings)).toBe(true);
   });
 
   test("removeSources() skips cleanupCredentials when a sibling source under the same provider+account remains", async () => {

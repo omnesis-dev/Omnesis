@@ -17,6 +17,7 @@ import {
   type Preset,
 } from "./ai-schema.js";
 import { backendOf, type ModelChoice } from "./ai-choices.js";
+import { IMAGE_ROLE, ImageSearch } from "./ai-images.js";
 import { paced } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
@@ -30,6 +31,7 @@ export type ConnectOutcome = "connected" | "refused" | "unreachable";
 /** The library's AI models and services, and every change to them. */
 export class AiSettings extends Model {
   readonly #app: App;
+  readonly images: ImageSearch;
   readonly #logos = new Set<string>();
   #overview: ModelsOverview | undefined;
   #credentials: readonly ModelCredential[] = [];
@@ -43,6 +45,7 @@ export class AiSettings extends Model {
   constructor(app: App) {
     super();
     this.#app = app;
+    this.images = this.adopt(new ImageSearch(app));
     this.every(
       1000,
       paced(
@@ -149,12 +152,16 @@ export class AiSettings extends Model {
       });
     }
     this.#chosen.set(role, Date.now());
-    await this.load();
+    await this.#reload(role);
   }
 
   async useNone(role: string): Promise<void> {
     await this.#configure({ assignments: { [role]: null } });
-    await this.load();
+    await this.#reload(role);
+  }
+
+  async #reload(role: string): Promise<void> {
+    await Promise.all([this.load(), role === IMAGE_ROLE && this.images.load()]);
   }
 
   async allowRemote(allow: boolean): Promise<void> {

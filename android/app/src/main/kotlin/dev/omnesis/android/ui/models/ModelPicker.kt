@@ -31,6 +31,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.CapabilityMeta
 import dev.omnesis.android.transport.dto.CatalogEntry
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.ModelBehaviorValues
 import dev.omnesis.android.transport.dto.ModelsOverview
 import dev.omnesis.android.transport.dto.RecentModelEntry
@@ -76,15 +77,22 @@ fun ModelPickerContent(
     behaviorError: String? = null,
     behaviorStatus: String? = null,
     behaviorEpoch: Int = 0,
+    imageSearch: ImageSearchStatus? = null,
     previewSelectedBackend: String? = null,
     previewSearch: String = "",
 ) {
     // The provider whose page is on screen; null on the first page.
     var provider by remember { mutableStateOf(previewSelectedBackend) }
     var showAddSheet by remember { mutableStateOf(false) }
-    val pickAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
+    // A model that would receive the small copies elsewhere, waiting for a yes.
+    var remoteImageModel by remember { mutableStateOf<ModelManagement.PickerOption?>(null) }
+    val applyAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
         provider = null
         onPick(option)
+    }
+    val pickAndReturn: (ModelManagement.PickerOption) -> Unit = { option ->
+        if (cap.role == IMAGE_EMBEDDER_ROLE && imageCopiesRecipient(option, overview) != null) remoteImageModel = option
+        else applyAndReturn(option)
     }
     val outcome: @Composable () -> Unit = { notice?.let { NoticeCard(it.text, it.ok, onDismissNotice) } }
     val back = { provider = null }
@@ -116,11 +124,20 @@ fun ModelPickerContent(
                     onSaveBehavior,
                     onBudgetBehavior,
                 )
-                RecentlyUsed(cap.role, overview, recent, busy, onPick)
+                if (cap.role == IMAGE_EMBEDDER_ROLE && imageSearch != null) ImageSearchProgress(imageSearch)
+                RecentlyUsed(cap.role, overview, recent, busy, pickAndReturn)
                 Providers(cap, overview, busy, onOpen = { provider = it }, onAddBackend = { showAddSheet = true })
                 ClearAssignment(cap, overview, currentlyConfigured, busy, onClear)
             }
         }
+    }
+
+    remoteImageModel?.let { option ->
+        RemoteImageModelDialog(
+            recipient = imageCopiesRecipient(option, overview) ?: option.label,
+            onConfirm = { remoteImageModel = null; applyAndReturn(option) },
+            onDismiss = { remoteImageModel = null },
+        )
     }
 
     if (showAddSheet) {

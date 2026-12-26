@@ -31,13 +31,22 @@ import {
   resolveAttachmentConfig,
   shouldExtractAttachment,
   resolveEffectiveMimeType,
+  attachmentDocumentIds,
   buildAttachmentDocuments,
+  buildMediaAttachmentDocument,
+  describeMessagePicture,
+  isShownInline,
   formatAttachmentMarkers,
   deriveAttachmentStableId,
   isInlineDecorationImage,
   DEFAULT_MAX_SIZE_BYTES,
 } from "@omnesis/core";
-import { makeCursorValidator, applyDataCutoff, decodeBoundedBase64 } from "@omnesis/source-sdk";
+import {
+  makeCursorValidator,
+  applyDataCutoff,
+  decodeBoundedBase64,
+  readAttachmentWithPicture,
+} from "@omnesis/source-sdk";
 import {
   SourceId,
   ProviderId,
@@ -103,6 +112,7 @@ import type {
   SyncResult,
   HistoryCoverage,
   SyncRun,
+  SourcePictures,
 } from "@omnesis/source-sdk";
 import type { DocumentInput, FilterListItem } from "@omnesis/types";
 
@@ -283,6 +293,8 @@ export interface GmailSourceOptions {
   isTranscriptionVocabularyEnabled?: () => boolean;
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   /** Paces this account's Gmail requests. Defaults to the per-user budget. */
   quota?: QuotaPacer;
   /**
@@ -390,6 +402,7 @@ export class GmailSource {
   private dataCutoff?: Date;
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
+  private pictures?: SourcePictures;
   private labelMap: Map<string, string> | null = null;
   private labelMapFetchedAt = 0;
   /** The ids of the account's labels a filter can name, as of the last listing. */
@@ -458,6 +471,7 @@ export class GmailSource {
     this.isTranscriptionVocabularyEnabled = opts?.isTranscriptionVocabularyEnabled ?? (() => false);
     this.attachmentConfig = opts?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = opts?.extractAttachment;
+    this.pictures = opts?.pictures;
     this.indexDrafts = opts?.indexDrafts ?? true;
     this.draftIdentities = new GmailDraftIdentities(
       this.providerId,
@@ -2019,13 +2033,17 @@ export class GmailSource {
     };
 
     const documents: DocumentInput[] = [emailDoc];
-    for (const child of attachments.children) {
+    for (const { filename, result, mimeType, sizeBytes, seq } of attachments.children) {
+      const meta = { mimeType, sizeBytes, seq };
       documents.push(
-        ...buildAttachmentDocuments(emailDoc, child.filename, child.result, {
-          mimeType: child.mimeType,
-          sizeBytes: child.sizeBytes,
-          seq: child.seq,
-        }),
+        ...(result
+          ? buildAttachmentDocuments(emailDoc, filename, result, meta)
+          : [
+              buildMediaAttachmentDocument(emailDoc, filename, {
+                ...meta,
+                description: describeMessagePicture(emailDoc),
+              }),
+            ]),
       );
     }
     return { documents, ...received };
@@ -2040,6 +2058,9 @@ export class GmailSource {
    * read and adds nothing the message does not already say: a signature sent
    * as an image can carry the only copy of a phone number or an address. A
    * text attachment is read in the charset its part declares.
+   *
+   * A picture no text was read from is a child too, without a `result`, when
+   * the host's `pictures` finds it worth keeping.
    */
   private async readAttachments(
     messageId: string,
@@ -2053,7 +2074,8 @@ export class GmailSource {
       mimeType: string;
       sizeBytes: number | null;
       seq: number;
-      result: NonNullable<Awaited<ReturnType<AttachmentExtractFn>>>;
+      /** Absent for a picture that has a document though it holds no text. */
+      result?: NonNullable<Awaited<ReturnType<AttachmentExtractFn>>>;
     }>;
   }> {
     const infos: AttachmentInfo[] = [];
@@ -2091,9 +2113,17 @@ export class GmailSource {
           continue;
         }
         const typed = part.charset ? `${mimeType}; charset=${part.charset}` : mimeType;
-        const result = await this.extractAttachment(data, typed, {
-          maxTextLength: this.attachmentConfig.maxTextLength,
-        });
+        const attachmentId = deriveAttachmentStableId(part.filename, part.size, mimeType, seq);
+        const { result, describe } = await readAttachmentWithPicture(
+          { extractAttachment: this.extractAttachment, pictures: this.pictures },
+          {
+            externalId: attachmentDocumentIds(messageId, attachmentId)[0]!,
+            data,
+            mimeType: typed,
+            maxTextLength: this.attachmentConfig.maxTextLength,
+            inline: isShownInline(part.contentId, html),
+          },
+        );
         if (decoration && !(result && !result.noText && addsToMessage(result.text, messageText))) {
           continue;
         }
@@ -2104,6 +2134,10 @@ export class GmailSource {
         } else {
           info = { ...base, extracted: true };
           children.push({ filename: part.filename, mimeType, sizeBytes: part.size, seq, result });
+        }
+        if (describe) {
+          info.attachmentId = attachmentId;
+          children.push({ filename: part.filename, mimeType, sizeBytes: part.size, seq });
         }
       } catch (err) {
         // A transient non-OCR extraction failure must fail the page so it

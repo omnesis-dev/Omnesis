@@ -117,6 +117,9 @@ struct PersonDocumentsSection: View {
                 metaRow(doc: doc, roles: entry.roles)
             }
             Spacer(minLength: 8)
+            if let preview = doc?.preview {
+                DocumentPreviewThumbnail(preview: preview, subject: DocumentPreviewSubject(documentType: doc?.documentType))
+            }
             Image(systemName: "chevron.right")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.textMuted)

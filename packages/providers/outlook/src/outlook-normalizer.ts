@@ -9,19 +9,28 @@ import {
   extractPhonesFromText,
   shouldExtractAttachment,
   resolveEffectiveMimeType,
+  attachmentDocumentIds,
   buildAttachmentDocuments,
+  buildMediaAttachmentDocument,
+  describeMessagePicture,
+  isShownInline,
   formatAttachmentMarkers,
   htmlToMarkdown,
   deriveAttachmentStableId,
   isTransientSyncError,
 } from "@omnesis/core";
-import { decodeBoundedBase64 } from "@omnesis/source-sdk";
+import {
+  decodeBoundedBase64,
+  readAttachmentWithPicture,
+  withDescribedPictures,
+} from "@omnesis/source-sdk";
 import type {
   AttachmentInfo,
   AttachmentExtractionConfig,
   AttachmentExtractFn,
   ExtractionResult,
 } from "@omnesis/core";
+import type { SourcePictures } from "@omnesis/source-sdk";
 import type {
   DocumentInput,
   PersonMention,
@@ -56,6 +65,8 @@ export interface NormalizerDeps {
   sourceId: SourceIdType;
   attachmentConfig: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   graph: GraphClient;
 }
 
@@ -176,6 +187,8 @@ export async function normalizeMessage(
     mimeType: string;
     sizeBytes: number;
   }[] = [];
+  // Pictures that have a document though no text was read from them.
+  const describedPictures: Omit<(typeof attachmentDocs)[number], "extractionResult">[] = [];
 
   if (deps.attachmentConfig.enabled && deps.extractAttachment && msg.hasAttachments) {
     try {
@@ -228,9 +241,29 @@ export async function normalizeMessage(
             });
             continue;
           }
-          const result = await deps.extractAttachment(data, contentType, {
-            maxTextLength: deps.attachmentConfig.maxTextLength,
-          });
+          // A picture's own document has the id of the first file with its
+          // name, size and type; a twin that held text takes it instead.
+          const attachmentId = deriveAttachmentStableId(att.name, att.size, contentType);
+          const { result, describe } = await readAttachmentWithPicture(
+            { extractAttachment: deps.extractAttachment, pictures: deps.pictures },
+            {
+              externalId: attachmentDocumentIds(msg.id, attachmentId)[0]!,
+              data,
+              mimeType: contentType,
+              maxTextLength: deps.attachmentConfig.maxTextLength,
+              inline: isShownInline(
+                att.contentId ?? undefined,
+                msg.body?.contentType === "html" ? msg.body.content : undefined,
+              ),
+            },
+          );
+          if (describe) {
+            describedPictures.push({
+              filename: att.name,
+              mimeType: contentType,
+              sizeBytes: att.size,
+            });
+          }
 
           if (result?.noText) {
             attachmentInfos.push({
@@ -239,6 +272,7 @@ export async function normalizeMessage(
               size: att.size,
               extracted: false,
               reason: "no-text",
+              ...(describe ? { attachmentId } : {}),
             });
           } else if (result) {
             attachmentInfos.push({
@@ -260,6 +294,7 @@ export async function normalizeMessage(
               size: att.size,
               extracted: false,
               reason: "extraction-failed",
+              ...(describe ? { attachmentId } : {}),
             });
           }
         } catch (err) {
@@ -346,7 +381,7 @@ export async function normalizeMessage(
     sourceUpdatedAt: msg.lastModifiedDateTime ?? msg.receivedDateTime,
   };
 
-  const result: DocumentInput[] = [emailDoc];
+  const result: DocumentInput[] = [];
   const seqByBase = new Map<string, number>();
   for (const pending of attachmentDocs) {
     const baseId = deriveAttachmentStableId(pending.filename, pending.sizeBytes, pending.mimeType);
@@ -361,5 +396,11 @@ export async function normalizeMessage(
     );
   }
 
-  return result;
+  const described = describedPictures.map(({ filename, ...meta }) =>
+    buildMediaAttachmentDocument(emailDoc, filename, {
+      ...meta,
+      description: describeMessagePicture(emailDoc),
+    }),
+  );
+  return [emailDoc, ...withDescribedPictures(result, described)];
 }

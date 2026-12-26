@@ -12,6 +12,7 @@ struct DesktopPersonDocument: Identifiable, Equatable {
     let roles: [String]
     var documentType: String?
     var createdAt: String?
+    var preview: DocumentPreview?
     /// Everyone else on the document, as small avatars beside it, and how many people it has in all.
     var others: [DesktopDocumentPeopleSummary.Person] = []
     var peopleTotal = 0
@@ -191,9 +192,10 @@ final class DesktopPersonModel {
         let sourceId: String?
         let createdAt: String?
         let documentType: String?
+        let preview: DocumentPreview?
 
         private enum CodingKeys: String, CodingKey {
-            case title, metadata
+            case title, metadata, preview
             case sourceId = "source_id"
             case createdAt = "source_created_at"
         }
@@ -203,6 +205,7 @@ final class DesktopPersonModel {
             title = try container.decodeIfPresent(String.self, forKey: .title)
             sourceId = try container.decodeIfPresent(String.self, forKey: .sourceId)
             createdAt = try container.decodeIfPresent(String.self, forKey: .createdAt)
+            preview = try container.decodeIfPresent(DocumentPreview.self, forKey: .preview)
             var metadata: JSONValue?
             if let text = try? container.decodeIfPresent(String.self, forKey: .metadata), let data = text.data(using: .utf8) {
                 metadata = try? JSONDecoder().decode(JSONValue.self, from: data)
@@ -238,7 +241,7 @@ final class DesktopPersonModel {
                 let others = (summary?.people ?? []).filter { $0.personId != id }
                 return DesktopPersonDocument(
                     id: entry.id, title: row?.title.flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled", sourceId: row?.sourceId,
-                    roles: entry.roles, documentType: row?.documentType, createdAt: row?.createdAt,
+                    roles: entry.roles, documentType: row?.documentType, createdAt: row?.createdAt, preview: row?.preview,
                     others: Array(Set(others)).sorted { $0.canonicalName < $1.canonicalName },
                     peopleTotal: max(0, (summary?.total ?? 0) - ((summary?.people ?? []).contains { $0.personId == id } ? 1 : 0))
                 )

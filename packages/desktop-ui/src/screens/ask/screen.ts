@@ -9,6 +9,7 @@ import { firstSource } from "../first-source.js";
 import { showSettings } from "../links.js";
 import { placeTitles } from "../titles.js";
 import { Chat, type ModelInfo, type Origin } from "./chat.js";
+import { CitedPictures } from "./cited-pictures.js";
 import { composerView } from "./composer-view.js";
 import { sourcesView } from "./sources-view.js";
 import { documents, researchView, TurnsView } from "./turns-view.js";
@@ -33,6 +34,8 @@ export class AskScreen extends Screen {
   readonly #app: App;
   readonly #chat: Chat;
   readonly #turns: TurnsView;
+  readonly #pictures: CitedPictures;
+  #cited: readonly Evidence[] = [];
   #sourcesOpen = false;
   #sources: { readonly evidence: readonly Evidence[]; readonly node: UiNode } | undefined;
 
@@ -56,6 +59,24 @@ export class AskScreen extends Screen {
         this.#sources = undefined;
       }),
     );
+    this.#pictures = new CitedPictures(app);
+    this.own(() => this.#pictures.dispose());
+    this.own(
+      this.#pictures.subscribe(() => {
+        this.#sources = undefined;
+        this.changed();
+      }),
+    );
+    const followEvidence = (): void => {
+      const { items } = this.#chat.transcript.evidence;
+      if (items === this.#cited) return;
+      this.#cited = items;
+      this.#pictures.load(
+        items.flatMap((item) => ("document" in item ? item.document.ref.documentId : [])),
+      );
+    };
+    this.own(this.#chat.subscribe(followEvidence));
+    followEvidence();
     let provider: string | undefined;
     const followModel = (): void => {
       const next = this.#chat.model?.providerId;
@@ -222,7 +243,7 @@ export class AskScreen extends Screen {
 
   #evidence(evidence: readonly Evidence[]): UiNode {
     if (this.#sources?.evidence !== evidence) {
-      this.#sources = { evidence, node: sourcesView(this.#app, evidence) };
+      this.#sources = { evidence, node: sourcesView(this.#app, evidence, this.#pictures) };
     }
     return this.#sources.node;
   }

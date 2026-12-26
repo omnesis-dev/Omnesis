@@ -1908,6 +1908,42 @@
     <string name="add_source_scope_missing">This phone is not allowed to manage sources.</string>
     <string name="add_source_empty_body">Add your first source from here.</string>
     <string name="add_source_use_different_creds">Change the credentials</string>
+    <string name="document_picture_matched">Matched by image</string>
+    <string name="document_picture_of">Picture of %1$s</string>
+    <string name="document_picture_enlarge">Enlarge the picture</string>
+    <string name="document_picture_close">Close</string>
+    <string name="image_search_unavailable">Image search is not working right now.</string>
+    <string name="image_search_remote">Your gateway sends the small copies to %1$s to make them searchable.</string>
+    <string name="image_search_previous_model">Searches still use the previous model until this finishes.</string>
+    <string name="image_search_remote_recipient">Your gateway sends the small copies to %1$s, which runs %2$s.</string>
+    <string name="image_search_no_copies">No small copies yet. New pictures get one as they sync; resync a source to include older ones.</string>
+    <string name="image_search_bytes">Small copies use %1$s on your gateway.</string>
+    <string name="image_search_confirm_title">Send small copies of your images to %1$s?</string>
+    <string name="image_search_confirm_body">%1$s will receive the small copy of every image Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent.</string>
+    <string name="image_search_confirm_action">Send copies and use</string>
+    <plurals name="image_search_indexing">
+        <item quantity="one">%1$s of %2$s image searchable on your gateway, from all sources</item>
+        <item quantity="other">%1$s of %2$s images searchable on your gateway, from all sources</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">%1$s image searchable on your gateway, from all sources</item>
+        <item quantity="other">%1$s images searchable on your gateway, from all sources</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">%1$s small copy kept. Choose a model to search it.</item>
+        <item quantity="other">%1$s small copies kept. Choose a model to search them.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">The model could not read %1$s image.</item>
+        <item quantity="other">The model could not read %1$s images.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">%1$s picture matches</item>
+        <item quantity="other">%1$s pictures match</item>
+    </plurals>
+    <string name="search_pictures_show_only">Show only pictures</string>
+    <string name="search_pictures_only">Showing only pictures</string>
+    <string name="search_pictures_show_all">Show all results</string>
     <string name="source_admin_details">Details</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">If each device keeps its own data by the time this runs, what this device sent is deleted.</string>

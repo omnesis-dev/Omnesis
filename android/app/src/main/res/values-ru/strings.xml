@@ -1942,6 +1942,52 @@
     <string name="add_source_scope_missing">Этому телефону не разрешено управлять источниками.</string>
     <string name="add_source_empty_body">Добавьте здесь свой первый источник.</string>
     <string name="add_source_use_different_creds">Изменить учётные данные</string>
+    <string name="document_picture_matched">Найдено по изображению</string>
+    <string name="document_picture_of">Изображение: %1$s</string>
+    <string name="document_picture_enlarge">Увеличить изображение</string>
+    <string name="document_picture_close">Закрыть</string>
+    <string name="image_search_unavailable">Поиск по изображениям сейчас не работает.</string>
+    <string name="image_search_remote">Ваш gateway отправляет маленькие копии на %1$s, чтобы по ним можно было искать.</string>
+    <string name="image_search_previous_model">Пока это не завершится, поиск использует предыдущую модель.</string>
+    <string name="image_search_remote_recipient">Ваш gateway отправляет маленькие копии на %1$s, где работает %2$s.</string>
+    <string name="image_search_no_copies">Маленьких копий пока нет. Новые изображения получают копию при синхронизации; синхронизируйте источник заново, чтобы добавить старые.</string>
+    <string name="image_search_bytes">Маленькие копии занимают %1$s на вашем gateway.</string>
+    <string name="image_search_confirm_title">Отправлять маленькие копии ваших изображений на %1$s?</string>
+    <string name="image_search_confirm_body">%1$s получит маленькую копию каждого изображения, которое хранит Omnesis, включая фото с телефона, изображения из сообщений, писем и файлов и снимки веб-страниц, а также слова, которые вы ищете. Оригиналы не отправляются.</string>
+    <string name="image_search_confirm_action">Отправлять копии и использовать</string>
+    <plurals name="image_search_indexing">
+        <item quantity="one">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="few">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="many">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+        <item quantity="other">Изображений доступно для поиска на вашем gateway из всех источников: %1$s из %2$s</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="one">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="few">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="many">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+        <item quantity="other">Изображений доступно для поиска на вашем gateway из всех источников: %1$s</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="one">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+        <item quantity="few">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+        <item quantity="many">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+        <item quantity="other">Маленьких копий сохранено: %1$s. Выберите модель, чтобы искать по ним.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="one">Модель не смогла прочитать %1$s изображение.</item>
+        <item quantity="few">Модель не смогла прочитать %1$s изображения.</item>
+        <item quantity="many">Модель не смогла прочитать %1$s изображений.</item>
+        <item quantity="other">Модель не смогла прочитать %1$s изображения.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="one">Подходит %1$s изображение</item>
+        <item quantity="few">Подходят %1$s изображения</item>
+        <item quantity="many">Подходит %1$s изображений</item>
+        <item quantity="other">Подходят %1$s изображения</item>
+    </plurals>
+    <string name="search_pictures_show_only">Показать только изображения</string>
+    <string name="search_pictures_only">Показаны только изображения</string>
+    <string name="search_pictures_show_all">Показать все результаты</string>
     <string name="source_admin_details">Подробности</string>
     <string name="source_admin_device_offline">Не в сети</string>
     <string name="source_admin_detach_shared_details">Если к этому моменту каждое устройство хранит собственные данные, отправленное этим устройством будет удалено.</string>

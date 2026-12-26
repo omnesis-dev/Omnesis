@@ -150,7 +150,10 @@ struct DesktopPersonDocumentsSection: View {
             title: document.title, detail: Self.detail(document, sourceName: source?.name),
             art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), action: { open(document) }
         ) {
-            DesktopPersonBubbles(people: document.others, total: document.peopleTotal, open: openPerson)
+            HStack(spacing: DesktopDesignTokens.Space.small) {
+                DesktopPersonBubbles(people: document.others, total: document.peopleTotal, open: openPerson)
+                DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
+            }
         }
         .accessibilityIdentifier("person-document-" + document.id)
     }

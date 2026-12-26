@@ -89,9 +89,11 @@ export function dedupeByContentHashWith(
   const deduped: SearchResultItem[] = [];
   for (const result of results) {
     const hash = hashByDoc[result.documentId];
-    if (hash === undefined) {
+    if (hash === undefined || result.imageMatch) {
       // No indexed_documents row — fresh ingest, not yet indexed.
       // Pass through; we can't classify it as a duplicate of anything.
+      // Nor a result its picture matched: ten photos of one email read the
+      // same as text and show ten different things.
       deduped.push(result);
       if (deduped.length >= limit) break;
       continue;

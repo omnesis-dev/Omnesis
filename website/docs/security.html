@@ -181,11 +181,13 @@
           machines, and recovery.
         </p>
         <p>
-          Document previews — the page screenshots a browser sends and the thumbnails a Mac
-          collector makes of iMessage photos, videos and PDFs — live in the gateway's preview store
-          (<code>previews.db</code>). When encryption at rest is enabled, this store is encrypted
-          under its own key like the other databases. A thumbnail is served only while its document
-          is readable, and is deleted with it.
+          Document previews — the page screenshots a browser sends, the small copies of photos and
+          picture attachments, and the thumbnails a Mac collector makes of videos and PDFs — live in
+          the gateway's preview store (<code>previews.db</code>), with the vectors image search
+          makes from them. Small copies are at most 768 pixels a side and carry no location or
+          camera data. When encryption at rest is enabled, this store is encrypted under its own key
+          like the other databases. A thumbnail is served only while its document is readable, and
+          is deleted with it.
         </p>
 
         <p>
@@ -398,7 +400,10 @@
           owner-only temporary folder that is removed once the image is read back. Its thumbnail
           record (<code>imessage-previews.db</code>, in the source's state folder, owner-only) is
           not encrypted: it holds no images, but it names each attachment and the conversation and
-          day it belongs to. Deleting a file is not secure erasure.
+          day it belongs to. The collector's records of the pictures it handled
+          (<code>pictures-*.db</code>, in each account's state folder, owner-only) are not encrypted
+          either: they hold item ids and file hashes, and no image or text. Deleting a file is not
+          secure erasure.
         </p>
         <p>
           The source originals Omnesis reads, logs, filesystem snapshots and swap are outside

@@ -3,7 +3,7 @@
 
 import { makeCursorValidator } from "@omnesis/source-sdk";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
-import type { SyncCursor } from "@omnesis/source-sdk";
+import type { SyncCursor, SourcePictures } from "@omnesis/source-sdk";
 
 export const PAGE_SIZE = 100;
 
@@ -118,6 +118,8 @@ export interface GraphFileAttachment {
   contentType: string;
   size: number;
   contentBytes: string;
+  /** The id the message's HTML names this file by when it shows it in the body. */
+  contentId?: string | null;
 }
 
 /**
@@ -180,6 +182,8 @@ export interface OutlookEmailCursor extends SyncCursor {
 export interface OutlookEmailSourceOptions {
   attachmentConfig?: AttachmentExtractionConfig;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
 }
 
 export function isOutlookEmailCursor(v: unknown): v is OutlookEmailCursor {

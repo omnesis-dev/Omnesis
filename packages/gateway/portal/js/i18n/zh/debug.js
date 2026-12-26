@@ -669,5 +669,6 @@ export const debug = {
   "debug.cognition.ledgerRun": "运行 ",
   "debug.cognition.loadMoreLedgerEntries": "加载更多台账条目",
   "debug.cognition.filterAllKinds": "所有类型",
-  "debug.cognition.provenanceNotRecorded": "未记录 — 早于运行归属功能（{runId}）"
+  "debug.cognition.provenanceNotRecorded": "未记录 — 早于运行归属功能（{runId}）",
+  "debug.pipeline.stageImage": "图片",
 };

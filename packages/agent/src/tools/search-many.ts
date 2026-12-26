@@ -14,6 +14,7 @@ import { z } from "zod";
 
 import { runBatch, BATCH_MAX_ITEMS, type BatchChild } from "./batch.js";
 import {
+  IMAGE_SEARCH_HINT,
   buildSearchDocumentsArgsSchema,
   createSearchDocumentsTool,
   type SearchToolDeps,
@@ -43,7 +44,8 @@ export function createSearchManyTool(deps: SearchToolDeps): ToolHandle {
       "Search the user's indexed documents with SEVERAL queries at once, " +
       "concurrently, in one round-trip. Put each distinct query in `queries`; " +
       "prefer this over issuing separate searches. Returns one result per " +
-      "query in order. Use fetch_many to read full bodies of the hits.",
+      "query in order. Use fetch_many to read full bodies of the hits. " +
+      IMAGE_SEARCH_HINT,
     schema,
     summarize(args: unknown): string | undefined {
       const q = (args as { queries?: unknown[] } | null)?.queries;

@@ -288,11 +288,18 @@ export function createGatewaySearchPort(
           ? undefined
           : (response.timing.bm25Candidates ?? 0) + (response.timing.vectorCandidates ?? 0) ||
             undefined,
+        ...(results.some((ref) => ref.imageMatch) ? { note: IMAGE_MATCH_NOTE } : {}),
         results,
       };
     },
   };
 }
+
+/** Sent with results that hold a picture match: the model reads text, never the picture. */
+const IMAGE_MATCH_NOTE =
+  "An image model judged the pictures of hits with imageMatch similar to the query; it can be " +
+  "wrong, and you cannot see them. Say that they may show it, show them so the user can check, " +
+  "and do not describe what is in them.";
 
 const NO_AUTHORIZED_SOURCE_ID = "\u0000omnesis:no-authorized-source";
 
@@ -416,6 +423,7 @@ function searchResultToDocRef(
     people: item.author ? [item.author] : undefined,
     unitName: unitNameFor(syncStatus, item.sourceId),
     ...(includeGraphContext && item.provenance ? { provenance: item.provenance } : {}),
+    ...(item.imageMatch ? { imageMatch: true } : {}),
   };
   // refCount is computed for free by the ref-count search stage; surface it to
   // the agent only under the adjacency gate. Sparse by construction —

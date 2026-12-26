@@ -1891,6 +1891,37 @@
     <string name="add_source_scope_missing">이 휴대폰은 소스를 관리할 수 없습니다.</string>
     <string name="add_source_empty_body">여기에서 첫 소스를 추가하세요.</string>
     <string name="add_source_use_different_creds">자격 증명 변경</string>
+    <string name="document_picture_matched">이미지로 찾음</string>
+    <string name="document_picture_of">%1$s 이미지</string>
+    <string name="document_picture_enlarge">이미지 확대</string>
+    <string name="document_picture_close">닫기</string>
+    <string name="image_search_unavailable">지금은 이미지 검색이 작동하지 않습니다.</string>
+    <string name="image_search_remote">gateway가 작은 사본을 %1$s(으)로 보내 검색할 수 있게 합니다.</string>
+    <string name="image_search_previous_model">완료될 때까지 검색에는 이전 모델이 사용됩니다.</string>
+    <string name="image_search_remote_recipient">gateway가 작은 사본을 %1$s(으)로 보내며, 그곳에서 %2$s 모델이 실행됩니다.</string>
+    <string name="image_search_no_copies">아직 작은 사본이 없습니다. 새 이미지는 동기화될 때 사본이 만들어집니다. 이전 이미지를 포함하려면 소스를 다시 동기화하세요.</string>
+    <string name="image_search_bytes">작은 사본이 gateway에서 %1$s를 사용합니다.</string>
+    <string name="image_search_confirm_title">이미지의 작은 사본을 %1$s(으)로 보내시겠습니까?</string>
+    <string name="image_search_confirm_body">%1$s은(는) Omnesis가 보관하는 모든 이미지의 작은 사본(휴대전화 사진, 메시지·이메일·파일의 이미지, 웹페이지 스크린샷 포함)과 검색어를 받습니다. 원본은 전송되지 않습니다.</string>
+    <string name="image_search_confirm_action">사본을 보내고 사용</string>
+    <plurals name="image_search_indexing">
+        <item quantity="other">gateway에서 모든 소스의 이미지 %1$s/%2$s개 검색 가능</item>
+    </plurals>
+    <plurals name="image_search_ready">
+        <item quantity="other">gateway에서 모든 소스의 이미지 %1$s개 검색 가능</item>
+    </plurals>
+    <plurals name="image_search_kept">
+        <item quantity="other">작은 사본 %1$s개를 보관 중입니다. 검색하려면 모델을 선택하세요.</item>
+    </plurals>
+    <plurals name="image_search_failed">
+        <item quantity="other">모델이 이미지 %1$s개를 읽지 못했습니다.</item>
+    </plurals>
+    <plurals name="search_pictures_match">
+        <item quantity="other">이미지 %1$s개 일치</item>
+    </plurals>
+    <string name="search_pictures_show_only">이미지만 표시</string>
+    <string name="search_pictures_only">이미지만 표시하는 중</string>
+    <string name="search_pictures_show_all">모든 결과 표시</string>
     <string name="source_admin_details">세부 정보</string>
     <string name="source_admin_device_offline">오프라인</string>
     <string name="source_admin_detach_shared_details">실행 시점에 기기마다 자체 데이터를 따로 보관하고 있으면 이 기기가 보낸 데이터는 삭제됩니다.</string>

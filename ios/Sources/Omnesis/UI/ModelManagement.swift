@@ -392,6 +392,7 @@ enum ModelManagement {
     static func roleLabel(_ role: String) -> String {
         switch role {
         case "embedder": "Embedder"
+        case "image-embedder": "Image search"
         case "agent": "Agent"
         case "privacy-reviewer": "Privacy reviewer"
         case "background-agent": "Brain agent"

@@ -988,6 +988,82 @@ omnesis storage cancel JOB_ID --yes</pre>
           Additional capabilities and uses require experimental mode and are described only under
           <a href="experimental#model-capabilities">Experimental → Model capabilities</a>.
         </p>
+        <h3 id="image-search">Image search model</h3>
+        <p>
+          The <code>image-embedder</code> role, shown as <strong>Image search</strong> in
+          <strong>Settings → Models</strong>, turns pictures and searches into comparable vectors,
+          so a search finds <a href="search#image-search">pictures by what they show</a>. It is off
+          until you assign a model, and is separate from the <code>embedder</code> role that text
+          search uses: changing one leaves the other's index alone.
+        </p>
+        <p>
+          It needs an HTTP backend that serves a model embedding both pictures and text. The gateway
+          recognizes three request formats: vLLM's (<code>messages</code> on
+          <code>/embeddings</code>), Jina's (picture objects in <code>input</code>) and Voyage's
+          (<code>/multimodalembeddings</code>). It checks the model with a few small generated
+          pictures when you assign it, and refuses one that cannot embed pictures, or whose vectors
+          for pictures and for words do not match. Some servers run a model without the padding or
+          template it needs, and then it answers but finds nothing: vLLM does so with SigLIP.
+        </p>
+        <p>
+          On your own hardware, start a model such as Qwen3-VL-Embedding with vLLM, add its address
+          as a backend, and assign the model. The first command runs on the machine with the
+          graphics card. If that is not the gateway's machine, use its address in the second command
+          and add <code>--allow-remote</code>. Without <code>--max-model-len</code>, vLLM reserves
+          about 28 GB for long texts that image search never sends:
+        </p>
+        <div class="term">
+          <div class="term-body">
+            <p>
+              <span class="t-prompt">$</span>
+              <span class="t-cmd"
+                >vllm serve Qwen/Qwen3-VL-Embedding-2B --runner pooling --max-model-len 2048 --port
+                8004</span
+              >
+            </p>
+            <p>
+              <span class="t-prompt">$</span>
+              <span class="t-cmd">omnesis backend add vision http://localhost:8004</span>
+            </p>
+            <p>
+              <span class="t-prompt">$</span>
+              <span class="t-cmd"
+                >omnesis model assign image-embedder vision/Qwen/Qwen3-VL-Embedding-2B</span
+              >
+            </p>
+          </div>
+        </div>
+        <p>
+          For a hosted model, add <code>https://api.jina.ai</code> or
+          <code>https://api.voyageai.com</code> as a backend with your key and choose one of its
+          multimodal models. The portal walks through the same steps under
+          <strong>Settings → Models → Image search</strong>.
+        </p>
+        <p>
+          A backend on another machine receives the small copy of every image Omnesis keeps,
+          including phone photos, pictures from messages, email and files, and web page screenshots,
+          and the words you search for. It needs the same consent as any other remote model.
+        </p>
+        <p>
+          A collector on macOS makes copies of HEIC attachments, the format iPhones take photos in,
+          by itself. On Linux it needs <code>heif-convert</code>, from the
+          <code>libheif-examples</code> package on Debian and Ubuntu; without it, and in the Docker
+          image, HEIC attachments get no copy. Photos from the phone apps do not depend on this.
+        </p>
+        <p>
+          The gateway reads the small copies it keeps, never the originals, newest first and in the
+          background. The Image search page shows how many are searchable, how much disk each
+          source's copies take, and lets you delete a source's copies. Because the copies are kept,
+          changing the model needs nothing from your phone or your sources: the gateway reads every
+          copy again, and searches keep using the previous model until the new one has finished.
+          <strong>Read all images again</strong> repeats the pass with the same model. Clearing the
+          assignment stops image search and keeps both the copies and what was already read.
+        </p>
+        <p>
+          <code>search.image.weight</code> sets how much picture matches count beside text matches:
+          2 by default, as much as keyword and semantic matches together, 0 to leave them out of
+          results.
+        </p>
         <h3 id="decision-model">Decision model</h3>
         <p>
           The <code>decision</code> role answers a bounded question: yes or no, a score, or one

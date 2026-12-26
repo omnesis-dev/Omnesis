@@ -79,6 +79,24 @@ describe("DocumentPreviewStore", () => {
     store.close();
   });
 
+  test("keeps what each source takes in step with every change", async () => {
+    const path = tempPath(".db");
+    const store = DocumentPreviewStore.open(path, null);
+    put(store, "doc-1", image(1, 40));
+    expect(store.usageBySource()).toEqual([{ sourceId: "web", images: 1, bytes: 40 }]);
+    put(store, "doc-1", image(2, 48));
+    put(store, "doc-2", image(3, 40));
+    await store.deleteForDocuments(["doc-2", "missing"]);
+    const kept = [{ sourceId: "web", images: 1, bytes: 48 }];
+    expect(store.usageBySource()).toEqual(kept);
+    store.close();
+    const reopened = DocumentPreviewStore.open(path, null);
+    expect(reopened.usageBySource()).toEqual(kept);
+    await reopened.deleteForDocuments(["doc-1"]);
+    expect(reopened.usageBySource()).toEqual([]);
+    reopened.close();
+  });
+
   test("a delete removes a small batch per statement and yields between batches", async () => {
     const store = DocumentPreviewStore.open(tempPath(".db"), null);
     const total = PREVIEW_DELETE_BATCH * 6 + 3;

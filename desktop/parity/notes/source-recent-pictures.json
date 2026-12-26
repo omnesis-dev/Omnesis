@@ -1,0 +1,6 @@
+{
+  "area": "sources",
+  "changed": "shared",
+  "status": "settled",
+  "reason": "The recent items of a source gained their small pictures here; the macOS source page and its Recent items page already draw them with DesktopPreviewThumbnail."
+}

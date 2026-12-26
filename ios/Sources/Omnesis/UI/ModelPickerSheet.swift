@@ -12,6 +12,7 @@ struct ModelPickerSheet: View {
     let overview: ModelsOverview
     /// Host capacity, for the cautions beside a local model (nil = none).
     var system: SystemInfo?
+    var imageSearch: ImageSearchStatus?
     let currentlyConfigured: Bool
     var busy = false
     /// How the last change asked for on this sheet went.
@@ -35,12 +36,16 @@ struct ModelPickerSheet: View {
     @State private var path: [String] = []
     @State private var showAddSheet = false
     @State private var addFailure: ActionOutcome?
+    /// A model outside the gateway's machine, waiting for the owner to agree
+    /// to send it the small copies.
+    @State private var remoteImageOption: ModelManagement.PickerOption?
     private var initialSearch = ""
 
     init(
         cap: CapabilityMeta,
         overview: ModelsOverview,
         system: SystemInfo? = nil,
+        imageSearch: ImageSearchStatus? = nil,
         currentlyConfigured: Bool,
         busy: Bool = false,
         outcome: ActionOutcome? = nil,
@@ -56,6 +61,7 @@ struct ModelPickerSheet: View {
         self.cap = cap
         self.overview = overview
         self.system = system
+        self.imageSearch = imageSearch
         self.currentlyConfigured = currentlyConfigured
         self.busy = busy
         self.outcome = outcome
@@ -75,13 +81,21 @@ struct ModelPickerSheet: View {
         cap: CapabilityMeta,
         overview: ModelsOverview,
         system: SystemInfo? = nil,
+        imageSearch: ImageSearchStatus? = nil,
         currentlyConfigured: Bool,
         outcome: ActionOutcome? = nil,
         previewSelectedBackend: String?,
         previewSearch: String = "",
         previewRecent: [RecentModelEntry] = []
     ) {
-        self.init(cap: cap, overview: overview, system: system, currentlyConfigured: currentlyConfigured, outcome: outcome)
+        self.init(
+            cap: cap,
+            overview: overview,
+            system: system,
+            imageSearch: imageSearch,
+            currentlyConfigured: currentlyConfigured,
+            outcome: outcome
+        )
         _path = State(initialValue: previewSelectedBackend.map { [$0] } ?? [])
         _recent = State(initialValue: previewRecent)
         initialSearch = previewSearch
@@ -102,6 +116,7 @@ struct ModelPickerSheet: View {
                 Section { Text(cap.description).font(.subheadline).foregroundStyle(Theme.textSecondary).pageHeaderRow() }
                 if let shown = addFailure ?? outcome { Section { GroupedOutcome(shown) }.groupedRows() }
                 inUse
+                if let imageSearch { Section { ImageSearchProgressRows(status: imageSearch) }.groupedRows() }
                 recentlyUsed
                 providers
                 clear
@@ -116,6 +131,11 @@ struct ModelPickerSheet: View {
             .sheet(isPresented: $showAddSheet) {
                 AddBackendSheet(presets: overview.presets, onAdd: add).omnesisColorScheme()
             }
+            .modifier(RemoteImageModelConfirmation(
+                option: $remoteImageOption,
+                recipient: { ModelManagement.imageCopiesRecipient($0, overview: overview) ?? $0.detail },
+                onConfirm: { apply($0) }
+            ))
             .task(id: cap.role) {
                 // Previews/snapshots seed `recent` directly; only fetch when empty.
                 if recent.isEmpty { recent = await onLoadRecent(cap.role) }
@@ -153,6 +173,15 @@ struct ModelPickerSheet: View {
     }
 
     private func pickAndReturn(_ option: ModelManagement.PickerOption) {
+        if cap.role == ImageSearchProgressRows.role,
+           ModelManagement.imageCopiesRecipient(option, overview: overview) != nil {
+            remoteImageOption = option
+            return
+        }
+        apply(option)
+    }
+
+    private func apply(_ option: ModelManagement.PickerOption) {
         path = []
         onPick(option)
     }

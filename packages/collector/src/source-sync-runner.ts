@@ -678,6 +678,7 @@ export class SourceSyncRunner {
       // first sync after the owner's resync in place does.
       const reread = this.rereads?.begin(source.id);
       let cursor = reread === undefined ? (state?.cursor ?? null) : null;
+      this.previews?.begin?.(source.id, { fromStart: cursor === null });
       // A sync that starts with no cursor reads the whole source: the first
       // one, and the first after a resync, in place or from scratch, reset
       // the cursor. Each such pass is an enumeration of its own, so the

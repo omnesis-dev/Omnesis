@@ -52,14 +52,16 @@ export interface FileRow {
 
 /**
  * An attachment as it was emitted: its child-id suffix, and the marker the
- * message's document carries for it — which says whether a child document
- * was made.
+ * message's document carries for it — which says whether its text made a
+ * child document.
  */
 export interface EmittedAttachment {
   stableId: string;
   info: AttachmentInfo;
   /** How many documents the attachment's text took, when more than one. */
   parts?: number;
+  /** Set for a picture that has a child document though no text was read from it. */
+  described?: true;
 }
 
 /** What was emitted for one message. */

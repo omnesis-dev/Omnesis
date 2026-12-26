@@ -56,6 +56,31 @@ class PhotosSettingsTest {
     }
 
     @Test
+    fun `turning Photos off takes back the consent to small copies`() {
+        val store = InMemoryKeyValueStore()
+        val settings = PhotosSettings(store)
+        settings.photosEnabled = true
+        settings.turnOnCopies(Instant.EPOCH)
+        settings.copiesMayExist = true
+
+        settings.photosEnabled = false
+        settings.photosEnabled = true
+
+        assertFalse(settings.copiesEnabled)
+        assertFalse(PhotosSettings(store).copiesEnabled)
+        assertTrue("so they can still be deleted", settings.copiesMayExist)
+    }
+
+    @Test
+    fun `how far small copies have got survives relaunch`() {
+        val store = InMemoryKeyValueStore()
+        PhotosSettings(store).reportCopyProgress(PhotoCopyProgress(3, 9, PhotoCopyWait.WIFI))
+        assertEquals(PhotoCopyProgress(3, 9, PhotoCopyWait.WIFI), PhotosSettings(store).copyProgress.value)
+        PhotosSettings(store).reportCopyProgress(PhotoCopyProgress(9, 9))
+        assertEquals(PhotoCopyProgress(9, 9), PhotosSettings(store).copyProgress.value)
+    }
+
+    @Test
     fun `reset clears every setting`() {
         val settings = PhotosSettings(InMemoryKeyValueStore())
         settings.photosEnabled = true
@@ -82,5 +107,31 @@ class PhotosSettingsTest {
         val settings = PhotosSettings(InMemoryKeyValueStore())
         assertEquals(1L, settings.observeAccess(PhotosAccess.FULL))
         assertEquals(1L, settings.observeAccess(PhotosAccess.FULL))
+    }
+
+    @Test fun `a choice that gains a photo advances the generation, one that only loses photos does not`() {
+        val settings = PhotosSettings(InMemoryKeyValueStore())
+        settings.observeAccess(PhotosAccess.LIMITED)
+        settings.observeSelection(listOf("7", "9"))
+        val first = settings.accessGeneration
+
+        settings.observeSelection(listOf("9", "7"))
+        settings.observeSelection(listOf("9"))
+        assertEquals(first, settings.accessGeneration)
+
+        settings.observeSelection(listOf("3", "9"))
+        assertEquals(first + 1, settings.accessGeneration)
+    }
+
+    @Test fun `narrowing full access to a choice is no new generation, adding to that choice is`() {
+        val settings = PhotosSettings(InMemoryKeyValueStore())
+        val full = settings.observeAccess(PhotosAccess.FULL)
+        settings.observeAccess(PhotosAccess.LIMITED)
+
+        settings.observeSelection(listOf("9"))
+        assertEquals(full, settings.accessGeneration)
+
+        settings.observeSelection(listOf("3", "9"))
+        assertEquals(full + 1, settings.accessGeneration)
     }
 }

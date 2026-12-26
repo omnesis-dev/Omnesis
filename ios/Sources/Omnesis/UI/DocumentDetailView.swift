@@ -92,7 +92,11 @@ struct DocumentDetailView: View {
                         .frame(minHeight: GatewayErrorView.minScrollHeight)
                     } else if let doc {
                         if let preview = doc.preview {
-                            DocumentPreviewBanner(preview: preview)
+                            DocumentPreviewBanner(
+                                preview: preview,
+                                title: doc.title,
+                                subject: DocumentPreviewSubject(documentType: doc.documentType)
+                            )
                         }
                         header(doc: doc)
                         quickFacts(doc: doc)

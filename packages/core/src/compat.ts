@@ -129,7 +129,8 @@ export interface CompatManifest {
     /** Per-source sync cursors and provider-local stores. */
     readonly cursors: StoreCompat;
     /**
-     * `previews.db` — one image per document. Not derivable (a screenshot
+     * `previews.db` — one image per document, and the vectors image search
+     * reads from them. The images are not derivable (a screenshot
      * cannot be taken again after the fact), so it carries its own numbered
      * schema in `user_version`, upgraded forward on open.
      */
