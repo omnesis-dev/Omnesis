@@ -54,11 +54,13 @@ class SourceDetailUiTest {
         onChangeHost: (HostChange, String) -> Unit = { _, _ -> },
         onRemove: () -> Unit = {},
         onStopContentPass: (ResyncContent) -> Unit = {},
+        onRetryContentPass: (ResyncContent) -> Unit = {},
     ) = compose.setContent {
         OmnesisTheme(darkTheme = false) {
             SourceDetailContent(
                 Loadable.Content(detail), onBack = {}, onRetry = {}, onOpenRecent = {},
                 importRunning = importRunning, onSignInAgain = onSignInAgain, onChangeHost = onChangeHost, onRemove = onRemove, onStopContentPass = onStopContentPass,
+                onRetryContentPass = onRetryContentPass,
             )
         }
     }
@@ -144,7 +146,9 @@ class SourceDetailUiTest {
     @Test
     fun a_reading_that_goes_on_to_its_end_offers_no_stop() {
         show(reading(ContentPass("pdfs", "running", seen = 3), narrow = false))
+        compose.onNodeWithText("Reading everything again for PDFs").assertExists()
         compose.onNodeWithText("3 checked, 0 added").assertExists()
+        compose.onNodeWithText("This source is read in one go and can’t be stopped.").assertExists()
         compose.onNodeWithText("Stop").assertDoesNotExist()
     }
 
@@ -178,9 +182,26 @@ class SourceDetailUiTest {
 
     @Test
     fun a_reading_of_the_pdfs_that_stopped_early_says_why_without_speaking_of_pictures() {
-        show(reading(ContentPass("pdfs", "failed", seen = 3, reason = "The service is offline.")))
+        show(reading(ContentPass("pdfs", "failed", seen = 3, failed = 2, reason = "The service is offline.")))
         compose.onNodeWithText("It stopped before the end: The service is offline.").assertExists()
-        compose.onNodeWithText("What it brought stays.").assertExists()
+        compose.onNodeWithText("The PDFs already fetched are kept.").assertExists()
+        compose.onNodeWithText("2 PDFs could not be fetched.").assertExists()
         compose.onNodeWithText("pictures already", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun a_reading_that_stopped_early_can_be_tried_again() {
+        val retried = mutableListOf<ResyncContent>()
+        show(reading(ContentPass("pdfs", "failed", seen = 3)), onRetryContentPass = { retried += it })
+        compose.onNodeWithText("Try again").assertExists()
+        compose.onNodeWithContentDescription("Try “Only PDFs” again for Notes").performClick()
+        assertEquals(listOf(ResyncContent.PDFS), retried)
+    }
+
+    @Test
+    fun a_refused_second_try_is_explained_under_the_reading() {
+        show(reading(ContentPass("pdfs", "failed")).copy(result = SourceActionResult(SourceDetailAction.RetryContentPass, error = "The computer is asleep")))
+        assertTrue(top("The computer is asleep") > top("Only PDFs"))
+        assertTrue(top("The computer is asleep") < top("Sync now"))
     }
 }

@@ -1943,7 +1943,7 @@
     <string name="older_whole_confirm">重新读取</string>
     <string name="older_pictures_failed_reason">在完成前停止了：%1$s</string>
     <string name="older_pictures_kept">已获取的图片会保留。</string>
-    <string name="content_pass_kept">已获取的内容会保留。</string>
+    <string name="content_pass_pdfs_kept">已获取的 PDF 会保留。</string>
     <string name="older_pictures_stop">停止</string>
     <string name="resync_content_pictures">仅图片</string>
     <string name="resync_content_pdfs">仅 PDF</string>
@@ -1966,6 +1966,12 @@
     <string name="resync_wipe_body">此数据源的所有文档都会被删除，并从头重新获取。大型数据源可能需要一些时间。</string>
     <string name="content_pass_running">已检查 %1$s，已添加 %2$s</string>
     <string name="content_pass_stop">停止 %2$s 的“%1$s”</string>
+    <string name="content_pass_again">重试 %2$s 的“%1$s”</string>
+    <string name="content_pass_whole_pictures">正在为图片重新读取全部内容</string>
+    <string name="content_pass_whole_pdfs">正在为 PDF 重新读取全部内容</string>
+    <plurals name="content_pass_pdfs_unread">
+        <item quantity="other">有 %1$s 个 PDF 无法获取。</item>
+    </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="other">也为现有的 %1$s 张图片写描述</item>
     </plurals>

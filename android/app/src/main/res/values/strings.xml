@@ -1960,7 +1960,7 @@
     <string name="older_whole_confirm">Read again</string>
     <string name="older_pictures_failed_reason">It stopped before the end: %1$s</string>
     <string name="older_pictures_kept">The pictures already fetched are kept.</string>
-    <string name="content_pass_kept">What it brought stays.</string>
+    <string name="content_pass_pdfs_kept">The PDFs already fetched are kept.</string>
     <string name="older_pictures_stop">Stop</string>
     <string name="resync_content_pictures">Only pictures</string>
     <string name="resync_content_pdfs">Only PDFs</string>
@@ -1983,6 +1983,13 @@
     <string name="resync_wipe_body">All ingested documents for this source will be deleted and re-fetched from scratch. Large sources can take a while.</string>
     <string name="content_pass_running">%1$s checked, %2$s added</string>
     <string name="content_pass_stop">Stop “%1$s” for %2$s</string>
+    <string name="content_pass_again">Try “%1$s” again for %2$s</string>
+    <string name="content_pass_whole_pictures">Reading everything again for pictures</string>
+    <string name="content_pass_whole_pdfs">Reading everything again for PDFs</string>
+    <plurals name="content_pass_pdfs_unread">
+        <item quantity="one">%1$s PDF could not be fetched.</item>
+        <item quantity="other">%1$s PDFs could not be fetched.</item>
+    </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="one">Describe the %1$s existing picture too</item>
         <item quantity="other">Describe the %1$s existing pictures too</item>

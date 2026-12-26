@@ -1994,7 +1994,7 @@
     <string name="older_whole_confirm">Прочитать заново</string>
     <string name="older_pictures_failed_reason">Остановлено до завершения: %1$s</string>
     <string name="older_pictures_kept">Уже полученные изображения сохранены.</string>
-    <string name="content_pass_kept">Полученное сохранено.</string>
+    <string name="content_pass_pdfs_kept">Уже полученные PDF сохранены.</string>
     <string name="older_pictures_stop">Остановить</string>
     <string name="resync_content_pictures">Только изображения</string>
     <string name="resync_content_pdfs">Только PDF</string>
@@ -2017,6 +2017,15 @@
     <string name="resync_wipe_body">Все документы этого источника будут удалены и получены заново с нуля. Для больших источников это может занять время.</string>
     <string name="content_pass_running">Проверено: %1$s, добавлено: %2$s</string>
     <string name="content_pass_stop">Остановить «%1$s» для %2$s</string>
+    <string name="content_pass_again">Повторить «%1$s» для %2$s</string>
+    <string name="content_pass_whole_pictures">Всё читается заново ради изображений</string>
+    <string name="content_pass_whole_pdfs">Всё читается заново ради PDF</string>
+    <plurals name="content_pass_pdfs_unread">
+        <item quantity="one">Не удалось получить PDF: %1$s.</item>
+        <item quantity="few">Не удалось получить PDF: %1$s.</item>
+        <item quantity="many">Не удалось получить PDF: %1$s.</item>
+        <item quantity="other">Не удалось получить PDF: %1$s.</item>
+    </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="one">Описать и уже имеющиеся изображения (%1$s)</item>
         <item quantity="few">Описать и уже имеющиеся изображения (%1$s)</item>

@@ -1960,7 +1960,7 @@
     <string name="older_whole_confirm">Relire</string>
     <string name="older_pictures_failed_reason">Arrêt avant la fin : %1$s</string>
     <string name="older_pictures_kept">Les images déjà récupérées sont conservées.</string>
-    <string name="content_pass_kept">Ce qui a été récupéré est conservé.</string>
+    <string name="content_pass_pdfs_kept">Les PDF déjà récupérés sont conservés.</string>
     <string name="older_pictures_stop">Arrêter</string>
     <string name="resync_content_pictures">Uniquement les images</string>
     <string name="resync_content_pdfs">Uniquement les PDF</string>
@@ -1983,6 +1983,13 @@
     <string name="resync_wipe_body">Tous les documents de cette source seront supprimés et récupérés à nouveau depuis zéro. Les grandes sources peuvent prendre du temps.</string>
     <string name="content_pass_running">%1$s vérifiés, %2$s ajoutés</string>
     <string name="content_pass_stop">Arrêter « %1$s » pour %2$s</string>
+    <string name="content_pass_again">Réessayer « %1$s » pour %2$s</string>
+    <string name="content_pass_whole_pictures">Tout est relu pour les images</string>
+    <string name="content_pass_whole_pdfs">Tout est relu pour les PDF</string>
+    <plurals name="content_pass_pdfs_unread">
+        <item quantity="one">%1$s PDF n’a pas pu être récupéré.</item>
+        <item quantity="other">%1$s PDF n’ont pas pu être récupérés.</item>
+    </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="one">Décrire aussi l’image existante (%1$s)</item>
         <item quantity="other">Décrire aussi les %1$s images existantes</item>
