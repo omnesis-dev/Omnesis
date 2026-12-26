@@ -32,6 +32,7 @@ internal sealed class WindowView : GtkView<WindowProps>
         split.SetMaxSidebarWidth(300);
         split.SetSidebarWidthFraction(0.24);
         kit.ShowPage = () => split.SetShowContent(true);
+        kit.ShowSidebar = () => split.SetShowContent(false);
         kit.ShapeChanged += Follow;
         AtEnd(() => kit.ShapeChanged -= Follow);
         Follow();
@@ -99,17 +100,29 @@ internal sealed class SidebarView : GtkView<SidebarProps>
     private readonly ListSlot children;
     private readonly BoxSlot footer;
 
-    public SidebarView()
+    public SidebarView(Kit kit)
     {
+        WindowButtons start = new(kit.Window, Gtk.PackType.Start);
+        WindowButtons end = new(kit.Window, Gtk.PackType.End);
+        AtEnd(start.Dispose);
+        AtEnd(end.Dispose);
+        // Beside a page, the window's other corner is the page's.
+        void Follow() => end.Show(kit.Narrow);
+        kit.ShapeChanged += Follow;
+        AtEnd(() => kit.ShapeChanged -= Follow);
+        Follow();
+
+
         // A header bar keeps the middle for a title, and would cut the words beside the mark.
         Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
         line.AddCssClass("omn-brand-bar");
-        line.Append(Gtk.WindowControls.New(Gtk.PackType.Start));
+        line.Append(start.Widget);
         line.Append(Brand());
         Gtk.MenuButton menu = PrimaryMenu.NewButton();
         menu.SetValign(Gtk.Align.Center);
         menu.AddCssClass("flat");
         line.Append(menu);
+        line.Append(end.Widget);
         Gtk.WindowHandle header = Gtk.WindowHandle.New();
         header.SetChild(line);
         view.AddTopBar(header);
