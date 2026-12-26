@@ -367,4 +367,39 @@ describe("older pictures", () => {
     expect((await stored()).map(({ id }) => id)).toEqual(ids);
     expect(vision.described()).toBe(2);
   });
+
+  test("their copies deleted, they are offered again and come back only when asked for", async () => {
+    const before = await stored();
+    const { deleted } = await send<{ deleted: number }>(
+      "DELETE",
+      `/documents/previews?sourceId=${encodeURIComponent(sourceId)}`,
+      undefined,
+    );
+    expect(deleted).toBe(2);
+    expect(await pass()).toEqual({
+      content: "pictures",
+      state: "offered",
+      seen: 0,
+      added: 0,
+      failed: 0,
+    });
+    // An ordinary sync fetches nothing: the offer waits for the owner.
+    await engine.syncSource(engine.getSourcesById(sourceId)[0]!);
+    const bare = await stored();
+    expect(bare.map(({ id, title, content }) => ({ id, title, content }))).toEqual(
+      before.map(({ id, title, content }) => ({ id, title, content })),
+    );
+    expect(bare.some(({ preview }) => preview)).toBe(false);
+    expect(await pass()).toMatchObject({ state: "offered" });
+
+    await send("POST", `${source()}/resync`, { mode: "in-place", content: "pictures" });
+    await vi.waitFor(
+      async () =>
+        expect(await pass()).toMatchObject({ state: "done", seen: 2, added: 2, failed: 0 }),
+      WAIT,
+    );
+    const after = await stored();
+    expect(after.map(({ id }) => id)).toEqual(before.map(({ id }) => id));
+    expect(after.filter(({ preview }) => preview)).toHaveLength(2);
+  });
 });

@@ -60,3 +60,12 @@ export function addSourceContentPasses(db: Db): void {
                       AND d.stream_id = member.device_id)`,
   ).run(now);
 }
+
+/** Why a pass has failed, as the owner is told it; null for any other pass. */
+export function addContentPassReason(db: Db): void {
+  const columns = db.prepare("PRAGMA table_info(source_content_passes)").all() as {
+    name: string;
+  }[];
+  if (columns.some(({ name }) => name === "reason")) return;
+  db.exec("ALTER TABLE source_content_passes ADD COLUMN reason TEXT");
+}

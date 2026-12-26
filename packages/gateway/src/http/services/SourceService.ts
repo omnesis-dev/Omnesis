@@ -1038,7 +1038,7 @@ export class SourceService {
     content: ResyncContent,
     page: Pick<
       ContentPassCommit,
-      "requestedAt" | "wipeEpoch" | "outcome" | "cursor" | "seen" | "added" | "failed"
+      "requestedAt" | "wipeEpoch" | "outcome" | "cursor" | "seen" | "added" | "failed" | "reason"
     >,
     auth: { deviceId: DeviceId | null },
   ): Promise<boolean> {
@@ -2003,6 +2003,7 @@ export class SourceService {
           seen: pass.seen,
           added: pass.added,
           failed: pass.failed,
+          ...(pass.reason ? { reason: pass.reason } : {}),
           ...(source.enabled ? {} : { paused: true as const }),
           ...(support.note ? { note: support.note } : {}),
         },
@@ -2023,6 +2024,23 @@ export class SourceService {
     });
     if (streams.length === 0) return;
     await this.deps.writeGate.offerContentPass(streams, "pictures");
+  }
+
+  /**
+   * Offer a source's pictures again after its small copies were deleted:
+   * those of every stream, or of `streamId`. It only offers. A pass under way
+   * has passed over files that no longer have a copy, so it ends as an offer too.
+   */
+  async offerDeletedPictures(sourceId: string, streamId: string): Promise<void> {
+    const id = trySourceId(sourceId);
+    const source = id ? getSource(this.deps.db, id) : null;
+    if (!source) return;
+    const streams = streamId === "" ? this.contentStreams(source) : [streamId];
+    await this.deps.writeGate.offerContentPass(
+      streams.map((stream) => ({ sourceId, streamId: stream })),
+      "pictures",
+      "withdraw",
+    );
   }
 
   /** The streams a source's documents are in: each member's own where the source is partitioned. */

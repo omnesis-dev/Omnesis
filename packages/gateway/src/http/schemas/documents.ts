@@ -436,6 +436,8 @@ export type SetSyncStateBody = z.infer<typeof setSyncStateBody>;
 export const sourceSyncMetaBody = setSyncStateBody.omit({ cursor: true, writeEpoch: true });
 export type SourceSyncMetaBody = z.infer<typeof sourceSyncMetaBody>;
 
+const CONTENT_PASS_REASON_MAX = 300;
+
 // POST /sync-state/:sourceId/content-passes/:content — a content pass moves
 // past a page whose documents and copies are stored.
 export const commitContentPassBody = z.object({
@@ -448,6 +450,11 @@ export const commitContentPassBody = z.object({
   seen: z.number().int().nonnegative(),
   added: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
+  /** Why the pass has failed; the end of a longer one says little more. */
+  reason: z
+    .string()
+    .transform((text) => text.trim().slice(0, CONTENT_PASS_REASON_MAX) || undefined)
+    .optional(),
 });
 
 const syncAttemptId = z.string().uuid();
