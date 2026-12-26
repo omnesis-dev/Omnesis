@@ -1627,6 +1627,7 @@ export {
 export { restoreInstallRootKeyIfAbsent } from "./root-key-recovery.js";
 
 export * from "./source-permissions.js";
+export * from "./sign-in-return.js";
 
 export {
   managedDesktopBackgroundRequired,
