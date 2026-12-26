@@ -17,6 +17,8 @@ const SCROLLS = 25;
 const EDGE = 16;
 /** How long a click may take to show that it did something. */
 const REACTION_MS = 3_000;
+/** GTK says this of a session without a desktop portal, then opens the link without one. */
+const NO_PORTAL = /Not a supported version of the OpenURI portal: 0$/u;
 
 export interface ClickOptions {
   /** A place inside the node: a table row, a tab, a menu entry, an answer of an alert. */
@@ -239,9 +241,9 @@ export class Stage {
     return new Set(events.map((event) => `${event.kind}.${event.name}`));
   }
 
-  /** Fails when the native toolkit complained about anything so far. */
+  /** Fails when the native toolkit complained about anything so far, but for `NO_PORTAL`. */
   async clean(): Promise<void> {
-    const problems = await this.#automation.problems();
+    const problems = (await this.#automation.problems()).filter((line) => !NO_PORTAL.test(line));
     if (problems.length > 0) throw new Error(`The toolkit logged:\n${problems.join("\n")}`);
   }
 

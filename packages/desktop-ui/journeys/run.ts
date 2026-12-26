@@ -3,15 +3,18 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { Automation } from "./automation.js";
 import { virtualMachineInput, windowsInput, xInput, type Input } from "./input.js";
 import { journeys } from "./journeys/index.js";
 import { Stage } from "./stage.js";
+import type { Elsewhere, OpenElsewhere } from "./elsewhere.js";
 import type { Journey } from "./journey.js";
 
 const command = z.array(z.string()).min(1);
@@ -35,7 +38,10 @@ const target = z.object({
     library: command.optional(),
     gallery: command.optional(),
     scenes: command.optional(),
+    account: command.optional(),
   }),
+  /** The module that provides what an `account` journey meets; see `elsewhere.ts`. */
+  elsewhere: z.string().optional(),
   /** Ends the application and collects its log into the folder given as last argument. */
   stop: command.optional(),
 });
@@ -43,8 +49,11 @@ type Target = z.infer<typeof target>;
 
 const LAUNCH_MS = 90_000;
 
-async function execute(argv: string[]): Promise<void> {
-  const child = spawn(argv[0]!, argv.slice(1), { stdio: ["ignore", "inherit", "inherit"] });
+async function execute(argv: string[], environment: Elsewhere["environment"] = {}): Promise<void> {
+  const child = spawn(argv[0]!, argv.slice(1), {
+    stdio: ["ignore", "inherit", "inherit"],
+    env: { ...process.env, ...environment },
+  });
   const [code] = (await once(child, "exit")) as [number | null];
   if (code !== 0) throw new Error(`${argv[0]} ended with ${code}.`);
 }
@@ -78,6 +87,14 @@ function inputOf(chosen: Target["input"]): Input {
   }
 }
 
+async function openElsewhere(on: Target, directory: string): Promise<Elsewhere> {
+  if (!on.elsewhere) throw new Error(`${on.name} does not say what is around it.`);
+  const module = (await import(pathToFileURL(on.elsewhere).href)) as {
+    openElsewhere: OpenElsewhere;
+  };
+  return module.openElsewhere(directory);
+}
+
 /** One for the whole run, because Windows' takes a moment to start. */
 let input: Input | undefined;
 
@@ -86,14 +103,21 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
   const pictures = join(folder, journey.id);
   await mkdir(pictures, { recursive: true });
   let failure: string | undefined;
+  let elsewhere: Elsewhere | undefined;
+  let directory: string | undefined;
   try {
-    await execute(on.start[journey.starts]!);
+    if (journey.starts === "account") {
+      directory = await mkdtemp(join(tmpdir(), "omnesis-elsewhere-"));
+      elsewhere = await openElsewhere(on, directory);
+    }
+    await execute(on.start[journey.starts]!, elsewhere?.environment);
     automation = await attach(on.automation);
     input ??= inputOf(on.input);
     const stage = new Stage(automation, input, pictures);
     try {
       await stage.open(size);
-      await journey.run(stage);
+      if (journey.starts === "account") await journey.run(stage, elsewhere!);
+      else await journey.run(stage);
       await stage.clean();
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
@@ -108,6 +132,10 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
       failure ??= `The application did not stop: ${String(error)}`;
     });
   }
+  await elsewhere?.close().catch((error: unknown) => {
+    failure ??= `What was around the application did not end well: ${String(error)}`;
+  });
+  if (directory) await rm(directory, { recursive: true, force: true });
   return failure;
 }
 
@@ -118,6 +146,7 @@ const { values, positionals } = parseArgs({
     output: { type: "string" },
     list: { type: "boolean", default: false },
     window: { type: "string" },
+    starts: { type: "string" },
   },
 });
 const [, width, height] = /^(\d+)x(\d+)$/u.exec(values.window ?? "") ?? [];
@@ -126,14 +155,19 @@ const size = width && height ? { width: Number(width), height: Number(height) } 
 const print = (line: string): void => void process.stdout.write(`${line}\n`);
 const unknown = positionals.filter((id) => !journeys.some((journey) => journey.id === id));
 if (unknown.length > 0) throw new Error(`Unknown journeys: ${unknown.join(", ")}`);
-const chosen = journeys.filter(({ id }) => positionals.length === 0 || positionals.includes(id));
+const chosen = journeys.filter(
+  ({ id, starts }) =>
+    (positionals.length === 0 || positionals.includes(id)) &&
+    (values.starts === undefined || values.starts === starts),
+);
+if (chosen.length === 0) throw new Error("No journey starts like this.");
 
 if (values.list) {
   for (const { id, starts, title } of chosen) print(`${id}  [${starts}]  ${title}`);
 } else {
   if (!values.target || !values.output)
     throw new Error(
-      "Usage: run.ts --target <target.json> --output <folder> [--window WIDTHxHEIGHT] [journey…]",
+      "Usage: run.ts --target <target.json> --output <folder> [--window WIDTHxHEIGHT] [--starts <start>] [journey…]",
     );
   const on = target.parse(JSON.parse(await readFile(values.target, "utf8")));
   const results: { id: string; result: "passed" | "failed" | "skipped"; failure?: string }[] = [];
@@ -156,9 +190,11 @@ if (values.list) {
     join(values.output, "results.json"),
     `${JSON.stringify({ target: on.name, results }, null, 2)}\n`,
   );
-  // A journey asked for by name must have run.
+  // A journey asked for must have run.
   const bad = results.some(
-    ({ result }) => result === "failed" || (result === "skipped" && positionals.length > 0),
+    ({ result }) =>
+      result === "failed" ||
+      (result === "skipped" && (positionals.length > 0 || values.starts !== undefined)),
   );
   process.exitCode = bad ? 1 : 0;
 }

@@ -7,6 +7,7 @@
 #   local.sh <output folder> [journey…]
 # The `library` journeys use the library that OMNESIS_GATEWAY_URL, OMNESIS_TOKEN and
 # NODE_EXTRA_CA_CERTS name (scripts/dev-instance.sh info prints them) and are skipped without one.
+# The `account` journeys are skipped outside scripts/desktop/linux/own-network.sh.
 set -euo pipefail
 
 journeys=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -52,12 +53,24 @@ remove_state() {
   echo "Left $OMNESIS_JOURNEYS_STATE behind: something still writes to it." >&2
 }
 
+# The browser of a journey's owner is not on this display: what the application opens is written down.
+add_browser() {
+  mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$1" >>"%s"\n' "$JOURNEYS_PAGES" >"$HOME/browser"
+  chmod +x "$HOME/browser"
+  printf '[Desktop Entry]\nType=Application\nName=Browser\nExec=%s %%u\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\n' \
+    "$HOME/browser" >"$XDG_DATA_HOME/applications/browser.desktop"
+  printf '[Default Applications]\nx-scheme-handler/http=browser.desktop\nx-scheme-handler/https=browser.desktop\n' \
+    >"$XDG_CONFIG_HOME/mimeapps.list"
+}
+
 case ${1:-} in
 start)
   stop_application
   export OMNESIS_DESKTOP_AUTOMATION="$OMNESIS_JOURNEYS_STATE/automation.sock"
   # Never delete or reuse a home while a previous journey may still be writing to it.
   home=$(mktemp -d "$OMNESIS_JOURNEYS_STATE/home.XXXXXXXX")
+  echo "$home" >"$OMNESIS_JOURNEYS_STATE/home"
   rm -f "$OMNESIS_DESKTOP_AUTOMATION"
   network=()
   export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share
@@ -80,6 +93,15 @@ start)
       echo "This system does not let a program have a network of its own (unprivileged user namespaces)." >&2
       exit 1
     }
+    if [[ $2 == account ]]; then
+      # What surrounds it is already on a network of its own, which it joins under a name of its own.
+      interface="exec node --import tsx ../../scripts/desktop/roles-interface.mts desktop ui"
+      network=(unshare --uts bash -c 'hostname study-computer && exec "$@"' named)
+      # The display knows its programs by the computer's name, unless told that any will do.
+      cookie=$(xauth nlist "$DISPLAY")
+      sed 's/^..../ffff/' <<<"$cookie" | xauth nmerge -
+      add_browser
+    fi
   fi
   export OMNESIS_DESKTOP_UI
   OMNESIS_DESKTOP_UI=$(node -p 'JSON.stringify(["bash", "-c", process.argv[1]])' \
@@ -92,6 +114,9 @@ start)
 stop)
   stop_application
   cp "$OMNESIS_JOURNEYS_STATE/application.log" "$2/"
+  # What the library and the collector it started wrote, of the journey that just ended.
+  home=$(<"$OMNESIS_JOURNEYS_STATE/home")
+  cp "$home"/.local/state/omnesis-desktop/logs/*.log "$2/" 2>/dev/null || true
   exit
   ;;
 esac
@@ -102,16 +127,18 @@ export OMNESIS_JOURNEYS_STATE OMNESIS_SCENES_PORT=${OMNESIS_SCENES_PORT:-17811}
 OMNESIS_JOURNEYS_STATE=$(mktemp -d)
 trap 'stop_application; remove_state' EXIT
 node -e '
-  const [script, state, library, scenes] = process.argv.slice(1);
+  const [script, state, library, scenes, elsewhere] = process.argv.slice(1);
   const start = (kind) => [script, "start", kind];
   process.stdout.write(JSON.stringify({
     name: "this computer",
     automation: `${state}/automation.sock`,
     input: { type: "x" },
-    start: { fresh: start("fresh"), gallery: start("gallery"), ...(library && { library: start("library") }), ...(scenes && { scenes: start("scenes") }) },
+    start: { fresh: start("fresh"), gallery: start("gallery"), ...(library && { library: start("library") }), ...(scenes && { scenes: start("scenes") }), ...(elsewhere && { account: start("account") }) },
+    ...(elsewhere && { elsewhere }),
     stop: [script, "stop"],
   }));
 ' "$journeys/local.sh" "$OMNESIS_JOURNEYS_STATE" "${OMNESIS_GATEWAY_URL:-}" "${OMNESIS_SCENES:-}" \
+  "${OMNESIS_JOURNEYS_TRUST:+$root/scripts/desktop/roles-world.mts}" \
   >"$OMNESIS_JOURNEYS_STATE/target.json"
 node --import tsx "$journeys/run.ts" --target "$OMNESIS_JOURNEYS_STATE/target.json" \
   --output "$output" "$@"

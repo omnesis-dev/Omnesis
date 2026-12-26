@@ -509,18 +509,24 @@ settings, is left alone. Removing Omnesis turns it off.
 ### How the applications are exercised
 
 `linux-desktop.yml` and `windows-desktop.yml` run the real applications on
-GitHub-hosted runners in two ways:
+GitHub-hosted runners in these ways:
 
 - **Journeys** (`packages/desktop-ui/journeys`) use the application with the
   pointer and the keyboard against a synthetic library, from a computer without
   Omnesis to removing it.
+- **Roles** (`packages/desktop-ui/journeys/journeys/roles.ts`, Linux) set the
+  application up as each thing a computer can be: the one that keeps the
+  library, one that collects for the library of another computer, and one that
+  only uses it. They also move it between these roles and let a second computer
+  in. The account, relay, certificates and other computers are real programs on
+  a network with nothing but the runner in it.
 - **Every window** (`packages/desktop-ui/scenes`) records each distinct window
   that the interface's unit tests draw, then has the application draw them all,
   in light and dark. It fails when a window cannot be drawn or the toolkit
   complains, and uploads one picture of each. A new screen is covered once a
   unit test opens it.
 
-`packages/desktop-ui/journeys/README.md` says how to run both.
+`packages/desktop-ui/journeys/README.md` says how to run them.
 
 ### The Linux package
 

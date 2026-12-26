@@ -18,6 +18,12 @@ On a Linux computer, `local.sh` plays them with the application built from this 
     eval "$(scripts/dev-instance.sh info | grep '^export')"
     scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh /tmp/journeys [journey…]
 
+The `account` journeys need more around the application, and `own-network.sh` gives it to them (see
+"Roles"). It takes Chromium, `iproute2` and unprivileged user namespaces, and no root:
+
+    scripts/desktop/linux/own-network.sh scripts/desktop/linux/session.sh \
+      packages/desktop-ui/journeys/local.sh /tmp/journeys --starts account
+
 On a Windows computer, `local-windows.ts` does the same from its signed-in desktop. Windows has no
 network for one program alone, so a journey on a new computer keeps Omnesis's own names on 127.0.0.1 in
 the hosts file until it ends. It does so only on a hosted runner, or with `OMNESIS_JOURNEYS_DISPOSABLE=1`
@@ -51,11 +57,37 @@ A target file says how to reach one application:
   and ImageMagick), or `windows` for the Windows desktop the runner itself runs in.
 - `start` commands leave the application running and return. `fresh` is a computer that never ran
   Omnesis; `library` has an open library with invented records; `gallery` runs
-  `packages/desktop-ui/scripts/gallery.ts` as the interface's process. A start that is missing skips its
-  journeys. Never use a library someone relies on. Journeys in which an
+  `packages/desktop-ui/scripts/gallery.ts` as the interface's process; `account` is a new computer
+  whose owner has an account and other computers. A start that is missing skips its journeys. Never use a library someone relies on. Journeys in which an
   assistant asks for access also reach it themselves, so the runner needs its `OMNESIS_GATEWAY_URL` and
   `NODE_EXTRA_CA_CERTS`.
+- `elsewhere` is the module that plays everything around the computer of an `account` journey.
 - `stop` ends the application. It gets the journey's folder as its last argument, for logs.
+
+## Roles
+
+A computer can keep its owner's library, collect for the library of another one, or only use it. The
+journeys of `journeys/roles.ts` set the application up in each of these roles and move it between them:
+
+| Journey        | What it proves                                                                          |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `role-alone`   | A new account with a passkey, a library with its certificate, a folder and its note     |
+| `role-keep`    | Another computer asks twice, the codes match, and it is in Devices once approved        |
+| `role-collect` | Joining, collecting a folder for the other computer, then stopping and keeping the note |
+| `role-use`     | Joining to search and ask, nothing that only the other computer has, then collecting    |
+| `role-leave`   | Erasing Omnesis here leaves the library on the other computer as it was                 |
+
+Such a journey gets an `Elsewhere` (`elsewhere.ts`) next to its stage: the owner's browser and their
+other computers. `scripts/desktop/roles-world.mts` provides it with the real relay, a certificate
+authority, a browser with a virtual passkey, a real library with a scripted assistant, and a second
+computer that runs the applications' own runtime. The application runs its ordinary interface, bridge,
+gateway and collector. `scripts/desktop/roles-interface.mts` starts them, and only tells them which relay
+and which certificate authority to use, and that no search model is to be downloaded.
+
+`scripts/desktop/linux/own-network.sh` puts all of it on a network with only this computer in it, with
+its own names and trusted authorities. A question for one of Omnesis's own services fails the journey.
+Each journey starts over with a new account and new computers. The application's folder also keeps the
+logs of the library and the collector.
 
 ## Scenes
 

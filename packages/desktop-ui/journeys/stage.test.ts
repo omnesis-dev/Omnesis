@@ -290,6 +290,7 @@ describe("the journey stage", () => {
   });
 
   it("reports what the toolkit complained about", async () => {
+    application.problems.push("Gtk-WARNING **: Not a supported version of the OpenURI portal: 0");
     await stage.clean();
     application.problems.push("Gtk-CRITICAL: broken");
     await expect(stage.clean()).rejects.toThrow("Gtk-CRITICAL: broken");

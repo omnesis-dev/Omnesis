@@ -56,6 +56,21 @@ test("the application is tested and driven through its journeys", () => {
     if (step.run?.includes("dotnet ")) expect(step["working-directory"]).toBe("desktop");
 });
 
+test("the application is driven in every role on a network of its own", () => {
+  const { steps } = jobs.roles;
+  const order = [
+    "production-network.sh isolate",
+    "playwright-chromium.sh",
+    "-p:OmnesisAutomation=true",
+    "own-network.sh scripts/desktop/linux/session.sh",
+    "production-network.sh verify",
+  ].map((part) => steps.findIndex((step) => step.run?.includes(part)));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((one, other) => one - other));
+  expect(steps[order[3]].run).toContain("--starts account");
+  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+});
+
 test("the full validation run waits for the package, and no release builds it", () => {
   const validation = workflow("full-validation.yml").jobs;
   expect(validation["linux-desktop"].uses).toBe("./.github/workflows/linux-desktop.yml");

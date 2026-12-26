@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { Journey } from "../journey.js";
+import type { PlainJourney } from "../journey.js";
 
-export const sourcesJourneys: readonly Journey[] = [
+export const sourcesJourneys: readonly PlainJourney[] = [
   {
     id: "source",
     title: "Open a source from the table and look at its settings",

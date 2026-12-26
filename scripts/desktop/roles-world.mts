@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/**
+ * Everything around the computer that a journey's application runs on, for the journeys about what
+ * that computer can be to its owner's library (`packages/desktop-ui/journeys/journeys/roles.ts`):
+ * the real relay with its accounts, a certificate authority, the owner's browser with a passkey, and
+ * the owner's other computers. `scripts/desktop/linux/own-network.sh` gives it the network it needs.
+ */
+import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { randomBytes } from "node:crypto";
+import { hostname } from "node:os";
+import { join } from "node:path";
+import { hostedGatewayHostname } from "@omnesis/cloud-relay";
+import {
+  AccountId,
+  ensureInstallRootKey,
+  markSecretFileEncryptionRequired,
+  markStorageEncryptionRequired,
+  readSecretTextFile,
+  SourceType,
+} from "@omnesis/core";
+import { localAcmeAuthority } from "../../packages/cloud-relay/test/acme-authority.js";
+import {
+  connectGatewayBySignIn,
+  connectThisGateway,
+  createAccountWithPasskey,
+  EnrollmentGateway,
+  EnrollmentWorld,
+  PasskeyBrowser,
+  pressContinue,
+  RELAY_HOST,
+  requireLinked,
+  SCT_EXTENSION_LINE,
+  signInOnThisMachine,
+  waitFor,
+} from "../../packages/collector/src/e2e/account-enrollment-harness.js";
+import { installDesktopAccountBridge } from "../../packages/collector/src/e2e/desktop-account-bridge.js";
+import { startDesktopAccountDns } from "../../packages/collector/src/e2e/desktop-account-dns.js";
+import {
+  DesktopRuntimeFixture,
+  followAccountPages,
+} from "../../packages/collector/src/e2e/desktop-runtime-fixture.js";
+import { e2eGatewayEnv } from "../../packages/collector/src/e2e/gateway-env.js";
+import { mockDoc } from "../../packages/collector/src/e2e/mock-source.js";
+import {
+  answer,
+  note,
+  record,
+  type Elsewhere,
+  type Newcomer,
+} from "../../packages/desktop-ui/journeys/elsewhere.js";
+import type { AddressInfo } from "node:net";
+import type { RolesSettings } from "./roles-interface.mjs";
+
+const MODEL = "scripted-assistant";
+const APPEARS_MS = 60_000;
+
+/** An assistant that gives the same answer to everything, over the API every local model serves. */
+async function scriptedModel(): Promise<{ url: string; close(): Promise<void> }> {
+  const server = createServer((request, response) => {
+    void (async () => {
+      const parts: Buffer[] = [];
+      for await (const part of request) parts.push(part as Buffer);
+      const chat = request.url === "/v1/chat/completions";
+      const { stream } = (chat ? JSON.parse(Buffer.concat(parts).toString()) : {}) as {
+        stream?: boolean;
+      };
+      const chunk = (delta: object, finish: string | null): string =>
+        `data: ${JSON.stringify({
+          id: "turn",
+          object: "chat.completion.chunk",
+          model: MODEL,
+          choices: [{ index: 0, delta, finish_reason: finish }],
+        })}\n\n`;
+      if (stream) {
+        response.writeHead(200, { "content-type": "text/event-stream" });
+        response.end(
+          `${chunk({ role: "assistant", content: answer }, null)}${chunk({}, "stop")}data: [DONE]\n\n`,
+        );
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify(
+          chat
+            ? {
+                id: "turn",
+                object: "chat.completion",
+                model: MODEL,
+                choices: [
+                  {
+                    index: 0,
+                    message: { role: "assistant", content: answer },
+                    finish_reason: "stop",
+                  },
+                ],
+                usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+              }
+            : { object: "list", data: [{ id: MODEL, object: "model", owned_by: "journeys" }] },
+        ),
+      );
+    })().catch(() => response.destroy());
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise<void>((done) => server.close(() => done()));
+    },
+  };
+}
+
+/** A library on a computer without a login keyring, encrypted as every joined library must be. */
+function encryptedLibrary(modelUrl: string) {
+  return {
+    prepareGateway: async (harness: EnrollmentGateway["harness"]): Promise<void> => {
+      const configDir = harness.getGatewayConfigDirectory();
+      await writeFile(
+        join(configDir, "omnesis.json"),
+        JSON.stringify({
+          inference: {
+            backends: { scripted: { type: "http", url: modelUrl } },
+            assignments: {
+              agent: `scripted/${MODEL}`,
+              embedder: null,
+              transcriber: null,
+              "background-agent": null,
+            },
+            recordings: { speakers: "off" },
+          },
+        }),
+        { mode: 0o600 },
+      );
+      const root = await ensureInstallRootKey({ configDir });
+      if (!root.valid) throw new Error("The other computer's library has no key.");
+      await markSecretFileEncryptionRequired(configDir, { configDir });
+      await markStorageEncryptionRequired(configDir, { configDir });
+      harness
+        .registerMockSource({ sourceType: "club-notes", providerType: "club", accountId: "club" })
+        .setDocuments([
+          mockDoc("minutes", {
+            title: record.title,
+            content: `Maya Reeves offered to steer at the ${record.word} in June.`,
+          }),
+        ]);
+    },
+    readGatewayToken: (configDir: string) =>
+      readSecretTextFile(join(configDir, "token"), { configDir }),
+  };
+}
+
+/** Lets this computer trust an authority, in the store that `own-network.sh` made for it. */
+async function trust(certificate: string): Promise<void> {
+  const store = process.env.OMNESIS_JOURNEYS_TRUST;
+  if (!store) throw new Error("Run it inside scripts/desktop/linux/own-network.sh.");
+  await appendFile(store, `\n${certificate}`);
+}
+
+export async function openElsewhere(directory: string): Promise<Elsewhere> {
+  const closing: (() => Promise<unknown>)[] = [];
+  const productionQueries = new Set<string>();
+  const close = async (): Promise<void> => {
+    const failures: unknown[] = [];
+    for (const step of closing.splice(0).reverse()) {
+      await step().catch((error: unknown) => failures.push(error));
+    }
+    if (productionQueries.size > 0)
+      failures.push(new Error(`Something asked for ${[...productionQueries].join(", ")}.`));
+    if (failures.length > 0) throw new AggregateError(failures, failures.map(String).join("\n"));
+  };
+  try {
+    // The library on the other computer opens its key with a passphrase; the application's own
+    // processes never see these.
+    const passphrase = join(directory, "passphrase");
+    await writeFile(passphrase, randomBytes(16).toString("hex"), { mode: 0o600 });
+    process.env.OMNESIS_SECRET_STORE = "passphrase";
+    process.env.OMNESIS_KEYRING_PASSPHRASE_FILE = passphrase;
+
+    const world = await EnrollmentWorld.create(join(directory, "relay"), { signupPolicy: "open" });
+    closing.push(() => world.close());
+    const gatewayIdFile = join(directory, "gateway-id");
+    await mkdir(join(directory, "authority"));
+    const authority = await localAcmeAuthority(
+      join(directory, "authority"),
+      // Read when the application's library asks for its certificate, which is after it has a name.
+      () => hostedGatewayHostname(readFileSync(gatewayIdFile, "utf8"), RELAY_HOST),
+      world.dnsRecords,
+      { leafExtensions: [SCT_EXTENSION_LINE] },
+    );
+    closing.push(() => authority.close());
+    const dns = await startDesktopAccountDns(world.dnsApiUrl().replace(/\/client\/v4$/u, ""), 53);
+    closing.push(async () => {
+      for (const name of dns.productionQueries) productionQueries.add(name);
+      await dns.close();
+    });
+    await trust(world.pki.caCert);
+    await trust(authority.root);
+    const authorityFile = join(directory, "authority.pem");
+    await writeFile(authorityFile, authority.root, { mode: 0o600 });
+
+    const settingsFile = join(directory, "settings.json");
+    const settings: RolesSettings = {
+      relayUrl: world.relayOrigin,
+      gatewayIdFile,
+      environment: {
+        ...(e2eGatewayEnv({}) as Record<string, string>),
+        OMNESIS_CLOUD_RELAY_URL: world.relayOrigin,
+        OMNESIS_ACME_DIRECTORY_URL: authority.directoryUrl,
+        OMNESIS_ACME_CA_FILE: authorityFile,
+        OMNESIS_ACME_TERMS_ACCEPTED: "1",
+      },
+    };
+    await writeFile(settingsFile, JSON.stringify(settings), { mode: 0o600 });
+
+    const browser = await PasskeyBrowser.launch(world);
+    closing.push(() => browser.close());
+    const owner = await browser.session();
+    const pagesFile = join(directory, "pages");
+    await writeFile(pagesFile, "");
+    let visited = 0;
+    /** The page the application opened last, once it opens one that was not visited yet. */
+    const page = async (): Promise<string> => {
+      const pages = await waitFor(
+        async () => {
+          const opened = (await readFile(pagesFile, "utf8")).split("\n").filter(Boolean);
+          return opened.length > visited ? opened : undefined;
+        },
+        "the application to open a page",
+        APPEARS_MS,
+      );
+      visited = pages.length;
+      const url = pages.at(-1)!;
+      if (new URL(url).origin !== world.relayOrigin)
+        throw new Error(`The application opened ${new URL(url).origin}.`);
+      return url;
+    };
+
+    let library: EnrollmentGateway | undefined;
+    const kept = (): EnrollmentGateway => {
+      if (!library) throw new Error("No other computer keeps a library.");
+      return library;
+    };
+    return {
+      environment: { JOURNEYS_WORLD: settingsFile, JOURNEYS_PAGES: pagesFile },
+      async keepLibrary() {
+        const model = await scriptedModel();
+        closing.push(() => model.close());
+        library = await EnrollmentGateway.start(world, "library", encryptedLibrary(model.url));
+        // As the collector on that computer does when it starts, so the source is in the list.
+        const { errors } = await library.harness.getGatewayClient().bulkUpsertSources([
+          {
+            type: SourceType("club-notes"),
+            accountId: AccountId("club"),
+            config: { enabled: true },
+            enabled: true,
+          },
+        ]);
+        if (errors.length > 0) throw new Error(errors.map(({ error }) => error).join("\n"));
+        await library.harness.triggerSyncAndWait("club-notes:club");
+        requireLinked(library, await connectGatewayBySignIn(library, owner, "create"));
+      },
+      async createAccount() {
+        await owner.page.goto(await page());
+        await pressContinue(owner.page);
+        await createAccountWithPasskey(owner.page);
+        await connectThisGateway(owner.page);
+      },
+      async signIn() {
+        await signInOnThisMachine(owner, await page());
+      },
+      async approve(code) {
+        const { requestId } = await waitFor(
+          async () =>
+            (await kept().pendingRequests()).find(
+              (request) => request.status === "pending" && request.verificationCode === code,
+            ),
+          `a request that shows ${code}`,
+        );
+        await kept().decide(requestId, true);
+      },
+      async holds(word) {
+        const { results } = await kept().json<{ results: unknown[] }>(
+          `/documents/search?q=${encodeURIComponent(word)}`,
+        );
+        return results.length > 0;
+      },
+      async arrive(): Promise<Newcomer> {
+        const computer = await DesktopRuntimeFixture.create({
+          prepareInstall: false,
+          systemTrustRuntime: true,
+          relayUrl: world.relayOrigin,
+        });
+        closing.push(() => computer.close());
+        await installDesktopAccountBridge(computer, {});
+        const codes: string[] = [];
+        let asked = 0;
+        const done = computer.interactiveCommand(
+          "connect",
+          undefined,
+          (interaction) => {
+            if (interaction.kind === "chooseGateway") {
+              const [choice] = interaction.choices as { id: string }[];
+              return Promise.resolve(choice!.id);
+            }
+            if (interaction.kind !== "compareCode")
+              return Promise.reject(new Error(`The other computer was asked ${interaction.kind}.`));
+            codes.push(String(interaction.code));
+            return Promise.resolve("approve");
+          },
+          followAccountPages((url) => signInOnThisMachine(owner, url)),
+        );
+        const failed = done.then(
+          () => new Promise<never>(() => {}),
+          (error: unknown) => Promise.reject(error as Error),
+        );
+        failed.catch(() => {});
+        return {
+          name: hostname(),
+          code: () =>
+            Promise.race([
+              failed,
+              waitFor(() => codes[asked], "the other computer to show a code", APPEARS_MS),
+            ]).then((code) => {
+              asked++;
+              return code;
+            }),
+          async joined() {
+            const { phase, mode } = await done;
+            if (phase !== "ready" || mode !== "joined")
+              throw new Error(`The other computer is ${String(mode)}, ${String(phase)}.`);
+          },
+        };
+      },
+      async notes() {
+        const vault = join(directory, "Garden");
+        await mkdir(join(vault, ".obsidian"), { recursive: true });
+        await writeFile(
+          join(vault, `${note.title}.md`),
+          `# ${note.title}\n\nSow the ${note.word} under glass in March.\n`,
+        );
+        return vault;
+      },
+      close,
+    };
+  } catch (error) {
+    await close().catch(() => {});
+    throw error;
+  }
+}
