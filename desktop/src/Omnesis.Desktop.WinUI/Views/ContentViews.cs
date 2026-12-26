@@ -322,6 +322,7 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
         menu = new ItemMenu(events.Choose);
         button.Content = content.Element;
         button.Flyout = menu.Flyout;
+        menu.Flyout.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft;
     }
 
     public override FrameworkElement Element => button;
@@ -423,15 +424,17 @@ internal sealed class ChipsView : WinView<ChipsProps>
     public override void Update(ChipsProps props, PropertyChanges changes)
     {
         AutomationProperties.SetName(panel, props.Label);
-        foreach (ChipButton gone in chips.Where(chip => props.Items.All(item => item.Id != chip.Id)).ToArray())
+        // The id is what a press reports, so chips of one id are one chip.
+        Chip[] items = props.Items.DistinctBy(item => item.Id).ToArray();
+        foreach (ChipButton gone in chips.Where(chip => items.All(item => item.Id != chip.Id)).ToArray())
         {
             chips.Remove(gone);
             panel.Children.Remove(gone.Element);
         }
 
-        for (int index = 0; index < props.Items.Count; index++)
+        for (int index = 0; index < items.Length; index++)
         {
-            Chip item = props.Items[index];
+            Chip item = items[index];
             int at = chips.FindIndex(chip => chip.Id == item.Id);
             ChipButton chip = at < 0 ? new ChipButton(item.Id, kit, events) : chips[at];
             if (at >= 0) chips.RemoveAt(at);

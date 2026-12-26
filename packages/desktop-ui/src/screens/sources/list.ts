@@ -97,7 +97,9 @@ export class SourcesScreen extends Screen {
       kind: "off",
       title: `${words.ThisComputer} only uses your library`,
       message: library.sources?.length
-        ? `Your other computers collect these sources. ${words.ThisComputer} adds nothing of its own.`
+        ? library.sources.every((source) => policyOf(this.#app, source).historical)
+          ? "No computer collects these sources any more. What they collected stays searchable."
+          : `Your other computers collect these sources. ${words.ThisComputer} adds nothing of its own.`
         : "Sources are added on the computers that collect for your library.",
       actions: ui.button({
         name: "sources-start-collecting",

@@ -19,6 +19,7 @@
         "Omnesis/UI/CursorPagingState.swift",
         "Omnesis/UI/FoldHinge.swift",
         "Omnesis/UI/Grouped*.swift",
+        "Omnesis/UI/HostedImage.swift",
         "Omnesis/UI/Landing.swift",
         "Omnesis/UI/LoadingSkeleton.swift",
         "Omnesis/UI/LucideIcons.swift",

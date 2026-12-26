@@ -115,14 +115,18 @@ internal sealed class TextRowView : WinView<TextRowProps>
         line.Children.Insert(0, field.Element);
         field.Changed += TakeText;
         field.Input.LostFocus += (_, _) => events.Blur();
-        field.Input.KeyDown += (_, key) =>
+        // A field for several lines takes every Enter for itself before it reports the key, so its shortcut is read ahead of it.
+        if (input == TextInput.Multiline) field.Input.PreviewKeyDown += (_, key) => SubmitOn(key, Keys.IsDown(VirtualKey.Control));
+        else field.Input.KeyDown += (_, key) => SubmitOn(key, true);
+
+        void SubmitOn(KeyRoutedEventArgs key, bool meant)
         {
-            if (key.Key != VirtualKey.Enter || !events.HasSubmit || (input == TextInput.Multiline && !Keys.IsDown(VirtualKey.Control))) return;
+            if (key.Key != VirtualKey.Enter || !meant || !events.HasSubmit) return;
             key.Handled = true;
             // The field reports a change a little later than the key that made it, which can be after this one.
             TakeText();
             events.Submit(field.Text);
-        };
+        }
 
         void TakeText()
         {

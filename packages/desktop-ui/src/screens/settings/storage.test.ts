@@ -248,6 +248,16 @@ describe("the storage section", () => {
     expect(ui.get("storage-review-retention").props.title).toMatch(/^Keep/);
   });
 
+  it("says so when a rule has nothing to remove yet", async () => {
+    const months = [{ month: monthsAgo(0), payloadBytes: 1000, trimmableDocuments: 1 }];
+    withStorage(
+      answer({ logical: { sources: [{ sourceId: "maildir:post", payloadBytes: 1000, months }] } }),
+    );
+    const { ui } = await tests.open("storage");
+    await ui.act("storage-retention-maildir:post", "change", "90");
+    expect(ui.get("storage-retention-summary").props.text).toMatch(/^Nothing here is known/);
+  });
+
   it("shows the limit off while that is saved, and on again when it could not be", async () => {
     const now = withStorage();
     now.value = answer({ policy: { maxBytes: 20_000_000_000 } });

@@ -182,7 +182,8 @@ export class SourceScreen extends Screen {
         name: "source-settings-history-only",
         kind: "off",
         title: `No computer collects ${name} any more`,
-        message: "What it collected stays searchable.",
+        message:
+          "What it collected stays searchable. To go on collecting, add it again on a computer that has it.",
       });
     }
     if (!source.enabled) {
@@ -424,7 +425,7 @@ export class SourceScreen extends Screen {
     return ui.group(
       { title: "Manage" },
       ui.stack(
-        { direction: "horizontal", gap: "normal", wrap: true, justify: "fill" },
+        { direction: "horizontal", gap: "tight", wrap: true, justify: "fill" },
         policy.canSync && this.#button(source, "sync", "Collect Now", "refresh"),
         enabled && !policy.historical && this.#button(source, "pause", "Pause", "pause"),
         policy.canReadAgain &&

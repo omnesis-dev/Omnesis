@@ -419,6 +419,11 @@ describe("setup", () => {
     expect(ui.get("unlock-library").props.disabled).toBeFalsy();
   });
 
+  it("names the computer it waits for", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "joined", homeName: "Studio" });
+    expect(ui.get("waiting-disconnected-summary").props.title).toBe("Waiting for Studio");
+  });
+
   it("stays stopped on a computer that uses a library elsewhere until it is started", async () => {
     const { ui, lifecycle } = await open({ phase: "waiting", mode: "joined", stopped: true });
     expect(ui.get("waiting-stopped-summary").props.message).toContain("Nothing is collected");
@@ -446,6 +451,21 @@ describe("setup", () => {
     lifecycle.answers.set("connect", () => pending);
     await ui.act("resume-library-sign-in");
     expect(ui.find("library-sign-in-failure")).toBeUndefined();
+  });
+
+  it("reconnects a joined computer whose access to the library ended", async () => {
+    const { ui, lifecycle } = await open({
+      phase: "error",
+      mode: "joined",
+      pairingRepairRequired: true,
+    });
+    expect(ui.page.props.title).toBe("Reconnect this computer");
+    expect(ui.get("pairing-repair-explanation").props.kind).toBe("attention");
+    await ui.act("pairing-repair-sign-in");
+    expect(lifecycle.requests.at(-1)).toMatchObject({
+      command: "connect",
+      params: { intent: "existing" },
+    });
   });
 
   it("joins in two approvals and opens each sign-in page once", async () => {
@@ -478,6 +498,23 @@ describe("setup", () => {
     lifecycle.raise({ id: "b", kind: "ended" });
     await ui.settle();
     expect(ui.page.props.title).toBe("Looking for your library");
+  });
+
+  it("says that it is connecting once the codes are confirmed", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    await ui.act("find-library");
+    let refuse: ((error: Error) => void) | undefined;
+    lifecycle.answers.set("connect", () => new Promise((_, reject) => (refuse = reject)));
+    await ui.act("join-sign-in");
+    expect(ui.find("join-choice")).toBeDefined();
+    lifecycle.raise({ id: "q", kind: "compareCode", code: "4821" });
+    await ui.settle();
+    await ui.act("runtime-prompt-approve");
+    expect(ui.page.props.title).toBe("Connecting to your library…");
+    expect(ui.find("join-choice")).toBeUndefined();
+    refuse!(new Error("lost"));
+    await ui.settle();
+    expect(ui.find("join-choice")).toBeDefined();
   });
 
   it("returns to the choice when the owner cancels the sign-in", async () => {

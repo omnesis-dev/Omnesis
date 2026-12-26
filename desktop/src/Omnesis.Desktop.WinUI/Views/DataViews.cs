@@ -107,7 +107,7 @@ internal sealed class TableView : WinView<TableProps>
 #if AUTOMATION
     protected override IEnumerable<AutomationPart> Parts() =>
     [
-        .. headings.SelectMany(heading => Stage.Part(heading.Element, $"sort:{heading.Column.Id}", heading.Column.Title)),
+        .. headings.Where(heading => heading.Column.Sortable == true).SelectMany(heading => Stage.Part(heading.Element, $"sort:{heading.Column.Id}", heading.Column.Title)),
         .. rows.SelectMany(row => row.Parts()),
     ];
 #endif

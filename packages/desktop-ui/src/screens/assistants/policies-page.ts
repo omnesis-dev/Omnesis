@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { midSentence } from "../../app/friendly-date.js";
 import { markdownBlocks } from "../../app/markdown.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -118,7 +119,7 @@ export class PoliciesScreen extends Screen {
           subtitle: [
             usageLine(reachOf(access, entry.id)),
             `version ${entry.currentVersion}`,
-            `updated ${shortDate(this.app, entry.updatedAt)}`,
+            `updated ${midSentence(shortDate(this.app, entry.updatedAt) ?? "")}`,
           ].join(" · "),
           icon: { symbol: "privacy" },
           busy: this.#deleting === entry.id,

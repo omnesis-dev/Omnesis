@@ -1,0 +1,11 @@
+{
+  "journeys": ["library"],
+  "notNeeded": {
+    "portal": "The change only replaces how the iPhone app loads hosted source icons, to avoid a crash in Apple's CFNetwork. These do not use CFNetwork, and the icons look the same.",
+    "android": "The change only replaces how the iPhone app loads hosted source icons, to avoid a crash in Apple's CFNetwork. These do not use CFNetwork, and the icons look the same.",
+    "linux-windows": "The change only replaces how the iPhone app loads hosted source icons, to avoid a crash in Apple's CFNetwork. These do not use CFNetwork, and the icons look the same."
+  },
+  "owed": {
+    "macos": "Load hosted icons (DesktopIdentityIcon in DesktopUI.swift uses AsyncImage) and the unpinned library connection (DesktopAPI.swift) without the HTTP cache, as HostedImage and withoutResponseCache do in the iPhone app (#2273). No crash has been seen on a Mac."
+  }
+}

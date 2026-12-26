@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { friendlyDate } from "../../app/friendly-date.js";
+import { friendlyDate, midSentence } from "../../app/friendly-date.js";
 import { Screen } from "../../app/navigator.js";
 import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { isAbort } from "../../library/api.js";
@@ -27,7 +27,7 @@ import {
   type PersonDocument,
   type PersonRecord,
 } from "./person-content.js";
-import { listEnd, listFailure, lower, oneOfEachType, sourceIcons } from "./person-row.js";
+import { listEnd, listFailure, oneOfEachType, sourceIcons } from "./person-row.js";
 import type { App } from "../../app/app.js";
 import type { Chip, Span, SymbolName } from "../../protocol/shapes.js";
 import type { Annotation } from "../library/document-content.js";
@@ -269,7 +269,7 @@ export class PersonScreen extends Screen {
     const parts = [
       !Number.isNaN(first) &&
         `First seen ${formats.date(new Date(first), { month: "long", year: "numeric" })}`,
-      last && `last seen ${lower(last)}`,
+      last && `last seen ${midSentence(last)}`,
       origins[person.source ?? ""],
     ].filter(Boolean);
     return parts.length > 0 ? parts.join(" · ") : undefined;

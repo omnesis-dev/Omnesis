@@ -79,7 +79,7 @@ describe("a new conversation", () => {
     const landing = ui.get("chat-empty-title");
     expect(landing.kind).toBe("landing");
     expect(landing.props.message).toBeUndefined();
-    expect(ui.get("chat-input").props.focus).toBe(true);
+    expect(ui.get("chat-input").props.focus).toBe(1);
     await eventually(() => expect(ui.text()).toContain("Example · example-1"));
   });
 
@@ -414,6 +414,7 @@ describe("stopping and following up", () => {
       ...library.controls,
       queuedMessages: [{ id: "q1", text: "And where?", status: "queued" }],
     };
+    expect(ui.get("chat-input").props).toMatchObject({ sending: true, followUps: true });
     await ask("And where?");
     expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
       text: "And where?",
@@ -427,10 +428,27 @@ describe("stopping and following up", () => {
     });
   });
 
+  it("gives back a waiting question that could not be sent, before what was typed since", async () => {
+    await begin();
+    let refuse = (_: unknown): void => undefined;
+    library.on(
+      "POST",
+      "/agent/sessions/c1/submissions",
+      () => new Promise((_, reject) => (refuse = reject)),
+    );
+    await ask("And where?");
+    await ui.act("chat-input", "change", "Who plays?");
+    refuse(refusal(500));
+    await eventually(() => expect(ui.get("chat-input").props.value).toBe("And where?\nWho plays?"));
+  });
+
   it("can end the answer to ask something else", async () => {
     await begin();
     await ui.act("chat-input", "change", "Never mind");
+    const typing = ui.get("chat-input").props.focus as number;
     await ui.act("chat-interrupt");
+    // The button went with the message, so the keyboard is given back to the composer.
+    expect(ui.get("chat-input").props.focus).toBeGreaterThan(typing);
     expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
       text: "Never mind",
       mode: "interrupt",

@@ -166,7 +166,7 @@ struct AccessHomeView: View {
     /// Choosing an integration's level is the owner's decision, which an older gateway keeps for its portal.
     @ViewBuilder private func integrationRow(_ device: AccessLevelSummary.Device) -> some View {
         let name = Label {
-            GroupedRow(title: device.name, caption: String(localized: "Integration"))
+            GroupedRow(title: device.name, caption: String(localized: "Integration"), titleOnOneLine: true)
         } icon: {
             Image(systemName: "powerplug").foregroundStyle(Theme.textSecondary)
         }
@@ -218,7 +218,9 @@ struct AccessLevelConnectionRow: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text(connection.name).foregroundStyle(connection.isActive ? Theme.textPrimary : Theme.textSecondary)
+                Text(connection.name)
+                    .foregroundStyle(connection.isActive ? Theme.textPrimary : Theme.textSecondary)
+                    .lineLimit(1)
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if connection.isActive {
                         // Sits on the first line of the detail, a point above its baseline, when the line wraps.

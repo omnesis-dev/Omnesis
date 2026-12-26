@@ -291,6 +291,12 @@ describe("an access level", () => {
     expect(shown("notes:one").value).toBe(true);
     expect(shown("old:gone").value).toBe(false);
     expect(shown("old:kept").value).toBe(true);
+    // Neither button is offered once it would change nothing.
+    expect(ui.get("assistant-access-sources-allow-all").props.disabled).toBe(true);
+    await ui.act("assistant-access-sources-block-all");
+    expect(shown("notes:one").value).toBe(false);
+    expect(ui.get("assistant-access-sources-block-all").props.disabled).toBe(true);
+    expect(ui.get("assistant-access-sources-allow-all").props.disabled).toBeFalsy();
   });
 
   it("is deleted only while nothing uses it, after asking", async () => {

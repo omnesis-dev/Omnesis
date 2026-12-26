@@ -927,6 +927,21 @@ describe("an account that is already in the library", () => {
     });
   });
 
+  it("goes on at once with a source that no computer collected any more", async () => {
+    library.on("GET", "/admin/sources/notes:local", () => ({
+      source: library.sources[0],
+      revision: "r3",
+    }));
+    library.on("PATCH", "/admin/sources/notes:local", {});
+    await ways({ archived: true, enabled: false });
+    expect(library.to("PATCH", "/admin/sources/notes:local")[0]!.body).toEqual({
+      deviceId: HERE,
+      expectedRevision: "r3",
+      enabled: true,
+    });
+    expect(ui.get("source-setup-added").props.title).toBe("Collecting now");
+  });
+
   it("resumes when it was only paused", async () => {
     library.on("PATCH", "/admin/sources/notes:local", {});
     await ways({ deviceId: HERE, enabled: false });

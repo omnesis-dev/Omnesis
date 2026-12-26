@@ -166,6 +166,10 @@ describe("closing the window", () => {
     await ui.settle();
     expect(ui.calls.at(-1)?.method).toBe("presentWindow");
     await shown(true);
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "withdrawNotification",
+      params: { id: "omnesis.closed" },
+    });
     await shown(false);
     expect(told()).toHaveLength(1);
   });
@@ -381,6 +385,8 @@ describe("what waits for the owner", () => {
     expect(ui.get("sidebar-place-assistants").props.count).toBeUndefined();
     await ui.act("sidebar-approvals");
     expect(ui.page.name).toBe("connection-request");
+    expect(ui.get("sidebar-approvals").props.selected).toBe(true);
+    expect(ui.get("sidebar-place-ask").props.selected).toBe(false);
     await ui.act("sidebar-approvals");
     expect(app.nav.stack).toHaveLength(2);
   });

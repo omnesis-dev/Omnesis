@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -156,6 +157,8 @@ internal fun GroupedRow(
     valueColor: Color? = null,
     titleColor: Color = OmTheme.colors.textPrimary,
     titleWeight: FontWeight? = null,
+    /** Cuts the title at the end of its line, for a name of any length whose page shows it in full. */
+    titleOnOneLine: Boolean = false,
     iconColor: Color = OmTheme.colors.accent,
     /** Keeps the icon beside the title when the row holds a paragraph. */
     iconOnTop: Boolean = false,
@@ -194,7 +197,17 @@ internal fun GroupedRow(
         leading?.invoke()
         icon?.let { Icon(it, contentDescription = null, tint = iconColor, modifier = (if (iconOnTop) Modifier.onFirstLine(RowIconSize, MaterialTheme.typography.bodyLarge) else Modifier).size(RowIconSize)) }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Marked(titleMark) { Text(title, it, style = MaterialTheme.typography.bodyLarge, fontWeight = titleWeight, color = titleColor) }
+            Marked(titleMark) {
+                Text(
+                    title,
+                    it,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = titleWeight,
+                    color = titleColor,
+                    maxLines = if (titleOnOneLine) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             caption?.let {
                 Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     // Centred on the first line of the caption, whatever the text size.

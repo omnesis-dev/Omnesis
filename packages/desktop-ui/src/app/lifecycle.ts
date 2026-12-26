@@ -2,6 +2,16 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import type { Duplex } from "node:stream";
+
+/** The library's own address and what proves that the library answers there. */
+const libraryRoute = z.object({
+  url: z.string(),
+  fingerprint: z.string().optional(),
+  spkiFingerprint: z.string().optional(),
+  directCandidates: z.array(z.object({ address: z.string(), port: z.number() })).optional(),
+});
+export type LibraryRoute = z.infer<typeof libraryRoute>;
 
 const connection = z.object({
   url: z.string(),
@@ -10,7 +20,7 @@ const connection = z.object({
   deviceId: z.string().optional(),
   collectorDeviceId: z.string().optional(),
   /** The library's own address, when `url` is only this computer's private route to it. */
-  capture: z.object({ url: z.string() }).optional(),
+  capture: libraryRoute.optional(),
 });
 const admission = z.object({
   state: z.string(),
@@ -100,6 +110,8 @@ export interface Lifecycle {
   location(): Promise<LibraryLocation>;
   /** Null returns to the default. Throws when the folder cannot hold a library. */
   setLocation(folder: string | null): Promise<LibraryLocation>;
+  /** An encrypted connection to the library's own address, once what answers there is proven to be it. */
+  reach(connection: LibraryConnection, signal: AbortSignal): Promise<Duplex>;
   close(): Promise<void>;
 }
 

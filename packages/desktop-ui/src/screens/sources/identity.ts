@@ -15,8 +15,8 @@ const identity = (app: App, { type, accountId }: Named) =>
 export const sourceName = (app: App, source: Named): string => identity(app, source).name;
 export const sourceIcon = (app: App, source: Named): Icon => identity(app, source).icon;
 
-/** Keeps two folders of one name apart until the source's first collection gives the account a label. */
-const GENERATED_ENDING = /-[0-9a-f]{16}$/;
+/** Part of a folder's path as a hash, which keeps two folders of one name apart. */
+const GENERATED_ENDING = /-([0-9a-f]{16,64})$/;
 
 /** The account in the owner's words, or nothing when the name already says it all. */
 export function accountLabel(app: App, source: SourceRow): string | undefined {
@@ -30,9 +30,18 @@ export function accountLabel(app: App, source: SourceRow): string | undefined {
     );
     return twins.length > 0 && accountId !== label ? `${label} · ${accountId}` : label;
   }
-  return ["local", "default", type, name].includes(accountId)
-    ? undefined
-    : accountId.replace(GENERATED_ENDING, "");
+  if (["local", "default", type, name].includes(accountId)) return undefined;
+  const short = accountId.replace(GENERATED_ENDING, "");
+  const twin = (app.library.sources ?? []).some(
+    (other) =>
+      other.type === type &&
+      other.id !== source.id &&
+      other.accountId.replace(GENERATED_ENDING, "") === short,
+  );
+  if (!twin) return short;
+  // Its first characters are enough to tell them apart, and still fit a column.
+  const ending = GENERATED_ENDING.exec(accountId)?.[1];
+  return ending ? `${short} · ${ending.slice(0, 6)}` : short;
 }
 
 /** This computer as the library knows it, when it collects. */

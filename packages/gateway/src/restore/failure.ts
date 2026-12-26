@@ -19,6 +19,7 @@ export const restoreFailureCodes = [
   "incomplete-schema",
   "integrity",
   "schema-version",
+  "storage-constraints",
   "entry-scope",
   "envelope-truncated",
   "sqlite-notadb",
@@ -50,6 +51,7 @@ const messages = new Map<string, RestoreFailureCode>([
   ["The backup database is damaged", "integrity"],
   ["Unsupported backup schema", "schema-version"],
   ["Restore requires a backup compatible with this gateway database schema", "schema-version"],
+  ["The restored database does not satisfy its storage constraints", "storage-constraints"],
   ["The backup database encryption scope is invalid", "entry-scope"],
   ["Encrypted artifact envelope is truncated", "envelope-truncated"],
 ]);
@@ -68,7 +70,8 @@ export function classifyRestoreFailure(error: unknown): RestoreFailureCode {
   const recognized = messages.get(error.message);
   if (recognized) return recognized;
   const code: unknown = "code" in error ? error.code : undefined;
-  return typeof code === "string" ? (sqliteCodes.get(code) ?? "unknown") : "unknown";
+  const known = typeof code === "string" ? sqliteCodes.get(code) : undefined;
+  return known ?? (error.cause === undefined ? "unknown" : classifyRestoreFailure(error.cause));
 }
 
 export class RestoreWorkerFailure extends Error {

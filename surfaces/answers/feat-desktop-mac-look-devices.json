@@ -1,6 +1,0 @@
-{
-  "journeys": ["devices"],
-  "notNeeded": {
-    "all": "Only the page's width and its main button, now as on the Mac."
-  }
-}

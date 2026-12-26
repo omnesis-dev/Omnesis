@@ -128,9 +128,11 @@ internal sealed class StackView : GtkView<StackProps>
             Lay(vertical, wraps, spreads, gap, justify);
         }
 
-        if (shown.Align is not { } across) return;
         foreach (GtkView child in children.Children)
         {
+            // A paragraph that does not fill the width asks for one narrower than there is room for.
+            if ((!vertical || shown.Align is not null) && child.Widget is Gtk.Label words) words.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
+            if (shown.Align is not { } across) continue;
             if (vertical) child.Widget.SetHalign(Place(across));
             else child.Widget.SetValign(Place(across));
         }
@@ -438,7 +440,7 @@ internal sealed class TileView : GtkView<TileProps>
             label.SetWrap(true);
             label.SetWrapMode(Pango.WrapMode.WordChar);
             label.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
-            label.SetLines(2);
+            label.SetLines(label == title ? 2 : 4);
             label.SetEllipsize(Pango.EllipsizeMode.End);
         }
 

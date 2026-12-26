@@ -40,6 +40,51 @@ public sealed class WindowTests
         kit.Window.Destroy();
     }
 
+    [Theory]
+    [InlineData("page")]
+    [InlineData("dialog")]
+    public void AButtonThatTurnsOffLeavesTheKeyboardWithItsPage(string place)
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Toasts.SetChild(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"library"}},
+              {"op":"create","node":3,"kind":"pageStack","parent":1,"slot":"children","index":0,"events":["back"],"props":{}},
+              {"op":"create","node":4,"kind":"page","parent":3,"slot":"children","index":0,"props":{"title":"Access"}},
+              {"op":"create","node":5,"kind":"page","parent":3,"slot":"children","index":1,"props":{"title":"Sources"}}
+            ]
+            """)!.AsArray(), 0);
+        if (place == "dialog")
+        {
+            tree.Apply(JsonNode.Parse("""[{"op":"create","node":6,"kind":"dialog","parent":1,"slot":"overlays","index":0,"events":["close"],"props":{"title":"All Sources"}}]""")!.AsArray(), 0);
+        }
+
+        tree.Apply([new JsonObject
+        {
+            ["op"] = "create",
+            ["node"] = 7,
+            ["kind"] = "button",
+            ["parent"] = place == "dialog" ? 6 : 5,
+            ["slot"] = "children",
+            ["index"] = 0,
+            ["props"] = new JsonObject { ["title"] = "Allow All" },
+        }], 0);
+        Run();
+        Gtk.Button button = All(kit.Window).OfType<Gtk.Button>().Single(each => All(each).Any(part => part is Gtk.Label label && label.GetText() == "Allow All"));
+        Assert.True(button.GrabFocus());
+
+        tree.Apply([new JsonObject { ["op"] = "update", ["node"] = 7, ["props"] = new JsonObject { ["disabled"] = true } }], 0);
+        Run();
+        Gtk.Widget? focused = kit.Window.GetFocus();
+        Assert.NotNull(focused);
+        Assert.True(button.IsAncestor(focused));
+        Assert.False(focused.GetFocusable());
+        kit.Window.Destroy();
+    }
+
     /// <remarks>
     /// GTK never forgets all of the listeners that a button with a named action adds to the containers around
     /// it. With one on every page, a dialog took half a minute to open after a few hundred pages.
@@ -92,9 +137,66 @@ public sealed class WindowTests
         string setup = File.ReadAllText(Path.Combine(Sources(), "packages/desktop-ui/src/screens/setup/setup.ts"));
         string[] words = [.. Words(page.Widget)];
         Assert.Contains("Omnesis is starting…", words);
-        Assert.Contains("Opening your library…", words);
+        Assert.Contains("Opening Omnesis…", words);
         Assert.Contains("title: \"Omnesis is starting…\"", setup, StringComparison.Ordinal);
-        Assert.Contains("#starting(\"Opening your library…\")", setup, StringComparison.Ordinal);
+        Assert.Contains("#starting(\"Opening Omnesis…\")", setup, StringComparison.Ordinal);
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void AGrowingAnswerStaysInViewToItsLastLine()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"transcript","parent":0,"slot":"children","index":0,"props":{"conversation":"a"}},
+              {"op":"create","node":2,"kind":"userMessage","parent":1,"slot":"children","index":0,"props":{"text":"What grows where?"}},
+              {"op":"create","node":3,"kind":"answer","parent":1,"slot":"children","index":1,"props":{"blocks":[],"streaming":true}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        JsonArray blocks = [];
+        for (int count = 1; count <= 60; count++)
+        {
+            blocks.Add(new JsonObject { ["kind"] = "paragraph", ["spans"] = new JsonArray(new JsonObject { ["text"] = $"Bed {count}" }) });
+            tree.Apply([new JsonObject { ["op"] = "update", ["node"] = 3, ["props"] = new JsonObject { ["blocks"] = blocks.DeepClone() } }], count);
+            GLib.MainContext.Default().Iteration(false);
+        }
+
+        Run();
+        Gtk.Widget messages = Assert.Single(All(kit.Window), widget => widget.HasCssClass("omn-transcript"));
+        Gtk.Viewport viewport = All(kit.Window).OfType<Gtk.Viewport>().First(messages.IsAncestor);
+        messages.ComputeBounds(viewport, out Graphene.Rect drawn);
+        Assert.True(drawn.GetHeight() > viewport.GetHeight());
+        Assert.Equal(viewport.GetHeight(), drawn.GetY() + drawn.GetHeight());
+        kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void AMessagePastedInSeveralLinesShowsWhole()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"stack","parent":0,"slot":"children","index":0,"props":{"align":"fill"}},
+              {"op":"create","node":2,"kind":"composer","parent":1,"slot":"children","index":0,"props":{"value":"","placeholder":"Ask","focus":1}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.TextView view = Assert.Single(All(kit.Window).OfType<Gtk.TextView>());
+        Gtk.TextBuffer buffer = view.GetBuffer();
+        string text = string.Join("\n", Enumerable.Range(1, 9).Select(line => $"Bed {line}"));
+        buffer.InsertAtCursor(text, -1);
+        view.ScrollMarkOnscreen(buffer.GetInsert());
+        Run();
+        Gtk.Adjustment down = view.GetVadjustment()!;
+        Assert.Equal(0, down.GetValue());
         kit.Window.Destroy();
     }
 
@@ -395,6 +497,47 @@ public sealed class WindowTests
         }
 
         kit.Window.Destroy();
+    }
+
+    [Fact]
+    public void AFieldStaysInSightWhenAFooterTakesItsPlace()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(600, 500);
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view =>
+        {
+            Adw.NavigationView pages = Adw.NavigationView.New();
+            if (view is PageView page) pages.Add(page.Page);
+            kit.Window.SetContent(pages);
+        };
+        string fields = string.Join(",", Enumerable.Range(0, 20).Select(index =>
+            $$$"""{"op":"create","node":{{{index + 2}}},"kind":"textRow","parent":1,"slot":"children","index":{{{index}}},"props":{"label":"Field {{{index}}}","value":""}}"""));
+        tree.Apply(JsonNode.Parse($$$"""
+            [{"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Settings"}},{{{fields}}}]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Text lowest = All(kit.Window).OfType<Gtk.Text>().Last(text => Bottom(text) < kit.Window.GetHeight());
+        lowest.GrabFocus();
+        Run();
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":90,"kind":"button","parent":1,"slot":"footer","index":0,"events":["activate"],"props":{"title":"Discard Changes"}},
+              {"op":"create","node":91,"kind":"button","parent":1,"slot":"footer","index":1,"events":["activate"],"props":{"title":"Save"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Label discard = All(kit.Window).OfType<Gtk.Label>().First(label => label.GetText() == "Discard Changes");
+        Assert.True(discard.ComputeBounds(kit.Window, out Graphene.Rect footer));
+        Assert.InRange(Bottom(lowest), 0, footer.GetY());
+        kit.Window.Destroy();
+
+        float Bottom(Gtk.Widget widget)
+        {
+            Assert.True(widget.ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            return bounds.GetY() + bounds.GetHeight();
+        }
     }
 
     [Fact]

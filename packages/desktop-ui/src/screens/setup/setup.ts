@@ -29,6 +29,7 @@ type Step =
   | "question"
   | "settingUp"
   | "pending"
+  | "connecting"
   | "pairingRepair"
   | "failure"
   | "welcome"
@@ -61,6 +62,8 @@ class SetupScreen extends Screen {
   readonly #app: App;
   #choosingHome = false;
   #joining = false;
+  /** The owner answered a question of the running sign-in, which now finishes on its own. */
+  #answered = false;
   #home: "here" | "elsewhere" = "here";
   #collect: boolean | undefined;
   #intent: "create" | "existing" = "create";
@@ -139,6 +142,7 @@ class SetupScreen extends Screen {
     if (setup) return "settingUp";
     if (!state) return failure && !busy ? "failure" : "starting";
     if (state.pending) return "pending";
+    if (busy && this.#answered) return "connecting";
     if (needsPairingRepair(state)) return failure ? "failure" : "pairingRepair";
     // On the first pages the choice stays readable and a failure sits above it.
     const first = state.phase === "welcome" || state.phase === "chooseHome";
@@ -166,7 +170,7 @@ class SetupScreen extends Screen {
     const state = session.state;
     switch (step) {
       case "starting":
-        return this.#starting("Opening your library…");
+        return this.#starting("Opening Omnesis…");
       case "account":
         return this.#account(session.account!);
       case "question":
@@ -211,6 +215,14 @@ class SetupScreen extends Screen {
               ),
               leave: this.#settings(),
             };
+      case "connecting":
+        return {
+          title: "Connecting to your library…",
+          body: ui.progress({
+            name: "connecting-progress",
+            label: `Finishing on ${words.thisComputer}. This can take a minute.`,
+          }),
+        };
       case "pairingRepair":
         return {
           title: `Reconnect ${words.thisComputer}`,
@@ -470,8 +482,7 @@ class SetupScreen extends Screen {
             {
               value: "use",
               title: "Just use Omnesis here",
-              detail:
-                "Ask and search here. Omnesis won’t collect from this computer or change what other installations collect.",
+              detail: `Ask and search here. Omnesis won’t collect from ${words.thisComputer} or change what your other computers collect.`,
               icon: { symbol: "search" },
             },
           ],
@@ -791,8 +802,8 @@ class SetupScreen extends Screen {
       body: ui.statusCard({
         name: "waiting-disconnected-summary",
         kind: "working",
-        title: "Waiting for the computer that keeps your library",
-        message: `Make sure it’s on and connected to the same Omnesis account. ${words.ThisComputer} connects by itself as soon as it finds it.`,
+        title: `Waiting for ${state.homeName ?? "the computer that keeps your library"}`,
+        message: `Your library is kept there. Make sure it’s on, awake and connected to the same Omnesis account. ${words.ThisComputer} connects by itself as soon as it finds it.`,
       }),
       buttons:
         state.mode === undefined &&
@@ -938,7 +949,8 @@ class SetupScreen extends Screen {
 
   /** Keeps the choices of the first pages while they are open, and starts them again afterwards. */
   #follow(): void {
-    const state = this.#app.session.state;
+    const { state, interaction, busy } = this.#app.session;
+    this.#answered = busy && (this.#answered || interaction !== undefined);
     if (state && !["welcome", "chooseHome", "error"].includes(state.phase)) {
       this.#choosingHome = false;
       this.#joining = false;

@@ -12,7 +12,10 @@ extension PreviewSnapshotTests {
         let model = DeviceCareModel(target: "0.10.0", health: [:])
         let list = NavigationStack {
             DevicesList(
-                devices: [DeviceCarePreviewData.behind, DeviceCarePreviewData.updating, DeviceCarePreviewData.tooOld],
+                devices: [
+                    DeviceCarePreviewData.behind, DeviceCarePreviewData.updating, DeviceCarePreviewData.tooOld,
+                    DeviceCarePreviewData.device("dev-long", name: "northstar-workshop-build-server-0123456789"),
+                ],
                 tokensByDevice: [:],
                 care: DevicesListCare(model: model)
             )

@@ -51,6 +51,13 @@ describe("the list of sources", () => {
     library.sources = [source("vault", { accountId: "Garden-0123456789abcdef" })];
     await open();
     expect(row("vault:Garden-0123456789abcdef").cells[0]!.detail).toBe("Garden");
+    library.sources.push(source("vault", { accountId: "Garden-fedcba9876543210fedcba9876543210" }));
+    app.library.refresh();
+    await ui.settle();
+    expect(rows().map(({ cells }) => cells[0]!.detail)).toEqual([
+      "Garden · 012345",
+      "Garden · fedcba",
+    ]);
   });
 
   it("shows every source in order with its state, its items and where it is collected", async () => {
@@ -260,6 +267,12 @@ describe("an empty library on a computer that only uses it", () => {
     );
     expect(ui.find("add-source-empty")).toBeUndefined();
     expect(ui.find("sources-table")).toBeUndefined();
+  });
+
+  it("claims no other computer for sources of which only history is left", async () => {
+    library.sources = [source("notes", { archived: true })];
+    await open(uses);
+    expect(ui.get("sources-uses-library-only").props.message).toContain("No computer collects");
   });
 
   it("opens the newest items of a source on a page of their own", async () => {

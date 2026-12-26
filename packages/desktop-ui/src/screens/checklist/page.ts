@@ -82,7 +82,8 @@ export class ChecklistScreen extends Screen {
       this.#computer(),
       this.#asksOwner && ownerQuestionCard(this.#app, this.#owner),
       this.#reports.notice(),
-      this.#next(),
+      // Every step needs the library, and which are done is not known without it.
+      !this.#readiness.awaitsOtherComputer && this.#next(),
     );
   }
 
@@ -119,6 +120,14 @@ export class ChecklistScreen extends Screen {
         });
       case "attention": {
         const count = requirements.filter((one) => one.state === "attention").length;
+        if (count === 1 && this.#readiness.awaitsOtherComputer) {
+          return ui.statusCard({
+            name,
+            kind: "attention",
+            title: "Your library can’t be reached",
+            message: `It is kept on another computer. ${words.ThisComputer} connects again by itself.`,
+          });
+        }
         return ui.statusCard({
           name,
           kind: "attention",
@@ -195,7 +204,7 @@ export class ChecklistScreen extends Screen {
     });
   }
 
-  #repair(id: RequirementId): Repair {
+  #repair(id: RequirementId): Repair | undefined {
     const app = this.#app;
     switch (id) {
       case "power":
@@ -217,6 +226,7 @@ export class ChecklistScreen extends Screen {
           run: () => showSettings(app, "general"),
         };
       case "connection":
+        if (this.#readiness.awaitsOtherComputer) return undefined;
         return {
           name: "setup-source-connection",
           title: "Open Sources",

@@ -115,3 +115,20 @@ it("reads how a source looks again until the library can say it, and keeps what 
   await pass(opened.ui, 180_000);
   expect(reads).toBe(settled);
 });
+
+it("asks less and less often about a source that the library never describes", async () => {
+  stopClock();
+  library = new StubLibrary();
+  let reads = 0;
+  library.on("GET", "/portal/source-meta.json", () => {
+    reads += 1;
+    return {};
+  });
+  library.on("GET", "/admin/sources", { items: [source("garden")] });
+  const opened = await openTestApp(readyState);
+  ({ app } = opened);
+  await opened.ui.settle();
+  await pass(opened.ui, 3_600_000);
+  expect(reads).toBeGreaterThan(2);
+  expect(reads).toBeLessThan(10);
+});

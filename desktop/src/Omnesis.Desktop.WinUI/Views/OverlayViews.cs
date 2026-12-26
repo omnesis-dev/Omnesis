@@ -338,7 +338,8 @@ internal sealed class AlertView : WinView<AlertProps>, IOverlay
     public override void Update(AlertProps props, PropertyChanges changes)
     {
         asked = props;
-        surface.Describe(props.Title, props.Message, 460, closable: false);
+        // Three answers need the room to stay on one line.
+        surface.Describe(props.Title, props.Message, props.Actions.Count > 2 ? 560 : 460, closable: false);
         if (changes.Has(nameof(AlertProps.Actions))) ShowActions(props.Actions);
     }
 

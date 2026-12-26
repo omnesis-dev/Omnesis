@@ -345,7 +345,7 @@ public final class PairingService: Sendable {
             // so the next transport-client construction re-reads the (possibly
             // newly-set) TLS fingerprint and pins via PinnedSession. Legacy HTTPS
             // paths leave the key absent and the rebuilt session falls through to
-            // URLSession.shared with normal system trust evaluation.
+            // OmnesisURLSession.systemTrust with normal system trust evaluation.
             OmnesisURLSession.reset()
 
             return Pairing(
@@ -566,7 +566,7 @@ public final class PairingService: Sendable {
     ///
     /// After this returns the cached `OmnesisURLSession.shared` is
     /// invalidated; the next transport-client construction re-reads the
-    /// keychain (now empty) and falls through to `URLSession.shared`.
+    /// keychain (now empty) and falls through to `OmnesisURLSession.systemTrust`.
     /// The caller MUST reconstruct (or tear down) any dependent clients —
     /// the live `AdminClient` / `SearchClient` / `DeviceSocket` instances
     /// captured the previous session at init and will keep using it

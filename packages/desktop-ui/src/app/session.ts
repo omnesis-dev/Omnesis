@@ -326,7 +326,12 @@ export class Session extends Model {
     // A library that comes back after an outage still has what the owner was writing.
     this.#owner = owner;
     if (this.#unsent?.owner !== owner) this.#unsent = { owner, questions: new Unsent() };
-    this.#library = this.#open(new Library(new LibraryApi(connection), this.#unsent.questions));
+    this.#library = this.#open(
+      new Library(
+        new LibraryApi(connection, (to, signal) => this.lifecycle.reach(to, signal)),
+        this.#unsent.questions,
+      ),
+    );
   }
 
   #open(library: Library): Library {

@@ -3,8 +3,11 @@
 
 package dev.omnesis.android.screenshots
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import dev.omnesis.android.session.GatewayNotices
@@ -21,6 +24,7 @@ import dev.omnesis.android.ui.phonesetup.PhoneSetupSettingsSection
 import dev.omnesis.android.ui.phonesetup.PhoneSetupSummary
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.feature.health.ui.HealthSettingsSectionContent
 import dev.omnesis.android.feature.health.ui.HealthViewModel
@@ -34,7 +38,9 @@ import dev.omnesis.android.feature.appusage.ui.AppUsageSettingsSectionContent
 import dev.omnesis.android.feature.appusage.ui.AppUsageViewModel
 import dev.omnesis.android.feature.activitysegments.ui.ActivitySegmentsSettingsSectionContent
 import dev.omnesis.android.feature.activitysegments.ui.ActivitySegmentsViewModel
+import dev.omnesis.android.ui.settings.AppLanguageMode
 import dev.omnesis.android.ui.settings.AppearanceMode
+import dev.omnesis.android.ui.settings.LanguagePage
 import dev.omnesis.android.ui.settings.SettingsContent
 import dev.omnesis.android.ui.settings.SettingsViewModel
 import dev.omnesis.android.ui.settings.sampleAppVersion
@@ -61,7 +67,7 @@ class SettingsHierarchyScreenshotTest {
                         gateway = SettingsViewModel.GatewayInfo("Studio Northstar", "https://gateway.example.com", "dev-example", listOf("read", "admin")),
                         connection = ConnectionState.Connected("dev-example", "Studio Northstar", listOf("read", "admin")), mode = AppearanceMode.SYSTEM,
                         appVersion = sampleAppVersion(), onClose = {}, onSetAppearance = {}, onSaveUrl = { null }, onUnpair = {},
-                        omnesisAccountOffered = true, labAvailable = true, modelsNeedAttention = attention,
+                        languageMode = AppLanguageMode.AUTO, omnesisAccountOffered = true, labAvailable = true, modelsNeedAttention = attention,
                         gatewayNotices = if (attention) GatewayNotices(GatewayNotices.Storage.BLOCKED, "1.5.0") else GatewayNotices(),
                         notices = if (attention) ({ Notices() }) else null,
                         phoneSection = {
@@ -86,6 +92,14 @@ class SettingsHierarchyScreenshotTest {
             }
         }
     }
+    @Test fun language_choices() = listOf(false to "light", true to "dark").forEach { (dark, suffix) ->
+        captureRoboImage(filePath = "src/test/roborazzi/settings_language_$suffix.png") {
+            OmnesisTheme(darkTheme = dark) {
+                Box(Modifier.background(OmTheme.colors.bgPrimary)) { LanguagePage(AppLanguageMode.FRENCH) {} }
+            }
+        }
+    }
+
     @Composable
     private fun Notices() {
         NotificationHealthBanner("permission-denied") {}

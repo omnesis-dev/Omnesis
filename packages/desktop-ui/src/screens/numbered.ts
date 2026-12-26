@@ -4,7 +4,6 @@
 import { ui, type Children, type UiNode } from "../runtime/element.js";
 import type { Icon } from "../protocol/shapes.js";
 
-const BADGE_COLOR = "#4d78c7";
 const BADGE_SIZE = 24;
 
 export interface NumberedStep {
@@ -21,7 +20,7 @@ export interface NumberedStep {
 /** The round number of a step. */
 export const stepNumber = (number: number): Icon => ({
   monogram: String(number),
-  background: BADGE_COLOR,
+  tint: "accent",
 });
 
 /** What to do, in order, on the surface that is already there. */

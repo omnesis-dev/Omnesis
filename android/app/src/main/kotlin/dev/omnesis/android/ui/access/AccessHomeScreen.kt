@@ -199,7 +199,7 @@ private fun AccessLevelGroup(
         level.devices.forEach { device ->
             GroupedRow(
                 device.name, stringResource(R.string.access_review_integration_tag), Icons.Outlined.Power, iconColor = OmTheme.colors.textSecondary,
-                opensPage = onIntegration != null, onClick = onIntegration?.let { { it(IntegrationLevelTarget(device.id, device.name, level.id)) } },
+                titleOnOneLine = true, opensPage = onIntegration != null, onClick = onIntegration?.let { { it(IntegrationLevelTarget(device.id, device.name, level.id)) } },
             )
         }
     }
@@ -217,6 +217,6 @@ private fun AccessConnectionRow(connection: AccessConnectionDetail, now: Long, o
     )
     GroupedRow(
         connection.name, facts.joinToString(" · "), titleColor = if (active) colors.textPrimary else colors.textSecondary,
-        dot = colors.success.takeIf { active }, opensPage = true, leading = { AccessAgentLogo(connection.clientName, 22.dp) }, onClick = open,
+        titleOnOneLine = true, dot = colors.success.takeIf { active }, opensPage = true, leading = { AccessAgentLogo(connection.clientName, 22.dp) }, onClick = open,
     )
 }

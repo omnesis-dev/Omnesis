@@ -10,6 +10,7 @@ import {
   HERE,
   joinedState,
   THERE,
+  source,
 } from "../../testing/collecting-library.js";
 import { refusal } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
@@ -448,6 +449,20 @@ describe("collecting on this computer", () => {
     expect(commands()).toEqual([{ command: "setCollecting", params: { collect: false } }]);
   });
 
+  it("tells two sources of one kind apart", async () => {
+    const folders = ["garden", "cellar"];
+    library.sources = folders.map((accountId) => source("notes", { accountId }));
+    const sources = folders.map((name) => ({
+      id: `notes:${name}`,
+      type: "notes",
+      otherDeviceCount: 0,
+    }));
+    library.on("GET", IMPACT, { fingerprint: "v1", sources });
+    await collecting();
+    await ui.act("collecting-stop");
+    for (const name of folders) expect(ui.text()).toContain(name);
+  });
+
   it("deletes only after asking a second time", async () => {
     await collecting();
     await ui.act("collecting-stop");
@@ -458,6 +473,17 @@ describe("collecting on this computer", () => {
     await ui.act("collecting-confirm-stop");
     await ui.act("collecting-delete", "choose", "confirm");
     expect(forgotten()).toMatchObject([{ data: "delete" }]);
+  });
+
+  it("offers no deletion when the library keeps it all, and says so", async () => {
+    const kept = { id: "notes:local", type: "notes", otherDeviceCount: 0, deleteScope: "none" };
+    library.on("GET", IMPACT, { fingerprint: "v1", sources: [kept] });
+    await collecting();
+    await ui.act("collecting-stop");
+    expect(ui.find("collecting-data")).toBeUndefined();
+    expect(ui.get("collecting-data-stays").props.message).toContain("remove the source in Sources");
+    await ui.act("collecting-confirm-stop");
+    expect(forgotten()).toMatchObject([{ data: "keep" }]);
   });
 
   it("asks again when the sources changed in the meantime", async () => {

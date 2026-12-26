@@ -97,7 +97,7 @@ public final class PinnedSession: NSObject, URLSessionDelegate, GatewaySocketRou
         sessionLock.lock()
         defer { sessionLock.unlock() }
         if let cachedSession { return cachedSession }
-        let configuration = URLSessionConfiguration.ephemeral
+        let configuration = URLSessionConfiguration.ephemeral.withoutResponseCache()
         if let currentDirectRoute, !routeRetired, !routeFailed {
             do {
                 // The proxy checks a home-network address before it forwards to it: the direct path.
@@ -445,6 +445,20 @@ extension PinnedSession {
     /// The same check for callers that cannot wait, such as an app-lifecycle signal.
     func verifyRoutingInBackground() {
         activeRoutingProxy?.verifyListener { _ in }
+    }
+}
+
+extension URLSessionConfiguration {
+    /// Makes every request of the session go to the server, and returns the configuration.
+    ///
+    /// When the HTTP cache holds a response, CFNetwork arms the request's timeout timer on its
+    /// loader queue, while the session's work queue may be releasing that timer. The app then
+    /// crashes in `URLConnectionLoader::loadWithWhatToDo` (#2273). Without a cache both happen on
+    /// the work queue. What the app wants to keep, it stores itself.
+    func withoutResponseCache() -> URLSessionConfiguration {
+        urlCache = nil
+        requestCachePolicy = .reloadIgnoringLocalCacheData
+        return self
     }
 }
 

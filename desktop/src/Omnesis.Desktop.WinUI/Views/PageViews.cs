@@ -175,7 +175,11 @@ internal sealed class PageView : WinView<PageProps>
         corner.Panel.Margin = new Thickness(24);
         frame.Children.Add(corner.Panel);
 
-        scroller.SizeChanged += (_, _) => FillHeight();
+        scroller.SizeChanged += (_, size) =>
+        {
+            FillHeight();
+            if (size.NewSize.Height < size.PreviousSize.Height) ShowFocused();
+        };
         new EdgeWatcher(() => scrolls != false && events.HasReachEnd, events.ReachEnd).Watch(scroller);
         frame.KeyDown += (_, key) =>
         {
@@ -300,6 +304,13 @@ internal sealed class PageView : WinView<PageProps>
 
         foreach (WinView child in children.Children) Prepare(child);
         FillHeight();
+    }
+
+    /// <summary>Keeps the field being typed in above a footer that has just taken some of the page's height.</summary>
+    private void ShowFocused()
+    {
+        if (scroller.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is FrameworkElement focused && focused.IsInside(scroller))
+            focused.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
     }
 
     /// <summary>On a page without a scroller of its own, what has no margins of its own gets them here.</summary>

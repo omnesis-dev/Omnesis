@@ -28,9 +28,9 @@ final class OmnesisURLSessionTests: XCTestCase {
 
     // MARK: - resolveSession
 
-    func test_resolve_nilFingerprint_fallsThroughToShared() {
+    func test_resolve_nilFingerprint_fallsThroughToSystemTrust() {
         let session = OmnesisURLSession.resolveSession(tlsMode: nil, fingerprint: nil, host: nil)
-        XCTAssertTrue(session === URLSession.shared)
+        XCTAssertTrue(session === OmnesisURLSession.systemTrust)
     }
 
     func test_resolve_explicitPinnedEmptyFingerprintRejectsTrust() {
@@ -54,7 +54,7 @@ final class OmnesisURLSessionTests: XCTestCase {
 
     func test_resolve_validLowercase_returnsPinnedDelegate() {
         let session = OmnesisURLSession.resolveSession(tlsMode: "pinned-leaf", fingerprint: validHex, host: nil)
-        XCTAssertFalse(session === URLSession.shared)
+        XCTAssertFalse(session === OmnesisURLSession.systemTrust)
         // PinnedSession installs itself as the URLSession's delegate.
         XCTAssertTrue(
             session.delegate is PinnedSession,
@@ -65,7 +65,7 @@ final class OmnesisURLSessionTests: XCTestCase {
     func test_resolve_validUppercase_returnsPinnedDelegate() {
         // Regex is case-insensitive; PinnedSession lowercases internally.
         let session = OmnesisURLSession.resolveSession(tlsMode: nil, fingerprint: validHexUpper, host: nil)
-        XCTAssertFalse(session === URLSession.shared)
+        XCTAssertFalse(session === OmnesisURLSession.systemTrust)
         XCTAssertTrue(session.delegate is PinnedSession)
     }
 
@@ -75,7 +75,25 @@ final class OmnesisURLSessionTests: XCTestCase {
             fingerprint: validHex,
             host: TrustFixtures.host
         )
-        XCTAssertTrue(session === URLSession.shared)
+        XCTAssertTrue(session === OmnesisURLSession.systemTrust)
+    }
+
+    // MARK: - HTTP cache
+
+    /// A cached response makes CFNetwork arm the request's timeout timer off its own queue,
+    /// which crashes the app (#2273).
+    func test_everyGatewaySessionLoadsWithoutTheHTTPCache() {
+        let sessions = [
+            "legacy": OmnesisURLSession.resolveSession(tlsMode: nil, fingerprint: nil, host: nil),
+            "system": OmnesisURLSession.resolveSession(tlsMode: "system", fingerprint: nil, host: TrustFixtures.host),
+            "pinned": OmnesisURLSession.resolveSession(tlsMode: "pinned-leaf", fingerprint: validHex, host: nil),
+            "strict": PinnedSession(fingerprintHex: validHex, requireCertificateValidity: true).session,
+            "key": PinnedSession(spkiFingerprint: validHex, host: TrustFixtures.host).session,
+        ]
+        for (mode, session) in sessions {
+            XCTAssertNil(session.configuration.urlCache, mode)
+            XCTAssertEqual(session.configuration.requestCachePolicy, .reloadIgnoringLocalCacheData, mode)
+        }
     }
 
     // MARK: - System trust upgrade handler
@@ -175,7 +193,7 @@ final class OmnesisURLSessionTests: XCTestCase {
 
         let session = OmnesisURLSession.shared
 
-        XCTAssertFalse(session === URLSession.shared)
+        XCTAssertFalse(session === OmnesisURLSession.systemTrust)
         XCTAssertTrue(
             session.delegate is PinnedSession,
             "expected PinnedSession delegate, got \(String(describing: session.delegate))"
@@ -200,7 +218,7 @@ final class OmnesisURLSessionTests: XCTestCase {
 
         let session = OmnesisURLSession.shared
 
-        XCTAssertFalse(session === URLSession.shared)
+        XCTAssertFalse(session === OmnesisURLSession.systemTrust)
         XCTAssertTrue(
             session.delegate is RejectingTrustSession,
             "expected RejectingTrustSession delegate, got \(String(describing: session.delegate))"

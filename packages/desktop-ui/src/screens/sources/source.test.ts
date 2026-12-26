@@ -210,6 +210,30 @@ describe("the page of a source", () => {
     expect(ui.page.props.title).toBe("Notes moved");
   });
 
+  it("says why a folder at another path is not the source that moves", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.kinds = [
+      kind("notes", "Notes", {
+        params: [
+          { name: "folder", label: "Folder", type: "path", required: true, scope: "member" },
+        ],
+        hasResolveAccountId: true,
+        devices: [
+          { id: HERE, name: "Desk" },
+          { id: THERE, name: "Studio" },
+        ],
+      }),
+    ];
+    library.on("POST", "/admin/sources/validate-param", { valid: true });
+    library.on("POST", "/admin/sources/resolve-account", { accountId: "elsewhere" });
+    await open();
+    await ui.act(`source-settings-move-${THERE}`);
+    await ui.act("source-param-folder", "change", "/srv/notes");
+    await ui.act("source-move-confirm");
+    expect(ui.get("source-auth-attention").props.message).toContain("the same path as before");
+    expect(library.to("PATCH", PATH)).toEqual([]);
+  });
+
   it("says that a paused source stays paused before it moves", async () => {
     library.devices.push(computer(THERE, "Studio"));
     const devices = [
@@ -492,6 +516,25 @@ describe("the settings of a source", () => {
     ]);
     expect(ui.get("source-settings-omnesis-notice").props.title).toBe("Saved");
     expect(ui.find("source-settings-omnesis-save")).toBeUndefined();
+  });
+
+  it("follow a computer that connects while they show, and keep an edit made meanwhile", async () => {
+    await open();
+    expect(ui.text()).toContain("On Studio (offline)");
+    const connected = settings({
+      members: settings().members.map((member) => ({ ...member, online: true })),
+    });
+    library.on("GET", SETTINGS, connected);
+    await ui.act("source-setting-depth", "change", "5");
+    await pass(ui, 6_000);
+    expect(ui.text()).toContain("On Studio (offline)");
+    expect(ui.get("source-setting-depth").props.value).toBe("5");
+    await ui.act("source-settings-omnesis-discard");
+    await pass(ui, 6_000);
+    expect(ui.text()).not.toContain("(offline)");
+    const reads = library.to("GET", SETTINGS).length;
+    await pass(ui, 20_000);
+    expect(library.to("GET", SETTINGS)).toHaveLength(reads);
   });
 
   it("can change while the source is paused, beside what was collected before", async () => {

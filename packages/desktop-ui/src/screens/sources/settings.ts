@@ -41,7 +41,7 @@ const refusedFields = z.array(z.looseObject({ path: z.string(), message: z.strin
 const ORIGINS: Readonly<Record<string, string>> = {
   default: "Default",
   source: "Set for this source",
-  device: "Set for this computer",
+  device: "Set here",
   type: "Inherited from all sources of this type",
   "all-sources": "Inherited from all sources",
   retention: "Inherited from how long your library keeps items",
@@ -78,8 +78,15 @@ export class SettingsEditor extends Model {
     this.#sourceId = sourceId;
     this.#canReadAgain = canReadAgain;
     this.every(RETRY_MS, async () => {
-      if (!this.#settings && !this.#outdated) await this.load();
+      if (this.#incomplete) await this.load();
     });
+  }
+
+  /** Whether there is more to show once the library answers, or once a computer connects. */
+  get #incomplete(): boolean {
+    if (!this.#settings) return !this.#outdated;
+    const { providerSettings, members } = this.#settings;
+    return providerSettings === "unavailable" || members.some(({ online }) => !online);
   }
 
   get dirty(): boolean {

@@ -72,7 +72,7 @@ final class PairingTrustUpgradeTests: XCTestCase {
         XCTAssertEqual(after.scopes, before.scopes)
         XCTAssertEqual(try service.current()?.tlsMode, .system)
         // The shared session was dropped and re-resolves to system trust.
-        XCTAssertTrue(OmnesisURLSession.shared === URLSession.shared)
+        XCTAssertTrue(OmnesisURLSession.shared === OmnesisURLSession.systemTrust)
 
         XCTAssertFalse(try upgrade(), "a system pairing has nothing to upgrade")
     }

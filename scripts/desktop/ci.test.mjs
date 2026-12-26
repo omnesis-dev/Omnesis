@@ -119,7 +119,11 @@ test("architecture is checked with configured Node before any dependency or nati
 });
 
 test("each architecture retains distinct unsigned app and complete native evidence artifacts", () => {
-  const uploads = job.steps.filter((step) => step.uses?.startsWith("actions/upload-artifact@"));
+  const uploads = job.steps.filter(
+    (step) =>
+      step.uses?.startsWith("actions/upload-artifact@") &&
+      step.name !== "Retry unsigned build input upload",
+  );
   expect(uploads).toHaveLength(3);
   const names = matrix.flatMap(({ arch }) =>
     uploads.map((step) => {
@@ -247,7 +251,7 @@ test("desktop UI evidence can follow a completed Core failure but packaging requ
       "Install build dependencies",
       "Resolve SwiftPM packages",
       ...sequence.slice(2, 5),
-      ...sequence.slice(6),
+      ...sequence.slice(6, -1),
     ].map((name) => job.steps.find((step) => step.name === name)),
   ];
   for (const step of defaultGated) {
@@ -255,6 +259,25 @@ test("desktop UI evidence can follow a completed Core failure but packaging requ
     expect(step, step.name).not.toHaveProperty("if");
     expect(step, step.name).not.toHaveProperty("continue-on-error");
   }
+  // The upload keeps default success gating and gets exactly one retry, which
+  // fails the job if it fails too.
+  const upload = job.steps.find((step) => step.name === sequence.at(-1));
+  expect(upload).not.toHaveProperty("if");
+  expect(upload).toMatchObject({ id: "unsigned-upload", "continue-on-error": true });
+  const uploadIndex = job.steps.indexOf(upload);
+  const [wait, retry] = job.steps.slice(uploadIndex + 1, uploadIndex + 3);
+  const onFailure = "${{ steps.unsigned-upload.outcome == 'failure' }}";
+  expect(wait).toMatchObject({ if: onFailure, run: "sleep 30" });
+  expect(retry).toMatchObject({
+    name: "Retry unsigned build input upload",
+    if: onFailure,
+    uses: upload.uses,
+    with: { ...upload.with, overwrite: true },
+  });
+  expect(retry).not.toHaveProperty("continue-on-error");
+  expect(
+    job.steps.filter((step) => step.with?.name === upload.with.name).map((step) => step.name),
+  ).toEqual([upload.name, retry.name]);
 });
 
 test.skipIf(process.platform === "win32").each([

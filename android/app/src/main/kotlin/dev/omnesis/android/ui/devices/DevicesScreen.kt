@@ -623,6 +623,7 @@ private fun DeviceListRow(device: DeviceRecord, isThis: Boolean, updates: Boolea
         caption,
         DeviceKindMeta.icon(device.kind),
         modifier = Modifier.testTag("devices.row.${device.id}"),
+        titleOnOneLine = true,
         iconColor = c.textSecondary,
         note = notice?.title?.show() ?: if (updates) stringResource(R.string.device_update_available) else null,
         noteColor = notice?.tone?.color() ?: c.accent,

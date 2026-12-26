@@ -1141,8 +1141,11 @@ public sealed record ComposerProps
     public bool? Transcribing { get; init; }
     /// <summary>An answer is under way and can be stopped.</summary>
     public bool? Sending { get; init; }
+    /// <summary>What is written while an answer is under way can be sent too, to wait for its end.</summary>
+    public bool? FollowUps { get; init; }
     public bool? Disabled { get; init; }
-    public bool? Focus { get; init; }
+    /// <summary>Take the keyboard focus when it appears, and again each time this number changes.</summary>
+    public double? Focus { get; init; }
 }
 
 public sealed class ComposerEvents(NodeEvents events)

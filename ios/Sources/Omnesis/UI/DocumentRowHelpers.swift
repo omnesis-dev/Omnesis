@@ -237,7 +237,7 @@ struct SearchResultLink<Content: View>: View {
 /// Reusable 22pt source icon — prefers per-account art, falls back to
 /// type-level art, then to an SF Symbol. The store hands back either a
 /// hosted URL (`https://…`) or a data URI (`data:image/…;base64,…`); we
-/// render hosted URLs through `AsyncImage` (which caches automatically)
+/// render hosted URLs through ``HostedImage``
 /// and decode data URIs directly into a `UIImage`.
 @available(iOS 17.0, *)
 struct SourceIconView: View {
@@ -251,8 +251,8 @@ struct SourceIconView: View {
         let type = sourceTypeFromId(sourceId)
         let src = art ?? store.sourceIconById[sourceId] ?? store.sourceIconByType[type]
         if let src, let url = URL(string: src), src.hasPrefix("http") {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image {
+            HostedImage(url: url) { image in
+                if let image {
                     image
                         .resizable()
                         .aspectRatio(contentMode: .fit)

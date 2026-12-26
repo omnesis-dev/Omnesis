@@ -23,7 +23,7 @@ export class ComputerScreen extends DeviceScreen {
       { name: "connect-computer", title: "Connect another computer", width: "reading" },
       this.waiting(),
       numberedCard([
-        "Install and open Omnesis on the other computer, and choose to sign in.",
+        "Install and open Omnesis on the other computer, and say that you already have a library.",
         "Use the same Omnesis account, and choose whether to collect from that computer.",
         "If a request appears here, check that the codes match before you approve it.",
       ]),

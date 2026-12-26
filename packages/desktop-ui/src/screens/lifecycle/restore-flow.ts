@@ -212,7 +212,7 @@ export class RestoreFlow extends Model {
   async prepareHome(): Promise<void> {
     await this.#run(async () => {
       this.#app.session.accept(await this.#request("prepare", { mode: "home" }));
-    }, "Omnesis couldn’t prepare this computer. Try again.");
+    }, `Omnesis couldn’t prepare ${this.#app.words.thisComputer}. Try again.`);
     this.#follow();
   }
 

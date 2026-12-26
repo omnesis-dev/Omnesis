@@ -104,6 +104,14 @@ export class ChecklistReadiness extends Model implements Readiness {
     return this.requirements.find(({ state }) => state === "attention");
   }
 
+  /** The library, kept on another computer, does not answer. Nothing here can put that right. */
+  get awaitsOtherComputer(): boolean {
+    return (
+      this.#app.session.state?.mode === "joined" &&
+      this.requirements.some(({ id, state }) => id === "connection" && state === "attention")
+    );
+  }
+
   /** Everything that is not in place, in the order to put it right. */
   get requirements(): readonly Requirement[] {
     const missing = [...this.#findings()].flatMap(([id, found]): Requirement[] =>
@@ -130,7 +138,11 @@ export class ChecklistReadiness extends Model implements Readiness {
     const home = state.mode === "home";
     const collected = this.#collected(state);
     const found: readonly (Assurance | false)[] = [
-      ready("connection") && { id: "library", title: "Library connected and protected" },
+      ready("connection") &&
+        this.#app.library.failure === undefined && {
+          id: "library",
+          title: "Library connected and protected",
+        },
       this.opensAtLogin === true && { id: "startup", title: "Opens when you sign in" },
       home &&
         this.#computer?.sleeps === false && { id: "power", title: "Stays awake when plugged in" },
@@ -258,14 +270,20 @@ export class ChecklistReadiness extends Model implements Readiness {
       case "connection":
         // Its owner is closing the library, so its silence is no news.
         if (CLOSING.has(this.#app.session.running)) return CHECKING;
-        return this.#answers(state)
-          ? READY
-          : {
-              state: "attention",
-              title: "Check your library connection",
-              detail:
-                "Omnesis couldn’t check your sources. Check your connection to the library. Omnesis keeps trying.",
-            };
+        if (this.#answers(state)) return READY;
+        if (state.mode === "joined") {
+          return {
+            state: "attention",
+            title: `Check ${state.homeName ?? "the computer that keeps your library"}`,
+            detail: "Make sure it’s on, awake and online. Omnesis keeps trying.",
+          };
+        }
+        return {
+          state: "attention",
+          title: "Check your library connection",
+          detail:
+            "Omnesis couldn’t check your sources. Check your connection to the library. Omnesis keeps trying.",
+        };
       case "access":
       case "sources":
         return this.#collection(id, state);

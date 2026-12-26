@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { friendlyDate } from "../../app/friendly-date.js";
+import { friendlyDate, midSentence } from "../../app/friendly-date.js";
 import { sourceIdentity, sourceTypeOf } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { avatar } from "./avatar.js";
@@ -66,10 +66,10 @@ export function personRow(
   return ui.row({
     name,
     title: person.canonicalName || "Unnamed person",
+    badge: person.isSelf ? "You" : undefined,
     subtitle: [
-      person.isSelf && "You",
       documentCount(app, person.documentCount ?? 0),
-      seen && `last seen ${lower(seen)}`,
+      seen && `last seen ${midSentence(seen)}`,
     ]
       .filter(Boolean)
       .join(" · "),
@@ -78,10 +78,6 @@ export function personRow(
     onActivate,
   });
 }
-
-/** "Today, 14:05" inside a sentence. Names of days and months keep their capital. */
-export const lower = (date: string): string =>
-  date.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase());
 
 /** The end of a list that loads by itself: its next rows on the way, or why they did not come. */
 export function listEnd<T extends { readonly id: string }>(

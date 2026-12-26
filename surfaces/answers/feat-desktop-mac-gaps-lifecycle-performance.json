@@ -1,0 +1,6 @@
+{
+  "journeys": ["lifecycle/performance"],
+  "notNeeded": {
+    "macos": "The Linux and Windows apps take the wording, order and emphasis the Mac app already has; nothing new for the other clients."
+  }
+}

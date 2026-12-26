@@ -18,7 +18,7 @@ extension DeviceSocket {
     ) {
         // OmnesisURLSession.shared pins the gateway's TLS leaf cert when a
         // fingerprint is in Keychain (post-pair) and falls through to
-        // URLSession.shared otherwise. URLSessionWebSocketTask is supported
+        // OmnesisURLSession.systemTrust otherwise. URLSessionWebSocketTask is supported
         // by both shapes — both .ephemeral (PinnedSession) and .default.
         var limits = DeviceSocketReconnectPolicy.Limits()
         limits.helloTimeout = liveness.helloTimeout

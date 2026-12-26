@@ -419,7 +419,7 @@ struct DeviceListRow: View {
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text(device.name).foregroundStyle(Theme.textPrimary)
+                Text(device.name).foregroundStyle(Theme.textPrimary).lineLimit(1)
                 Text(caption).font(.footnote).foregroundStyle(Theme.textSecondary)
                 if let notice = device.notices.first {
                     Text(notice.title).font(.footnote).foregroundStyle(notice.tint)

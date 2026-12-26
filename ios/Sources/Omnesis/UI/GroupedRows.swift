@@ -30,6 +30,8 @@ struct GroupedRow: View {
     var detail: String?
     /// A caution under everything else.
     var note: String?
+    /// Cuts the title at the end of its line, for a name of any length whose page shows it in full.
+    var titleOnOneLine = false
 
     var body: some View {
         if let logo {
@@ -73,7 +75,10 @@ struct GroupedRow: View {
     }
 
     private var name: some View {
-        Text(title).foregroundStyle(titleColor).confidentialShield(shield == .title)
+        Text(title)
+            .foregroundStyle(titleColor)
+            .confidentialShield(shield == .title)
+            .lineLimit(titleOnOneLine ? 1 : nil)
     }
 }
 

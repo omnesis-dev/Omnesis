@@ -4,10 +4,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openTestApp } from "../../testing/harness.js";
 import { StubLibrary, readyState, refusal } from "../../testing/library-stub.js";
+import { pictureOf } from "../../testing/source-pictures.js";
 import { showSearch } from "../links.js";
 import type { App } from "../../app/app.js";
 
-const icon = `data:image/png;base64,${Buffer.from("icon").toString("base64")}`;
 const source = (type: string) => ({
   id: `${type}:maya@example.com`,
   type,
@@ -45,7 +45,7 @@ beforeEach(() => {
   library = new StubLibrary();
   library.on("GET", "/admin/sources", { items: [source("mail"), source("wiki")] });
   library.on("GET", "/portal/source-meta.json", {
-    mail: { label: "Example Mail", icon, accentColor: "#112233" },
+    mail: { label: "Example Mail", icon: pictureOf("mail")!.imageDataUri, accentColor: "#112233" },
   });
   library.on("GET", "/search/readiness", { indexer: { status: "ready" } });
   library.on("POST", "/search", answer([result("a")]));

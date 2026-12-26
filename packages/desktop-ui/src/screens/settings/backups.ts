@@ -24,6 +24,8 @@ export class BackupsPanel extends Panel {
   readonly #work = this.adopt(new Work());
   /** Starting a backup, whose failure replaces what the page says about the last one. */
   readonly #start = this.adopt(new Work());
+  /** The last backup there was when the owner asked for another. */
+  #before: string | undefined;
 
   constructor(app: App) {
     super();
@@ -62,8 +64,10 @@ export class BackupsPanel extends Panel {
           title: action,
           style: kind === "ready" ? "normal" : "suggested",
           busy: this.#start.is("backup"),
-          onActivate: () =>
-            void this.#start.run("backup", "The backup didn’t start", () => this.#backups.backUp()),
+          onActivate: () => {
+            this.#before = latest?.id;
+            void this.#start.run("backup", "The backup didn’t start", () => this.#backups.backUp());
+          },
         }),
       });
     if (this.#backups.backingUp) {
@@ -75,7 +79,8 @@ export class BackupsPanel extends Panel {
       });
     }
     const { problem } = this.#start;
-    if (problem) {
+    // A backup made since, such as in the portal, is better news than the attempt that failed.
+    if (problem && latest?.id === this.#before) {
       const kept = latest && canSave(latest) && "Your last backup is still there.";
       return card(
         "failed",
