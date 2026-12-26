@@ -31,6 +31,7 @@ internal sealed class BoxSlot : ISlot
     public void Insert(int index, GtkView child)
     {
         Placing?.Invoke(child);
+        if (HidesWhenEmpty) Box.ShowEmpty();
         Box.InsertChildAfter(child.Widget, index == 0 ? null : children[index - 1].Widget);
         children.Insert(index, child);
         Settle();
@@ -54,6 +55,23 @@ internal sealed class BoxSlot : ISlot
     {
         if (HidesWhenEmpty) Box.SetVisible(children.Count > 0);
         Changed?.Invoke();
+    }
+}
+
+file static class EmptyBoxes
+{
+    /// <summary>Shows a box that was hidden while it was empty, before its first child goes in.</summary>
+    /// <remarks>
+    /// GTK asks a hidden box too whether its height depends on its width, and keeps the answer an empty box
+    /// gives, "no", until the box is next resized. A box that was never measured already waits for that, so
+    /// adding a child changes nothing: text that wraps in it would then get the height of a single line.
+    /// Measuring it once lets the first child replace the answer.
+    /// </remarks>
+    public static void ShowEmpty(this Gtk.Box box)
+    {
+        if (box.GetVisible()) return;
+        box.SetVisible(true);
+        box.Measure(Gtk.Orientation.Horizontal, -1, out _, out _, out _, out _);
     }
 }
 
@@ -104,9 +122,9 @@ internal sealed class ListSlot : ISlot
 
     public void Insert(int index, GtkView child)
     {
+        if (hideWhenEmpty) Box.ShowEmpty();
         if (child.IsRow) InsertRow(index, child);
         else InsertPlain(index, child);
-        if (hideWhenEmpty) Box.SetVisible(true);
         Changed?.Invoke();
     }
 

@@ -1,6 +1,0 @@
-{
-  "journeys": ["sources"],
-  "notNeeded": {
-    "all": "Only makes Add a source the page's main button, as it is on the Mac. The portal and phones already lead with it."
-  }
-}
