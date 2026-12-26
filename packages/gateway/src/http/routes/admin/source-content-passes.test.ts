@@ -374,6 +374,25 @@ describe("a source its host reads by content", () => {
     );
   });
 
+  test("a page whose answer was lost is counted once when it is committed again", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    const epoch = await f.sync(f.asAlpha, id);
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    const [pass] = await f.passesOf(f.asAlpha, id);
+    const page = { cursor: { at: 7 }, wipeEpoch: epoch, seen: 5, added: 2, failed: 1 };
+    expect(await f.commit(f.asAlpha, id, pass!, page)).toBe(true);
+    expect(await f.commit(f.asAlpha, id, pass!, page)).toBe(true);
+    expect((await f.listed(id)).contentPasses).toMatchObject([
+      { state: "running", seen: 5, added: 2, failed: 1 },
+    ]);
+    // The last page counts even where the source has no further position to name.
+    await f.commit(f.asAlpha, id, pass!, { ...page, outcome: "done" });
+    expect((await f.listed(id)).contentPasses).toMatchObject([
+      { state: "done", seen: 10, added: 4, failed: 2 },
+    ]);
+  });
+
   test("a full in-place resync completes a pass, and a wipe forgets it", async () => {
     const f = fixture();
     const id = f.seed(MAIL);

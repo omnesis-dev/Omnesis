@@ -451,4 +451,42 @@ describe("PictureDesk", () => {
     expect(existsSync(ledgerPath)).toBe(false);
     expect(await pictures.consider(picture("b"))).toBe(false);
   });
+
+  test("settling a page neither waits for nor counts a copy of an earlier page", async () => {
+    let release: () => void = () => {};
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    const outbox = new PreviewOutbox({
+      uploader: {
+        putDocumentPreview: async ({ externalId }) =>
+          externalId === "stuck" ? { outcome: "transient", reason: "busy" } : { outcome: "stored" },
+      },
+      renderer: fakeRenderer(),
+      retries: 0,
+    });
+    const source = {
+      sourceId: "acme-chat:maya@example.com",
+      providerId: "acme:maya@example.com",
+      ledgerPath,
+      saving: true,
+    };
+    const pictures = outbox.picturesFor(source);
+    const signal = new AbortController().signal;
+
+    await pictures.consider(picture("stuck"));
+    expect(await outbox.settlePage(source.sourceId, signal)).toEqual({
+      stored: [],
+      deferred: ["stuck"],
+    });
+    void outbox.sinkFor(source).offer({ externalId: "slow", render: () => slow.then(() => null) });
+    outbox.release(source.sourceId);
+    // The next sync offers the stuck copy again, on the page it starts with.
+    outbox.begin(source.sourceId, { fromStart: false });
+    await pictures.consider(picture("fresh"));
+    expect(await outbox.settlePage(source.sourceId, signal)).toEqual({
+      stored: ["fresh"],
+      deferred: [],
+    });
+    expect(await outbox.settlePage(source.sourceId, signal)).toEqual({ stored: [], deferred: [] });
+    release();
+  });
 });

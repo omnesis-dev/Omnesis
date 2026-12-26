@@ -51,11 +51,19 @@ export interface ContentPassRun {
   prepare: (documents: DocumentInput[]) => DocumentInput[];
 }
 
+/** The reads of one page that the gateway did not take whole. */
+interface PageTries {
+  at: string;
+  tries: number;
+  /** The files they added, which a later read finds stored and adds no more. */
+  added: Set<string>;
+}
+
 type PassEnd = "finished" | "out-of-time" | "later" | "superseded";
 
 export class ContentPassRunner {
-  /** Reads of the page each pass is at, and failed syncs in a row, by pass. */
-  private readonly pageTries = new Map<string, { at: string; tries: number }>();
+  /** What the reads of the page each pass is at came to, and failed syncs in a row, by pass. */
+  private readonly pageTries = new Map<string, PageTries>();
   private readonly failedRuns = new Map<string, number>();
 
   constructor(
@@ -145,7 +153,9 @@ export class ContentPassRunner {
         deferred: [],
       };
       if (signal.aborted) return "superseded";
-      if (copies.deferred.length > 0 && this.triesAt(key, cursor) < MAX_PAGE_TRIES) {
+      const tried = this.triesAt(key, cursor);
+      for (const id of filesAdded(page.documents, written, copies.stored)) tried.added.add(id);
+      if (copies.deferred.length > 0 && ++tried.tries < MAX_PAGE_TRIES) {
         this.report(source, pass, total, `${copies.deferred.length} copies wait for the gateway`);
         return "later";
       }
@@ -157,7 +167,7 @@ export class ContentPassRunner {
         outcome: page.hasMore ? "running" : "done",
         cursor: page.cursor,
         seen: page.seen,
-        added: filesAdded(page.documents, written, copies.stored),
+        added: tried.added.size,
         failed: (page.failed ?? 0) + copies.deferred.length,
       };
       if (!(await this.gateway.commitContentPass!(source.id, pass.content, progress))) {
@@ -179,13 +189,13 @@ export class ContentPassRunner {
     }
   }
 
-  /** How many times the page at `cursor` has now been read. */
-  private triesAt(key: string, cursor: SyncCursor | null): number {
+  private triesAt(key: string, cursor: SyncCursor | null): PageTries {
     const at = JSON.stringify(cursor);
     const known = this.pageTries.get(key);
-    const tries = known?.at === at ? known.tries + 1 : 1;
-    this.pageTries.set(key, { at, tries });
-    return tries;
+    if (known?.at === at) return known;
+    const fresh: PageTries = { at, tries: 0, added: new Set() };
+    this.pageTries.set(key, fresh);
+    return fresh;
   }
 
   private async noteFailedRun(
@@ -231,12 +241,12 @@ function filesAdded(
   documents: readonly DocumentInput[],
   written: readonly string[],
   copies: readonly string[],
-): number {
+): Set<string> {
   const wholeOf = new Map(
     documents.map((document) => [
       document.externalId,
       document.continuation?.of ?? document.externalId,
     ]),
   );
-  return new Set([...written.map((id) => wholeOf.get(id) ?? id), ...copies]).size;
+  return new Set([...written.map((id) => wholeOf.get(id) ?? id), ...copies]);
 }

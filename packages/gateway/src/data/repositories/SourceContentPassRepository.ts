@@ -252,7 +252,12 @@ export interface ContentPassCommit {
   failed: number;
 }
 
-/** Move a pass past a page that is stored. False when the pass is no longer the one that was read. */
+/**
+ * Move a pass past a page that is stored. False when the pass is no longer the
+ * one that was read. A page always leads to another position while there is
+ * more to read, so one that leads to where the pass stands is a page whose
+ * answer was lost, sent again: it is counted already.
+ */
 export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
   const fence = db
     .prepare<[string, string], { epoch: number }>(
@@ -260,6 +265,25 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
     )
     .get(commit.sourceId, commit.cursorRow);
   if ((fence?.epoch ?? 0) !== (commit.wipeEpoch ?? 0)) return false;
+  const position =
+    commit.cursor === undefined ? null : sourceContentPassCursorCodec.serialize(commit.cursor);
+  const counted =
+    commit.outcome === "running" &&
+    position !== null &&
+    db
+      .prepare(
+        `SELECT 1 FROM source_content_passes
+          WHERE source_id = ? AND device_id = ? AND content = ? AND requested_at = ?
+            AND cursor = ? AND cursor_device_id = ?`,
+      )
+      .get(
+        commit.sourceId,
+        commit.streamId,
+        commit.content,
+        commit.requestedAt,
+        position,
+        commit.deviceId,
+      ) !== undefined;
   return (
     db
       .prepare(
@@ -274,15 +298,12 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
       .run({
         state: commit.outcome,
         keep: commit.cursor === undefined ? 1 : 0,
-        cursor:
-          commit.cursor === undefined
-            ? null
-            : sourceContentPassCursorCodec.serialize(commit.cursor),
+        cursor: position,
         device: commit.deviceId,
         now: new Date().toISOString(),
-        seen: commit.seen,
-        added: commit.added,
-        failed: commit.failed,
+        seen: counted ? 0 : commit.seen,
+        added: counted ? 0 : commit.added,
+        failed: counted ? 0 : commit.failed,
         source: commit.sourceId,
         stream: commit.streamId,
         content: commit.content,
