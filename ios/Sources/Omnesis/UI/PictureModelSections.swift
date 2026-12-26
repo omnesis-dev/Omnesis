@@ -212,10 +212,14 @@ private struct OlderPicturesRow: View {
             }
         } content: {
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: Theme.Spacing.sm) {
-                    Text(name).foregroundStyle(Theme.textPrimary).frame(maxWidth: .infinity, alignment: .leading)
-                    if asking || source.isFetching { ProgressView().controlSize(.small) }
-                }
+                // Over the name's line, so it has no part in the baseline the icon follows.
+                Text(name)
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, 28)
+                    .overlay(alignment: .topTrailing) {
+                        if asking || source.isFetching { ProgressView().controlSize(.small) }
+                    }
                 VStack(alignment: .leading, spacing: 2) {
                     if let progress = source.progress {
                         Text(progress).foregroundStyle(source.state == .failed ? Theme.warning : Theme.textSecondary)
@@ -326,22 +330,28 @@ struct DescribePicturesSheet: View {
                     .accessibilityAddTraits(.isHeader)
                     .pageHeaderRow()
             }
+            // What leaves and what it costs come first: on a small phone the
+            // rest is below the button.
+            if recipient != nil || existing > 0 { choice }
             Section {
-                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
-                    if let recipient { Text(PictureCopy.remoteDescriber(recipient)) }
-                    Text(PictureCopy.whereKept + " " + PictureCopy.writtenByAI)
-                }
-                .foregroundStyle(Theme.textPrimary)
-                if existing > 0 {
-                    Toggle(PictureCopy.describeExisting(existing), isOn: $describesExisting).tint(Theme.accent)
-                }
-            } header: {
-                if recipient != nil { GroupHeading(option.label) }
-            } footer: {
-                if existing > 0 { Text(existingNote).foregroundStyle(Theme.textSecondary) }
+                Text(PictureCopy.whereKept + " " + PictureCopy.writtenByAI).foregroundStyle(Theme.textPrimary)
             }
             .groupedRows()
         }
+    }
+
+    private var choice: some View {
+        Section {
+            if let recipient { Text(PictureCopy.remoteDescriber(recipient)).foregroundStyle(Theme.textPrimary) }
+            if existing > 0 {
+                Toggle(PictureCopy.describeExisting(existing), isOn: $describesExisting).tint(Theme.accent)
+            }
+        } header: {
+            if recipient != nil { GroupHeading(option.label) }
+        } footer: {
+            if existing > 0 { Text(existingNote).foregroundStyle(Theme.textSecondary) }
+        }
+        .groupedRows()
     }
 
     private var question: String {
@@ -350,7 +360,7 @@ struct DescribePicturesSheet: View {
     }
 
     private var existingNote: String {
-        recipient == nil ? PictureCopy.describeExistingHint : PictureCopy.describeExistingHint + "\n" + PictureCopy.paidPerPicture
+        recipient == nil ? PictureCopy.describeExistingHint : PictureCopy.paidPerPicture + "\n" + PictureCopy.describeExistingHint
     }
 }
 
