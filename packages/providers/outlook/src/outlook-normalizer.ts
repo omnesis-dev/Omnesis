@@ -75,6 +75,31 @@ export interface NormalizerDeps {
   graph: GraphClient;
 }
 
+/** Pages of one message's attachment list that are read; Graph gives ten a page unless asked otherwise. */
+export const MAX_ATTACHMENT_PAGES = 50;
+
+/** Every attachment a list names, over as many pages as Graph splits it into. */
+async function listAttachments(
+  graph: GraphClient,
+  messageId: string,
+  query = "",
+): Promise<GraphAttachment[]> {
+  const attachments: GraphAttachment[] = [];
+  let next: string | undefined = `/me/messages/${messageId}/attachments${query}`;
+  for (let page = 0; next !== undefined; page++) {
+    if (page >= MAX_ATTACHMENT_PAGES) {
+      log.warn(
+        `Message ${messageId} lists more than ${MAX_ATTACHMENT_PAGES} pages of attachments; the rest are left out`,
+      );
+      break;
+    }
+    const listed: GraphAttachmentListResponse = await graph.get<GraphAttachmentListResponse>(next);
+    attachments.push(...listed.value);
+    next = listed["@odata.nextLink"];
+  }
+  return attachments;
+}
+
 /**
  * Fetch the file + reference attachments for a Graph message. Drops
  * `itemAttachment` (forwarded Outlook items) — those are tracked
@@ -86,10 +111,9 @@ export async function fetchAttachments(
   graph: GraphClient,
   messageId: string,
 ): Promise<{ files: GraphFileAttachment[]; references: GraphReferenceAttachment[] }> {
-  const res = await graph.get<GraphAttachmentListResponse>(`/me/messages/${messageId}/attachments`);
   const files: GraphFileAttachment[] = [];
   const references: GraphReferenceAttachment[] = [];
-  for (const a of res.value) {
+  for (const a of await listAttachments(graph, messageId)) {
     if (isFileAttachment(a)) files.push(a);
     else if (isReferenceAttachment(a)) references.push(a);
     // itemAttachment intentionally dropped here — see #22.
@@ -291,10 +315,8 @@ export async function readAttachmentsOfContent(
   content: ResyncContent,
   deps: NormalizerDeps & { extractAttachment: AttachmentExtractFn },
 ): Promise<{ documents: DocumentInput[]; seen: number; failed: number }> {
-  const listed = await deps.graph.get<GraphAttachmentListResponse>(
-    `/me/messages/${id}/attachments?$select=${ATTACHMENT_LIST_SELECT}`,
-  );
-  const wanted = listed.value
+  const listed = await listAttachments(deps.graph, id, `?$select=${ATTACHMENT_LIST_SELECT}`);
+  const wanted = listed
     .filter(isFileAttachment)
     .filter((att) => isFileOfContent(resolveEffectiveMimeType(att.name, att.contentType), content));
   if (wanted.length === 0) return { documents: [], seen: 0, failed: 0 };

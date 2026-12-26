@@ -457,6 +457,7 @@ import {
   offerContentPass,
   commitContentPass,
   cancelContentPass,
+  type ContentPassCancel,
   type ContentPassCommit,
   reserveActiveReauthReminder,
   releaseReauthReminder,
@@ -1078,7 +1079,7 @@ export const writerHandlers = {
   ): void => offerContentPass(db, streams, content),
   "db.commitContentPass": (db: Db, commit: ContentPassCommit): boolean =>
     commitContentPass(db, commit),
-  "db.cancelContentPass": (db: Db, sourceId: string, content: ResyncContent): boolean =>
+  "db.cancelContentPass": (db: Db, sourceId: string, content: ResyncContent): ContentPassCancel =>
     cancelContentPass(db, sourceId, content),
 
   "db.setSyncState": (

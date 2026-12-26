@@ -265,6 +265,7 @@ import {
   offerContentPass,
   commitContentPass,
   cancelContentPass,
+  type ContentPassCancel,
   type ContentPassCommit,
   reserveActiveReauthReminder,
   releaseReauthReminder,
@@ -1109,7 +1110,7 @@ export interface WriteGate extends KnowledgeWriteGate {
     content: ResyncContent,
   ): Promise<void>;
   commitContentPass(commit: ContentPassCommit): Promise<boolean>;
-  cancelContentPass(sourceId: string, content: ResyncContent): Promise<boolean>;
+  cancelContentPass(sourceId: string, content: ResyncContent): Promise<ContentPassCancel>;
 
   setSyncState(
     sourceId: string,

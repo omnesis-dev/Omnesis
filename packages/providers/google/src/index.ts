@@ -173,7 +173,7 @@ export default defineProvider<GoogleContext>({
       catalogRank: 10,
       readsAttachments: true,
       documentPreviews: true,
-      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
+      contentPasses: [{ content: "pictures", note: "may-miss-inline" }, { content: "pdfs" }],
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
       // source skips it rather than double-capturing the inbox UI.

@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import picomatch from "picomatch";
 import {
   createLogger,
@@ -38,6 +38,7 @@ import {
 import {
   continuationExternalIds,
   isTransientSyncError,
+  SyncError,
   type DocumentInput,
   type SyncIssue,
 } from "@omnesis/types";
@@ -86,10 +87,26 @@ const PAGE_SIZE = 50;
 /** PDFs one page of a resync limited to them reads. */
 const PASS_FILES_PER_PAGE = 10;
 
-/** Where a resync limited to PDFs stands: the last file it read. */
+/** The last file a resync limited to PDFs read. */
 interface PassPosition {
   mtime: number;
   path: string;
+}
+
+/**
+ * Where a resync limited to PDFs stands. `folders` are the ones it still owes:
+ * they could not be read when it came to them, so it goes through them again,
+ * alone, once it is done with the others.
+ */
+interface PassCursor {
+  at?: PassPosition;
+  folders?: string[];
+}
+
+/** What such a resync has to read, and the folders whose tracked PDFs it cannot see. */
+interface PassWork {
+  files: PassFile[];
+  unreadFolders: string[];
 }
 
 /** A tracked PDF, with the id its document has or would have. */
@@ -98,9 +115,14 @@ interface PassFile extends PassPosition {
   stableId: string;
 }
 
-function passPosition(cursor: SyncCursor | null): PassPosition | undefined {
-  const { mtime, path } = cursor ?? {};
-  return typeof mtime === "number" && typeof path === "string" ? { mtime, path } : undefined;
+function passCursor(cursor: SyncCursor | null): PassCursor {
+  const { mtime, path, folders } = cursor ?? {};
+  return {
+    ...(typeof mtime === "number" && typeof path === "string" ? { at: { mtime, path } } : {}),
+    ...(Array.isArray(folders)
+      ? { folders: folders.filter((folder): folder is string => typeof folder === "string") }
+      : {}),
+  };
 }
 
 /** Last modified first; files modified at the same moment keep one order. */
@@ -820,25 +842,45 @@ export default defineSource({
     const scanFiles = async (): Promise<ScanResult> =>
       process.platform === "win32" ? applyWindowsEntryFlags(scanRoots(), roots) : scanRoots();
 
-    /** What a resync limited to PDFs still has to read, after the page that returned `at`. */
-    let pass: { at: PassPosition; files: PassFile[] } | undefined;
+    /** What a resync limited to PDFs still has to read, after the page that returned `cursor`. */
+    let pass: (PassWork & { cursor: string }) | undefined;
 
     /**
-     * The PDFs on the disk as the last sync recorded them, after `at`. One the
-     * sync has not recorded, or that changed since, is left to the next sync.
+     * The PDFs on the disk as the last sync recorded them, after `at` and, with
+     * `folders`, in those alone. One the sync has not recorded, or that changed
+     * since, is left to the next sync.
      */
-    async function passFiles(at: PassPosition | undefined): Promise<PassFile[]> {
+    async function passWork({ at, folders }: PassCursor): Promise<PassWork> {
       const [known, scan] = [await identities.read(), await scanFiles()];
-      return scan.files
+      // A folder reached through a link has another name once the link resolves
+      // again. One that is no longer known by its name is looked for in them all.
+      const scope = folders?.every((folder) => roots.includes(folder)) ? folders : roots;
+      const inScope = (path: string): boolean => {
+        const root = rootOf(path);
+        return root !== null && scope.includes(root);
+      };
+      const files = scan.files
         .flatMap((file): PassFile[] => {
           const state = known[file.absolutePath];
           if (!state || !isFileOfContent(file.mimeType, "pdfs")) return [];
-          if (changedOnDisk(state, file)) return [];
+          if (changedOnDisk(state, file) || !inScope(file.absolutePath)) return [];
           if (cutoffMs !== null && file.mtime < cutoffMs) return [];
           return [{ file, stableId: state.stableId, mtime: file.mtime, path: file.absolutePath }];
         })
         .filter((file) => at === undefined || comparePass(at, file) < 0)
         .sort(comparePass);
+      const seen = new Set(scan.files.map((file) => file.absolutePath));
+      const unreadFolders = new Set<string>();
+      for (const [path, { mtime }] of Object.entries(known)) {
+        if (seen.has(path) || extname(path).toLowerCase() !== ".pdf") continue;
+        if (cutoffMs !== null && mtime < cutoffMs) continue;
+        const root = rootOf(path);
+        // Under no configured folder: it may be in any that cannot be read.
+        for (const folder of root === null ? scan.gaps.keys() : [root]) {
+          if (scan.gaps.has(folder) && scope.includes(folder)) unreadFolders.add(folder);
+        }
+      }
+      return { files, unreadFolders: [...unreadFolders] };
     }
 
     /** The documents of one PDF, none when it holds no text, or `"failed"`. */
@@ -890,7 +932,9 @@ export default defineSource({
        * One page of a resync limited to PDFs. The files are found by a scan of
        * the folders and only PDFs are opened. Every tracked file is named by the
        * snapshots whether or not it was read, so a PDF read here for the first
-       * time needs no record; the source's cursor is left alone.
+       * time needs no record; the source's cursor is left alone. A folder that
+       * holds tracked PDFs and cannot be read is owed until it can be: the page
+       * that comes to it fails, so the pass does not end as if it had read them.
        */
       async syncContent(cursor, { content, signal }) {
         const page: ContentPassPage = {
@@ -902,10 +946,17 @@ export default defineSource({
         };
         if (content !== "pdfs" || !canReadContent(content, { attachmentConfig, extractAttachment }))
           return page;
-        const at = passPosition(cursor);
-        const files =
-          pass && at && comparePass(pass.at, at) === 0 ? pass.files : await passFiles(at);
+        const position = passCursor(cursor);
+        const { files, unreadFolders } =
+          pass?.cursor === JSON.stringify(cursor) ? pass : await passWork(position);
         pass = undefined;
+        if (position.folders && !position.at && unreadFolders.length > 0) {
+          throw new SyncError(
+            "transient",
+            `Cannot read the PDFs under ${unreadFolders.map((folder) => displayPath(folder)).join(", ")}`,
+          );
+        }
+        const owed = position.folders ? { folders: position.folders } : {};
         let chars = 0;
         while (files.length > 0) {
           if (page.seen >= PASS_FILES_PER_PAGE || chars >= PAGE_TEXT_BUDGET_CHARS) break;
@@ -918,11 +969,15 @@ export default defineSource({
             page.documents.push(...read);
             for (const { content: text } of read) chars += text.length;
           }
-          page.cursor = { mtime: next.mtime, path: next.path };
+          page.cursor = { mtime: next.mtime, path: next.path, ...owed };
         }
-        if (files.length === 0) return { ...page, cursor: {} };
-        pass = { at: passPosition(page.cursor)!, files };
-        return { ...page, hasMore: true };
+        if (files.length > 0) {
+          pass = { cursor: JSON.stringify(page.cursor), files, unreadFolders };
+          return { ...page, hasMore: true };
+        }
+        return unreadFolders.length > 0
+          ? { ...page, cursor: { folders: unreadFolders }, hasMore: true }
+          : { ...page, cursor: {} };
       },
 
       async sync(cursor) {

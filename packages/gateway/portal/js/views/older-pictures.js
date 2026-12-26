@@ -38,16 +38,18 @@ function OlderPicturesRow({ pass, busy, onStart, onStop }) {
   // Some could not be read: they can be asked for again.
   const unread = active ? 0 : (pass.failed ?? 0);
   const finished = state === "done" && unread === 0;
-  // A source read as a whole cannot be stopped halfway.
-  const stops = pass.narrow !== false;
+  // A source read again in full goes on to the end: the gateway refuses to stop it.
+  const wholeSource = pass.narrow === false || (!active && pass.note === "whole-source");
   const again = state === "failed" || state === "done";
   const include = t("settings.models.older.includeAria", { source: name });
   const progress = passText(pass);
-  // What to know before starting; said again only when it can be started again.
-  const notes = active || finished ? [] : [
+  // What to know before starting, said again when it can be started again. That
+  // the whole source is read is said while it is, since it cannot be stopped.
+  const notes = finished ? [] : [
     unread > 0 ? t("settings.models.older.unreadable", { count: unread, failed: formatNumber(unread) }) : null,
-    pass.narrow === false || pass.note === "whole-source" ? t("settings.models.older.wholeSource") : null,
-    pass.note === "may-miss-expired" ? t("settings.models.older.mayMiss") : null,
+    wholeSource ? t("settings.models.older.wholeSource") : null,
+    !active && pass.note === "may-miss-expired" ? t("settings.models.older.mayMiss") : null,
+    !active && pass.note === "may-miss-inline" ? t("settings.models.older.mayMissInline") : null,
   ].filter(Boolean);
   return html`<li>
     <span class="image-search-source-icon">${sourceIcon(sourceId)}</span>
@@ -57,8 +59,8 @@ function OlderPicturesRow({ pass, busy, onStart, onStop }) {
       ${progress ? html`<span class="older-pictures-progress" role="status">${progress}</span>` : null}
       ${notes.map((note) => html`<small key=${note}>${note}</small>`)}
     </span>
-    ${active
-      ? stops && html`<button type="button" class="btn-tiny" disabled=${busy} aria-label=${t("settings.models.older.stopAria", { source: name })} onClick=${onStop}>${t("settings.models.older.stop")}</button>`
+    ${active && wholeSource ? null : active
+      ? html`<button type="button" class="btn-tiny" disabled=${busy} aria-label=${t("settings.models.older.stopAria", { source: name })} onClick=${onStop}>${t("settings.models.older.stop")}</button>`
       : finished
         ? null
         : html`<button type="button" class="btn-tiny" disabled=${busy} aria-label=${again ? `${t("settings.models.older.again")}: ${include}` : include} onClick=${onStart}>

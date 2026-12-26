@@ -596,7 +596,13 @@ includeAudioTypes })` and the injected `extractAttachment`; no bespoke
     markers untouched; rethrows rate limits, sign-in and permission errors;
     returns `wait` for a service that is away;
   - resumes from its own cursor after a restart, in bounded pages;
-  - declares `may-miss-expired` where the platform stops serving old files.
+  - records that a file was read only in the page's `committed` callback, so a
+    pass stopped or cut short before that leaves it for the next read;
+  - fails its page, rather than ending, where files it knows of cannot be
+    reached for now (a folder that is not mounted);
+  - declares `may-miss-expired` where the platform stops serving old files,
+    and `may-miss-inline` where its listing leaves out pictures placed inside
+    a message.
 - **Analytics reads.** The `analytics.query` handle reaches only the tables
   this source declares — its own, plus any shared with a sibling of the same
   type — and only as a single SELECT. A source that reads a table it does not

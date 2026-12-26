@@ -807,6 +807,7 @@ export const settings = {
   "settings.models.older.includeAria": "{source}의 이전 이미지 포함",
   "settings.models.older.wholeSource": "소스 전체를 다시 읽습니다. 오래 걸릴 수 있습니다.",
   "settings.models.older.mayMiss": "서비스에 더 이상 보관되지 않는 이미지는 가져올 수 없습니다.",
+  "settings.models.older.mayMissInline": "메시지 본문 안에 넣은 이미지는 누락될 수 있습니다.",
   "settings.models.older.waiting": "시작 대기 중",
   "settings.models.older.running": { other: "이미지 {seen}개 확인, {added}개 추가" },
   "settings.models.older.done": { other: "완료했습니다. 이미지 {added}개를 추가했습니다." },

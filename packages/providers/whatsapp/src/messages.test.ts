@@ -877,7 +877,32 @@ describe("WhatsAppMessagesSource", () => {
         const page = await attSource.syncContent(null, { content: "pdfs", signal });
         expect(download.mock.calls.map(([msg]) => msg.id)).toEqual(["doc-1"]);
         expect(page.documents.map((d) => d.content)).toEqual(["Invented lease"]);
+        page.committed!();
         expect(store.getMessageById("1234@s.whatsapp.net", "doc-1")?.mediaState).toBe("done");
+      });
+
+      test("a pass stopped or cut short before its page is committed leaves the PDF as it was", async () => {
+        store.addMessages([pdf("doc-1", "scan.pdf")]);
+        const make = (extractAttachment: AttachmentExtractFn) =>
+          createAttSource({ downloadMedia: bytes, extractAttachment, mediaAttemptsPerPage: 10 });
+        const stored = () => store.getMessageById("1234@s.whatsapp.net", "doc-1");
+        await make(noText).sync(null);
+        const before = stored();
+        expect(before?.mediaState).toBe("empty");
+
+        const readable: AttachmentExtractFn = async () => ({
+          text: "Invented lease",
+          truncated: false,
+        });
+        const lost = await make(readable).syncContent(null, { content: "pdfs", signal });
+        expect(lost.documents.map((d) => d.content)).toEqual(["Invented lease"]);
+        expect(stored()).toEqual(before);
+
+        // The next pass, in a new process, reads the same file into the same document.
+        const again = await make(readable).syncContent(null, { content: "pdfs", signal });
+        expect(again.documents).toEqual(lost.documents);
+        again.committed!();
+        expect(stored()?.mediaState).toBe("done");
       });
 
       test("returns nothing for a file that is gone, and records nothing about it", async () => {

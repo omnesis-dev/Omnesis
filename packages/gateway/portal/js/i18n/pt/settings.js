@@ -815,6 +815,7 @@ export const settings = {
   "settings.models.older.includeAria": "Incluir imagens mais antigas de {source}",
   "settings.models.older.wholeSource": "A fonte inteira é lida de novo. Isso pode demorar bastante.",
   "settings.models.older.mayMiss": "As imagens que o serviço não guarda mais não podem ser buscadas.",
+  "settings.models.older.mayMissInline": "As imagens colocadas dentro do texto de uma mensagem podem ficar de fora.",
   "settings.models.older.waiting": "Aguardando para começar",
   "settings.models.older.running": { one: "{seen} imagem verificada, {added} adicionadas", other: "{seen} imagens verificadas, {added} adicionadas" },
   "settings.models.older.done": { one: "Concluído. {added} imagem adicionada.", other: "Concluído. {added} imagens adicionadas." },

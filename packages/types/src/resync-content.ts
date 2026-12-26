@@ -17,9 +17,14 @@ export function isResyncContent(value: unknown): value is ResyncContent {
 
 /**
  * What a reader should know before starting a content pass: it re-reads the
- * whole source, or the place it reads from may no longer hold old files.
+ * whole source, the place it reads from may no longer hold old files, or it
+ * can miss pictures placed inside the text of a message.
  */
-export const RESYNC_CONTENT_NOTES = ["whole-source", "may-miss-expired"] as const;
+export const RESYNC_CONTENT_NOTES = [
+  "whole-source",
+  "may-miss-expired",
+  "may-miss-inline",
+] as const;
 export type ResyncContentNote = (typeof RESYNC_CONTENT_NOTES)[number];
 
 /** One content a source's resync can be limited to. */
@@ -50,6 +55,8 @@ export interface ContentPassStatus {
   added: number;
   /** Of them, the ones it could not read. */
   failed: number;
+  /** Set while a re-read of the whole source carries the pass out, which cannot be stopped. */
+  whole?: true;
 }
 
 /** A pass a collector has to run, as the source's sync state carries it. */

@@ -824,6 +824,7 @@ export const settings = {
   "settings.models.older.includeAria": "Includi le immagini precedenti di {source}",
   "settings.models.older.wholeSource": "L’intera sorgente viene riletta. Può richiedere molto tempo.",
   "settings.models.older.mayMiss": "Le immagini che il servizio non conserva più non si possono recuperare.",
+  "settings.models.older.mayMissInline": "Le immagini inserite nel testo di un messaggio possono mancare.",
   "settings.models.older.waiting": "In attesa di iniziare",
   "settings.models.older.running": { one: "{seen} immagine controllata, {added} aggiunte", other: "{seen} immagini controllate, {added} aggiunte" },
   "settings.models.older.done": { one: "Fatto. {added} immagine aggiunta.", other: "Fatto. {added} immagini aggiunte." },

@@ -198,7 +198,7 @@ export default defineProvider<MicrosoftContext>({
       catalogRank: 100,
       readsAttachments: true,
       documentPreviews: true,
-      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
+      contentPasses: [{ content: "pictures", note: "may-miss-inline" }, { content: "pdfs" }],
       urlPatterns: [
         { regex: "outlook\\.live\\.com/mail/\\d+/id/([^/]+)" },
         { regex: "outlook\\.office365\\.com/mail/.*?/id/([^/]+)" },
