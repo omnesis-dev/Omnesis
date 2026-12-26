@@ -107,10 +107,19 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         parameters.requiredLocalEndpoint = try .hostPort(host: "127.0.0.1", port: XCTUnwrap(.init(rawValue: Self.returnPort)))
         let holder = try NWListener(using: parameters)
         let held = expectation(description: "the address is held")
-        holder.stateUpdateHandler = { if case .ready = $0 { held.fulfill() } }
+        let released = DispatchSemaphore(value: 0)
+        holder.stateUpdateHandler = { state in
+            if case .ready = state { held.fulfill() }
+            if case .cancelled = state { released.signal() }
+        }
         holder.newConnectionHandler = { $0.cancel() }
         holder.start(queue: .global())
-        defer { holder.cancel() }
+        // A failure leaves this method without running its `defer`, and an
+        // address still held would hang up on every test after it.
+        addTeardownBlock {
+            holder.cancel()
+            _ = released.wait(timeout: .now() + 10)
+        }
         wait(for: [held], timeout: 10)
 
         openExampleFiles()
