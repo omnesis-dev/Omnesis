@@ -21,6 +21,7 @@ enum DesktopSetupRepair: Equatable {
             if [.blocked, .unavailable].contains(store.homeServices.storage) { return .storage }
             if [.blocked, .unavailable].contains(store.homeServices.route) { return .route }
         }
+        if store.sourceMetadataFailure != nil { return .sources }
         if !store.sourceAccessReady, !store.localCollectionSources.isEmpty { return .access }
         if !store.sourceConnectionsReady { return .sources }
         if !store.localCollectionIdentityReady { return .devices }
@@ -39,8 +40,8 @@ enum DesktopSetupRepair: Equatable {
             if store.homeServices.storage == .unavailable { return "Free space couldn’t be checked" }
             if store.homeServices.route == .unavailable { return "Check remote access" }
         }
-        if store.sourceMetadataFailure != nil || store.collectionHealth.failure != nil {
-            return "Check your source connections"
+        if store.sourceCheckFailed {
+            return "Check your library connection"
         }
         return "Review setup on this Mac"
     }
@@ -74,7 +75,6 @@ enum DesktopSetupRepair: Equatable {
             return store.homeServices.storage == .blocked ? "This Mac is almost out of space" : "Free space couldn’t be checked"
         case .route: return "Check remote access"
         case .access:
-            if store.sourceMetadataFailure != nil { return "Permissions couldn’t be checked" }
             guard store.collectionAccess.context == store.permissionContext else { return "Checking permissions…" }
             let observations = store.collectionAccess.flows.values
             if observations.contains(where: { $0.memberAccessProblem || $0.unresolvedDenial || $0.shownState == .denied }) {
@@ -85,6 +85,7 @@ enum DesktopSetupRepair: Equatable {
             }
             return "Checking permissions…"
         case .sources:
+            if store.sourceCheckFailed { return "Check your library connection" }
             return store.sourceConnections == .needsAction
                 ? "A source needs you" : "Checking your sources…"
         case .devices:

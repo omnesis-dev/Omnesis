@@ -8,7 +8,7 @@
 
 import { release } from "node:os";
 import { NATIVE_RUNTIME_NAMES } from "@omnesis/core";
-import { macosSdkVersion } from "./swift-helper.js";
+import { bundledVisionAvailable, macosSdkVersion } from "./swift-helper.js";
 import type { CapabilityRole, NativeRuntimeIssue, NativeRuntimeStatus } from "@omnesis/core";
 
 /** First macOS, and first SDK, with the on-device `SpeechTranscriber`. */
@@ -22,6 +22,7 @@ export interface MacEnvironment {
   macosVersion(): number | null;
   /** Major macOS SDK version, or null without the command line tools. */
   sdkVersion(): Promise<number | null>;
+  bundledVisionAvailable?(): Promise<boolean | null>;
 }
 
 export const hostMacEnvironment: MacEnvironment = {
@@ -32,6 +33,7 @@ export const hostMacEnvironment: MacEnvironment = {
     return darwin >= 25 ? darwin + 1 : darwin - 9;
   },
   sdkVersion: macosSdkVersion,
+  bundledVisionAvailable,
 };
 
 const REASONS: Record<NativeRuntimeIssue, (name: string) => string> = {
@@ -68,6 +70,25 @@ function statusOf(
   };
 }
 
+/** Check the selected helper only. A bundled Vision never requires an SDK. */
+async function visionStatus(
+  environment: MacEnvironment,
+  macos: number,
+  sdkVersion: () => Promise<number | null>,
+): Promise<NativeRuntimeStatus> {
+  const bundled = await environment.bundledVisionAvailable?.();
+  if (bundled == null)
+    return statusOf("apple-vision", "ocr", issueFor("apple-vision", macos, await sdkVersion()));
+  const ready = statusOf("apple-vision", "ocr", undefined);
+  return bundled
+    ? ready
+    : {
+        ...ready,
+        available: false,
+        reason: "The bundled Apple Vision helper could not start on this Mac.",
+      };
+}
+
 /** Status of every Apple runtime, or an empty list off macOS. */
 export async function appleRuntimes(
   environment: MacEnvironment = hostMacEnvironment,
@@ -76,7 +97,7 @@ export async function appleRuntimes(
   if (macos === null) return [];
   const sdk = await environment.sdkVersion();
   return [
-    statusOf("apple-vision", "ocr", issueFor("apple-vision", macos, sdk)),
+    await visionStatus(environment, macos, async () => sdk),
     statusOf("apple-speech", "transcriber", issueFor("apple-speech", macos, sdk)),
   ];
 }
@@ -86,7 +107,15 @@ export async function appleRuntimeProblem(
   runtime: AppleRuntime,
   environment: MacEnvironment = hostMacEnvironment,
 ): Promise<string | null> {
-  const status = (await appleRuntimes(environment)).find((entry) => entry.id === runtime);
-  if (!status) return `${NATIVE_RUNTIME_NAMES[runtime]} only runs on macOS.`;
+  const macos = environment.macosVersion();
+  if (macos === null) return `${NATIVE_RUNTIME_NAMES[runtime]} only runs on macOS.`;
+  const status =
+    runtime === "apple-vision"
+      ? await visionStatus(environment, macos, () => environment.sdkVersion())
+      : statusOf(
+          "apple-speech",
+          "transcriber",
+          issueFor("apple-speech", macos, await environment.sdkVersion()),
+        );
   return status.reason ?? null;
 }

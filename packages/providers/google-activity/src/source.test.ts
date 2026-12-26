@@ -509,6 +509,43 @@ test("two accounts keep their own rows, documents and state", async () => {
   expect(done.documents[0]?.sourceId).toBe(`google-activity:${other}`);
 });
 
+test("an export left by an earlier connection is read at once, and the rest go on", async () => {
+  const t = await setup({ resources: ["chrome_bookmarks", "search"] });
+  // The earlier connection's export, which Google still has.
+  await t.cycle();
+  t.google.completeWith(
+    "chrome_bookmarks",
+    {
+      "Portability/Chrome/Bookmarks.html":
+        '<DL><p><DT><A HREF="https://example.com/ferries">Ferry times</A></DL><p>',
+    },
+    "2026-12-20T11:00:00Z",
+  );
+  const { id } = t.google.jobFor("chrome_bookmarks");
+  t.setCursor(null);
+  t.google.initiateResponse = {
+    status: 409,
+    body: {
+      error: {
+        details: [
+          {
+            reason: "ALREADY_EXISTS_TIME_BASED",
+            metadata: { job_id: id, timestamp_after_24hrs: "2026-12-21T10:50:00Z" },
+          },
+        ],
+      },
+    },
+  };
+  t.google.initiateFor = "chrome.bookmarks";
+  const done = await t.cycle();
+  expect(done.issues).toEqual([]);
+  expect([...t.table.rows.values()].map((row) => row.title)).toEqual(["Ferry times"]);
+  expect(t.google.jobFor("search").job.state).toBe("IN_PROGRESS");
+  expect(done.last.cursor?.resources.chrome_bookmarks).toMatchObject({
+    nextExportAt: "2026-12-21T10:50:00.000Z",
+  });
+});
+
 test("each export is asked for under the consent that covers it", async () => {
   const t = await setup();
   await writeTestGrant(t.configDir, { consentExpiresAt: "2027-06-01T00:00:00.000Z" }, ACCOUNT, [

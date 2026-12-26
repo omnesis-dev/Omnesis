@@ -52,3 +52,62 @@ public struct DesktopRemovalOutcome: Decodable, Equatable, Sendable {
         }
     }
 }
+
+/// A joined Mac only removes its own connection. A home Mac holds the library for every device.
+public enum DesktopResetRole: String, Sendable {
+    case home, joined
+
+    public init?(state: DesktopState) {
+        guard state.retired != true, let mode = state.mode else { return nil }
+        self.init(rawValue: mode)
+    }
+
+    public func matches(_ state: DesktopState, installation: String) -> Bool {
+        !installation.isEmpty && state.installationId == installation && Self(state: state) == self
+    }
+
+    public var warning: String {
+        switch self {
+        case .home:
+            "This permanently deletes this Mac’s library, its built-in backups, saved connections and encryption key. "
+                + "Other devices will lose access. Save a backup and your recovery file and code elsewhere first. Your original files stay intact."
+        case .joined:
+            "This permanently erases local Omnesis data, saved connections and the encryption key from this Mac. "
+                + "Your remote library and original files stay intact."
+        }
+    }
+}
+
+public extension DesktopState {
+    /// A completed receipt can come from the erase reply or from a subsequent launch.
+    func canStartFresh(after removal: DesktopRemovalOutcome?) -> Bool {
+        guard retired == true else { return false }
+        if let retirement { return retirement.mode == "erase-data" && retirement.phase == "complete" }
+        return removal?.status == .retired && removal?.data == .erased && removal?.keyring == .cleared
+    }
+}
+
+public enum DesktopFreshSetup {
+    public enum Failure: Error { case unavailable, unconfirmed }
+
+    /// The plan lives in the current bridge. Never reuse it after a failed commit or relaunch.
+    @MainActor public static func prepare(
+        releaseHelper: @MainActor () async throws -> Void,
+        request: (String, [String: BridgeValue]) async throws -> BridgeValue
+    ) async throws {
+        guard case let .object(plan) = try await request("freshInstallPreview", [:]),
+              plan["kind"] == .string("desktopFreshInstallPreview"),
+              plan["available"] == .bool(true), plan["relaunchRequired"] == .bool(true),
+              case let .string(id)? = plan["confirmationId"],
+              id.count == 64, id.allSatisfy({ "0123456789abcdef".contains($0) }) else {
+            throw Failure.unavailable
+        }
+        try await releaseHelper()
+        try Task.checkCancellation()
+        guard case let .object(receipt) = try await request("freshInstall", ["confirmationId": .string(id)]),
+              receipt["kind"] == .string("desktopFreshInstallResult"),
+              receipt["status"] == .string("ready-for-relaunch"), receipt["relaunchRequired"] == .bool(true) else {
+            throw Failure.unconfirmed
+        }
+    }
+}

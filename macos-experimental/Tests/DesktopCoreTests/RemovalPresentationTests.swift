@@ -57,4 +57,67 @@ final class RemovalPresentationTests: XCTestCase {
         XCTAssertEqual(reply.removalPlan?.mode, .eraseData)
         XCTAssertEqual(reply.removalPlan?.canConfirm, true)
     }
+
+    func testResetConsentDependsOnWhoHostsTheLibraryAndTheReviewedInstallation() throws {
+        let home = DesktopState(phase: .ready, mode: "home", installationId: "first")
+        let joined = DesktopState(phase: .ready, mode: "joined", installationId: "first")
+        XCTAssertTrue(DesktopResetRole.home.matches(home, installation: "first"))
+        XCTAssertTrue(DesktopResetRole.joined.matches(joined, installation: "first"))
+        XCTAssertTrue(DesktopResetRole.home.warning.contains("Other devices will lose access"))
+        XCTAssertTrue(DesktopResetRole.joined.warning.contains("remote library and original files stay intact"))
+        XCTAssertFalse(DesktopResetRole.joined.matches(home, installation: "first"))
+        XCTAssertFalse(DesktopResetRole.home.matches(home, installation: "second"))
+        XCTAssertNil(DesktopResetRole(state: DesktopState(phase: .waiting, mode: "home", retired: true)))
+        XCTAssertNil(DesktopResetRole(state: DesktopState(phase: .waiting)))
+    }
+
+    func testFreshSetupNeedsProofOfErasureAndKeyCleanup() throws {
+        let decoder = JSONDecoder()
+        let waiting = DesktopState(phase: .waiting, retired: true)
+        let receipt = try decoder.decode(DesktopRemovalOutcome.self, from: Data(#"{"status":"retired","data":"erased","keyring":"cleared"}"#.utf8))
+        XCTAssertTrue(waiting.canStartFresh(after: receipt))
+        XCTAssertFalse(waiting.canStartFresh(after: nil))
+        XCTAssertFalse(DesktopState(phase: .ready).canStartFresh(after: receipt))
+        for (mode, phase, allowed) in [("erase-data", "complete", true), ("erase-data", "keyCleanupPending", false), ("keep-data", "complete", false)] {
+            let record = DesktopState.Retirement(mode: mode, phase: phase)
+            let reopened = DesktopState(phase: .waiting, retired: true, retirement: record)
+            XCTAssertEqual(reopened.canStartFresh(after: nil), allowed)
+            XCTAssertEqual(reopened.canStartFresh(after: receipt), allowed)
+        }
+    }
+
+    @MainActor
+    func testFreshSetupBindsThePreviewAndRequiresExplicitRelaunchReceipt() async throws {
+        let token = String(repeating: "a", count: 64)
+        for scenario in ["unavailable", "helperBusy", "missingReceipt", "complete"] {
+            var calls: [String] = []
+            do {
+                try await DesktopFreshSetup.prepare(releaseHelper: {
+                    calls.append("release")
+                    if scenario == "helperBusy" { throw DesktopDataUsageLease.Failure.blocked }
+                }) { name, params in
+                    calls.append(name)
+                    if name == "freshInstallPreview" {
+                        XCTAssertTrue(params.isEmpty)
+                        return .object([
+                            "kind": .string("desktopFreshInstallPreview"), "confirmationId": .string(token),
+                            "available": .bool(scenario != "unavailable"), "relaunchRequired": .bool(true),
+                        ])
+                    }
+                    XCTAssertEqual(params, ["confirmationId": .string(token)])
+                    return scenario == "missingReceipt" ? .null : .object([
+                        "kind": .string("desktopFreshInstallResult"), "status": .string("ready-for-relaunch"),
+                        "relaunchRequired": .bool(true),
+                    ])
+                }
+                XCTAssertEqual(scenario, "complete")
+            } catch DesktopFreshSetup.Failure.unavailable { XCTAssertEqual(scenario, "unavailable") }
+            catch DesktopFreshSetup.Failure.unconfirmed { XCTAssertEqual(scenario, "missingReceipt") }
+            catch DesktopDataUsageLease.Failure.blocked { XCTAssertEqual(scenario, "helperBusy") }
+            var expected = ["freshInstallPreview"]
+            if scenario != "unavailable" { expected.append("release") }
+            if scenario == "missingReceipt" || scenario == "complete" { expected.append("freshInstall") }
+            XCTAssertEqual(calls, expected)
+        }
+    }
 }

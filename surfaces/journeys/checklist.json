@@ -1,0 +1,23 @@
+{
+  "title": "Setup checklist: is this computer ready to keep a library",
+  "where": {
+    "portal": "no: It is about the computer the application runs on.",
+    "phones": "no: It is about the computer the application runs on.",
+    "desktop": "yes"
+  },
+  "files": {
+    "macos": [
+      "DesktopCore/MacServer*.swift",
+      "DesktopCore/ServiceAdmission.swift",
+      "DesktopCore/StartupStep.swift",
+      "OmnesisDesktop/AutomaticStartup.swift",
+      "OmnesisDesktop/DesktopChecklist.swift",
+      "OmnesisDesktop/HomeService*.swift",
+      "OmnesisDesktop/MacServer*.swift",
+      "OmnesisDesktop/PrerequisiteMonitor.swift",
+      "OmnesisDesktop/Setup*.swift",
+      "OmnesisDesktop/StartupPrerequisiteView.swift"
+    ],
+    "linux-windows": ["screens/checklist/"]
+  }
+}

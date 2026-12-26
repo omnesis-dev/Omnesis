@@ -29,6 +29,19 @@ describe("appleRuntimes", () => {
     expect(await appleRuntimeProblem("apple-speech", mac(27, 27))).toBeNull();
   });
 
+  test("the Mac app offers bundled Vision without tools while Speech still needs them", async () => {
+    const host = { ...mac(26, null), bundledVisionAvailable: vi.fn(async () => true) };
+    expect(await appleRuntimeProblem("apple-vision", host)).toBeNull();
+    expect(host.sdkVersion).not.toHaveBeenCalled();
+    expect(await appleRuntimes(host)).toMatchObject([
+      { id: "apple-vision", available: true },
+      { id: "apple-speech", available: false, issue: "tools-missing" },
+    ]);
+    host.bundledVisionAvailable.mockResolvedValue(false);
+    expect(await appleRuntimeProblem("apple-vision", host)).toContain("bundled Apple Vision");
+    expect((await appleRuntimes(host))[0]).toMatchObject({ available: false });
+  });
+
   test("names what stands in the way", async () => {
     expect(await summary(15, 15)).toEqual([
       ["apple-vision", true, undefined],

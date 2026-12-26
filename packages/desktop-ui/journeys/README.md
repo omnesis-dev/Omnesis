@@ -64,6 +64,6 @@ pointer and the keyboard. A new event fails it until the journey causes it.
 
 ## Adding one
 
-Add it to the file of its area in `journeys/`, name the areas of `desktop/parity/areas.json` it
+Add it to the file of its area in `journeys/`, name the journeys of `surfaces/journeys/` it
 proves, and wait for what the owner would see, never for time to pass. The runner has no branch for a
 platform: a difference between the two belongs in the shared interface or in the applications.

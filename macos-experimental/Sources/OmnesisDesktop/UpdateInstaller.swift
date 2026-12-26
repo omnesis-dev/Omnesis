@@ -410,7 +410,7 @@ actor DesktopUpdateInstaller {
             root: applicationsRoot,
             publicationRoot: runtime.deletingLastPathComponent()
         ) {
-            try assess($0)
+            try assessRetainedApplication($0)
         }
     }
 
@@ -453,40 +453,14 @@ actor DesktopUpdateInstaller {
         let point = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try privateDirectory(point, create: true)
         try writeMountIntent(point: point, artifact: artifact, updatesRoot: updatesRoot)
-        let data = try run(
-            "/usr/bin/hdiutil",
-            [
-                "attach",
-                "-readonly",
-                "-nobrowse",
-                "-noautoopen",
-                "-mountOptions",
-                "noexec,nodev,nosuid",
-                "-mountpoint",
-                point.path,
-                "-plist",
-                artifact.path,
-            ]
-        )
-        guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let entities = plist["system-entities"] as? [[String: Any]],
-              let entity = entities.first(where: { $0["mount-point"] as? String == point.path }),
-              let device = entity["dev-entry"] as? String,
-              device.range(of: #"^/dev/disk[0-9]+(s[0-9]+)*$"#, options: .regularExpression) != nil else { throw Failure.cleanupPending }
+        let device = try DesktopUpdateVolume.attach(artifact: artifact, point: point, home: home) {
+            try removeMountIntent(point: point)
+        }
         return Mount(point: point, device: device, artifact: artifact)
     }
 
     private func detach(_ mount: Mount) throws {
-        let data = try run("/usr/bin/hdiutil", ["info", "-plist"])
-        guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
-              let images = plist["images"] as? [[String: Any]],
-              images.contains(where: { image in
-                  guard image["image-path"] as? String == mount.artifact.path,
-                        let entities = image["system-entities"] as? [[String: Any]] else { return false }
-                  return entities
-                      .contains { $0["dev-entry"] as? String == mount.device && $0["mount-point"] as? String == mount.point.path }
-              }) else { throw Failure.cleanupPending }
-        try run("/usr/bin/hdiutil", ["detach", mount.device])
+        try DesktopUpdateVolume.detach(mount.device, artifact: mount.artifact, point: mount.point, home: home)
         try removeMountIntent(point: mount.point)
     }
 

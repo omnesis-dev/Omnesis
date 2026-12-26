@@ -251,6 +251,7 @@ final class DesktopSourceHealthMonitor {
     private var generation = UUID()
     /// The connection the shown reports came from; a refresh on the same one keeps them on screen.
     private var reported: ObjectIdentifier?
+    private var retryingInitialHealth = false
     init(initialStatuses: [DesktopSourceHealth] = []) {
         statuses = Dictionary(initialStatuses.map { ($0.sourceId, $0) }, uniquingKeysWith: { _, latest in latest })
         loaded = !initialStatuses.isEmpty
@@ -265,6 +266,7 @@ final class DesktopSourceHealthMonitor {
         generation = UUID()
         loaded = false
         reported = nil
+        retryingInitialHealth = false
         if clear {
             statuses = [:]
             failure = nil
@@ -279,7 +281,8 @@ final class DesktopSourceHealthMonitor {
         let requestGeneration = UUID()
         generation = requestGeneration
         let identity = api.map(ObjectIdentifier.init)
-        if identity == nil || identity != reported || !loaded {
+        if identity == nil || identity != reported {
+            retryingInitialHealth = false
             statuses = [:]
             failure = nil
             loaded = false
@@ -292,16 +295,23 @@ final class DesktopSourceHealthMonitor {
                 guard !Task.isCancelled, generation == requestGeneration else { return }
                 statuses = Dictionary(rows.map { ($0.sourceId, $0) }, uniquingKeysWith: { _, latest in latest })
                 awaitingActivation = []
+                retryingInitialHealth = false
                 failure = nil
                 loaded = true
                 revision += 1
                 onUpdate?()
             } catch {
                 guard !Task.isCancelled, generation == requestGeneration else { return }
-                failure = "Omnesis can’t reach your library right now. It keeps trying."
-                onUpdate?()
+                // A failed recheck must immediately invalidate retained success. Only an
+                // initial read with no prior evidence gets a silent retry.
+                retryingInitialHealth = !loaded && failure == nil && !retryingInitialHealth
+                if !retryingInitialHealth {
+                    failure = "Omnesis can’t reach your library right now. It keeps trying."
+                    onUpdate?()
+                }
             }
-            do { try await Task.sleep(for: refreshInterval) } catch { return }
+            let delay = retryingInitialHealth ? min(.seconds(3), refreshInterval) : refreshInterval
+            do { try await Task.sleep(for: delay) } catch { return }
         }
     }
 }

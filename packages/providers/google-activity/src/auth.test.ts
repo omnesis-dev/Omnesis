@@ -176,7 +176,7 @@ test("the browser on this machine delivers the code to the loopback listener", a
   expect(String(google.calls[0]?.body)).toContain("code=browser-code");
 });
 
-test("a consent for a single export is handed back and refused", async () => {
+test("a consent for a single export is refused, with how to take it back", async () => {
   const configDir = tempDir();
   await writeClient(configDir);
   const google = new FakeGoogle();
@@ -187,7 +187,11 @@ test("a consent for a single export is handed back and refused", async () => {
   const failure = await failureOf(authenticateWith(session, { fetch: google.fetch }));
   expect(failure.code).toBe("credential-rejected");
   expect(failure.remedy).toContain("180 days");
-  expect(google.resets).toBe(1);
+  expect(failure.remedy).toContain(
+    "https://myaccount.google.com/connections/link?project_number=123456789012",
+  );
+  // Ending it from here would end every source on the same Cloud project.
+  expect(google.calls.some((call) => /reset|revoke/u.test(call.url))).toBe(false);
   expect(await readGrant(configDir, ACCOUNT)).toBeNull();
 });
 
@@ -216,6 +220,10 @@ test("connecting again after the access ended keeps the account's name and the d
     connectedAt: "2026-12-01T00:00:00.000Z",
   });
   expect(scopesAsked(asked)).toEqual(RESOURCES.map(resourceScope));
+  // Google may still count what an earlier connection was given.
+  expect(asked.find((challenge) => challenge.kind === "redirect")?.instructions).toContain(
+    "Incremental auth is not allowed",
+  );
 });
 
 test("a connected account is asked only for what it does not share, and keeps the rest", async () => {
@@ -258,7 +266,7 @@ test("a single export offered on top of a working connection leaves that connect
   const { session } = scriptedSession({ configDir, answer: byHand });
   const failure = await failureOf(authenticateWith(session, { fetch: google.fetch }));
   expect(failure.code).toBe("credential-rejected");
-  expect(google.resets).toBe(0);
+  expect(google.calls.some((call) => /reset|revoke/u.test(call.url))).toBe(false);
   expect((await readGrant(configDir, ACCOUNT))?.consents).toHaveLength(1);
 });
 
@@ -286,8 +294,14 @@ test("reconnecting before the access ends finishes once Google reports it extend
   const waiting = { fetch: google.fetch, renewalPollMs: 5, timeoutMs: 20 };
   expect((await failureOf(authenticateWith(session, waiting))).code).toBe("timeout");
 
+  // The owner extends the access once the renewal page is in front of them,
+  // never before the flow has checked the current end date.
+  const show = session.show;
+  session.show = (challenge) => {
+    show(challenge);
+    if (challenge.kind === "redirect") google.refreshResponse = refreshed(180);
+  };
   const run = authenticateWith(session, { ...waiting, timeoutMs: 5000 });
-  setTimeout(() => (google.refreshResponse = refreshed(180)), 30);
   expect((await run).accounts[0]?.state).toEqual({
     status: "connected",
     expiresAt: "2027-06-18T12:00:00.000Z",

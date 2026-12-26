@@ -50,6 +50,7 @@ export default defineConfig({
       "scripts/i18n/**/*.test.mjs",
       "scripts/docker/**/*.test.mjs",
       "scripts/desktop/**/*.test.mjs",
+      "scripts/surfaces/**/*.test.mjs",
       "scripts/desktop/**/*.test.ts",
       "scripts/ci/**/*.test.mjs",
       "scripts/install-e2e/**/*.test.mjs",

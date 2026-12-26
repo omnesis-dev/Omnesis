@@ -74,8 +74,9 @@ Presentation and lifecycle authority have separate responsibilities:
 | Existing collector       | Provider authentication and synchronization using existing scoped credentials                                                                |
 
 A desktop process must never adopt or stop an unrelated headless instance.
-The first library computer remains its home; moving that library between
-computers requires a separate migration design. A second app joins the same
+Backup restore can move data to a different computer while retaining the
+destination's identity. A transparent handoff of the original gateway identity
+and client grants would require a separate design. A second app joins the same
 library while retaining its own local collection and interactive authorities.
 
 Before creating a managed installation, the bridge looks only at file metadata
@@ -312,7 +313,9 @@ update or git operations against an independent headless installation.
 
 The portable update controller exposes one deliberate application action. A
 release's `updateApply` downloads and verifies its installer before switching
-applications. `updateApplyCurrent` verifies an app already replaced on disk,
+applications. Signed installer metadata must declare `handoffVersion: 2` before
+staging a downloaded update. An older reader that requires a snapshot cannot
+consume the snapshot-free journal, even if its release version is higher. `updateApplyCurrent` verifies an app already replaced on disk,
 switches the active epoch and restarts. Progress crosses the private bridge.
 Cancellation remains available until collection pauses.
 
@@ -328,8 +331,9 @@ checks and explicit restore flow. Manual backup and restore remain available.
 An external distributor such as a Homebrew cask must deliver the same signed
 application and leave its managed data and login item alone. A formula that
 installs the command-line tools is a separate headless installation. A changed
-runtime at the same product version still needs **Finish Update**, signature
-verification and a controlled restart. An older replacement is rejected before staging or
+runtime at the same product version triggers signature verification and a
+controlled restart on launch. The app attempts the switch once and offers
+a manual retry after interruption. An older replacement is rejected before staging or
 contacting a joined Mac’s home. An unchanged runtime needs no data transition.
 
 Debug shells and background helpers set `NODE_ENV=development` for their native
@@ -357,7 +361,11 @@ and remote libraries. The local gateway issues a single-use sign-in code.
 A joined Mac opens the portal without a code and leaves sign-in to the browser.
 Manage experimental features in the portal. Removing a joined installation
 offers to keep or erase only local data and saved connections. Both choices
-leave the remote library intact.
+leave the remote library intact. **Reset this Mac** on a joined installation
+uses the same confirmed local erase. Only a completed erase with the saved keys
+cleared enables **Set Up Omnesis Again** for a new installation. The bridge
+checks the erase receipt and Keychain again before publishing a new identity.
+Setup resumes in a new application process.
 
 Removal follows explicit ownership rather than process names. Stop and
 unregister only owned services, await drain and process exit, then remove

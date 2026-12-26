@@ -1,0 +1,12 @@
+{
+  "title": "How Linux and Windows draw the shared pages",
+  "where": {
+    "all": "no: They draw their own controls.",
+    "gtk": "yes",
+    "winui": "yes"
+  },
+  "files": {
+    "gtk": ["/desktop/src/Omnesis.Desktop.Gtk/"],
+    "winui": ["/desktop/src/Omnesis.Desktop.WinUI/"]
+  }
+}

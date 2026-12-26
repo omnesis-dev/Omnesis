@@ -1,0 +1,8 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "linux-windows": "The shared source choices already prioritize QR sources and connections.ts filters paired devices and current assistants. Safari setup uses the Mac extension.",
+    "portal": "The portal already filters connection offers. The Mac now matches those offers and links to the installed Safari extension.",
+    "phones": "Phones manage their own capture permissions and have no desktop starter grid or Mac Safari settings. Their source pages already expose device-specific setup."
+  }
+}

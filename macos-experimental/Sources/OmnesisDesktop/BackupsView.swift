@@ -31,7 +31,7 @@ struct DesktopBackupsView: View {
     private let downloader = DesktopArtifactDownloader()
 
     enum Page: String, Identifiable {
-        case export, recoveryCopies, restore
+        case export, recoveryCopies, restore, moveGuide
         var id: String {
             rawValue
         }
@@ -103,6 +103,13 @@ struct DesktopBackupsView: View {
                         open: { page = .recoveryCopies }
                     )
                     if store.state.mode == "home" {
+                        DesktopRowSeparator()
+                        DesktopSettingsRow(
+                            title: "Move a library to another Mac",
+                            detail: "How to transfer a backup and reconnect your devices.",
+                            symbol: "laptopcomputer.and.arrow.down",
+                            open: { page = .moveGuide }
+                        )
                         DesktopRowSeparator()
                         DesktopSettingsRow(
                             title: "Restore from a backup",
@@ -269,6 +276,8 @@ struct DesktopBackupsView: View {
             ) {
                 DesktopRecoveryCopiesSection(context: context)
             }
+        case .moveGuide:
+            DesktopLibraryMoveGuide()
         case .restore:
             DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(store: store, request: { [weak store] name, params in
                 guard let store else { throw CancellationError() }
@@ -428,6 +437,68 @@ private struct DesktopExportPage: View {
                 requestedID = try await start(format)
             }
             .disabled(running)
+        }
+    }
+}
+
+/// Both Macs use the ordinary backup and verified restore flows. The guide has no authority
+/// to stop a service, replace a store or retire the original library.
+struct DesktopLibraryMoveGuide: View {
+    private func step(title: String, detail: String, symbol: String) -> some View {
+        HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
+            Image(systemName: symbol).foregroundStyle(DesktopTheme.accent).frame(width: 24)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
+                Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium))
+                Text(detail).foregroundStyle(DesktopTheme.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, DesktopDesignTokens.Space.small)
+    }
+
+    var body: some View {
+        DesktopSettingsSubpage(
+            title: "Move a library to another Mac",
+            subtitle: "A backup copies your data. Each Mac keeps its own identity and connections."
+        ) {
+            DesktopSection(title: "On the original Mac") {
+                DesktopRowGroup {
+                    step(
+                        title: "Save your recovery file and code",
+                        detail: "Check Settings → General → Recovery key before making a backup. Keep the code separate from the file.",
+                        symbol: "key"
+                    )
+                    DesktopRowSeparator()
+                    step(
+                        title: "Save an encrypted backup",
+                        detail: "In Backups, choose Back up now. Wait for it to finish, then use Save copy on the new encrypted backup. Transfer it and the recovery file securely.",
+                        symbol: "externaldrive"
+                    )
+                    DesktopRowSeparator()
+                    step(
+                        title: "Stop Omnesis on this Mac",
+                        detail: "Use Settings → General → Stop Omnesis on this Mac. Leave it stopped and keep the original library until you verify the new one.",
+                        symbol: "stop.circle"
+                    )
+                }
+            }
+            DesktopSection(title: "On the new Mac") {
+                DesktopRowGroup {
+                    step(
+                        title: "Set up an empty library on This Mac",
+                        detail: "In Settings → Backups, choose Restore from a backup. Unlock the backup and check the preview. Restoring replaces the destination library.",
+                        symbol: "arrow.uturn.backward.circle"
+                    )
+                    DesktopRowSeparator()
+                    step(
+                        title: "Start and verify the restored library",
+                        detail: "Check your documents and chats. Reconnect devices and assistants, review model choices, then check source locations and permissions before resuming collection.",
+                        symbol: "checkmark.circle"
+                    )
+                }
+            }
         }
     }
 }

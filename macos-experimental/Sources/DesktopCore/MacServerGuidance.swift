@@ -30,7 +30,7 @@ public enum DesktopMacServerGuidance {
         macOSMajorVersion: Int
     ) -> [StepGroup] {
         let known = observation.map { $0.status != .unavailable } ?? false
-        let awake = observation?.status == .ready
+        let awake = observation?.staysAwakeOnPower == true
         let laptop = StepGroup(machine: .laptop, steps: [
             Step(text: "Plug in its power adapter.", done: known && observation?.status != .onBattery),
             Step(text: "Open System Settings, then Battery, then Options.", done: awake),

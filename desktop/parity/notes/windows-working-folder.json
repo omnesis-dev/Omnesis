@@ -1,6 +1,0 @@
-{
-  "area": "renderers",
-  "changed": "winui",
-  "status": "settled",
-  "reason": "Only Windows refuses to move a folder that a running program works in; a Linux package replaces its files under any program."
-}

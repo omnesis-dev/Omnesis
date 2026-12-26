@@ -15,6 +15,7 @@ import {
   resolveToken,
   parseSourceKey,
   readCollectorTokenFile,
+  readPairingTokenFile,
   writeCollectorTokenFile,
 } from "./config.js";
 import { ensureInstallRootKey } from "./secret-store.js";
@@ -420,6 +421,7 @@ describe("readTokenFile", () => {
     expect(isEncryptedSecretFile(raw)).toBe(true);
     expect(raw).not.toContain("collector-secret");
     expect(readCollectorTokenFile(tmpDir)).toBe("collector-secret");
+    expect(await readPairingTokenFile(tmpDir, "collector-token")).toBe("collector-secret");
   });
 });
 

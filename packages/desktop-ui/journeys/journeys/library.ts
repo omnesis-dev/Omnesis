@@ -104,7 +104,7 @@ export const libraryJourneys: readonly Journey[] = [
   {
     id: "merge-people",
     title: "Merge two people, then undo it",
-    areas: ["people"],
+    areas: ["people/merging"],
     starts: "library",
     async run(stage) {
       const find = async (name: string): Promise<string> => {

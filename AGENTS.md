@@ -13,7 +13,7 @@ copies under `.claude/commands/` or `.claude/skills/`.
 
 Invoke a skill as `$skill-name` in Codex or `/skill-name` in Claude Code. The
 shared workflows are `omnesis-review`, `source-review`, `dev-annotations`,
-`latency-watch`, `flaky-watch`, and `release-candidate`. Use `release-candidate`
+`latency-watch`, `flaky-watch`, `surface-watch`, and `release-candidate`. Use `release-candidate`
 to freeze a main commit, audit and qualify a release branch while main advances.
 Agent-specific scheduling and delegation behavior is described inside the relevant skill.
 
@@ -30,6 +30,7 @@ All paths below are local files. Use `Read` (or `Grep` to find the right page), 
 | Public docs — what users see; update alongside behavior changes (see § Documentation maintenance)                                                      | `website/docs/`                     |
 | Main-thread stalls — the 50 ms rule, the sanctioned fixes, and finding a culprit with the stall log, `/admin/stalls` and flight-recorder profiles      | `docs/stall-investigation.md`       |
 | Search quality — a public multilingual benchmark run through the real engine; measure any change to tokenization, query compilation or ranking with it | `evals/search/README.md`            |
+| Which journeys belong in which application (portal, phones, desktop), and the check that a change reached them all                                     | `surfaces/README.md`                |
 | Interface language — catalogs, `t()`, plurals, date/number formatting, the hardcoded-text ratchet and the EN→IT glossary                               | `docs/i18n.md`                      |
 | Architecture, per-source detail, HTTP API, config knobs                                                                                                | the code (repo map below)           |
 
@@ -368,16 +369,25 @@ iOS-specific rules — XcodeGen, device deploy, the mandatory SwiftUI preview + 
 
 On a host without Xcode (e.g. the Linux dev box), `scripts/ios-snapshot.sh` bridges the snapshot self-critique loop to a configured macOS build host: set `OMNESIS_EPIC_MACOS_HOST` (unset → a clear error, never a guessed alias), and it rsyncs your **uncommitted** `ios/` tree to a dedicated scratch checkout on the host (hard-fails if that path is the primary checkout or a `_work` runner clone), runs the snapshot suite over `ssh` with code-signing disabled, and rsyncs the PNGs back to `/tmp/omnesis-snapshots/` for you to `Read`. See `ios/AGENTS.md` → "Bridging the snapshot loop from a non-macOS box".
 
-## Desktop applications: one change, three systems
+## One change, every application
+
+Omnesis has a web portal, an iPhone app, an Android app, a Mac app (SwiftUI, `macos-experimental/`), and
+Linux and Windows apps (native shells in `desktop/` that draw the screens of `packages/desktop-ui`).
+Each is native, so a change to what one of them does or says does not reach the others by itself:
+**whoever changes a journey finishes it everywhere it belongs, in the same pull request.**
+
+`surfaces/` says which journeys exist, which files do them in each application, and where each belongs. Read
+`surfaces/README.md` before you change an interface.
+
+- Before: `npm run surfaces -- show <file or journey>` names the same journey's files in the other applications.
+- A new journey, page or setting: decide where it belongs with the rules in the README, add it to the map, and
+  **ask the maintainer when the rules leave you in doubt**. Never settle a doubt by leaving an application out.
+- After: `npm run surfaces`. Every pull request runs it, and it fails when an application was forgotten. If one needs
+  nothing, or cannot be finished now, `npm run surfaces -- answer` records what you found there. `owed` is a debt that
+  every later run names, not a way around the work.
 
 The Linux and Windows applications are experimental: the website does not mention them, their changes get no
 changeset, and no release builds, attaches or publishes them or `@omnesis/desktop-ui`.
-
-macOS is a SwiftUI application (`macos-experimental/`). Linux (GTK) and Windows (WinUI) are native shells in
-`desktop/` that draw the screens of `packages/desktop-ui`. A change to what one of them does or says is made
-in all of them, in the same pull request. `npm run desktop:parity` compares them and runs on every pull
-request; read `desktop/parity/README.md` before you change either side, and do not write a note there to
-avoid the work: a `pending` note is a debt that every later run names.
 
 ## Portal development workflow
 

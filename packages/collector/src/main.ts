@@ -14,8 +14,7 @@ import {
   createLogger,
   toErrorMessage,
   DEFAULT_CONFIG_DIR,
-  readTokenFile,
-  readCollectorTokenFile,
+  readPairingTokenFile,
   writeCollectorTokenFile,
   ensureGatewayTrust,
   GatewayCertificateChangedError,
@@ -474,7 +473,7 @@ export async function resolveCollectorToken(
   const deviceName = persisted?.deviceName || collectorDeviceName();
 
   // A saved collector token from a prior self-pair is always preferred.
-  const existing = readCollectorTokenFile(configDir);
+  const existing = await readPairingTokenFile(configDir, "collector-token");
   let existingWasRefused = false;
   if (existing) {
     const identity = await probeTokenIdentity(gatewayUrl, existing);
@@ -505,7 +504,7 @@ export async function resolveCollectorToken(
   // Find a bootstrap/admin token to self-pair with. OMNESIS_TOKEN env var
   // takes priority (remote collectors where the token file isn't local),
   // then the local token file.
-  const bootstrap = process.env.OMNESIS_TOKEN || readTokenFile(configDir);
+  const bootstrap = process.env.OMNESIS_TOKEN || (await readPairingTokenFile(configDir, "token"));
   if (!bootstrap) {
     if (existingWasRefused) return { outcome: "needs-pairing" };
     throw new Error(
@@ -783,12 +782,12 @@ export async function main() {
   await requireSourceContract();
 
   const deviceName = readCollectorPairingState(configDir)?.deviceName || collectorDeviceName();
-  const halt = (): Promise<never> =>
+  const halt = async (): Promise<never> =>
     haltForRepair({
       configDir,
       gatewayUrl,
       deviceName,
-      token: readCollectorTokenFile(configDir),
+      token: await readPairingTokenFile(configDir, "collector-token"),
       lastAuthenticatedAt: readCollectorPairingState(configDir)?.lastAuthenticatedAt ?? null,
     });
 

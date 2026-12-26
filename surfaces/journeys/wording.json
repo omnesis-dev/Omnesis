@@ -1,0 +1,11 @@
+{
+  "title": "Text kept apart from its page",
+  "where": {
+    "all": "yes"
+  },
+  "aloneOnly": true,
+  "files": {
+    "portal": ["i18n/en/", "i18n/en.js"],
+    "android": ["/android/app/src/main/res/values/strings*.xml"]
+  }
+}

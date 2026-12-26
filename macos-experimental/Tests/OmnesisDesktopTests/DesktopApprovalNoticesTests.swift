@@ -10,8 +10,12 @@ final class DesktopApprovalNoticesTests: XCTestCase {
         XCTAssertEqual(DesktopApprovalNotifications.presentation(for: .connection), [.banner, .list, .sound])
     }
 
+    func testHeldAnswersAlsoShowABannerWithSoundWhileOmnesisIsInFront() {
+        XCTAssertEqual(DesktopApprovalNotifications.presentation(for: .answer), [.banner, .list, .sound])
+    }
+
     func testEveryOtherKindOnlyJoinsTheListWhileOmnesisIsInFront() {
-        for kind in DesktopApprovalKind.allCases where kind != .connection {
+        for kind in DesktopApprovalKind.allCases where kind != .connection && kind != .answer {
             XCTAssertEqual(DesktopApprovalNotifications.presentation(for: kind), [.list], "\(kind)")
         }
         XCTAssertEqual(DesktopApprovalNotifications.presentation(for: nil), [.list])

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "chrome-extension",
-  "productVersion": "0.10.4",
+  "productVersion": "0.10.5",
   "sourceRepository": "https://github.com/omnesis-dev/Omnesis",
   "sourceAvailability": "public",
   "supportContact": "contact@omnesis.dev",

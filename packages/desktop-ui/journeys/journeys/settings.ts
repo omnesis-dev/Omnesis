@@ -44,7 +44,7 @@ export const settingsJourneys: readonly Journey[] = [
   {
     id: "backup",
     title: "Back the library up and see it in the list",
-    areas: ["settings"],
+    areas: ["lifecycle/backups"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-settings");
@@ -75,7 +75,7 @@ export const settingsJourneys: readonly Journey[] = [
   {
     id: "instructions",
     title: "Tell Omnesis how to write answers, then clear it",
-    areas: ["settings"],
+    areas: ["settings/instructions"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-settings");
@@ -92,7 +92,7 @@ export const settingsJourneys: readonly Journey[] = [
   {
     id: "ai-service",
     title: "Look for an AI service to connect and leave without giving it a key",
-    areas: ["settings"],
+    areas: ["models"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-settings");
@@ -110,7 +110,7 @@ export const settingsJourneys: readonly Journey[] = [
   {
     id: "storage-limit",
     title: "Limit the size of the library, then lift the limit",
-    areas: ["settings"],
+    areas: ["settings/storage"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-settings");
@@ -143,7 +143,7 @@ export const settingsJourneys: readonly Journey[] = [
   {
     id: "connection",
     title: "See how other devices reach the library, and follow it to Setup",
-    areas: ["connection"],
+    areas: ["away"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-settings");

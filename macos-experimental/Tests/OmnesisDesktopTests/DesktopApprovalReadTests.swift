@@ -34,7 +34,7 @@ private final class ApprovalLibraryProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func startLoading() {
-        guard let url = request.url, url.host == "library.example.test",
+        guard let url = request.url, url.host == "library.example.test" || url.host == "127.0.0.1",
               request.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.token)" else {
             client?.urlProtocol(self, didFailWithError: URLError(.userAuthenticationRequired))
             return
@@ -55,12 +55,12 @@ private final class ApprovalLibraryProtocol: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class DesktopApprovalReadTests: XCTestCase {
-    private func context() throws -> DesktopAPIContext {
+    private func context(url: String = "https://library.example.test") throws -> DesktopAPIContext {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ApprovalLibraryProtocol.self]
         let connection = try JSONDecoder().decode(
             DesktopConnection.self,
-            from: Data(#"{"url":"https://library.example.test","token":"invented-approval-token"}"#.utf8)
+            from: Data(#"{"url":"\#(url)","token":"invented-approval-token"}"#.utf8)
         )
         return try DesktopAPIContext(api: DesktopAPI(connection: connection, sessionOverride: URLSession(configuration: configuration)), id: 1)
     }
@@ -117,6 +117,47 @@ final class DesktopApprovalReadTests: XCTestCase {
         await center.receive(.changed(.access), context: scope)
         XCTAssertEqual(ApprovalLibraryProtocol.requested, ["/admin/access"])
         XCTAssertTrue(center.signalsHealthy(), "A signal proves the stream alive")
+    }
+
+    func testSlowPollCannotWithdrawANewerHeldAnswerOrLoseOtherKinds() {
+        var reads = DesktopApprovalReads()
+        let poll = reads.begin()
+        let signal = reads.begin()
+        XCTAssertEqual(reads.accept(["review"], for: .answer, read: signal), ["review"])
+        XCTAssertNil(reads.accept([String](), for: .answer, read: poll))
+        XCTAssertNil(reads.accept(nil as [String]?, for: .device, read: signal))
+        XCTAssertEqual(reads.accept(["device"], for: .device, read: poll), ["device"])
+        let decision = reads.begin()
+        XCTAssertEqual(reads.accept([String](), for: .answer, read: decision), [])
+    }
+
+    func testHeldAnswerSignalUpdatesTheAppAndNotifiesOnceOnLocalAndRemoteConnections() async throws {
+        for url in ["https://127.0.0.1:18123", "https://library.example.test"] {
+            let scope = try context(url: url)
+            let center = DesktopApprovalCenter()
+            let notifier = RecordingApprovalNotifier()
+            center.notifier = notifier
+            center.follow(scope)
+            let path = "/admin/privacy/approvals"
+            let empty = #"{"approvals":[],"totalCount":0}"#
+            ApprovalLibraryProtocol.serve([path: empty])
+            await center.refresh(context: scope, topics: [.answers], readsFeatures: false)
+            let expiry = Int64(Date().timeIntervalSince1970 * 1000) + 600_000
+            ApprovalLibraryProtocol.serve([path: """
+            {"approvals":[{"id":"review","taskId":"task","workflowId":"flow","conversationId":"chat",
+            "workflowName":"Answer","status":"pending","createdAt":1,"expiresAt":\(expiry)}],"totalCount":1}
+            """])
+            await center.receive(.changed(.answers), context: scope)
+            await center.receive(.changed(.answers), context: scope)
+            let target = DesktopApprovalTarget(kind: .answer, id: "review")
+            XCTAssertEqual(center.waiting, [target])
+            XCTAssertEqual(center.assistantCount, 1)
+            XCTAssertEqual(notifier.posted, [target])
+            ApprovalLibraryProtocol.serve([path: empty])
+            await center.receive(.changed(.answers), context: scope)
+            XCTAssertTrue(center.waiting.isEmpty)
+            XCTAssertTrue(notifier.delivered.isEmpty)
+        }
     }
 
     func testLabTurnedOffWithdrawsWatchNotifications() async throws {

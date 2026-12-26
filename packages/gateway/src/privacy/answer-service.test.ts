@@ -903,6 +903,92 @@ describe("AnswerService", () => {
     ]);
   });
 
+  describe("a reduction whose review asks for more", () => {
+    const reduce = (reducedAnswer: string, label = "Removed a name") => ({
+      decision: "reduce" as const,
+      reducedAnswer,
+      reductions: [label],
+    });
+    const exchangeOf = (conversationId: string) =>
+      listPrivacyExchangePresentations(db, conversationId, 50, undefined, 1_000)!.exchanges[0];
+
+    it("applies the further reduction and releases it without approval", async () => {
+      const { service, reviewer, notify } = makeService([
+        reduce("The lead singer confirmed Thursday"),
+        reduce("Someone confirmed Thursday", "Removed a role"),
+        { decision: "allow" },
+      ]);
+      const response = await service.answer(request);
+      expect(response).toMatchObject({
+        status: "released_with_reductions",
+        answer: "Someone confirmed Thursday",
+        reductions: ["Removed a name", "Removed a role"],
+      });
+      expect(reviewer.mock.calls.map((call) => call[0])).toMatchObject([
+        { candidateAnswer: "Private candidate" },
+        { candidateAnswer: "The lead singer confirmed Thursday", reviewStage: "reduction" },
+        { candidateAnswer: "Someone confirmed Thursday", reviewStage: "reduction" },
+      ]);
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("applies a further reduction that only changes a citation", async () => {
+      const citation = { documentId: "doc_budget", sourceType: "gmail", title: "Q4 budget review" };
+      const dated = { ...citation, timestamp: 1_000 };
+      const { service, reviewer } = makeService(
+        [
+          { ...reduce("Generalized answer"), reducedCitations: [dated] },
+          { ...reduce("Generalized answer"), reducedCitations: [citation] },
+          { decision: "allow" },
+        ],
+        { citations: [dated] },
+      );
+      const response = await service.answer(request);
+      expect(reviewer).toHaveBeenCalledTimes(3);
+      const egress = await service.recordEgress(response.taskId, request.ownerId, "/mcp", {
+        includeCitations: true,
+      });
+      expect(egress?.response).toMatchObject({
+        status: "released_with_reductions",
+        citations: [citation],
+      });
+    });
+
+    it.each([
+      { decision: "ask" as const, status: "approval_required" },
+      { decision: "deny" as const, status: "denied" },
+    ])("still honours a later $decision", async ({ decision, status }) => {
+      const { service } = makeService([reduce("First"), reduce("Second"), { decision }]);
+      const response = await service.answer(request);
+      expect(response.status).toBe(status);
+      if (decision === "ask") {
+        expect(exchangeOf(response.conversationId)?.pendingCandidate).toBe("Second");
+      }
+    });
+
+    it.each([
+      {
+        label: "after a bounded number of reductions",
+        decisions: [reduce("First"), reduce("Second"), reduce("Third"), reduce("Fourth")],
+        held: "Third",
+      },
+      {
+        label: "at once when the reviewer returns the same text",
+        decisions: [reduce("First"), reduce("First")],
+        held: "First",
+      },
+    ])("holds the reviewed text $label and says so", async ({ decisions, held }) => {
+      const reviews = decisions.length;
+      const { service, reviewer } = makeService(decisions);
+      const response = await service.answer(request);
+      expect(response.status).toBe("approval_required");
+      expect(reviewer).toHaveBeenCalledTimes(reviews);
+      const exchange = exchangeOf(response.conversationId);
+      expect(exchange?.pendingCandidate).toBe(held);
+      expect(exchange?.review?.rationale).toContain("further reduction that was not applied");
+    });
+  });
+
   describe("the policy family on the record", () => {
     const family = { id: "00000000-0000-4000-8000-000000000001", name: "Default policy" };
     const familyReview: PrivacyReviewRecord = {

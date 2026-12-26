@@ -8,7 +8,7 @@ import SwiftUI
 
 /// Whether the Mac that keeps the library stays available, as checklist rows: staying awake, and on a
 /// desktop Mac whether Omnesis starts again by itself after a restart. A laptop that sleeps is a
-/// supported library, so its row says what sleeping means instead of asking for a fix. The power
+/// supported library. Power guidance is optional. The power
 /// watcher reports adapter changes; while something needs the person the rows also re-check every
 /// few seconds, so changing a setting updates them without a button.
 struct DesktopMacServerPrerequisite: View {
@@ -51,7 +51,7 @@ struct DesktopMacServerPrerequisite: View {
         case .needed, .checking:
             DesktopChecklistRow(kind: .working, title: "Checking sleep settings…")
         case .sleepEnabled, .onBattery, .unavailable:
-            if flow.laptop {
+            if flow.laptop && flow.status == .sleepEnabled {
                 DesktopChecklistRow(kind: .paused, title: "Your library pauses while this Mac sleeps", detail: Self.laptopSleepDetail) {
                     Button("Keep It Awake…") { showSteps = true }.buttonStyle(DesktopButtonStyle(primary: false))
                         .accessibilityIdentifier("mac-server-steps")
@@ -65,6 +65,13 @@ struct DesktopMacServerPrerequisite: View {
                 .accessibilityIdentifier("mac-server-power-status")
             }
         }
+    }
+
+    static func batteryDetail(_ observation: DesktopMacServerPowerObservation?) -> String {
+        if observation?.staysAwakeOnPower == true {
+            return "Plug in this Mac and keep the lid open so your phone and assistants can reach your library."
+        }
+        return "Plug in this Mac and keep the lid open. In Battery settings, prevent automatic sleep while plugged in."
     }
 
     static let laptopSleepDetail = "Assistants and your phone can’t reach your library while the lid is closed or this Mac sleeps. "
@@ -103,7 +110,7 @@ struct DesktopMacServerPrerequisite: View {
 
     private var detail: String {
         switch flow.status {
-        case .onBattery: "Your library needs this Mac on power to stay available."
+        case .onBattery: Self.batteryDetail(flow.observation)
         case .unavailable: "Follow the steps to make sure this Mac doesn’t sleep."
         default: "Turn off automatic sleep so your other devices can always reach your library."
         }

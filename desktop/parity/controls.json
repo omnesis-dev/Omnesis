@@ -1,7 +1,7 @@
 {
   "comment": "Controls of the macOS application without one of the same name in packages/desktop-ui. `renamed` gives the other name; `macosOnly` gives the reason there is none.",
   "renamed": {
-    "audit-policies": "assistant-policies",
+    "available-update-dismiss": "available-update",
     "document-item-author": "document-item-author-*",
     "document-item-reply": "document-item-reply-*",
     "document-item-other-reply": "document-item-other-reply-*",

@@ -277,9 +277,28 @@ async function renderChallenge(
     }
     case "fields": {
       if (!expectsAnswer) return { wantsPastedCode: false };
-      if (!interactive) await refuseTypedAnswer(flowId, title);
-      const prompts = await import("@clack/prompts");
       const fields = Array.isArray(challenge.fields) ? challenge.fields : [];
+      const prefill = (challenge.prefill ?? {}) as Record<string, unknown>;
+      const prefilled = (name: unknown): string | undefined => {
+        const value = prefill[String(name)];
+        return typeof value === "string" && value ? value : undefined;
+      };
+      if (!interactive) {
+        // A form that arrives with every field filled in is a question with a
+        // default answer, which needs no terminal to accept.
+        const names = fields.map((f) => (f as Record<string, unknown>).name);
+        if (names.length === 0 || names.some((name) => prefilled(name) === undefined)) {
+          await refuseTypedAnswer(flowId, title);
+        }
+        const defaults = Object.fromEntries(names.map((name) => [String(name), prefilled(name)]));
+        for (const raw of fields) {
+          const f = raw as Record<string, unknown>;
+          console.log(`${String(f.label ?? f.name)}: ${String(defaults[String(f.name)])}`);
+        }
+        await send(defaults);
+        return { wantsPastedCode: false };
+      }
+      const prompts = await import("@clack/prompts");
       const answer: Record<string, unknown> = {};
       for (const raw of fields) {
         const f = raw as Record<string, unknown>;
@@ -294,6 +313,7 @@ async function renderChallenge(
           options.length > 0
             ? await prompts.select({
                 message: label,
+                initialValue: prefilled(f.name),
                 options: options.map((o) => ({
                   value: String(o.value),
                   label: String(o.label ?? o.value),
@@ -303,6 +323,7 @@ async function renderChallenge(
               ? await prompts.password({ message: label })
               : await prompts.text({
                   message: label,
+                  initialValue: prefilled(f.name),
                   placeholder: typeof f.placeholder === "string" ? f.placeholder : undefined,
                 });
         if (prompts.isCancel(value)) return { wantsPastedCode: false };

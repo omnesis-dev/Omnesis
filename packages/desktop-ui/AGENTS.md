@@ -4,8 +4,8 @@
 its state and its use of the gateway. It runs in the Node runtime each application bundles
 (`omnesis desktop ui`) and describes pages as a tree of **meanings**, not of controls. The two
 applications under `desktop/` turn that tree into libadwaita and WinUI controls, so a page written
-here once is native on both. The macOS application is SwiftUI; `desktop/parity/` says which of its
-files each area here mirrors.
+here once is native on both. The macOS application is SwiftUI; `surfaces/`
+says which of its files, and of the portal's and the phones', do the same journey as a page here.
 
     src/protocol/   the vocabulary: node kinds, shapes, events, host calls. Edit, then `npm run desktop:protocol`
     src/runtime/    tree diffing, events, assets, `Model`

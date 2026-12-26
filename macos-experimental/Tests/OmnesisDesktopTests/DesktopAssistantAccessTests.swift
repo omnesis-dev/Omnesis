@@ -519,7 +519,25 @@ final class DesktopAssistantAccessTests: XCTestCase {
         }
     }
 
+    func testNewLevelPlacesPolicyMenuOnTheTrailingSide() async throws {
+        let overview = try JSONDecoder().decode(AccessOverview.self, from: Data(Self.filteredOverview(enabled: true).utf8))
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        let selection = DesktopLevelSelection(level: nil, overview: overview)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopLevelEditor(selection: selection, context: nil, reload: {}) }.environment(store),
+            name: "access-level-new", size: CGSize(width: 820, height: 720)
+        ) { hosting in
+            let window = try XCTUnwrap(hosting.window)
+            let viewport = window.convertToScreen(hosting.convert(hosting.bounds, to: nil))
+            let picker = try DesktopAccessibilityDriver.element("privacy-policy-picker", in: hosting).accessibilityFrame()
+            XCTAssertTrue(viewport.contains(picker))
+            XCTAssertGreaterThan(picker.midX, viewport.midX)
+        }
+    }
+
     func testDefaultPolicyLabelOnlyAddsInformationToNamedPolicies() {
+        let builtIn = AccessPolicyFamilySummary(id: "p1", name: "Default policy", revision: "r1")
+        XCTAssertEqual(DesktopPrivacyPolicyPicker.label(builtIn, defaultId: "p1"), "Default policy")
         let standard = AccessPolicyFamilySummary(id: "p1", name: "Default", revision: "r1")
         let named = AccessPolicyFamilySummary(id: "p2", name: "Research", revision: "r1")
         XCTAssertEqual(DesktopPrivacyPolicyPicker.label(standard, defaultId: "p1"), "Default")

@@ -23,6 +23,8 @@
  *   node scripts/duckdb-extensions.mjs --package-dir <dir> [--platform <p>]... [--best-effort]
  *     Fetch what is missing for this host's DuckDB (or each named platform).
  *     A copy already present is kept when it matches its pin. With
+ *     --reuse-from <gateway package directory>, try that package's binary
+ *     against the destination pin before contacting the repository. With
  *     --best-effort a failure is a warning and the exit status stays 0 — the
  *     gateway then falls back to downloading at run time, and says so.
  *   node scripts/duckdb-extensions.mjs pin --package-dir <dir> --duckdb-version vX.Y.Z
@@ -37,6 +39,7 @@ import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   renameSync,
@@ -96,10 +99,10 @@ function sha256(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-function matchesPin(path, pin) {
-  if (!existsSync(path)) return false;
+function pinnedBytes(path, pin) {
+  if (!existsSync(path)) return;
   const content = readFileSync(path);
-  return content.length === pin.size && sha256(content) === pin.sha256;
+  if (content.length === pin.size && sha256(content) === pin.sha256) return content;
 }
 
 function extensionUrl(repository, duckdbVersion, platform, name) {
@@ -168,6 +171,7 @@ function writeAtomically(path, content) {
 export async function ensureBundledExtensions({
   packageDir,
   platforms,
+  reuseFrom,
   manifest = readManifest(packageDir),
   host,
   repository = process.env.OMNESIS_DUCKDB_EXTENSION_REPOSITORY || manifest.repository,
@@ -197,9 +201,21 @@ export async function ensureBundledExtensions({
         );
       }
       const path = bundledExtensionPath(packageDir, manifest.duckdbVersion, platform, name);
-      if (matchesPin(path, pin)) {
+      if (pinnedBytes(path, pin)) {
         results.push({ name, platform, path, status: "present" });
         continue;
+      }
+      if (reuseFrom) {
+        // Only the destination manifest is authoritative. Write the bytes we
+        // checked, never a link to the build tree or a second read of its path.
+        const source = bundledExtensionPath(reuseFrom, manifest.duckdbVersion, platform, name);
+        const info = lstatSync(source, { throwIfNoEntry: false });
+        const verified = info?.isFile() && info.size === pin.size && pinnedBytes(source, pin);
+        if (verified) {
+          writeAtomically(path, verified);
+          results.push({ name, platform, path, status: "reused" });
+          continue;
+        }
       }
       const url = extensionUrl(repository, manifest.duckdbVersion, platform, name);
       log(`Fetching DuckDB ${name} ${manifest.duckdbVersion} for ${platform} from ${url}`);
@@ -263,11 +279,12 @@ export async function main(argv, { log = (line) => process.stderr.write(`${line}
     const results = await ensureBundledExtensions({
       packageDir,
       platforms: flagValues(argv, "--platform"),
+      reuseFrom: flagValues(argv, "--reuse-from")[0],
       log,
     });
     for (const { name, platform, path, status } of results) {
       log(
-        `DuckDB ${name} for ${platform}: ${status === "present" ? "verified" : "fetched"} at ${path}`,
+        `DuckDB ${name} for ${platform}: ${status === "present" ? "verified" : status} at ${path}`,
       );
     }
     return 0;

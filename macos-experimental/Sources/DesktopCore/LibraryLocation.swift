@@ -51,6 +51,14 @@ public enum DesktopLibraryLocation {
         return try DesktopCanonicalPath.resolve(anchor(home).path, allowMissing: true)
     }
 
+    /// An erased installation still owns its default location through its generation record.
+    public static func canSelect(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
+        let local = anchor(home)
+        var info = stat()
+        return lstat(local.path, &info) != 0 && errno == ENOENT &&
+            lstat(local.path + ".bootstrap/generation.json", &info) != 0 && errno == ENOENT
+    }
+
     /// Publish an entire nonempty directory exclusively. A concurrent default
     /// install either creates its directory first or sees an occupied profile.
     public static func select(parent: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) throws {
@@ -61,10 +69,7 @@ public enum DesktopLibraryLocation {
         let id = UUID().uuidString.lowercased()
         let staging = support.appendingPathComponent(".library-" + id, isDirectory: true)
         try FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        var info = stat()
-        guard lstat(local.path, &info) != 0, errno == ENOENT,
-              lstat(local.path + ".bootstrap/generation.json", &info) != 0, errno == ENOENT,
-              mkdir(staging.path, 0o700) == 0 else { throw Failure.unavailable }
+        guard canSelect(home: home), mkdir(staging.path, 0o700) == 0 else { throw Failure.unavailable }
         let pointer = staging.appendingPathComponent("library-location.json")
         defer { unlink(pointer.path)
             rmdir(staging.path)

@@ -102,15 +102,54 @@ test("tries an unreachable or overloaded host again, and leaves one verified arc
     .mockRejectedValueOnce(new TypeError("fetch failed"))
     .mockResolvedValueOnce(new Response("busy", { status: 503 }))
     .mockImplementation(async () => new Response(f.bytes));
-  const path = await acquireAnalyticsSource(f.pin, f.root, { fetchSource, retryDelaysMs: [0, 0] });
+  const path = await acquireAnalyticsSource(f.pin, f.root, { fetchSource, wait: async () => {} });
   expect(await readFile(path)).toEqual(f.bytes);
   expect(fetchSource).toHaveBeenCalledTimes(3);
   expect(await readdir(f.root)).toEqual([`${f.pin.sha256}.tar.gz`]);
 });
 
+test("a persistent connection timeout gets one longer backoff before giving up", async () => {
+  const f = await fixture();
+  const timeout = new TypeError("fetch failed", { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } });
+  const wait = vi.fn(async () => {});
+  const fetchSource = vi.fn().mockRejectedValue(timeout);
+  await expect(acquireAnalyticsSource(f.pin, f.root, { fetchSource, wait })).rejects.toBe(timeout);
+  expect(fetchSource).toHaveBeenCalledTimes(4);
+  expect(wait.mock.calls.map(([ms]) => ms)).toEqual([5_000, 20_000, 60_000]);
+  expect(await readdir(f.root)).toEqual([]);
+
+  fetchSource
+    .mockReset()
+    .mockRejectedValueOnce(timeout)
+    .mockRejectedValueOnce(timeout)
+    .mockRejectedValueOnce(timeout)
+    .mockResolvedValueOnce(new Response(f.bytes));
+  const path = await acquireAnalyticsSource(f.pin, f.root, { fetchSource, wait });
+  expect(await readFile(path)).toEqual(f.bytes);
+  expect(await readdir(f.root)).toEqual([`${f.pin.sha256}.tar.gz`]);
+});
+
+test("cancelling during connection backoff prevents the next request", async () => {
+  const f = await fixture();
+  const controller = new AbortController();
+  const timeout = new TypeError("fetch failed", { cause: { code: "UND_ERR_CONNECT_TIMEOUT" } });
+  const fetchSource = vi.fn().mockRejectedValue(timeout);
+  await expect(
+    acquireAnalyticsSource(f.pin, f.root, {
+      fetchSource,
+      signal: controller.signal,
+      wait: async (ms) => {
+        if (ms === 60_000) controller.abort();
+      },
+    }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  expect(fetchSource).toHaveBeenCalledTimes(3);
+  expect(await readdir(f.root)).toEqual([]);
+});
+
 test("stops after its tries, and never retries bytes or a response that fail review", async () => {
   const f = await fixture();
-  const options = (fetchSource) => ({ fetchSource, retryDelaysMs: [0, 0] });
+  const options = (fetchSource) => ({ fetchSource, wait: async () => {} });
   const unreachable = vi.fn().mockRejectedValue(new TypeError("fetch failed"));
   await expect(acquireAnalyticsSource(f.pin, f.root, options(unreachable))).rejects.toThrow(
     "fetch failed",

@@ -9,6 +9,11 @@ import Omnesis
 struct DesktopAccessEnvelope: Decodable {
     let overview: AccessOverview
     let oauth: OAuth?
+
+    var canConnectFirstAssistant: Bool {
+        oauth != nil && !overview.principals.contains { $0.revokedAt == nil }
+    }
+
     struct OAuth: Decodable {
         let resource: String
         let resources: [Resource]?

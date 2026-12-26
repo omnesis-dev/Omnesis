@@ -42,6 +42,7 @@ export async function writeDesktopUpdateMetadata(
     throw new Error("Invalid embedded compatibility manifest");
   const metadata = {
     format: 1,
+    handoffVersion: 2,
     bundleIdentifier: "dev.omnesis.desktop",
     productVersion,
     architecture,

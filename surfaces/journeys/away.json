@@ -1,0 +1,59 @@
+{
+  "title": "Reaching the library away from home",
+  "where": {
+    "portal": "yes",
+    "phones": "yes",
+    "desktop": "simpler: Settings say whether other devices can reach the library and offer to sign in to the Omnesis account; Tailscale, an own address and MCP addresses are in the portal."
+  },
+  "files": {
+    "portal": [
+      "views/remote-access.js",
+      "views/remote-access/",
+      "views/tailscale.js",
+      "lib/remote-access-api.js",
+      "lib/tailscale-api.js"
+    ],
+    "ios": [
+      "Omnesis/UI/GatewaySettings/Connectivity*.swift",
+      "Omnesis/UI/GatewaySettings/McpAndOwnAddressViews.swift",
+      "Omnesis/UI/GatewaySettings/TailscaleViews.swift"
+    ],
+    "android": [
+      "ui/settings/gateway/ConnectivityScreen.kt",
+      "ui/settings/gateway/McpAndOwnAddressScreens.kt",
+      "ui/settings/gateway/TailscaleScreens.kt",
+      "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/settings/Connectivity.kt"
+    ],
+    "macos": ["DesktopCore/ConnectionPresentation.swift"],
+    "linux-windows": ["screens/settings/connection.ts"]
+  },
+  "journeys": {
+    "account": {
+      "title": "The Omnesis account",
+      "files": {
+        "portal": [
+          "views/relay.js",
+          "lib/cloud-relay-api.js",
+          "lib/use-relay-management.js",
+          "lib/connect-window.js",
+          "components/relay-problems.js",
+          "components/gateway-passkey-confirm.js"
+        ],
+        "ios": [
+          "Omnesis/UI/OmnesisAccount*.swift",
+          "Omnesis/Transport/CloudRelay*.swift",
+          "Omnesis/Transport/AdminClient+CloudRelay.swift",
+          "Omnesis/Pairing/OmnesisAccountSettings.swift"
+        ],
+        "android": [
+          "ui/settings/CloudAccount*.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/CloudRelayStatus.kt",
+          "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/DeviceEnrollmentSettings.kt",
+          "/android/core-pairing/src/main/kotlin/dev/omnesis/android/pairing/CloudAccountSettings*.kt"
+        ],
+        "macos": ["DesktopCore/AccountProgress.swift", "OmnesisDesktop/DesktopAccountSheet.swift"],
+        "linux-windows": ["screens/assistants/relay.ts"]
+      }
+    }
+  }
+}
