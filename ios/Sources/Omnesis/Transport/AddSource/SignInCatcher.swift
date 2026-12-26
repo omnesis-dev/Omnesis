@@ -190,12 +190,20 @@ final class SignInCatcher: @unchecked Sendable {
         case .refused: Self.response(status: "200 OK", html: Self.html(pages.refused))
         case .ignored: Self.response(status: "404 Not Found", html: "")
         }
-        connection.send(content: response, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
-            connection.cancel()
+        connection.send(content: response, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { error in
+            if error == nil { self.hangUp(connection) } else { connection.cancel() }
         })
         guard back != .ignored, !isBack else { return }
         isBack = true
         onReturn(back)
+    }
+
+    /// Closes once the browser has: closing first could take back a page it has
+    /// not read yet. A browser that never does is cut off by the read timeout.
+    private func hangUp(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: Self.maxHeader) { [self] _, _, isOver, error in
+            if isOver || error != nil { connection.cancel() } else { hangUp(connection) }
+        }
     }
 
     private func read(_ head: Data) -> SignInReturn {

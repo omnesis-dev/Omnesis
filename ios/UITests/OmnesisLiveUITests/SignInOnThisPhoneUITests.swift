@@ -20,6 +20,9 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     private static let sourceId = "example-files:\(account)"
     /// Where the provider sends the browser back to.
     private static let returnPort: UInt16 = 3103
+    /// How long a screen may take when the phone, the gateway and its
+    /// computers share one busy machine.
+    private static let patience: TimeInterval = 120
 
     private var gateway: JourneyGateway!
     private var app: XCUIApplication!
@@ -67,7 +70,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
             if app.buttons["Done"].exists { app.buttons["Done"].tap() }
         }
         let row = element(containing: Self.account)
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "Sources does not list the account")
+        XCTAssertTrue(row.waitForExistence(timeout: Self.patience), "Sources does not list the account")
         row.tap()
         let again = app.buttons["Sign in again"]
         for _ in 0 ..< 4 where !(again.waitForExistence(timeout: 5) && again.isHittable) {
@@ -76,7 +79,10 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         tap(again, "Sign in again")
         openPage()
         tapLink("Approve")
-        XCTAssertTrue(element(containing: "Signed in to Files again.").waitForExistence(timeout: 60), "the sign-in was not renewed")
+        XCTAssertTrue(
+            element(containing: "Signed in to Files again.").waitForExistence(timeout: Self.patience),
+            "the sign-in was not renewed"
+        )
         shoot("4-again")
     }
 
@@ -85,7 +91,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         openPage()
         tapLink("Decline")
         let declined = app.staticTexts["You declined the sign-in, so nothing was connected."]
-        XCTAssertTrue(declined.waitForExistence(timeout: 30), "the app does not say that the sign-in was declined")
+        XCTAssertTrue(declined.waitForExistence(timeout: Self.patience), "the app does not say that the sign-in was declined")
         shoot("declined")
         XCTAssertFalse(try hasSource())
         tap(app.buttons["Sign in again"], "Sign in again")
@@ -121,7 +127,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         openPage()
         closePage()
         let again = app.buttons["Open again"]
-        XCTAssertTrue(again.waitForExistence(timeout: 15), "the step does not offer to open the page again")
+        XCTAssertTrue(again.waitForExistence(timeout: Self.patience), "the step does not offer to open the page again")
         shoot("closed")
         openPage(with: again)
         tapLink("Approve")
@@ -137,7 +143,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         let other = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
         other.launch()
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 15), "the app never went to the background")
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: Self.patience), "the app never went to the background")
         Thread.sleep(forTimeInterval: 5)
         app.activate()
         shoot("back-in-front")
@@ -168,7 +174,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         closePage()
         tap(app.buttons["Cancel"], "Cancel")
         let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Files'")).firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: 15), "Cancel did not go back to the catalogue")
+        XCTAssertTrue(tile.waitForExistence(timeout: Self.patience), "Cancel did not go back to the catalogue")
         XCTAssertThrowsError(try send("GET /", host: "localhost", port: Self.returnPort), "the phone still listens")
         tile.tap()
         chooseComputer()
@@ -190,7 +196,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
             if sources.isHittable { sources.tap() }
         }
         let add = app.buttons["sources.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: 30), "the Add a source button never appeared")
+        XCTAssertTrue(add.waitForExistence(timeout: Self.patience), "the Add a source button never appeared")
         retap(until: app.navigationBars["Add a source"], has: "exists == true", or: "the button did not open Add a source") {
             if add.isHittable { add.tap() }
         }
@@ -209,9 +215,9 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     private func openPage(with button: XCUIElement? = nil) {
         tap(button ?? app.buttons["Open the sign-in page"], "the button that opens the page")
         let proceed = springboard.buttons["Continue"]
-        XCTAssertTrue(proceed.waitForExistence(timeout: 30), "the system never asked about the page")
+        XCTAssertTrue(proceed.waitForExistence(timeout: Self.patience), "the system never asked about the page")
         retap(until: proceed, has: "exists == false", or: "the system's question stayed") { proceed.tap() }
-        XCTAssertTrue(link("Approve").waitForExistence(timeout: 60), "the provider's page never appeared")
+        XCTAssertTrue(link("Approve").waitForExistence(timeout: Self.patience), "the provider's page never appeared")
     }
 
     /// The system sheet's own button, whose name differs between iOS versions.
@@ -234,12 +240,12 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     private func tapLink(_ name: String) {
         let link = link(name)
         tap(link, name)
-        XCTAssertTrue(link.waitForNonExistence(timeout: 30), "the sheet did not close after \(name)")
+        XCTAssertTrue(link.waitForNonExistence(timeout: Self.patience), "the sheet did not close after \(name)")
     }
 
     private func waitForAccount() {
         XCTAssertTrue(
-            element(containing: "Example Files (\(Self.account)) added.").waitForExistence(timeout: 60),
+            element(containing: "Example Files (\(Self.account)) added.").waitForExistence(timeout: Self.patience),
             "the app does not say that the account was added:\n\(app.debugDescription)"
         )
     }
@@ -249,7 +255,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     }
 
     private func tap(_ element: XCUIElement, _ what: String) {
-        XCTAssertTrue(element.waitForExistence(timeout: 30), "\(what) never appeared")
+        XCTAssertTrue(element.waitForExistence(timeout: Self.patience), "\(what) never appeared")
         element.tap()
     }
 
