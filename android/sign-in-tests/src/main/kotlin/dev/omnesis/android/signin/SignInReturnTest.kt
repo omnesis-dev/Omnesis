@@ -217,17 +217,17 @@ class SignInReturnTest {
         assertAdded()
     }
 
-    /** Android ends a freeze by itself when the browser holds on to the app; a sticky one is the worst case. */
+    /** Android does not freeze the app while the browser holds on to it; this is the case where it does all the same. */
     @Test
     fun anAppThatWasFrozenAnswersOnceItRunsAgain() {
         phone.tap(OPEN)
         phone.seeConsent()
-        phone.shell("am freeze --sticky $APP")
+        phone.pauseApp(true)
         try {
             phone.tapOnPage("Approve")
             assertNull("the app was not frozen", phone.look(By.pkg(APP).textContains("Example Files"), 5_000))
         } finally {
-            phone.shell("am unfreeze --sticky $APP")
+            phone.pauseApp(false)
         }
         assertAdded()
     }

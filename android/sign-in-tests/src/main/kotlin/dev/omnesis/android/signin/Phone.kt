@@ -68,12 +68,15 @@ class Phone(private val gateway: JourneyGateway) {
 
     fun tap(text: String) = tap(By.pkg(APP).text(text))
 
-    /** Taps [text], scrolling down to it when it is not in view. */
+    /** Taps [text], scrolling to it when it is not in view. */
     fun tapInList(text: String) {
         val wanted = By.pkg(APP).textContains(text)
-        if (look(wanted, 10_000) == null) {
+        look(wanted, 10_000)
+        // A slow phone can carry a list past what is wanted, so it is looked for on the way back as well.
+        for (direction in listOf(Direction.DOWN, Direction.UP)) {
             repeat(8) {
-                if (device.findObject(wanted) == null) device.findObject(By.pkg(APP).scrollable(true))?.scroll(Direction.DOWN, 0.6f)
+                if (look(wanted, 1_000) != null) return tap(wanted)
+                device.findObject(By.pkg(APP).scrollable(true))?.scroll(direction, 0.6f)
             }
         }
         tap(wanted)
@@ -157,6 +160,17 @@ class Phone(private val gateway: JourneyGateway) {
     }
 
     val appProcess: String get() = shell("pidof $APP")
+
+    /**
+     * Stops every thread of the app, or lets them go on: what Android's freezer does. Its own command
+     * for that, `am freeze`, has no way back on Android 14.
+     */
+    fun pauseApp(isPaused: Boolean) {
+        val process = appProcess
+        shell("run-as $APP kill -${if (isPaused) "STOP" else "CONT"} $process")
+        val isStopped = shell("run-as $APP cat /proc/$process/stat").substringAfterLast(") ").startsWith("T")
+        check(isStopped == isPaused) { "the app did not ${if (isPaused) "stop" else "go on"}" }
+    }
 
     /** Checks that no page of the browser is left behind the app; one that is closed but not yet cleared away is marked `f`. */
     fun seeNoTab() {
