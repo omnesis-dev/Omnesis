@@ -13,6 +13,7 @@ import { SCOPE_ADMIN, SCOPE_READ, SourceType } from "@omnesis/types";
 import { AuthFlowRegistry } from "../../../auth-flows.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../../data/repositories/TokenRepository.js";
+import { labFlags, setLabFlag } from "../../../lab/store.js";
 import { fixedPublicAddress } from "../../../public-address.js";
 import { createServer } from "../../../server.js";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
@@ -33,10 +34,24 @@ const spec = serializeCredentialsSpec({
     intro: "x",
     why: "y",
     estMinutes: 1,
-    steps: [{ kind: "instruction", title: "Register", body: "{returnAddresses}" }],
+    steps: [
+      {
+        kind: "instruction",
+        title: "Register",
+        body: "Leave the address list empty.",
+        template: "{returnAddresses}",
+      },
+    ],
   },
 });
-const { returnAddresses: _unknown, ...olderSpec } = spec;
+const { returnAddresses: _unknown, ...withoutList } = spec;
+const olderSpec = {
+  ...withoutList,
+  wizard: {
+    ...spec.wizard,
+    steps: spec.wizard.steps.map(({ template: _template, ...step }) => step),
+  },
+};
 
 let db: ReturnType<typeof createFreshTestDatabase>;
 let dbPath: string;
@@ -46,9 +61,13 @@ let token: string;
 let sendCommand: ReturnType<typeof vi.fn>;
 let reported: unknown;
 
+let authFlows: AuthFlowRegistry;
+
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   dbPath = join(tmpdir(), `omnesis-return-addresses-${randomUUID()}.db`);
   db = createFreshTestDatabase(dbPath);
+  setLabFlag(db, "signInAnywhere", true);
   configDir = mkdtempSync(join(tmpdir(), "omnesis-return-addresses-"));
   const cli = createDevice(db, { name: "Fictional CLI", kind: "cli" });
   token = createToken(db, cli.id, [SCOPE_ADMIN, SCOPE_READ]).token;
@@ -76,10 +95,11 @@ beforeEach(() => {
       };
     return { ok: true };
   });
+  authFlows = new AuthFlowRegistry();
   app = createServer(db, dbPath, {
     configDir,
     writeGate: directWriteGate(db),
-    authFlows: new AuthFlowRegistry(),
+    authFlows,
     publicAddress: fixedPublicAddress(GATEWAY),
     wsServer: {
       sendCommand,
@@ -90,6 +110,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await app.close();
   db.close();
   for (const suffix of ["", "-wal", "-shm", "-journal"]) {
@@ -180,5 +201,55 @@ describe("a sign-in", () => {
     expect(await begun({ returns: { localhost: "here", page: true } })).not.toHaveProperty(
       "returns",
     );
+  });
+});
+
+/** The page of the sign-in begun last, as a client reads it back from the gateway. */
+async function askedToSignIn(): Promise<Record<string, unknown>> {
+  const { flowId } = sendCommand.mock.calls.findLast(([, name]) => name === "auth.begin")![2] as {
+    flowId: string;
+  };
+  authFlows.ingestEvent(flowId, {
+    type: "challenge",
+    id: "q-1",
+    expectsAnswer: true,
+    challenge: {
+      kind: "redirect",
+      title: "Sign in",
+      url: "https://accounts.example.com/authorize",
+      via: "loopback",
+      otherWay: ["localhost"],
+    },
+  });
+  const record = (await (await request(`/admin/auth-flows/${flowId}`)).json()) as {
+    pendingChallenge: { challenge: Record<string, unknown> };
+  };
+  return record.pendingChallenge.challenge;
+}
+
+describe("sign-in from any device", () => {
+  const returns = { localhost: "caught", page: true, skip: [] };
+
+  test("lets the client bring the sign-in back, another way included", async () => {
+    await begun({ returns });
+    expect(await askedToSignIn()).toMatchObject({ catchable: true, otherWay: ["localhost"] });
+  });
+
+  test("is off until the owner turns it on", () => {
+    db.prepare("DELETE FROM lab_features").run();
+    expect(labFlags(db).signInAnywhere).toBe(false);
+  });
+
+  test.each([
+    ["switched off", () => setLabFlag(db, "signInAnywhere", false)],
+    ["on a gateway without experimental features", () => vi.stubEnv("OMNESIS_EXPERIMENTAL", "0")],
+  ])("%s leaves setup and sign-in as the collector describes them", async (_when, turnOff) => {
+    turnOff();
+    expect(await shownSpec()).toEqual(olderSpec);
+    expect(await begun({ returns })).not.toHaveProperty("returns");
+    const challenge = await askedToSignIn();
+    expect(challenge).toMatchObject({ kind: "redirect", via: "loopback" });
+    expect(challenge).not.toHaveProperty("catchable");
+    expect(challenge).not.toHaveProperty("otherWay");
   });
 });

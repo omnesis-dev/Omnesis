@@ -316,8 +316,8 @@ export interface AuthenticateDeps {
  * Connect a personal Microsoft account.
  *
  * Two ways in, chosen by whether this install has an origin a browser can
- * reach and an Azure app of its own that can list it. With both, the redirect is caught by the gateway and works from any
- * browser anywhere. Otherwise it is caught on this machine — and put to the
+ * reach and an Azure app of its own that can list it. With both, the redirect is
+ * caught by the gateway and works from any browser anywhere. Otherwise it is caught on this machine — and put to the
  * operator as a question at the same time, so a browser on another machine
  * still gets through by bringing the code back by hand. The listener is bound
  * before the URL is shown, so an operator who consents immediately cannot beat

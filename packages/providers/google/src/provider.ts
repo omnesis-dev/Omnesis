@@ -62,7 +62,8 @@ export const SCOPES = [
  *
  * An OAuth client of the **Desktop app** type accepts nothing but loopback
  * addresses. One of the **Web application** type, which the wizard has people
- * create, also lists the sign-in page, and the credentials then name it. A
+ * create where the gateway offers return addresses, also lists the sign-in page,
+ * and the credentials then name it. A
  * gateway's own address is never used: Google takes only addresses under a
  * public domain, which most gateways do not have.
  */
@@ -364,9 +365,9 @@ export async function authenticateWith(
   const reauthAccountId = session.accountId;
   // The gateway finds the sign-in a browser brings back by its flow id.
   const state = end.via === "loopback" ? randomUUID() : session.flowId;
-  // The code crosses the browser, and through the sign-in page a public one. The
+  // The code of a client with registered addresses may cross a public page. The
   // verifier never leaves this process, so the code alone is worth nothing.
-  const pkce = createPkcePair();
+  const pkce = session.returnTo && createPkcePair();
   const authUrl = new URL(
     oauth2Client.generateAuthUrl({
       ...accountSelectionParams(reauthAccountId),
@@ -375,8 +376,10 @@ export async function authenticateWith(
       state,
     }),
   );
-  authUrl.searchParams.set("code_challenge", pkce.challenge);
-  authUrl.searchParams.set("code_challenge_method", "S256");
+  if (pkce) {
+    authUrl.searchParams.set("code_challenge", pkce.challenge);
+    authUrl.searchParams.set("code_challenge_method", "S256");
+  }
   const challenge = {
     kind: "redirect" as const,
     title: "Authorize Omnesis in Google",
@@ -414,7 +417,7 @@ export async function authenticateWith(
   session.show({ kind: "wait", title: "Finishing the Google authorization" });
   let tokens;
   try {
-    ({ tokens } = await oauth2Client.getToken({ code, codeVerifier: pkce.verifier }));
+    ({ tokens } = await oauth2Client.getToken({ code, codeVerifier: pkce?.verifier }));
   } catch (err) {
     throw exchangeFailure(err);
   }
@@ -666,8 +669,8 @@ function callbackFailure(callback: {
   }
   return new AuthFailure("unknown", `Google refused the authorization: ${callback.error}.`, {
     remedy:
-      "Check that the OAuth client in your Google Cloud project lists the return addresses " +
-      "Omnesis uses and that the consent screen is published, then try again.",
+      "Check that the OAuth client in your Google Cloud project is a Desktop app, or lists the " +
+      "return addresses Omnesis uses, and that the consent screen is published, then try again.",
   });
 }
 

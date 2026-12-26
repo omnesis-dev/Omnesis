@@ -319,10 +319,10 @@ describe("Google authenticate", () => {
       expect(asked).toHaveLength(1);
       expect(asked[0]).toMatchObject({ kind: "redirect", via: "loopback" });
       expect(shown.map((c) => c.kind)).toContain("wait");
-      expect(gapi.getToken).toHaveBeenCalledWith({
-        code: "browser-code",
-        codeVerifier: expect.any(String),
-      });
+      expect(gapi.getToken).toHaveBeenCalledWith({ code: "browser-code" });
+      expect(new URL((asked[0] as { url: string }).url).searchParams.has("code_challenge")).toBe(
+        false,
+      );
       expect(result.accounts).toEqual([
         { accountId: ACCOUNT, state: { status: "connected", scopes: SCOPES } },
       ]);
@@ -346,10 +346,7 @@ describe("Google authenticate", () => {
       return await authenticateWith(session, {});
     });
 
-    expect(gapi.getToken).toHaveBeenCalledWith({
-      code: "pasted-code",
-      codeVerifier: expect.any(String),
-    });
+    expect(gapi.getToken).toHaveBeenCalledWith({ code: "pasted-code" });
     expect(result.accounts[0].accountId).toBe(ACCOUNT);
   });
 

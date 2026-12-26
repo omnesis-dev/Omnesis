@@ -107,6 +107,11 @@ export const googleActivityCredentialsSpec: ProviderCredentialsSpec = {
         title: "Create the OAuth client",
         body:
           "Click **+ Create credentials → OAuth client ID**.\n\n" +
+          "Application type: **Desktop app**. Name: anything.\n\n" +
+          "Click **Create** — you'll get a **Client ID** and **Client secret**. " +
+          "Keep that dialog open; you'll paste both on the next screen.",
+        template:
+          "Click **+ Create credentials → OAuth client ID**.\n\n" +
           "Application type: **Web application**. Name: anything. Under **Authorized redirect " +
           "URIs**, add every address in this list:\n" +
           "{returnAddresses}\n\n" +

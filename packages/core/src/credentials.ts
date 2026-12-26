@@ -21,7 +21,7 @@ import { DEFAULT_CONFIG_DIR } from "./utils.js";
 import { createLogger } from "./logger.js";
 import { readSecretTextFile, writeSecretJsonFile, type SecretFileOptions } from "./secret-file.js";
 import { hasBrokerBinding } from "./credential-broker.js";
-import { withReturnAddresses, type ProviderReturnAddresses } from "./return-addresses.js";
+import type { ProviderReturnAddresses } from "./return-addresses.js";
 import type { AuthErrorCode } from "./auth-error-codes.js";
 
 const log = createLogger("core:credentials");
@@ -59,8 +59,9 @@ export interface ProviderCredentialsWizardStep {
   /** Body — markdown, rendered as plain text in CLI. */
   body: string;
   /**
-   * `body` before the return addresses were written into it. The gateway writes
-   * its own in and leaves this out; clients never need it.
+   * What this step says instead of `body` on an install that has the user
+   * register every return address, with the tokens of `presentReturnAddresses`.
+   * The gateway shows one or the other; clients never need this.
    */
   template?: string;
   /**
@@ -112,8 +113,8 @@ export interface ProviderCredentialsSpec {
   perAccount?: boolean;
   /**
    * Where this provider's sign-ins may end, for a provider that has its user
-   * register return addresses. Step bodies name them with the tokens of
-   * `withReturnAddresses`, which also adds the field that saves them.
+   * register return addresses. Step templates name them with the tokens of
+   * `presentReturnAddresses`, which also adds the field that saves them.
    */
   returnAddresses?: ProviderReturnAddresses;
   /** Pasted fields, in display order. */
@@ -615,18 +616,15 @@ export interface SerializedProviderCredentialsSpec {
 export function serializeCredentialsSpec(
   spec: ProviderCredentialsSpec,
 ): SerializedProviderCredentialsSpec {
-  return withReturnAddresses(
-    {
-      fileKey: spec.fileKey,
-      required: spec.required,
-      publicClient: spec.publicClient ?? false,
-      perAccount: spec.perAccount ?? false,
-      ...(spec.returnAddresses ? { returnAddresses: spec.returnAddresses } : {}),
-      fields: spec.fields,
-      wizard: spec.wizard,
-    },
-    [],
-  );
+  return {
+    fileKey: spec.fileKey,
+    required: spec.required,
+    publicClient: spec.publicClient ?? false,
+    perAccount: spec.perAccount ?? false,
+    ...(spec.returnAddresses ? { returnAddresses: spec.returnAddresses } : {}),
+    fields: spec.fields,
+    wizard: spec.wizard,
+  };
 }
 
 /**

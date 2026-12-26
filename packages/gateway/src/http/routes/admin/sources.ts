@@ -114,12 +114,11 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     }
   };
 
-  /**
-   * Writes the gateway's own addresses into a provider's setup steps. The
-   * collector wrote in the ones it knows: `localhost` and the sign-in page.
-   */
+  /** Writes every return address into a provider's setup steps, where that is offered. */
   const presentCredentials = async () => {
-    const origins = (await deps.signInAddresses?.toRegister()) ?? [];
+    const origins = deps.signInAnywhere?.()
+      ? ((await deps.signInAddresses?.toRegister()) ?? [])
+      : null;
     return (spec: unknown) =>
       presentReturnAddresses(spec as SerializedProviderCredentialsSpec, origins);
   };

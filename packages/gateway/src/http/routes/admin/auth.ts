@@ -53,6 +53,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     wsServer,
     resolveCollectorDeviceIdForType,
     publicBaseUrl,
+    signInAnywhere,
     signInAddresses,
     collectorDescriptors,
     isOnThisComputer,
@@ -81,9 +82,11 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     if (!authFlows || !wsServer)
       throw new ServiceUnavailableError("auth orchestration unavailable");
 
-    const gateways = (await registersReturns(deviceId, body.sourceType))
-      ? await signInAddresses?.forClient(c.req.header("host"))
-      : undefined;
+    const fromAnyDevice = signInAnywhere?.() === true;
+    const gateways =
+      fromAnyDevice && (await registersReturns(deviceId, body.sourceType))
+        ? await signInAddresses?.forClient(c.req.header("host"))
+        : undefined;
 
     const flow = authFlows.start({
       sourceType: body.sourceType as Parameters<
@@ -93,6 +96,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       accountId: body.accountId as Parameters<
         NonNullable<typeof authFlows>["start"]
       >[0]["accountId"],
+      fromAnyDevice,
     });
 
     try {

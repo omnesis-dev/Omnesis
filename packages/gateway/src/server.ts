@@ -2139,6 +2139,7 @@ export function createServer(
           }),
         }
       : {}),
+    signInAnywhere: () => labFeatureEnabled(db, "signInAnywhere"),
     isOnThisComputer: (deviceId) => getDevice(db, deviceId)?.capabilities.hostname === hostname(),
     resolveCollectorDeviceId,
     resolveCollectorDeviceIdForType,

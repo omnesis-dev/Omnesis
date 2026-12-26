@@ -133,7 +133,8 @@ function callbackFailure(error: string): AuthFailure {
   return new AuthFailure("unknown", `Google refused the authorization: ${error}.`, {
     remedy:
       "Check that the Data Portability API is enabled in your Google Cloud project, that its " +
-      "consent screen is published, and that the OAuth client lists the address Omnesis signs in through. This access " +
+      "consent screen is published, and that the OAuth client is a Desktop app or lists the " +
+      "return addresses Omnesis uses. This access " +
       "is offered to accounts in the European Economic Area, Switzerland and the United " +
       "Kingdom.",
   });
@@ -411,7 +412,7 @@ export async function authenticateWith(
   const redirectUri = listener
     ? `http://${registered ? "localhost" : "127.0.0.1"}:${listener.port}${CALLBACK_PATH}`
     : returnName(end);
-  const pkce = createPkcePair();
+  const pkce = registered ? createPkcePair() : undefined;
   const authUrl = `${AUTHORIZE_ENDPOINT}?${new URLSearchParams({
     client_id: creds.clientId,
     redirect_uri: redirectUri,
@@ -424,8 +425,7 @@ export async function authenticateWith(
     prompt: "consent",
     login_hint: accountId,
     state,
-    code_challenge: pkce.challenge,
-    code_challenge_method: "S256",
+    ...(pkce ? { code_challenge: pkce.challenge, code_challenge_method: "S256" } : {}),
   }).toString()}`;
 
   let code: string;
@@ -469,7 +469,7 @@ export async function authenticateWith(
       client_id: creds.clientId,
       client_secret: creds.clientSecret,
       redirect_uri: redirectUri,
-      code_verifier: pkce.verifier,
+      ...(pkce ? { code_verifier: pkce.verifier } : {}),
       grant_type: "authorization_code",
     });
   } catch (err) {

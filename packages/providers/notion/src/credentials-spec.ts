@@ -60,6 +60,11 @@ export const notionCredentialsSpec: ProviderCredentialsSpec = {
         kind: "instruction",
         title: "Configure the integration",
         body:
+          "Add a name + workspace, then under **OAuth Domain & URIs**, add:\n" +
+          "  • Redirect URI: `http://localhost:3002/oauth2callback`\n\n" +
+          "Set the **Capabilities** scopes to read content, read user info " +
+          "(without email is fine).",
+        template:
           "Add a name + workspace, then under **OAuth Domain & URIs**, add every " +
           "redirect URI in this list:\n" +
           "{returnAddresses}\n\n" +

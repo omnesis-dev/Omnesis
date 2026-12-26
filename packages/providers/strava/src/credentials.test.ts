@@ -5,7 +5,12 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { isMissingCredentialsError, serializeCredentialsSpec, stepChoice } from "@omnesis/core";
+import {
+  isMissingCredentialsError,
+  presentReturnAddresses,
+  serializeCredentialsSpec,
+  stepChoice,
+} from "@omnesis/core";
 import { buildAuthorizeUrl, loadClientCredentials, parseOAuthCallbackUrl } from "./provider.js";
 import { stravaCredentialsSpec } from "./credentials-spec.js";
 
@@ -102,7 +107,7 @@ describe("stravaCredentialsSpec", () => {
 
   test("the callback domain step takes the domain chosen on it", () => {
     // Strava redirects inside the app's one callback domain, and to localhost besides.
-    const spec = serializeCredentialsSpec(stravaCredentialsSpec);
+    const spec = presentReturnAddresses(serializeCredentialsSpec(stravaCredentialsSpec), []);
     const step = spec.wizard.steps.find((s) => s.body.includes("Callback"))!;
     expect(stepChoice(step, spec.fields)?.options.map(({ value }) => value)).toEqual([
       "signin.omnesis.app",

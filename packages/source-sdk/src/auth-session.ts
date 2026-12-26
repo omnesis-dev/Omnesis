@@ -110,6 +110,12 @@ export interface RedirectChallenge extends ChallengeCommon {
    * client sends as `returns.skip` to start over on it.
    */
   otherWay?: string[];
+  /**
+   * Added by the gateway where signing in from any device is offered: the client
+   * may take the redirect to `localhost` itself. Without it a client leaves that
+   * address to the provider's listener or to a paste.
+   */
+  catchable?: boolean;
   /** When the authorization URL stops being valid, if it does. */
   expiresAt?: string;
 }

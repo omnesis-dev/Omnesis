@@ -34,7 +34,8 @@ function spec(takes: "list" | "domain"): ProviderCredentialsSpec {
         {
           kind: "instruction",
           title: "Register",
-          body:
+          body: "Leave the address list empty.",
+          template:
             takes === "list"
               ? "Add:\n{returnAddresses}\nDomains: {returnDomains}."
               : "Enter `{returnDomain}`.",
@@ -47,12 +48,35 @@ function spec(takes: "list" | "domain"): ProviderCredentialsSpec {
 }
 
 describe("the addresses to register", () => {
-  test("a collector alone names localhost and the sign-in page", () => {
-    const serialized = serializeCredentialsSpec(spec("list"));
-    expect(serialized.wizard.steps[0]!.body).toBe(
+  test.each(["list", "domain"] as const)(
+    "a collector's own text names none, with nothing to save (%s)",
+    (takes) => {
+      const serialized = serializeCredentialsSpec(spec(takes));
+      expect(serialized.wizard.steps[0]!.body).toBe("Leave the address list empty.");
+      expect(serialized.fields.map(({ name }) => name)).toEqual(["client_id"]);
+    },
+  );
+
+  test.each(["list", "domain"] as const)(
+    "an install that offers no list shows none (%s)",
+    (takes) => {
+      const { returnAddresses: _none, ...plain } = spec(takes);
+      const { template: _template, choose: _choose, ...step } = plain.wizard.steps[0]!;
+      expect(presentReturnAddresses(serializeCredentialsSpec(spec(takes)), null)).toEqual(
+        serializeCredentialsSpec({
+          ...plain,
+          wizard: { ...plain.wizard, steps: [step, plain.wizard.steps[1]!] },
+        }),
+      );
+    },
+  );
+
+  test("a gateway with no address of its own names localhost and the sign-in page", () => {
+    const shown = presentReturnAddresses(serializeCredentialsSpec(spec("list")), []);
+    expect(shown.wizard.steps[0]!.body).toBe(
       `Add:\n\`${LOCALHOST}\`\n\`${PAGE}\`\nDomains: \`omnesis.app\`.`,
     );
-    expect(serialized.fields.at(-1)).toMatchObject({
+    expect(shown.fields.at(-1)).toMatchObject({
       name: RETURN_ADDRESSES_FIELD,
       hidden: true,
       required: false,
@@ -106,6 +130,7 @@ describe("the addresses to register", () => {
     const { returnAddresses: _none, ...plain } = spec("list");
     const serialized = serializeCredentialsSpec(plain);
     expect(presentReturnAddresses(serialized, [HOME])).toBe(serialized);
+    expect(presentReturnAddresses(serialized, null)).toBe(serialized);
     expect(serialized.fields.map(({ name }) => name)).toEqual(["client_id"]);
   });
 

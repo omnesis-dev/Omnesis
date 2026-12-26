@@ -10,7 +10,8 @@
     "page": "https://signin.example.com/return",
     "otherWay": [
       "page"
-    ]
+    ],
+    "catchable": true
   },
   "expectsAnswer": true
 }

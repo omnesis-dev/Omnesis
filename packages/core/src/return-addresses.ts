@@ -10,9 +10,8 @@
  * uses nothing that is not on it. Credentials saved without a list keep the one
  * address their provider always used.
  *
- * `withReturnAddresses` writes the list into the setup steps. The collector
- * calls it without gateway addresses, and the gateway again with its own, so a
- * client gets finished text whatever the versions of the two.
+ * `presentReturnAddresses` writes the list into the setup steps, on the gateway,
+ * which knows its own addresses and whether this install offers the list.
  * `chooseReturn` picks from the saved list, on the collector.
  */
 
@@ -87,19 +86,27 @@ function sentenceList(values: readonly string[]): string {
 }
 
 /**
- * `spec` with the return addresses written into its steps, and the field that
- * saves them. Unchanged for a provider that registers none.
+ * `spec` as a client gets it. With `gatewayOrigins`, the steps that have a
+ * `template` show it with the return addresses written in, and a field saves
+ * them. With `null` the install offers no list, so every step keeps its own
+ * text and nothing is saved. Unchanged for a provider that registers none.
  *
- * Tokens in a step's text: `{returnAddresses}`, one address per line;
+ * Tokens in a template: `{returnAddresses}`, one address per line;
  * `{returnDomains}`, their domains in a sentence; `{returnDomain}`, the one
  * host name suggested to a provider that takes one.
  */
-export function withReturnAddresses(
+export function presentReturnAddresses(
   spec: SerializedProviderCredentialsSpec,
-  gatewayOrigins: readonly string[],
+  gatewayOrigins: readonly string[] | null,
 ): SerializedProviderCredentialsSpec {
-  const { returnAddresses } = spec;
+  const { returnAddresses, ...shown } = spec;
   if (!returnAddresses) return spec;
+  if (!gatewayOrigins) {
+    const steps = spec.wizard.steps.map(
+      ({ template: _template, choose: _choose, ...step }) => step,
+    );
+    return { ...shown, wizard: { ...spec.wizard, steps } };
+  }
   const origins = [...new Set(gatewayOrigins)].filter(isRegistrableOrigin);
   const addresses = [
     returnAddresses.localhost,
@@ -109,8 +116,8 @@ export function withReturnAddresses(
   const hosts = [...new Set(origins.map((origin) => new URL(origin).hostname))];
   const domain = hosts[0] ?? SIGN_IN_PAGE_HOST;
   const domains = [...new Set([...hosts, SIGN_IN_PAGE_HOST].map(registrableDomain))];
-  const written = (text: string) =>
-    text
+  const written = (template: string) =>
+    template
       .replaceAll("{returnAddresses}", addresses.map(code).join("\n"))
       .replaceAll("{returnDomains}", sentenceList(domains))
       .replaceAll("{returnDomain}", domain);
@@ -130,31 +137,13 @@ export function withReturnAddresses(
           ],
         };
   return {
-    ...spec,
-    fields: [...spec.fields.filter(({ name }) => name !== RETURN_ADDRESSES_FIELD), field],
+    ...shown,
+    fields: [...spec.fields, field],
     wizard: {
       ...spec.wizard,
-      steps: spec.wizard.steps.map((step) => {
-        const template = step.template ?? step.body;
-        const body = written(template);
-        return body === template ? step : { ...step, body, template };
-      }),
-    },
-  };
-}
-
-/** {@link withReturnAddresses} for a client, which has no use for the templates. */
-export function presentReturnAddresses(
-  spec: SerializedProviderCredentialsSpec,
-  gatewayOrigins: readonly string[],
-): SerializedProviderCredentialsSpec {
-  const written = withReturnAddresses(spec, gatewayOrigins);
-  if (written === spec) return spec;
-  return {
-    ...written,
-    wizard: {
-      ...written.wizard,
-      steps: written.wizard.steps.map(({ template: _template, ...step }) => step),
+      steps: spec.wizard.steps.map(({ template, ...step }) =>
+        template === undefined ? step : { ...step, body: written(template) },
+      ),
     },
   };
 }

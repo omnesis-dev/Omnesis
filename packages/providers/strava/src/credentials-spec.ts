@@ -67,6 +67,16 @@ export const stravaCredentialsSpec: ProviderCredentialsSpec = {
           "Application Name: anything (e.g. Omnesis).\n" +
           "Category: pick anything (e.g. Other).\n" +
           "Website: any URL (e.g. `https://omnesis.dev`).\n" +
+          "**Authorization Callback Domain** — this one matters. If your gateway has a " +
+          "public address (gateway.publicBaseUrl), enter its host name, e.g. " +
+          "`omnesis.example.com`; otherwise enter localhost. No scheme, no port, no path. " +
+          "Strava accepts localhost whatever you enter here, so a sign-in without a public " +
+          "address keeps working.\n\n" +
+          "Tick the agreement and click **Create**.",
+        template:
+          "Application Name: anything (e.g. Omnesis).\n" +
+          "Category: pick anything (e.g. Other).\n" +
+          "Website: any URL (e.g. `https://omnesis.dev`).\n" +
           "**Authorization Callback Domain**: `{returnDomain}`, with no scheme, port or path. " +
           "It is where Strava may send you back to after you sign in. Strava takes only one, and " +
           "accepts localhost besides it.\n\n" +

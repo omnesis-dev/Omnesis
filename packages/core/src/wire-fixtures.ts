@@ -176,6 +176,7 @@ export const CONTRACT_MESSAGE_FIXTURES: readonly WireFixture[] = [
         via: "page",
         page: "https://signin.example.com/return",
         otherWay: ["page"],
+        catchable: true,
       },
       expectsAnswer: true,
     },
