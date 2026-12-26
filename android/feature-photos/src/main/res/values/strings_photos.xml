@@ -21,6 +21,7 @@
     <string name="photos_copies_delete_now">Delete small copies</string>
     <string name="photos_copies_delete_now_title">Delete the small copies?</string>
     <string name="photos_copies_delete_now_body">Photos can still be found by their text, but not by what they show.</string>
+    <string name="photos_copies_descriptions_stay">Image descriptions already written stay.</string>
     <string name="photos_copies_deletion_pending">The small copies are deleted as soon as your gateway can be reached.</string>
     <string name="photos_copies_stop_note">This includes small copies. To delete them, first turn off “Find photos by what they show”.</string>
     <string name="photos_copies_stop_note_off">This includes small copies. To delete them, first use “Delete small copies”.</string>

@@ -67,7 +67,10 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.TaskDocumentDto
 import dev.omnesis.android.transport.dto.TaskEventDto
+import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.FlatSectionHeader
+import dev.omnesis.android.ui.document.PicturesFor
+import dev.omnesis.android.ui.document.rowPicture
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -178,33 +181,37 @@ fun TaskEditorContent(
         }
         if (documents.isNotEmpty()) {
             FlatSectionHeader("Documents", trailing = documents.size.toString())
-            Column {
-                documents.forEachIndexed { index, document ->
-                    if (index > 0) HorizontalDivider(color = c.borderLight)
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable(role = Role.Button, onClickLabel = "Open document") { onOpenDocument(document) }
-                            .testTag("tasks.editor.document"),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SourceIcon(iconFor(document.sourceId), size = 22.dp)
-                        Spacer(Modifier.width(OmSpacing.md))
-                        Text(
-                            document.title.ifBlank { "Untitled document" },
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = c.textPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Icon(
-                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = c.textMuted,
-                            modifier = Modifier.size(18.dp),
-                        )
+            PicturesFor(documents.mapTo(mutableSetOf()) { it.id }) {
+                Column {
+                    documents.forEachIndexed { index, document ->
+                        if (index > 0) HorizontalDivider(color = c.borderLight)
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.Button, onClickLabel = "Open document") { onOpenDocument(document) }
+                                .testTag("tasks.editor.document"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            DocumentRowPicture(rowPicture(document.id), iconSize = 22.dp, width = 54.dp, height = 40.dp) {
+                                SourceIcon(iconFor(document.sourceId), size = 22.dp)
+                            }
+                            Spacer(Modifier.width(OmSpacing.md))
+                            Text(
+                                document.title.ifBlank { "Untitled document" },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = c.textPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Icon(
+                                Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = c.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }

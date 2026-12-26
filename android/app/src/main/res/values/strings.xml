@@ -431,6 +431,7 @@
     <string name="privacy_watch_task_removed">Task removed. The watch\'s firings no longer reach it.</string>
     <string name="privacy_watch_task_failed">Your decision could not be saved. Refresh and try again.</string>
     <string name="privacy_watch_task_portal_only">Your gateway confirms this task only in its web portal. Open the watch there to confirm it.</string>
+    <string name="privacy_watch_samples">Examples from replay</string>
     <string name="privacy_watch_task_open_portal">Open in the portal</string>
     <string name="cloud_account_closed_title">Do you already have an Omnesis account?</string>
     <string name="cloud_account_signup_closed">Omnesis accounts are closed for now. Check omnesis.dev for news on when they\'ll reopen.</string>
@@ -1918,9 +1919,74 @@
     <string name="image_search_remote_recipient">Your gateway sends the small copies to %1$s, which runs %2$s.</string>
     <string name="image_search_no_copies">No small copies yet. New pictures get one as they sync; resync a source to include older ones.</string>
     <string name="image_search_bytes">Small copies use %1$s on your gateway.</string>
-    <string name="image_search_confirm_title">Send small copies of your images to %1$s?</string>
+    <string name="image_search_confirm_title">Send small copies of your pictures to %1$s?</string>
     <string name="image_search_confirm_body">%1$s will receive the small copy of every image Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent.</string>
     <string name="image_search_confirm_action">Send copies and use</string>
+    <string name="image_description_byline_unnamed">Written by AI. It can be wrong.</string>
+    <string name="image_captions_unavailable">Image descriptions are not working right now.</string>
+    <string name="image_captions_recipient">Your gateway sends the small copies to %1$s, which writes a description of each picture.</string>
+    <string name="resync_content_whole_source_note">%1$s; the whole source is read again</string>
+    <string name="image_description_title">Image description</string>
+    <string name="image_description_byline">Written by AI (%1$s). It can be wrong.</string>
+    <string name="image_captions_none">No small copies yet. New pictures get one as they sync.</string>
+    <string name="image_captions_new_only">Only pictures that arrived after you chose a model are described.</string>
+    <string name="image_captions_again">Describe all again</string>
+    <string name="image_captions_again_title">Describe all pictures again?</string>
+    <string name="image_captions_again_body">The model reads every kept picture and writes a new description of each. This can take a while, and a paid service charges for every picture.</string>
+    <string name="image_captions_again_confirm">Describe again</string>
+    <string name="image_captions_confirm_title">Use %1$s for image descriptions?</string>
+    <string name="image_captions_confirm_body">%1$s will receive the small copies of your pictures, including phone photos and pictures from messages, email and files. Originals are not sent.</string>
+    <string name="image_captions_written">A description of each picture is written and kept on this gateway.</string>
+    <string name="image_captions_by_ai">Descriptions are written by AI and can be wrong. They are always marked as such.</string>
+    <string name="image_captions_existing_toggle">Describe existing pictures too</string>
+    <string name="image_captions_existing_hint">Without this, only new pictures are described.</string>
+    <string name="image_captions_use">Use this model</string>
+    <string name="older_pictures_title">Older pictures</string>
+    <string name="older_pictures_intro">New pictures are covered. Pictures from before need to be fetched again from each source.</string>
+    <string name="older_pictures_include">Include older pictures</string>
+    <string name="older_pictures_whole_source">The whole source is read again. This can take long.</string>
+    <string name="older_pictures_may_miss">Pictures the service no longer keeps cannot be fetched.</string>
+    <string name="older_pictures_nothing_deleted">Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it.</string>
+    <string name="older_pictures_phones">Phone photos catch up by themselves once “Find photos by what they show” is on, on that phone.</string>
+    <string name="older_pictures_waiting">Waiting to start</string>
+    <string name="older_pictures_failed">It stopped before the end. What it brought stays.</string>
+    <string name="older_pictures_stop">Stop</string>
+    <string name="resync_content_pictures">Only pictures</string>
+    <string name="resync_content_pdfs">Only PDFs</string>
+    <string name="resync_content_pictures_body">Reads pictures in %1$s again and adds the ones that are missing.</string>
+    <string name="resync_content_pdfs_body">Reads PDFs in %1$s again and adds the text that is missing.</string>
+    <plurals name="image_captions_existing">
+        <item quantity="one">Your gateway already keeps %1$s picture.</item>
+        <item quantity="other">Your gateway already keeps %1$s pictures.</item>
+    </plurals>
+    <plurals name="image_captions_describing">
+        <item quantity="one">%1$s of %2$s image described</item>
+        <item quantity="other">%1$s of %2$s images described</item>
+    </plurals>
+    <plurals name="image_captions_ready">
+        <item quantity="one">%1$s image described</item>
+        <item quantity="other">%1$s images described</item>
+    </plurals>
+    <plurals name="image_captions_nothing">
+        <item quantity="one">The model had nothing to say about %1$s image.</item>
+        <item quantity="other">The model had nothing to say about %1$s images.</item>
+    </plurals>
+    <plurals name="image_captions_failed">
+        <item quantity="one">The model could not describe %1$s image.</item>
+        <item quantity="other">The model could not describe %1$s images.</item>
+    </plurals>
+    <plurals name="older_pictures_running">
+        <item quantity="one">%1$s picture checked, %2$s added</item>
+        <item quantity="other">%1$s pictures checked, %2$s added</item>
+    </plurals>
+    <plurals name="older_pictures_done">
+        <item quantity="one">Done. %1$s picture added.</item>
+        <item quantity="other">Done. %1$s pictures added.</item>
+    </plurals>
+    <plurals name="image_captions_kept">
+        <item quantity="one">%1$s picture kept. Choose a model to describe it.</item>
+        <item quantity="other">%1$s pictures kept. Choose a model to describe them.</item>
+    </plurals>
     <plurals name="image_search_indexing">
         <item quantity="one">%1$s of %2$s image searchable on your gateway, from all sources</item>
         <item quantity="other">%1$s of %2$s images searchable on your gateway, from all sources</item>

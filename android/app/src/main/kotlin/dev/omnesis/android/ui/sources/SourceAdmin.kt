@@ -179,6 +179,11 @@ data class SourceActionNote(val kind: Kind, val names: Map<String, String>) {
     }
 
     private fun resyncText(res: Resources, outcome: SourceResyncOutcome): String {
+        val text = resyncVerdict(res, outcome)
+        return if (outcome.narrow == false) res.getString(R.string.resync_content_whole_source_note, text) else text
+    }
+
+    private fun resyncVerdict(res: Resources, outcome: SourceResyncOutcome): String {
         fun verdict(ids: List<String>, one: Int, many: Int = one): String? =
             if (ids.isEmpty()) null else res.getString(if (ids.size == 1) one else many, ids.joinToString(", ") { nameOf(it) })
         val verdicts = listOfNotNull(

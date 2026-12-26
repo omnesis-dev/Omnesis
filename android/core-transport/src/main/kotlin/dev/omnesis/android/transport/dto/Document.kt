@@ -48,6 +48,9 @@ data class DocumentDetail(
     /** The small picture kept for this document, when there is one. */
     @Serializable(with = DocumentPreviewSerializer::class)
     val preview: DocumentPreview? = null,
+    /** What a model wrote about the picture. It is never part of [content]. */
+    @Serializable(with = DocumentCaptionSerializer::class)
+    val caption: DocumentCaption? = null,
 )
 
 /** `GET /documents/:id/dates` — the dates the gateway found in the document's text. */
@@ -115,6 +118,9 @@ data class OutboundRef(
     val targetSourceId: String? = null,
     val targetSourceUrl: String? = null,
     val targetAppUrl: String? = null,
+    /** The small picture kept for the target. Absent without one, and on gateways that do not name it here. */
+    @Serializable(with = DocumentPreviewSerializer::class)
+    val preview: DocumentPreview? = null,
 )
 
 @Serializable
@@ -125,6 +131,9 @@ data class InboundRef(
     val linkType: String,
     val sourceSourceUrl: String? = null,
     val sourceAppUrl: String? = null,
+    /** The small picture kept for the linking document, as on [OutboundRef.preview]. */
+    @Serializable(with = DocumentPreviewSerializer::class)
+    val preview: DocumentPreview? = null,
 )
 
 /** Stable UI identity for one outbound reference row. */
@@ -179,6 +188,9 @@ data class NearDupEdge(
     val otherDocType: String = "",
     val otherSourceUrl: String? = null,
     val otherAppUrl: String? = null,
+    /** The small picture kept for the similar document, as on [OutboundRef.preview]. */
+    @Serializable(with = DocumentPreviewSerializer::class)
+    val preview: DocumentPreview? = null,
     val jaccard: Double = 0.0,
     val pairUniqueDf2: Int = 0,
     val pairUniqueDf5: Int = 0,

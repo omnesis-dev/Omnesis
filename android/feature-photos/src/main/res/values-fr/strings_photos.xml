@@ -21,6 +21,7 @@
     <string name="photos_copies_delete_now">Supprimer les petites copies</string>
     <string name="photos_copies_delete_now_title">Supprimer les petites copies ?</string>
     <string name="photos_copies_delete_now_body">Les photos resteront trouvables par leur texte, mais pas d’après ce qu’elles montrent.</string>
+    <string name="photos_copies_descriptions_stay">Les descriptions d’images déjà rédigées sont conservées.</string>
     <string name="photos_copies_deletion_pending">Les petites copies seront supprimées dès que votre gateway sera joignable.</string>
     <string name="photos_copies_stop_note">Cela inclut les petites copies. Pour les supprimer, désactivez d’abord « Trouver des photos d’après ce qu’elles montrent ».</string>
     <string name="photos_copies_stop_note_off">Cela inclut les petites copies. Pour les supprimer, utilisez d’abord « Supprimer les petites copies ».</string>

@@ -414,10 +414,11 @@ private fun DocumentBody(
     }
 }
 
-/** The document's own picture, then those of its attachments. Nothing when there are none. */
+/** The document's own picture and what a model wrote about it, then its attachments' pictures. Nothing when there are none. */
 @Composable
 private fun DocumentPicturesSection(bundle: DocumentBundle, readOnly: Boolean, onOpenDocument: (String) -> Unit) {
     bundle.doc.preview?.let { DocumentPictureBanner(it, title = bundle.doc.title.ifBlank { "(untitled)" }) }
+    bundle.doc.caption?.let { ImageDescription(it) }
     AttachmentPictures(bundle.attachments, onOpenDocument = { if (!readOnly) onOpenDocument(it) })
 }
 

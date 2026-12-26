@@ -21,6 +21,7 @@
     <string name="photos_copies_delete_now">Kleine Kopien löschen</string>
     <string name="photos_copies_delete_now_title">Die kleinen Kopien löschen?</string>
     <string name="photos_copies_delete_now_body">Fotos lassen sich weiterhin über ihren Text finden, aber nicht über ihren Inhalt.</string>
+    <string name="photos_copies_descriptions_stay">Bereits geschriebene Bildbeschreibungen bleiben erhalten.</string>
     <string name="photos_copies_deletion_pending">Die kleinen Kopien werden gelöscht, sobald Ihr Gateway erreichbar ist.</string>
     <string name="photos_copies_stop_note">Dies schließt kleine Kopien ein. Um sie zu löschen, schalten Sie zuerst „Fotos nach ihrem Inhalt finden“ aus.</string>
     <string name="photos_copies_stop_note_off">Dies schließt kleine Kopien ein. Um sie zu löschen, verwenden Sie zuerst „Kleine Kopien löschen“.</string>

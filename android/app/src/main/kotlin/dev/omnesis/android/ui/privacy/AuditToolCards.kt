@@ -54,12 +54,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.PicturesFor
+import dev.omnesis.android.ui.document.rowPicture
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -118,53 +122,55 @@ fun AuditToolCard(
 ) {
     val c = OmTheme.colors
     var rawOpen by remember(tool, rawPayload) { mutableStateOf(false) }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
-    ) {
-        AuditCardHeader(
-            tool = tool,
-            content = content,
-            timeText = timeText,
-            showRaw = rawPayload != null,
-            onShowRaw = { rawOpen = true },
-            onOpenUrl = onOpenUrl,
-            catalog = catalog,
-        )
-        content.sections?.let { sections ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 140.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                sections.forEach { section ->
-                    AuditCardSectionView(
-                        section = section,
-                        onOpenDocument = onOpenDocument,
-                        onOpenPerson = onOpenPerson,
-                        onOpenUrl = onOpenUrl,
-                        catalog = catalog,
-                    )
+    PicturesFor(remember(content) { content.picturedDocuments() }) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, top = 4.dp, bottom = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(OmSpacing.xs),
+        ) {
+            AuditCardHeader(
+                tool = tool,
+                content = content,
+                timeText = timeText,
+                showRaw = rawPayload != null,
+                onShowRaw = { rawOpen = true },
+                onOpenUrl = onOpenUrl,
+                catalog = catalog,
+            )
+            content.sections?.let { sections ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 140.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    sections.forEach { section ->
+                        AuditCardSectionView(
+                            section = section,
+                            onOpenDocument = onOpenDocument,
+                            onOpenPerson = onOpenPerson,
+                            onOpenUrl = onOpenUrl,
+                            catalog = catalog,
+                        )
+                    }
                 }
+            } ?: AuditCardSectionView(
+                section = DirectCardSection(
+                    rows = content.rows,
+                    sql = content.sql,
+                    error = content.error,
+                    showsEmpty = content.showsEmpty,
+                ),
+                onOpenDocument = onOpenDocument,
+                onOpenPerson = onOpenPerson,
+                onOpenUrl = onOpenUrl,
+                catalog = catalog,
+            )
+            content.note?.let {
+                Text(it, style = MaterialTheme.typography.labelSmall, color = c.textMuted)
             }
-        } ?: AuditCardSectionView(
-            section = DirectCardSection(
-                rows = content.rows,
-                sql = content.sql,
-                error = content.error,
-                showsEmpty = content.showsEmpty,
-            ),
-            onOpenDocument = onOpenDocument,
-            onOpenPerson = onOpenPerson,
-            onOpenUrl = onOpenUrl,
-            catalog = catalog,
-        )
-        content.note?.let {
-            Text(it, style = MaterialTheme.typography.labelSmall, color = c.textMuted)
         }
     }
     if (rawOpen && rawPayload != null) {
@@ -209,14 +215,7 @@ private fun AuditCardHeader(
             // source icon, the person glyph, the loop glyph — same imagery
             // as the result rows.
             when (val icon = content.argIcon) {
-                is DirectArgIcon.Document -> icon.sourceId?.let {
-                    SourceIcon(catalog.iconModel(it), size = 10.dp)
-                } ?: Icon(
-                    Icons.Outlined.Description,
-                    contentDescription = null,
-                    tint = c.textMuted,
-                    modifier = Modifier.size(10.dp),
-                )
+                is DirectArgIcon.Document -> AuditDocumentIcon(icon.documentId, icon.sourceId, 10.dp, catalog)
                 DirectArgIcon.Person -> Icon(
                     Icons.Outlined.Group,
                     contentDescription = null,
@@ -390,6 +389,17 @@ private fun AuditCardSectionView(
     }
 }
 
+/** A document's picture, else its source's icon, else a plain document's. */
+@Composable
+private fun AuditDocumentIcon(documentId: String?, sourceId: String?, size: Dp, catalog: SourceCatalog) =
+    DocumentRowPicture(rowPicture(documentId), iconSize = size, width = 22.dp, height = 16.dp) {
+        if (sourceId != null) {
+            SourceIcon(catalog.iconModel(sourceId), size = size)
+        } else {
+            Icon(Icons.Outlined.Description, contentDescription = null, tint = OmTheme.colors.textMuted, modifier = Modifier.size(size))
+        }
+    }
+
 @Composable
 private fun AuditCardRowView(
     row: DirectCardRow,
@@ -405,14 +415,7 @@ private fun AuditCardRowView(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             when (val target = row.destination) {
-                is DirectCardDestination.Document -> target.sourceId?.let {
-                    SourceIcon(catalog.iconModel(it), size = 11.dp)
-                } ?: Icon(
-                    Icons.Outlined.Description,
-                    contentDescription = null,
-                    tint = c.textMuted,
-                    modifier = Modifier.size(11.dp),
-                )
+                is DirectCardDestination.Document -> AuditDocumentIcon(row.picturedDocument, target.sourceId, 11.dp, catalog)
                 is DirectCardDestination.Person -> Icon(
                     Icons.Outlined.Group,
                     contentDescription = null,

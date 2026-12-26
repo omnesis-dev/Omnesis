@@ -60,6 +60,8 @@ data class DocumentSummary(
     val id: String = "",
     @Serializable(with = DocumentPreviewSerializer::class)
     val preview: DocumentPreview? = null,
+    @Serializable(with = DocumentCaptionSerializer::class)
+    val caption: DocumentCaption? = null,
 )
 
 /** `PUT /documents/preview`: the picture of one document, named as its own push named it. */

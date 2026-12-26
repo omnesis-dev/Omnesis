@@ -117,6 +117,7 @@ import dev.omnesis.android.ui.capture.TaskNoteKind
 import dev.omnesis.android.ui.capture.TaskNoteContext
 import dev.omnesis.android.ui.common.GatewayErrorView
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.document.PicturesFor
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.format.DateTimeFormatter
@@ -523,49 +524,52 @@ private fun TaskList(
     val listState = rememberLazyListState()
     val entries = state.entries
     // Room under the last row for the receipt bar, so it never covers a bullet.
-    LazyColumn(
-        Modifier.fillMaxSize().testTag("tasks.list"),
-        state = listState,
-        contentPadding = PaddingValues(bottom = RECEIPT_ROOM),
-        userScrollEnabled = !fan.isOpen,
-    ) {
-        // The way to the Brain's suggestions comes first, so a long day never hides it.
-        if (state.segment == TaskSegment.TODAY) {
-            suggestionsBannerText(state.counts.suggested, experimental)?.let { text ->
-                item(key = "suggestions") { SuggestionsBanner(text, onOpenSuggested) }
+    val documents = remember(entries) { entries.flatMapTo(mutableSetOf()) { entry -> (entry as? TaskJournalEntry.Task)?.task?.documents.orEmpty().map { it.id } } }
+    PicturesFor(documents) {
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("tasks.list"),
+            state = listState,
+            contentPadding = PaddingValues(bottom = RECEIPT_ROOM),
+            userScrollEnabled = !fan.isOpen,
+        ) {
+            // The way to the Brain's suggestions comes first, so a long day never hides it.
+            if (state.segment == TaskSegment.TODAY) {
+                suggestionsBannerText(state.counts.suggested, experimental)?.let { text ->
+                    item(key = "suggestions") { SuggestionsBanner(text, onOpenSuggested) }
+                }
             }
-        }
-        TaskPageHeading.of(state.segment, state.referenceDay?.let(LocalDate::parse) ?: today, state.tasks)?.let { heading ->
-            item(key = "page-heading") { PageHeading(heading) }
-        }
-        if (state.segment == TaskSegment.SUGGESTED && entries.isNotEmpty()) {
-            item(key = "suggested-hint") { SuggestedHint() }
-        }
-        if (entries.isEmpty()) {
-            item(key = "empty") { EmptySegment(state.segment) }
-        }
-        items(entries, key = { it.key }, contentType = { it::class }) { entry ->
-            when (entry) {
-                is TaskJournalEntry.Heading -> SectionHeader(entry.title, entry.count)
-                is TaskJournalEntry.Task -> Column {
-                    TaskRow(
-                        task = entry.task,
-                        segment = state.segment,
-                        today = today,
-                        pending = entry.task.id in state.pending,
-                        experimental = experimental,
-                        fanOpen = fan.task?.id == entry.task.id,
-                        chat = state.chatAvailable,
-                        tell = state.tellAvailable,
-                        fan = fan,
-                        actions = actions,
-                        iconFor = iconFor,
-                    )
-                    HorizontalDivider(
-                        thickness = Dp.Hairline,
-                        color = OmTheme.colors.borderLight,
-                        modifier = Modifier.padding(start = TASK_TEXT_INSET),
-                    )
+            TaskPageHeading.of(state.segment, state.referenceDay?.let(LocalDate::parse) ?: today, state.tasks)?.let { heading ->
+                item(key = "page-heading") { PageHeading(heading) }
+            }
+            if (state.segment == TaskSegment.SUGGESTED && entries.isNotEmpty()) {
+                item(key = "suggested-hint") { SuggestedHint() }
+            }
+            if (entries.isEmpty()) {
+                item(key = "empty") { EmptySegment(state.segment) }
+            }
+            items(entries, key = { it.key }, contentType = { it::class }) { entry ->
+                when (entry) {
+                    is TaskJournalEntry.Heading -> SectionHeader(entry.title, entry.count)
+                    is TaskJournalEntry.Task -> Column {
+                        TaskRow(
+                            task = entry.task,
+                            segment = state.segment,
+                            today = today,
+                            pending = entry.task.id in state.pending,
+                            experimental = experimental,
+                            fanOpen = fan.task?.id == entry.task.id,
+                            chat = state.chatAvailable,
+                            tell = state.tellAvailable,
+                            fan = fan,
+                            actions = actions,
+                            iconFor = iconFor,
+                        )
+                        HorizontalDivider(
+                            thickness = Dp.Hairline,
+                            color = OmTheme.colors.borderLight,
+                            modifier = Modifier.padding(start = TASK_TEXT_INSET),
+                        )
+                    }
                 }
             }
         }

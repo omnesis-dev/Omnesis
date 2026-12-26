@@ -368,17 +368,17 @@ class PhotosParityScreenshotTest {
     fun copies_old_gateway_light() = copies("photos_copies_old_gateway_light", dark = false, copiesOff(status = null))
 
     @Test
-    fun copies_delete_dialog_light() = capture("photos_copies_delete_dialog_light", dark = false) { TurnOffCopiesDialog({}, {}, {}) }
+    fun copies_delete_dialog_light() = capture("photos_copies_delete_dialog_light", dark = false) { TurnOffCopiesDialog(false, {}, {}, {}) }
 
     @Test
-    fun copies_delete_dialog_dark() = capture("photos_copies_delete_dialog_dark", dark = true) { TurnOffCopiesDialog({}, {}, {}) }
+    fun copies_delete_dialog_dark() = capture("photos_copies_delete_dialog_dark", dark = true) { TurnOffCopiesDialog(false, {}, {}, {}) }
 
     @Test
     @Config(sdk = [34], qualifiers = "de-w411dp-h891dp-xxhdpi")
-    fun copies_delete_dialog_german() = capture("photos_copies_delete_dialog_german", dark = false) { TurnOffCopiesDialog({}, {}, {}) }
+    fun copies_delete_dialog_german() = capture("photos_copies_delete_dialog_german", dark = false) { TurnOffCopiesDialog(false, {}, {}, {}) }
 
     @Test
-    fun copies_delete_now_dialog_light() = capture("photos_copies_delete_now_dialog_light", dark = false) { DeleteCopiesDialog({}, {}) }
+    fun copies_delete_now_dialog_light() = capture("photos_copies_delete_now_dialog_light", dark = false) { DeleteCopiesDialog(false, {}, {}) }
 
     @Test
     fun copies_stop_dialog_dark() = capture("photos_copies_stop_dialog_dark", dark = true) {

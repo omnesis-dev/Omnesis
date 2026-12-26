@@ -40,7 +40,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -61,14 +63,18 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -81,7 +87,9 @@ import dev.omnesis.android.designsystem.theme.OmRadius
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.DocumentAttachment
+import dev.omnesis.android.transport.dto.DocumentCaption
 import dev.omnesis.android.transport.dto.DocumentPreview
+import dev.omnesis.android.transport.dto.DocumentSummary
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 import kotlinx.coroutines.Dispatchers
@@ -93,8 +101,8 @@ interface DocumentPictures {
     /** The encoded picture [preview] names. Throws when it cannot be had. */
     suspend fun imageData(preview: DocumentPreview): ByteArray
 
-    /** The pictures of the documents in [ids], for a view that knows its documents only by id. */
-    suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentPreview>
+    /** The picture and its description of each document in [ids], for a view that knows its documents only by id. */
+    suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentSummary>
 }
 
 /** Null outside a paired app, where no document shows a picture. */
@@ -153,10 +161,10 @@ private fun decode(bytes: ByteArray, maxPixels: Int): ImageBitmap? {
  * for the whole of it again. A document without a picture is simply absent.
  */
 @Composable
-fun rememberDocumentPictures(ids: Set<String>): Map<String, DocumentPreview> {
+fun rememberDocumentPictures(ids: Set<String>): Map<String, DocumentSummary> {
     val pictures = LocalDocumentPictures.current ?: return emptyMap()
     if (LocalInspectionMode.current) return remember(pictures, ids) { runBlocking { pictures.forDocuments(ids) } }
-    val found = remember(pictures) { mutableStateMapOf<String, DocumentPreview>() }
+    val found = remember(pictures) { mutableStateMapOf<String, DocumentSummary>() }
     val asked = remember(pictures) { mutableSetOf<String>() }
     LaunchedEffect(pictures, ids) {
         val missing = ids - asked
@@ -171,6 +179,63 @@ fun rememberDocumentPictures(ids: Set<String>): Map<String, DocumentPreview> {
         }
     }
     return found
+}
+
+/** What [PicturesFor] looked up, for the rows inside it. */
+private val LocalRowPictures = compositionLocalOf<Map<String, DocumentSummary>> { emptyMap() }
+
+/**
+ * Looks up the pictures of every document a list shows, once for the whole list, for the
+ * [DocumentRowPicture]s in [content] that know their document only by id.
+ */
+@Composable
+fun PicturesFor(ids: Set<String>, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalRowPictures provides rememberDocumentPictures(ids), content = content)
+}
+
+/** The picture [PicturesFor] found for a document, or null. */
+@Composable
+fun rowPicture(documentId: String?): DocumentPreview? = documentId?.let { LocalRowPictures.current[it]?.preview }
+
+/**
+ * A row's leading [icon], with the document's picture in its place once it has loaded. The slot is
+ * as tall as the icon whatever it shows, and the picture is drawn over the row's own padding, so a
+ * row keeps its height when its picture arrives.
+ */
+@Composable
+fun DocumentRowPicture(
+    preview: DocumentPreview?,
+    iconSize: Dp,
+    modifier: Modifier = Modifier,
+    width: Dp = 44.dp,
+    height: Dp = 32.dp,
+    icon: @Composable () -> Unit = {},
+) {
+    val longestSide = with(LocalDensity.current) { max(width.roundToPx(), height.roundToPx()) }
+    val picture = if (preview == null) Picture.Missing else rememberPicture(preview, longestSide * 2)
+    when (picture) {
+        Picture.Missing -> icon()
+        Picture.Loading -> Box(modifier.size(width, iconSize), contentAlignment = Alignment.Center) { icon() }
+        is Picture.Loaded -> {
+            val shape = RoundedCornerShape(OmRadius.small)
+            Image(
+                bitmap = picture.bitmap,
+                // The row names the document beside it.
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = CropAlignment,
+                modifier = modifier
+                    .layout { measurable, _ ->
+                        val tile = measurable.measure(Constraints.fixed(width.roundToPx(), height.roundToPx()))
+                        val slot = iconSize.roundToPx()
+                        layout(tile.width, slot) { tile.place(0, (slot - tile.height) / 2) }
+                    }
+                    .clip(shape)
+                    .border(1.dp, OmTheme.colors.borderLight, shape)
+                    .testTag("document.rowPicture"),
+            )
+        }
+    }
 }
 
 /**
@@ -254,6 +319,37 @@ fun DocumentPictureBanner(preview: DocumentPreview, title: String, modifier: Mod
         ) {
             DocumentPictureViewer(preview, title, onClose = { enlarged = false })
         }
+    }
+}
+
+/**
+ * What a model wrote about a picture, headed and signed as such so it is never taken for the
+ * document's own text. [compact] is for a card in a list.
+ */
+@Composable
+fun ImageDescription(caption: DocumentCaption, modifier: Modifier = Modifier, compact: Boolean = false) {
+    val c = OmTheme.colors
+    Column(
+        modifier.fillMaxWidth().testTag("document.imageDescription"),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+    ) {
+        Text(
+            stringResource(R.string.image_description_title),
+            fontSize = if (compact) 11.sp else 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = c.textSecondary,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(caption.text, fontSize = if (compact) 12.sp else 14.sp, lineHeight = if (compact) 17.sp else 20.sp, color = c.textPrimary)
+        Text(
+            if (caption.model.isBlank()) {
+                stringResource(R.string.image_description_byline_unnamed)
+            } else {
+                stringResource(R.string.image_description_byline, caption.model)
+            },
+            fontSize = if (compact) 10.5.sp else 12.sp,
+            color = c.textMuted,
+        )
     }
 }
 

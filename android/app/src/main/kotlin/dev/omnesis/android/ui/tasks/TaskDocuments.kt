@@ -27,6 +27,8 @@ import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.TaskDocumentDto
+import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.rowPicture
 
 /**
  * The documents a task refers to, under its title: each its source's icon then its title,
@@ -52,7 +54,9 @@ internal fun TaskDocuments(
                     .clickable(role = Role.Button, onClickLabel = "Open document") { onOpen(document) },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SourceIcon(iconFor(document.sourceId), size = 14.dp)
+                DocumentRowPicture(rowPicture(document.id), iconSize = 14.dp, width = 40.dp, height = 28.dp) {
+                    SourceIcon(iconFor(document.sourceId), size = 14.dp)
+                }
                 Spacer(Modifier.width(6.dp))
                 Text(
                     document.title.ifBlank { "Untitled document" },
