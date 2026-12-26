@@ -1108,16 +1108,31 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       `,
       );
       executable(join(bin, "openssl"), 'echo "Fingerprint=12:34"');
-      executable(join(bin, "curl"), `echo '{"items":[{"id":"person"}]}'`);
+      executable(
+        join(bin, "curl"),
+        `
+        if [[ "$*" == *"/admin/lab/watches"* && "$*" == *'{"enabled":false}'* ]]; then
+          echo "watches:off" >> "$TEST_CALLS"
+        elif [[ "$*" == *"/notes/history"* ]]; then
+          echo "history" >> "$TEST_CALLS"
+        fi
+        echo '{"items":[{"id":"person"}]}'
+      `,
+      );
       executable(
         join(bin, "xcodebuild"),
         `
-        [[ "$1" == test ]]
         if [[ "$*" == *" -scheme ShareSender "* ]]; then
+          if [[ "$1" == build-for-testing ]]; then
+            echo "sender:build" >> "$TEST_CALLS"
+            exit 0
+          fi
+          [[ "$1" == test-without-building ]]
           [[ "$*" == *"-only-testing:ShareJourneyTests/ShareJourneyTests"* ]]
           echo "sender" >> "$TEST_CALLS"
           exit 0
         fi
+        [[ "$1" == test ]]
         [[ "$*" == *"OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture"* ]]
         while [[ "$1" != -resultBundlePath ]]; do shift; done
         bundle="$2"
@@ -1258,6 +1273,10 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       ...beforeTests,
       "test:passed",
       "results",
+      "stop-collector:300",
+      "watches:off",
+      "sender:build",
+      "history",
       "sender",
       "results",
       "verify",
@@ -1276,6 +1295,10 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       discovered,
       "test:passed",
       "results",
+      "stop-collector:300",
+      "watches:off",
+      "sender:build",
+      "history",
       "sender",
       "results",
       "verify",

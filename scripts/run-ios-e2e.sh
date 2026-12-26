@@ -206,10 +206,21 @@ done
 LIVE_SOURCES=("${LIVE_SUITES[@]/#/Tests/OmnesisTests/}")
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live.xcresult" \
   >"$RESULT_DIR/tests.json"
-# The hosted app tests above installed the extension and published the
-# synthetic owner credential. Run the independent sender on that same phone.
-xcodebuild test -project Omnesis.xcodeproj -scheme ShareSender \
-  -destination "$DEST" -parallel-testing-enabled NO "${PACKAGE_FLAGS[@]}" \
+# Keep the real paired app, storage, and gateway. The sender needs neither
+# collector sync nor the watch evaluations left by the transport suites.
+"$ROOT/scripts/synth-gateway.sh" stop-collector
+curl --fail --silent --show-error --max-time 60 --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -X PUT --data '{"enabled":false}' "${URL}/admin/lab/watches" >/dev/null
+
+# Compiling the second app can evict the fixture on small simulator hosts.
+# Check the exact read path after the build, before timing any UI actions.
+SENDER=(-project Omnesis.xcodeproj -scheme ShareSender -destination "$DEST"
+  -parallel-testing-enabled NO "${PACKAGE_FLAGS[@]}")
+xcodebuild build-for-testing "${SENDER[@]}"
+curl --fail --silent --show-error --max-time 60 --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
+  -H "Authorization: Bearer $TOKEN" "${URL}/notes/history" >/dev/null
+xcodebuild test-without-building "${SENDER[@]}" \
   -resultBundlePath "$RESULT_DIR/share.xcresult" \
   -only-testing:ShareJourneyTests/ShareJourneyTests
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/share.xcresult" \
