@@ -23,6 +23,7 @@ class FakeApplication implements Input {
   readonly problems: string[] = [];
   readonly dead = new Set<string>();
   state = "normal";
+  active = true;
   scrolled = 0;
   /** How often someone looked at what is shown. */
   looks = 0;
@@ -54,7 +55,7 @@ class FakeApplication implements Input {
         return {
           window: {
             state: this.state,
-            active: true,
+            active: this.active,
             width: SCREEN.width,
             height: SCREEN.height - BAR,
             scale: 1,
@@ -77,6 +78,7 @@ class FakeApplication implements Input {
 
   async click(x: number, y: number): Promise<void> {
     await Promise.resolve();
+    if (y < BAR) this.active = true;
     const inside = ({ bounds }: { bounds?: SeenNode["bounds"] }): boolean =>
       bounds !== undefined &&
       x >= bounds.x &&
@@ -315,6 +317,12 @@ describe("the journey stage", () => {
     application.add("two", 200);
     await stage.tabTo("two");
     await stage.focused("two");
+  });
+
+  it("brings a window forward that the desktop kept behind", async () => {
+    application.active = false;
+    await stage.open();
+    expect(application.active).toBe(true);
   });
 
   it("closes the window without ending the application, and sees it come back", async () => {

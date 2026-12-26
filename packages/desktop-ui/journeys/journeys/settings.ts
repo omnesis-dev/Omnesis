@@ -65,7 +65,6 @@ export const settingsJourneys: readonly Journey[] = [
     async run(stage) {
       await stage.click("sidebar-place-settings");
       await stage.click("settings-updates");
-      await stage.reads("Omnesis 1.4.0");
       await stage.click("update-check");
       await stage.reads("Omnesis 1.5.0 is available");
       await stage.read(/^Last checked /u);

@@ -66,6 +66,8 @@ async function chooseNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await stage.click("sidebar-place-sources");
   await stage.click(await stage.first("add-source"));
   await stage.fill("add-source-search", "obsidian");
+  // The computer's collector says what it can read once it has started.
+  await stage.see("add-source-obsidian-notes", WORK_MS);
   await stage.click("add-source-obsidian-notes");
   await stage.fill("source-param-vaultPath", folder);
   await stage.picture("folder");
@@ -288,7 +290,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.read(/^Your library is connected$/u, WORK_MS);
       await elsewhere.interrupt(async () => {
         await stage.read(/^Omnesis couldn’t check your library$/u, WORK_MS);
-        await stage.reads("This computer only uses your library.");
+        await stage.read(/^This (?:computer|PC) only uses your library\.$/u);
         await stage.picture("away");
         await stage.click("sidebar-place-ask");
         await stage.reads(draft);

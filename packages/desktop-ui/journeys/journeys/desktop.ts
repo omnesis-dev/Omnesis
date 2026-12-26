@@ -86,16 +86,14 @@ export const desktopJourneys: readonly Journey[] = [
     outside: true,
     async run(stage) {
       await stage.see("sidebar-place-search");
-      const shown = await stage.until(
-        "The tray does not show the state of the library.",
+      await stage.until(
+        "The icon and its menu do not say the same about the library.",
         async () => {
           const icon = await stage.desk.tray();
-          return icon && /^Omnesis: ./u.test(icon.tooltip) ? icon : undefined;
+          const [, label] = /^Omnesis: (.+)$/u.exec(icon?.tooltip ?? "") ?? [];
+          return icon?.menu.some(({ title }) => title === label) ? true : undefined;
         },
       );
-      const label = shown.tooltip.replace("Omnesis: ", "");
-      if (!shown.menu.some(({ title }) => title === label))
-        throw new Error(`The menu does not repeat "${label}".`);
       for (const [title, place] of [
         ["Search Anything…", "search"],
         ["Tell Omnesis…", "notes"],

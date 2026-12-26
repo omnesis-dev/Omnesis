@@ -80,6 +80,9 @@ public static class Desk
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindowW(string kind, string title);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string kind, string title);
+
     [DllImport("user32.dll")]
     private static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
 
@@ -109,7 +112,7 @@ public static class Desk
 
     // Tells the application what the taskbar tells it when its icon is used: 0x400 for a click, 0x7B for
     // one of the right button, 0x405 for one on a message of the icon.
-    public static void TellTray(int what)
+    public static uint TellTray(int what)
     {
         IntPtr tray = FindWindowW("OmnesisTray", null);
         if (tray == IntPtr.Zero) throw new InvalidOperationException("The application has no icon in the tray.");
@@ -119,18 +122,33 @@ public static class Desk
         AllowSetForegroundWindow(process);
         int place = ((Height - 60) << 16) | (Width - 60);
         PostMessageW(tray, 0x8001, new IntPtr(place), new IntPtr(what));
+        return process;
+    }
+
+    // The menu this process shows. Windows keeps hidden menu windows of other programs around.
+    private static IntPtr FindMenu(uint owner)
+    {
+        for (IntPtr window = IntPtr.Zero; (window = FindWindowExW(IntPtr.Zero, window, "#32768", null)) != IntPtr.Zero;)
+        {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            if (process == owner && IsWindowVisible(window)) return SendMessageW(window, 0x1E1, IntPtr.Zero, IntPtr.Zero);
+        }
+        return IntPtr.Zero;
     }
 
     public static IntPtr OpenTrayMenu()
     {
-        TellTray(0x7B);
-        for (int turn = 0; turn < 100; turn++)
+        // A page that takes the keyboard while it appears closes the menu again, so it is asked for more than once.
+        for (int click = 0; click < 10; click++)
         {
-            Thread.Sleep(50);
-            IntPtr window = FindWindowW("#32768", null);
-            if (window == IntPtr.Zero || !IsWindowVisible(window)) continue;
-            IntPtr menu = SendMessageW(window, 0x1E1, IntPtr.Zero, IntPtr.Zero);
-            if (menu != IntPtr.Zero) return menu;
+            uint owner = TellTray(0x7B);
+            for (int turn = 0; turn < 20; turn++)
+            {
+                Thread.Sleep(50);
+                IntPtr menu = FindMenu(owner);
+                if (menu != IntPtr.Zero) return menu;
+            }
         }
         throw new InvalidOperationException("The menu of the icon did not open.");
     }
@@ -272,8 +290,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         }
         finally { $picture.Dispose() }
       }
-      'tray-activate' { [Desk]::TellTray(0x400) }
-      'tray-message' { [Desk]::TellTray(0x405) }
+      'tray-activate' { [void][Desk]::TellTray(0x400) }
+      'tray-message' { [void][Desk]::TellTray(0x405) }
       'tray-menu' {
         $menu = [Desk]::OpenTrayMenu()
         $entries = @(Get-Entries $menu | ForEach-Object { @{ title = $_.title; enabled = $_.enabled } })

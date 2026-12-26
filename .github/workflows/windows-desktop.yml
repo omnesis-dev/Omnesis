@@ -185,12 +185,10 @@ jobs:
           '@
           Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', $script
       - name: Play the journeys of each role
-        shell: bash
+        # Not from bash: what it starts may read every folder, also one that `folder-denied` closes.
         env:
           OMNESIS_JOURNEYS_ROLES: "1"
-        run: |
-          node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/roles" \
-            role-alone role-collect role-use role-leave folder-denied library-away passkey-change
+        run: node --import tsx packages/desktop-ui/journeys/local-windows.ts "$env:RUNNER_TEMP/roles" role-alone role-collect role-use role-leave folder-denied library-away passkey-change
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:

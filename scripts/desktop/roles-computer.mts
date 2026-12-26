@@ -9,7 +9,7 @@
  */
 import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { appendFile, chmod, writeFile } from "node:fs/promises";
+import { appendFile, chmod, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -100,6 +100,13 @@ function windows(directory: string): Computer {
         "icacls.exe",
         allowed ? [folder, "/remove:d", everyone] : [folder, "/deny", `${everyone}:(OI)(CI)(RX)`],
       );
+      // A program started from Git's bash has the right to make backups, which no refusal stops.
+      const readable = await readdir(folder).then(
+        () => true,
+        () => false,
+      );
+      if (readable !== allowed)
+        throw new Error(`This user ${readable ? "still" : "no longer"} reads ${folder}.`);
     },
     async close() {
       const undone = await Promise.allSettled(undo.splice(0).map((step) => step()));

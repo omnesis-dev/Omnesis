@@ -14,6 +14,8 @@ const WAIT_MS = 15_000;
 const OPENINGS = 5;
 /** Turns of the wheel that reach the end of any page. */
 const SCROLLS = 25;
+/** A place in the title bar of a window that fills the screen, counted from the top. */
+const TITLE_BAR = 20;
 /** A click this close to the window's end could land on the taskbar below it. */
 const EDGE = 16;
 /** How long a click may take to show that it did something. */
@@ -75,11 +77,27 @@ export class Stage {
           ({ window }) => (window.state === "maximized" ? true : undefined),
           WAIT_MS / OPENINGS,
         );
-        return;
+        break;
       } catch (error) {
         if (turn === OPENINGS) throw error;
       }
     }
+    await this.#bringForward();
+  }
+
+  /** A desktop can keep a program it did not expect behind. Its owner then clicks the title bar. */
+  async #bringForward(): Promise<void> {
+    const { window } = await this.#automation.snapshot();
+    if (!window.active)
+      await this.#input.click((window.screenWidth / 2) * window.scale, TITLE_BAR * window.scale);
+    await this.#inFront();
+  }
+
+  /** Keys go to the window in front, which must be the application's. */
+  async #inFront(): Promise<void> {
+    await this.#until("The window is not in front.", ({ window }) =>
+      window.active ? true : undefined,
+    );
   }
 
   /** What the desktop shows outside the window. Only for a journey that says it needs it. */
@@ -99,6 +117,7 @@ export class Stage {
 
   /** Closes the window as its owner does, which leaves the application running. */
   async close(): Promise<void> {
+    await this.#inFront();
     await this.#input.press("alt+F4");
     await this.#until("The window stayed.", ({ window }) =>
       window.state === "hidden" ? true : undefined,
