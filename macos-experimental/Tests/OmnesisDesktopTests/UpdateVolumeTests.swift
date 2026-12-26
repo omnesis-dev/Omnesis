@@ -7,7 +7,7 @@ import DesktopCore
 import XCTest
 
 final class UpdateVolumeTests: XCTestCase {
-    func testRealInstallerVolumeCanBeMountedAndRetriedWithRestrictions() throws {
+    func testRealInstallerVolumeCanBeMountedAndRetriedWithRestrictions() async throws {
         let files = FileManager.default
         // Disk Arbitration reports /private/var even when Foundation returns /var.
         let path = try DesktopCanonicalPath.resolve(files.temporaryDirectory.path)
@@ -23,7 +23,7 @@ final class UpdateVolumeTests: XCTestCase {
             ["create", "-volname", "Test Installer", "-srcfolder", source.path, "-format", "UDZO", image.path],
             home: home
         )
-        for _ in 0 ..< 2 {
+        for attempt in 0 ..< 2 {
             let point = home.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try files.createDirectory(at: point, withIntermediateDirectories: false)
             let device = try DesktopUpdateVolume.attach(artifact: image, point: point, home: home)
@@ -35,9 +35,37 @@ final class UpdateVolumeTests: XCTestCase {
                 XCTAssertNotEqual(info.f_flags & UInt32(flag), 0)
             }
             XCTAssertThrowsError(try DesktopUpdateVolume.detach(device, artifact: image, point: source, home: home))
-            try DesktopUpdateVolume.detach(device, artifact: image, point: point, home: home)
+            if attempt == 0 {
+                try DesktopUpdateVolume.detach(device, artifact: image, point: point, home: home)
+            } else {
+                try await Task {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    XCTAssertTrue(Task.isCancelled)
+                    try DesktopUpdateVolume.detach(device, artifact: image, point: point, home: home)
+                }.value
+            }
             XCTAssertFalse(files.fileExists(atPath: file.path))
         }
+    }
+
+    func testRecoveryMatchesTheAttemptAndRefusesAmbiguousAttachments() throws {
+        let artifact = "/fixture/installer.dmg"
+        let point = "/fixture/mounts/new"
+        func image(_ path: String, _ mounted: String?) -> [String: Any] {
+            var entity = ["dev-entry": "/dev/disk9s1"]
+            entity["mount-point"] = mounted
+            return ["image-path": path, "system-entities": [entity]]
+        }
+        func recover(_ images: [[String: Any]]) throws -> String? {
+            try DesktopUpdateVolume.recoveryDevice(images, artifact: artifact, point: point)
+        }
+        let current = image(artifact, point)
+        XCTAssertNil(try recover([]))
+        XCTAssertNil(try recover([image(artifact, "/Volumes/Elsewhere")]))
+        XCTAssertEqual(try recover([current]), "/dev/disk9s1")
+        XCTAssertThrowsError(try recover([current, current]))
+        XCTAssertThrowsError(try recover([image("/fixture/other.dmg", point)]))
+        XCTAssertThrowsError(try recover([image(artifact, nil)]))
     }
 
     func testRequiresExactlyOneUnmountedDataVolume() throws {
