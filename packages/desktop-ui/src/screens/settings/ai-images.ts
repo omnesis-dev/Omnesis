@@ -6,6 +6,7 @@ import { isAbort, LibraryRefusal, query } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { accountOf, isReading, olderPictures, OlderPictures } from "./ai-older-pictures.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -31,6 +32,8 @@ const imageSearch = z.looseObject({
   sources: z
     .array(z.looseObject({ sourceId: z.string(), images: z.number(), bytes: z.number() }))
     .default([]),
+  /** Absent from a library that cannot read only the pictures of a source again. */
+  olderPictures: z.array(olderPictures).nullish(),
 });
 export type ImageSearchState = z.infer<typeof imageSearch>;
 type Copies = ImageSearchState["sources"][number];
@@ -54,6 +57,7 @@ const imageCount = (app: App, count: number): string =>
 export class ImageSearch extends Model {
   readonly #app: App;
   readonly #work = this.adopt(new Work());
+  readonly #older: OlderPictures;
   #state: ImageSearchState | undefined;
   /** The library is of a version without image search. */
   #missing = false;
@@ -62,10 +66,14 @@ export class ImageSearch extends Model {
   constructor(app: App) {
     super();
     this.#app = app;
+    this.#older = this.adopt(new OlderPictures(app, () => this.load()));
     this.every(
       1000,
       paced(
-        () => (this.#state?.state === "indexing" ? INDEXING_MS : IDLE_MS),
+        () =>
+          this.#state?.state === "indexing" || isReading(this.#state?.olderPictures)
+            ? INDEXING_MS
+            : IDLE_MS,
         () => this.load(),
       ),
     );
@@ -90,19 +98,27 @@ export class ImageSearch extends Model {
     }
   }
 
-  render(): Children {
+  /** The pictures from before a model read pictures, for every model that does. */
+  older(): Children {
+    return this.#older.render(this.#state?.olderPictures);
+  }
+
+  /** `keepsDescriptions`: the library writes descriptions, which outlive the copies they came from. */
+  render(keepsDescriptions: boolean): Children {
     const state = this.#state;
     if (!state) return undefined;
     return [
       this.#work.card("image-search-problem"),
       state.state === "off" ? this.#off() : this.#progress(state),
-      this.#copies(state),
-      ui.text({
-        name: "image-search-phones",
-        style: "caption",
-        tone: "secondary",
-        text: "Phone photos are included only after you turn on “Find photos by what they show” in the Photos source on your phone.",
-      }),
+      this.#copies(state, keepsDescriptions),
+      this.older(),
+      !state.olderPictures &&
+        ui.text({
+          name: "image-search-phones",
+          style: "caption",
+          tone: "secondary",
+          text: "Phone photos are included only after you turn on “Find photos by what they show” in the Photos source on your phone.",
+        }),
     ];
   }
 
@@ -153,7 +169,9 @@ export class ImageSearch extends Model {
         ? `The model could not read ${imageCount(this.#app, state.failed)}. ${state.failed === 1 ? "It" : "They"} can still be found by ${state.failed === 1 ? "its" : "their"} text.`
         : undefined,
       state.images === 0
-        ? "New pictures get a small copy as they sync. Resync a source to include older ones."
+        ? state.olderPictures
+          ? "New pictures get one as they sync."
+          : "New pictures get a small copy as they sync. Resync a source to include older ones."
         : undefined,
       state.recipient
         ? `Your library sends the small copies to ${state.recipient}, which runs ${state.model}.`
@@ -173,7 +191,7 @@ export class ImageSearch extends Model {
     );
   }
 
-  #copies(state: ImageSearchState): UiNode | undefined {
+  #copies(state: ImageSearchState, keepsDescriptions: boolean): UiNode | undefined {
     if (state.sources.length === 0) return undefined;
     const { formats } = this.#app;
     return ui.group(
@@ -189,7 +207,7 @@ export class ImageSearch extends Model {
           key,
           title: name,
           subtitle: [
-            this.#account(copies.sourceId),
+            accountOf(this.#app, copies.sourceId),
             `${imageCount(this.#app, copies.images)}, ${formats.bytes(copies.bytes)}`,
           ]
             .filter(Boolean)
@@ -200,7 +218,7 @@ export class ImageSearch extends Model {
             title: "Delete Copies…",
             busy: this.#work.is(key),
             disabled: this.#work.busy && !this.#work.is(key),
-            onActivate: () => void this.#delete(copies, name, key),
+            onActivate: () => void this.#delete(copies, name, key, keepsDescriptions),
           }),
         });
       }),
@@ -210,13 +228,6 @@ export class ImageSearch extends Model {
   /** Whether a phone or browser sends these, and so decides about new copies. */
   #sentByDevice(sourceId: string): boolean {
     return this.#app.library.sources?.find(({ id }) => id === sourceId)?.pushBased === true;
-  }
-
-  /** Whose it is, where the library knows more than one place to collect from. */
-  #account(sourceId: string): string | undefined {
-    const source = this.#app.library.sources?.find(({ id }) => id === sourceId);
-    if (!source || ["local", "default", source.type].includes(source.accountId)) return undefined;
-    return source.account?.label?.trim() || source.accountId;
   }
 
   async #readAgain(): Promise<void> {
@@ -234,7 +245,12 @@ export class ImageSearch extends Model {
     });
   }
 
-  async #delete({ sourceId }: Copies, name: string, key: string): Promise<void> {
+  async #delete(
+    { sourceId }: Copies,
+    name: string,
+    key: string,
+    keepsDescriptions: boolean,
+  ): Promise<void> {
     const agreed = await this.#app.nav.confirm({
       name: "image-copies-delete-confirm",
       title: `Delete the small copies of ${name}?`,
@@ -242,7 +258,7 @@ export class ImageSearch extends Model {
         this.#sentByDevice(sourceId)
           ? "New copies are controlled on the device that sends them: for phone photos, turn off “Find photos by what they show” on the phone."
           : "New pictures still get copies while “Keep small image copies” is on. Getting deleted copies back needs a resync, which may not recover all of them."
-      }`,
+      }${keepsDescriptions ? " Image descriptions already written stay." : ""}`,
       action: "Delete Copies",
       destructive: true,
     });

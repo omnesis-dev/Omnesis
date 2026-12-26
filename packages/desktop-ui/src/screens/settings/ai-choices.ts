@@ -109,6 +109,11 @@ const roleWords: Readonly<Record<string, RoleWords>> = {
     detail: "Finds photos and picture attachments by what they show.",
     symbol: "image",
   },
+  "image-captioner": {
+    title: "Image descriptions",
+    detail: "Writes a short description of each photo and picture attachment.",
+    symbol: "note",
+  },
   ocr: {
     title: "Reads images",
     detail: "Reads the text in photos and scanned documents.",

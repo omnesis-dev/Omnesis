@@ -1,0 +1,195 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { describe, expect, it } from "vitest";
+import { refusal } from "../../testing/library-stub.js";
+import { credentialsAnswer, display, modelsAnswer, settingsTests } from "../../testing/settings.js";
+
+const tests = settingsTests();
+const ROLE = "image-captioner";
+const STATUS = "/admin/image-captions";
+
+const state = (more: object = {}) => ({
+  state: "ready",
+  model: "studio/see",
+  images: 1240,
+  described: 1240,
+  describeExisting: true,
+  waiting: 0,
+  failed: 0,
+  ...more,
+});
+const off = state({ state: "off", model: null, described: 0 });
+
+async function open(answer: object, assigned = true) {
+  const server = (url: string) => ({
+    type: "http",
+    url,
+    status: "ready",
+    models: ["see"],
+    modelRoles: { see: [ROLE] },
+  });
+  tests.library
+    .on(
+      "GET",
+      "/admin/models",
+      modelsAnswer(
+        {
+          backends: {
+            studio: server("http://127.0.0.1:9001/v1"),
+            acme: { ...server("https://ai.example.com/v1"), preset: "acme" },
+          },
+          assignments: assigned
+            ? { [ROLE]: { kind: "http", backendKey: "studio", model: "see" } }
+            : {},
+        },
+        {
+          capabilities: [
+            { role: ROLE, title: "Image descriptions", description: "Describes. At length." },
+            { role: "image-embedder", title: "Image search", description: "Finds pictures." },
+          ],
+          assignmentDisplays: assigned ? { [ROLE]: display("http", "studio", "see") } : {},
+        },
+      ),
+    )
+    .on("GET", "/admin/model-credentials", credentialsAnswer())
+    .on("GET", STATUS, answer)
+    .on("PATCH", "/admin/config", {});
+  const opened = await tests.open("ai");
+  return { ...opened, page: () => opened.ui.act(`model-capability-${ROLE}`) };
+}
+const saved = () => tests.library.to("PATCH", "/admin/config").map(({ body }) => body);
+
+describe("image descriptions", () => {
+  it("say what turning them on does, and how many pictures there are", async () => {
+    const { ui, page } = await open(off, false);
+    expect(ui.get(`model-capability-${ROLE}`).props).toMatchObject({
+      title: "Image descriptions",
+      value: "Not set up",
+    });
+    await page();
+    expect(ui.get("image-descriptions-state").props.kind).toBe("off");
+    expect(ui.text()).toContain("Descriptions are written by AI and can be wrong.");
+    expect(ui.get("image-descriptions-existing").props.text).toContain("1,240 pictures");
+  });
+
+  it("ask before a model is used, and describe existing pictures unless told not to", async () => {
+    const { ui, page } = await open(off, false);
+    await page();
+    await ui.act(`model-backend-${ROLE}-studio`);
+    await ui.act(`model-choice-${ROLE}-studio/see`);
+    expect(ui.get("image-descriptions-confirm").props.title).toBe(
+      "Use see for image descriptions?",
+    );
+    expect(ui.get("image-descriptions-describe-existing").props.value).toBe(true);
+    await ui.act("image-descriptions-cancel");
+    expect(saved()).toEqual([]);
+
+    await ui.act(`model-choice-${ROLE}-studio/see`);
+    await ui.act("image-descriptions-describe-existing", "change", false);
+    await ui.act("image-descriptions-use");
+    expect(saved()).toEqual([
+      {
+        inference: {
+          imageCaptions: { describeExisting: false },
+          assignments: { [ROLE]: "studio/see" },
+        },
+      },
+    ]);
+  });
+
+  it("name who receives the pictures before a service is used", async () => {
+    const { ui, page } = await open({ ...off, images: 0 }, false);
+    await page();
+    await ui.act(`model-backend-${ROLE}-acme`);
+    await ui.act(`model-choice-${ROLE}-acme/see`);
+    expect(ui.get("image-descriptions-confirm").props.title).toBe(
+      "Send small copies of your pictures to ai.example.com?",
+    );
+    expect(ui.text()).toContain("Originals are not sent.");
+    expect(ui.text()).toContain("A description of each picture is written");
+    expect(ui.find("image-descriptions-describe-existing")).toBeUndefined();
+    await ui.act("image-descriptions-use");
+    expect(saved()).toEqual([
+      { inference: { allowRemoteInference: true, assignments: { [ROLE]: "acme/see" } } },
+    ]);
+  });
+
+  it("say so when a model can’t read pictures", async () => {
+    const { ui, page } = await open(off, false);
+    tests.library.on("PATCH", "/admin/config", () => {
+      throw refusal(400);
+    });
+    await page();
+    await ui.act(`model-backend-${ROLE}-studio`);
+    await ui.act(`model-choice-${ROLE}-studio/see`);
+    await ui.act("image-descriptions-use");
+    expect(ui.get("settings-problem").props.title).toBe(
+      "see can’t describe pictures. Choose another model.",
+    );
+  });
+
+  it("show how far they are", async () => {
+    const { ui, page } = await open(state({ state: "describing", described: 310, failed: 2 }));
+    const progress = "310 of 1,240 images described";
+    expect(ui.get(`model-capability-${ROLE}`).props.subtitle).toBe(progress);
+    await page();
+    const { props } = ui.get("image-descriptions-state");
+    expect(props).toMatchObject({ kind: "working", title: progress });
+    expect(props.message).toContain("The model could not describe 2 images.");
+    expect(ui.all().find(({ kind }) => kind === "progress")?.props.value).toBe(0.25);
+  });
+
+  it("are written again only once the owner agrees", async () => {
+    const path = `${STATUS}/redescribe`;
+    tests.library.on("POST", path, {});
+    const { ui, page } = await open(state());
+    await page();
+    await ui.act("image-descriptions-again");
+    expect(ui.get("image-descriptions-again-confirm").props.message).toContain(
+      "a paid service charges for every picture",
+    );
+    await ui.act("image-descriptions-again-confirm", "choose", "cancel");
+    expect(tests.library.to("POST", path)).toEqual([]);
+    await ui.act("image-descriptions-again");
+    await ui.act("image-descriptions-again-confirm", "choose", "confirm");
+    expect(tests.library.to("POST", path)).toHaveLength(1);
+  });
+
+  it("can include the pictures left out at first", async () => {
+    const { ui, page } = await open(state({ describeExisting: false }));
+    await page();
+    await ui.act("image-descriptions-existing-too");
+    expect(saved()).toEqual([{ inference: { imageCaptions: { describeExisting: true } } }]);
+  });
+
+  it("give the reason they can’t be written", async () => {
+    const { ui, page } = await open(state({ state: "unavailable", reason: "No answer." }));
+    await page();
+    expect(ui.get("image-descriptions-state").props).toMatchObject({
+      kind: "attention",
+      message: "No answer.",
+    });
+  });
+
+  it("offer older pictures here too, and outlive the copies they came from", async () => {
+    const PHOTOS = "photos:maya@example.com";
+    tests.library.on("GET", "/admin/image-search", {
+      state: "ready",
+      images: 2,
+      embedded: 2,
+      sources: [{ sourceId: PHOTOS, images: 2, bytes: 900 }],
+      olderPictures: [{ sourceId: PHOTOS, state: "offered" }],
+    });
+    const { app, ui, page } = await open(state());
+    await page();
+    expect(ui.find(`older-pictures-start-${PHOTOS}`)).toBeDefined();
+    app.nav.back();
+    await ui.settle();
+    await ui.act("model-capability-image-embedder");
+    await ui.act(`image-copies-delete-${PHOTOS}`);
+    expect(ui.get("image-copies-delete-confirm").props.message).toContain(
+      "Image descriptions already written stay.",
+    );
+  });
+});
