@@ -18,7 +18,6 @@ const describeExistingPatch = (describeExisting) => ({ inference: { imageCaption
 
 function Explanation({ status }) {
   return html`<div class="cap-detail-hint image-search-about">
-    <p>${t("settings.models.caption.about")}</p>
     <p>${t("settings.models.caption.needs")}</p>
     <p>${t("settings.models.caption.byAi")}</p>
     ${status?.images > 0
@@ -40,18 +39,23 @@ function ProgressBar({ status }) {
   ><span style=${`width: ${percent}%`}></span></div>`;
 }
 
-/** The state of the assigned model: its progress, or why it cannot run. */
-function Status({ status, assignmentReason, busy, onRedescribe, onDescribeExisting }) {
+/**
+ * The state of the assigned model: its progress, or that it cannot run now.
+ * The card above gives the assignment's own reason, so it is not said twice.
+ */
+function Status({ status, assignmentReason, busy, onRedescribe, onRetryFailed, onDescribeExisting }) {
   if (status.state === "unavailable") {
-    // The card above already gives the assignment's own reason.
-    return status.reason && status.reason !== assignmentReason
-      ? html`<div class="cap-detail-warn" role="status">${status.reason}</div>`
-      : null;
+    const described = status.described ?? 0;
+    return html`<div class="image-search-status" role="status">
+      <strong>${t("settings.models.caption.unavailable")}</strong>
+      ${described > 0 ? html`<p>${t("settings.models.caption.ready", { count: described, images: formatNumber(described) })}</p>` : null}
+      ${status.reason && status.reason !== assignmentReason ? html`<p class="cap-detail-desc">${status.reason}</p>` : null}
+    </div>`;
   }
   return html`<div class="image-search-status">
     <div class="image-search-line">
       <strong role="status">${imageCaptionsProgressText(status)}</strong>
-      ${status.images > 0
+      ${status.state === "ready" && status.images > 0
         ? html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${onRedescribe}>${t("settings.models.caption.redescribe")}</button>`
         : null}
     </div>
@@ -64,7 +68,14 @@ function Status({ status, assignmentReason, busy, onRedescribe, onDescribeExisti
         </div>`
       : null}
     ${status.nothing > 0 ? html`<p>${t("settings.models.caption.nothing", { count: status.nothing, images: formatNumber(status.nothing) })}</p>` : null}
-    ${status.failed > 0 ? html`<p>${t("settings.models.caption.failed", { count: status.failed, images: formatNumber(status.failed) })}</p>` : null}
+    ${status.failed > 0
+      ? html`<div class="image-search-line">
+          <p>${t("settings.models.caption.failed", { count: status.failed, images: formatNumber(status.failed) })}</p>
+          ${status.state === "ready" && status.retriesFailed === true
+            ? html`<button type="button" class="btn-tiny" disabled=${busy} onClick=${onRetryFailed}>${t("settings.models.caption.retryFailed")}</button>`
+            : null}
+        </div>`
+      : null}
     ${status.recipient && status.model ? html`<p>${t("settings.models.image.remoteNote", { recipient: status.recipient, model: status.model })}</p>` : null}
     <p>${t("settings.models.caption.byAi")}</p>
   </div>`;
@@ -95,6 +106,10 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
     await redescribeImages();
     return t("settings.models.caption.redescribeStarted");
   }, t("settings.models.image.reembedError"), "describing");
+  const retryFailed = () => run(async () => {
+    await redescribeImages({ onlyFailed: true });
+    return null;
+  }, t("settings.models.image.reembedError"));
   const describeExisting = () => run(async () => {
     const res = await patchAdminConfig(describeExistingPatch(true));
     if (!res.ok) throw new Error(t("settings.models.caption.newOnlyError"));
@@ -109,11 +124,12 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
           assignmentReason=${assignmentReason}
           busy=${busy}
           onRedescribe=${() => setAsking(true)}
+          onRetryFailed=${retryFailed}
           onDescribeExisting=${describeExisting}
         />`}
     ${!status && failed ? html`<div class="cap-detail-warn" role="alert">${t("settings.models.caption.loadError")}</div>` : null}
     ${message && (!message.whileState || message.whileState === status?.state) ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
-    <${OlderPictures} imageSearch=${imageSearch} />
+    ${!status || status.state === "off" ? null : html`<${OlderPictures} imageSearch=${imageSearch} />`}
     <${ConfirmModal}
       open=${asking}
       title=${t("settings.models.caption.redescribeTitle")}
@@ -126,18 +142,18 @@ export function ImageCaptionsSection({ imageCaptions, imageSearch, assignmentRea
   </div>`;
 }
 
-function ExistingPictures({ images, initial, onChange }) {
+function ExistingPictures({ images, initial, charges, onChange }) {
   const [checked, setChecked] = useState(initial);
   return html`<div class="caption-existing">
-    <p>${t("settings.models.caption.existing", { count: images, images: formatNumber(images) })}</p>
     <label class="caption-existing-choice">
       <input
         type="checkbox"
         checked=${checked}
         onChange=${(event) => { setChecked(event.currentTarget.checked); onChange(event.currentTarget.checked); }}
       />
-      <span>${t("settings.models.caption.describeExisting")}<small>${t("settings.models.caption.describeExistingHint")}</small></span>
+      <span>${t("settings.models.caption.describeExistingCount", { count: images, images: formatNumber(images) })}<small>${t("settings.models.caption.describeExistingHint")}</small></span>
     </label>
+    ${charges ? html`<p>${t("settings.models.image.charges")}</p>` : null}
   </div>`;
 }
 
@@ -159,8 +175,8 @@ export function captionAssignment({ status, model, recipient, allowsRemote }) {
         ${recipient ? html`<p>${t("settings.models.caption.remoteBody", { recipient })}</p>` : null}
         <p>${t("settings.models.caption.assignBody")} ${t("settings.models.caption.byAi")}</p>
         ${images > 0
-          ? html`<${ExistingPictures} images=${images} initial=${describeExisting} onChange=${(value) => { describeExisting = value; }} />`
-          : null}
+          ? html`<${ExistingPictures} images=${images} initial=${describeExisting} charges=${Boolean(recipient)} onChange=${(value) => { describeExisting = value; }} />`
+          : recipient ? html`<p>${t("settings.models.image.charges")}</p>` : null}
         ${recipient && !allowsRemote ? html`<p>${t("settings.models.image.remotePermission")}</p>` : null}
       `,
       confirmLabel: t(recipient ? "settings.models.image.remoteConfirm" : "settings.models.caption.assignConfirm"),

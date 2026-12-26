@@ -52,20 +52,24 @@ export function DocumentPreview({ preview, title }) {
   `;
 }
 
+/** The document types whose picture is a page, read from its top. */
+const PAGES = new Set(["webpage", "web-page"]);
+
 /**
  * A small thumbnail of a document's `preview`, for lists and strips. Renders
  * `fallback` (or nothing) when the document has no usable preview, and also
  * when the image fails to load — a preview deleted since the list was read
  * shows the placeholder rather than a broken image, and `onError` lets the
  * caller drop whatever room it kept for the image. Sizing belongs to
- * `className`; the image is cropped to fill it.
+ * `className`; the image is cropped to fill it, around its middle unless
+ * `documentType` says it shows a page.
  */
-export function PreviewThumbnail({ preview, alt = "", className = "", fallback = null, onError }) {
+export function PreviewThumbnail({ preview, documentType, alt = "", className = "", fallback = null, onError }) {
   const src = previewSrc(preview);
   const [failedSrc, setFailedSrc] = useState(null);
   if (!src || failedSrc === src) return fallback;
   return html`<img
-    class=${`preview-thumb ${className}`.trim()}
+    class=${["preview-thumb", PAGES.has(documentType) ? "preview-thumb-page" : "", className].filter(Boolean).join(" ")}
     src=${src}
     alt=${alt}
     loading="lazy"

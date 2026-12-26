@@ -10,6 +10,7 @@ import { ContentPasses } from "./content-passes.js";
 
 let host: HTMLElement;
 const onStop = vi.fn();
+const onRetry = vi.fn();
 
 beforeEach(() => {
   const parsed = parseHTML("<html><body><main></main></body></html>");
@@ -17,6 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("window", parsed.window);
   host = document.querySelector("main")!;
   onStop.mockClear();
+  onRetry.mockClear();
 });
 afterEach(async () => {
   await act(() => render(null, host));
@@ -26,7 +28,7 @@ afterEach(async () => {
 async function show(contentPasses: object[], more: object = {}) {
   const source = { id: "mail-synth:local", enabled: true, contentPasses, ...more };
   await act(() =>
-    render(h(ContentPasses, { source, label: "Mail", busy: false, onStop }), host),
+    render(h(ContentPasses, { source, label: "Mail", busy: false, onStop, onRetry }), host),
   );
   return [...host.querySelectorAll(".source-content-pass")];
 }
@@ -55,11 +57,24 @@ test("shows what is under way or stopped early, and nothing that is offered or d
 test("a failed one, a paused source and a source read as a whole", async () => {
   const [failed] = await show([{ content: "pdfs", state: "failed" }]);
   expect(failed!.textContent).toContain("It stopped before the end.");
-  expect(failed!.querySelector("button")).toBeNull();
+  const retry = failed!.querySelector("button")!;
+  expect(retry.getAttribute("aria-label")).toBe("Try “Only PDFs” again for Mail");
+  await act(() => void retry.dispatchEvent(new window.Event("click")));
+  expect(onRetry).toHaveBeenCalledExactlyOnceWith("pdfs");
+  const [explained] = await show([
+    { content: "pdfs", state: "failed", failed: 3, reason: "The server closed the connection." },
+  ]);
+  expect(explained!.textContent).toContain(
+    "It stopped before the end: The server closed the connection.",
+  );
+  expect(explained!.textContent).toContain("The PDFs already fetched are kept.");
+  expect(explained!.textContent).toContain("3 PDFs could not be fetched.");
   const [paused] = await show([{ content: "pdfs", state: "waiting" }], { enabled: false });
   expect(paused!.textContent).toContain("The source is paused.");
   const [whole] = await show([{ content: "pdfs", state: "running" }], {
     resyncContents: [{ content: "pdfs", narrow: false }],
   });
   expect(whole!.querySelector("button")).toBeNull();
+  expect(whole!.textContent).toContain("Reading everything again for PDFs");
+  expect(whole!.textContent).toContain("can't be stopped");
 });

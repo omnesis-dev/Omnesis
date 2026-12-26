@@ -2439,8 +2439,11 @@ a:hover { text-decoration: underline; }
 .preview-thumb {
   display: block;
   object-fit: cover;
-  object-position: center top;
   background: var(--bg-tertiary);
+}
+/* A web page begins at its top; a photo's subject is in the middle. */
+.preview-thumb-page {
+  object-position: center top;
 }
 
 /* The files a document carries, as a row of tiles above its text. */
@@ -10233,6 +10236,11 @@ div.source-activity-popover-link:hover {
   font-weight: 600;
 }
 
+.source-content-pass small {
+  display: block;
+  font-size: inherit;
+}
+
 /* Member picker modal — the device list between title and actions. */
 .member-picker-list {
   display: flex;
@@ -10364,12 +10372,14 @@ div.source-activity-popover-link:hover {
   padding: 2px 8px;
   font-size: 10px;
 }
-.sources-actions-v2 .btn-tiny.danger {
+.sources-actions-v2 .btn-tiny.danger,
+.image-search-copies .btn-tiny.danger {
   background: transparent;
   color: var(--danger);
   border-color: rgba(248, 81, 73, 0.4);
 }
-.sources-actions-v2 .btn-tiny.danger:hover {
+.sources-actions-v2 .btn-tiny.danger:hover,
+.image-search-copies .btn-tiny.danger:hover {
   background: var(--action-danger);
   color: var(--on-danger);
   border-color: var(--danger);

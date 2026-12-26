@@ -23,8 +23,8 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function show(indexer) {
-  render(h(IndexerWarmingCard, { readiness: { indexer } }), host);
+function show(indexer, imageSearch) {
+  render(h(IndexerWarmingCard, { readiness: { indexer }, imageSearch }), host);
 }
 
 it("explains keyword-only search and links directly to embedding settings", () => {
@@ -42,6 +42,13 @@ it("explains keyword-only search and links directly to embedding settings", () =
   expect(link.getAttribute("href")).toBe("/portal/settings/models/embedder");
   link.click();
   expect(navigate).toHaveBeenCalledExactlyOnceWith("/portal/settings/models/embedder");
+});
+
+it("speaks of text alone while pictures are searched by what they show", () => {
+  const indexer = { status: "disabled", reason: "keyword indexing active", keywordIndexingActive: true };
+  show(indexer, true);
+  expect(host.textContent).toContain("Text is searched by keyword only");
+  expect(host.textContent).not.toContain("Keyword-only search");
 });
 
 it("offers setup when the assigned model file is missing", () => {

@@ -8,39 +8,71 @@ import { html } from "htm/preact";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 
-const TITLES = { pictures: "sources.resync.picturesTitle", pdfs: "sources.resync.pdfsTitle" };
+const COPY = {
+  pictures: {
+    title: "sources.resync.picturesTitle",
+    whole: "sources.pass.wholePictures",
+    kept: "settings.models.older.fetchedKept",
+    unread: "settings.models.older.unreadable",
+  },
+  pdfs: {
+    title: "sources.resync.pdfsTitle",
+    whole: "sources.pass.wholePdfs",
+    kept: "sources.pass.pdfsKept",
+    unread: "sources.pass.pdfsUnread",
+  },
+};
 
-function progressOf({ state, seen = 0, added = 0 }, paused) {
-  if (state === "failed") return t("settings.models.older.failed");
-  if (paused) return t("settings.models.older.paused");
-  if (state === "waiting") return t("settings.models.older.waiting");
-  return t("sources.pass.running", { seen: formatNumber(seen), added: formatNumber(added) });
+/** What to say about a pass, one sentence or two at a time. */
+function linesOf({ content, state, reason, seen = 0, added = 0, failed = 0 }, { paused, whole }) {
+  const copy = COPY[content];
+  if (state === "failed") {
+    return [
+      reason
+        ? t("settings.models.older.failedReason", { reason })
+        : t("settings.models.older.failed"),
+      reason ? t(copy.kept) : null,
+      failed > 0 ? t(copy.unread, { count: failed, failed: formatNumber(failed) }) : null,
+    ].filter(Boolean);
+  }
+  const progress = paused
+    ? t("settings.models.older.paused")
+    : state === "waiting"
+      ? t("settings.models.older.waiting")
+      : t("sources.pass.running", { seen: formatNumber(seen), added: formatNumber(added) });
+  return whole ? [progress, t("settings.models.older.wholeRunning")] : [progress];
 }
 
-/** `source` is a Sources row; `onStop(content)` stops one pass. */
-export function ContentPasses({ source, label, busy, onStop }) {
+/** `source` is a Sources row; `onStop(content)` stops one pass, `onRetry(content)` reads it again. */
+export function ContentPasses({ source, label, busy, onStop, onRetry }) {
   const passes = (source.contentPasses ?? []).filter(
     ({ content, state }) =>
-      Object.hasOwn(TITLES, content) && ["waiting", "running", "failed"].includes(state),
+      Object.hasOwn(COPY, content) && ["waiting", "running", "failed"].includes(state),
   );
   return passes.map((pass) => {
-    const title = t(TITLES[pass.content]);
+    const failed = pass.state === "failed";
+    const name = t(COPY[pass.content].title);
     // A source read as a whole cannot be stopped halfway.
     const narrow = source.resyncContents?.find(({ content }) => content === pass.content)?.narrow;
-    const stops = pass.state !== "failed" && narrow !== false;
-    return html`<div class="source-content-pass" role="status" key=${pass.content}>
-      <span><strong>${title}</strong> ${progressOf(pass, source.enabled === false)}</span>
-      ${stops
-        ? html`<button
-            type="button"
-            class="btn-tiny"
-            disabled=${busy}
-            aria-label=${t("sources.pass.stopAria", { content: title, source: label })}
-            onClick=${() => onStop(pass.content)}
-          >
-            ${t("settings.models.older.stop")}
-          </button>`
-        : null}
+    const whole = narrow === false;
+    const title = whole && !failed ? t(COPY[pass.content].whole) : name;
+    const [first, ...rest] = linesOf(pass, { paused: source.enabled === false, whole });
+    const button = (onClick, text, aria) => html`<button
+      type="button"
+      class="btn-tiny"
+      disabled=${busy}
+      aria-label=${t(aria, { content: name, source: label })}
+      onClick=${() => onClick(pass.content)}
+    >
+      ${t(text)}
+    </button>`;
+    return html`<div class="source-content-pass" key=${pass.content}>
+      <span role="status"><strong>${title}</strong> ${first}${rest.map((line) => html`<small key=${line}>${line}</small>`)}</span>
+      ${failed
+        ? button(onRetry, "settings.models.older.again", "sources.pass.againAria")
+        : whole
+          ? null
+          : button(onStop, "settings.models.older.stop", "sources.pass.stopAria")}
     </div>`;
   });
 }

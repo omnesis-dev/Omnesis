@@ -242,7 +242,7 @@ export function DocumentList({ documents, peopleByDoc, onRequestDelete, manageDa
             class="source-recent-item"
             onClick=${() => navigate("/portal/doc/" + encodeURIComponent(doc.id))}
           >
-            <${PreviewThumbnail} preview=${doc.preview} className="source-recent-item-thumb" fallback=${thumbSlot} />
+            <${PreviewThumbnail} preview=${doc.preview} documentType=${doc.documentType} className="source-recent-item-thumb" fallback=${thumbSlot} />
             <div class="source-recent-item-main">
               <span class="source-recent-item-title">${doc.title || t("sources.recent.untitled")}</span>
               ${doc.contentPreview &&

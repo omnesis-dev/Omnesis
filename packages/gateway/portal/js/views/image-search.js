@@ -6,14 +6,13 @@
 // themselves by source, with the ways to delete them or embed them again.
 
 import { html } from "htm/preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { deleteSourcePreviews, getAdminSources, reembedImages } from "../api.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { sourceIcon, sourceLabel } from "../lib/format.js";
 import { imageSearchProgressText } from "../lib/image-search.js";
 import { t } from "../lib/i18n.js";
-import { formatNumber } from "../lib/locale-format.js";
-import { formatBytes } from "../lib/model-format.js";
+import { formatByteSize, formatNumber } from "../lib/locale-format.js";
 import { sourceAccountOf } from "../lib/source-id.js";
 import { OlderPictures } from "./older-pictures.js";
 
@@ -34,9 +33,7 @@ export function ImageModelSteps() {
 
 function Explanation() {
   return html`<div class="cap-detail-hint image-search-about">
-    <p>${t("settings.models.image.about")}</p>
     <${ImageModelSteps} />
-    <p>${t("settings.models.image.textUnaffected")}</p>
   </div>`;
 }
 
@@ -75,13 +72,13 @@ function Status({ status, assignmentReason, busy, onReembed }) {
   </div>`;
 }
 
-function Copies({ status, busy, onDelete }) {
+function Copies({ status, busy, onDelete, headingRef }) {
   const sources = (status.sources ?? []).filter((source) => source.images > 0);
   if (sources.length === 0) return null;
   return html`<section class="image-search-copies">
     <div class="image-search-line">
-      <h3>${t("settings.models.image.copiesTitle")}</h3>
-      <span class="image-search-size">${formatBytes(status.bytes)}</span>
+      <h3 ref=${headingRef} tabindex="-1">${t("settings.models.image.copiesTitle")}</h3>
+      <span class="image-search-size">${formatByteSize(status.bytes)}</span>
     </div>
     <p class="cap-detail-desc">${t("settings.models.image.copiesDesc")}</p>
     <ul>
@@ -95,7 +92,7 @@ function Copies({ status, busy, onDelete }) {
             ${account && account !== "local" ? html`<small>${account}</small>` : null}
           </span>
           <span class="image-search-count">
-            ${t("settings.models.image.count", { count: source.images, images: formatNumber(source.images) })} · ${formatBytes(source.bytes)}
+            ${t("settings.models.image.count", { count: source.images, images: formatNumber(source.images) })} · ${formatByteSize(source.bytes)}
           </span>
           <button
             type="button"
@@ -124,13 +121,18 @@ function usePushedSources() {
   return ids;
 }
 
-/** `keepsDescriptions` says the gateway writes descriptions, which outlive the copies they came from. */
-export function ImageSearchSection({ imageSearch, assignmentReason = null, keepsDescriptions = false }) {
+/**
+ * `keepsDescriptions` says the gateway writes descriptions, which outlive the
+ * copies they came from; `describes` that a model is chosen for them.
+ */
+export function ImageSearchSection({ imageSearch, assignmentReason = null, keepsDescriptions = false, describes = false }) {
   const { status, failed, refresh } = imageSearch;
   const [asking, setAsking] = useState(null); // null | { kind: "reembed" } | { kind: "delete", source }
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null); // { error: boolean, text, whileState? }
   const pushed = usePushedSources();
+  const copiesHeading = useRef(null);
+  const page = useRef(null);
 
   if (!status) {
     return html`<${Explanation} />
@@ -155,19 +157,23 @@ export function ImageSearchSection({ imageSearch, assignmentReason = null, keeps
     await reembedImages();
     return t("settings.models.image.reembedStarted");
   }, t("settings.models.image.reembedError"), "indexing");
-  const deleteCopies = (source) => run(async () => {
-    const { deleted } = await deleteSourcePreviews(source.sourceId);
-    return t("settings.models.image.deleted", { count: deleted, images: formatNumber(deleted) });
-  }, t("settings.models.image.deleteError"));
+  const deleteCopies = async (source) => {
+    await run(async () => {
+      const { deleted } = await deleteSourcePreviews(source.sourceId);
+      return t("settings.models.image.deleted", { count: deleted, images: formatNumber(deleted) });
+    }, t("settings.models.image.deleteError"));
+    // The pressed row is gone, and with the last one the whole list.
+    (copiesHeading.current ?? page.current)?.focus();
+  };
 
   const deleting = asking?.kind === "delete" ? asking.source : null;
-  return html`<div class="image-search">
+  return html`<div class="image-search" ref=${page} tabindex="-1">
     ${status.state === "off"
       ? html`<${Explanation} />`
       : html`<${Status} status=${status} assignmentReason=${assignmentReason} busy=${busy} onReembed=${() => setAsking({ kind: "reembed" })} />`}
     ${message && (!message.whileState || message.whileState === status?.state) ? html`<div class=${message.error ? "cap-detail-warn" : "cap-detail-hint"} role=${message.error ? "alert" : "status"}>${message.text}</div>` : null}
-    <${Copies} status=${status} busy=${busy} onDelete=${(source) => setAsking({ kind: "delete", source })} />
-    <${OlderPictures} imageSearch=${imageSearch} />
+    <${Copies} status=${status} busy=${busy} headingRef=${copiesHeading} onDelete=${(source) => setAsking({ kind: "delete", source })} />
+    <${OlderPictures} imageSearch=${imageSearch} modelChosen=${status.state !== "off" || describes} />
     ${status.olderPictures ? null : html`<p class="cap-detail-hint">${t("settings.models.image.phonePhotos")}</p>`}
     <${ConfirmModal}
       open=${asking !== null}
@@ -177,7 +183,8 @@ export function ImageSearchSection({ imageSearch, assignmentReason = null, keeps
             t(pushed.has(deleting.sourceId) ? "settings.models.image.deleteBodyDevice" : "settings.models.image.deleteBody"),
             keepsDescriptions ? t("settings.models.caption.deleteKeeps") : null,
           ].filter(Boolean).join(" ")
-        : t("settings.models.image.reembedBody")}
+        : html`<p>${t("settings.models.image.reembedBody")}</p>
+            ${status.remote ? html`<p>${t("settings.models.image.charges")}</p>` : null}`}
       confirmLabel=${deleting ? t("settings.models.image.delete") : t("settings.models.image.reembedConfirm")}
       cancelLabel=${t("settings.models.keyForm.cancel")}
       destructive=${deleting !== null}
@@ -193,6 +200,7 @@ export function remoteImageConfirmation({ recipient, allowsRemote }) {
     title: t("settings.models.image.remoteTitle", { recipient }),
     body: html`
       <p>${t("settings.models.image.remoteBody", { recipient })}</p>
+      <p>${t("settings.models.image.charges")}</p>
       ${allowsRemote ? null : html`<p>${t("settings.models.image.remotePermission")}</p>`}
     `,
     confirmLabel: t("settings.models.image.remoteConfirm"),

@@ -428,6 +428,7 @@ function EventBody({ event, isAttachment, annotations, hideRelations, visibleDoc
       : null}
     <${PreviewThumbnail}
       preview=${previews?.[doc.documentId]}
+      documentType=${doc.documentType}
       alt=${t("content.docPreview.alt", { title: doc.title || t("content.docPreview.thisDocument") })}
       className="timeline-preview"
     />

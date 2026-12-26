@@ -49,6 +49,32 @@ describe("runtimes of the gateway's operating system", () => {
 });
 
 describe("buildModelPickerOptions", () => {
+  it("puts what can be used now before what still needs a key or an address", () => {
+    const opts = buildModelPickerOptions(
+      overview({
+        inference: {
+          backends: {
+            studio: { type: "http", status: "ok", modelRoles: { chat: ["agent"] } },
+            groq: { type: "http", status: "ok", modelRoles: { chat: ["agent"] } },
+          },
+        },
+      }),
+      "agent",
+    );
+    expect(opts.map((o: { kind: string; id?: string }) => o.id ?? o.kind)).toEqual([
+      "local", "groq", "studio", "openai", "anthropic", "add-custom",
+    ]);
+  });
+
+  it("offers a provider that only transcribes for transcription alone", () => {
+    const speech = { id: "speech-example", name: "Speech Example", defaultUrl: "https://speech.example.com", transcription: { protocol: "assemblyai" } };
+    const data = overview({ presets: [...PRESETS, speech] });
+    const ids = (role: string) => buildModelPickerOptions(data, role).map((o: { id?: string }) => o.id);
+    expect(ids("transcriber")).toContain("speech-example");
+    expect(ids("image-captioner")).not.toContain("speech-example");
+    expect(ids("agent")).not.toContain("speech-example");
+  });
+
   it("image descriptions: Anthropic, and never the bundled chat models, which read no pictures", () => {
     const kinds = buildModelPickerOptions(overview(), "image-captioner").map((o: { kind: string }) => o.kind);
     expect(kinds).toEqual(["preset", "preset", "anthropic", "add-custom"]);
@@ -105,14 +131,7 @@ describe("buildModelPickerOptions", () => {
       }),
       "agent",
     );
-    expect(opts.map((o: { kind: string }) => o.kind)).toEqual([
-      "local",
-      "preset",
-      "preset",
-      "codex",
-      "anthropic",
-      "add-custom",
-    ]);
+    expect(opts.map((o: { kind: string }) => o.kind)).toEqual(["local", "codex", "preset", "preset", "anthropic", "add-custom"]);
     expect(opts.find((o: { kind: string }) => o.kind === "codex")).toMatchObject({
       configured: true,
       fitCount: 2,
@@ -137,14 +156,7 @@ describe("buildModelPickerOptions", () => {
       }),
       "privacy-reviewer",
     );
-    expect(opts.map((o: { kind: string }) => o.kind)).toEqual([
-      "local",
-      "preset",
-      "preset",
-      "codex",
-      "anthropic",
-      "add-custom",
-    ]);
+    expect(opts.map((o: { kind: string }) => o.kind)).toEqual(["local", "codex", "preset", "preset", "anthropic", "add-custom"]);
   });
 
   it("background-agent offers local, Anthropic and Codex overrides; non-chat capabilities do not", () => {
@@ -205,15 +217,7 @@ describe("buildModelPickerOptions", () => {
       }),
       "watch-judge",
     );
-    expect(opts.map((o: { kind: string }) => o.kind)).toEqual([
-      "local",
-      "preset",
-      "preset",
-      "custom",
-      "codex",
-      "anthropic",
-      "add-custom",
-    ]);
+    expect(opts.map((o: { kind: string }) => o.kind)).toEqual(["local", "custom", "codex", "preset", "preset", "anthropic", "add-custom"]);
     expect(opts.find((o: { kind: string }) => o.kind === "custom").fitCount).toBe(1);
   });
 
@@ -345,13 +349,7 @@ describe("buildAddBackendOptions", () => {
         },
       }),
     );
-    expect(opts.map((o: { kind: string }) => o.kind)).toEqual([
-      "preset",
-      "preset",
-      "anthropic",
-      "codex",
-      "add-custom",
-    ]);
+    expect(opts.map((o: { kind: string }) => o.kind)).toEqual(["preset", "preset", "anthropic", "codex", "add-custom"]);
     expect(opts.find((o: { kind: string }) => o.kind === "codex")).toMatchObject({
       configured: false,
       loggedIn: false,
@@ -381,7 +379,7 @@ describe("Claude Code options", () => {
       }),
       "agent",
     );
-    expect(opts.map((o: { kind: string }) => o.kind)).toEqual(["local", "preset", "preset", "codex", "claude-code", "anthropic", "add-custom"]);
+    expect(opts.map((o: { kind: string }) => o.kind)).toEqual(["local", "codex", "claude-code", "preset", "preset", "anthropic", "add-custom"]);
     expect(opts.find((o: { kind: string }) => o.kind === "claude-code")).toMatchObject({ configured: true, fitCount: 2, loggedIn: true });
   });
 
@@ -484,6 +482,14 @@ describe("httpBackendModelSummary", () => {
   it("counts the role's models on a backend that lists them", () => {
     expect(httpBackendModelSummary({ status: "ok", fitCount: 1 })).toBe("1 model");
     expect(httpBackendModelSummary({ status: "ok", fitCount: 0 })).toBe("0 models");
+  });
+
+  it("says a backend has models when none of them is known to serve the role", () => {
+    const opts = buildModelPickerOptions(
+      overview({ inference: { backends: { studio: { type: "http", status: "ok", modelRoles: { a: ["agent"], b: ["agent"] } } } } }),
+      "embedder",
+    );
+    expect(httpBackendModelSummary(opts.find((o: { kind: string }) => o.kind === "custom"))).toBe("2 models, none recognized");
   });
 
   it("says a backend that answers without a model list doesn't list them, instead of none", () => {
