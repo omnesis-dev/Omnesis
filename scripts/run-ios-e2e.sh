@@ -217,16 +217,12 @@ node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" \
   /tmp/omnesis-ios-audio-capture-test.json \
   "${LIVE_SOURCES[@]/%/.swift}"
 
-# The simulator's networking sometimes takes the app down while screens load
-# (#2273), so a failed screen test starts over, at most twice. One that fails
-# every time still fails the run.
 echo "→ Running the app's screens against the gateway…"
 node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui.log" -- test \
   -project Omnesis.xcodeproj \
   -scheme OmnesisLiveUITests \
   -destination "$DEST" \
   "${PACKAGE_FLAGS[@]}" \
-  -retry-tests-on-failure -test-iterations 3 \
   -resultBundlePath "$RESULT_DIR/live-ui.xcresult"
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live-ui.xcresult" \
   >"$RESULT_DIR/ui-tests.json"
