@@ -113,7 +113,10 @@ struct SourceSetupView: View {
 
     @ViewBuilder private var step: some View {
         if flow.descriptor.hasCompanionGuide {
-            SourceCompanionGuideView(descriptor: flow.descriptor, openLink: { store.openBrowser($0) }, openPortal: { store.openPortal() })
+            SourceCompanionGuideView(
+                descriptor: flow.descriptor, openLink: { store.openBrowser($0) },
+                openPortal: { store.openPortal() }, safariCapture: store.safariCapture
+            )
         } else if flow.needsAccess, flow.descriptorDeviceId == flow.deviceId, flow.descriptor.permissionRequirements?.isEmpty != true {
             DesktopCollectionAccessCard(
                 flow: flow.access,

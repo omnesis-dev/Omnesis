@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { CATALOG, type AutoLocalRole } from "@omnesis/core";
 import { LocalModelSetup, type LocalModelSetupDeps } from "./local-model-setup.js";
 
@@ -13,6 +13,7 @@ function harness(saved: Partial<Record<AutoLocalRole, string | null>> = {}, memo
   const downloading = new Set<string>();
   const installs: string[] = [];
   const deps: LocalModelSetupDeps = {
+    nativeOcr: vi.fn<LocalModelSetupDeps["nativeOcr"]>().mockResolvedValue(undefined),
     assignment: (role) => assignments[role],
     assignIfUnassigned: (role, value) => {
       if (assignments[role] !== undefined) return Promise.resolve(false);
@@ -32,7 +33,14 @@ function harness(saved: Partial<Record<AutoLocalRole, string | null>> = {}, memo
       downloading.add(id);
     },
   };
-  return { setup: new LocalModelSetup(deps), assignments, installed, downloading, installs };
+  return {
+    setup: new LocalModelSetup(deps),
+    assignments,
+    installed,
+    downloading,
+    installs,
+    nativeOcr: vi.mocked(deps.nativeOcr),
+  };
 }
 
 describe("automatic private models", () => {
@@ -68,6 +76,37 @@ describe("automatic private models", () => {
     expect(h.assignments.transcriber).toBe("local/whisper-large-v3-turbo");
     expect(h.setup.status().transcriber).toBeUndefined();
   });
+
+  test.each(["apple-vision", "tesseract"] as const)(
+    "assigns the available %s runtime without a download and retries after unavailability",
+    async (runtime) => {
+      const h = harness({ transcriber: null });
+      await h.setup.run();
+      expect(h.setup.status().ocr?.state).toBe("unavailable");
+      h.nativeOcr.mockResolvedValue(runtime);
+      await h.setup.run();
+      expect(h.assignments.ocr).toBe(runtime);
+      expect(h.setup.status().ocr).toBeUndefined();
+      expect(h.installs).toEqual([]);
+    },
+  );
+
+  test.each([null, "custom/vision"])(
+    "preserves an OCR choice of %s before or during setup",
+    async (ocr) => {
+      const existing = harness({ ocr });
+      await existing.setup.run();
+      expect(existing.nativeOcr).not.toHaveBeenCalled();
+      expect(existing.assignments.ocr).toBe(ocr);
+      const h = harness({ transcriber: null });
+      h.nativeOcr.mockImplementation(async () => {
+        h.assignments.ocr = ocr;
+        return "apple-vision";
+      });
+      await h.setup.run();
+      expect(h.assignments.ocr).toBe(ocr);
+    },
+  );
 
   test("an 8 GB Mac sets up the smaller model", async () => {
     const h = harness({}, 8);

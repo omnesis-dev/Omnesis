@@ -120,6 +120,26 @@ final class DesktopSourceHealthMonitorTests: XCTestCase {
         XCTAssertEqual(coverage.detail, "The app deletes old notes on its own. Nothing needs doing.")
     }
 
+    func testInitialHealthFailureWaitsForRetryAndThenReportsUntilRecovery() async throws {
+        let monitor = DesktopSourceHealthMonitor()
+        let api = try api()
+        let observation = Task { await monitor.observe(api: api, refreshInterval: .milliseconds(20)) }
+        defer { observation.cancel() }
+        try await request().reply(state: "error", status: 503)
+        let retry = try await request()
+        XCTAssertFalse(monitor.loaded)
+        XCTAssertNil(monitor.failure)
+        retry.reply(state: "error", status: 503)
+        let recovery = try await request()
+        XCTAssertNotNil(monitor.failure)
+        recovery.reply(state: "needs-auth")
+        try await waitUntil { monitor.loaded }
+        XCTAssertNil(monitor.failure)
+        XCTAssertEqual(monitor.statuses["invented:example"]?.needsAttention, true)
+        observation.cancel()
+        await observation.value
+    }
+
     func testFailedRefreshNeverPresentsRetainedSuccessAsCurrent() async throws {
         let monitor = DesktopSourceHealthMonitor()
         let api = try api()

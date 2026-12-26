@@ -176,7 +176,7 @@ import {
   scheduleTranscriptionVocabulary,
 } from "./scheduler/tasks/transcription-vocabulary.js";
 import { appleRuntimes } from "./apple/native-runtimes.js";
-import { OcrService } from "./ocr/index.js";
+import { availableNativeOcr, OcrService } from "./ocr/index.js";
 import { ConfigBootError, ConfigStore, defaultConfigPath } from "./config-store.js";
 import { ManagedInstallationService } from "./http/services/ManagedInstallationService.js";
 import { OperatorInstructionsStore } from "./instructions/store.js";
@@ -2213,6 +2213,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         isInstalled: (id) => modelManager.isInstalled(id),
         isDownloading: (id) => modelManager.isDownloading(id),
         install: (id) => void modelManager.install(id),
+        nativeOcr: availableNativeOcr,
         runtimeAvailable: async (role) => role !== "transcriber" || whisperDepsAvailable(),
       })
     : undefined;
@@ -2220,10 +2221,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   const resumingModels = localModelSetup?.plannedModelIds() ?? new Set<string>();
   await modelManager.reconcileOnStartup({ keepPartial: (id) => resumingModels.has(id) });
   complete("models");
-  if (localModelSetup) {
-    void localModelSetup.run();
-    setInterval(() => void localModelSetup.run(), 10 * 60_000).unref();
-  }
   phase("services");
 
   // Per-capability model history for the picker's "Recently used" section.
@@ -3994,6 +3991,13 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   configStore.onChange((_before, after) => {
     inferenceRegistry.loadConfig(after);
   });
+
+  // An installed model or native OCR can be assigned immediately. Start
+  // after subscribing so the first assignment works without a restart.
+  if (localModelSetup) {
+    void localModelSetup.run();
+    setInterval(() => void localModelSetup.run(), 10 * 60_000).unref();
+  }
 
   // Re-verify the transcriber when its assignment or any backend changes, so
   // the role's "configured, but unavailable" reason is current and the log says

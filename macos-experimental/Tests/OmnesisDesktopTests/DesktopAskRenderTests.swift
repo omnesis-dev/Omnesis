@@ -290,12 +290,17 @@ final class DesktopAskRenderTests: XCTestCase {
             providerLabel: "Example AI",
             modelName: "Fictional Model",
             available: true,
-            configured: true
+            configured: true,
+            confidential: true
         )
         try await DesktopSnapshotRenderer.render(
-            AskModelHeader(model: model, centered: true).padding(12).environment(artwork).omnesisTheme()
+            VStack {
+                AskModelHeader(model: model, centered: true)
+                AskModelHeader(model: model, next: true)
+            }
+            .padding(12).environment(artwork).omnesisTheme()
                 .background(DesktopTheme.canvas),
-            name: "ask-model-header", size: CGSize(width: 320, height: 48)
+            name: "ask-model-header", size: CGSize(width: 380, height: 88)
         )
     }
 

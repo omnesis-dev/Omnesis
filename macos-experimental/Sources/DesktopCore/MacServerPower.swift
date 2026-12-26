@@ -7,6 +7,8 @@ import Foundation
 public struct DesktopMacServerPowerObservation: Equatable, Sendable {
     public enum Status: Equatable, Sendable { case ready, sleepEnabled, onBattery, unavailable }
     public let status: Status
+    /// The adapter policy can already be set even while the Mac is running on battery.
+    public let staysAwakeOnPower: Bool
     /// Whether this Mac has a battery profile, so a closed lid puts it to sleep without an external display.
     public let laptop: Bool
     /// "Start up automatically after a power failure", when the hardware offers it; nil when it doesn't
@@ -46,7 +48,11 @@ public struct DesktopMacServerPowerObservation: Equatable, Sendable {
         }
     }
 
-    public init(status: Status, laptop: Bool = false, autoRestart: Bool? = nil, restart: Restart? = nil) {
+    public init(
+        status: Status, laptop: Bool = false, autoRestart: Bool? = nil, restart: Restart? = nil,
+        staysAwakeOnPower: Bool = false
+    ) {
+        self.staysAwakeOnPower = status == .ready || (status == .onBattery && staysAwakeOnPower)
         self.status = status
         self.laptop = laptop
         self.autoRestart = autoRestart
@@ -55,7 +61,7 @@ public struct DesktopMacServerPowerObservation: Equatable, Sendable {
 
     /// The same observation with how this Mac comes back after a restart.
     public func with(restart: Restart?) -> Self {
-        Self(status: status, laptop: laptop, autoRestart: autoRestart, restart: restart)
+        Self(status: status, laptop: laptop, autoRestart: autoRestart, restart: restart, staysAwakeOnPower: staysAwakeOnPower)
     }
 
     /// The persisted system idle-sleep policy is distinct from display sleep or temporary assertions.
@@ -95,7 +101,9 @@ public struct DesktopMacServerPowerObservation: Equatable, Sendable {
         else { return Self(status: .unavailable, laptop: laptop) }
         let autoRestart: Bool? = autoRestartValues.count == 1
             ? (autoRestartValues[0] == "1" ? true : autoRestartValues[0] == "0" ? false : nil) : nil
-        if first == "Now drawing from 'Battery Power'" { return Self(status: .onBattery, laptop: true, autoRestart: autoRestart) }
+        if first == "Now drawing from 'Battery Power'" {
+            return Self(status: .onBattery, laptop: true, autoRestart: autoRestart, staysAwakeOnPower: sleepValues[0] == 0)
+        }
         return Self(status: sleepValues[0] == 0 ? .ready : .sleepEnabled, laptop: laptop, autoRestart: autoRestart)
     }
 }

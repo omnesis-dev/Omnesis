@@ -1,0 +1,7 @@
+{
+  "journeys": ["setup"],
+  "notNeeded": {
+    "phones": "The pairing screens join an existing library. They do not create a desktop library or restart a desktop installation after local erasure.",
+    "linux-windows": "screens/setup/setup.ts already offers a separate library and Set Up Omnesis Again after a completed erase."
+  }
+}

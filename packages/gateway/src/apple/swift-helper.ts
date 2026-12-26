@@ -14,7 +14,8 @@ import { existsSync } from "node:fs";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createLogger } from "@omnesis/core";
+import { fileURLToPath } from "node:url";
+import { createLogger, runsInManagedRuntime } from "@omnesis/core";
 import { assertProcessCleanupConfirmed, processLauncher } from "../process-launcher/index.js";
 
 const log = createLogger("gateway:apple");
@@ -22,6 +23,25 @@ const log = createLogger("gateway:apple");
 /** A first compile takes tens of seconds; a hung compiler is killed. */
 const COMPILE_TIMEOUT_MS = 5 * 60_000;
 const PROBE_TIMEOUT_MS = 5_000;
+
+/** Desktop builds Vision alongside its gateway. Headless gateways compile on demand. */
+export function bundledVisionHelper(): string | null {
+  return runsInManagedRuntime()
+    ? fileURLToPath(new URL("../ocr/apple-vision-ocr", import.meta.url))
+    : null;
+}
+
+/** null means the gateway uses the host toolchain instead. */
+export async function bundledVisionAvailable(): Promise<boolean | null> {
+  const helper = bundledVisionHelper();
+  if (!helper) return null;
+  const run = await processLauncher().run(helper, ["--check"], {
+    timeoutMs: PROBE_TIMEOUT_MS,
+    captureStdout: false,
+  });
+  assertProcessCleanupConfirmed(run);
+  return !run.failure && run.exitCode === 0;
+}
 
 /** Major version of the macOS SDK, or null without the command line tools. */
 export async function macosSdkVersion(): Promise<number | null> {

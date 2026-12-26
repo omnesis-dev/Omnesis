@@ -162,6 +162,7 @@
         "OmnesisRuntimeExec/",
         "OmnesisDesktop/ApplicationTrash.swift",
         "OmnesisDesktop/UpdateInstaller.swift",
+        "OmnesisDesktop/UpdateVolume.swift",
         "OmnesisDesktop/UpdatePlatformCommand.swift",
         "OmnesisDesktop/UpdateRetainedApplicationAssessment.swift"
       ],

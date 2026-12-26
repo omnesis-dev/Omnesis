@@ -10,10 +10,15 @@ import XCTest
 /// Records what the approval centre would post and withdraw, instead of the system's centre.
 @MainActor
 final class RecordingApprovalNotifier: DesktopApprovalNotifying {
+    private(set) var authorizationRequested = false
     private(set) var posted: [DesktopApprovalTarget] = []
     private(set) var withdrawals: [(kinds: Set<DesktopApprovalKind>, keeping: Set<DesktopApprovalTarget>)] = []
     /// What a notification centre holding every posted notification would still show.
     private(set) var delivered: Set<DesktopApprovalTarget> = []
+
+    func requestAuthorizationIfNeeded() {
+        authorizationRequested = true
+    }
 
     func post(_ target: DesktopApprovalTarget) {
         posted.append(target)

@@ -1,0 +1,10 @@
+{
+  "journeys": ["away/account"],
+  "notNeeded": {
+    "linux-windows": "The account certificate step in app/progress.ts already says this can take a few minutes."
+  },
+  "owed": {
+    "phones": "Allow a few minutes for certificate setup in the account progress text. The account pages currently say it usually takes less than a minute.",
+    "portal": "Allow a few minutes for certificate setup in the account progress text. The account pages currently say it usually takes less than a minute."
+  }
+}

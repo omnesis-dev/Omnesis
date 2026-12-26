@@ -60,6 +60,15 @@ const defaultTesseractRunner: TesseractRunner = async (args) => {
   return Buffer.from(result.stdout).toString("utf8");
 };
 
+/** Automatic setup needs the language used by requests without a hint. */
+export async function tesseractDefaultAvailable(): Promise<boolean> {
+  const run = await processLauncher().run("tesseract", ["--list-langs"], { timeoutMs: 5_000 });
+  assertProcessCleanupConfirmed(run);
+  return (
+    !run.failure && run.exitCode === 0 && /^eng$/m.test(Buffer.from(run.stdout).toString("utf8"))
+  );
+}
+
 /** Whether the `tesseract` binary is on PATH (resolves quickly via `--version`). */
 async function tesseractBinaryPresent(): Promise<boolean> {
   const run = await processLauncher().run("tesseract", ["--version"], {

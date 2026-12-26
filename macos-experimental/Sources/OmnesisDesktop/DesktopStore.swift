@@ -123,6 +123,7 @@ final class DesktopStore {
     private var metadataTask: Task<Void, Never>?
     private var metadataTaskID = UUID()
     private(set) var sourceMetadataFailure: String?
+    private(set) var retryingInitialMetadata = false
     // Applying a restore retires the API and its navigation stack before the runtime can reply.
     var activeRestore: DesktopRestoreBackupFlow?
     var reviewModelsAfterRestore = false
@@ -161,6 +162,14 @@ final class DesktopStore {
     }
 
     var checkingForUpdates: Bool { requests.pendingID(for: "updateCheck") != nil }
+    /// Only a check initiated while startup is held can switch to an installed replacement.
+    private var heldUpdateCheckID: String?
+    private var postUpdateStatusID: String?
+    var checkingHeldUpdate: Bool {
+        if heldUpdateCheckID != nil || postUpdateStatusID != nil { return true }
+        return failure == nil && !updateStatusRequested && update == nil && (launchingRuntime || requests.pendingID(for: "status") != nil)
+    }
+    var applyingReplacement: Bool { requests.pendingID(for: "updateApplyCurrent") != nil }
     /// The step the running update last reported.
     var updateProgress: DesktopUpdateProgress?
     /// Set when the app's own platform step failed, so its reason outlives the runtime's cancellation.
@@ -232,6 +241,7 @@ final class DesktopStore {
                 metadataTask = nil
                 metadataTaskID = UUID()
                 sourceMetadataFailure = nil
+                retryingInitialMetadata = false
                 localDescriptors = []
             }
             rememberVerifiedReads()
@@ -307,8 +317,12 @@ final class DesktopStore {
             collectionAccess.flows.values
             .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState) } ||
             (sourcesLoaded && !localSourceDescriptorsReady) ||
-            sourceConnections == .needsAction || (collectionHealth.loaded && !localCollectionIdentityReady) ||
-            collectionHealth.failure != nil || sourceMetadataFailure != nil
+            sourceConnections == .needsAction || (sourcesLoaded && collectionHealth.loaded && !localCollectionIdentityReady) ||
+            sourceCheckFailed
+    }
+
+    var sourceCheckFailed: Bool {
+        sourceMetadataFailure != nil || (sourcesLoaded && !localCollectionSources.isEmpty && collectionHealth.failure != nil)
     }
 
     enum SourceConnections: Equatable { case checking, ready, needsAction }
@@ -516,6 +530,16 @@ final class DesktopStore {
                 }
             }
         }
+    }
+
+    func releaseErasedHelper() async throws {
+        guard state.retired == true, let selected = runtime.selectedRuntime else {
+            throw DesktopDataUsageLease.Failure.blocked
+        }
+        // Unregistering the login item may already have stopped the helper. Establish a
+        // verified idle owner in either case, then release it through the signed channel.
+        try await DesktopBackgroundObserver.ensureRunning(appBundle: Bundle.main.bundleURL, runtime: selected)
+        try await DesktopBackgroundRebind.releaseAfterErase(epoch: selected.lastPathComponent)
     }
 
     func prepareHome(in parent: URL?) {
@@ -762,6 +786,7 @@ final class DesktopStore {
     }
 
     private func receive(_ envelope: BridgeEnvelope) {
+        if let id = postUpdateStatusID, id == envelope.id { postUpdateStatusID = nil }
         // The progress end and the Cancel acknowledgement can both precede the original connect reply.
         let cancelled = envelope.id != nil && envelope.id == cancelledSignIn?.request
         if cancelled { cancelledSignIn = nil }
@@ -948,7 +973,8 @@ final class DesktopStore {
                 configuredConnection = connection
                 do {
                     api = try DesktopAPI(connection: connection)
-                    Task { await refresh() }
+                    // The prerequisite monitor already starts a read when the API changes.
+                    if prerequisiteMonitor == nil { Task { await refreshPrerequisiteMetadata() } }
                 } catch { failure = error.localizedDescription
                     configuredConnection = nil
                     api = nil
@@ -967,6 +993,19 @@ final class DesktopStore {
         if command == "status", envelope.ok == true, envelope.result != nil { considerScheduledCheck() }
         if let scheduled, envelope.ok == true, let update {
             considerInstallation(update, schedule: scheduled.schedule, context: scheduled.context)
+        }
+        if let id = heldUpdateCheckID, id == envelope.id {
+            heldUpdateCheckID = nil
+            // Consume this check once. After a cancellation or failure only a user retry
+            // can start another handoff. The runtime verifies the signed app before switching.
+            if command == "updateStatus", envelope.ok == true, update?.phase == .applicationReplaced,
+               heldForReplacement, failure == nil, !busy, interaction == nil {
+                self.command("updateApplyCurrent")
+                return
+            }
+        }
+        if command == "updateApplyCurrent", envelope.ok == true, commandAutomatically("status") {
+            postUpdateStatusID = requests.pendingID(for: "status")
         }
         continueUpdateAutomatically(after: envelope.ok == true ? command : nil)
     }
@@ -1036,6 +1075,8 @@ final class DesktopStore {
         updateProgress = nil
         updatePlatformFailure = nil
         relaunchAfterUpdate = false
+        heldUpdateCheckID = nil
+        postUpdateStatusID = nil
         updateStatusRequested = false
         updateStatusAttempts = 0
         updateStatusNeedsRetry = false
@@ -1043,6 +1084,13 @@ final class DesktopStore {
         updateStatusFailure = nil
         updateInstallationId = nil
         automaticUpdateFinish = nil
+    }
+
+    private var heldForReplacement: Bool {
+        guard !state.canOpenLibrary, state.retired != true, state.stopped != true,
+              state.pending != "restore", activeRestore == nil, !presentRemoval, removalPlan == nil,
+              !presentRecovery, accountProgress == nil, setupProgress == nil else { return false }
+        return state.pending == "update" || backgroundStartupBlock == .ownerMismatch || backgroundStartupBlock == .originRequired
     }
 
     /// Failed observations retry on ordinary successful status polls, at most three times per
@@ -1054,6 +1102,7 @@ final class DesktopStore {
         let retry = command == "status" && updateStatusNeedsRetry && updateStatusAttempts < 3
         if update == nil, !updateStatusRequested || retry, ready || held {
             if commandAutomatically("updateStatus") {
+                if heldForReplacement { heldUpdateCheckID = requests.pendingID(for: "updateStatus") }
                 updateStatusRequested = true
                 updateStatusAttempts += 1
                 updateStatusNeedsRetry = false
@@ -1297,9 +1346,14 @@ final class DesktopStore {
                 sourceContextRevision += 1
             }
             sourceMetadataFailure = nil
+            retryingInitialMetadata = false
         } catch {
             guard !Task.isCancelled, self.api === api, metadataGeneration == operation else { return }
+            // A joined Mac can reach the library before its collector is ready to describe
+            // sources. Keep Setup unverified while the monitor retries the first failed read.
+            retryingInitialMetadata = !reportFailure && !sourcesLoaded && sourceMetadataFailure == nil && !retryingInitialMetadata
             sourcesLoaded = false
+            if retryingInitialMetadata { return }
             sourceMetadataFailure = "The current source and computer settings could not be checked. Check the library connection and try again."
             if reportFailure { failure = error.localizedDescription }
         }

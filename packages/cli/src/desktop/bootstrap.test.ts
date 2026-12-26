@@ -9,10 +9,13 @@ import { afterEach, describe, expect, it as vitestIt, vi } from "vitest";
 import { desktopRuntimeHost } from "../test-fixtures/desktop-platform.js";
 import {
   DESKTOP_MIN_FREE_DISK_MB,
+  desktopInstallCollects,
   prepareDesktopInstall,
   readDesktopInstall,
   withDesktopInstallLease,
 } from "./bootstrap.js";
+import { DesktopFreshInstallService } from "./fresh-install.js";
+import { previewDesktopRemoval, removeDesktopInstall, finishDesktopErase } from "./removal.js";
 import { writeDesktopRetirement } from "./retirement.js";
 import { prepareDesktopRuntime } from "./runtime-state.js";
 import { writeDesktopUpdateState } from "./update-state.js";
@@ -55,10 +58,51 @@ async function fixture() {
     totalMemoryBytes: 8 * 1024 ** 3,
     signal: controller.signal,
   };
-  return { profile, controller, dependencies, options };
+  return { home, profile, controller, dependencies, options };
 }
 
 describe("encrypted desktop bootstrap", () => {
+  it.each([
+    ["home", "joined", true],
+    ["home", "joined", false],
+    ["joined", "home", true],
+  ] as const)("resets %s and reconfigures as %s (collect %s)", async (from, to, collect) => {
+    const { home, profile, dependencies, options } = await fixture();
+    const { signal } = options;
+    await prepareDesktopInstall(profile, { ...options, mode: from }, dependencies);
+    const erase = { eraseData: true, signal };
+    const preview = await previewDesktopRemoval(profile, erase);
+    expect(preview.available).toBe(true);
+    const result = await removeDesktopInstall(
+      profile,
+      { ...erase, confirmationId: preview.confirmationId! },
+      {
+        stopDaemon: async () => false,
+        authorize: () => {},
+        purge: async () => ({ markersCleared: true, rootKey: "deleted", keptFor: [], notes: [] }),
+        executeErase: finishDesktopErase,
+      },
+    );
+    expect(result).toEqual({ status: "retired", data: "erased", keyring: "cleared" });
+
+    const service = new DesktopFreshInstallService(profile, { keysAbsent: async () => true });
+    const fresh = await service.preview(signal);
+    expect(fresh.available).toBe(true);
+    await service.commit(fresh.confirmationId!, signal);
+    const next = desktopProfile(home);
+    expect(next.instance).not.toBe(profile.instance);
+    expect(next.secretService).not.toBe(profile.secretService);
+    expect(await readDesktopInstall(next)).toBeNull();
+    const install = await prepareDesktopInstall(
+      next,
+      { ...options, mode: to, collect },
+      dependencies,
+    );
+    expect(install).toMatchObject({ mode: to, phase: "configured" });
+    expect(desktopInstallCollects(install)).toBe(collect);
+    expect(await readDesktopInstall(next)).toEqual(install);
+  });
+
   it("arms both protections before writing configuration and preserves edits on retry", async () => {
     const { profile, options, dependencies } = await fixture();
     dependencies.markStorageEncryptionRequired.mockImplementation(async () => {

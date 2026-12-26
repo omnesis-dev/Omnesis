@@ -65,6 +65,14 @@ public struct DesktopBackgroundManagedProfile: Equatable, Sendable {
         return bound(install) && install["phase"] as? String == "configured" && install["mode"] as? String == "joined"
     }
 
+    func completedErase() throws -> Bool {
+        let receipt = URL(fileURLWithPath: configDir + ".bootstrap/retirement.json")
+        guard let record = try Self.record(receipt), bound(record), record["mode"] as? String == "erase-data",
+              record["phase"] as? String == "complete" else { return false }
+        var info = stat()
+        return lstat(configDir, &info) != 0 && errno == ENOENT
+    }
+
     private func bound(_ object: [String: Any]) -> Bool {
         (object["version"] as? Int == 1 || object["format"] as? Int == 1) &&
             object["owner"] as? String == "omnesis-desktop" && object["instance"] as? String == instance &&

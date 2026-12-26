@@ -1,0 +1,7 @@
+{
+  "journeys": ["notifications"],
+  "notNeeded": {
+    "phones": "The iPhone and Android notification handlers already route approval alerts to their requests. Mac foreground banner delivery uses the Mac notification delegate.",
+    "linux-windows": "screens/assistants/notices.ts already suppresses the initial list, issues notices for new requests and removes resolved ones."
+  }
+}
