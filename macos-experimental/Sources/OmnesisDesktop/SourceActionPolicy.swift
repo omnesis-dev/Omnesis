@@ -54,13 +54,16 @@ extension DesktopAPI {
 }
 
 extension DesktopAPIContext {
-    func mutateSourceCollection(_ sourceId: String, sync: Bool, enabled: Bool = false) async throws {
+    func mutateSourceCollection(_ sourceId: String, sync: Bool, enabled: Bool = false, repairDeviceId: String? = nil) async throws {
         let page = try await perform { try await $0.sourcePage() }
         let roster = try await perform { try await $0.devices() }
         guard let source = page.items.first(where: { $0.id == sourceId }) else {
             throw DesktopAPIError.message("This source changed in the meantime. Try again.")
         }
         let policy = DesktopSourceActionPolicy(source: source, devices: roster)
+        if let repairDeviceId, !policy.canRepair(repairDeviceId) {
+            throw DesktopAPIError.message("This computer no longer collects this source.")
+        }
         guard sync ? policy.canSync : (!enabled || policy.canResume) else {
             throw DesktopAPIError.message("Attach or repair a computer before collecting from this source.")
         }
