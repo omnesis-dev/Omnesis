@@ -37,7 +37,7 @@ import {
 import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
 import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
-import { addContentPassReason, addSourceContentPasses } from "./migration-source-content-passes.js";
+import { addSourceContentPasses } from "./migration-source-content-passes.js";
 import { addFilterListEquivalence } from "./migration-filter-list-equivalence.js";
 import { addAnswerAgentAppApprovalsColumn } from "./migration-agent-app-approvals.js";
 import { invalidateFilterIdentifierProjections } from "./migration-filter-identifier-projection.js";
@@ -420,12 +420,6 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "record the resyncs limited to one kind of content, and offer pictures on stored sources",
     invalidatesSourceCursors: false,
     up: addSourceContentPasses,
-  },
-  {
-    key: "2026-12-26-source-content-pass-reason",
-    description: "keep why a resync limited to one kind of content stopped early",
-    invalidatesSourceCursors: false,
-    up: addContentPassReason,
   },
 ];
 

@@ -10,7 +10,8 @@ import type { Db } from "./types.js";
  * fills: `''` where members share their documents, a member's own id on a
  * partitioned source. `cursor_device_id` names the replicated member whose
  * replica `cursor` is a position in. `whole` marks a pass that a re-read of
- * the whole source carries out, so no collector is asked to run it.
+ * the whole source carries out, so no collector is asked to run it. `reason`
+ * is why a failed pass stopped, as the owner is told it.
  */
 export function createSourceContentPassTable(db: Db): void {
   db.exec(`
@@ -27,6 +28,7 @@ export function createSourceContentPassTable(db: Db): void {
       seen INTEGER NOT NULL DEFAULT 0,
       added INTEGER NOT NULL DEFAULT 0,
       failed INTEGER NOT NULL DEFAULT 0,
+      reason TEXT,
       PRIMARY KEY (source_id, device_id, content)
     ) WITHOUT ROWID
   `);
@@ -59,13 +61,4 @@ export function addSourceContentPasses(db: Db): void {
       WHERE EXISTS (SELECT 1 FROM documents d WHERE d.source_id = member.source_id
                       AND d.stream_id = member.device_id)`,
   ).run(now);
-}
-
-/** Why a pass has failed, as the owner is told it; null for any other pass. */
-export function addContentPassReason(db: Db): void {
-  const columns = db.prepare("PRAGMA table_info(source_content_passes)").all() as {
-    name: string;
-  }[];
-  if (columns.some(({ name }) => name === "reason")) return;
-  db.exec("ALTER TABLE source_content_passes ADD COLUMN reason TEXT");
 }

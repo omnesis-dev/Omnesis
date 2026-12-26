@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { AccountId, SourceType, type DocumentInput, type MultiDeviceMode } from "@omnesis/types";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
-import { addContentPassReason, addSourceContentPasses } from "./migration-source-content-passes.js";
+import { addSourceContentPasses } from "./migration-source-content-passes.js";
 import { createDevice } from "./repositories/DeviceRepository.js";
 import { upsertDocuments } from "./repositories/DocumentRepository.js";
 import {
@@ -74,7 +74,6 @@ test("offers pictures on every source that holds documents, per member where eac
 
   db.exec("DROP TABLE source_content_passes");
   addSourceContentPasses(db);
-  addContentPassReason(db);
   const offers = () =>
     listContentPasses(db).map((pass) => [pass.sourceId, pass.streamId, pass.content, pass.state]);
   const expected = [
@@ -86,6 +85,5 @@ test("offers pictures on every source that holds documents, per member where eac
   // Run again, it leaves a pass the owner has started alone.
   requestContentPass(db, mail, [""], "pictures");
   addSourceContentPasses(db);
-  addContentPassReason(db);
   expect(offers()).toEqual([[mail, "", "pictures", "waiting"], ...expected.slice(1)]);
 });
