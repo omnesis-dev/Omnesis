@@ -100,7 +100,7 @@ import {
   type ContinuationBase,
   type PreparedDocumentItems,
 } from "../document-items.js";
-import { moveStoredReading, strongerStoredReading } from "../document-content-state.js";
+import { refreshStoredReading, strongerStoredReading } from "../document-content-state.js";
 import {
   continuationDeclaresWhole,
   documentContinuationProblem,
@@ -749,7 +749,23 @@ export function upsertDocuments(
       // for everything below that asks what this page named.
       const stronger = strongerStoredReading(db, doc, streamId);
       if (stronger) {
-        moveStoredReading(db, stronger.id, doc.partitionKey ?? "");
+        const refreshed = refreshStoredReading(db, stronger, {
+          document: doc,
+          partitionKey: doc.partitionKey ?? "",
+          sourceUrl,
+          sourceVersion,
+          now,
+          updateDetails: options.replicaVersionPolicies?.[doc.sourceId] !== "source-updated-at",
+        });
+        for (const row of refreshed) {
+          if (filterIndexing) queueVersionChangeStmt.run(row.id);
+          filterRecords.push({
+            ...row,
+            providerId: doc.providerId,
+            sourceId: doc.sourceId,
+            streamId,
+          });
+        }
         acceptedDocumentCount += 1;
         continue;
       }

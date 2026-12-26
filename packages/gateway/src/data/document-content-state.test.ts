@@ -100,11 +100,86 @@ describe("a weaker reading of an unchanged item", () => {
     expect(contents()["message-1"]).toBe("The whole message.");
   });
 
+  it("leaves an attachment's text where its message changed since, as its id names the file", () => {
+    const [full] = extracted("Budget for the third quarter, 4200.");
+    upsertDocuments(db, [full!]);
+    upsertDocuments(db, [{ ...described(), sourceUpdatedAt: "2026-04-01T08:00:00.000Z" }]);
+    expect(contents()[full!.externalId]).toBe(full!.content);
+  });
+
   it("still moves the item to the partition it was read in", () => {
     const [full] = extracted("Budget for the third quarter, 4200.");
     upsertDocuments(db, [{ ...full!, partitionKey: "inbox" }]);
     upsertDocuments(db, [{ ...described(), partitionKey: "archive" }]);
     expect(db.prepare("SELECT partition_key AS key FROM documents").get()).toEqual({
+      key: "archive",
+    });
+  });
+
+  it("still says where the item sits now, what it is called and which version read it", () => {
+    const file = (text: string, folder: string, title: string, partial: boolean): DocumentInput[] =>
+      extracted(text, partial).map((part) => ({
+        ...part,
+        title: part.title.replace("plan.pdf", title),
+        metadata: {
+          ...part.metadata,
+          documentType: "file",
+          sourceUrl: `https://files.example.com/${folder}`,
+          extra: { ...part.metadata.extra, folderIds: folder === "" ? [] : [folder] },
+        },
+      }));
+    const at = (version: number) => ({ sourceVersions: { "synth-mail:inbox": version } });
+    const full = file(
+      "A line of the plan with 42 words.\n".repeat(40_000),
+      "team",
+      "plan.pdf",
+      false,
+    );
+    upsertDocuments(db, full, at(1));
+    const before = contents();
+    db.prepare("UPDATE documents SET updated_at = '2026-03-02T09:00:00.000Z'").run();
+
+    upsertDocuments(db, file("Only the cover page, 2026.", "", "old plan.pdf", true), at(2));
+
+    expect(contents()).toEqual(before);
+    const rows = db
+      .prepare<[], { title: string; metadata: string; version: number; updated: string }>(
+        `SELECT title, metadata, source_version AS version, updated_at AS updated
+           FROM documents ORDER BY external_id`,
+      )
+      .all();
+    expect(rows.map((row) => row.title)).toEqual(
+      full.map((part) => part.title.replace("plan.pdf", "old plan.pdf")),
+    );
+    for (const row of rows) {
+      const metadata = JSON.parse(row.metadata) as DocumentInput["metadata"];
+      expect(metadata.extra?.folderIds).toEqual([]);
+      expect(metadata.extra).not.toHaveProperty("ocrIncomplete");
+      expect(metadata).not.toHaveProperty("contentState");
+      expect(metadata.sourceUrl).toBe("https://files.example.com/");
+      expect(row.version).toBe(2);
+      expect(row.updated > "2026-03-02T09:00:00.000Z").toBe(true);
+    }
+    // Read again with nothing new to say, the documents stay as they are.
+    db.prepare("UPDATE documents SET updated_at = '2026-03-02T09:00:00.000Z'").run();
+    upsertDocuments(db, file("Only the cover page, 2026.", "", "old plan.pdf", true), at(2));
+    expect(db.prepare("SELECT DISTINCT updated_at AS at FROM documents").all()).toEqual([
+      { at: "2026-03-02T09:00:00.000Z" },
+    ]);
+  });
+
+  it("moves only the partition where the hosts of a replica settle whose details stay", () => {
+    const [full] = extracted("Budget for the third quarter, 4200.");
+    upsertDocuments(db, [full!]);
+    upsertDocuments(
+      db,
+      [{ ...described(), title: "another host's name", partitionKey: "archive" }],
+      {
+        replicaVersionPolicies: { "synth-mail:inbox": "source-updated-at" },
+      },
+    );
+    expect(db.prepare("SELECT title, partition_key AS key FROM documents").get()).toEqual({
+      title: "plan.pdf",
       key: "archive",
     });
   });

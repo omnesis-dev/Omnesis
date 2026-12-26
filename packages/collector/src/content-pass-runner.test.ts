@@ -51,11 +51,15 @@ function setup(
   let live = true;
   let refusal: { reason?: string } | undefined;
   const writes: string[][] = [];
+  // Like the gateway, which writes nothing for a document it already holds.
+  let held: Set<string> | undefined;
   const gateway = {
     writeContentPassDocuments: vi.fn(async ({ documents }: { documents: DocumentInput[] }) => {
       if (refusal) return { written: [], refused: { rejected: true, ...refusal } };
       writes.push(documents.map((document) => document.externalId));
-      return { written: documents.map((document) => document.externalId) };
+      const written = documents.map((d) => d.externalId).filter((id) => !held?.has(id));
+      for (const id of written) held?.add(id);
+      return { written };
     }),
     commitContentPass: vi.fn(
       async (_source: string, _content: string, page: ContentPassProgress) => {
@@ -97,6 +101,7 @@ function setup(
     controller,
     run,
     stop: () => (live = false),
+    storeOnce: () => (held = new Set()),
     refuse: (reason?: string) => (refusal = { reason }),
   };
 }
@@ -148,6 +153,19 @@ describe("ContentPassRunner", () => {
     await f.run();
     expect(f.commits[0]).toMatchObject({ cursor: { at: 1 }, failed: 1 });
     expect(f.commits.at(-1)).toMatchObject({ outcome: "done", failed: 0 });
+  });
+
+  test("counts what an earlier read of the page added when the page is read again", async () => {
+    const f = setup(threePages, (call) =>
+      call === 1
+        ? { stored: ["copy-1"], deferred: ["picture-1"] }
+        : { stored: call === 2 ? ["picture-1"] : [], deferred: [] },
+    );
+    f.storeOnce();
+    await f.run();
+    expect(f.commits).toEqual([]);
+    await f.run();
+    expect(f.commits.map((c) => c.added)).toEqual([2, 1, 1]);
   });
 
   test("stops when its time is up and asks for another sync", async () => {

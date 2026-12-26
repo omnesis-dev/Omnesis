@@ -15,6 +15,7 @@
  * collectors that do not carry it are read by what they always carried.
  */
 
+import { isDeepStrictEqual } from "node:util";
 import { documentContinuationProblem } from "@omnesis/types";
 import type { DocumentInput, DocumentContentState } from "@omnesis/types";
 import type Database from "better-sqlite3";
@@ -96,6 +97,8 @@ export interface StoredReading {
   id: string;
   state: DocumentContentState | "full";
   sourceUpdatedAt: string;
+  /** The hash of the file's whole extracted text; null where none was extracted. */
+  extractedContentHash: string | null;
 }
 
 export function readStoredReading(
@@ -123,6 +126,7 @@ export function readStoredReading(
     id: row.id,
     state: documentContentState(parseMetadata(row.metadata), row.extracted_content_hash),
     sourceUpdatedAt: row.source_updated_at,
+    extractedContentHash: row.extracted_content_hash,
   };
 }
 
@@ -163,19 +167,150 @@ export function strongerStoredReading(
   return sameContent ? stored : null;
 }
 
+/** What only a reading of the content can say, so it stays with the stored content. */
+const CONTENT_METADATA = [
+  "contentState",
+  "lowSignal",
+  "people",
+  "selfAuthoredText",
+  "vocabularyText",
+];
+const CONTENT_EXTRAS = ["links", "ocr", "ocrIncomplete", "ocrPageCount", "pages", "truncated"];
+
+export interface KeptReading {
+  document: DocumentInput;
+  partitionKey: string;
+  sourceUrl: string | null;
+  sourceVersion: number;
+  now: string;
+  /** False where the hosts of a replica settle between them whose details stay. */
+  updateDetails: boolean;
+}
+
+/** A stored document whose details a set-aside reading changed. */
+export interface RefreshedDocument {
+  id: string;
+  externalId: string;
+  metadata: string;
+  sourceVersion: number;
+}
+
 /**
- * Record where an item sits now, for one whose reading was set aside: its
- * stored documents, every part of them, move to the partition it was read in.
+ * Keep the content of a stored reading and take the rest from the weaker one:
+ * the partition and the folder the item sits in, its title, its link and the
+ * other details its source gave. Filters decide what a reader may see from
+ * those, so they follow the item even when its content could not be read. The
+ * parts of a split text all follow the first part of what arrived.
  */
-export function moveStoredReading(db: Db, documentId: string, partitionKey: string): void {
-  db.prepare(
-    `UPDATE documents SET partition_key = $partition
-      WHERE partition_key IS NOT $partition
-        AND (id = $id OR id IN (
-          SELECT part.document_id FROM document_continuations own
-            JOIN document_continuations part
-              ON part.source_id = own.source_id AND part.stream_id = own.stream_id
-             AND part.base_external_id = own.base_external_id
-           WHERE own.document_id = $id))`,
-  ).run({ partition: partitionKey, id: documentId });
+export function refreshStoredReading(
+  db: Db,
+  stored: StoredReading,
+  kept: KeptReading,
+): RefreshedDocument[] {
+  const { document, partitionKey } = kept;
+  if (!kept.updateDetails || readingExternalId(document) !== document.externalId) {
+    db.prepare(
+      `UPDATE documents SET partition_key = ? WHERE partition_key IS NOT ? AND id IN (${READING_IDS})`,
+    ).run(partitionKey, partitionKey, stored.id, stored.id);
+    return [];
+  }
+  const rows = db
+    .prepare<
+      [string, string],
+      {
+        id: string;
+        external_id: string;
+        title: string;
+        metadata: string;
+        source_url: string | null;
+        partition_key: string;
+        source_version: number;
+      }
+    >(
+      `SELECT id, external_id, title, metadata, source_url, partition_key, source_version
+         FROM documents WHERE id IN (${READING_IDS})`,
+    )
+    .all(stored.id, stored.id);
+  const title = rows.find((row) => row.id === stored.id)?.title ?? document.title;
+  const move = db.prepare(
+    "UPDATE documents SET partition_key = ?, source_version = ? WHERE id = ?",
+  );
+  // The markers of work whose inputs these are; the content did not change.
+  const rewrite = db.prepare(
+    `UPDATE documents SET
+       partition_key = ?, source_version = ?, title = ?, metadata = ?, source_url = ?,
+       updated_at = ?, links_extracted_at = NULL, vocabulary_processed_at = NULL,
+       vocabulary_revision = vocabulary_revision + 1
+     WHERE id = ?`,
+  );
+  const refreshed: RefreshedDocument[] = [];
+  for (const row of rows) {
+    const sourceVersion = Math.max(row.source_version, kept.sourceVersion);
+    // A later part is titled after the whole.
+    const newTitle = row.title.startsWith(title)
+      ? document.title + row.title.slice(title.length)
+      : row.title;
+    const before = parseMetadata(row.metadata) as Record<string, unknown>;
+    const after = detailsFrom(before, document.metadata as unknown as Record<string, unknown>);
+    const unchanged =
+      newTitle === row.title &&
+      kept.sourceUrl === row.source_url &&
+      isDeepStrictEqual(after, before);
+    if (unchanged) {
+      if (row.partition_key === partitionKey && row.source_version === sourceVersion) continue;
+      move.run(partitionKey, sourceVersion, row.id);
+    } else {
+      rewrite.run(
+        partitionKey,
+        sourceVersion,
+        newTitle,
+        JSON.stringify(after),
+        kept.sourceUrl,
+        kept.now,
+        row.id,
+      );
+    }
+    refreshed.push({
+      id: row.id,
+      externalId: row.external_id,
+      metadata: unchanged ? row.metadata : JSON.stringify(after),
+      sourceVersion,
+    });
+  }
+  return refreshed;
+}
+
+/** The ids of a stored reading: its own document's, and those of every part of a split text. */
+const READING_IDS = `
+  SELECT ? UNION
+  SELECT part.document_id FROM document_continuations own
+    JOIN document_continuations part
+      ON part.source_id = own.source_id AND part.stream_id = own.stream_id
+     AND part.base_external_id = own.base_external_id
+   WHERE own.document_id = ?`;
+
+/** Stored metadata with the details of an incoming one, without what speaks for the content. */
+function detailsFrom(
+  stored: Record<string, unknown>,
+  incoming: Record<string, unknown>,
+): Record<string, unknown> {
+  const { extra, ...details } = withoutKeys(incoming, CONTENT_METADATA);
+  const merged: Record<string, unknown> = { ...stored, ...details };
+  if (extra !== null && typeof extra === "object") {
+    merged.extra = {
+      ...(stored.extra as Record<string, unknown> | undefined),
+      ...withoutKeys(extra as Record<string, unknown>, CONTENT_EXTRAS),
+    };
+  }
+  return merged;
+}
+
+/** A copy without `keys`, nor any key whose value JSON would leave out. */
+function withoutKeys(
+  record: Record<string, unknown>,
+  keys: readonly string[],
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(record).filter(([key, value]) => value !== undefined && !keys.includes(key)),
+  );
 }

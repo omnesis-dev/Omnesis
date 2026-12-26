@@ -73,3 +73,22 @@ test("the parts of a long text go together, over several requests too", () => {
   expect(admitted(parts)).toEqual([]);
   expect(admitted(parts.slice(1))).toEqual([]);
 });
+
+test("a page sent again after its first part alone was stored completes that text", () => {
+  const parts = read("A line of the plan with 42 words.\n".repeat(40_000));
+  expect(parts.length).toBeGreaterThan(2);
+  upsertDocuments(db, parts.slice(0, 1));
+  expect(admitted(parts)).toEqual(ids(parts.slice(1)));
+  upsertDocuments(db, parts.slice(1, 2));
+  expect(admitted(parts)).toEqual(ids(parts.slice(2)));
+  upsertDocuments(db, parts.slice(2));
+  expect(admitted(parts)).toEqual([]);
+});
+
+test("a page sent again adds no part of another reading to a text stored in part", () => {
+  const parts = read("A line of the plan with 42 words.\n".repeat(40_000));
+  const other = read("A line of the plan with 43 words.\n".repeat(40_000));
+  expect(other.length).toBe(parts.length);
+  upsertDocuments(db, parts.slice(0, 1));
+  expect(admitted(other)).toEqual([]);
+});

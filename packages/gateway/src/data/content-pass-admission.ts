@@ -23,28 +23,38 @@ import type { Db } from "./types.js";
 /**
  * The documents of a pass's page that may be written, judged on the reader
  * handle. The parts of a split text go or stay with their first part. A part
- * whose first part came in an earlier request completes the text that request
- * stored.
+ * completes the text its first part began when an earlier request stored that
+ * one, whether the first part comes again with it or not: a text cut off
+ * between two requests is finished when its page is sent again.
  */
 export function admitContentPassDocuments(
   db: Db,
   documents: readonly DocumentInput[],
   streamId: string,
 ): DocumentInput[] {
-  const wholes = new Map<string, boolean>();
-  const inPage = new Set(documents.map((document) => document.externalId));
+  const wholes = new Map<string, { admitted: boolean; sameText: boolean }>();
+  const inPage = new Map(documents.map((document) => [document.externalId, document]));
   return documents.filter((document) => {
     const whole = readingExternalId(document);
-    if (whole !== document.externalId && !inPage.has(whole)) {
-      return completesStoredWhole(db, document, whole, streamId);
+    const laterPart = whole !== document.externalId;
+    const first = inPage.get(whole);
+    if (!first) return laterPart && completesStoredWhole(db, document, whole, streamId);
+    let judged = wholes.get(whole);
+    if (judged === undefined) {
+      const stored = readStoredReading(db, first, whole, streamId);
+      judged = {
+        admitted: stored === null || readingIsWeaker(stored.state, incomingState(first)),
+        sameText:
+          stored !== null &&
+          stored.extractedContentHash !== null &&
+          stored.extractedContentHash === first.extractedContentHash,
+      };
+      wholes.set(whole, judged);
     }
-    let admitted = wholes.get(whole);
-    if (admitted === undefined) {
-      const stored = readStoredReading(db, document, whole, streamId);
-      admitted = stored === null || readingIsWeaker(stored.state, incomingState(document));
-      wholes.set(whole, admitted);
-    }
-    return admitted;
+    return (
+      judged.admitted ||
+      (laterPart && judged.sameText && completesStoredWhole(db, document, whole, streamId))
+    );
   });
 }
 

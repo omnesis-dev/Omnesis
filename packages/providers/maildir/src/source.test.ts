@@ -1272,6 +1272,20 @@ describe("a resync limited to pictures or PDFs", () => {
     expect(after).toMatchObject({ documents: [], seen: 0 });
   });
 
+  test("leaves mail before the data cutoff alone", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", mail("one", [picture], 1));
+    deliverMessage(inbox, "2.a.host", mail("two", [picture], 5));
+    await new FakeGateway().cycle(makeSource({ extractAttachment: noText }));
+    const page = await makeSource({
+      extractAttachment: noText,
+      pictures: fakePictures(),
+      dataCutoff: "2026-03-03T00:00:00Z",
+    }).syncContent(null, { content: "pictures", signal });
+    expect(page).toMatchObject({ hasMore: false, seen: 1 });
+    expect(page.documents.map((d) => d.sourceCreatedAt.slice(0, 10))).toEqual(["2026-03-05"]);
+  });
+
   test("gives a picture the document an ordinary sync would", async () => {
     deliverMessage(folder("INBOX"), "1.a.host", mail("one", [picture]));
     const narrow = makeSource({ extractAttachment: noText, indexPath: join(scratch, "a.sqlite") });

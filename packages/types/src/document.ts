@@ -377,10 +377,6 @@ export function boundedSelfAuthoredText(
 }
 
 /**
- * Metadata attached to a document. Common fields are typed;
- * source-specific fields go in `extra`.
- */
-/**
  * What a version of a document holds when it is not its item's full content,
  * from least to most:
  *
@@ -393,6 +389,10 @@ export function boundedSelfAuthoredText(
  */
 export type DocumentContentState = "pending" | "description" | "partial";
 
+/**
+ * Metadata attached to a document. Common fields are typed;
+ * source-specific fields go in `extra`.
+ */
 export interface DocumentMetadata {
   /**
    * Bounded source-owned evidence of the operator's own words, excluding quoted

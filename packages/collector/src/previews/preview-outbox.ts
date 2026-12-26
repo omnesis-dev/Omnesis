@@ -81,9 +81,10 @@ export interface PreviewPageGate {
   release(sourceId: string): void;
   drop(sourceId: string): void;
   /**
-   * Release the page and wait until none of the source's previews is on its
-   * way any more. Names the documents whose preview the gateway stored, and
-   * those it could not take now.
+   * Release the page and wait until none of its previews is on its way any
+   * more. Names the page's documents whose preview the gateway stored, and
+   * those it could not take now. Previews of earlier pages go on by
+   * themselves.
    */
   settlePage?(sourceId: string, signal: AbortSignal): Promise<SettledPreviews>;
 }
@@ -166,11 +167,21 @@ export class PreviewOutbox implements PreviewPageGate {
   }
 
   async settlePage(sourceId: string, signal: AbortSignal): Promise<SettledPreviews> {
+    const desk = this.desks.get(sourceId);
+    // An offer made to the desk before this page can be staged with it: a sync
+    // starts by offering again what an earlier one could not send.
+    const page = new Set([
+      ...(desk?.pageDocuments() ?? []),
+      ...(this.staged.get(sourceId) ?? [])
+        .map((job) => job.offer.externalId)
+        .filter((id) => !desk?.waitsFromEarlierPage(id)),
+    ]);
+    const onTheirWay = [...(this.unsettled.get(sourceId) ?? [])].filter(([id]) => page.has(id));
     const outcomes = new Map<string, DocumentPreviewOutcome>();
-    const waiting = [...(this.unsettled.get(sourceId) ?? [])].map(async ([externalId, outcome]) => {
+    const waiting = onTheirWay.map(async ([externalId, outcome]) => {
       outcomes.set(externalId, await outcome);
     });
-    const waitedFor = [...(this.unsettled.get(sourceId)?.keys() ?? [])];
+    const waitedFor = onTheirWay.map(([externalId]) => externalId);
     this.release(sourceId);
     let stop: () => void = () => {};
     const enough = new Promise<void>((resolve) => {
@@ -184,8 +195,8 @@ export class PreviewOutbox implements PreviewPageGate {
       clearTimeout(timer);
       signal.removeEventListener("abort", stop);
     }
-    // A copy whose last offer failed before this page waits with its desk.
-    const late = this.desks.get(sourceId)?.unsent() ?? [];
+    // A copy of this page whose last offer failed before it waits with the desk.
+    const late = (desk?.unsent() ?? []).filter((id) => page.has(id));
     return {
       stored: waitedFor.filter((id) => outcomes.get(id) === "stored"),
       deferred: [
