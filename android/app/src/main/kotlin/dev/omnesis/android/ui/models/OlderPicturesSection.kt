@@ -25,6 +25,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.dto.ContentPassState
 import dev.omnesis.android.transport.dto.OlderPictures
+import dev.omnesis.android.transport.dto.ResyncContentNote
 import dev.omnesis.android.ui.common.GroupedOutcome
 import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSection
@@ -76,14 +77,6 @@ private fun OlderPicturesRow(
     val c = OmTheme.colors
     val state = row.passState ?: return
     val number = NumberFormat.getIntegerInstance()
-    val progress = when (state) {
-        ContentPassState.OFFERED -> null
-        ContentPassState.WAITING -> stringResource(R.string.older_pictures_waiting)
-        ContentPassState.RUNNING -> pluralStringResource(R.plurals.older_pictures_running, row.seen, number.format(row.seen), number.format(row.added))
-        ContentPassState.DONE -> pluralStringResource(R.plurals.older_pictures_done, row.added, number.format(row.added))
-        ContentPassState.FAILED -> stringResource(R.string.older_pictures_failed)
-    }
-    val startable = state == ContentPassState.OFFERED || state == ContentPassState.FAILED
     val enabled = asking == null
     GroupedRow(
         title = catalog.familyLabel(row.sourceId),
@@ -93,28 +86,20 @@ private fun OlderPicturesRow(
         modifier = Modifier.testTag("models.olderPictures.${row.sourceId}"),
         extra = {
             val style = MaterialTheme.typography.bodySmall
-            progress?.let { Text(it, style = style, color = if (state == ContentPassState.FAILED) c.warning else c.textPrimary) }
-            // What to expect is said before starting; while it runs the counts say enough.
-            if (startable) {
-                if (!row.narrow || row.note == OlderPictures.NOTE_WHOLE_SOURCE) {
-                    Text(stringResource(R.string.older_pictures_whole_source), style = style, color = c.textSecondary)
-                }
-                if (row.note == OlderPictures.NOTE_MAY_MISS_EXPIRED) {
-                    Text(stringResource(R.string.older_pictures_may_miss), style = style, color = c.textSecondary)
-                }
-            }
-            if (startable || state.underWay) {
+            progressOf(row, state, number)?.let { Text(it, style = style, color = if (state == ContentPassState.FAILED) c.warning else c.textPrimary) }
+            expectations(row, state, number).forEach { Text(it, style = style, color = c.textSecondary) }
+            if (row.startable || row.stoppable) {
                 TextButton(
-                    onClick = { if (startable) onInclude(row.sourceId) else onStop(row.sourceId) },
+                    onClick = { if (row.startable) onInclude(row.sourceId) else onStop(row.sourceId) },
                     enabled = enabled,
                     contentPadding = PaddingValues(0.dp),
                 ) {
                     Text(
                         stringResource(
-                            when (state) {
-                                ContentPassState.OFFERED -> R.string.older_pictures_include
-                                ContentPassState.FAILED -> R.string.access_action_try_again
-                                else -> R.string.older_pictures_stop
+                            when {
+                                row.stoppable -> R.string.older_pictures_stop
+                                state == ContentPassState.OFFERED -> R.string.older_pictures_include
+                                else -> R.string.access_action_try_again
                             },
                         ),
                         // As wide as the button gets at least, so a short word starts where the lines above do.
@@ -126,3 +111,24 @@ private fun OlderPicturesRow(
         },
     )
 }
+
+/** Where the reading stands, or null before it was asked for. */
+@Composable
+private fun progressOf(row: OlderPictures, state: ContentPassState, number: NumberFormat): String? = when {
+    row.paused && state.underWay -> stringResource(R.string.older_pictures_paused)
+    state == ContentPassState.WAITING -> stringResource(R.string.older_pictures_waiting)
+    state == ContentPassState.RUNNING ->
+        pluralStringResource(R.plurals.older_pictures_running, row.seen, number.format(row.seen), number.format(row.added))
+    state == ContentPassState.DONE -> pluralStringResource(R.plurals.older_pictures_done, row.added, number.format(row.added))
+    state == ContentPassState.FAILED -> stringResource(R.string.older_pictures_failed)
+    else -> null
+}
+
+/** What to know before starting. That the whole source is read is said while it is too, since it cannot be stopped. */
+@Composable
+private fun expectations(row: OlderPictures, state: ContentPassState, number: NumberFormat): List<String> = listOfNotNull(
+    pluralStringResource(R.plurals.older_pictures_unreadable, row.failed, number.format(row.failed)).takeIf { row.startable && row.failed > 0 },
+    stringResource(R.string.older_pictures_whole_source).takeIf { !row.narrow && (row.startable || state.underWay) },
+    stringResource(R.string.older_pictures_may_miss).takeIf { row.startable && row.note == ResyncContentNote.MAY_MISS_EXPIRED },
+    stringResource(R.string.older_pictures_may_miss_inline).takeIf { row.startable && row.note == ResyncContentNote.MAY_MISS_INLINE },
+)

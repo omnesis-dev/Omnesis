@@ -1601,6 +1601,7 @@
     <string name="source_admin_resync_already_many">%1$s 已在同步中</string>
     <string name="source_admin_resync_paused">该数据源在 %1$s 上已暂停；恢复后会重新同步</string>
     <string name="source_admin_resync_started">重新同步：%1$s</string>
+    <string name="source_admin_resync_after_sync">当前同步结束后将在 %1$s 上开始</string>
     <string name="source_admin_resync_skipped">已跳过重新同步；%1$s</string>
     <string name="source_admin_resync_queued">重新同步已排队；%1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s；未删除任何内容</string>
@@ -1929,6 +1930,9 @@
     <string name="older_pictures_include">包含较早的图片</string>
     <string name="older_pictures_whole_source">会重新读取整个数据源，可能需要较长时间。</string>
     <string name="older_pictures_may_miss">服务不再保留的图片无法获取。</string>
+    <string name="older_pictures_may_miss_inline">放在邮件正文中的图片可能会被遗漏。</string>
+    <string name="older_pictures_paused">数据源已暂停。恢复后会继续。</string>
+    <string name="resync_content_may_miss">服务不再保留的文件无法获取。</string>
     <string name="older_pictures_nothing_deleted">不会删除任何内容。无法再获取的内容会保留 Omnesis 已读取的部分。</string>
     <string name="older_pictures_phones">在手机上开启“按画面内容查找照片”后，该手机的照片会自动补齐。</string>
     <string name="older_pictures_waiting">等待开始</string>
@@ -1955,6 +1959,9 @@
     </plurals>
     <plurals name="older_pictures_running">
         <item quantity="other">已检查 %1$s 张图片，已添加 %2$s 张</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="other">有 %1$s 张图片无法获取。</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="other">已完成。已添加 %1$s 张图片。</item>

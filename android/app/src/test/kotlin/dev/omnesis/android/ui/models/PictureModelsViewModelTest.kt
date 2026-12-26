@@ -43,12 +43,16 @@ class PictureModelsViewModelTest {
             """{"items":[{"id":"gmail:a","type":"gmail","deviceId":"d1","resyncModes":["in-place"],"resyncContents":[{"content":"pictures","narrow":true}]}]}""",
     )
 
+    /** What each `METHOD /path` answers with 409. */
+    private val refusals = mutableMapOf<String, String>()
+
     @Before fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val route = "${request.method} ${request.path}"
                 asked += route + request.body.readUtf8()
+                refusals[route]?.let { return MockResponse().setResponseCode(409).setBody(it) }
                 return answers[route]?.let { MockResponse().setBody(it) } ?: MockResponse().setResponseCode(404)
             }
         }
@@ -107,6 +111,24 @@ class PictureModelsViewModelTest {
         val ui = vm.until { it.error != null && it.asking == null }
         assertTrue(ui.error!!.isNotBlank())
         assertEquals(listOf("POST /admin/sources/gmail:a/content-passes/pictures/cancel{}"), asked.filter { it.startsWith("POST") })
+    }
+
+    @Test fun a_stop_puts_the_offer_back() = runBlocking {
+        answers["POST /admin/sources/gmail:a/content-passes/pictures/cancel"] = """{"ok":true,"cancelled":true}"""
+        answers["GET /admin/image-search"] = older("offered")
+        val vm = viewModel()
+        vm.stopOlder("gmail:a")
+        val row = vm.until { it.older.isNotEmpty() && it.asking == null }.older.single()
+        assertTrue(row.startable)
+        assertNull(vm.state.value.error)
+    }
+
+    @Test fun a_stop_the_gateway_refuses_is_explained_in_its_words() = runBlocking {
+        val why = "gmail:a is being read again in full, which cannot be stopped part way"
+        refusals["POST /admin/sources/gmail:a/content-passes/pictures/cancel"] = """{"code":"CONTENT_PASS_NOT_STOPPABLE","error":"$why"}"""
+        val vm = viewModel()
+        vm.stopOlder("gmail:a")
+        assertEquals(why, vm.until { it.error != null && it.asking == null }.error)
     }
 
     @Test fun existing_pictures_can_be_described_after_all() = runBlocking {

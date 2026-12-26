@@ -1643,6 +1643,7 @@
     <string name="source_admin_resync_already_many">уже синхронизируются: %1$s</string>
     <string name="source_admin_resync_paused">источник приостановлен (%1$s); синхронизация начнётся после возобновления</string>
     <string name="source_admin_resync_started">Повторная синхронизация: %1$s</string>
+    <string name="source_admin_resync_after_sync">начнётся (%1$s), когда завершится текущая синхронизация</string>
     <string name="source_admin_resync_skipped">Повторная синхронизация пропущена; %1$s</string>
     <string name="source_admin_resync_queued">Повторная синхронизация в очереди; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; ничего не удалено</string>
@@ -1980,6 +1981,9 @@
     <string name="older_pictures_include">Добавить прежние изображения</string>
     <string name="older_pictures_whole_source">Весь источник читается заново. Это может занять много времени.</string>
     <string name="older_pictures_may_miss">Изображения, которые сервис больше не хранит, получить нельзя.</string>
+    <string name="older_pictures_may_miss_inline">Изображения, вставленные в текст сообщения, могут быть пропущены.</string>
+    <string name="older_pictures_paused">Источник приостановлен. Продолжится после возобновления.</string>
+    <string name="resync_content_may_miss">Файлы, которые сервис больше не хранит, получить нельзя.</string>
     <string name="older_pictures_nothing_deleted">Ничего не удаляется. Для того, что больше нельзя получить, остаётся уже прочитанное Omnesis.</string>
     <string name="older_pictures_phones">Фото с телефона добавятся сами, когда на этом телефоне включено «Находить фото по тому, что на них изображено».</string>
     <string name="older_pictures_waiting">Ожидает запуска</string>
@@ -2024,6 +2028,12 @@
         <item quantity="few">Проверено изображений: %1$s, добавлено: %2$s</item>
         <item quantity="many">Проверено изображений: %1$s, добавлено: %2$s</item>
         <item quantity="other">Проверено изображений: %1$s, добавлено: %2$s</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">Не удалось получить изображений: %1$s.</item>
+        <item quantity="few">Не удалось получить изображений: %1$s.</item>
+        <item quantity="many">Не удалось получить изображений: %1$s.</item>
+        <item quantity="other">Не удалось получить изображений: %1$s.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Готово. Добавлено изображений: %1$s.</item>

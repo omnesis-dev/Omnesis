@@ -1605,6 +1605,7 @@
     <string name="source_admin_resync_already_many">%1$s stavano già sincronizzando</string>
     <string name="source_admin_resync_paused">la sorgente è in pausa su %1$s; si risincronizzerà alla ripresa</string>
     <string name="source_admin_resync_started">Risincronizzazione %1$s</string>
+    <string name="source_admin_resync_after_sync">parte su %1$s al termine della sincronizzazione in corso</string>
     <string name="source_admin_resync_skipped">Risincronizzazione saltata; %1$s</string>
     <string name="source_admin_resync_queued">Risincronizzazione in coda; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; nulla è stato eliminato</string>
@@ -1936,6 +1937,9 @@
     <string name="older_pictures_include">Includi le immagini precedenti</string>
     <string name="older_pictures_whole_source">L’intera sorgente viene riletta. Può richiedere molto tempo.</string>
     <string name="older_pictures_may_miss">Le immagini che il servizio non conserva più non si possono recuperare.</string>
+    <string name="older_pictures_may_miss_inline">Le immagini inserite nel testo di un messaggio possono mancare.</string>
+    <string name="older_pictures_paused">La sorgente è in pausa. Riprende quando la riattivi.</string>
+    <string name="resync_content_may_miss">I file che il servizio non conserva più non si possono recuperare.</string>
     <string name="older_pictures_nothing_deleted">Non viene eliminato nulla. Ciò che non si può più recuperare mantiene quello che Omnesis ne ha già letto.</string>
     <string name="older_pictures_phones">Le foto del telefono si aggiornano da sole quando “Trova le foto in base a ciò che mostrano” è attivo su quel telefono.</string>
     <string name="older_pictures_waiting">In attesa di iniziare</string>
@@ -1968,6 +1972,10 @@
     <plurals name="older_pictures_running">
         <item quantity="one">%1$s immagine controllata, %2$s aggiunte</item>
         <item quantity="other">%1$s immagini controllate, %2$s aggiunte</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">Non è stato possibile recuperare %1$s immagine.</item>
+        <item quantity="other">Non è stato possibile recuperare %1$s immagini.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Fatto. %1$s immagine aggiunta.</item>

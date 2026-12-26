@@ -1615,6 +1615,7 @@
     <string name="source_admin_resync_already_many">%1$s were already syncing</string>
     <string name="source_admin_resync_paused">the source is paused on %1$s; it re-syncs when resumed</string>
     <string name="source_admin_resync_started">Resync %1$s</string>
+    <string name="source_admin_resync_after_sync">it starts on %1$s once the sync in progress ends</string>
     <string name="source_admin_resync_skipped">Resync skipped; %1$s</string>
     <string name="source_admin_resync_queued">Resync queued; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; nothing was deleted</string>
@@ -1946,6 +1947,9 @@
     <string name="older_pictures_include">Include older pictures</string>
     <string name="older_pictures_whole_source">The whole source is read again. This can take long.</string>
     <string name="older_pictures_may_miss">Pictures the service no longer keeps cannot be fetched.</string>
+    <string name="older_pictures_may_miss_inline">Pictures placed inside the text of a message can be missed.</string>
+    <string name="older_pictures_paused">The source is paused. This continues when you resume it.</string>
+    <string name="resync_content_may_miss">Files the service no longer keeps cannot be fetched.</string>
     <string name="older_pictures_nothing_deleted">Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it.</string>
     <string name="older_pictures_phones">Phone photos catch up by themselves once “Find photos by what they show” is on, on that phone.</string>
     <string name="older_pictures_waiting">Waiting to start</string>
@@ -1978,6 +1982,10 @@
     <plurals name="older_pictures_running">
         <item quantity="one">%1$s picture checked, %2$s added</item>
         <item quantity="other">%1$s pictures checked, %2$s added</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">%1$s picture could not be fetched.</item>
+        <item quantity="other">%1$s pictures could not be fetched.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Done. %1$s picture added.</item>

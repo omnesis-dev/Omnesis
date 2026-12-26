@@ -1615,6 +1615,7 @@
     <string name="source_admin_resync_already_many">%1$s synchronisierten bereits</string>
     <string name="source_admin_resync_paused">die Quelle ist auf %1$s pausiert; sie wird beim Fortsetzen neu synchronisiert</string>
     <string name="source_admin_resync_started">Neusynchronisierung %1$s</string>
+    <string name="source_admin_resync_after_sync">sie startet auf %1$s, sobald die laufende Synchronisierung endet</string>
     <string name="source_admin_resync_skipped">Neusynchronisierung übersprungen; %1$s</string>
     <string name="source_admin_resync_queued">Neusynchronisierung eingereiht; %1$s</string>
     <string name="source_admin_resync_nothing_deleted">%1$s; nichts wurde gelöscht</string>
@@ -1946,6 +1947,9 @@
     <string name="older_pictures_include">Ältere Bilder einbeziehen</string>
     <string name="older_pictures_whole_source">Die gesamte Quelle wird erneut gelesen. Das kann lange dauern.</string>
     <string name="older_pictures_may_miss">Bilder, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.</string>
+    <string name="older_pictures_may_miss_inline">Bilder, die im Text einer Nachricht stehen, können fehlen.</string>
+    <string name="older_pictures_paused">Die Quelle ist pausiert. Es geht weiter, sobald Sie sie fortsetzen.</string>
+    <string name="resync_content_may_miss">Dateien, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.</string>
     <string name="older_pictures_nothing_deleted">Es wird nichts gelöscht. Was nicht mehr abgerufen werden kann, behält, was Omnesis bereits daraus gelesen hat.</string>
     <string name="older_pictures_phones">Fotos vom Telefon werden von selbst nachgeholt, sobald auf dem jeweiligen Telefon „Fotos nach ihrem Inhalt finden“ eingeschaltet ist.</string>
     <string name="older_pictures_waiting">Wartet auf den Start</string>
@@ -1978,6 +1982,10 @@
     <plurals name="older_pictures_running">
         <item quantity="one">%1$s Bild geprüft, %2$s hinzugefügt</item>
         <item quantity="other">%1$s Bilder geprüft, %2$s hinzugefügt</item>
+    </plurals>
+    <plurals name="older_pictures_unreadable">
+        <item quantity="one">%1$s Bild konnte nicht abgerufen werden.</item>
+        <item quantity="other">%1$s Bilder konnten nicht abgerufen werden.</item>
     </plurals>
     <plurals name="older_pictures_done">
         <item quantity="one">Fertig. %1$s Bild hinzugefügt.</item>

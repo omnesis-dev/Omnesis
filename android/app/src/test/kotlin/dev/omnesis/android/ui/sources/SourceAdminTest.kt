@@ -181,6 +181,23 @@ class SourceAdminTest {
     }
 
     @Test
+    fun a_resync_of_one_kind_of_content_follows_the_sync_in_progress() {
+        val waiting = SourceResyncOutcome("in-place", skipped = listOf("studio"), content = "pictures", narrow = true)
+        assertEquals(
+            "Resync queued; it starts on studio-mac once the sync in progress ends; nothing was deleted",
+            said(SourceActionAnswer.Resync(waiting)),
+        )
+        assertEquals(
+            "Resync sent to travel-laptop; it starts on studio-mac once the sync in progress ends; nothing was deleted",
+            said(SourceActionAnswer.Resync(waiting.copy(deviceIds = listOf("travel")))),
+        )
+        assertEquals(
+            "Resync skipped; studio-mac was already syncing; nothing was deleted; the whole source is read again",
+            said(SourceActionAnswer.Resync(waiting.copy(narrow = false))),
+        )
+    }
+
+    @Test
     fun a_move_names_the_device_that_took_over() {
         assertEquals(
             "travel-laptop reads Notes from now on.",

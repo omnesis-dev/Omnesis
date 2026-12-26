@@ -21,6 +21,8 @@ import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.OlderPictures
 import dev.omnesis.android.transport.dto.ResyncContent
+import dev.omnesis.android.transport.dto.ResyncContentNote
+import dev.omnesis.android.transport.dto.ResyncContentOffer
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.transport.dto.SerializedDescriptor
 import dev.omnesis.android.ui.models.DescribeAgainDialog
@@ -105,15 +107,21 @@ class PictureModelsScreenshotTest {
     // --- Older pictures ---
 
     private val older = listOf(
-        OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "offered"),
-        OlderPictures("whatsapp:local", narrow = true, state = "offered", note = OlderPictures.NOTE_MAY_MISS_EXPIRED),
-        OlderPictures("notion:studio", narrow = false, state = "offered", note = OlderPictures.NOTE_WHOLE_SOURCE),
+        OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "offered", note = ResyncContentNote.MAY_MISS_INLINE),
+        OlderPictures("whatsapp:local", narrow = true, state = "offered", note = ResyncContentNote.MAY_MISS_EXPIRED),
+        OlderPictures("notion:studio", narrow = false, state = "offered", note = ResyncContentNote.WHOLE_SOURCE),
     )
     private val underWay = listOf(
         OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "running", seen = 3_210, added = 148),
-        OlderPictures("whatsapp:local", narrow = true, state = "waiting"),
-        OlderPictures("notion:studio", narrow = false, state = "done", seen = 412, added = 57),
+        OlderPictures("whatsapp:local", narrow = true, state = "waiting", paused = true),
+        OlderPictures("notion:studio", narrow = false, state = "running", seen = 412, added = 57),
         OlderPictures("google-drive:studio", narrow = true, state = "failed", seen = 90, added = 4),
+    )
+
+    private val ended = listOf(
+        OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "done", seen = 3_210, added = 1_204, failed = 6, note = ResyncContentNote.MAY_MISS_INLINE),
+        OlderPictures("whatsapp:local", narrow = true, state = "done", seen = 90, added = 90),
+        OlderPictures("notion:studio", narrow = false, state = "done", seen = 412, added = 57, failed = 1),
     )
 
     @Composable
@@ -127,6 +135,12 @@ class PictureModelsScreenshotTest {
 
     @Test fun older_under_way() = capture("older_under_way", dark = true) { Embedder(underWay) }
 
+    @Test fun older_ended() = capture("older_ended") { Embedder(ended) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun older_ended_german() = capture("older_ended_german", dark = true) { Embedder(ended.take(1) + underWay.drop(1)) }
+
     @Test
     @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
     fun older_german() = capture("older_german") { Embedder(older + underWay.last(), error = "studio-desktop ist offline.") }
@@ -134,12 +148,19 @@ class PictureModelsScreenshotTest {
     // --- Resync ---
 
     @Composable
-    private fun Resync(content: ResyncContent?) = ResyncSheetBody(
+    private fun Resync(content: ResyncContent?, pictures: ResyncContentOffer = ResyncContentOffer("pictures")) = ResyncSheetBody(
         "Notion", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = {}, onCancel = {},
-        contents = mapOf(ResyncContent.PICTURES to false, ResyncContent.PDFS to true), initialContent = content,
+        contents = mapOf(
+            ResyncContent.PICTURES to pictures,
+            ResyncContent.PDFS to ResyncContentOffer("pdfs", narrow = true, note = ResyncContentNote.MAY_MISS_EXPIRED),
+        ), initialContent = content,
     )
 
     @Test fun resync_everything() = capture("resync_everything") { Resync(null) }
+
+    @Test fun resync_inline() = capture("resync_inline") {
+        Resync(ResyncContent.PICTURES, ResyncContentOffer("pictures", narrow = true, note = ResyncContentNote.MAY_MISS_INLINE))
+    }
 
     @Test fun resync_pictures() = capture("resync_pictures", dark = true) { Resync(ResyncContent.PICTURES) }
 

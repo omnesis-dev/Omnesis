@@ -22,6 +22,8 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.dto.ResyncContent
+import dev.omnesis.android.transport.dto.ResyncContentNote
+import dev.omnesis.android.transport.dto.ResyncContentOffer
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.common.GroupedSheet
 import dev.omnesis.android.ui.common.GroupedSheetBody
@@ -50,7 +52,7 @@ internal fun ResyncSheet(
     onConfirm: (ResyncRequest) -> Unit,
     onDismiss: () -> Unit,
     members: ResyncMembers = ResyncMembers(),
-    contents: Map<ResyncContent, Boolean> = emptyMap(),
+    contents: Map<ResyncContent, ResyncContentOffer> = emptyMap(),
 ) = GroupedSheet(onDismiss) {
     ResyncSheetBody(sourceName, offer, brainNote, onConfirm = onConfirm, onCancel = onDismiss, members = members, contents = contents)
 }
@@ -70,8 +72,8 @@ internal fun ResyncSheetBody(
     initialMode: ResyncMode = offer.defaultMode,
     members: ResyncMembers = ResyncMembers(),
     initialDeviceId: String? = null,
-    /** The kinds of content that can be read again alone, each with whether the source can narrow to it. */
-    contents: Map<ResyncContent, Boolean> = emptyMap(),
+    /** The kinds of content that can be read again alone. */
+    contents: Map<ResyncContent, ResyncContentOffer> = emptyMap(),
     initialContent: ResyncContent? = null,
 ) {
     val c = OmTheme.colors
@@ -109,8 +111,8 @@ internal fun ResyncSheetBody(
                     }
                 }
                 if (ResyncMode.IN_PLACE in modes) {
-                    contents.forEach { (kind, narrow) ->
-                        choice(text(kind.label), content == kind, text(R.string.older_pictures_whole_source).takeIf { !narrow }) { pickedContent = kind }
+                    contents.forEach { (kind, offer) ->
+                        choice(text(kind.label), content == kind, offer.expectation?.let { text(it) }) { pickedContent = kind }
                     }
                 }
             }
@@ -138,6 +140,15 @@ private val ResyncContent.body: Int
     get() = when (this) {
         ResyncContent.PICTURES -> R.string.resync_content_pictures_body
         ResyncContent.PDFS -> R.string.resync_content_pdfs_body
+    }
+
+/** What to know before choosing it, or null. */
+private val ResyncContentOffer.expectation: Int?
+    get() = when {
+        !narrow -> R.string.older_pictures_whole_source
+        note == ResyncContentNote.MAY_MISS_EXPIRED -> R.string.resync_content_may_miss
+        note == ResyncContentNote.MAY_MISS_INLINE -> R.string.older_pictures_may_miss_inline
+        else -> null
     }
 
 /** What the mode does, in a few words under its name. */
