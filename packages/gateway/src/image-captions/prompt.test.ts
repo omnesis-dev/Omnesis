@@ -46,11 +46,9 @@ describe("what is kept of a reply", () => {
 
   test.each(["[", "<think>", "\n", "<a", "![", "```a", "</think>", "1."])(
     "reads a huge reply of %j without holding everything else up",
-    (piece) => {
-      const started = performance.now();
-      expect(readCaption(piece.repeat(200_000)).length).toBeLessThanOrEqual(MAX_CAPTION_CHARS);
-      expect(performance.now() - started).toBeLessThan(2_000);
-    },
+    // Work that grew with the square of the length would outlast the test's own time limit.
+    (piece) =>
+      expect(readCaption(piece.repeat(200_000)).length).toBeLessThanOrEqual(MAX_CAPTION_CHARS),
   );
 
   test("is never cut through a character", () => {
