@@ -1919,7 +1919,7 @@
     <string name="image_search_remote_recipient">Your gateway sends the small copies to %1$s, which runs %2$s.</string>
     <string name="image_search_no_copies">No small copies yet. New pictures get one as they sync; resync a source to include older ones.</string>
     <string name="image_search_bytes">Small copies use %1$s on your gateway.</string>
-    <string name="image_search_confirm_title">Send small copies of your images to %1$s?</string>
+    <string name="image_search_confirm_title">Send small copies of your pictures to %1$s?</string>
     <string name="image_search_confirm_body">%1$s will receive the small copy of every image Omnesis keeps, including phone photos, pictures from messages, email and files, and web page screenshots, and the words you search for. Originals are not sent.</string>
     <string name="image_search_confirm_action">Send copies and use</string>
     <string name="image_description_byline_unnamed">Written by AI. It can be wrong.</string>

@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+package dev.omnesis.android.screenshots
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.designsystem.theme.OmTheme
+import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
+import dev.omnesis.android.transport.dto.CapabilityMeta
+import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.ImageSearchStatus
+import dev.omnesis.android.transport.dto.OlderPictures
+import dev.omnesis.android.transport.dto.ResyncContent
+import dev.omnesis.android.transport.dto.ResyncMode
+import dev.omnesis.android.transport.dto.SerializedDescriptor
+import dev.omnesis.android.ui.models.DescribeAgainDialog
+import dev.omnesis.android.ui.models.DescribeImagesDialog
+import dev.omnesis.android.ui.models.IMAGE_EMBEDDER_ROLE
+import dev.omnesis.android.ui.models.ModelPickerContent
+import dev.omnesis.android.ui.models.PictureModelActions
+import dev.omnesis.android.ui.models.PictureModelsUi
+import dev.omnesis.android.ui.models.sampleModelsOverview
+import dev.omnesis.android.ui.sources.ResyncSheetBody
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The model that describes pictures, and fetching pictures from before the gateway kept small copies. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h1400dp-xxhdpi")
+class PictureModelsScreenshotTest {
+    private val catalog = SourceCatalog().apply {
+        val names = listOf("gmail" to "Gmail", "whatsapp" to "WhatsApp", "notion" to "Notion", "google-drive" to "Google Drive")
+        runBlocking { load({ names.map { (type, name) -> SerializedDescriptor(typeId = type, name = name) } }, { emptyMap() }) }
+    }
+
+    private fun capture(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+        captureRoboImage(filePath = "src/test/roborazzi/picture_models_$name.png") {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
+                OmnesisTheme(darkTheme = dark) {
+                    Box(Modifier.fillMaxSize().background(OmTheme.colors.bgPrimary)) { content() }
+                }
+            }
+        }
+    }
+
+    private val captioner = CapabilityMeta(
+        role = IMAGE_CAPTIONER_ROLE, title = "Image descriptions", description = "Writes a description of each picture, so it is found by what it shows.",
+        icon = "image", section = "core",
+    )
+    private val embedder = captioner.copy(role = IMAGE_EMBEDDER_ROLE, title = "Image search", description = "Finds photos and picture attachments by what they show.")
+
+    private val overview = sampleModelsOverview().let { it.copy(capabilities = it.capabilities + captioner + embedder) }
+
+    @Composable
+    private fun Captioner(status: ImageCaptionsStatus, older: List<OlderPictures> = emptyList()) = ModelPickerContent(
+        cap = captioner, overview = overview, currentlyConfigured = status.phase != ImageCaptionsStatus.Phase.OFF,
+        pictures = PictureModelsUi(captions = status, older = older), pictureActions = PictureModelActions(catalog),
+    )
+
+    private val describing = ImageCaptionsStatus(
+        "describing", described = 1_240, images = 5_787, model = "northstar/vision-2", recipient = "api.northstar.example", nothing = 12, waiting = 4_532, failed = 3,
+    )
+
+    @Test fun describing() = capture("describing") { Captioner(describing) }
+
+    @Test fun describing_dark() = capture("describing_dark", dark = true) { Captioner(describing) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun describing_german() = capture("describing_german") { Captioner(describing.copy(described = 40, describeExisting = false, waiting = 9), older) }
+
+    @Test fun ready() = capture("ready") { Captioner(ImageCaptionsStatus("ready", described = 5_787, images = 5_787, model = "studio/vision")) }
+
+    @Test fun off() = capture("off") { Captioner(ImageCaptionsStatus("off", images = 5_787)) }
+
+    @Test fun unavailable() = capture("unavailable") {
+        Captioner(ImageCaptionsStatus("unavailable", described = 40, images = 52, reason = "The model server does not answer."))
+    }
+
+    @Test fun confirm() = capture("confirm") { DescribeImagesDialog("Vision 2", "api.northstar.example", 5_787, true, {}, {}) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun confirm_german() = capture("confirm_german", dark = true) { DescribeImagesDialog("Vision 2", "api.northstar.example", 5_787, true, {}, {}) }
+
+    @Test fun confirm_local() = capture("confirm_local") { DescribeImagesDialog("Vision 2", null, 12, true, {}, {}) }
+
+    @Test fun again() = capture("again") { DescribeAgainDialog({}, {}) }
+
+    // --- Older pictures ---
+
+    private val older = listOf(
+        OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "offered"),
+        OlderPictures("whatsapp:local", narrow = true, state = "offered", note = OlderPictures.NOTE_MAY_MISS_EXPIRED),
+        OlderPictures("notion:studio", narrow = false, state = "offered", note = OlderPictures.NOTE_WHOLE_SOURCE),
+    )
+    private val underWay = listOf(
+        OlderPictures("gmail:maya.reeves@example.org", narrow = true, state = "running", seen = 3_210, added = 148),
+        OlderPictures("whatsapp:local", narrow = true, state = "waiting"),
+        OlderPictures("notion:studio", narrow = false, state = "done", seen = 412, added = 57),
+        OlderPictures("google-drive:studio", narrow = true, state = "failed", seen = 90, added = 4),
+    )
+
+    @Composable
+    private fun Embedder(older: List<OlderPictures>, error: String? = null) = ModelPickerContent(
+        cap = embedder, overview = overview, currentlyConfigured = true,
+        imageSearch = ImageSearchStatus("ready", "vision/embed-1", images = 5_787, embedded = 5_787, bytes = 354_000_000),
+        pictures = PictureModelsUi(older = older, error = error), pictureActions = PictureModelActions(catalog),
+    )
+
+    @Test fun older_offered() = capture("older_offered") { Embedder(older) }
+
+    @Test fun older_under_way() = capture("older_under_way", dark = true) { Embedder(underWay) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun older_german() = capture("older_german") { Embedder(older + underWay.last(), error = "studio-desktop ist offline.") }
+
+    // --- Resync ---
+
+    @Composable
+    private fun Resync(content: ResyncContent?) = ResyncSheetBody(
+        "Notion", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = {}, onCancel = {},
+        contents = mapOf(ResyncContent.PICTURES to false, ResyncContent.PDFS to true), initialContent = content,
+    )
+
+    @Test fun resync_everything() = capture("resync_everything") { Resync(null) }
+
+    @Test fun resync_pictures() = capture("resync_pictures", dark = true) { Resync(ResyncContent.PICTURES) }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
+    fun resync_pictures_german() = capture("resync_pictures_german") { Resync(ResyncContent.PICTURES) }
+}
