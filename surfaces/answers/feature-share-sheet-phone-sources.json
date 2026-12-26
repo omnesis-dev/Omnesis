@@ -1,0 +1,6 @@
+{
+  "journeys": ["phone-sources"],
+  "notNeeded": {
+    "android": "Only the iOS background coordinator needs to retry the extension outbox. Android schedules delivery in ShareUploadWorker."
+  }
+}
