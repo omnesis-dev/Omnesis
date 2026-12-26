@@ -14,6 +14,7 @@ export const CAPTION_ROLE = "image-captioner";
 
 const WORKING_MS = 3000;
 const IDLE_MS = 30_000;
+const EARLIER_SERVE = "Each picture keeps its earlier description until the new one is written.";
 const WRITTEN_BY_AI =
   "Descriptions are written by AI and can be wrong. They are always marked as such.";
 
@@ -145,7 +146,7 @@ export class ImageDescriptions extends Model {
           title: "Pictures can’t be described right now",
           message: `Your library will try again by itself.${
             state.described > 0 ? ` ${pictures(this.#app, state.described)} described.` : ""
-          }`,
+          }${state.again > 0 ? ` ${EARLIER_SERVE}` : ""}`,
         },
         ui.text({
           key: "reason",
@@ -160,7 +161,7 @@ export class ImageDescriptions extends Model {
     const { done, total } = progressOf(state);
     const newOnly = state.describeExisting === false;
     const notes = [
-      state.again > 0 && "Each picture keeps its earlier description until the new one is written.",
+      state.again > 0 && EARLIER_SERVE,
       state.images === 0 && "New pictures get one as they sync.",
       newOnly && "Only pictures that arrived after you chose a model are described.",
       state.nothing > 0 &&

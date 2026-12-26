@@ -235,13 +235,14 @@ describe("image descriptions", () => {
 
   it("give the reason they can’t be written", async () => {
     const { ui, page } = await open(
-      state({ state: "unavailable", described: 12, reason: "No answer." }),
+      state({ state: "unavailable", described: 12, again: 3, reason: "No answer." }),
     );
     await page();
     expect(ui.get("image-descriptions-state").props).toMatchObject({
       kind: "attention",
       title: "Pictures can’t be described right now",
-      message: "Your library will try again by itself. 12 pictures described.",
+      message:
+        "Your library will try again by itself. 12 pictures described. Each picture keeps its earlier description until the new one is written.",
     });
     expect(ui.get("image-descriptions-reason").props.text).toBe("No answer.");
     expect(ui.find("image-descriptions-again")).toBeUndefined();

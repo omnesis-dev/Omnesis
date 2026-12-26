@@ -40,6 +40,13 @@ export function accountOf(app: App, sourceId: string): string | undefined {
   return source.account?.label?.trim() || source.accountId;
 }
 
+/** A source named on its own, where two accounts of one type could be meant. */
+export function fullName(app: App, sourceId: string): string {
+  const { name } = sourceIdentity(app, sourceId);
+  const account = accountOf(app, sourceId);
+  return account ? `${name} (${account})` : name;
+}
+
 /**
  * Fetching the pictures that were there before a model read pictures, one source at a time. Nothing
  * starts by itself, and nothing here deletes.
@@ -134,7 +141,7 @@ export class OlderPictures extends Model {
             title: state === "offered" ? "Include Older Pictures" : "Try Again",
             tooltip: `Include older pictures from ${name}`,
             busy,
-            onActivate: () => void this.#start(pass, name),
+            onActivate: () => void this.#start(pass),
           }),
     });
   }
@@ -163,11 +170,11 @@ export class OlderPictures extends Model {
     }
   }
 
-  async #start({ sourceId, narrow, note }: Pass, name: string): Promise<void> {
+  async #start({ sourceId, narrow, note }: Pass): Promise<void> {
     if (narrow === false || note === "whole-source") {
       const agreed = await this.#app.nav.confirm({
         name: "older-pictures-whole-confirm",
-        title: `Read all of ${name} again?`,
+        title: `Read all of ${fullName(this.#app, sourceId)} again?`,
         message: `${LONG_READ} Nothing is deleted.`,
         action: "Read Again",
       });

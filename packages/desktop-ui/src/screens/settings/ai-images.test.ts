@@ -338,13 +338,24 @@ describe("image search", () => {
   it("asks before it reads a whole source for its pictures", async () => {
     const MAIL = "mail:maya@example.com";
     withImages(state({ olderPictures: [{ sourceId: MAIL, state: "offered", narrow: false }] }));
+    tests.library.on("GET", "/admin/sources", {
+      items: [
+        {
+          id: MAIL,
+          type: "mail",
+          accountId: "maya@example.com",
+          enabled: true,
+          deviceId: "device-1",
+        },
+      ],
+    });
     const resync = `/admin/sources/${MAIL}/resync`;
     tests.library.on("POST", resync, {});
     const { ui, page } = await open();
     await page();
     await ui.act(`older-pictures-start-${MAIL}`);
     const { title, message } = ui.get("older-pictures-whole-confirm").props;
-    expect(title).toMatch(/^Read all of .+ again\?$/);
+    expect(title).toMatch(/^Read all of .+ \(maya@example\.com\) again\?$/);
     expect(message).toBe(
       "This can take long and cannot be stopped, only paused in Sources. Nothing is deleted.",
     );

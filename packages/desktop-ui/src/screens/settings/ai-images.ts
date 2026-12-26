@@ -6,7 +6,13 @@ import { isAbort, LibraryRefusal, query } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { accountOf, isReading, olderPictures, OlderPictures } from "./ai-older-pictures.js";
+import {
+  accountOf,
+  fullName,
+  isReading,
+  olderPictures,
+  OlderPictures,
+} from "./ai-older-pictures.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -223,7 +229,7 @@ export class ImageSearch extends Model {
             title: "Delete Copies…",
             busy: this.#work.is(key),
             disabled: this.#work.busy && !this.#work.is(key),
-            onActivate: () => void this.#delete(copies, name, key, keepsDescriptions),
+            onActivate: () => void this.#delete(copies, key, keepsDescriptions),
           }),
         });
       }),
@@ -251,15 +257,10 @@ export class ImageSearch extends Model {
     });
   }
 
-  async #delete(
-    { sourceId }: Copies,
-    name: string,
-    key: string,
-    keepsDescriptions: boolean,
-  ): Promise<void> {
+  async #delete({ sourceId }: Copies, key: string, keepsDescriptions: boolean): Promise<void> {
     const agreed = await this.#app.nav.confirm({
       name: "image-copies-delete-confirm",
-      title: `Delete the small copies of ${name}?`,
+      title: `Delete the small copies of ${fullName(this.#app, sourceId)}?`,
       message: `These pictures will no longer show in results or be found by what they show. Their text stays searchable. ${
         this.#sentByDevice(sourceId)
           ? "New copies are controlled on the device that sends them: for phone photos, turn off “Find photos by what they show” on the phone."
