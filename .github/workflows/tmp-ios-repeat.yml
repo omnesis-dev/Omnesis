@@ -1,0 +1,74 @@
+name: tmp-ios-repeat
+on:
+  push:
+    branches: [tmp-signin-repeat]
+permissions:
+  contents: read
+jobs:
+  live-gateway-e2e:
+    runs-on: macos-26
+    timeout-minutes: 110
+    env:
+      OMNESIS_CONFIG_DIR: /tmp/omnesis-ios-ci-${{ github.run_id }}
+      # Cold macOS tsx/native-module startup can exceed the shared 90s budget.
+      OMNESIS_SYNTH_READY_TIMEOUT: "300"
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Keep this job off production Omnesis services
+        id: production-network
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install dependencies
+        run: scripts/ci/npm-ci.sh
+
+      - name: Prepare iPhone simulator
+        run: |
+          udid="$(node scripts/ci/prepare-ios-simulator.mjs)"
+          echo "OMNESIS_E2E_DEST=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Stub Local.xcconfig
+        run: |
+          if [ ! -f ios/Local.xcconfig ]; then
+            echo "DEVELOPMENT_TEAM = " > ios/Local.xcconfig
+          fi
+
+      - name: Cache Swift packages
+        # Keyed on project.yml, which pins every package version.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/build/packages
+          key: ios-packages-${{ runner.os }}-${{ hashFiles('ios/project.yml') }}
+
+      - name: lane [ios-live-e2e]
+        # A step's processes run beneath the simulator's, and the gateway then
+        # freezes for up to half a minute while the app waits for it. As an
+        # Interactive launchd job, the lane runs at the simulator's priority.
+        run: scripts/ci/macos-interactive-job.sh scripts/run-ios-e2e.sh
+
+      - name: Upload live gateway failure logs
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ios-live-gateway-logs-${{ github.run_attempt }}
+          # Upload only synthetic process logs, never tokens, config or databases.
+          path: ${{ env.OMNESIS_CONFIG_DIR }}/logs/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Check nothing tried to reach production Omnesis services
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify

@@ -223,6 +223,7 @@ node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui
   -scheme OmnesisLiveUITests \
   -destination "$DEST" \
   "${PACKAGE_FLAGS[@]}" \
+  -test-iterations 15 \
   -resultBundlePath "$RESULT_DIR/live-ui.xcresult"
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live-ui.xcresult" \
   >"$RESULT_DIR/ui-tests.json"
