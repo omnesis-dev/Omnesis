@@ -100,6 +100,13 @@ describe("a weaker reading of an unchanged item", () => {
     expect(contents()["message-1"]).toBe("The whole message.");
   });
 
+  it("leaves an attachment's text where its message changed since, as its id names the file", () => {
+    const [full] = extracted("Budget for the third quarter, 4200.");
+    upsertDocuments(db, [full!]);
+    upsertDocuments(db, [{ ...described(), sourceUpdatedAt: "2026-04-01T08:00:00.000Z" }]);
+    expect(contents()[full!.externalId]).toBe(full!.content);
+  });
+
   it("still moves the item to the partition it was read in", () => {
     const [full] = extracted("Budget for the third quarter, 4200.");
     upsertDocuments(db, [{ ...full!, partitionKey: "inbox" }]);

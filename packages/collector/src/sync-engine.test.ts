@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { SyncError } from "@omnesis/types";
+import { CONTENT_PASS_RUN_MS } from "./content-pass-runner.js";
 import { SyncEngine } from "./sync-engine.js";
 import type { RegisteredSource, RegisteredProvider } from "./sync-engine.js";
 import type { UrlCanonicalizerSpec } from "@omnesis/core";
@@ -2738,6 +2739,52 @@ describe("SyncEngine content passes", () => {
     engine.registerProvider(makeProvider("test", true, [source]));
     await engine.syncSource(source);
     expect(order).toEqual(["sync-2", "pass"]);
+  });
+
+  test("a pass that runs out of time goes on in another sync at once", async () => {
+    const gateway = new PassGateway();
+    gateway.passes = [{ ...PASS }];
+    const engine = new SyncEngine(gateway);
+    const order: string[] = [];
+    const source = passSource(order);
+    let later = 0;
+    const realNow = Date.now;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + later);
+    source.instance.syncContent = async (cursor) => {
+      const at = Number(cursor?.at ?? 0) + 1;
+      order.push(`pass-${at}`);
+      if (at === 1) later = CONTENT_PASS_RUN_MS;
+      return { documents: [], cursor: { at }, hasMore: at < 2, seen: 1 };
+    };
+    try {
+      engine.registerProvider(makeProvider("test", true, [source]));
+      await engine.syncSource(source);
+      await vi.waitFor(() => expect(gateway.passes).toEqual([]));
+      expect(order).toEqual(["sync-1", "sync-2", "pass-1", "sync-3", "pass-2"]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("a member of a replicated source without the lease runs no pass", async () => {
+    const gateway = new PassGateway();
+    gateway.passes = [{ ...PASS }];
+    let granted = false;
+    const engine = new SyncEngine(
+      Object.assign(gateway, {
+        claimSyncLease: async () => (granted ? { granted } : { granted, reason: "held" }),
+        releaseSyncLease: async () => true,
+      }) as unknown as PassGateway,
+    );
+    const order: string[] = [];
+    const source = passSource(order);
+    source.multiDeviceMode = "replicated";
+    engine.registerProvider(makeProvider("test", true, [source]));
+    await engine.syncSource(source);
+    expect(order).toEqual(["sync-1", "sync-2"]);
+    granted = true;
+    await engine.syncSource(source);
+    expect(order).toEqual(["sync-1", "sync-2", "sync-3", "pass"]);
   });
 
   test("a failing pass does not fail the sync", async () => {

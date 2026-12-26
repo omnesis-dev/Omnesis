@@ -362,6 +362,59 @@ describe("a source its host reads by content", () => {
     expect((await f.admin(cancel.replace("pictures", "holograms"), {})).status).toBe(404);
   });
 
+  test("a page of a pass can carry nothing but documents", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    const epoch = await f.sync(f.asAlpha, id);
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    const [pass] = await f.passesOf(f.asAlpha, id);
+    for (const [extra, says] of [
+      [{ deletedExternalIds: ["message-1"] }, "deletedExternalIds belongs with"],
+      [{ presentExternalIds: [] }, "presentExternalIds belongs with"],
+      [{ cursor: { page: 9 } }, "keeps its own position"],
+    ] as const) {
+      const page = await f.asAlpha("/documents/with-cursor", {
+        providerId: "synth",
+        sourceId: id,
+        documents: [f.picture(id)],
+        hasMore: true,
+        wipeEpoch: epoch,
+        contentPass: { content: pass!.content, requestedAt: pass!.requestedAt },
+        ...extra,
+      });
+      expect(page.status).toBe(400);
+      expect(JSON.stringify(page.body)).toContain(says);
+    }
+    expect(f.stored(id)).toEqual(["message-1"]);
+    expect((await f.asAlpha(f.state(id))).body.cursor).toEqual({ page: 1 });
+  });
+
+  test("asking again keeps a running pass's place, and a finished one starts over apart from its old pages", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    const epoch = await f.sync(f.asAlpha, id);
+    const ask = () => f.resync(id, { mode: "in-place", content: "pictures" });
+    await ask();
+    const [first] = await f.passesOf(f.asAlpha, id);
+    await f.commit(f.asAlpha, id, first!, { cursor: { at: 7 }, wipeEpoch: epoch });
+    await ask();
+    expect(await f.passesOf(f.asAlpha, id)).toEqual([{ ...first, cursor: { at: 7 } }]);
+
+    const end = { cursor: { at: 9 }, wipeEpoch: epoch, outcome: "done" };
+    expect(await f.commit(f.asAlpha, id, first!, end)).toBe(true);
+    expect(await f.commit(f.asAlpha, id, first!, end)).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await ask();
+    const [second] = await f.passesOf(f.asAlpha, id);
+    expect(second!.cursor).toBeNull();
+    expect(await f.commit(f.asAlpha, id, first!, { cursor: { at: 8 }, wipeEpoch: epoch })).toBe(
+      false,
+    );
+    const late = await f.passPage(f.asAlpha, id, first!, [f.picture(id)], epoch);
+    expect(late.body).toMatchObject({ rejected: true, reason: "content-pass" });
+    expect((await f.passesOf(f.asAlpha, id))[0]).toEqual(second);
+  });
+
   test("a run that a newer sync replaced cannot move the pass", async () => {
     const f = fixture();
     const id = f.seed(MAIL);
@@ -448,6 +501,9 @@ describe("sources with several hosts", () => {
     expect(await f.commit(f.asBeta, id, pass!, { cursor: { at: 2 }, wipeEpoch: betaEpoch })).toBe(
       false,
     );
+    const page = await f.passPage(f.asBeta, id, pass!, [f.picture(id)], betaEpoch);
+    expect(page.body).toMatchObject({ rejected: true, reason: "content-pass" });
+    expect(f.stored(id)).toEqual(["message-1"]);
     expect(
       await f.resync(id, { mode: "in-place", content: "pictures", deviceId: f.alpha.id }),
     ).toMatchObject({ status: 400, body: { code: "RESYNC_NOT_PER_DEVICE" } });
