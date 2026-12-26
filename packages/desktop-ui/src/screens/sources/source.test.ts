@@ -210,6 +210,30 @@ describe("the page of a source", () => {
     expect(ui.page.props.title).toBe("Notes moved");
   });
 
+  it("says why a folder at another path is not the source that moves", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    library.kinds = [
+      kind("notes", "Notes", {
+        params: [
+          { name: "folder", label: "Folder", type: "path", required: true, scope: "member" },
+        ],
+        hasResolveAccountId: true,
+        devices: [
+          { id: HERE, name: "Desk" },
+          { id: THERE, name: "Studio" },
+        ],
+      }),
+    ];
+    library.on("POST", "/admin/sources/validate-param", { valid: true });
+    library.on("POST", "/admin/sources/resolve-account", { accountId: "elsewhere" });
+    await open();
+    await ui.act(`source-settings-move-${THERE}`);
+    await ui.act("source-param-folder", "change", "/srv/notes");
+    await ui.act("source-move-confirm");
+    expect(ui.get("source-auth-attention").props.message).toContain("the same path as before");
+    expect(library.to("PATCH", PATH)).toEqual([]);
+  });
+
   it("says that a paused source stays paused before it moves", async () => {
     library.devices.push(computer(THERE, "Studio"));
     const devices = [

@@ -50,6 +50,8 @@ const FALLBACK =
   "Omnesis couldn’t finish connecting this source. Check that the computer collecting it is on, then try again.";
 const OTHER_ACCOUNT =
   "You signed in to a different account. Sign in to the one this source collects.";
+const OTHER_FOLDER =
+  "Omnesis knows this source by the place of its folder. Keep the folder at the same path as before, or add this one as a new source.";
 const ADDING = "Adding it to your library…";
 const SHARED = ["handoff", "replicated", "partitioned"];
 
@@ -708,7 +710,9 @@ export class SetupFlow extends Model {
         throw new SignInAgain(
           descriptor.hasAuthFlow
             ? OTHER_ACCOUNT
-            : "That belongs to a different account than the one this source collects.",
+            : (descriptor.params ?? []).some(({ type }) => type === "path")
+              ? OTHER_FOLDER
+              : "That belongs to a different account than the one this source collects.",
         );
       }
       const source = this.#existing(account);
