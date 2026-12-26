@@ -3271,6 +3271,66 @@
         font-weight: 500;
         color: var(--text-secondary);
       }
+      .share-film {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(210px, 268px);
+        gap: clamp(30px, 6vw, 96px);
+        align-items: center;
+        margin: 68px auto 0;
+        scroll-margin-top: 90px;
+        padding: 50px clamp(30px, 7vw, 112px);
+        background:
+          radial-gradient(ellipse at 84% 22%, #38ceaa18, transparent 52%), var(--bg-secondary);
+        border: 1px solid var(--border);
+        border-radius: 24px;
+        text-align: left;
+      }
+      .share-film h3 {
+        color: var(--text-primary);
+        font-size: clamp(32px, 4vw, 52px);
+        line-height: 1.09;
+        letter-spacing: -0.04em;
+        max-width: 16ch;
+        margin: 0 0 24px;
+        text-wrap: balance;
+        overflow-wrap: anywhere;
+      }
+      .share-film p {
+        font-size: 17px;
+        line-height: 1.6;
+        color: var(--text-secondary);
+        max-width: 43ch;
+      }
+      .share-film video {
+        display: block;
+        background: #090b0e;
+        width: min(268px, 100%);
+        height: auto;
+        border-radius: 36px;
+        outline: 1px solid #ffffff35;
+        border: 6px solid #08090b;
+        box-shadow: 0 19px 44px #0003;
+        justify-self: center;
+      }
+      .share-film small {
+        display: block;
+        color: var(--text-secondary);
+        margin-top: 24px;
+        font-size: 13px;
+      }
+      @media (max-width: 760px) {
+        .share-film {
+          grid-template-columns: minmax(0, 1fr);
+          padding: 32px 22px;
+          margin-top: 42px;
+        }
+        .share-film p {
+          font-size: 16px;
+        }
+        .share-film small {
+          margin-top: 12px;
+        }
+      }
       .data-foot {
         margin-top: 36px;
         text-align: center;
@@ -5947,6 +6007,29 @@
           <p class="data-foot reveal reveal-delay-2">
             Every source is opt-in and syncs automatically in the background.
           </p>
+
+          <article class="share-film reveal" id="share">
+            <div>
+              <div class="section-label">Share to Omnesis</div>
+              <h3>Find the tip you watched last week.</h3>
+              <p>
+                Share a YouTube link and add a note. When captions are available, Omnesis can save
+                them as a searchable document alongside your note.
+              </p>
+              <small>Illustrative demo with iPhone simulator screens</small>
+            </div>
+            <video
+              width="786"
+              height="1704"
+              controls
+              muted
+              playsinline
+              preload="none"
+              poster="demos/share.webp"
+              src="demos/share.mp4"
+              aria-label="Share a video, save a note and open the transcript"
+            ></video>
+          </article>
         </div>
       </section>
 
@@ -8219,6 +8302,25 @@
       // so the next Tab continues from the destination (also powers the skip
       // link). Bare "#" links (e.g. the logo) are ignored.
       const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      // Start the silent example once, when it is in view. Leave replays to the viewer.
+      const shareFilm = document.querySelector("#share video");
+      if (
+        shareFilm &&
+        !prefersReducedMotion &&
+        !navigator.connection?.saveData &&
+        "IntersectionObserver" in window
+      ) {
+        const observer = new IntersectionObserver(
+          ([entry]) => {
+            if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+              observer.disconnect();
+              if (shareFilm.currentTime === 0) shareFilm.play().catch(() => {});
+            }
+          },
+          { threshold: 0.6 },
+        );
+        observer.observe(shareFilm);
+      }
       document.querySelectorAll('a[href^="#"]').forEach((a) => {
         a.addEventListener("click", (e) => {
           const href = a.getAttribute("href");
