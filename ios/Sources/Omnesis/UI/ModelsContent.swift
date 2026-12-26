@@ -143,11 +143,14 @@ struct ModelsContent: View {
     private func progress(of cap: CapabilityMeta) -> String? {
         switch cap.role {
         case ImageSearchProgressRows.role:
-            imageSearch.flatMap { $0.state == .indexing || $0.state == .ready ? $0.summary : nil }
+            guard let imageSearch, imageSearch.state == .indexing || imageSearch.state == .ready else { return nil }
+            return imageSearch.summary
         case PictureModelSections.describerRole:
-            imageDescriptions?.detailed(by: pictureWork?.descriptions)
-                .flatMap { $0.state == .describing || $0.state == .ready ? $0.summary : nil }
-        default: nil
+            let status = imageDescriptions?.detailed(by: pictureWork?.descriptions)
+            guard let status, status.state == .describing || status.state == .ready else { return nil }
+            return status.summary
+        default:
+            return nil
         }
     }
 
