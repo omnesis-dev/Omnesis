@@ -1,8 +1,0 @@
-{
-  "journeys": ["assistants/activity"],
-  "notNeeded": {
-    "macos": "Only the page's width, now the Mac app's.",
-    "portal": "Only the page's width, now the Mac app's.",
-    "phones": "Only the page's width, now the Mac app's."
-  }
-}

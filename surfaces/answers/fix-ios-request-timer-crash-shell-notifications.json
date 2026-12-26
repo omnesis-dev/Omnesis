@@ -1,8 +1,0 @@
-{
-  "journeys": ["shell", "notifications"],
-  "notNeeded": {
-    "portal": "The change only turns off the HTTP cache of the iPhone app's gateway connection. The fault is in Apple's CFNetwork, which the portal, Android, Linux and Windows do not use, and nothing on the page changes.",
-    "android": "The change only turns off the HTTP cache of the iPhone app's gateway connection. The fault is in Apple's CFNetwork, which the portal, Android, Linux and Windows do not use, and nothing on the page changes.",
-    "desktop": "The change only turns off the HTTP cache of the iPhone app's gateway connection. The fault is in Apple's CFNetwork, which the portal, Android, Linux and Windows do not use, and nothing on the page changes."
-  }
-}
