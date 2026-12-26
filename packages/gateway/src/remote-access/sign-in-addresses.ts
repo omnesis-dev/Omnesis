@@ -12,7 +12,7 @@
  */
 
 import { isRegistrableOrigin } from "@omnesis/core";
-import { addressHostname, type McpAddresses } from "./mcp-addresses.js";
+import { addressHostname, type AwayAddress, type McpAddresses } from "./mcp-addresses.js";
 import type { AddressChecks } from "./address-check.js";
 
 /** How long an address that was asked is taken to be as it answered. */
@@ -23,6 +23,11 @@ const CHECK_WAIT_MS = 3_000;
 export interface SignInAddressesOptions {
   addresses: Pick<McpAddresses, "awayFromHome">;
   checks: Pick<AddressChecks, "check">;
+  /**
+   * The origins the gateway answers on itself with a certificate browsers trust,
+   * such as this computer's Tailscale name on the gateway's port.
+   */
+  ownOrigins?: () => readonly string[];
   now?: () => number;
   checkWaitMs?: number;
 }
@@ -53,7 +58,12 @@ export class SignInAddresses {
   }
 
   private async usable() {
-    const all = await this.options.addresses.awayFromHome();
+    const away = await this.options.addresses.awayFromHome();
+    const known = new Set(away.map(({ origin }) => addressHostname(origin)));
+    const own = (this.options.ownOrigins?.() ?? [])
+      .filter((origin) => !known.has(addressHostname(origin)))
+      .map((origin): AwayAddress => ({ origin, reach: "private" }));
+    const all = [...away, ...own];
     return all.filter(({ origin }) => isRegistrableOrigin(origin));
   }
 

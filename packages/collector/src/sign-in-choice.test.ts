@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -11,7 +12,7 @@ import {
   type ProviderCredentialsSpec,
   type ReturnOptions,
 } from "@omnesis/core";
-import { chooseSignInReturn, rememberReturn } from "./sign-in-choice.js";
+import { chooseSignInReturn, rememberPassedOver } from "./sign-in-choice.js";
 
 const HOME_RETURN = "https://omnesis.example.com/oauth/callback";
 const PAGE = "https://signin.omnesis.app/return";
@@ -53,26 +54,54 @@ test("a gateway that says nothing about the browser gets localhost", async () =>
   expect(await chooseSignInReturn(spec, undefined, dir)).toEqual({ returnTo: { via: "loopback" } });
 });
 
-test("the way that worked is preferred next time, and the credentials are kept", async () => {
+test("an address turned down goes last next time, and the credentials are kept", async () => {
   await save({ client_id: "id", return_addresses: `${LOCALHOST} ${HOME_RETURN} ${PAGE}` });
   const first = await chooseSignInReturn(spec, elsewhere, dir);
   expect(first?.returnTo).toEqual({ via: "gateway", redirectUri: HOME_RETURN });
 
-  const second = await chooseSignInReturn(spec, { ...elsewhere, skip: first!.otherWay! }, dir);
+  const skip = first!.otherWay!;
+  const second = await chooseSignInReturn(spec, { ...elsewhere, skip }, dir);
   expect(second?.returnTo).toEqual({ via: "page", page: PAGE });
-  await rememberReturn("files", second!, dir);
-  await rememberReturn("files", second!, dir);
+  await rememberPassedOver("files", second!, skip, dir);
+  await rememberPassedOver("files", second!, skip, dir);
 
   expect(await readProviderCredentials("files", dir)).toEqual({
     client_id: "id",
     return_addresses: `${LOCALHOST} ${HOME_RETURN} ${PAGE}`,
-    return_addresses_worked: PAGE,
+    return_addresses_passed_over: HOME_RETURN,
   });
   expect((await chooseSignInReturn(spec, elsewhere, dir))?.returnTo.via).toBe("page");
+
+  await rememberPassedOver("files", first!, [PAGE], dir);
+  expect((await chooseSignInReturn(spec, elsewhere, dir))?.returnTo.via).toBe("gateway");
 });
 
-test("a sign-in that ended on localhost is not noted", async () => {
-  await save({ return_addresses: LOCALHOST });
-  await rememberReturn("files", { returnTo: { via: "loopback" } }, dir);
-  expect(await readProviderCredentials("files", dir)).toEqual({ return_addresses: LOCALHOST });
+test("a sign-in that came back at once, or on localhost, changes nothing", async () => {
+  const saved = { return_addresses: `${LOCALHOST} ${HOME_RETURN} ${PAGE}` };
+  await save(saved);
+  await rememberPassedOver("files", { returnTo: { via: "page", page: PAGE } }, [], dir);
+  await rememberPassedOver("files", { returnTo: { via: "page", page: PAGE } }, ["localhost"], dir);
+  await rememberPassedOver("files", { returnTo: { via: "loopback" } }, [HOME_RETURN, PAGE], dir);
+  expect(await readProviderCredentials("files", dir)).toEqual(saved);
+});
+
+test("an address another program holds on this computer is left for the next way", async () => {
+  const holder = createServer();
+  await new Promise<void>((resolve) => holder.listen(0, "localhost", resolve));
+  const held = `http://localhost:${(holder.address() as AddressInfo).port}/oauth2callback`;
+  const busy = { ...spec, returnAddresses: { localhost: held, takes: "list" as const } };
+  const caught: ReturnOptions = { ...elsewhere, localhost: "caught" };
+  try {
+    await save({ return_addresses: `${held} ${HOME_RETURN}` });
+    expect(await chooseSignInReturn(busy, caught, dir)).toEqual({
+      returnTo: { via: "gateway", redirectUri: HOME_RETURN },
+    });
+    // With nowhere else to go, the provider says what is wrong.
+    await save({ return_addresses: held });
+    expect((await chooseSignInReturn(busy, caught, dir))?.returnTo.via).toBe("loopback");
+  } finally {
+    await new Promise((resolve) => holder.close(resolve));
+  }
+  await save({ return_addresses: `${held} ${HOME_RETURN}` });
+  expect((await chooseSignInReturn(busy, caught, dir))?.returnTo.via).toBe("loopback");
 });

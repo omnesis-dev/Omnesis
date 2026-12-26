@@ -1280,7 +1280,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     expect(job.steps.indexOf(upload)).toBeGreaterThan(
       job.steps.findIndex((step) => step.name === "lane [ios-live-e2e]"),
     );
-    expect(upload.if).toBe("failure()");
+    expect(upload.if).toBe("failure() || cancelled()");
     expect(upload["continue-on-error"]).toBe(true);
     expect(upload.with.path).toBe("${{ env.OMNESIS_CONFIG_DIR }}/logs/*.log");
     expect(upload.with["retention-days"]).toBe(7);

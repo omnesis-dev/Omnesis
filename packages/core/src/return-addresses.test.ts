@@ -142,10 +142,10 @@ describe("the way a sign-in comes back", () => {
     ...over,
   });
   /** Every way in turn, as a user meets them by turning each one down. */
-  function inTurn(list: string, over: Partial<ReturnOptions>, worked = ""): string[] {
+  function inTurn(list: string, over: Partial<ReturnOptions>, passedOver = ""): string[] {
     const names: string[] = [];
     for (let skip: string[] | undefined = []; skip;) {
-      const choice = chooseReturn(list, worked, options({ ...over, skip }));
+      const choice = chooseReturn(list, passedOver, options({ ...over, skip }));
       const { returnTo } = choice;
       names.push(
         returnTo.via === "gateway"
@@ -181,9 +181,19 @@ describe("the way a sign-in comes back", () => {
     ]);
   });
 
-  test("a way that worked before goes first among the gateway's and the page", () => {
-    expect(inTurn(registered, {}, PAGE)).toEqual([PAGE, HOME_RETURN, RELAY_RETURN, "localhost"]);
-    expect(inTurn(registered, { localhost: "caught" }, RELAY_RETURN)[0]).toBe("localhost");
+  test("a way passed over before goes last among the gateway's and the page", () => {
+    expect(inTurn(registered, {}, HOME_RETURN)).toEqual([
+      RELAY_RETURN,
+      PAGE,
+      HOME_RETURN,
+      "localhost",
+    ]);
+    expect(inTurn(registered, { localhost: "caught" }, RELAY_RETURN)).toEqual([
+      "localhost",
+      HOME_RETURN,
+      PAGE,
+      RELAY_RETURN,
+    ]);
   });
 
   test("an address that is not registered is never used", () => {

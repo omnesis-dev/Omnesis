@@ -21,8 +21,8 @@ import type { SerializedProviderCredentialsSpec } from "./credentials.js";
 
 /** The credentials field holding the addresses the user was asked to register. */
 export const RETURN_ADDRESSES_FIELD = "return_addresses";
-/** Which of them a sign-in has already come back through. Kept beside the list. */
-export const WORKED_ADDRESSES_FIELD = "return_addresses_worked";
+/** Those of them the user turned down before another one brought a sign-in back. Kept beside the list. */
+export const PASSED_OVER_ADDRESSES_FIELD = "return_addresses_passed_over";
 /** Where the gateway takes a provider's redirect. */
 export const GATEWAY_RETURN_PATH = "/oauth/callback";
 
@@ -187,7 +187,7 @@ export interface ReturnChoice {
   otherWay?: string[];
 }
 
-/** The name of a way in `skip`, and of an address in the worked list. */
+/** The name of a way in `skip`, and of an address among those passed over. */
 export function returnName(returnTo: SignInReturnTo): string {
   if (returnTo.via === "gateway") return returnTo.redirectUri;
   return returnTo.via === "page" ? returnTo.page : "localhost";
@@ -200,11 +200,11 @@ export function returnName(returnTo: SignInReturnTo): string {
  * reachable. Otherwise the gateway's own address comes before the sign-in page,
  * and `localhost` comes last where the user would have to paste, or before the
  * page on the collector's own computer. Among the gateway's addresses and the
- * page, one that already worked goes first.
+ * page, one that was passed over before goes last.
  */
 export function chooseReturn(
   registered: string,
-  worked: string,
+  passedOver: string,
   options: ReturnOptions,
 ): ReturnChoice {
   const entries = words(registered);
@@ -226,17 +226,17 @@ export function chooseReturn(
   });
   const localhost: SignInReturnTo[] = takesLocalhost ? [{ via: "loopback" }] : [];
 
-  const proven = new Set(words(worked));
-  const provenFirst = (ways: SignInReturnTo[]) => [
-    ...ways.filter((way) => proven.has(returnName(way))),
-    ...ways.filter((way) => !proven.has(returnName(way))),
+  const passed = new Set(words(passedOver));
+  const inOrder = (ways: SignInReturnTo[]) => [
+    ...ways.filter((way) => !passed.has(returnName(way))),
+    ...ways.filter((way) => passed.has(returnName(way))),
   ];
   const ways =
     options.localhost === "caught"
-      ? [...localhost, ...provenFirst([...gateways, ...pages])]
+      ? [...localhost, ...inOrder([...gateways, ...pages])]
       : options.localhost === "here"
-        ? [...provenFirst(gateways), ...localhost, ...pages]
-        : [...provenFirst([...gateways, ...pages]), ...localhost];
+        ? [...inOrder(gateways), ...localhost, ...pages]
+        : [...inOrder([...gateways, ...pages]), ...localhost];
 
   const left = ways.filter((way) => !options.skip.includes(returnName(way)));
   const returnTo = left[0] ?? ways.at(-1) ?? { via: "loopback" };

@@ -6,11 +6,13 @@
  * credentials and what the gateway and the client say about the browser.
  */
 
+import { createServer } from "node:net";
 import {
+  PASSED_OVER_ADDRESSES_FIELD,
   RETURN_ADDRESSES_FIELD,
-  WORKED_ADDRESSES_FIELD,
   chooseReturn,
   createLogger,
+  oauthCallbackHost,
   readProviderCredentials,
   returnName,
   toErrorMessage,
@@ -39,32 +41,59 @@ export async function chooseSignInReturn(
   const saved = await readProviderCredentials(spec.fileKey, configDir);
   const registered = saved?.[RETURN_ADDRESSES_FIELD];
   if (!registered) return undefined;
-  return chooseReturn(registered, saved[WORKED_ADDRESSES_FIELD] ?? "", options ?? UNKNOWN_BROWSER);
+  const choose = (from: ReturnOptions) =>
+    chooseReturn(registered, saved[PASSED_OVER_ADDRESSES_FIELD] ?? "", from);
+  const browser = options ?? UNKNOWN_BROWSER;
+  const choice = choose(browser);
+  // A provider listens on its `localhost` address whoever catches the redirect,
+  // so a program that holds it here would end the sign-in before it starts.
+  if (choice.returnTo.via !== "loopback" || !choice.otherWay) return choice;
+  if (await isFree(spec.returnAddresses.localhost)) return choice;
+  log.info(`${spec.returnAddresses.localhost} is taken on this computer; using another way back`);
+  return choose({ ...browser, skip: choice.otherWay });
 }
 
 /**
- * Notes that a sign-in came back through `choice`, so the next one prefers it.
- * Entering the credentials again saves a new list and forgets this.
+ * Notes the addresses the user turned down before the sign-in came back through
+ * `choice`, so the next one tries them last. Entering the credentials again
+ * saves a new list and forgets this.
  */
-export async function rememberReturn(
+export async function rememberPassedOver(
   fileKey: string,
   choice: ReturnChoice,
+  skipped: readonly string[],
   configDir: string,
 ): Promise<void> {
   if (choice.returnTo.via === "loopback") return;
+  const localhost = returnName({ via: "loopback" });
+  const turnedDown = skipped.filter((name) => name !== localhost);
+  if (turnedDown.length === 0) return;
   try {
     const saved = await readProviderCredentials(fileKey, configDir);
     if (!saved?.[RETURN_ADDRESSES_FIELD]) return;
-    const worked = (saved[WORKED_ADDRESSES_FIELD] ?? "").split(" ").filter(Boolean);
-    const name = returnName(choice.returnTo);
-    if (worked.includes(name)) return;
+    const before = saved[PASSED_OVER_ADDRESSES_FIELD] ?? "";
+    const passedOver = new Set([...before.split(" ").filter(Boolean), ...turnedDown]);
+    passedOver.delete(returnName(choice.returnTo));
+    const after = [...passedOver].join(" ");
+    if (after === before) return;
     await writeProviderCredentials(
       fileKey,
-      { ...saved, [WORKED_ADDRESSES_FIELD]: [...worked, name].join(" ") },
+      { ...saved, [PASSED_OVER_ADDRESSES_FIELD]: after },
       configDir,
     );
   } catch (error) {
     // The sign-in itself succeeded; the next one only starts without this hint.
-    log.warn(`Could not note the return address that worked: ${toErrorMessage(error)}`);
+    log.warn(`Could not note the return addresses passed over: ${toErrorMessage(error)}`);
   }
+}
+
+/** Whether a listener could take `address`, a `localhost` URL, on this computer. */
+function isFree(address: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = createServer();
+    probe.once("error", () => resolve(false));
+    probe.listen(Number(new URL(address).port), oauthCallbackHost(), () => {
+      probe.close(() => resolve(true));
+    });
+  });
 }

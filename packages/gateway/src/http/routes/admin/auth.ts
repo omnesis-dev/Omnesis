@@ -55,6 +55,7 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     publicBaseUrl,
     signInAddresses,
     collectorDescriptors,
+    isOnThisComputer,
   } = deps;
 
   /** Whether this collector's source has its user register return addresses. */
@@ -112,7 +113,12 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           ...(gateways
             ? {
                 returns: {
-                  localhost: body.returns?.localhost ?? "paste",
+                  // A client on the gateway's computer says "here", which is
+                  // the collector's computer only when the two are the same.
+                  localhost:
+                    body.returns?.localhost === "here" && isOnThisComputer?.(deviceId) === false
+                      ? "paste"
+                      : (body.returns?.localhost ?? "paste"),
                   page: body.returns?.page ?? false,
                   gateways,
                   skip: body.returns?.skip ?? [],

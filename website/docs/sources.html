@@ -2665,10 +2665,12 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           until it is completed in a browser. Its application credential, such as Google's OAuth
           client, is given the same way the first time (<code
             >--set client_id=… --set client_secret=…</code
-          >) or set up once on a terminal with <code>omnesis creds set &lt;provider&gt;</code>; once
-          the collector has one, an add does not replace it. A sign-in step that asks for a typed
-          answer cannot be completed without a terminal; add that source on a terminal or from the
-          portal.
+          >, and <code>--set return_addresses=…</code> with the callback addresses you registered,
+          which <code>omnesis sources describe &lt;source&gt;</code> lists; without it every sign-in
+          returns to <code>localhost</code>) or set up once on a terminal with
+          <code>omnesis creds set &lt;provider&gt;</code>; once the collector has one, an add does
+          not replace it. A sign-in step that asks for a typed answer cannot be completed without a
+          terminal; add that source on a terminal or from the portal.
         </p>
         <p>
           Most sources take <strong>several accounts</strong>. Choose

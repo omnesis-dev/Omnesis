@@ -6,7 +6,7 @@
 import { existsSync, mkdtempSync, rmSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { serializeCredentialsSpec } from "@omnesis/core";
 import { SCOPE_ADMIN, SCOPE_READ, SourceType } from "@omnesis/types";
@@ -156,6 +156,14 @@ describe("a sign-in", () => {
   test("tells the collector what the client can do and which addresses it reaches", async () => {
     const returns = { localhost: "caught", page: true, skip: ["localhost"] };
     expect((await begun({ returns })).returns).toEqual({ ...returns, gateways: [GATEWAY] });
+  });
+
+  test("on the gateway's computer is on the collector's only when they are the same", async () => {
+    const returns = { localhost: "here", page: true, skip: [] };
+    expect((await begun({ returns })).returns).toMatchObject({ localhost: "paste" });
+    sendCommand.mockClear();
+    db.prepare("UPDATE devices SET capabilities = ?").run(JSON.stringify({ hostname: hostname() }));
+    expect((await begun({ returns })).returns).toMatchObject({ localhost: "here" });
   });
 
   test("from a client that says nothing never relies on the sign-in page", async () => {

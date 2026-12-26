@@ -927,4 +927,17 @@ describe("the gateway's addresses away from home", () => {
     const origins = (await policy.awayFromHome()).map(({ origin }) => origin);
     expect(origins.filter((origin) => origin === RELAY)).toHaveLength(1);
   });
+
+  test("a public address on this computer's Tailscale name counts though nothing publishes it", async () => {
+    const own = `${HOST}:7600`;
+    const { policy, host } = addresses({
+      publicBaseUrl: () => own,
+      relayState: undefined,
+      relayOrigin: undefined,
+      tailscale: undefined,
+    });
+    await policy.awayFromHome();
+    host.state.served = false;
+    expect(await policy.awayFromHome()).toEqual([{ origin: own, reach: "private" }]);
+  });
 });

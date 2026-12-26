@@ -881,6 +881,8 @@ async function runAuthAttempt(
           startPastePrompt();
         }
       } else if (evType === "complete") {
+        // The end of an attempt left for another way, which its cancel causes.
+        if (taken && payload.ok === false) break;
         if (payload.ok === false) {
           errorMessage = String(payload.error ?? "Unknown");
           missingCredentials = reportFailure(payload, errorMessage);
@@ -909,7 +911,8 @@ async function runAuthAttempt(
   terminalSeen = true;
   stopListening();
   closePrompt();
-  if (taken) return { skip: taken };
+  // A sign-in that succeeded before the cancel reached it needs no other way.
+  if (taken && !resolvedAccountIds) return { skip: taken };
 
   // The flow runs on the collector whether or not anyone is listening, so a
   // stream that broke or ended before its terminal event (a gateway stalled

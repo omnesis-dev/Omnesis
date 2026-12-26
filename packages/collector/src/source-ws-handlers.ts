@@ -32,7 +32,7 @@ import {
 } from "@omnesis/core";
 import { serializeDescriptor } from "@omnesis/source-sdk";
 import { authSubprocessEnvironment } from "./auth-subprocess-env.js";
-import { chooseSignInReturn, rememberReturn } from "./sign-in-choice.js";
+import { chooseSignInReturn, rememberPassedOver } from "./sign-in-choice.js";
 import { spawnAuthProcess, type AuthProcess } from "./auth-process.js";
 import { CollectorSourcePermissions } from "./source-permissions.js";
 import {
@@ -433,7 +433,8 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       body.returns,
       sourceManager.getConfigDir(),
     );
-    // The same id may have begun while the credentials were read.
+    // While the credentials were read, the same id may have begun, or a shutdown.
+    work.assertAdmitting();
     if (activeFlows.has(flowId)) throw new Error(`Auth flow is already active: ${flowId}`);
 
     const owner = spawnAuthProcess(entry.command, args, {
@@ -523,7 +524,12 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
         try {
           await runFlowSubprocess(flowId, body.sourceType, owner, stderrTail, secretValues, () =>
             returnChoice && fileKey
-              ? rememberReturn(fileKey, returnChoice, sourceManager.getConfigDir())
+              ? rememberPassedOver(
+                  fileKey,
+                  returnChoice,
+                  body.returns?.skip ?? [],
+                  sourceManager.getConfigDir(),
+                )
               : Promise.resolve(),
           );
         } catch (error) {

@@ -377,8 +377,6 @@ export class McpAddresses {
     const domain = originOf(this.options.publicBaseUrl());
     const tailnet = originOf(tailscale?.tailnetOrigin());
     const found: AwayAddress[] = [];
-    if (domain && this.wayNamed(addressHostname(domain)) === null)
-      found.push({ origin: domain, reach: "unknown" });
     if (relay.origin && relay.serving) found.push({ origin: relay.origin, reach: "unknown" });
     const hostOrigin = host?.servesGateway ? originOf(host.url) : null;
     if (hostOrigin) {
@@ -389,6 +387,14 @@ export class McpAddresses {
     if (tailnet) {
       const open = tailscale!.state().public.state === "on";
       found.push({ origin: tailnet, reach: open ? "public" : "private" });
+    }
+    // The owner's public address may name a way in that publishes nothing itself,
+    // such as this computer's Tailscale name on the gateway's own port.
+    const domainName = addressHostname(domain);
+    if (domain && !found.some(({ origin }) => addressHostname(origin) === domainName)) {
+      const way = this.wayNamed(domainName);
+      const onTailnetOnly = way === "host" || way === "tailnet";
+      found.unshift({ origin: domain, reach: onTailnetOnly ? "private" : "unknown" });
     }
     return [
       ...found.filter(({ reach }) => reach !== "private"),

@@ -44,6 +44,18 @@ describe("the gateway's addresses for a sign-in", () => {
     expect(check.mock.calls.map(([origin]) => origin)).toEqual([DOMAIN, RELAY]);
   });
 
+  test("a name the gateway's own certificate covers is one more, once", async () => {
+    const own = "https://attic.example-net.ts.net:7600";
+    const signIn = new SignInAddresses({
+      addresses: { awayFromHome: async () => all },
+      checks: { check: async () => ({ ok: true }) as AddressCheckResult },
+      ownOrigins: () => [own, `${HOST}:7600`],
+    });
+    expect(await signIn.toRegister()).toEqual([DOMAIN, RELAY, HOST, own]);
+    expect(await signIn.forClient("attic.example-net.ts.net:7600")).toEqual([own, DOMAIN, RELAY]);
+    expect(await signIn.forClient("192.0.2.10:7600")).toEqual([DOMAIN, RELAY]);
+  });
+
   test("a name on the Tailscale network alone is left out for a client elsewhere", async () => {
     const { signIn } = addresses(all, () => true);
     expect(await signIn.forClient("192.0.2.10:7600")).toEqual([DOMAIN, RELAY]);

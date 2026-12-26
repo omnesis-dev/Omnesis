@@ -513,7 +513,11 @@ describe("the ways a sign-in can come back", () => {
   };
 
   /** One stream per sign-in the command starts, and what it asked for each time. */
-  function gateway(count: number, collectorHostname = "studio.example.com") {
+  function gateway(
+    count: number,
+    collectorHostname = "studio.example.com",
+    endOfCancelled: Record<string, unknown> = { ok: false, error: "cancelled" },
+  ) {
     const streams = Array.from({ length: count }, sseChannel);
     const started: Array<Record<string, unknown>> = [];
     const posts: Array<{ path: string; body: unknown }> = [];
@@ -528,6 +532,12 @@ describe("the ways a sign-in can come back", () => {
       const stream = /flow-(\d)\/events$/.exec(path);
       if (stream) return Promise.resolve(streams[Number(stream[1]) - 1]!.response);
       posts.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      const left = /flow-(\d)\/cancel$/.exec(path);
+      if (left) {
+        // The flow's own ending reaches the stream before the cancel is answered.
+        streams[Number(left[1]) - 1]!.push("auth", { type: "complete", ...endOfCancelled });
+        return new Promise((resolve) => setTimeout(() => resolve(new Response("{}")), 20));
+      }
       return Promise.resolve(new Response("{}"));
     });
     const show = (at: number, challenge: Record<string, unknown>) =>
@@ -573,6 +583,17 @@ describe("the ways a sign-in can come back", () => {
     await waitFor(() => rlHolder.createCount === 2);
     finish(1);
     await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+    expect(errorSpy).not.toHaveBeenCalled();
+  });
+
+  test("a sign-in that succeeds as it is left for another way is kept", async () => {
+    const { started, show } = gateway(1, undefined, { ok: true, accountId: "maya@example.com" });
+    const run = begin();
+    show(0, { ...viaGateway, otherWay: [viaGateway.url] });
+    await waitFor(() => rlHolder.createCount === 1);
+    rlHolder.callbacks[0]!("other");
+    await expect(run).resolves.toEqual({ accountIds: ["maya@example.com"] });
+    expect(started).toHaveLength(1);
   });
 
   test("the word is an ordinary answer when there is no other way", async () => {

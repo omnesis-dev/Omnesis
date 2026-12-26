@@ -53,6 +53,7 @@ import { mountLabRoutes } from "./http/routes/lab.js";
 import { strictRoute } from "./http/scope.js";
 import { httpActivityName, withActivity } from "./observability/main-activity.js";
 type Db = Database.Database;
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { isTokenActive, lookupToken, lookupSession } from "./data/repositories/TokenRepository.js";
 import { finishDocumentCascade } from "./absence/document-cascade.js";
@@ -2124,8 +2125,21 @@ export function createServer(
     pairingTtlMs: opts?.timings?.pairingTtlMs,
     publicBaseUrl: () => opts?.publicAddress?.baseUrl(),
     ...(mcpAddresses
-      ? { signInAddresses: new SignInAddresses({ addresses: mcpAddresses, checks: addressChecks }) }
+      ? {
+          signInAddresses: new SignInAddresses({
+            addresses: mcpAddresses,
+            checks: addressChecks,
+            // A container's port is not the one its host publishes.
+            ownOrigins: () =>
+              opts?.port && !opts.inContainer
+                ? (opts.publiclyTrustedPairingHosts?.() ?? []).map(
+                    (host) => new URL(`https://${host}:${opts.port}`).origin,
+                  )
+                : [],
+          }),
+        }
       : {}),
+    isOnThisComputer: (deviceId) => getDevice(db, deviceId)?.capabilities.hostname === hostname(),
     resolveCollectorDeviceId,
     resolveCollectorDeviceIdForType,
     resolveCollectorDeviceIdForReauth,

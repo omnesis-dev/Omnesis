@@ -14,16 +14,16 @@
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { GatewayWsClient, HttpGatewayClient } from "@omnesis/gateway-client";
 import {
   DEFAULT_SIGN_IN_PAGE,
+  PASSED_OVER_ADDRESSES_FIELD,
   readProviderCredentials,
   RETURN_ADDRESSES_FIELD,
-  WORKED_ADDRESSES_FIELD,
 } from "@omnesis/core";
 import googleActivityDefinition from "@omnesis/provider-google-activity";
 import googleDefinition from "@omnesis/provider-google";
@@ -61,7 +61,7 @@ const DEFINITIONS = [
 ];
 const DESCRIPTORS = DEFINITIONS.flatMap((definition) => extractDescriptors(definition));
 const CAPABILITIES = {
-  hostname: "study",
+  hostname: hostname(),
   platform: "linux",
   hostableSourceTypes: DESCRIPTORS.map((d) => SourceType(d.id)),
 };
@@ -679,9 +679,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       expect(new URL(tab.url()).searchParams.get("redirect_uri")).toBe(awayReturn());
       await tab.locator("#approve").click();
       await tab.waitForURL(`${awayReturn()}?**`);
-      await expect
-        .poll(async () => (await readProviderCredentials("notion", configDir()))!)
-        .toMatchObject({ [WORKED_ADDRESSES_FIELD]: awayReturn() });
+      await expectAdded(`notion-pages:${NOTION_WORKSPACE}`);
     });
 
     test("Strava's one domain is chosen in the guide", async () => {
@@ -723,7 +721,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
       await tab.waitForURL(`${awayReturn()}?**`);
       await expect
         .poll(async () => (await readProviderCredentials("google", configDir()))!)
-        .toMatchObject({ [WORKED_ADDRESSES_FIELD]: DEFAULT_SIGN_IN_PAGE });
+        .toMatchObject({ [PASSED_OVER_ADDRESSES_FIELD]: awayReturn() });
 
       await startAdding(portal, "google-drive");
       const link = portal.getByRole("link", { name: "Sign in", exact: true });
