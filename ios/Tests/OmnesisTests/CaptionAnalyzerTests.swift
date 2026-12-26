@@ -43,6 +43,7 @@ final class CaptionAnalyzerTests: XCTestCase {
         let model = MockCaptionModel(.caption("A dog runs along a sandy beach."))
         let fragment = await CaptionAnalyzer.captionFragment(labels: ["dog", "beach"], model: model)
         XCTAssertEqual(fragment?.textLines, ["LLM caption: A dog runs along a sandy beach."])
+        XCTAssertEqual(fragment?.extra["deviceCaption"], .string("A dog runs along a sandy beach."))
     }
 
     func testEachPhotoPromptsWithOnlyItsOwnLabels() async {

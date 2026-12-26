@@ -127,7 +127,12 @@ public struct CaptionAnalyzer: PhotoAnalyzer {
             // from text literally read off the photo. Mirrors the "Place: "
             // convention `PhotosDocumentBuilder.composeContent` already uses
             // for the reverse-geocoded place name, another non-OCR signal.
-            return PhotoAnalysisFragment(textLines: ["LLM caption: \(caption)"])
+            // The bare caption travels beside the text as metadata, so the
+            // gateway can recognize the phone's own line without matching words.
+            return PhotoAnalysisFragment(
+                textLines: ["LLM caption: \(caption)"],
+                extra: ["deviceCaption": .string(caption)]
+            )
         } catch {
             // Category token only — never the labels, prompt, or model
             // output — so caption loss is diagnosable from Console.app

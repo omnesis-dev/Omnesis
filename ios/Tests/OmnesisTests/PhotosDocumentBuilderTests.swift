@@ -70,6 +70,26 @@ final class PhotosDocumentBuilderTests: XCTestCase {
         XCTAssertTrue(doc.content.contains("RECEIPT — Total $42.00"))
     }
 
+    /// The gateway reads the phone's description from its own field. The text and
+    /// its hash stay those of a photo sent without the field, so a photo that is
+    /// already synced does not look changed.
+    func testTheDeviceCaptionTravelsBesideAnUnchangedText() {
+        func build(_ extra: [String: JSONValue]) -> DocumentInput {
+            PhotosDocumentBuilder.build(
+                asset: asset(),
+                providerId: "photos:local",
+                sourceId: "photos:local",
+                fragment: PhotoAnalysisFragment(textLines: ["LLM caption: A dog on a beach."], extra: extra)
+            )
+        }
+        let plain = build([:])
+        let captioned = build(["deviceCaption": .string("A dog on a beach.")])
+        XCTAssertEqual(captioned.metadata.extra?["deviceCaption"], .string("A dog on a beach."))
+        XCTAssertEqual(captioned.content, plain.content)
+        XCTAssertEqual(captioned.contentHash, plain.contentHash)
+        XCTAssertEqual(captioned.title, plain.title)
+    }
+
     func testCaptionAndLabelsAndBarcodeFoldIntoContentAndTags() {
         let fragment = PhotoAnalysisFragment(
             textLines: ["A golden retriever running on a beach at sunset.", "https://example.com/promo"],
