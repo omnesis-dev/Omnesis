@@ -45,6 +45,12 @@ import type { DeviceWsServer } from "../../../ws.js";
 import type { StatusCache } from "../../services/StatusCache.js";
 import type { CollectorDescriptorCache } from "../../services/CollectorDescriptorCache.js";
 
+/** Waits until the clock reads a later millisecond than now, so the next timestamp is a later one. */
+async function laterMillisecond(): Promise<void> {
+  const now = Date.now();
+  await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(now), { interval: 1 });
+}
+
 const MAIL = SourceType("mail-synth");
 const NOTES = SourceType("notes-synth");
 const VISITS = SourceType("visits-synth");
@@ -425,7 +431,7 @@ describe("a source its host reads by content", () => {
     const end = { cursor: { at: 9 }, wipeEpoch: epoch, outcome: "done" };
     expect(await f.commit(f.asAlpha, id, first!, end)).toBe(true);
     expect(await f.commit(f.asAlpha, id, first!, end)).toBe(false);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await laterMillisecond();
     await ask();
     const [second] = await f.passesOf(f.asAlpha, id);
     expect(second!.cursor).toBeNull();

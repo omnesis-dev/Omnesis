@@ -47,6 +47,12 @@ import {
 import type { DeviceId, Scope } from "@omnesis/types";
 import type Database from "better-sqlite3";
 
+/** Waits until the clock reads a later millisecond than now, so the next timestamp is a later one. */
+async function laterMillisecond(): Promise<void> {
+  const now = Date.now();
+  await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(now), { interval: 1 });
+}
+
 type Db = Database.Database;
 
 let db: Db;
@@ -230,7 +236,7 @@ describe("PUT /documents/preview", () => {
       },
     });
     const { storedAt } = store.describe(id)!;
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await laterMillisecond();
     const again = await upload("https://news.example.com/story");
     // The same picture sent again is kept since the first time.
     expect(await again.json()).toMatchObject({ stored: true, storedAt });
