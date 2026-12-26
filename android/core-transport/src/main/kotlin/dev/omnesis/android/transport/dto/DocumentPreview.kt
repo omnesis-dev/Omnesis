@@ -3,8 +3,6 @@
 
 package dev.omnesis.android.transport.dto
 
-import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.nullable
@@ -45,11 +43,7 @@ object DocumentPreviewSerializer : KSerializer<DocumentPreview?> {
 
 /** `POST /documents/bulk`. A [summary] has display fields only: no text, and no description of the picture. */
 @Serializable
-@OptIn(ExperimentalSerializationApi::class)
-data class DocumentSummariesBody(
-    val ids: List<String>,
-    @EncodeDefault val summary: Boolean,
-)
+data class DocumentSummariesBody(val ids: List<String>, val summary: Boolean)
 
 /** The reply to [DocumentSummariesBody]: documents the caller cannot read are left out. */
 @Serializable
