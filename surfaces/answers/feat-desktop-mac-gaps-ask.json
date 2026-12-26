@@ -1,0 +1,9 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "portal": "The Linux and Windows apps take the wording, order and emphasis the Mac app already has; nothing new for the other clients.",
+    "ios": "The Linux and Windows apps take the wording, order and emphasis the Mac app already has; nothing new for the other clients.",
+    "android": "The Linux and Windows apps take the wording, order and emphasis the Mac app already has; nothing new for the other clients.",
+    "macos": "The Linux and Windows apps take the wording, order and emphasis the Mac app already has; nothing new for the other clients."
+  }
+}

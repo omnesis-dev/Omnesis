@@ -1,7 +1,0 @@
-{
-  "journeys": ["devices", "assistants"],
-  "notNeeded": {
-    "macos": "The Mac rows already hold one line. The Linux and Windows rows span the window, so a name rarely wraps, and the system's rows wrap one that does.",
-    "linux-windows": "The Mac rows already hold one line. The Linux and Windows rows span the window, so a name rarely wraps, and the system's rows wrap one that does."
-  }
-}
