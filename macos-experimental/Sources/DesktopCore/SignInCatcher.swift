@@ -44,6 +44,7 @@ public final class DesktopSignInCatcher: @unchecked Sendable {
     private static let readTimeout: TimeInterval = 10
     private static let bindTimeout: TimeInterval = 5
     private static let head = Data("\r\n\r\n".utf8)
+    private static let leaving = LeavingListeners()
 
     public let plan: DesktopSignInPlan
     private let pages: Pages
@@ -66,6 +67,7 @@ public final class DesktopSignInCatcher: @unchecked Sendable {
     /// `localhost` is both an IPv4 and an IPv6 address and a browser may try either, so both have to be
     /// free. A Mac without IPv6 has only the first.
     public static func start(plan: DesktopSignInPlan, pages: Pages, lifetime: TimeInterval = 15 * 60) async -> DesktopSignInCatcher? {
+        await leaving.gone(from: plan.port, within: bindTimeout)
         let catcher = DesktopSignInCatcher(plan: plan, pages: pages)
         let hosts: [NWEndpoint.Host] = switch plan.host {
         case "localhost": [.ipv4(.loopback), .ipv6(.loopback)]
@@ -87,19 +89,20 @@ public final class DesktopSignInCatcher: @unchecked Sendable {
         await results.first { _ in true }
     }
 
+    /// Stops listening. The address is free a moment later; the next `start` waits for that.
     public func close() {
-        queue.async { self.stop() }
+        queue.sync { stop() }
     }
 
     deinit {
-        listeners.forEach { $0.cancel() }
+        listeners.forEach { Self.leaving.cancel($0, on: plan.port) }
     }
 
     private func stop() {
         guard !closed else { return }
         closed = true
         settle.finish()
-        listeners.forEach { $0.cancel() }
+        listeners.forEach { Self.leaving.cancel($0, on: plan.port) }
         listeners = []
         // The page that ended the sign-in may still be on its way to the browser.
         queue.asyncAfter(deadline: .now() + 0.5) {
@@ -213,5 +216,31 @@ public final class DesktopSignInCatcher: @unchecked Sendable {
             return field[1].trimmingCharacters(in: .whitespaces)
         }
         return (start[0], hosts.count == 1 ? hosts[0] : nil, start[1])
+    }
+}
+
+/// The listeners of sign-ins that are over but may still hold their address. Without waiting for them, a
+/// sign-in started again at once would take this app for another one that holds it.
+private final class LeavingListeners: @unchecked Sendable {
+    private let lock = NSLock()
+    private var ports: [ObjectIdentifier: UInt16] = [:]
+
+    func cancel(_ listener: NWListener, on port: UInt16) {
+        let id = ObjectIdentifier(listener)
+        lock.withLock { ports[id] = port }
+        // The handler keeps the listener, and with it its identity, until it is over.
+        listener.stateUpdateHandler = { [self] state in
+            guard case .cancelled = state else { return }
+            lock.withLock { ports[id] = nil }
+            listener.stateUpdateHandler = nil
+        }
+        listener.cancel()
+    }
+
+    func gone(from port: UInt16, within timeout: TimeInterval) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while lock.withLock({ ports.values.contains(port) }), Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
     }
 }

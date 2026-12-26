@@ -104,6 +104,15 @@ final class SignInCatcherTests: XCTestCase {
         XCTAssertThrowsError(try connect("127.0.0.1", plan.port))
     }
 
+    /// Someone who cancels and tries again does not wait for the system to let go of the address.
+    func testTheAddressIsThereForTheNextSignInAtOnce() async throws {
+        let plan = try plan()
+        for attempt in 1 ... 100 {
+            let started = await DesktopSignInCatcher.start(plan: plan, pages: pages)
+            try XCTUnwrap(started, "Attempt \(attempt) found the address taken").close()
+        }
+    }
+
     func testDroppingTheCatcherFreesTheAddress() async throws {
         let plan = try plan()
         var catcher = await DesktopSignInCatcher.start(plan: plan, pages: pages)
