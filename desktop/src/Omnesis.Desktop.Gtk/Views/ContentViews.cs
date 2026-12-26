@@ -164,20 +164,27 @@ internal sealed class BadgeView : GtkView<BadgeProps>
 {
     private readonly IconImage icon;
     private readonly BadgeLabel badge;
+    private readonly StatusMark state = new();
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
 
     public BadgeView(Kit kit)
     {
+        box.SetValign(Gtk.Align.Center);
+        box.SetHalign(Gtk.Align.Start);
         icon = new IconImage(kit.Assets, kit.Appearance, 12, 14);
         AtEnd(icon.Dispose);
         badge = new BadgeLabel(icon);
+        box.Append(badge.Widget);
+        box.Append(state.Widget);
     }
 
-    public override Gtk.Widget Widget => badge.Widget;
+    public override Gtk.Widget Widget => box;
 
     public override void Update(BadgeProps props, PropertyChanges changes)
     {
         icon.Show(props.Icon);
-        badge.Show(props.Text, props.Tone);
+        badge.Show(props.Status is null ? props.Text : null, props.Tone);
+        state.Show(props.Status is { } kind ? new Status { Kind = kind, Label = props.Text } : null);
     }
 }
 
@@ -607,6 +614,7 @@ internal sealed class LandingView : GtkView<LandingProps>
         }
 
         children.Box.SetMarginTop(12);
+        children.Changed += PartComposer;
         Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
         box.AddCssClass("omn-landing");
         box.SetValign(Gtk.Align.Center);
@@ -625,6 +633,16 @@ internal sealed class LandingView : GtkView<LandingProps>
     public override Gtk.Widget Widget => scroller;
 
     public override bool FillsPage => true;
+
+    /// <summary>Keeps a button apart from the composer under it, which it does not belong to.</summary>
+    private void PartComposer()
+    {
+        for (int index = 0; index < children.Children.Count; index++)
+        {
+            if (children.Children[index] is ComposerView composer)
+                composer.Widget.SetMarginTop(index > 0 && children.Children[index - 1] is ButtonView ? 12 : 0);
+        }
+    }
 
     /// <summary>Scrolls what is taller than a page that does not scroll; elsewhere the page does.</summary>
     public void ScrollsByItself(bool scrolls) =>

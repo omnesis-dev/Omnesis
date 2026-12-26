@@ -222,7 +222,7 @@ export class SearchScreen extends Screen {
     const first = firstSource(app, "Add a source, and everything in it can be found here.");
     if (first && !this.#shown && !this.#searching) {
       return ui.page(
-        { title: "Search" },
+        { title: "Search", width: "wide" },
         ui.empty(
           {
             name: "search-no-sources",

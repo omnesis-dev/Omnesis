@@ -80,7 +80,7 @@ export class ConnectionProgress extends Model {
             id: "use",
             title: reached ? "It reached your library" : "Ask it something",
             detail: reached
-              ? undefined
+              ? `Last reached it ${this.#app.formats.dateTime(this.#connection!.lastUsedAt!)}. This confirms a connection, not an answer or that the assistant is online.`
               : chatgpt
                 ? "In your personal plugins, choose + on Omnesis, then start a new chat and mention @Omnesis."
                 : "Start a new conversation there and ask it to use Omnesis.",

@@ -187,12 +187,18 @@ describe("the storage section", () => {
   });
 
   it("warns while space runs low, and claims nothing it can’t tell", async () => {
-    const now = withStorage(answer({ pressure: { state: "warning", reasons: ["quota"] } }));
+    const now = withStorage(
+      answer({
+        pressure: { state: "warning", reasons: ["quota"], usageBytes: 18_000_000_000 },
+        policy: { maxBytes: 20_000_000_000 },
+      }),
+    );
     const low = await tests.open("storage");
     expect(low.ui.get("storage-status").props).toMatchObject({
       kind: "attention",
       title: "Storage is running low",
     });
+    expect(low.ui.get("storage-status").props.message).toContain("Using 18 GB of your 20 GB limit");
     now.value = answer({ pressure: { state: "unknown", reasons: [] } });
     const unknown = await tests.open("storage");
     expect(unknown.ui.find("storage-status")).toBeUndefined();

@@ -4,7 +4,6 @@
 import { friendlyDay } from "../../app/friendly-date.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { toolTitle } from "../ask/tools.js";
 import { agentIcon } from "./agents.js";
 import {
   deleteDirectSession,
@@ -16,16 +15,20 @@ import {
 } from "./audit.js";
 import { Openings, recordFields } from "./audit-transcript.js";
 import { sessionCaller, sessionLabel } from "./audit-wording.js";
+import { callWording } from "./direct-wording.js";
 import { Loaded, plural, Trouble } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Status } from "../../protocol/shapes.js";
+
+/** So many records that cannot be read mean that the library is out of reach. */
+const MOST_FAILURES = 3;
 
 function callStatus(outcome: string): Status {
   switch (outcome) {
     case "ok":
       return { kind: "ready", label: "Answered" };
     case "refused":
-      return { kind: "attention", label: "Refused" };
+      return { kind: "off", label: "Refused" };
     case "cancelled":
       return { kind: "off", label: "Canceled" };
     case "timed_out":
@@ -55,23 +58,38 @@ export class DirectSessionScreen extends Screen {
         readDirectCalls(app.library, session.id),
       ),
     );
-    void this.#calls.load();
+    void this.#describe();
+  }
+
+  /** The list names only the tool of a call. What it looked for and found is in its record. */
+  async #describe(): Promise<void> {
+    await this.#calls.load();
+    let failures = 0;
+    // One after another, because a record holds everything that the call returned.
+    for (const { id } of this.#calls.value ?? []) {
+      if (this.disposed || failures === MOST_FAILURES) return;
+      const record = this.#recordOf(id);
+      if (!record.value && !record.busy && !(await record.load())) failures++;
+    }
+  }
+
+  #recordOf(id: string): Loaded<{ readonly payload: unknown }> {
+    const known = this.#records.get(id);
+    if (known) return known;
+    const { library } = this.app;
+    const record = this.adopt(
+      new Loaded(`direct-record-failure-${id}`, "This record could not be loaded.", async () => ({
+        payload: await readDirectPayload(library, id),
+      })),
+    );
+    this.#records.set(id, record);
+    return record;
   }
 
   #toggle(id: string, open: boolean): void {
     this.#openings.set(id, open);
-    if (!open) return;
-    const { library } = this.app;
-    const known = this.#records.get(id);
-    const record =
-      known ??
-      this.adopt(
-        new Loaded(`direct-record-failure-${id}`, "This record could not be loaded.", async () => ({
-          payload: await readDirectPayload(library, id),
-        })),
-      );
-    this.#records.set(id, record);
-    if (!record.value) void record.load();
+    const record = this.#recordOf(id);
+    if (open && !record.value && !record.busy) void record.load();
   }
 
   async #delete(): Promise<void> {
@@ -113,6 +131,7 @@ export class DirectSessionScreen extends Screen {
           name: "direct-delete",
           title: "Delete Transcript…",
           symbol: "delete",
+          style: "destructive",
           busy: this.#deleting,
           onActivate: () => void this.#delete(),
         }),
@@ -151,10 +170,16 @@ export class DirectSessionScreen extends Screen {
   readonly #call = (call: DirectCall): UiNode => {
     const { formats } = this.app;
     const expanded = this.#openings.isOpen(call.id);
+    const { title, detail } = callWording(
+      this.app,
+      call,
+      this.#records.get(call.id)?.value?.payload,
+    );
     return ui.timelineItem(
       {
         name: `direct-call-${call.id}`,
-        title: toolTitle(call.tool),
+        title,
+        subtitle: detail,
         time: formats.time(call.createdAt),
         group: friendlyDay(formats, new Date(call.createdAt).toISOString()),
         icon: { symbol: "tools" },
@@ -164,7 +189,7 @@ export class DirectSessionScreen extends Screen {
         name: `direct-raw-${call.id}`,
         title: expanded ? "Hide Record" : "Show Record",
         symbol: "code",
-        style: "flat",
+        style: "link",
         onActivate: () => this.#toggle(call.id, !expanded),
       }),
       expanded && this.#record(call.id),

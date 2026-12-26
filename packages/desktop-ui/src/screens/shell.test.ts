@@ -29,12 +29,7 @@ let ui: TestApplication;
 
 beforeEach(() => {
   library = new StubApprovals();
-  library.on("GET", "/agent/conversations", { conversations: [] });
   library.on("GET", "/status", { documents: { total: 1200 } });
-  library.on("GET", "/portal/source-meta.json", {
-    notes: { displayName: "Notes" },
-    mail: { displayName: "Mail" },
-  });
   library.on("GET", "/admin/sources", { items: [source("notes"), source("mail")] });
   library.on("GET", "/admin/devices", {
     items: [{ id: THIS_COMPUTER, name: "Study", kind: "collector", online: true }],

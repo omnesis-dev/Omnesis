@@ -191,6 +191,9 @@ describe("a new device", () => {
     devices(device);
     library.on("POST", "/admin/cloud-pairing/decision", {});
     await open();
+    expect(ui.get("approval-device-r1").props.subtitle).toMatch(
+      /^Approve only if you are setting it up now and it shows 0417 92\. Expires in .+\.$/,
+    );
     await ui.act("approval-device-r1");
   });
   const decisions = () => library.to("POST", "/admin/cloud-pairing/decision");
@@ -280,6 +283,9 @@ describe("a computer that asks to collect", () => {
     library.on("GET", PATH, { requests: [join] });
     library.on("POST", `${PATH}/j1/decision`, {});
     await open();
+    expect(ui.get("tailscale-join-j1").props.subtitle).toMatch(
+      /^Approve only if you are setting it up now\. Expires in .+\.$/,
+    );
     await ui.act("tailscale-join-j1");
   });
 
@@ -342,6 +348,41 @@ describe("watches", () => {
     expect(ui.get("watch-request-reaction").props.text).toBe("Forward it");
     await ui.act("watch-request-approve");
     expect(sent()[0]?.body).toEqual({ decision: "approve" });
+  });
+
+  it("stays after an approval to say that the Claude task still has to be confirmed", async () => {
+    const waits = {
+      ...detail,
+      deliverTo: {
+        format: "claude_task",
+        host: "tasks.example.com",
+        triggerId: "t1",
+        awaitingOwner: true,
+        askConnectionName: "Desk helper",
+      },
+      firingEstimate: {
+        perDay: 1.5,
+        basis: "matches",
+        samples: [{ docId: "d1", title: "Ferry timetable", sourceId: "mail:two" }],
+      },
+    };
+    library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [request] });
+    library.on("GET", "/admin/privacy/subscription-approvals/w1", { approval: waits });
+    library.on("POST", "/admin/privacy/subscription-approvals/w1/resolve", () => {
+      library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [] });
+      library.on("GET", "/admin/privacy/subscription-approvals/w1", {
+        approval: { ...waits, status: "approved", resolvedBy: "owner", resolvedAt: Date.now() },
+      });
+      return {};
+    });
+    await open();
+    await ui.act("approval-watch-request-w1");
+    await ui.act("watch-request-approve");
+    expect(ui.page.props.title).toBe("You approved");
+    expect(ui.get("watch-request-outcome").props.title).toContain("task is not confirmed");
+    expect(ui.get("watch-request-task").props.text).toContain("Not confirmed yet");
+    expect(ui.get("watch-example-0").props.title).toBe("Ferry timetable");
+    expect(ui.find("watch-request-approve")).toBeUndefined();
   });
 
   it.each([

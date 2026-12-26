@@ -102,7 +102,12 @@ export class SourcesScreen extends Screen {
         }),
       rule && shown.length > 0
         ? ui.group(
-            { name: "level-sources-list" },
+            {
+              name: "level-sources-list",
+              title: `${app.formats.number(
+                sources.filter(({ source }) => isAllowed(rule, source.id)).length,
+              )} of ${app.formats.number(sources.length)} allowed`,
+            },
             shown.map(({ source, name, icon, account }) => {
               const allowed = isAllowed(rule, source.id);
               const policy = filterOf(rule, source.id);

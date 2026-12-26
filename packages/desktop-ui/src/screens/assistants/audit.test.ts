@@ -173,12 +173,17 @@ const activityRows = (): string[] =>
   rows().filter((name) => /^audit-(exchange|direct|review|activity)-/.test(name));
 
 describe("the list", () => {
-  it("says that nothing has left while there is no activity", async () => {
+  it("says that there is no activity, or none of one kind", async () => {
     exchanges();
     library.on("GET", "/admin/privacy/direct/sessions", { sessions: [] });
     library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [] });
     library.on("GET", "/admin/watch/agents/activity", { items: [], pageInfo: {} });
     await open();
+    expect(ui.get("audit-none").props).toMatchObject({
+      title: "No activity recorded",
+      message: "Questions, direct reads and watch activity appear here as assistants use Omnesis.",
+    });
+    await ui.act("audit-kind", "select", "answer");
     expect(ui.get("audit-none").props.title).toBe("Nothing has left your library");
     await ui.act("audit-kind", "select", "direct");
     expect(ui.get("audit-none").props.title).toBe("No direct reads recorded");
@@ -561,7 +566,7 @@ describe("a direct session", () => {
     await ui.act("audit-direct-s1");
   });
 
-  it("lists its calls in order and reads a record only when it is opened", async () => {
+  it("lists its calls in order and shows a record when it is opened", async () => {
     const calls = ui.all().flatMap(({ name }) => (name?.startsWith("direct-call-") ? name : []));
     expect(calls).toEqual(["direct-call-k1", "direct-call-k2"]);
     expect(ui.get("direct-call-k2").props).toMatchObject({
@@ -571,11 +576,38 @@ describe("a direct session", () => {
     library.on("GET", "/admin/privacy/direct/events/k1", {
       event: { payload: { args: { q: "ferry" }, result: "timetable" } },
     });
+    expect(ui.text()).not.toContain("timetable");
     await ui.act("direct-raw-k1");
     expect(ui.text()).toContain("timetable");
+    const asked = library.to("GET", "/admin/privacy/direct/events/k1").length;
     await ui.act("direct-raw-k1");
     await ui.act("direct-raw-k1");
-    expect(library.to("GET", "/admin/privacy/direct/events/k1")).toHaveLength(1);
+    expect(library.to("GET", "/admin/privacy/direct/events/k1")).toHaveLength(asked);
+  });
+
+  it("says what each call looked for and found, and claims nothing for a refused one", async () => {
+    app.nav.back();
+    const found = [{ documentId: "d1", title: "Budget notes" }, { documentId: "d2" }];
+    library.on("GET", "/admin/privacy/direct/events/k1", {
+      event: {
+        payload: { args: { query: "ferry" }, result: { kind: "search.results", results: found } },
+      },
+    });
+    library.on("GET", "/admin/privacy/direct/events/k2", {
+      event: { payload: { args: { query: "tides" }, outcome: "refused" } },
+    });
+    await ui.settle();
+    await ui.act("audit-direct-s1");
+    expect(ui.get("direct-call-k1").props).toMatchObject({
+      title: "Searched for “ferry”",
+      subtitle: "2 results",
+    });
+    expect(ui.get("direct-call-k2").props).toMatchObject({
+      title: "Search",
+      subtitle: "tides",
+      status: { kind: "off", label: "Refused" },
+    });
+    expect(ui.get("direct-delete").props.style).toBe("destructive");
   });
 
   it("says when a record was too large to keep", async () => {

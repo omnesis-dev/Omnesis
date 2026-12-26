@@ -3,12 +3,12 @@
 
 import { Screen } from "../../app/navigator.js";
 import { ui, type UiNode } from "../../runtime/element.js";
+import { numberedCard } from "../numbered.js";
 import { OwnerMessage, refusalCode, Trouble } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { HoldWatch, SecurityHold } from "./relay.js";
 
 const TITLE = "New devices wait for your approval";
-const STEP_COLOR = "#4d78c7";
 
 const steps = ({ foreignCertificate }: SecurityHold): string[] => [
   "Devices you already use keep working. A new device joins once you approve it on the computer that keeps your library.",
@@ -84,7 +84,7 @@ class SecurityHoldScreen extends Screen {
   }
 
   render(): UiNode {
-    const { hold, app } = this;
+    const { hold } = this;
     const details = [
       `Omnesis security hold: ${hold.foreignCertificate ? "certificate not created by this library" : "certificate issuer record changed"}`,
       ...hold.evidence.map((item) => `Evidence: ${item}`),
@@ -98,16 +98,7 @@ class SecurityHoldScreen extends Screen {
           ? "Omnesis found a security certificate for your library’s address that your library didn’t create, so it asks you before any new device joins."
           : "The record that says who may create security certificates for your library’s address changed, so Omnesis asks you before any new device joins.",
       }),
-      ui.group(
-        { title: "What to do" },
-        steps(hold).map((text, index) =>
-          ui.row({
-            key: index,
-            title: text,
-            icon: { monogram: app.formats.number(index + 1), background: STEP_COLOR },
-          }),
-        ),
-      ),
+      ui.group({ title: "What to do" }, numberedCard(steps(hold))),
       ui.stack(
         { direction: "horizontal", justify: "end" },
         ui.button({

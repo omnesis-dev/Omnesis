@@ -106,13 +106,22 @@ function requestRow(app: App, item: Waiting): UiNode {
     case "device":
       return row({
         title: `${item.request.name} wants to use your library`,
-        subtitle: left && sentence(left),
+        subtitle: [
+          `Approve only if you are setting it up now and it shows ${item.request.verificationCode}.`,
+          left && `${sentence(left)}.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        maxLines: 3,
         icon: deviceIcon(item.request),
       });
     case "join":
       return row({
         title: `${item.request.name} wants to collect for your library`,
-        subtitle: left && sentence(left),
+        subtitle: ["Approve only if you are setting it up now.", left && `${sentence(left)}.`]
+          .filter(Boolean)
+          .join(" "),
+        maxLines: 2,
         icon: { symbol: "computer" },
       });
   }

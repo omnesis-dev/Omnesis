@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LifecycleError, type LifecycleState } from "../../app/lifecycle.js";
 import { openTestApp } from "../../testing/harness.js";
 import { pass, stopClock } from "../../testing/timers.js";
+import { openAtLoginByDefault } from "../../app/desktop-choices.js";
 import type { App } from "../../app/app.js";
 
 const accountRequired: LifecycleState = {
@@ -39,6 +40,42 @@ describe("setup", () => {
     await ui.act("use-this-computer");
     expect(lifecycle.requests).toEqual([{ command: "prepare", params: { mode: "home" } }]);
     expect(ui.page.props.title).toBe("Create your Omnesis account");
+  });
+
+  it("offers to try again when Omnesis can’t start", async () => {
+    stopClock();
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    lifecycle.answers.set("status", () => {
+      throw new LifecycleError("X", "Omnesis couldn’t start. Try again.");
+    });
+    await pass(ui, 10_000);
+    expect(ui.page.props.title).toBe("Welcome to Omnesis");
+    expect(ui.get("runtime-error").props.title).toBe("Omnesis couldn’t start. Try again.");
+    lifecycle.answers.delete("status");
+    await ui.act("runtime-error-retry");
+    expect(ui.find("runtime-error")).toBeUndefined();
+    expect(ui.get("create-library")).toBeDefined();
+  });
+
+  it("takes back a failed check once one works, but not what the owner still has to read", async () => {
+    stopClock();
+    const { app, ui, lifecycle } = await open({ phase: "welcome" });
+    const fails = () => {
+      throw new LifecycleError("X", "Omnesis couldn’t start. Try again.");
+    };
+    lifecycle.answers.set("status", fails);
+    await pass(ui, 10_000);
+    expect(ui.get("runtime-error")).toBeDefined();
+    lifecycle.answers.delete("status");
+    await pass(ui, 5_000);
+    expect(ui.find("runtime-error")).toBeUndefined();
+
+    app.session.fail(new LifecycleError("Y", "That code was not accepted."));
+    lifecycle.answers.set("status", fails);
+    await pass(ui, 5_000);
+    lifecycle.answers.delete("status");
+    await pass(ui, 5_000);
+    expect(app.session.failure).toBe("That code was not accepted.");
   });
 
   it("keeps the location when the chosen folder is refused", async () => {
@@ -173,6 +210,8 @@ describe("setup", () => {
       lifecycle.raise({ id: "a", kind: "accountConnect", intent: "create", ...stage });
     const states = () =>
       (ui.get("account-steps").props.items as { state: string }[]).map(({ state }) => state);
+    report({ stage: "verify", url: "https://example.com/verify" });
+    await ui.settle();
     report({
       stage: "signIn",
       url: "https://example.com/sign-in",
@@ -180,18 +219,87 @@ describe("setup", () => {
       connectUrl: "https://example.com/connect",
     });
     await ui.settle();
-    expect(states()).toEqual(["active", "pending", "pending"]);
+    expect(states()).toEqual(["done", "active", "pending", "pending"]);
     expect(ui.get("account-step-code").props).toMatchObject({ text: "WXYZ-1234", compare: true });
     report({ stage: "secureAddress", step: "certificate" });
     await ui.settle();
-    expect(states()).toEqual(["done", "active", "pending"]);
+    expect(states()).toEqual(["done", "done", "active", "pending"]);
     expect(ui.get("account-step-detail").props.text).toContain("certificate");
     expect(ui.find("account-step-reopen")).toBeUndefined();
     report({ stage: "done" });
     await ui.settle();
     expect(ui.page.props.title).toBe("You’re connected");
-    expect(states()).toEqual(["done", "done", "done"]);
+    expect(states()).toEqual(["done", "done", "done", "done"]);
     expect(ui.find("account-step-cancel")).toBeUndefined();
+  });
+
+  it("confirms the connected account while it prepares the library", async () => {
+    const { ui, app, lifecycle } = await open(accountRequired);
+    lifecycle.raise({
+      id: "a",
+      kind: "accountConnect",
+      intent: "existing",
+      stage: "done",
+      existingAccount: true,
+    });
+    await ui.settle();
+    app.session.accept({ phase: "preparing", mode: "home" });
+    await ui.settle();
+    expect(ui.get("account-connected").props).toMatchObject({
+      kind: "ready",
+      title: "Connected to your Omnesis account",
+    });
+    expect(ui.get("setup-preparing")).toBeDefined();
+  });
+
+  it("asks which of several libraries to connect to", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    lifecycle.raise({
+      id: "q",
+      kind: "chooseGateway",
+      message: "Choose the library you set up on your other computer.",
+      choices: [
+        { id: "studio", name: "Studio", online: true },
+        { id: "attic", name: "Attic", online: true },
+      ],
+    });
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Choose your library");
+    await ui.act("runtime-prompt-choice-attic");
+    expect(lifecycle.requests.at(-1)?.params).toEqual({ interactionId: "q", value: "attic" });
+  });
+
+  it("creates a separate library instead of using the one that was found", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    lifecycle.raise({
+      id: "q",
+      kind: "chooseGateway",
+      canCreateSeparate: true,
+      choices: [{ id: "studio", name: "Studio", online: true }],
+    });
+    await ui.settle();
+    expect(ui.page.props.title).toBe("We found your library");
+    await ui.act("create-separate-library");
+    expect(lifecycle.requests.at(-1)?.params).toEqual({
+      interactionId: "q",
+      value: "createSeparate",
+    });
+  });
+
+  it("says how to reach the only library while its computer is offline", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    lifecycle.raise({
+      id: "q",
+      kind: "chooseGateway",
+      choices: [{ id: "studio", name: "Studio", online: false }],
+    });
+    await ui.settle();
+    expect(ui.get("runtime-prompt-choice-studio").props).toMatchObject({
+      value: "Offline",
+      disabled: true,
+    });
+    expect(ui.text()).toContain("wake the computer that keeps it");
+    expect(ui.get("runtime-prompt-cancel")).toBeDefined();
   });
 
   it("connects to the library the owner picks, and to none that is offline", async () => {
@@ -214,6 +322,19 @@ describe("setup", () => {
     expect(ui.text()).toContain("wake the computer that keeps it");
     await ui.act("runtime-prompt-choice-studio");
     expect(lifecycle.requests.at(-1)?.params).toEqual({ interactionId: "q", value: "studio" });
+  });
+
+  it("says when the only library on the account is offline", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    lifecycle.raise({
+      id: "q",
+      kind: "chooseGateway",
+      choices: [{ id: "studio", name: "Studio", online: false }],
+    });
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Your library is offline");
+    expect(ui.get("runtime-prompt-choice-studio").props.disabled).toBe(true);
+    expect(ui.text()).toContain("wake the computer that keeps it");
   });
 
   it("says when the only library on the account was found", async () => {
@@ -266,6 +387,7 @@ describe("setup", () => {
     expect(ui.find("waiting-local-prolonged")).toBeUndefined();
     await pass(ui, 31_000);
     expect(ui.get("waiting-local-prolonged").props.title).toContain("taking longer");
+    expect(ui.get("waiting-local-prolonged").props.message).toContain("restart this computer");
   });
 
   it("installs search when it is missing, and says why that failed", async () => {
@@ -554,6 +676,47 @@ describe("settings while no library is open", () => {
     await ui.act("setup-settings");
     expect(ui.find("settings-recovery-key")).toBeUndefined();
     expect(ui.find("settings-restore")).toBeUndefined();
+  });
+
+  it("says that the library is still starting", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "home" });
+    await ui.act("setup-settings");
+    expect(ui.get("settings-library-status").props).toMatchObject({
+      kind: "working",
+      title: "Starting your library",
+    });
+    expect(ui.find("settings-collecting")).toBeUndefined();
+  });
+
+  it("keeps the choices that need no library", async () => {
+    const { app, ui } = await open({ phase: "waiting", mode: "home", installationId: "home-1" });
+    await ui.act("setup-settings");
+    await ui.act("desktop-appearance", "change", "dark");
+    expect(ui.get("desktop-appearance").props.value).toBe("dark");
+    expect(ui.get("settings-startup").props.subtitle).toBe("For requests and notifications.");
+    await ui.act("settings-startup", "change", false);
+    expect(ui.calls).toContainEqual({ method: "setOpenAtLogin", params: { enabled: false } });
+    // Opening the library for the first time does not turn it on again.
+    await openAtLoginByDefault(app, "home-1");
+    expect(ui.calls).not.toContainEqual({ method: "setOpenAtLogin", params: { enabled: true } });
+  });
+
+  it("offers only the appearance before anything is set up", async () => {
+    const { app, ui } = await open({ phase: "welcome" });
+    app.show("settings");
+    await ui.settle();
+    expect(ui.get("desktop-appearance")).toBeDefined();
+    expect(ui.find("settings-startup")).toBeUndefined();
+  });
+
+  it("says that a joined computer collects, and changes that only with its library", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "joined", collecting: true });
+    await ui.act("setup-settings");
+    expect(ui.get("settings-library-status").props.title).toBe("Looking for your library");
+    await ui.act("settings-collecting");
+    expect(ui.page.props.title).toBe("Collecting on this computer");
+    expect(ui.get("collecting-on").props.title).toBe("This computer collects for your library");
+    expect(ui.find("collecting-stop")).toBeUndefined();
   });
 
   it("returns to setup once Omnesis has stopped", async () => {

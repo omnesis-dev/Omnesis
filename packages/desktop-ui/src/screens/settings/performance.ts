@@ -155,8 +155,7 @@ export class PerformancePanel extends Panel {
     return ui.group(
       {
         title: "Memory limits",
-        description:
-          "Omnesis chooses these by itself. A lower limit can slow down searches and charts. AI models on that computer use memory separately.",
+        description: `Omnesis chooses these by itself. A lower limit can slow down searches and charts. AI models on ${libraryComputer(this.#app)} use memory separately.`,
         actions:
           changed &&
           ui.button({
@@ -177,7 +176,7 @@ export class PerformancePanel extends Panel {
         return [
           ui.switchRow({
             name,
-            title: `Limit: ${title}`,
+            title,
             subtitle: detail,
             value: text !== undefined,
             disabled: busy,

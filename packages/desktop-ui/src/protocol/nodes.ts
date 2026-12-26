@@ -281,6 +281,7 @@ export const nodes = {
         "Present when activating the row unfolds more of it in place, instead of leading elsewhere.",
       ),
       maxLines: optional(integer, "Limit for the subtitle."),
+      progress: optional(number, "From 0 to 1: a thin bar under the subtitle."),
       menu: optional(list(menuItem)),
     },
     events: { activate: null, menu: string, link: string },
@@ -371,6 +372,10 @@ export const nodes = {
       input: optional(
         oneOf("TextInput", "text", "secret", "number", "email", "url", "date", "time", "multiline"),
       ),
+      document: optional(
+        boolean,
+        "A multiline field that holds a whole text written in Markdown: monospaced, and tall enough to work in.",
+      ),
       disabled: optional(boolean),
       busy: optional(boolean),
       focus: optional(boolean, "Take the keyboard focus when it appears."),
@@ -438,7 +443,15 @@ export const nodes = {
   }),
   badge: node({
     doc: "A short label on an item.",
-    props: { text: required(string), tone: optional(textTone), icon: optional(icon) },
+    props: {
+      text: required(string),
+      tone: optional(textTone),
+      icon: optional(icon),
+      status: optional(
+        statusKind,
+        "The text names this state: draw the capsule, sign and colours that a row has for it. Replaces tone and icon.",
+      ),
+    },
     events: {},
     slots: [],
   }),

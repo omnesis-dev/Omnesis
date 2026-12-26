@@ -17,6 +17,7 @@ import {
 import { readyState, refusal } from "../../testing/library-stub.js";
 import { modelsAnswer } from "../../testing/settings.js";
 import { pass, stopClock } from "../../testing/timers.js";
+import type { Icon } from "../../protocol/shapes.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
 
 const LONG = Number.MAX_SAFE_INTEGER;
@@ -147,9 +148,10 @@ describe("whether this computer is ready", () => {
     await app.readiness.refreshComputer();
     await ui.settle();
     expect(ui.get("keep-awake-ready")).toBeDefined();
-    expect(ui.get("keep-awake-steps").props.items).toMatchObject([
-      { state: "done" },
-      { state: "done" },
+    const badges = () => ui.all().filter(({ kind }) => kind === "icon");
+    expect(badges().map(({ props }) => props.description)).toEqual([
+      "Step 1, done",
+      "Step 2, done",
     ]);
   });
 
@@ -159,6 +161,11 @@ describe("whether this computer is ready", () => {
     expect(ui.find("setup-sleep")).toBeDefined();
     await ui.act("setup-keep-awake");
     expect(ui.text()).toContain("Keep the lid open.");
+    const numbers = ui
+      .all()
+      .filter(({ kind }) => kind === "icon")
+      .map(({ props }) => (props.icon as Icon).monogram);
+    expect(numbers).toEqual(["1", "2", "3", "4"]);
   });
 
   it("leaves sleep, space and remote access to the computer that keeps the library", async () => {
@@ -230,7 +237,8 @@ describe("whether this computer is ready", () => {
   it("finishes checking a computer that has no collector yet, then says it is missing", async () => {
     library.sources = [source("notes")];
     library.health = [{ sourceId: "notes:local", state: "needs-auth" }];
-    await open({ ...collectingState, connection: readyState.connection });
+    const connection = { ...readyState.connection!, collectorDeviceId: undefined };
+    await open({ ...collectingState, connection });
     expect(app.readiness.requirements).toMatchObject([{ id: "devices", state: "checking" }]);
     await pass(ui, 210_000);
     expect(app.readiness.title).toBe("This computer needs to reconnect");
@@ -315,8 +323,10 @@ describe("the optional steps", () => {
       status: { label: "Done" },
     });
     library.devices = [computer(HERE, "Desk"), phone(true)];
+    library.sources = [source("notes", { deviceId: HERE })];
     await pass(ui, 30_000);
     expect(ui.get("setup-iphone").props.detail).toBe("Connected");
+    expect(ui.get("setup-sources").props.status).toMatchObject({ label: "Done" });
   });
 
   it("show what is done and lead to what is not", async () => {
@@ -352,6 +362,10 @@ describe("the optional steps", () => {
     await open();
     expect(ui.get("chatgpt-invitation")).toBeDefined();
     expect(ui.find("setup-models")).toBeUndefined();
+    const texts = ui.text();
+    expect(texts.indexOf("Get answers with ChatGPT")).toBeGreaterThan(
+      texts.indexOf("Optional steps"),
+    );
     await ui.act("ai-hero-other");
     expect(ui.get("settings-tabs").props.selected).toBe("ai");
   });
@@ -364,6 +378,9 @@ describe("the optional steps", () => {
     await open();
     expect(ui.get("setup-iphone").props.detail).toBe("Your phone needs to reconnect");
     expect(ui.get("setup-models").props.detail).toBe("Your model needs you");
+    const status = { kind: "attention", label: "Needs you" };
+    expect(ui.get("setup-iphone").props.status).toEqual(status);
+    expect(ui.get("setup-models").props.status).toEqual(status);
     await ui.act("setup-iphone");
     expect(app.nav.place).toBe("devices");
   });
@@ -373,6 +390,29 @@ describe("the optional steps", () => {
     expect(ui.find("setup-sources")).toBeUndefined();
     await ui.act("setup-library-only");
     expect(ui.page.name).toBe("collecting");
+  });
+
+  it("ask whether an address the library found is the owner’s", async () => {
+    library.on("GET", "/people/stats", { selfDetected: false });
+    library.on("GET", "/admin/self/candidate", { candidate: { email: "maya@example.com" } });
+    library.on("PUT", "/admin/self", {
+      personId: "me",
+      self: { name: "Maya", emails: ["maya@example.com"], phones: [] },
+    });
+    await open();
+    const texts = ui.text();
+    const asked = texts.indexOf("Is maya@example.com you?");
+    expect(asked).toBeGreaterThan(texts.indexOf("This computer"));
+    expect(asked).toBeLessThan(texts.indexOf("Optional steps"));
+    await ui.act("owner-question-yes");
+    expect(ui.get("owner-question-saved").props.title).toBe("Saved: you are Maya");
+  });
+
+  it("do not ask who the owner is while the library has no address to suggest", async () => {
+    library.on("GET", "/people/stats", { selfDetected: false });
+    library.on("GET", "/admin/self/candidate", { candidate: null });
+    await open();
+    expect(ui.find("owner-question")).toBeUndefined();
   });
 
   it("ask about installation reports until the owner has answered", async () => {

@@ -85,6 +85,7 @@ export class RecoveryScreen extends Screen {
               ui.button({
                 name: "recovery-check-again",
                 title: "Check Again",
+                style: "suggested",
                 onActivate: () => void this.#load(),
               }),
           }),
@@ -187,6 +188,9 @@ export class RecoveryScreen extends Screen {
         ui.row({
           name: "recovery-step-code",
           title: "2. Save the code somewhere else",
+          subtitleSpans: draft.revealed
+            ? [{ text: draft.value.recoveryCode, code: true }]
+            : undefined,
           ...step(draft.codeSaved),
           trailing: [
             ui.button({
@@ -206,13 +210,6 @@ export class RecoveryScreen extends Screen {
             }),
           ],
         }),
-        draft.revealed &&
-          ui.code({
-            name: "recovery-code",
-            label: "Recovery code",
-            text: draft.value.recoveryCode,
-            wrap: true,
-          }),
         ui.row({
           name: "recovery-step-apart",
           title: "3. Keep them apart",
@@ -252,6 +249,7 @@ export class RecoveryScreen extends Screen {
           name: "recovery-import-file",
           title: this.#file?.name ?? "Choose your recovery file",
           status: { kind: this.#file ? "ready" : "attention" },
+          statusLeads: true,
           trailing: ui.button({
             name: "recovery-import-choose",
             title: this.#file ? "Change…" : "Choose File…",

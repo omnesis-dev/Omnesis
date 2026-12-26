@@ -18,6 +18,9 @@ internal sealed class RowSuffix
     /// <summary>The characters that fit beside the words of a row in a narrow window.</summary>
     private const int Room = 14;
 
+    /// <summary>In place of the arrow of the row that is chosen.</summary>
+    public const string Chosen = "object-select-symbolic";
+
     private readonly BadgeLabel badge = new();
     private readonly StatusMark status = new();
     private readonly Gtk.Label value = Gtk.Label.New(null);
@@ -35,7 +38,6 @@ internal sealed class RowSuffix
         this.kit = kit;
         value.AddCssClass("dim-label");
         value.SetMaxWidthChars(32);
-        arrow.AddCssClass("dim-label");
         arrow.SetAccessibleHidden();
         new WrapLayout(10, 6).Attach(below);
         below.SetMarginTop(4);
@@ -79,6 +81,8 @@ internal sealed class RowSuffix
         busy.Show(working);
         arrow.SetVisible(arrowName is not null && !working);
         if (arrowName is not null) arrow.SetFromIconName(arrowName);
+        arrow.SetClass("dim-label", arrowName != Chosen);
+        arrow.SetClass("omn-chosen-sign", arrowName == Chosen);
         Arrange();
     }
 
@@ -129,15 +133,20 @@ internal sealed class RowSuffix
     }
 }
 
-/// <summary>The labels a libadwaita row makes for itself.</summary>
+/// <summary>The parts a libadwaita row makes for itself.</summary>
 internal static class RowWords
 {
-    public static Gtk.Label? SubtitleOf(Gtk.Widget widget)
+    public static Gtk.Label? SubtitleOf(Gtk.Widget widget) => Find<Gtk.Label>(widget, "subtitle");
+
+    public static Gtk.Image? ArrowOf(Gtk.Widget widget) => Find<Gtk.Image>(widget, "expander-row-arrow");
+
+    private static T? Find<T>(Gtk.Widget widget, string cssClass)
+        where T : Gtk.Widget
     {
-        if (widget is Gtk.Label label && label.HasCssClass("subtitle")) return label;
+        if (widget is T part && part.HasCssClass(cssClass)) return part;
         for (Gtk.Widget? child = widget.GetFirstChild(); child is not null; child = child.GetNextSibling())
         {
-            if (SubtitleOf(child) is { } found) return found;
+            if (Find<T>(child, cssClass) is { } found) return found;
         }
 
         return null;
@@ -154,6 +163,7 @@ internal sealed class RowView : GtkView<RowProps>
     private readonly RowSuffix suffix;
     private readonly ContextMenu context;
     private RowProps? shown;
+    private readonly Gtk.ProgressBar progress = Gtk.ProgressBar.New();
     private bool linked;
 
     public RowView(RowEvents events, Kit kit)
@@ -192,6 +202,7 @@ internal sealed class RowView : GtkView<RowProps>
         row.SetClass("property", props.Property == true);
         row.SetSubtitleLines(props.MaxLines ?? 0);
         ShowSubtitle();
+        ShowProgress(props.Progress);
         row.SetSensitive(props.Disabled != true);
         row.SetClass("omn-destructive", props.Destructive == true);
         row.SetClass("omn-chosen-row", props.Selected == true);
@@ -204,6 +215,17 @@ internal sealed class RowView : GtkView<RowProps>
     }
 
     protected override ISlot Slot(string name) => name == Slots.Trailing ? suffix.Trailing : base.Slot(name);
+
+    private void ShowProgress(double? share)
+    {
+        progress.SetVisible(share is not null);
+        if (share is null) return;
+        progress.SetFraction(Math.Clamp(share.Value, 0, 1));
+        if (progress.GetParent() is not null || RowWords.SubtitleOf(row)?.GetParent() is not Gtk.Box words) return;
+        progress.SetMarginTop(6);
+        progress.SetMarginBottom(2);
+        words.Append(progress);
+    }
 
     private void ShowSubtitle()
     {
@@ -225,7 +247,8 @@ internal sealed class RowView : GtkView<RowProps>
         if (shown is null) return;
         bool opens = events.HasActivate && shown.Disabled != true;
         row.SetActivatable(opens);
-        string? arrow = !events.HasActivate || shown.Destructive == true || shown.Selected is not null ? null
+        string? arrow = shown.Selected is { } chosen ? chosen ? RowSuffix.Chosen : null
+            : !events.HasActivate || shown.Destructive == true ? null
             : shown.External == true ? "omnesis-external-symbolic"
             : shown.Expanded is { } open ? open ? "pan-up-symbolic" : "pan-down-symbolic" : "go-next-symbolic";
         suffix.Show(shown.Badge, shown.Status, shown.Value, shown.Busy == true, arrow, signed: shown.StatusLeads != true);
@@ -254,15 +277,16 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
         suffix = new RowSuffix(row, kit);
         kit.ShapeChanged += suffix.Arrange;
         AtEnd(() => kit.ShapeChanged -= suffix.Arrange);
-        row.AddPrefix(icon.Widget);
-        // The row puts each new one before the others.
         row.AddPrefix(check);
+        row.AddPrefix(icon.Widget);
         check.SetValign(Gtk.Align.Center);
         check.OnToggled += (_, _) =>
         {
             if (!updating) events.Check(check.GetActive());
         };
         row.AddSuffix(suffix.Widget);
+        // Themes disagree on the direction of the arrow that the toolkit turns.
+        RowWords.ArrowOf(row)?.SetFromIconName("omnesis-unfold-symbolic");
         row.OnNotify += (_, change) =>
         {
             if (!updating && change.Pspec.GetName() == "expanded") events.Toggle(row.GetExpanded());
@@ -654,6 +678,7 @@ internal sealed class RadioGroupView : GtkView<RadioGroupProps>
             choice.Badge.Show(option.Badge);
             choice.Check.SetAccessibleLabel(option.Title);
             choice.Check.SetActive(option.Value == props.Value);
+            choice.Row.SetClass("omn-destructive", option.Destructive == true && option.Value == props.Value);
         }
 
         updating = false;

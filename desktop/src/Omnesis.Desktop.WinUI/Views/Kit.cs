@@ -18,6 +18,8 @@ internal sealed class Kit
     /// </summary>
     private static readonly HashSet<DispatcherQueueTimer> Waiting = [];
 
+    /// <summary>Kept, because an image that is loaded anew each time shows a moment late.</summary>
+    private readonly Microsoft.UI.Xaml.Media.Imaging.BitmapImage mark = new(new Uri(Path.Combine(Folders.Assets, "Omnesis.png")));
     private readonly List<Action> afterPatch = [];
     private WindowLayout layout = WindowLayout.Setup;
     private bool narrow;
@@ -81,7 +83,7 @@ internal sealed class Kit
     {
         Bar.Title = shown ? "Omnesis" : "";
         Bar.IconSource = shown
-            ? new ImageIconSource { ImageSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(Folders.Assets, "Omnesis.png"))) }
+            ? new ImageIconSource { ImageSource = mark }
             : null;
     }
 

@@ -100,6 +100,7 @@ internal sealed class PageView : GtkView<PageProps>
     private const int Margins = 56;
 
     private const int ActionGap = 6;
+    private const int TitleHeight = 36;
     private readonly Kit kit;
     private readonly Gtk.Overlay layers = Gtk.Overlay.New();
     private readonly Adw.ToolbarView view = Adw.ToolbarView.New();
@@ -162,7 +163,16 @@ internal sealed class PageView : GtkView<PageProps>
 
         banner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.BecomeStrip() };
         view.AddTopBar(banner.Box);
-        actions = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap)) { Placing = _ => kit.AfterPatch(PlaceActions) };
+        actions = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap))
+        {
+            Placing = child =>
+            {
+                child.Widget.SetValign(Gtk.Align.Center);
+                kit.AfterPatch(PlaceActions);
+            },
+        };
+        // As high as the title beside it, so anything lower stands at its middle.
+        actions.Box.SetSizeRequest(-1, TitleHeight);
         header.PackEnd(menu);
         actions.Box.SetValign(Gtk.Align.Start);
         lowerActions.AddCssClass("toolbar");

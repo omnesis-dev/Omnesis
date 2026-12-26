@@ -67,7 +67,9 @@ export class CollectingScreen extends Screen {
         ? "Your library is kept here too."
         : `What you add here goes to your library on ${state?.homeName ?? "your other computer"}.`,
       actions:
+        // The library settles what happens to the sources, so it has to answer first.
         !home &&
+        session.library &&
         ui.button({
           name: "collecting-stop",
           title: "Stop Collecting…",
@@ -80,7 +82,9 @@ export class CollectingScreen extends Screen {
 
   /** The library no longer accepts what this computer collects. */
   #disconnected(): boolean {
-    const { devices, api } = this.#app.library;
+    const { library } = this.#app.session;
+    if (!library) return false;
+    const { devices, api } = library;
     const id = api.connection.collectorDeviceId;
     return devices?.some((device) => device.id === id && needsReconnecting(device)) === true;
   }

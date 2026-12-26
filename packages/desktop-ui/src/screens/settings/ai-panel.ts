@@ -50,19 +50,23 @@ export class AiPanel extends Panel {
           )
         : ui.skeleton({ shape: "rows", count: 6 });
     }
+    const { agent } = overview.assignmentDisplays;
+    const answers = agent?.configured === true && agent.available;
+    const work = ui.group(
+      { key: "work", title: "What AI does in Omnesis" },
+      capabilities(overview).map((capability) => this.#capability(capability, overview)),
+    );
+    const services = this.#services(overview);
     return [
       this.#work.card(),
       this.#answers(overview),
+      // Until something answers, the services that could come first.
+      ...(answers ? [work, services] : [services, work]),
       ui.group(
-        { title: "What AI does in Omnesis" },
-        capabilities(overview).map((capability) => this.#capability(capability, overview)),
-      ),
-      this.#services(overview),
-      ui.group(
-        { title: "Instructions" },
+        { title: "Standing instructions" },
         ui.row({
           name: "ai-instructions",
-          title: "Standing instructions",
+          title: "Instructions for every answer",
           subtitle: "Tell Omnesis about you and how you like answers written.",
           icon: { symbol: "edit" },
           onActivate: () => this.#app.nav.push(new InstructionsScreen(this.#app)),
@@ -91,7 +95,7 @@ export class AiPanel extends Panel {
       });
     }
     if (this.#invites(overview)) {
-      return chatGptInvitation(this.#app, this.#ai, () => this.#open("agent"));
+      return chatGptInvitation(this.#app, this.#ai);
     }
     if (this.#keptServices(overview)) {
       return ui.statusCard({
@@ -151,20 +155,23 @@ export class AiPanel extends Panel {
     const display = overview.assignmentDisplays[capability.role];
     const native = usesBuiltIn(capability.role, overview);
     const setup = setupLine(capability.role, overview, (value) => this.#app.formats.bytes(value));
+    const settingUp = setup?.state === "working" || setup?.state === "failed";
     const unresolved = unresolvedReason(capability, overview) !== undefined;
     const follows = display?.configured === true && followsAgent(capability, overview);
     return ui.row({
       name: `model-capability-${capability.role}`,
       title: words.title,
-      subtitle: follows ? USES_AGENT : words.detail,
+      subtitle: follows ? USES_AGENT : (setup?.text ?? words.detail),
       icon: display?.configured
         ? this.#ai.icon(display.providerId, words.symbol)
         : { symbol: words.symbol },
-      value:
-        this.#using(display, native) ??
-        (unresolved ? undefined : setup && setup.state !== "off" ? "Setting up…" : "Not set up"),
+      value: this.#using(display, native) ?? (unresolved || settingUp ? undefined : "Not set up"),
       trailing: Boolean(display?.confidential) && privateMark(),
-      ...(unresolved ? { status: { kind: "attention" as const, label: "Unavailable" } } : {}),
+      ...(unresolved
+        ? { status: { kind: "attention" as const, label: "Unavailable" } }
+        : settingUp
+          ? { status: { kind: "working" as const, label: "Setting up" } }
+          : {}),
       ...(display?.configured && !display.available
         ? {
             status: this.#ai.starting(capability.role)
@@ -195,6 +202,7 @@ export class AiPanel extends Panel {
           .slice(0, OFFERED);
     return ui.group(
       {
+        key: "services",
         title: invited
           ? "Other options"
           : connected.length === 0 && offers.length > 0

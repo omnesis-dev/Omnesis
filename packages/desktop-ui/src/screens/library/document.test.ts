@@ -482,6 +482,7 @@ describe("who can read a document", () => {
     const { ui } = await open();
     await ui.act("document-access");
     expect(ui.page.props.title).toBe("Who can read this?");
+    expect(ui.page.props.subtitle).toBe("Only you can see this check.");
     expect(ui.text()).toContain("Example Assistant");
     const rows = ui.get("document-access-work").slots.get("children")!;
     expect(rows.map((row) => (row.props.status as { label?: string } | undefined)?.label)).toEqual([

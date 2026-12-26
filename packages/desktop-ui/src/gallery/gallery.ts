@@ -299,6 +299,12 @@ export class Gallery {
           property: true,
         }),
         ui.row({
+          title: "Desk",
+          subtitle: "Checking files · 3 of 10",
+          progress: 0.3,
+          icon: { asset: this.#logo, tile: true },
+        }),
+        ui.row({
           title: "A row that opens in place",
           status: { kind: "attention", label: "Needs you" },
           statusLeads: true,
@@ -415,6 +421,13 @@ export class Gallery {
           input: "multiline",
           value: this.#value("notes", "One\nTwo"),
           onChange: this.#edit("notes"),
+        }),
+        ui.textRow({
+          label: "A text in Markdown",
+          input: "multiline",
+          document: true,
+          value: this.#value("document", "# Sharing\n\n- Share plans."),
+          onChange: this.#edit("document"),
         }),
         ui.textRow({
           label: "Date",
@@ -615,6 +628,7 @@ export class Gallery {
           }),
         },
         ui.badge({ text: "Two devices", tone: "warning", icon: { symbol: "devices" } }),
+        ui.badge({ text: "Paused", status: "paused" }),
       ),
       ui.progress({ label: "Downloading", detail: "150 MB of 600 MB", value: 0.25 }),
       ui.progress({ label: "Getting ready…" }),

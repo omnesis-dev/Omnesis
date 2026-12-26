@@ -46,7 +46,7 @@ import {
 } from "./audit-wording.js";
 import { revealLinks } from "./held-answer.js";
 import { openPolicy } from "./policy-page.js";
-import { facts, Loaded, OwnerMessage, quoted, Trouble } from "./shared.js";
+import { labelled, Loaded, OwnerMessage, quoted, Trouble } from "./shared.js";
 import { openWatch } from "./watches-page.js";
 import type { App } from "../../app/app.js";
 import type { Citation } from "../../library/approvals.js";
@@ -205,7 +205,7 @@ export class ExchangeScreen extends Screen {
           icon: iconOf(app, exchange.externalAgent),
         },
         quoted("audit-question", exchange.question),
-        facts("audit-caller", undefined, [
+        labelled("audit-caller", [
           ["Assistant", exchange.externalAgent.displayName],
           exchange.externalAgent.connectionName
             ? ["Connection", exchange.externalAgent.connectionName]

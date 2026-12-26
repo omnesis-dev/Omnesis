@@ -306,6 +306,8 @@ public sealed record Icon
     public bool? Template { get; init; }
     /// <summary>Place the icon on a rounded square.</summary>
     public bool? Badge { get; init; }
+    /// <summary>The image is a filled square of its own: draw it at the full size of a badge, with the badge's rounded corners, and nothing behind it.</summary>
+    public bool? Tile { get; init; }
     /// <summary>Draw the symbol alone in this colour of the palette.</summary>
     public IconTint? Tint { get; init; }
     /// <summary>Initials of a person, in white on a disc of the background colour.</summary>
@@ -464,6 +466,8 @@ public sealed record Option
     public string? Group { get; init; }
     public bool? Disabled { get; init; }
     public string? Badge { get; init; }
+    /// <summary>Choosing it leads to a loss: its title is in the danger colour while it is chosen.</summary>
+    public bool? Destructive { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<TextInput>))]

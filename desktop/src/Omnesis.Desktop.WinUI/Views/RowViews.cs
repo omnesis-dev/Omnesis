@@ -4,6 +4,7 @@
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
+using Windows.Foundation;
 #if AUTOMATION
 using Omnesis.Desktop.Shared.Automation;
 using Omnesis.Desktop.WinUI.Automation;
@@ -70,7 +71,7 @@ internal sealed class RowView : CardRowView<RowProps>
     private readonly MoreMenu more;
     private readonly RowEnd end;
     private readonly SpanLabel subtitle;
-    private readonly FontIcon check = Symbols.NewIcon(SymbolName.Check);
+    private readonly FontIcon check = Symbols.NewIcon(SymbolName.Check, 14);
     private RowProps? shown;
 
     public RowView(RowEvents events, Kit kit)
@@ -103,7 +104,8 @@ internal sealed class RowView : CardRowView<RowProps>
         }
 
         Card.LimitLines(props.MaxLines ?? 0);
-        Card.TitleTone(props.Destructive == true ? TextTone.Danger : null);
+        Card.ShowProgress(props.Progress);
+        Card.Warn(props.Destructive == true);
         Card.StateFact(props.Property == true);
         Card.ShowSign(props.StatusLeads == true ? props.Status : null);
         Card.IsEnabled = props.Disabled != true;
@@ -151,6 +153,7 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
         this.events = events;
         header = new RowCard(kit.Assets)
         {
+            IsHeader = true,
             Padding = new Thickness(16, 16, 4, 16),
             BorderThickness = new Thickness(0),
             MinHeight = 0,
@@ -272,8 +275,7 @@ internal sealed class CheckRowView : CardRowView<CheckRowProps>
     public CheckRowView(CheckRowEvents events, Kit kit)
         : base(kit)
     {
-        Card.Content = check;
-        Card.KeepEnd();
+        Card.Lead(check);
         Card.Pressed = () => check.IsChecked = check.IsChecked != true;
         check.Checked += (_, _) => Report();
         check.Unchecked += (_, _) => Report();
@@ -343,7 +345,10 @@ internal sealed class SelectRowView : CardRowView<SelectRowProps>
         flyout.Opened += (_, _) => FocusList();
         button.Content = label;
         button.Flyout = flyout;
-        search.TextChanged += (_, _) => Filter();
+        TypedEventHandler<AutoSuggestBox, AutoSuggestBoxTextChangedEventArgs> changed = (_, _) => Filter();
+        search.TextChanged += changed;
+        // It reports its last change after a moment, when the page may be gone and the field with it.
+        AtEnd(() => search.TextChanged -= changed);
         search.QuerySubmitted += (_, _) =>
         {
             if (choices.Find(choice => choice.Option.Disabled != true && Matches(choice.Option)).Option is { } first) Pick(first);
@@ -489,6 +494,8 @@ internal sealed class SelectRowView : CardRowView<SelectRowProps>
 /// <summary>An option as a line: its picture, its name with the explanation below, and marks at the end.</summary>
 internal static class OptionContent
 {
+    public static TextBlock TitleOf(Grid content) => (TextBlock)((StackPanel)content.Children[1]).Children[0];
+
     /// <param name="chosen">Shows a check mark, or keeps the place for one. Nothing leaves it out.</param>
     public static Grid New(Option option, Kit kit, bool? chosen = null)
     {
@@ -498,7 +505,7 @@ internal static class OptionContent
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
         }
 
-        IconImage icon = new(kit.Assets, 16, 20);
+        IconImage icon = chosen is null ? new(kit.Assets, 14, 28, tile: true) : new(kit.Assets, 16, 20);
         icon.Show(option.Icon);
         StackPanel words = new() { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(new TextBlock { Text = option.Title, TextWrapping = TextWrapping.WrapWholeWords });
@@ -522,7 +529,6 @@ internal static class OptionContent
         {
             // Beside the title, as the mark of the radio button is.
             icon.Element.VerticalAlignment = VerticalAlignment.Top;
-            icon.Element.Margin = new Thickness(0, 2, 0, 0);
             return grid;
         }
 
@@ -568,6 +574,10 @@ internal sealed class RadioGroupView : WinView<RadioGroupProps>
         }
     }
 
+    /// <summary>What leads to a loss says so once it is the choice.</summary>
+    private static void Warn(RadioButton button, bool chosen) =>
+        OptionContent.TitleOf((Grid)button.Content).Type("BodyTextBlockStyle", chosen ? TextTone.Danger : null);
+
     private void Build(IReadOnlyList<Option> options)
     {
         choices.Clear();
@@ -611,6 +621,12 @@ internal sealed class RadioGroupView : WinView<RadioGroupProps>
                 value = option.Value;
                 events.Change(option.Value);
             };
+            if (option.Destructive == true)
+            {
+                button.Checked += (_, _) => Warn(button, chosen: true);
+                button.Unchecked += (_, _) => Warn(button, chosen: false);
+            }
+
             choices.Add((option, button));
             Border row = new() { Child = button, BorderThickness = new Thickness(0, rows.Children.Count == 0 ? 0 : 1, 0, 0) };
             row.Wear(null, ("BorderBrush", "CardStrokeColorDefaultBrush"), ("Background", "SubtleFillColorTransparentBrush"));

@@ -130,7 +130,9 @@ describe("the list of policies", () => {
       "Ask about everything",
     );
     expect(ui.get("policy-create").props.disabled).toBe(true);
+    expect(ui.get("policy-create-hint").props.text).toBe("Name the policy to create it.");
     await ui.act("policy-create-name", "change", "Visitors");
+    expect(ui.find("policy-create-hint")).toBeUndefined();
     await ui.act("policy-create");
     expect(library.to("POST", PATH)[0]?.body).toEqual({ name: "Visitors", templateId: "guarded" });
     expect(ui.page.name).toBe("policy");
@@ -156,6 +158,26 @@ describe("the list of policies", () => {
 });
 
 describe("one policy", () => {
+  it("is edited as text when it has no sections, beside who uses it and its versions", async () => {
+    library.on("GET", `${PATH}/p1`, {
+      ...text("Share plans.\nAsk about health."),
+      familyId: "p1",
+      familyName: "Balanced",
+    });
+    library.on("GET", `${PATH}/p1/history`, {
+      versions: [versionOf(2, "edit"), versionOf(1, "template")],
+      pageInfo: { hasMore: false },
+    });
+    await open("p1");
+    expect(ui.page.props.title).toBe("Balanced");
+    expect(ui.text()).toContain("Everyday");
+    expect(ui.text()).toContain("Omnesis can’t show this policy section by section");
+    expect(ui.get("policy-editor").props.value).toBe("Share plans.\nAsk about health.");
+    expect(ui.get("policy-version-2").props.badge).toBe("Current");
+    expect(ui.get("policy-editor").props.document).toBe(true);
+    expect(ui.find("policy-review")).toBeUndefined();
+  });
+
   it("saves the text that was compared, from the version it was compared with", async () => {
     await open("p2");
     await ui.act("policy-editor", "change", "Share little.\nNever share health.");
@@ -215,6 +237,7 @@ describe("one policy", () => {
     await open("p2");
     await ui.act("policy-version-1");
     expect(ui.get("policy-diff-summary").props.text).toBe("1 line removed.");
+    expect(ui.get("policy-version-consequence").props.text).toContain("to the current policy");
     await ui.act("policy-version-showing", "select", "text");
     expect(JSON.stringify(ui.get("policy-version-text").props)).toContain("Share little.");
     library.on("POST", `${PATH}/p2/restore`, text("Share little.", 3));

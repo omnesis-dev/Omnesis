@@ -113,7 +113,9 @@ describe("an access level", () => {
     await type("access-level-name", "Travel");
     expect(ui.get("access-level-save").props.disabled).toBe(true);
     await ui.act("assistant-access-sources");
+    expect(ui.get("level-sources-list").props.title).toMatch(/^0 of \d+ allowed$/);
     await ui.act("assistant-access-sources-notes:one", "change", true);
+    expect(ui.get("level-sources-list").props.title).toMatch(/^1 of \d+ allowed$/);
     app.nav.back();
     await ui.settle();
     await ui.act("access-level-save");
@@ -172,6 +174,19 @@ describe("an access level", () => {
     await ui.act("access-level-save");
     expect(library.to("PATCH", `${LEVELS}/l1`)[0]?.body).toMatchObject({
       rules: [{ agentAppApprovals: { cards: false, terminal: true, show: "link" } }],
+    });
+  });
+
+  it("asks in chat apps and in the terminal alike, with a link when the owner prefers one", async () => {
+    const agentAppApprovals = { cards: true, terminal: true, show: "link" };
+    access({ levels: [level("l1", "Everyday", { rules: [answerRule({ agentAppApprovals })] })] });
+    await open();
+    await ui.act("access-level-l1");
+    expect(ui.get("assistant-access-approval-cards").props.value).toBe(true);
+    expect(ui.get("assistant-access-approval-terminal").props.value).toBe(true);
+    expect(ui.get("assistant-access-approval-show").props).toMatchObject({
+      title: "What to show",
+      value: "link",
     });
   });
 

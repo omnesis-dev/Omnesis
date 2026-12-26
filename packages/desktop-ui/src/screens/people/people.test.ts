@@ -44,10 +44,6 @@ let opened: App | undefined;
 
 beforeEach(() => {
   library = new StubLibrary();
-  library.on("GET", "/portal/source-meta.json", {
-    chat: { label: "Chat" },
-    mail: { label: "Mail" },
-  });
   library.on("GET", "/people", page([maya, jamie]));
   library.on("GET", "/people/stats", stats);
 });
@@ -96,7 +92,7 @@ describe("the list of people", () => {
         .map((icon) => icon.props.description),
     ).toEqual(["Chat", "Mail"]);
     expect(ui.get("person-p2").props.subtitle).toContain("1,200 documents");
-    expect(ui.get("person-p3").props.badge).toBe("You");
+    expect(ui.get("person-p3").props.subtitle).toMatch(/^You · /);
   });
 
   it("searches once the owner stops typing and shows only what matches", async () => {
@@ -201,7 +197,7 @@ describe("who the owner is", () => {
     expect(library.to("PUT", "/admin/self")[0]!.body).toEqual({ email: "maya@example.com" });
     expect(ui.get("owner-question-saved").props.title).toBe("Saved: you are Maya Reeves");
     await ui.act("owner-question-open");
-    expect(ui.find("person-you")).toBeDefined();
+    expect(ui.page.slots.get("actions")?.map(({ name }) => name)).toContain("person-you");
   });
 
   it("keeps the question open when the answer is not saved", async () => {

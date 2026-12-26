@@ -8,7 +8,10 @@ import type { Session } from "../app/session.js";
 export function interactionTitle(interaction: LifecycleInteraction): string {
   switch (interaction.kind) {
     case "chooseGateway":
-      return interaction.choices?.length === 1 ? "We found your library" : "Choose your library";
+      if (interaction.choices?.length !== 1) return "Choose your library";
+      return interaction.choices[0]!.online === false
+        ? "Your library is offline"
+        : "We found your library";
     case "compareCode":
       return "Check that the codes match";
     default:

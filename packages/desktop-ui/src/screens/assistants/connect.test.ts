@@ -87,6 +87,19 @@ describe("the steps to connect an assistant", () => {
   it("leads through ChatGPT’s own pages with the library’s address", async () => {
     await openGuide("chatgpt");
     expect(ui.get("copy-mcp-address").props.text).toBe(MCP);
+    const shown = ui.all().flatMap(({ name, props }) => name ?? (props.text as string) ?? []);
+    const at = (what: string) => shown.findIndex((item) => item.startsWith(what));
+    const order = [
+      "Open ChatGPT plugins",
+      "assistant-plugins-link",
+      "Name it Omnesis",
+      "copy-mcp-address",
+      "Select I understand",
+      "assistant-requirements-link",
+    ].map(at);
+    expect(order).not.toContain(-1);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    expect(ui.text()).not.toMatch(/\b[12]\. /);
     await ui.act("assistant-plugins-link");
     expect(ui.calls).toContainEqual({
       method: "openUrl",
@@ -323,8 +336,12 @@ describe("an assistant that asks to connect", () => {
     expect(ui.get("assistant-connection-status").props.items).toMatchObject([
       { title: "Permission saved" },
       { title: "The assistant signed in" },
-      { title: "It reached your library" },
+      {
+        title: "It reached your library",
+        detail: expect.stringContaining("confirms a connection, not an answer"),
+      },
     ]);
+    await ui.settle();
   }, 30_000);
 
   it("says where ChatGPT keeps Omnesis once it may use the library", async () => {

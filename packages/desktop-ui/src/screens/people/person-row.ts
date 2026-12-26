@@ -66,11 +66,14 @@ export function personRow(
   return ui.row({
     name,
     title: person.canonicalName || "Unnamed person",
-    subtitle: [documentCount(app, person.documentCount ?? 0), seen && `last seen ${lower(seen)}`]
+    subtitle: [
+      person.isSelf && "You",
+      documentCount(app, person.documentCount ?? 0),
+      seen && `last seen ${lower(seen)}`,
+    ]
       .filter(Boolean)
       .join(" · "),
     icon: avatar(person.canonicalName || "?"),
-    badge: person.isSelf ? "You" : undefined,
     trailing: sourceIcons(app, person.sourceIds),
     onActivate,
   });

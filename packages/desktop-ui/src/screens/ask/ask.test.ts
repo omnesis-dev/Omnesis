@@ -525,6 +525,7 @@ describe("the sources of an answer", () => {
       spoken: true,
     });
     expect(ui.find("chat-document-source-late")).toBeUndefined();
+    expect(ui.get("chat-document-source-early").props.iconOnly).toBe(true);
     await ui.act("chat-document-source-early");
     expect(ui.calls.at(-1)).toMatchObject({
       method: "openUrl",

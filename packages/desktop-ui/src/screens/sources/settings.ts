@@ -63,6 +63,7 @@ export class SettingsEditor extends Model {
   readonly #canReadAgain: () => boolean;
   #settings: SourceSettings | undefined;
   #loadFailure: string | undefined;
+  #loading = false;
   /** The library runs an Omnesis from before these settings, which asking again does not change. */
   #outdated = false;
   #drafts = new Map<Scope, Map<string, Draft>>();
@@ -88,6 +89,7 @@ export class SettingsEditor extends Model {
   /** Reads the settings again, unless an edit is waiting to be saved. */
   async load(): Promise<void> {
     if (this.dirty || this.#saving) return;
+    this.#loading = true;
     try {
       const settings = await this.#read();
       if (this.disposed || this.dirty || this.#saving) return;
@@ -99,7 +101,9 @@ export class SettingsEditor extends Model {
       // Only a library that does not know the address refuses it without a reason of its own.
       this.#outdated =
         error instanceof LibraryRefusal && error.status === 404 && error.code === undefined;
-      this.#loadFailure = "Omnesis can’t read the settings right now. It keeps trying.";
+      this.#loadFailure = plainFailure(error, "Something went wrong while reading them.");
+    } finally {
+      this.#loading = false;
     }
     this.changed();
   }
@@ -118,8 +122,18 @@ export class SettingsEditor extends Model {
       return this.#loadFailure
         ? ui.statusCard({
             name: "source-settings-omnesis-error",
-            kind: "info",
-            title: this.#loadFailure,
+            kind: "failed",
+            title: "Omnesis couldn’t open these settings",
+            message: `${this.#loadFailure} Omnesis keeps trying.`,
+            actions: ui.button({
+              name: "source-settings-omnesis-retry",
+              title: "Try Again",
+              busy: this.#loading,
+              onActivate: () => {
+                void this.load();
+                this.changed();
+              },
+            }),
           })
         : ui.skeleton({ shape: "rows", count: 3 });
     }

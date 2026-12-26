@@ -19,19 +19,19 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
     private readonly Kit kit;
     private readonly Border card = new() { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(16) };
     private readonly Border tile = new() { Width = 36, Height = 36, CornerRadius = new CornerRadius(8), VerticalAlignment = VerticalAlignment.Top };
-    private readonly Grid grid = new() { ColumnSpacing = 12 };
+    private readonly Grid grid = new();
     private readonly StatusMark mark = new(showsLabel: false);
     private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle");
     private readonly TextBlock message = Look.NewText("BodyTextBlockStyle");
     private readonly Button toggle = new() { Padding = new Thickness(4, 2, 8, 3), Margin = new Thickness(-4, 0, 0, 0), MinHeight = 0 };
     private readonly TextBlock toggleTitle = new();
     private readonly FontIcon toggleArrow = Symbols.NewIcon(SymbolName.ChevronRight, 10);
-    private readonly Button close = new() { Content = Symbols.NewIcon(SymbolName.Close, 12), Width = 32, Height = 32, Padding = new Thickness(0), Margin = new Thickness(0, -6, 0, -6), VerticalAlignment = VerticalAlignment.Top };
+    private readonly Button close = new() { Content = Symbols.NewIcon(SymbolName.Close, 12), Width = 32, Height = 32, Padding = new Thickness(0), Margin = new Thickness(12, -6, 0, -6), VerticalAlignment = VerticalAlignment.Top };
     private readonly PanelSlot children = PanelSlot.Column(8);
     private readonly PanelSlot details = PanelSlot.Column(8);
     private readonly Border detailsFrame = new();
     private readonly PanelSlot actions = PanelSlot.Line(8, wrap: true);
-    private readonly StackPanel body = new() { Spacing = 10 };
+    private readonly StackPanel body = new() { Spacing = 10, Margin = new Thickness(12, 0, 0, 0) };
     private bool expanded;
     private bool strip;
     private bool floats;
@@ -98,17 +98,17 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         if (strip) return;
         strip = true;
         close.VerticalAlignment = VerticalAlignment.Center;
-        close.Margin = new Thickness(0);
+        close.Margin = new Thickness(12, 0, 0, 0);
         tile.VerticalAlignment = VerticalAlignment.Center;
         card.Padding = new Thickness(12, 8, 12, 8);
         card.Margin = new Thickness(16, 8, 16, 0);
         PlaceActions();
     }
 
-    /// <summary>One thing to do stands beside the words, more than one below them.</summary>
+    /// <summary>One thing to do stands beside the words, with the menu of the rest. More than one stand below them.</summary>
     private void PlaceActions()
     {
-        bool wanted = strip || (!floats && !kit.Narrow && actions.Children.Count == 1 && children.Children.Count == 0 && toggle.Visibility != Visibility.Visible);
+        bool wanted = strip || (!floats && !kit.Narrow && actions.Children.Count(action => action is not MenuButtonView { ShowsOnlyIcon: true }) == 1 && children.Children.Count == 0 && toggle.Visibility != Visibility.Visible);
         if (wanted == beside) return;
         beside = wanted;
         if (wanted)
@@ -123,6 +123,7 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
             body.Children.Add(actions.Panel);
         }
 
+        actions.Panel.Margin = new Thickness(wanted ? 12 : 0, 0, 0, 0);
         actions.Panel.VerticalAlignment = wanted ? VerticalAlignment.Center : VerticalAlignment.Top;
     }
 
@@ -158,11 +159,16 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
 
     private void Paint() => card.Wear(null, ("Background", kind switch
     {
-        StatusKind.Attention or StatusKind.Paused => "SystemFillColorCautionBackgroundBrush",
+        StatusKind.Attention => "SystemFillColorCautionBackgroundBrush",
         // What lies under a card over the page must not show through it.
-        StatusKind.Ready or StatusKind.Working or StatusKind.Info or StatusKind.Failed or StatusKind.Off =>
+        StatusKind.Ready or StatusKind.Working or StatusKind.Info or StatusKind.Failed or StatusKind.Paused or StatusKind.Off =>
             floats ? "SolidBackgroundFillColorQuarternaryBrush" : "CardBackgroundFillColorDefaultBrush",
-    }), ("BorderBrush", kind == StatusKind.Failed ? "OmnesisDangerBorderBrush" : floats ? "SurfaceStrokeColorFlyoutBrush" : "CardStrokeColorDefaultBrush"));
+    }), ("BorderBrush", kind switch
+    {
+        StatusKind.Failed => "OmnesisDangerBorderBrush",
+        StatusKind.Attention => "OmnesisWarningBorderBrush",
+        _ => floats ? "SurfaceStrokeColorFlyoutBrush" : "CardStrokeColorDefaultBrush",
+    }));
 
     /// <summary>Scrolls the page to the card, once it has its place on it.</summary>
     private void Reveal()
@@ -248,12 +254,20 @@ internal sealed class ProgressView : WinView<ProgressProps>
     }
 }
 
+/// <summary>Steps of work under way, as the rows of one card.</summary>
 internal sealed class StepsView : WinView<StepsProps>
 {
-    private readonly StackPanel panel = new() { Spacing = 14 };
+    private readonly StackPanel panel = new();
+    private readonly Border card = new() { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
     private readonly List<StepLine> steps = [];
 
-    public override FrameworkElement Element => panel;
+    public StepsView()
+    {
+        card.Child = panel;
+        card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+    }
+
+    public override FrameworkElement Element => card;
 
     public override bool Grows => true;
 
@@ -270,7 +284,9 @@ internal sealed class StepsView : WinView<StepsProps>
             if (index == steps.Count)
             {
                 steps.Add(new StepLine());
-                panel.Children.Add(steps[index].Element);
+                Border row = new() { Child = steps[index].Element, Padding = new Thickness(16, 12, 16, 12), BorderThickness = new Thickness(0, index == 0 ? 0 : 1, 0, 0) };
+                row.Wear(null, ("BorderBrush", "CardStrokeColorDefaultBrush"));
+                panel.Children.Add(row);
             }
 
             steps[index].Show(props.Items[index]);

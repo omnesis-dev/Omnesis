@@ -90,11 +90,11 @@ internal sealed class PageView : WinView<PageProps>
     private readonly PageEvents events;
     private readonly Kit kit;
     private readonly Grid frame = new();
-    private readonly Grid header = new() { ColumnSpacing = 12 };
+    private readonly Grid header = new();
     private readonly Border headerPlace = new() { Padding = SideMargin };
-    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", wrap: false);
+    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", maxLines: 2);
     private readonly TextBlock shortSubtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
-    private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     private readonly Grid introduction = new() { Margin = new Thickness(0, 0, 0, 24) };
     private readonly TextBlock subtitle = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
     private readonly IconImage icon;
@@ -228,11 +228,16 @@ internal sealed class PageView : WinView<PageProps>
         title.Show(props.HidesTitle == true ? null : props.Title);
         title.Type("SubtitleTextBlockStyle");
         title.FontSize = scrolling ? 24 : 18;
+        title.MaxLines = scrolling ? 2 : 1;
         AutomationProperties.SetName(frame, props.Title);
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
-        shortSubtitle.Show(scrolling ? null : props.Subtitle);
+        // Beside an icon the two lines belong together. Otherwise what introduces the page moves with it.
+        bool beside = !scrolling || props.Icon is not null;
+        shortSubtitle.Show(beside ? props.Subtitle : null);
+        shortSubtitle.Type(scrolling ? "BodyTextBlockStyle" : "CaptionTextBlockStyle");
+        shortSubtitle.TextWrapping = scrolling ? TextWrapping.Wrap : TextWrapping.NoWrap;
         subtitle.Show(props.Subtitle);
-        introduction.Show(scrolling && props.Subtitle is not null);
+        introduction.Show(!beside && props.Subtitle is not null);
         header.Margin = scrolling ? new Thickness(0, 24, 0, 16) : new Thickness(0, 8, 0, 8);
         header.MinHeight = scrolling ? 0 : 40;
         if (changes.Has(nameof(PageProps.Icon)))

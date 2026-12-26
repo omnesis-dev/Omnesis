@@ -74,6 +74,12 @@ export class DevicesScreen extends DeviceScreen {
     );
   }
 
+  get #asked(): boolean {
+    return this.app.library.approvals.waiting.some(
+      ({ kind }) => kind === "device" || kind === "join",
+    );
+  }
+
   /** Bringing back a device that stopped comes before connecting another. */
   #connect(first = true): UiNode {
     return ui.button({
@@ -98,7 +104,8 @@ export class DevicesScreen extends DeviceScreen {
             this.#connect(),
           )
         : ui.group(
-            {},
+            // Under the requests that wait, the list needs a name of its own.
+            { title: this.#asked ? "Your devices" : undefined },
             listed.map((device) => this.#row(device)),
           ),
       removed.length > 0 &&
