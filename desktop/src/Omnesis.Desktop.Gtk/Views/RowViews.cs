@@ -463,6 +463,10 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         {
             popover.Unparent();
             DropChoices();
+            // GTK keeps these functions, and what they use, until the list is freed.
+            list.SetFilterFunc(null);
+            list.SetHeaderFunc(null);
+            Leaving.Add(popover);
         });
     }
 

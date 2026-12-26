@@ -1,8 +1,0 @@
-{
-  "journeys": ["assistants"],
-  "notNeeded": {
-    "portal": "The approval race involves the Mac polling and signal readers. The policy picker alignment and duplicate Audit shortcut are specific to the SwiftUI desktop layout. The other timelines already resolve assistant logos.",
-    "phones": "The approval race involves the Mac polling and signal readers. The policy picker alignment and duplicate Audit shortcut are specific to the SwiftUI desktop layout. The other timelines already resolve assistant logos.",
-    "linux-windows": "The approval race involves the Mac polling and signal readers. The policy picker alignment and duplicate Audit shortcut are specific to the SwiftUI desktop layout. The other timelines already resolve assistant logos."
-  }
-}

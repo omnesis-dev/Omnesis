@@ -55,6 +55,7 @@ internal abstract class GtkView : INodeView
     {
         foreach (Action ending in endings) ending();
         endings.Clear();
+        Leaving.Add(Widget);
     }
 
     protected virtual ISlot Slot(string name) => throw new ProtocolException($"{GetType().Name} has no place called {name}.");
