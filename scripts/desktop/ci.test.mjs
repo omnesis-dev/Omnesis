@@ -28,7 +28,7 @@ test("desktop CI runs the full native job independently on ARM and Intel", () =>
     "persist-credentials": false,
     ref: "${{ inputs.target_sha || github.sha }}",
   });
-  for (const step of job.steps.filter((step) => step.uses))
+  for (const step of job.steps.filter((step) => step.uses && !step.uses.startsWith("./")))
     expect(step.uses).toMatch(/@[a-f0-9]{40}$/u);
   expect(job.steps.map((step) => step.name)).toEqual(
     expect.arrayContaining([
@@ -491,7 +491,7 @@ test("external AX diagnosis has an independent hosted job and runner-only opt-in
   expect(diagnostic["continue-on-error"]).toBe("${{ matrix.arch == 'x64' }}");
   expect(diagnostic).not.toHaveProperty("env");
   expect(diagnostic.steps[0].with).toEqual(job.steps[0].with);
-  for (const step of diagnostic.steps.filter((step) => step.uses))
+  for (const step of diagnostic.steps.filter((step) => step.uses && !step.uses.startsWith("./")))
     expect(step.uses).toMatch(/@[a-f0-9]{40}$/u);
   const selected = diagnostic.steps.find((step) => step.id === "control-test");
   expect(selected.env).toEqual({ TEST_RUNNER_OMNESIS_EXTERNAL_AX_CONTROL_DIAGNOSTIC: "1" });
