@@ -229,7 +229,11 @@ class MobileJourneyTest {
         tap("menu.toggle")
         tap("menu.notes")
         waitFor(hasText(annotation), "the saved share never appeared in Notes")
-        compose.onNodeWithText(annotation).performClick()
+        waitForTag("share.item.1")
+        waitFor(hasText("Schedule.jpg", substring = true), "the history row omitted the image")
+        // The merged row's center can fall on the PDF link. Tap the annotation itself.
+        compose.onNodeWithText(annotation, useUnmergedTree = true).performClick()
+        waitFor(hasText("Your note"), "the annotation did not open the note detail")
         waitFor(hasText("Schedule.jpg", substring = true), "the receipt omitted the image")
         waitForTag("share.item.0")
         compose.onNodeWithTag("share.item.0").performScrollTo().performClick()
