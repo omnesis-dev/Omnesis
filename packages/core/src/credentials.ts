@@ -21,7 +21,7 @@ import { DEFAULT_CONFIG_DIR } from "./utils.js";
 import { createLogger } from "./logger.js";
 import { readSecretTextFile, writeSecretJsonFile, type SecretFileOptions } from "./secret-file.js";
 import { hasBrokerBinding } from "./credential-broker.js";
-import type { ProviderReturnAddresses } from "./return-addresses.js";
+import { RETURN_ADDRESSES_FIELD, type ProviderReturnAddresses } from "./return-addresses.js";
 import type { AuthErrorCode } from "./auth-error-codes.js";
 
 const log = createLogger("core:credentials");
@@ -634,13 +634,16 @@ export function serializeCredentialsSpec(
  * error string the caller can wrap in its preferred error class
  * (`BadRequestError` for HTTP, `Error` for the WS path).
  *
+ * The addresses a sign-in may return to are kept too, for a provider that takes
+ * them: the gateway adds that field to the setup guide, not the provider's spec.
+ *
  * Replaces two near-identical loops in
  * `gateway/src/http/routes/model-credentials.ts` and
  * `collector/src/source-ws-handlers.ts` (handleCredentialsSet).
  */
 export function validateCredentialFields(
   fields: Record<string, unknown>,
-  spec: { fields: ProviderCredentialsField[] },
+  spec: { fields: ProviderCredentialsField[]; returnAddresses?: ProviderReturnAddresses },
 ): { ok: true; cleaned: Record<string, string> } | { ok: false; error: string } {
   const cleaned: Record<string, string> = {};
   for (const field of spec.fields) {
@@ -656,6 +659,10 @@ export function validateCredentialFields(
       return { ok: false, error: field.patternHint ?? `${field.label} has invalid format` };
     }
     cleaned[field.name] = value;
+  }
+  const returnAddresses = fields[RETURN_ADDRESSES_FIELD];
+  if (spec.returnAddresses && typeof returnAddresses === "string" && returnAddresses.trim()) {
+    cleaned[RETURN_ADDRESSES_FIELD] = returnAddresses.trim();
   }
   return { ok: true, cleaned };
 }

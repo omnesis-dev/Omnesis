@@ -3,6 +3,7 @@
 
 import {
   presentReturnAddresses,
+  RETURN_ADDRESSES_FIELD,
   sourcePermissionsRequestSchema,
   type SerializedProviderCredentialsSpec,
 } from "@omnesis/core";
@@ -309,6 +310,8 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     async (c) => {
       const fileKey = c.req.param("fileKey");
       const { deviceId: requested, fields } = c.req.valid("json");
+      // While the feature is off the guide lists no addresses, so none are saved.
+      if (!deps.signInAnywhere?.()) delete fields[RETURN_ADDRESSES_FIELD];
       return wsProxy(c, requested, resolveCollectorDeviceId, wsServer, (deviceId) =>
         wsServer!.sendCommand(deviceId, "credentials.set", { fileKey, fields }, 10_000),
       );

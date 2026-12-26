@@ -229,6 +229,24 @@ async function askedToSignIn(): Promise<Record<string, unknown>> {
 
 describe("sign-in from any device", () => {
   const returns = { localhost: "caught", page: true, skip: [] };
+  const keys = { client_id: "fictional" };
+
+  /** The fields that reach the collector when a client saves the keys with a list. */
+  async function savedFields() {
+    const response = await request("/admin/credentials/files", {
+      method: "POST",
+      body: JSON.stringify({ fields: { ...keys, return_addresses: LOCALHOST } }),
+    });
+    expect(response.status).toBe(200);
+    const [, , payload] = sendCommand.mock.calls.findLast(
+      ([, name]) => name === "credentials.set",
+    )!;
+    return (payload as { fields: unknown }).fields;
+  }
+
+  test("saves the list with the keys", async () => {
+    expect(await savedFields()).toEqual({ ...keys, return_addresses: LOCALHOST });
+  });
 
   test("lets the client bring the sign-in back, another way included", async () => {
     await begun({ returns });
@@ -246,6 +264,7 @@ describe("sign-in from any device", () => {
   ])("%s leaves setup and sign-in as the collector describes them", async (_when, turnOff) => {
     turnOff();
     expect(await shownSpec()).toEqual(olderSpec);
+    expect(await savedFields()).toEqual(keys);
     expect(await begun({ returns })).not.toHaveProperty("returns");
     const challenge = await askedToSignIn();
     expect(challenge).toMatchObject({ kind: "redirect", via: "loopback" });
