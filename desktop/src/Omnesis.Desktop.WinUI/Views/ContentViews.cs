@@ -559,11 +559,12 @@ internal sealed class LandingView : WinView<LandingProps>
     };
 
     private readonly PanelSlot caption = PanelSlot.Line(8);
-    private readonly Viewbox mark = Look.NewMark(72);
+    private readonly Viewbox mark = Look.NewMark(112);
 
     public LandingView()
     {
-        mark.Margin = new Thickness(0, 0, 0, 12);
+        // The drawing keeps an eighth of its side free all around, which would indent it from the title.
+        mark.Margin = new Thickness(-14, -14, -14, 0);
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         caption.Panel.Margin = new Thickness(0, 4, 0, 0);
         StackPanel column = new() { Spacing = 8, MaxWidth = Width, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 24, 0, 48) };

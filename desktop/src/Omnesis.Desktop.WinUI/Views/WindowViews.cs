@@ -216,7 +216,9 @@ internal sealed class SidebarView : WinView<SidebarProps>
     /// <summary>The mark and the name of Omnesis, above the places.</summary>
     private StackPanel Brand()
     {
-        Viewbox mark = Look.NewMark(32);
+        Viewbox mark = Look.NewMark(42);
+        // The drawing keeps an eighth of its side free all around.
+        mark.Margin = new Thickness(-5);
         AutomationProperties.SetAccessibilityView(mark, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         title.CharacterSpacing = 60;
         subtitle.FontSize = 11;

@@ -90,11 +90,11 @@ internal sealed class PageView : WinView<PageProps>
     private readonly PageEvents events;
     private readonly Kit kit;
     private readonly Grid frame = new();
-    private readonly Grid header = new() { ColumnSpacing = 12 };
+    private readonly Grid header = new();
     private readonly Border headerPlace = new() { Padding = SideMargin };
     private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", wrap: false);
     private readonly TextBlock shortSubtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
-    private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+    private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     private readonly Grid introduction = new() { Margin = new Thickness(0, 0, 0, 24) };
     private readonly TextBlock subtitle = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
     private readonly IconImage icon;

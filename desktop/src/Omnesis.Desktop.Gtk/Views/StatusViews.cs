@@ -732,6 +732,8 @@ internal sealed class DiffView : GtkView<DiffProps>
                 },
             };
             text.Label.SetHexpand(true);
+            // GTK measures a line of plain and bold parts as narrower than it can draw it.
+            text.Label.SetWidthChars(20);
             text.Label.SetSelectable(line.Kind != DiffKind.Gap);
             text.Show([.. line.Spans.Select(span => span.Highlight == true ? span with { Bold = true } : span)]);
             lines.Add(text);
