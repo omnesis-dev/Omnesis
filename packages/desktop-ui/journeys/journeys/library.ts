@@ -27,6 +27,24 @@ export const libraryJourneys: readonly Journey[] = [
     },
   },
   {
+    id: "search-explained",
+    title: "See how a search was read, what each stage found and why a result ranks where it does",
+    areas: ["library"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-search");
+      await stage.fill("library-search-input", "budget");
+      await stage.press("Return");
+      await stage.first("search-document-");
+      await stage.click("library-search-diagnostics");
+      await stage.see("search-diagnostics-original");
+      await stage.see("search-diagnostics-bm25");
+      await stage.see("search-diagnostics-vector");
+      await stage.read(/(?:BM25|Vec): #\d/u);
+      await stage.picture("explained");
+    },
+  },
+  {
     id: "search-escape",
     title: "Leave a dialog and a page with Escape while their search field has the keyboard",
     areas: ["library", "sources"],

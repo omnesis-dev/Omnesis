@@ -502,6 +502,26 @@ the same sources through PowerShell instead: the first operation of each
 process then takes seconds, and much longer when an x64 PowerShell runs in
 emulation.
 
+The application opens at sign-in unless its owner says otherwise. A new library
+turns this on once; afterwards the choice in Settings, or in the system's own
+settings, is left alone. Removing Omnesis turns it off.
+
+### How the applications are exercised
+
+`linux-desktop.yml` and `windows-desktop.yml` run the real applications on
+GitHub-hosted runners in two ways:
+
+- **Journeys** (`packages/desktop-ui/journeys`) use the application with the
+  pointer and the keyboard against a synthetic library, from a computer without
+  Omnesis to removing it.
+- **Every window** (`packages/desktop-ui/scenes`) records each distinct window
+  that the interface's unit tests draw, then has the application draw them all,
+  in light and dark. It fails when a window cannot be drawn or the toolkit
+  complains, and uploads one picture of each. A new screen is covered once a
+  unit test opens it.
+
+`packages/desktop-ui/journeys/README.md` says how to run both.
+
 ### The Linux package
 
 `scripts/desktop/linux/` builds `Omnesis-X.Y.Z-linux-<arm64|x64>.deb`, which

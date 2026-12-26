@@ -140,6 +140,7 @@ export class AuditScreen extends Screen {
       {
         name: "audit",
         title: "Audit",
+        width: "wide",
         subtitle: "What assistants asked, read and watched, and what left your library.",
       },
       this.#reviewerTrouble &&

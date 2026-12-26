@@ -108,7 +108,9 @@ export class AiPanel extends Panel {
         (capability.role === CAPTION_ROLE &&
           descriptionProgress(this.#app, this.#ai.descriptions.state)) ||
         (follows ? USES_AGENT : words.detail),
-      icon: display?.configured ? this.#ai.icon(display.providerId) : { symbol: words.symbol },
+      icon: display?.configured
+        ? this.#ai.icon(display.providerId, words.symbol)
+        : { symbol: words.symbol },
       value:
         this.#using(display, native) ??
         (unresolved ? undefined : setup && setup.state !== "off" ? "Setting up…" : "Not set up"),

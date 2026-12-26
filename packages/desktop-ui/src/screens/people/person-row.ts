@@ -5,6 +5,7 @@ import { z } from "zod";
 import { friendlyDate } from "../../app/friendly-date.js";
 import { sourceIdentity, sourceTypeOf } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { avatar } from "./avatar.js";
 import { PagedSearch, parameters } from "./paged-search.js";
 import type { App } from "../../app/app.js";
 
@@ -68,7 +69,7 @@ export function personRow(
     subtitle: [documentCount(app, person.documentCount ?? 0), seen && `last seen ${lower(seen)}`]
       .filter(Boolean)
       .join(" · "),
-    icon: { symbol: "person" },
+    icon: avatar(person.canonicalName || "?"),
     badge: person.isSelf ? "You" : undefined,
     trailing: sourceIcons(app, person.sourceIds),
     onActivate,

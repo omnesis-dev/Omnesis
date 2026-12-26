@@ -85,14 +85,14 @@ internal sealed class PageStackView : WinView<PageStackProps>
 internal sealed class PageView : WinView<PageProps>
 {
     /// <summary>The width of a page meant for reading, with its margins. A footer never gets wider.</summary>
-    public const double ReadingWidth = 848;
-    private const double WideWidth = 1168;
+    public const double ReadingWidth = 784;
+    private const double WideWidth = 1064;
     private readonly PageEvents events;
     private readonly Kit kit;
     private readonly Grid frame = new();
     private readonly Grid header = new() { ColumnSpacing = 12 };
     private readonly Border headerPlace = new() { Padding = SideMargin };
-    private readonly TextBlock title = Look.NewText("TitleTextBlockStyle", wrap: false);
+    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle", wrap: false);
     private readonly TextBlock shortSubtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, wrap: false);
     private readonly StackPanel buttons = new() { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid introduction = new() { Margin = new Thickness(0, 0, 0, 24) };
@@ -109,6 +109,8 @@ internal sealed class PageView : WinView<PageProps>
     private readonly PanelSlot banner;
     private readonly PanelSlot corner;
     private readonly PanelSlot footer;
+    private readonly Border footerPlace;
+    private readonly int footerRow;
     private Grid? ground;
     private bool? scrolls;
 
@@ -157,7 +159,7 @@ internal sealed class PageView : WinView<PageProps>
         children.Changed += FillHeight;
         children.Changed += ShowGround;
 
-        Border footerPlace = new() { Child = footer.Panel, MaxWidth = ReadingWidth, Padding = SideMargin };
+        footerPlace = new Border { Child = footer.Panel, MaxWidth = ReadingWidth, Padding = SideMargin };
         lowerActions.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
         FrameworkElement[] rows = [banner.Panel, headerPlace, body, footerPlace, lowerActions];
         for (int row = 0; row < rows.Length; row++)
@@ -167,6 +169,7 @@ internal sealed class PageView : WinView<PageProps>
             frame.Children.Add(rows[row]);
         }
 
+        footerRow = Array.IndexOf(rows, footerPlace);
         // It lies over what the page shows, never over what is written or decided below it.
         Grid.SetRow(corner.Panel, Array.IndexOf(rows, body));
         corner.Panel.HorizontalAlignment = HorizontalAlignment.Right;
@@ -192,7 +195,7 @@ internal sealed class PageView : WinView<PageProps>
     }
 
     /// <summary>What stays free at both sides of a page.</summary>
-    public static Thickness SideMargin { get; } = new(24, 0, 24, 0);
+    public static Thickness SideMargin { get; } = new(32, 0, 32, 0);
 
     public override FrameworkElement Element => frame;
 
@@ -206,11 +209,27 @@ internal sealed class PageView : WinView<PageProps>
 
     public void RemoveButton(Button button) => buttons.Children.Remove(button);
 
+    /// <summary>Moves what stands below the page into the part of it that is read, beside a pane.</summary>
+    public void PutFooterIn(Grid reading, int row)
+    {
+        frame.Children.Remove(footerPlace);
+        Grid.SetRow(footerPlace, row);
+        reading.Children.Add(footerPlace);
+    }
+
+    public void TakeFooterFrom(Grid reading)
+    {
+        if (!reading.Children.Remove(footerPlace)) return;
+        Grid.SetRow(footerPlace, footerRow);
+        frame.Children.Add(footerPlace);
+    }
+
     public override void Update(PageProps props, PropertyChanges changes)
     {
         bool scrolling = props.Scrolls ?? true;
         title.Show(props.HidesTitle == true ? null : props.Title);
-        title.Type(scrolling ? "TitleTextBlockStyle" : "SubtitleTextBlockStyle");
+        title.Type("SubtitleTextBlockStyle");
+        title.FontSize = scrolling ? 24 : 18;
         AutomationProperties.SetName(frame, props.Title);
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
         shortSubtitle.Show(scrolling ? null : props.Subtitle);

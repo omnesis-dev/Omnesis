@@ -11,6 +11,12 @@ import { Pictures, previewRef } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { firstSource } from "../first-source.js";
 import { openDocument, showSettings } from "../links.js";
+import {
+  diagnosticsFields,
+  scoreBreakdown,
+  scoreLine,
+  searchDiagnostics,
+} from "./search-diagnostics.js";
 import { suggestions, syntaxNote, topics } from "./search-guide.js";
 import { repeatsTitle, snippetSpans } from "./snippet.js";
 import { SourcePicker } from "./source-picker.js";
@@ -34,16 +40,14 @@ const searchResult = z.looseObject({
   preview: previewRef.nullish(),
   /** Found by what the picture shows. */
   imageMatch: z.boolean().nullish(),
+  scoreBreakdown: scoreBreakdown.nullish(),
 });
-const stage = z.looseObject({ status: z.string().nullish(), candidates: z.number().nullish() });
 const searchAnswer = z.looseObject({
   results: z.array(searchResult),
   /** How many items a picture matched; absent from a library that does not count them. */
   imageMatches: z.number().nullish(),
   notices: z.array(z.looseObject({ level: z.string(), message: z.string() })).nullish(),
-  timing: z.looseObject({ totalMs: z.number().nullish() }).nullish(),
-  stages: z.record(z.string(), stage).nullish(),
-  models: z.looseObject({ embedding: z.string().nullish() }).nullish(),
+  ...diagnosticsFields,
 });
 type SearchAnswer = z.infer<typeof searchAnswer>;
 
@@ -469,11 +473,12 @@ export class SearchScreen extends Screen {
         ),
         this.#pictureMatches(shown),
         notices.length > 0 && this.#syntax(),
-        this.#diagnosticsRow(shown.answer),
+        this.#diagnosticsRow(shown),
       ];
     }
     return [
       this.#pictureMatches(shown),
+      this.#diagnosticsRow(shown),
       ui.group(
         {
           key: "results",
@@ -498,7 +503,6 @@ export class SearchScreen extends Screen {
             onActivate: () => void this.#loadMore(),
           }),
         }),
-      this.#diagnosticsRow(shown.answer),
     ];
   }
 
@@ -538,15 +542,17 @@ export class SearchScreen extends Screen {
     const { name, icon } = sourceIdentity(this.#app, result.sourceId);
     const { preview } = result;
     const snippet = repeatsTitle(result) ? [] : snippetSpans(result.chunkText ?? "", query);
+    const scores = this.#diagnostics ? scoreLine(result.scoreBreakdown) : "";
     const subtitle: Span[] = [
       { text: [name, result.author].filter(Boolean).join(" · "), tone: "secondary" },
       ...(snippet.length > 0 ? [{ text: "\n" }, ...snippet] : []),
+      ...(scores ? [{ text: `\n${scores}`, tone: "tertiary" as const }] : []),
     ];
     return ui.row({
       name: `search-document-${result.documentId}`,
       title: result.title || "Untitled",
       subtitleSpans: subtitle,
-      maxLines: 3,
+      maxLines: scores ? 5 : 3,
       icon,
       value: friendlyDate(this.#app.formats, result.sourceCreatedAt),
       ...(result.imageMatch ? { badge: "Matched by image" } : {}),
@@ -555,35 +561,25 @@ export class SearchScreen extends Screen {
     });
   }
 
-  #diagnosticsRow(answer: SearchAnswer): UiNode {
-    return ui.group(
-      { key: "diagnostics" },
-      ui.checkRow({
-        name: "library-search-diagnostics",
-        title: "Show search diagnostics",
-        subtitle: this.#diagnostics ? this.#diagnosticsLine(answer) : undefined,
-        value: this.#diagnostics,
-        onChange: (value) => {
-          this.#diagnostics = value;
-          this.changed();
-        },
-      }),
-    );
-  }
-
-  #diagnosticsLine(answer: SearchAnswer): string {
-    const { formats } = this.#app;
-    const matches = (name: string, label: string): string | undefined => {
-      const candidates = answer.stages?.[name]?.candidates;
-      return typeof candidates === "number" ? `${formats.number(candidates)} ${label}` : undefined;
-    };
-    const parts = [
-      typeof answer.timing?.totalMs === "number" && `${formats.number(answer.timing.totalMs)} ms`,
-      matches("bm25", "keyword matches"),
-      matches("vector", "semantic matches"),
-      matches("image", "image matches"),
-      answer.models?.embedding,
-    ].filter(Boolean);
-    return parts.length > 0 ? parts.join(" · ") : "No diagnostics were returned.";
+  #diagnosticsRow({ answer }: Shown): Children {
+    return [
+      ui.group(
+        { key: "diagnostics" },
+        ui.checkRow({
+          name: "library-search-diagnostics",
+          title: "Show search diagnostics",
+          value: this.#diagnostics,
+          onChange: (value) => {
+            this.#diagnostics = value;
+            this.changed();
+          },
+        }),
+      ),
+      this.#diagnostics &&
+        searchDiagnostics(answer, answer.results.length, {
+          formats: this.#app.formats,
+          timeZone: this.#app.hello.timeZone,
+        }),
+    ];
   }
 }

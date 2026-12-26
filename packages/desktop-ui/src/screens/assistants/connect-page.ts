@@ -240,8 +240,7 @@ export class ConnectScreen extends Screen {
           }),
         }),
       ),
-      waitingGroup(this.app, "assistants") ??
-        ui.progress({ name: "connect-waiting", label: `Waiting for ${name} to sign in` }),
+      waitingGroup(this.app, "assistants"),
     ];
   }
 
@@ -346,7 +345,6 @@ export class ConnectScreen extends Screen {
         },
         this.#guide(guideFor(this.kind, { mcp, library, code: current.pairingCode }), mcp),
       ),
-      ui.progress({ name: "connect-waiting", label: `Waiting for ${title} to join` }),
     ];
   }
 }

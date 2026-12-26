@@ -9,6 +9,8 @@ import type { Input, MouseButton } from "./input.js";
 
 const LOOK_MS = 100;
 const WAIT_MS = 15_000;
+/** How often a window is asked to fill the screen before that counts as a failure. */
+const OPENINGS = 5;
 /** Turns of the wheel that reach the end of any page. */
 const SCROLLS = 25;
 /** A click this close to the window's end could land on the taskbar below it. */
@@ -48,10 +50,20 @@ export class Stage {
       );
       return;
     }
-    await this.#automation.resize({ state: "maximized" });
-    await this.#until("The window did not fill the screen.", ({ window }) =>
-      window.state === "maximized" ? true : undefined,
-    );
+    // A desktop can lose the request while it still brings the window up.
+    for (let turn = 1; ; turn++) {
+      await this.#automation.resize({ state: "maximized" });
+      try {
+        await this.#until(
+          "The window did not fill the screen.",
+          ({ window }) => (window.state === "maximized" ? true : undefined),
+          WAIT_MS / OPENINGS,
+        );
+        return;
+      } catch (error) {
+        if (turn === OPENINGS) throw error;
+      }
+    }
   }
 
   look(): Promise<Snapshot> {
@@ -202,6 +214,23 @@ export class Stage {
     await delay(400);
     const number = String(++this.#picture).padStart(2, "0");
     await this.#input.screenshot(join(this.#pictures, `${number}-${label}.png`));
+  }
+
+  /** Keeps a picture under a name of its own, of a window that already stands still. */
+  async pictureAs(name: string): Promise<void> {
+    await mkdir(this.#pictures, { recursive: true });
+    await this.#input.screenshot(join(this.#pictures, `${name}.png`));
+  }
+
+  /** Waits until two looks in a row show everything in the same place. */
+  async still(): Promise<void> {
+    let last: string | undefined;
+    await this.#until("The window did not come to rest.", (snapshot) => {
+      const now = outline(snapshot);
+      const rests = now === last;
+      last = now;
+      return rests ? true : undefined;
+    });
   }
 
   /** Every event the application reported so far, as `kind.event`. */

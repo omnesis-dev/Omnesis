@@ -104,6 +104,84 @@ jobs:
         shell: bash
         run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
 
+  # Every window the interface's own tests come to, drawn by the real application: the failures, waits
+  # and refusals that a journey against a working library never reaches.
+  every-window:
+    name: every window (${{ matrix.theme }}, ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+        part: ["1/2", "2/2"]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      OMNESIS_SCENES: ${{ github.workspace }}/.scenes
+      OMNESIS_SCENES_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Install dependencies
+        run: node scripts/ci/npm-ci.mjs --no-audit --no-fund
+      - name: Build the application the journeys drive
+        working-directory: desktop
+        run: dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
+      - name: Record the windows the interface's tests come to
+        run: npx vitest run --config packages/desktop-ui/scenes/vitest.config.ts
+      - name: Clear the desktop
+        # The runner's own console would cover the application.
+        run: (New-Object -ComObject Shell.Application).MinimizeAll()
+      - name: Keep Windows's own settings off the desktop
+        # A runner may start with a paging file Windows made up. Its settings then come up over the
+        # application at any time, first with a message about it.
+        run: |
+          $script = Join-Path $env:RUNNER_TEMP 'end-settings.ps1'
+          Set-Content $script @'
+          while ($true) {
+            Get-Process SystemProperties* | Stop-Process -Force
+            Start-Sleep -Milliseconds 500
+          }
+          '@
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', $script
+      - name: Choose the colours
+        run: |
+          $light = [int]('${{ matrix.theme }}' -eq 'light')
+          $themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          Set-ItemProperty $themes AppsUseLightTheme $light -Type DWord
+          Set-ItemProperty $themes SystemUsesLightTheme $light -Type DWord
+      - name: Draw them
+        shell: bash
+        run: node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/windows" scenes
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-desktop-windows-${{ matrix.theme }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/windows
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+
   # Each installer is built where it is checked. The runtime inside both is x64.
   installer:
     name: installer (${{ matrix.arch }})

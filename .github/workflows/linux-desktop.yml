@@ -84,6 +84,69 @@ jobs:
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: scripts/ci/production-network.sh verify
 
+  # Every window the interface's own tests come to, drawn by the real application: the failures, waits
+  # and refusals that a journey against a working library never reaches.
+  every-window:
+    name: every window (${{ matrix.theme }}, ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+        part: ["1/2", "2/2"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      OMNESIS_SCENES: ${{ github.workspace }}/.scenes
+      OMNESIS_SCENES_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        run: scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Install dependencies
+        run: scripts/ci/npm-ci.sh
+      - name: Install the toolkit and a desktop session
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update -qq
+          sudo apt-get install -y --no-install-recommends \
+            adwaita-icon-theme at-spi2-core dbus dbus-x11 dunst fonts-cantarell fonts-noto-color-emoji \
+            gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
+            libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
+            openbox xauth xdotool xvfb
+          # Lets a journey run the application in a network of its own.
+          sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build the application the journeys drive
+        working-directory: desktop
+        run: dotnet build src/Omnesis.Desktop.Gtk -p:OmnesisAutomation=true
+      - name: Record the windows the interface's tests come to
+        run: npx vitest run --config packages/desktop-ui/scenes/vitest.config.ts
+      - name: Draw them
+        env:
+          ADW_DEBUG_COLOR_SCHEME: prefer-${{ matrix.theme }}
+        run: scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/windows" scenes
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-desktop-windows-${{ matrix.theme }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/windows
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: scripts/ci/production-network.sh verify
+
   # The oldest supported system builds the native modules, so that newer ones can run them.
   package:
     name: package (${{ matrix.arch }})
