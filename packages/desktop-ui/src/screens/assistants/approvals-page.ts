@@ -150,7 +150,8 @@ export function openApprovals(app: App): void {
   const { nav } = app;
   const [first, ...more] = app.library.approvals.waiting;
   if (first && more.length === 0) {
-    if (!showsOnlyRequest(app)) openRequest(app, first);
+    if (!showsOnlyRequest(app)) return openRequest(app, first);
+    while (!(nav.top instanceof RequestScreen)) nav.back();
     return;
   }
   if (!listsApprovals(app)) return nav.push(new ApprovalsScreen(app));
@@ -164,14 +165,13 @@ export const showsApprovals = (app: App): boolean => listsApprovals(app) || show
 const listsApprovals = (app: App): boolean =>
   app.nav.stack.some((page) => page instanceof ApprovalsScreen);
 
-/** Whether the only request that waits is the page in front. */
+/** Whether the only request that waits is open, itself or behind a page opened from it. */
 function showsOnlyRequest({ nav, library }: App): boolean {
   const [first, ...more] = library.approvals.waiting;
   return (
     first !== undefined &&
     more.length === 0 &&
-    nav.top instanceof RequestScreen &&
-    nav.top.item.key === first.key
+    nav.stack.some((page) => page instanceof RequestScreen && page.item.key === first.key)
   );
 }
 
