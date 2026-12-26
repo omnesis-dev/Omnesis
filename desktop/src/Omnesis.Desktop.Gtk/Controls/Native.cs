@@ -53,6 +53,31 @@ internal static unsafe partial class Native
     [LibraryImport(GtkLibrary, EntryPoint = "gtk_widget_size_allocate")]
     public static partial void SizeAllocate(nint widget, Allocation* allocation, int baseline);
 
+    [LibraryImport(GtkLibrary, EntryPoint = "gtk_widget_observe_controllers")]
+    private static partial nint ObserveControllers(nint widget);
+
+    [LibraryImport("libgio-2.0.so.0", EntryPoint = "g_list_model_get_item")]
+    private static partial nint ItemOf(nint list, uint index);
+
+    [LibraryImport("libgobject-2.0.so.0", EntryPoint = "g_object_unref")]
+    private static partial void Release(nint instance);
+
+    /// <summary>What listens to the input of a widget, for as long as the widget exists.</summary>
+    public static IReadOnlyList<nint> ControllersOf(nint widget)
+    {
+        List<nint> controllers = [];
+        nint list = ObserveControllers(widget);
+        while (ItemOf(list, (uint)controllers.Count) is not 0 and nint controller)
+        {
+            controllers.Add(controller);
+            // The widget keeps its own reference.
+            Release(controller);
+        }
+
+        Release(list);
+        return controllers;
+    }
+
     [LibraryImport(AdwaitaLibrary, EntryPoint = "adw_navigation_view_replace")]
     private static partial void NavigationViewReplace(nint view, nint* pages, int count);
 
