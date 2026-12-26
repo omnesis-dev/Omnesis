@@ -3,6 +3,7 @@
 
 import { Screen } from "../../app/navigator.js";
 import { isSecureUrl } from "../../app/lifecycle.js";
+import { plainName } from "../../library/model-names.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import {
   aiServices,
@@ -70,8 +71,14 @@ export function chatGptInvitation(app: App, ai: AiSettings, other: () => void): 
 function connectedCard(
   name: string,
   title: string,
-  state: { readonly model: string | undefined; readonly silent: boolean },
+  state: {
+    readonly model: string | undefined;
+    readonly silent: boolean;
+    /** What to say while another model answers, or none. */
+    readonly idle?: string;
+  },
 ): UiNode {
+  const message = state.model === undefined ? state.idle : `Answering with ${state.model}.`;
   return state.silent
     ? ui.statusCard({
         name,
@@ -83,7 +90,7 @@ function connectedCard(
         name,
         kind: "ready",
         title,
-        ...(state.model === undefined ? {} : { message: `Answering with ${state.model}.` }),
+        ...(message === undefined ? {} : { message }),
       });
 }
 
@@ -702,13 +709,9 @@ class ChatGptScreen extends Screen {
     return ui.page(
       {
         title: signedIn ? "ChatGPT" : "Sign in with ChatGPT",
+        subtitle:
+          "Use the ChatGPT plan you already have. ChatGPT receives what Omnesis needs to answer each question.",
         icon: this.#ai.icon("openai"),
-        ...(signedIn
-          ? {}
-          : {
-              subtitle:
-                "Use the ChatGPT plan you already have. ChatGPT receives what Omnesis needs to answer each question.",
-            }),
       },
       this.#work.card(),
       !signedIn &&
@@ -792,11 +795,15 @@ class ChatGptScreen extends Screen {
     const overview = this.#ai.overview!;
     const model = answeringModel("codex", overview);
     const able = chatGptModels(overview).length > 0;
+    const { agent } = overview.assignmentDisplays;
     return [
       able
         ? connectedCard("chatgpt-connected", "Signed in to ChatGPT", {
             model,
             silent: overview.inference.codex?.status === "unreachable",
+            idle: agent?.configured
+              ? `Your chosen answer model is still ${plainName(agent.modelName)}.`
+              : "ChatGPT is ready to use.",
           })
         : ui.statusCard({
             name: "chatgpt-connected",

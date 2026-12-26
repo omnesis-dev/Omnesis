@@ -323,8 +323,12 @@ describe("an assistant that asks to connect", () => {
     expect(ui.get("assistant-connection-status").props.items).toMatchObject([
       { title: "Permission saved" },
       { title: "The assistant signed in" },
-      { title: "It reached your library" },
+      {
+        title: "It reached your library",
+        detail: expect.stringContaining("confirms a connection, not an answer"),
+      },
     ]);
+    await ui.settle();
   }, 30_000);
 
   it("says where ChatGPT keeps Omnesis once it may use the library", async () => {

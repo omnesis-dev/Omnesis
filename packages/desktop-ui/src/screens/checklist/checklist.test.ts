@@ -230,7 +230,8 @@ describe("whether this computer is ready", () => {
   it("finishes checking a computer that has no collector yet, then says it is missing", async () => {
     library.sources = [source("notes")];
     library.health = [{ sourceId: "notes:local", state: "needs-auth" }];
-    await open({ ...collectingState, connection: readyState.connection });
+    const connection = { ...readyState.connection!, collectorDeviceId: undefined };
+    await open({ ...collectingState, connection });
     expect(app.readiness.requirements).toMatchObject([{ id: "devices", state: "checking" }]);
     await pass(ui, 210_000);
     expect(app.readiness.title).toBe("This computer needs to reconnect");
@@ -315,8 +316,10 @@ describe("the optional steps", () => {
       status: { label: "Done" },
     });
     library.devices = [computer(HERE, "Desk"), phone(true)];
+    library.sources = [source("notes", { deviceId: HERE })];
     await pass(ui, 30_000);
     expect(ui.get("setup-iphone").props.detail).toBe("Connected");
+    expect(ui.get("setup-sources").props.status).toMatchObject({ label: "Done" });
   });
 
   it("show what is done and lead to what is not", async () => {

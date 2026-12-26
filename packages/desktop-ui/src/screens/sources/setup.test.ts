@@ -294,6 +294,20 @@ describe("a source on a computer", () => {
     expect(added()).toMatchObject([{ params: { depth: "3" }, settings: { maxAge: "1y" } }]);
   });
 
+  it("shows that it is being added until the library has it", async () => {
+    let answer = (_: object): void => {};
+    library.kinds = [kind("notes", "Notes")];
+    library.on("POST", ADD, () => new Promise((resolve) => (answer = resolve)));
+    await open("notes");
+    await ui.act("source-setup-continue");
+    expect(ui.page.props.title).toBe("Connect Notes");
+    expect(ui.get("source-setup-progress").props.label).toBe("Adding it to your library…");
+    expect(ui.find("source-setup-continue")).toBeUndefined();
+    answer({});
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Notes is connected");
+  });
+
   it("says why the library refused, and tries again", async () => {
     library.kinds = [kind("notes", "Notes")];
     library.on("POST", ADD, () => {
@@ -375,7 +389,7 @@ describe("a source on a computer", () => {
     await open("notes");
     await ui.act("source-setup-continue");
     expect(ui.get("collection-access-unsupported").props.message).toBe(
-      "Update Omnesis on this computer, then try again.",
+      "Update Omnesis on this computer to continue.",
     );
     expect(ui.find("collection-access-try")).toBeUndefined();
     expect(added()).toEqual([]);
@@ -461,6 +475,24 @@ describe("a source with accounts", () => {
     expect(ui.text()).toContain("Continue here anyway");
     expect(ui.get("source-auth-submit").props.disabled).toBe(true);
     await ui.act("source-auth-answer", "change", " http://127.0.0.1:3000/?code=abc ");
+    await ui.act("source-auth-submit");
+    expect(library.to("POST", `${FLOW}/code`)[0]!.body).toEqual({
+      code: "http://127.0.0.1:3000/?code=abc",
+    });
+  });
+
+  it("asks for the address of an error page once the browser takes long", async () => {
+    library.kinds = [mail({ acceptsAuthCode: true })];
+    signIn(redirect());
+    library.on("POST", `${FLOW}/code`, {});
+    await open("mail");
+    await ui.act("source-setup-continue");
+    expect(ui.find("source-auth-answer")).toBeUndefined();
+    await pass(ui, 70_000);
+    expect(ui.text()).toContain("Did your browser show an error page?");
+    expect(ui.find("source-auth-reopen")).toBeDefined();
+    expect(ui.get("source-auth-submit").props.disabled).toBe(true);
+    await ui.act("source-auth-answer", "change", "http://127.0.0.1:3000/?code=abc");
     await ui.act("source-auth-submit");
     expect(library.to("POST", `${FLOW}/code`)[0]!.body).toEqual({
       code: "http://127.0.0.1:3000/?code=abc",
@@ -1009,6 +1041,37 @@ describe("a source that an app or the browser sends", () => {
     expect(library.to("POST", "/admin/devices/pair")[0]!.body).toEqual({ kind: "browser" });
     expect(ui.text()).toContain("ABCD-1234");
     expect(ui.text()).toContain("https://library.example.com");
+  });
+
+  it("shows how to set up a phone app, with what to know and a code to pair it", async () => {
+    library.kinds = [
+      kind("steps", "Steps", {
+        pushBased: true,
+        setupGuideContent: {
+          version: 1,
+          title: "Install the phone app",
+          paragraphs: ["Your phone sends its steps by itself."],
+          note: "It can only add what it collects.",
+          links: [{ label: "Get the app", url: "https://app.example.com/" }],
+          pairing: { deviceKind: "android", label: "Connect the phone" },
+        },
+      }),
+    ];
+    await open("steps");
+    expect(ui.get("source-guide-title").props.text).toBe("Install the phone app");
+    expect(ui.text()).toContain("It can only add what it collects.");
+    expect(ui.get("source-guide-link-0").props.style).toBe("suggested");
+    expect(ui.get("source-guide-pairing").props.text).toBe("Connect the phone");
+    expect(ui.text()).toContain("The code works once, for a few minutes.");
+    expect(ui.find("inline-pairing-create")).toBeDefined();
+  });
+
+  it("sends the owner to the library’s page when an older library names a guide without its text", async () => {
+    library.kinds = [kind("pages", "Web pages", { pushBased: true, setupGuide: "browser" })];
+    await open("pages");
+    expect(ui.get("source-guide-unavailable").props.title).toBe("Set this up from your browser");
+    await ui.act("source-guide-portal");
+    expect(opened()).toEqual(["https://library.example.com/portal/sources/add/pages"]);
   });
 
   it("sends the owner to the library’s page when the guide is not one to show", async () => {

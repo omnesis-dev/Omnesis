@@ -42,6 +42,41 @@ describe("the AI section", () => {
     expect(ui.find("ai-hero")).toBeUndefined();
   });
 
+  it("shows how far the private models it sets up are, and why one can’t be", async () => {
+    const reason = "A private model needs 3 GB free on this computer; it has 1 GB.";
+    withModels(
+      modelsAnswer(
+        {},
+        {
+          localSetup: {
+            transcriber: {
+              state: "downloading",
+              modelId: "small-speech",
+              name: "small-speech",
+              sizeBytes: 1_600_000_000,
+            },
+            agent: { state: "unavailable", reason },
+          },
+          activeDownloads: [
+            {
+              modelId: "small-speech",
+              progress: { downloadedBytes: 400_000_000, totalBytes: 1_600_000_000 },
+            },
+          ],
+        },
+      ),
+    );
+    const { ui } = await tests.open("ai");
+    expect(ui.get("model-capability-transcriber").props).toMatchObject({
+      subtitle: "Setting up small-speech: 400 MB of 1.6 GB",
+      status: { kind: "working", label: "Setting up" },
+    });
+    expect(ui.get("model-capability-agent").props).toMatchObject({
+      subtitle: reason,
+      value: "Not set up",
+    });
+  });
+
   it("says so when the library can’t be read, and recovers", async () => {
     tests.library.on("GET", "/admin/models", () => {
       throw refusal(500);
@@ -108,6 +143,24 @@ describe("getting answers", () => {
       kind: "ready",
       message: "Answering with chat-1.",
     });
+  });
+
+  it("says that ChatGPT is ready, and which model still answers", async () => {
+    const now = withModels(modelsAnswer({ codex: signedIn }));
+    const { ui } = await tests.open("ai");
+    await ui.act("ai-provider-chatgpt");
+    expect(ui.get("chatgpt-connected").props).toMatchObject({
+      kind: "ready",
+      title: "Signed in to ChatGPT",
+      message: "ChatGPT is ready to use.",
+    });
+    now.models = answeringModels({ codex: signedIn });
+    const answering = await tests.open("ai");
+    await answering.ui.act("ai-provider-chatgpt");
+    expect(answering.ui.get("chatgpt-connected").props.message).toBe(
+      "Your chosen answer model is still acme-large.",
+    );
+    expect(answering.ui.get("chatgpt-use-for-answers")).toBeDefined();
   });
 
   it("says when the plan has no model for answers", async () => {

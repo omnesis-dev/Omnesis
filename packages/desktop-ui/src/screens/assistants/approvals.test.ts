@@ -344,6 +344,41 @@ describe("watches", () => {
     expect(sent()[0]?.body).toEqual({ decision: "approve" });
   });
 
+  it("stays after an approval to say that the Claude task still has to be confirmed", async () => {
+    const waits = {
+      ...detail,
+      deliverTo: {
+        format: "claude_task",
+        host: "tasks.example.com",
+        triggerId: "t1",
+        awaitingOwner: true,
+        askConnectionName: "Desk helper",
+      },
+      firingEstimate: {
+        perDay: 1.5,
+        basis: "matches",
+        samples: [{ docId: "d1", title: "Ferry timetable", sourceId: "mail:two" }],
+      },
+    };
+    library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [request] });
+    library.on("GET", "/admin/privacy/subscription-approvals/w1", { approval: waits });
+    library.on("POST", "/admin/privacy/subscription-approvals/w1/resolve", () => {
+      library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [] });
+      library.on("GET", "/admin/privacy/subscription-approvals/w1", {
+        approval: { ...waits, status: "approved", resolvedBy: "owner", resolvedAt: Date.now() },
+      });
+      return {};
+    });
+    await open();
+    await ui.act("approval-watch-request-w1");
+    await ui.act("watch-request-approve");
+    expect(ui.page.props.title).toBe("You approved");
+    expect(ui.get("watch-request-outcome").props.title).toContain("task is not confirmed");
+    expect(ui.get("watch-request-task").props.text).toContain("Not confirmed yet");
+    expect(ui.get("watch-example-0").props.title).toBe("Ferry timetable");
+    expect(ui.find("watch-request-approve")).toBeUndefined();
+  });
+
   it.each([
     ["approved", "owner", "You approved"],
     ["denied", "owner", "You declined"],

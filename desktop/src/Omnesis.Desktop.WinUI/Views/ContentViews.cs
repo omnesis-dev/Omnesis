@@ -344,7 +344,10 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         panel.Children.Add(box);
         panel.Children.Add(busy.Element);
         panel.Children.Add(trailing.Panel);
-        box.TextChanged += (_, _) => TakeText();
+        TypedEventHandler<AutoSuggestBox, AutoSuggestBoxTextChangedEventArgs> changed = (_, _) => TakeText();
+        box.TextChanged += changed;
+        // It reports its last change after a moment, when the page may be gone and the field with it.
+        AtEnd(() => box.TextChanged -= changed);
         box.QuerySubmitted += (_, _) =>
         {
             // The field reports a change a little later than the key that made it, which can be after this one.

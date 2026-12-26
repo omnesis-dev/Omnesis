@@ -335,10 +335,11 @@ export class SourceSetupScreen extends Screen {
           : `When you resume it, ${deviceInSentence(app, to)} collects it. What’s already in your library stays.`,
       }),
       !source.enabled &&
-        ui.text({
+        ui.statusCard({
           name: "source-move-paused",
-          tone: "secondary",
-          text: "It stays paused. Moving it doesn’t resume it.",
+          kind: "paused",
+          title: "It stays paused",
+          message: "Moving it doesn’t resume it.",
         }),
       fields,
       ui.stack(

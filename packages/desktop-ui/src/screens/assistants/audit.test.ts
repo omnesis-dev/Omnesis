@@ -173,12 +173,17 @@ const activityRows = (): string[] =>
   rows().filter((name) => /^audit-(exchange|direct|review|activity)-/.test(name));
 
 describe("the list", () => {
-  it("says that nothing has left while there is no activity", async () => {
+  it("says that there is no activity, or none of one kind", async () => {
     exchanges();
     library.on("GET", "/admin/privacy/direct/sessions", { sessions: [] });
     library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [] });
     library.on("GET", "/admin/watch/agents/activity", { items: [], pageInfo: {} });
     await open();
+    expect(ui.get("audit-none").props).toMatchObject({
+      title: "No activity recorded",
+      message: "Questions, direct reads and watch activity appear here as assistants use Omnesis.",
+    });
+    await ui.act("audit-kind", "select", "answer");
     expect(ui.get("audit-none").props.title).toBe("Nothing has left your library");
     await ui.act("audit-kind", "select", "direct");
     expect(ui.get("audit-none").props.title).toBe("No direct reads recorded");

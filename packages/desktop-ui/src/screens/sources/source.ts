@@ -174,7 +174,7 @@ export class SourceScreen extends Screen {
       this.#hero(source, policy),
       this.#stats(source, policy, health),
       this.#collection(source, policy, health),
-      this.#recent.render(),
+      this.#recent.render("Recently collected"),
       source.hasSettings !== false && this.#settings.render(),
       this.#devices(source, policy, health),
       this.#manage(source, policy),

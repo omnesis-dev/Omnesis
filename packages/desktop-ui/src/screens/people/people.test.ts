@@ -44,10 +44,6 @@ let opened: App | undefined;
 
 beforeEach(() => {
   library = new StubLibrary();
-  library.on("GET", "/portal/source-meta.json", {
-    chat: { label: "Chat" },
-    mail: { label: "Mail" },
-  });
   library.on("GET", "/people", page([maya, jamie]));
   library.on("GET", "/people/stats", stats);
 });

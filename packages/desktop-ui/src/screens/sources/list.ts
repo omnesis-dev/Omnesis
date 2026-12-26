@@ -112,6 +112,7 @@ export class SourcesScreen extends Screen {
       actions: ui.button({
         name: "sources-start-collecting",
         title: `Collect from ${words.thisComputerTitle}`,
+        style: "suggested",
         onActivate: () => openCollecting(this.#app),
       }),
     });

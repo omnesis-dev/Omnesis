@@ -277,7 +277,8 @@ class SetupScreen extends Screen {
       title: "Welcome to Omnesis",
       subtitle: "Keep your information on one computer and use it across your devices.",
       body: [
-        this.#inlineFailure(),
+        // This page asks for nothing itself, so what can be tried again is the start.
+        this.#inlineFailure(() => void this.#app.session.command("status")),
         ui.group(
           {},
           ui.row({
@@ -877,7 +878,7 @@ class SetupScreen extends Screen {
     );
   }
 
-  #inlineFailure(): Children {
+  #inlineFailure(again?: () => void): Children {
     const { session } = this.#app;
     return (
       session.failure &&
@@ -885,6 +886,14 @@ class SetupScreen extends Screen {
         name: "runtime-error",
         kind: "failed",
         title: session.failure,
+        actions:
+          again &&
+          ui.button({
+            name: "runtime-error-retry",
+            title: "Try Again",
+            disabled: session.busy,
+            onActivate: again,
+          }),
         onClose: () => session.dismissFailure(),
       })
     );

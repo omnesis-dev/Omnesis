@@ -258,11 +258,15 @@ describe("an empty library on a computer that only uses it", () => {
   it("opens the newest items of a source on a page of their own", async () => {
     library.sources = [source("notes", { deviceId: THERE })];
     library.on("GET", "/documents/recent/notes:local", {
-      documents: [{ id: "d1", title: "Trail notes" }],
+      documents: [
+        { id: "d1", title: "Trail notes", sourceCreatedAt: "2026-01-02T09:00:00Z" },
+        { id: "d2", title: "Q4 budget review", sourceCreatedAt: "2026-01-01T09:00:00Z" },
+      ],
     });
     await open(uses);
     await ui.act("sources-table", "activate", "notes:local");
     expect(ui.page.name).toBe("source-recent");
+    expect(ui.page.props).toMatchObject({ title: "Recent items", subtitle: "Notes" });
     expect(ui.get("source-recent-d1").props.title).toBe("Trail notes");
   });
 });

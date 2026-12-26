@@ -35,7 +35,7 @@ const kinds: readonly { readonly id: AuditKind | "all"; readonly title: string }
 ];
 
 const nothing: { readonly [K in AuditKind | "all"]: string } = {
-  all: "Nothing has left your library",
+  all: "No activity recorded",
   answer: "Nothing has left your library",
   direct: "No direct reads recorded",
   watches: "No activity recorded",
@@ -201,7 +201,10 @@ export class AuditScreen extends Screen {
       title: filtered ? "No matching activity loaded" : nothing[this.#kind],
       ...(filtered
         ? {}
-        : { message: "What a connected assistant asks, and what it receives, shows here." }),
+        : {
+            message:
+              "Questions, direct reads and watch activity appear here as assistants use Omnesis.",
+          }),
       symbol: "audit",
     });
   }

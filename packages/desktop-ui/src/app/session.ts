@@ -46,6 +46,8 @@ export class Session extends Model {
   #owner: string | undefined;
   #outageSince: number | undefined;
   #failure: string | undefined;
+  /** The failure shown is that of a routine check, which the next one that works takes back. */
+  #checkFailed = false;
   #interaction: LifecycleInteraction | undefined;
   #account: AccountProgress | undefined;
   #connected: AccountProgress | undefined;
@@ -132,12 +134,14 @@ export class Session extends Model {
 
   dismissFailure(): void {
     this.#failure = undefined;
+    this.#checkFailed = false;
     this.changed();
   }
 
   fail(error: unknown): void {
     this.#host.record(error);
     this.#failure = failureText(error);
+    this.#checkFailed = false;
     this.changed();
   }
 
@@ -236,9 +240,15 @@ export class Session extends Model {
     if (this.#running !== undefined || this.#interaction || this.#polling) return;
     this.#polling = true;
     try {
-      this.#apply(await this.lifecycle.request("status"), true);
+      const state = await this.lifecycle.request("status");
+      if (this.#checkFailed) this.#failure = undefined;
+      this.#checkFailed = false;
+      this.#apply(state, true);
     } catch (error) {
-      if (!this.disposed) this.fail(error);
+      // What the owner did and has not read about yet stays above a check that failed.
+      if (this.disposed || (this.#failure !== undefined && !this.#checkFailed)) return;
+      this.fail(error);
+      this.#checkFailed = true;
     } finally {
       this.#polling = false;
     }

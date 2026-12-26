@@ -283,6 +283,23 @@ describe("updates", () => {
     expect(commands()).toContain("updateApplyCurrent");
   });
 
+  it("shows how far finishing an update is, and lets the owner cancel it", async () => {
+    const { ui, lifecycle } = await open(home, updatesScreen, {
+      updateStatus: () => ({ ...idle, phase: "application-replaced" }),
+      updateApplyCurrent: () => new Promise(() => {}),
+    });
+    await ui.act("update-primary");
+    lifecycle.raise({ id: "p", kind: "desktopUpdateProgress", stage: "prepare" });
+    await ui.settle();
+    expect(ui.get("update-status").props).toMatchObject({
+      kind: "working",
+      title: "Finishing the update…",
+    });
+    expect(ui.get("update-progress").props.label).toBe("Preparing the update…");
+    expect(ui.get("update-cancel")).toBeDefined();
+    expect(ui.find("update-primary")).toBeUndefined();
+  });
+
   it("offers no step to an application older than its library", async () => {
     const { ui } = await open(home, updatesScreen, {
       updateStatus: () => ({ ...idle, phase: "application-older" }),

@@ -4,6 +4,7 @@
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Input;
+using Windows.Foundation;
 #if AUTOMATION
 using Omnesis.Desktop.Shared.Automation;
 using Omnesis.Desktop.WinUI.Automation;
@@ -343,7 +344,10 @@ internal sealed class SelectRowView : CardRowView<SelectRowProps>
         flyout.Opened += (_, _) => FocusList();
         button.Content = label;
         button.Flyout = flyout;
-        search.TextChanged += (_, _) => Filter();
+        TypedEventHandler<AutoSuggestBox, AutoSuggestBoxTextChangedEventArgs> changed = (_, _) => Filter();
+        search.TextChanged += changed;
+        // It reports its last change after a moment, when the page may be gone and the field with it.
+        AtEnd(() => search.TextChanged -= changed);
         search.QuerySubmitted += (_, _) =>
         {
             if (choices.Find(choice => choice.Option.Disabled != true && Matches(choice.Option)).Option is { } first) Pick(first);

@@ -175,6 +175,19 @@ describe("an access level", () => {
     });
   });
 
+  it("asks in chat apps and in the terminal alike, with a link when the owner prefers one", async () => {
+    const agentAppApprovals = { cards: true, terminal: true, show: "link" };
+    access({ levels: [level("l1", "Everyday", { rules: [answerRule({ agentAppApprovals })] })] });
+    await open();
+    await ui.act("access-level-l1");
+    expect(ui.get("assistant-access-approval-cards").props.value).toBe(true);
+    expect(ui.get("assistant-access-approval-terminal").props.value).toBe(true);
+    expect(ui.get("assistant-access-approval-show").props).toMatchObject({
+      title: "What to show",
+      value: "link",
+    });
+  });
+
   it("saves only what was reviewed, bound to the revision that was opened", async () => {
     library.on("PATCH", `${LEVELS}/l1`, {});
     await open();

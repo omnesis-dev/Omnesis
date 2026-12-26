@@ -58,7 +58,7 @@ export function companionGuide(
         ui.text({ name: "source-guide-pairing", text: companion.label, style: "heading" }),
         ui.text({
           tone: "secondary",
-          text: "Open its settings and enter your library’s address and the code shown here.",
+          text: "Open its settings and enter your library’s address and the code shown here. The code works once, for a few minutes.",
         }),
       ),
       pairing

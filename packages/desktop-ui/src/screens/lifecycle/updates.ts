@@ -85,6 +85,10 @@ export class UpdatesScreen extends Screen {
         `You have ${update.currentVersion}. Your library stays as it is until the new version is checked.`,
       );
     }
+    // The files are in place, so only the library has to follow.
+    if (["updateApplyCurrent", "updateFinish"].includes(this.#app.updates.running ?? "")) {
+      return status("working", "Finishing the update…");
+    }
     switch (update.phase) {
       case "idle":
       case "resumed":

@@ -204,7 +204,7 @@ export class AccessCheck extends Model {
           title: "Omnesis can’t check this access in advance",
           message: this.#mayTry()
             ? "Continue, and Omnesis tells you if it can’t read something."
-            : `Update Omnesis on ${where}, then try again.`,
+            : `Update Omnesis on ${where} to continue.`,
           actions: this.#tryButton(),
         });
     }
