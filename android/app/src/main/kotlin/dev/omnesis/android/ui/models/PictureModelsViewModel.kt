@@ -15,6 +15,7 @@ import dev.omnesis.android.transport.client.imageCaptions
 import dev.omnesis.android.transport.client.olderPictures
 import dev.omnesis.android.transport.client.redescribeImages
 import dev.omnesis.android.transport.client.resyncSourceContent
+import dev.omnesis.android.transport.client.retryFailedDescriptions
 import dev.omnesis.android.transport.client.setDescribeExisting
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.OlderPictures
@@ -32,18 +33,22 @@ import kotlinx.coroutines.launch
 data class PictureModelsUi(
     /** How far the descriptions have come; null on a gateway that writes none. */
     val captions: ImageCaptionsStatus? = null,
-    /** The sources whose older pictures can be fetched; empty on a gateway that cannot. */
-    val older: List<OlderPictures> = emptyList(),
+    /** The sources whose older pictures can be fetched; null on a gateway that cannot. */
+    val older: List<OlderPictures>? = null,
     /** The source an answer is awaited for, whose button is held. */
     val asking: String? = null,
     /** A change to what is described is awaiting its answer. */
     val changingCaptions: Boolean = false,
-    /** Why the last thing asked for did not happen. */
-    val error: String? = null,
+    /** Why the last thing asked about the descriptions did not happen. */
+    val captionsError: String? = null,
+    /** Why the last thing asked of a source did not happen. */
+    val olderError: OlderError? = null,
 ) {
+    data class OlderError(val sourceId: String, val text: String)
+
     /** Something here changes by itself, soon. */
     val underWay: Boolean
-        get() = older.any { it.passState?.underWay == true } || captions?.phase == ImageCaptionsStatus.Phase.DESCRIBING
+        get() = older.orEmpty().any { it.passState?.underWay == true } || captions?.phase == ImageCaptionsStatus.Phase.DESCRIBING
 }
 
 /** Follows the descriptions and the fetching of older pictures, while a page showing them is open. */
@@ -74,7 +79,7 @@ class PictureModelsViewModel internal constructor(
     private suspend fun read() {
         val admin = gateway() ?: return
         val captions = readOr(_state.value.captions, null) { admin.imageCaptions() }
-        val older = readOr(_state.value.older, emptyList()) { admin.olderPictures() }
+        val older = readOr(_state.value.older, null) { admin.olderPictures() }
         if (gateway() === admin) _state.update { it.copy(captions = captions, older = older) }
     }
 
@@ -94,21 +99,27 @@ class PictureModelsViewModel internal constructor(
 
     private fun ask(sourceId: String, request: suspend (AdminClient) -> Unit) {
         if (_state.value.asking != null) return
-        _state.update { it.copy(asking = sourceId, error = null) }
-        change(request) { it.copy(asking = null) }
+        _state.update { it.copy(asking = sourceId, olderError = null) }
+        change(request, { state, text -> state.copy(olderError = PictureModelsUi.OlderError(sourceId, text)) }) { it.copy(asking = null) }
     }
 
     fun redescribeAll() = changeCaptions { it.redescribeImages() }
+
+    fun retryFailed() = changeCaptions { it.retryFailedDescriptions() }
 
     fun describeExisting() = changeCaptions { it.setDescribeExisting(true) }
 
     private fun changeCaptions(request: suspend (AdminClient) -> Unit) {
         if (_state.value.changingCaptions) return
-        _state.update { it.copy(changingCaptions = true, error = null) }
-        change(request) { it.copy(changingCaptions = false) }
+        _state.update { it.copy(changingCaptions = true, captionsError = null) }
+        change(request, { state, text -> state.copy(captionsError = text) }) { it.copy(changingCaptions = false) }
     }
 
-    private fun change(request: suspend (AdminClient) -> Unit, settled: (PictureModelsUi) -> PictureModelsUi) {
+    private fun change(
+        request: suspend (AdminClient) -> Unit,
+        failed: (PictureModelsUi, text: String) -> PictureModelsUi,
+        settled: (PictureModelsUi) -> PictureModelsUi,
+    ) {
         viewModelScope.launch {
             try {
                 request(gateway() ?: return@launch)
@@ -116,7 +127,8 @@ class PictureModelsViewModel internal constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _state.update { it.copy(error = gatewayActionError(e)) }
+                val text = gatewayActionError(e)
+                _state.update { failed(it, text) }
             } finally {
                 _state.update(settled)
             }

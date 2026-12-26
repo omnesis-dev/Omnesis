@@ -79,7 +79,7 @@ class PictureModelsViewModelTest {
         answers["GET /admin/image-search"] = older("offered")
         val vm = viewModel()
         val following = launch { vm.follow() }
-        val read = vm.until { it.older.isNotEmpty() }
+        val read = vm.until { !it.older.isNullOrEmpty() }
         assertEquals(5, read.captions?.images)
         assertTrue("descriptions being written are followed closely", read.underWay)
         following.cancel()
@@ -87,7 +87,7 @@ class PictureModelsViewModelTest {
         answers.remove("GET /admin/image-captions")
         answers["GET /admin/image-search"] = """{"state":"ready"}"""
         val again = launch { vm.follow() }
-        val older = vm.until { it.older.isEmpty() }
+        val older = vm.until { it.older == null }
         assertNull(older.captions)
         again.cancel()
     }
@@ -97,9 +97,9 @@ class PictureModelsViewModelTest {
         answers["GET /admin/image-search"] = older("waiting")
         val vm = viewModel()
         vm.includeOlder("gmail:a")
-        val ui = vm.until { it.older.isNotEmpty() && it.asking == null }
+        val ui = vm.until { !it.older.isNullOrEmpty() && it.asking == null }
         assertTrue(ui.underWay)
-        assertNull(ui.error)
+        assertNull(ui.olderError)
         val posts = asked.filter { it.startsWith("POST") }
         assertEquals(1, posts.size)
         assertTrue(posts.single(), """"mode":"in-place"""" in posts.single() && """"content":"pictures"""" in posts.single())
@@ -108,8 +108,10 @@ class PictureModelsViewModelTest {
     @Test fun a_refused_stop_says_so_and_frees_the_button() = runBlocking {
         val vm = viewModel()
         vm.stopOlder("gmail:a")
-        val ui = vm.until { it.error != null && it.asking == null }
-        assertTrue(ui.error!!.isNotBlank())
+        val ui = vm.until { it.olderError != null && it.asking == null }
+        assertTrue(ui.olderError!!.text.isNotBlank())
+        assertEquals("gmail:a", ui.olderError?.sourceId)
+        assertNull("not said beside the descriptions", ui.captionsError)
         assertEquals(listOf("POST /admin/sources/gmail:a/content-passes/pictures/cancel{}"), asked.filter { it.startsWith("POST") })
     }
 
@@ -118,9 +120,9 @@ class PictureModelsViewModelTest {
         answers["GET /admin/image-search"] = older("offered")
         val vm = viewModel()
         vm.stopOlder("gmail:a")
-        val row = vm.until { it.older.isNotEmpty() && it.asking == null }.older.single()
+        val row = vm.until { !it.older.isNullOrEmpty() && it.asking == null }.older!!.single()
         assertTrue(row.startable)
-        assertNull(vm.state.value.error)
+        assertNull(vm.state.value.olderError)
     }
 
     @Test fun a_stop_the_gateway_refuses_is_explained_in_its_words() = runBlocking {
@@ -128,7 +130,7 @@ class PictureModelsViewModelTest {
         refusals["POST /admin/sources/gmail:a/content-passes/pictures/cancel"] = """{"code":"CONTENT_PASS_NOT_STOPPABLE","error":"$why"}"""
         val vm = viewModel()
         vm.stopOlder("gmail:a")
-        assertEquals(why, vm.until { it.error != null && it.asking == null }.error)
+        assertEquals(why, vm.until { it.olderError != null && it.asking == null }.olderError?.text)
     }
 
     @Test fun existing_pictures_can_be_described_after_all() = runBlocking {
@@ -148,5 +150,33 @@ class PictureModelsViewModelTest {
         vm.redescribeAll()
         val ui = vm.until { it.captions?.described == 0 && !it.changingCaptions }
         assertEquals(ImageCaptionsStatus.Phase.DESCRIBING, ui.captions?.phase)
+    }
+
+    @Test fun a_gateway_with_no_source_to_read_again_is_not_one_that_cannot() = runBlocking {
+        answers["GET /admin/image-search"] = """{"state":"ready","olderPictures":[]}"""
+        val vm = viewModel()
+        val following = launch { vm.follow() }
+        assertEquals(emptyList<Any>(), vm.until { it.older != null }.older)
+        following.cancel()
+    }
+
+    @Test fun only_the_failed_pictures_are_tried_again() = runBlocking {
+        answers["POST /admin/image-captions/redescribe?only=failed"] = """{"state":"describing","described":7,"images":9,"waiting":2}"""
+        answers["GET /admin/image-captions"] = """{"state":"describing","described":7,"images":9,"waiting":2}"""
+        val vm = viewModel(ImageCaptionsStatus("ready", described = 7, images = 9, failed = 2, retriesFailed = true))
+        vm.retryFailed()
+        val ui = vm.until { it.captions?.waiting == 2 && !it.changingCaptions }
+        assertNull(ui.captionsError)
+        assertEquals(listOf("POST /admin/image-captions/redescribe?only=failed{}"), asked.filter { it.startsWith("POST") })
+    }
+
+    @Test fun a_refused_change_to_the_descriptions_is_said_beside_them() = runBlocking {
+        val why = "No model describes pictures."
+        refusals["POST /admin/image-captions/redescribe?only=failed"] = """{"error":"$why"}"""
+        val vm = viewModel()
+        vm.retryFailed()
+        val ui = vm.until { it.captionsError != null && !it.changingCaptions }
+        assertEquals(why, ui.captionsError)
+        assertNull(ui.olderError)
     }
 }

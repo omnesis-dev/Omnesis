@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<!-- What each model role is called and does, as the gateway says it in English. -->
+<resources>
+    <string name="model_role_embedder">嵌入模型</string>
+    <string name="model_role_embedder_about">将你的文档转换为向量，让搜索能按含义查找，而不仅是匹配确切的词语。</string>
+    <string name="model_role_image_search">图片搜索</string>
+    <string name="model_role_image_search_about">按照片和图片附件显示的内容查找。使用既懂图片又懂文字的模型读取 gateway 保留的小尺寸副本。无论是否使用该模型，文本搜索的效果都一样。</string>
+    <string name="model_role_image_descriptions">图片描述</string>
+    <string name="model_role_image_descriptions_about">为每张照片和图片附件写一段简短描述，让文本搜索和助手能利用其中的内容。使用能理解图片的聊天模型读取 gateway 保留的小尺寸副本。</string>
+    <string name="model_role_agent">智能体</string>
+    <string name="model_role_agent_about">用于门户和配套应用中的聊天及 Tell Omnesis 笔记的模型。它还负责 Deep Research 的每一步：规划、并行阅读以及带引用的最终报告。</string>
+    <string name="model_role_privacy_reviewer">隐私审查</string>
+    <string name="model_role_privacy_reviewer_about">在与外部智能体分享答案之前，不使用工具，按你的隐私政策进行检查。除非你在此选择其他模型，否则使用智能体模型。</string>
+    <string name="model_role_transcriber">转写</string>
+    <string name="model_role_transcriber_about">在数据源同步时将语音备忘和音频转换为可搜索的文字。</string>
+    <string name="model_role_ocr">OCR</string>
+    <string name="model_role_ocr_about">读取图片和扫描版 PDF 中的文字，使其可以被搜索。</string>
+    <string name="model_role_brain_agent">Brain 智能体</string>
+    <string name="model_role_brain_agent_about">除非你在此选择其他模型，否则后台工作使用智能体模型。在 Omnesis Lab 中开启 Brain，即可启用任务建议、记忆维护以及由模型作出的人物判断。</string>
+    <string name="model_role_watch_compiler">Watch 编译器</string>
+    <string name="model_role_watch_compiler_about">使用读取你数据的工具将请求转换为 Watch。除非你在此选择其他模型，否则使用智能体模型。</string>
+    <string name="model_role_watch_judge">Watch 判定</string>
+    <string name="model_role_watch_judge_about">当 Omnesis Lab 中的 Watches 开启时评估证据。默认使用智能体模型。如果智能体使用 Replay 或仅支持 Responses 的 HTTP 后端，请在此选择其他模型。</string>
+    <string name="model_role_entailment_verifier">证据核验</string>
+    <string name="model_role_entailment_verifier_about">检查引用的证据是否支持记忆中的说法。除非你在此选择其他模型，否则使用智能体模型。小型快速的聊天模型即可胜任此项检查。</string>
+    <string name="model_role_speech_to_speech">语音对话</string>
+    <string name="model_role_speech_to_speech_about">在实时通话中聆听和说话。使用 OpenAI Live；调研和工具由单独配置的智能体处理。音频会发送给 OpenAI。</string>
+    <string name="model_role_decision">判定模型</string>
+    <string name="model_role_decision_about">作出小的分流和评分判断：Apple Watch 的录音是需要回复还是要保存的笔记；以及在提及相关性过滤开启时，时间查询应忽略邮件中的哪些日期。运行于判定模型（gateway 计算机上的 Ollaya 或 Ollama、TypeSafe Jev，或托管的判定 API），该模型会收到转写文本或邮件摘录。</string>
+    <string name="model_role_decision_about_experimental">在实验模式下，该模型还会接收含判定节点的 Watch 的证据，对浏览器的 Find 进行分流，并根据所给上下文帮助 Brain 确定优先级、检查记忆和任务的更改，以及为简报挑选观察内容。能返回词元对数概率的本地或 HTTP 聊天模型也可以承担此角色，但可能需要按其分数调整判定阈值。</string>
+</resources>

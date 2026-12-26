@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -16,7 +17,10 @@ import dev.omnesis.android.designsystem.components.NoticeSeverity
 import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.transport.dto.ContentPass
 import dev.omnesis.android.transport.dto.HistoryImportSpec
+import dev.omnesis.android.transport.dto.ResyncContent
+import dev.omnesis.android.transport.dto.ResyncContentOffer
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.common.Loadable
 import org.junit.Assert.assertEquals
@@ -49,11 +53,12 @@ class SourceDetailUiTest {
         onSignInAgain: (() -> Unit)? = null,
         onChangeHost: (HostChange, String) -> Unit = { _, _ -> },
         onRemove: () -> Unit = {},
+        onStopContentPass: (ResyncContent) -> Unit = {},
     ) = compose.setContent {
         OmnesisTheme(darkTheme = false) {
             SourceDetailContent(
                 Loadable.Content(detail), onBack = {}, onRetry = {}, onOpenRecent = {},
-                importRunning = importRunning, onSignInAgain = onSignInAgain, onChangeHost = onChangeHost, onRemove = onRemove,
+                importRunning = importRunning, onSignInAgain = onSignInAgain, onChangeHost = onChangeHost, onRemove = onRemove, onStopContentPass = onStopContentPass,
             )
         }
     }
@@ -120,5 +125,62 @@ class SourceDetailUiTest {
         compose.onNodeWithText("Everything travel-laptop sent for Notes is deleted from Omnesis.", substring = true).assertExists()
         compose.onNodeWithText("Remove device and its data").performClick()
         assertEquals(listOf("travel"), confirmed)
+    }
+
+    private fun reading(pass: ContentPass, narrow: Boolean = true, paused: Boolean = false) = detail {
+        copy(contentPasses = mapOf(ResyncContent.PDFS to pass), resyncContents = mapOf(ResyncContent.PDFS to ResyncContentOffer("pdfs", narrow)), paused = paused)
+    }
+
+    @Test
+    fun a_reading_of_the_pdfs_says_how_far_it_is_and_can_be_stopped() {
+        val stopped = mutableListOf<ResyncContent>()
+        show(reading(ContentPass("pdfs", "running", seen = 1_240, added = 12)), onStopContentPass = { stopped += it })
+        compose.onNodeWithText("Only PDFs").assertExists()
+        compose.onNodeWithText("1,240 checked, 12 added").assertExists()
+        compose.onNodeWithContentDescription("Stop “Only PDFs” for Notes").performClick()
+        assertEquals(listOf(ResyncContent.PDFS), stopped)
+    }
+
+    @Test
+    fun a_reading_that_goes_on_to_its_end_offers_no_stop() {
+        show(reading(ContentPass("pdfs", "running", seen = 3), narrow = false))
+        compose.onNodeWithText("3 checked, 0 added").assertExists()
+        compose.onNodeWithText("Stop").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_reading_carried_by_one_of_everything_offers_no_stop() {
+        show(reading(ContentPass("pdfs", "waiting", whole = true)))
+        compose.onNodeWithText("Waiting to start").assertExists()
+        compose.onNodeWithText("Stop").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_reading_of_a_paused_source_says_when_it_goes_on() {
+        show(reading(ContentPass("pdfs", "running", seen = 3), paused = true))
+        compose.onNodeWithText("The source is paused. This continues when you resume it.").assertExists()
+        compose.onNodeWithText("Stop").assertExists()
+    }
+
+    @Test
+    fun a_reading_that_stopped_early_keeps_what_it_brought() {
+        show(reading(ContentPass("pdfs", "failed", seen = 3)))
+        compose.onNodeWithText("It stopped before the end. What it brought stays.").assertExists()
+        compose.onNodeWithText("Stop").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_refused_stop_is_explained_under_the_reading() {
+        show(reading(ContentPass("pdfs", "running")).copy(result = SourceActionResult(SourceDetailAction.StopContentPass, error = "The computer is asleep")))
+        assertTrue(top("The computer is asleep") > top("Only PDFs"))
+        assertTrue(top("The computer is asleep") < top("Sync now"))
+    }
+
+    @Test
+    fun a_reading_of_the_pdfs_that_stopped_early_says_why_without_speaking_of_pictures() {
+        show(reading(ContentPass("pdfs", "failed", seen = 3, reason = "The service is offline.")))
+        compose.onNodeWithText("It stopped before the end: The service is offline.").assertExists()
+        compose.onNodeWithText("What it brought stays.").assertExists()
+        compose.onNodeWithText("pictures already", substring = true).assertDoesNotExist()
     }
 }

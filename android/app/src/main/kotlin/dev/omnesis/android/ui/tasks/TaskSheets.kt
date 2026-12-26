@@ -68,6 +68,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.TaskDocumentDto
 import dev.omnesis.android.transport.dto.TaskEventDto
 import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.ListRowPicture
 import dev.omnesis.android.ui.document.FlatSectionHeader
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
@@ -193,7 +194,7 @@ fun TaskEditorContent(
                                 .testTag("tasks.editor.document"),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            DocumentRowPicture(rowPicture(document.id), iconSize = 22.dp, width = 54.dp, height = 40.dp) {
+                            DocumentRowPicture(rowPicture(document.id), ListRowPicture) {
                                 SourceIcon(iconFor(document.sourceId), size = 22.dp)
                             }
                             Spacer(Modifier.width(OmSpacing.md))

@@ -58,7 +58,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
@@ -77,6 +80,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.designsystem.theme.pill
 import dev.omnesis.android.transport.ResyncOffer
+import dev.omnesis.android.transport.dto.ResyncContent
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.common.ActionOutcome
 import dev.omnesis.android.ui.common.FoldedGroup
@@ -116,6 +120,12 @@ fun SourceDetailScreen(
     var importing by rememberSaveable { mutableStateOf(false) }
     val detail = (state as? Loadable.Content)?.value
     LaunchedEffect(detail?.signIn != null) { if (detail?.signIn != null) signInAgain.loadOffers() }
+    if (detail?.contentPassUnderWay == true) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+        LaunchedEffect(lifecycleOwner, vm) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { vm.followContentPasses() }
+        }
+    }
     LaunchedEffect(hasChanged) {
         if (hasChanged) {
             vm.refresh()
@@ -132,6 +142,7 @@ fun SourceDetailScreen(
         onSyncNow = vm::syncNow,
         onTogglePause = vm::togglePause,
         onResync = vm::resync,
+        onStopContentPass = vm::stopContentPass,
         onRemove = vm::remove,
         onChangeHost = vm::changeHost,
         onImportHistory = {
@@ -174,6 +185,7 @@ fun SourceDetailContent(
     onSyncNow: () -> Unit = {},
     onTogglePause: () -> Unit = {},
     onResync: (ResyncRequest) -> Unit = {},
+    onStopContentPass: (ResyncContent) -> Unit = {},
     onChangeHost: (HostChange, deviceId: String) -> Unit = { _, _ -> },
     onImportHistory: () -> Unit = {},
     importRunning: Boolean = false,
@@ -207,6 +219,7 @@ fun SourceDetailContent(
                 onSyncNow = onSyncNow,
                 onTogglePause = onTogglePause,
                 onResync = onResync,
+                onStopContentPass = onStopContentPass,
                 onChangeHost = onChangeHost,
                 onImportHistory = onImportHistory,
                 importRunning = importRunning,
@@ -289,6 +302,7 @@ private fun DetailBody(
     onSyncNow: () -> Unit,
     onTogglePause: () -> Unit,
     onResync: (ResyncRequest) -> Unit,
+    onStopContentPass: (ResyncContent) -> Unit,
     onChangeHost: (HostChange, deviceId: String) -> Unit,
     onImportHistory: () -> Unit,
     importRunning: Boolean,
@@ -314,6 +328,7 @@ private fun DetailBody(
     SourcePageColumn(modifier) {
         SourceDetailHeader(detail)
         SourceProblem(detail, onSignInAgain.takeIf { detail.needsSignIn }, onOpenNotices = { noticesFor = NoticeSheetKey.All })
+        ContentPassGroup(detail, enabled = detail.running == null, outcome(SourceDetailAction.StopContentPass), onStopContentPass)
 
         RowGroup(outcome = outcome(SourceDetailAction.Sync)) {
             if (live && detail.admin.canSync) {
@@ -417,9 +432,9 @@ private fun DetailBody(
                 contents = detail.resyncContents,
             )
             ResyncOffer.WipeOnly -> ConfirmDialog(
-                title = ResyncCopy.WIPE_ONLY_TITLE,
-                body = ResyncCopy.WIPE_ONLY_BODY,
-                confirmLabel = ResyncCopy.WIPE_ONLY_CONFIRM,
+                title = stringResource(R.string.resync_wipe_title),
+                body = stringResource(R.string.resync_wipe_body),
+                confirmLabel = stringResource(R.string.source_detail_resync),
                 onConfirm = { resyncing = false; onResync(ResyncRequest(ResyncMode.FROM_SCRATCH)) },
                 onDismiss = { resyncing = false },
             )

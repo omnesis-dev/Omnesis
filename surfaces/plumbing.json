@@ -33,6 +33,7 @@
         "ui/common/Grouped*.kt",
         "ui/common/Landing.kt",
         "ui/common/Loadable.kt",
+        "ui/common/PassProgress.kt",
         "ui/common/PullToRefresh.kt",
         "ui/common/TimeFormat.kt",
         "/android/core-designsystem/"

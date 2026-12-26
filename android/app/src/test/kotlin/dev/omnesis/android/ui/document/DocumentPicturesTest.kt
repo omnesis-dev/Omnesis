@@ -16,7 +16,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -116,7 +118,7 @@ class DocumentPicturesTest {
     }
 
     @Test
-    fun a_row_keeps_its_icon_until_the_picture_is_there_and_its_height_after() {
+    fun a_row_keeps_its_icon_until_the_picture_is_there_and_its_square_throughout() {
         val gate = CompletableDeferred<Unit>()
         compose.setContent {
             CompositionLocalProvider(LocalDocumentPictures provides Pictures(gate)) {
@@ -124,7 +126,7 @@ class DocumentPicturesTest {
                     Column {
                         for ((id, picture) in listOf("with" to DrawnPicture.HARBOUR.preview, "gone" to gone, "without" to null)) {
                             Row(Modifier.testTag("row.$id").padding(8.dp)) {
-                                DocumentRowPicture(picture, iconSize = 20.dp) { Box(Modifier.size(20.dp).testTag("icon.$id")) }
+                                DocumentRowPicture(picture, CompactRowPicture, Modifier.testTag("slot.$id")) { Box(Modifier.size(14.dp).testTag("icon.$id")) }
                                 Text(id, Modifier.height(18.dp))
                             }
                         }
@@ -142,6 +144,9 @@ class DocumentPicturesTest {
         assertEquals(0, shown("icon.with"))
         assertEquals(1, shown("icon.gone"))
         assertEquals(before, height("with"))
+        listOf("with", "gone", "without").forEach {
+            compose.onNodeWithTag("slot.$it").assertWidthIsEqualTo(24.dp).assertHeightIsEqualTo(24.dp)
+        }
     }
 
     @Test
@@ -152,7 +157,7 @@ class DocumentPicturesTest {
                 OmnesisTheme(darkTheme = false) {
                     PicturesFor(setOf("p1", "p2", "x")) {
                         Column {
-                            listOf("p1", "p2", "x", null).forEach { DocumentRowPicture(rowPicture(it), iconSize = 20.dp) { Text("icon $it") } }
+                            listOf("p1", "p2", "x", null).forEach { DocumentRowPicture(rowPicture(it), CompactRowPicture) { Text("icon $it") } }
                         }
                     }
                 }

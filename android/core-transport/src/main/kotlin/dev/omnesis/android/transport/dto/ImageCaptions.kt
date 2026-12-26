@@ -56,6 +56,8 @@ data class ImageCaptionsStatus(
     /** Of [waiting], the ones being described again. Each keeps its earlier description until the new one is written. */
     val again: Int = 0,
     val failed: Int = 0,
+    /** The gateway can try the [failed] ones again on their own; one that does not say so would describe every picture. */
+    val retriesFailed: Boolean = false,
 ) {
     /** Pictures the model answered or failed on, so it reaches [total] also when some got no description. */
     val done: Int get() = described + nothing + failed

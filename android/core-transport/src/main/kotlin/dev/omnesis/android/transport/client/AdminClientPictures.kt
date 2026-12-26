@@ -33,6 +33,13 @@ suspend fun AdminClient.imageCaptions(): ImageCaptionsStatus = http.getPrivateJs
 /** `POST /admin/image-captions/redescribe` — write every description again. */
 suspend fun AdminClient.redescribeImages(): ImageCaptionsStatus = http.postEmpty("admin/image-captions/redescribe")
 
+/**
+ * The same route for only the pictures the model could not describe. A gateway whose status does not
+ * say [ImageCaptionsStatus.retriesFailed] ignores the query and describes every picture again.
+ */
+suspend fun AdminClient.retryFailedDescriptions(): ImageCaptionsStatus =
+    http.postEmpty("admin/image-captions/redescribe", mapOf("only" to "failed"))
+
 /** `PATCH /admin/config` — whether pictures from before a model was chosen are described too. */
 suspend fun AdminClient.setDescribeExisting(describeExisting: Boolean) {
     http.patchJson<ImageCaptionsConfigBody, OkResponse>("admin/config", ImageCaptionsConfigBody(describeExisting))
@@ -49,9 +56,9 @@ suspend fun AdminClient.describeImagesWith(assignment: String, describeExisting:
     )
 }
 
-/** The sources whose older pictures can be fetched, from `GET /admin/image-search`. */
-suspend fun AdminClient.olderPictures(): List<OlderPictures> =
-    http.getPrivateJson<ImageSearchAdmin>(listOf("admin", "image-search")).olderPictures.filter { it.sourceId.isNotBlank() }
+/** The sources whose older pictures can be fetched, from `GET /admin/image-search`; null on a gateway that cannot fetch them. */
+suspend fun AdminClient.olderPictures(): List<OlderPictures>? =
+    http.getPrivateJson<ImageSearchAdmin>(listOf("admin", "image-search")).olderPictures?.filter { it.sourceId.isNotBlank() }
 
 /**
  * `POST /admin/sources/:id/resync` for one kind of content, always in place. An older gateway

@@ -18,6 +18,7 @@ import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.transport.dto.*
 import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.ListRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
 import kotlinx.coroutines.CancellationException
@@ -63,12 +64,12 @@ internal fun FilterUncheckedSheet(session: FilterEditorSession, policy: SourceFi
                                 Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button) { if (session.isCurrent()) opened = record.id }.padding(vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
+                                DocumentRowPicture(rowPicture(record.id), ListRowPicture)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(record.title, style = AccessType.RowTitle, color = AccessUi.colors.primary)
                                     Text(stringResource(if (record.reason == "older") R.string.access_filter_unchecked_older else R.string.access_filter_unchecked_unknown),
                                         style = AccessType.RowSecondary, color = AccessUi.colors.secondary)
                                 }
-                                rowPicture(record.id)?.let { DocumentRowPicture(it, iconSize = 20.dp) }
                             }
                             AccessDivider()
                         }

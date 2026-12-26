@@ -4,12 +4,14 @@
 package dev.omnesis.android.transport.client
 
 import dev.omnesis.android.transport.ResyncNotOffered
+import dev.omnesis.android.transport.dto.ContentPass
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.transport.dto.ResyncContent
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,11 +78,11 @@ class AdminClientPicturesTest {
         assertEquals(0.5f, newOnly.share)
     }
 
-    @Test fun older_pictures_come_from_image_search_and_are_empty_on_an_older_gateway() = runTest {
-        answer("""{"state":"ready","sources":[],"olderPictures":[{"sourceId":"mail:a","state":"offered"},{"state":"offered"}]}""")
+    @Test fun older_pictures_come_from_image_search_and_are_unknown_to_an_older_gateway() = runTest {
+        answer("""{"state":"ready","sources":[],"olderPictures":[{"sourceId":"mail:a","state":"failed","reason":"The service is offline."},{"state":"offered"}]}""")
         answer("""{"state":"ready","sources":[]}""")
-        assertEquals(listOf("mail:a"), gateway.client.olderPictures().map { it.sourceId })
-        assertTrue(gateway.client.olderPictures().isEmpty())
+        assertEquals(listOf("mail:a" to "The service is offline."), gateway.client.olderPictures()?.map { it.sourceId to it.reason })
+        assertNull(gateway.client.olderPictures())
         assertEquals("/admin/image-search", gateway.server.takeRequest().path)
     }
 
@@ -124,5 +126,24 @@ class AdminClientPicturesTest {
         gateway.client.cancelContentPass("mail:a", ResyncContent.PICTURES)
         val request = gateway.server.takeRequest()
         assertEquals("POST /admin/sources/mail:a/content-passes/pictures/cancel", "${request.method} ${request.path}")
+    }
+
+    @Test fun only_the_failed_pictures_are_named_in_the_query() = runTest {
+        answer("""{"state":"describing","described":7,"images":9,"waiting":2,"retriesFailed":true}""", code = 202)
+        assertTrue(gateway.client.retryFailedDescriptions().retriesFailed)
+        val request = gateway.server.takeRequest()
+        assertEquals("POST /admin/image-captions/redescribe?only=failed", "${request.method} ${request.path}")
+        answer("""{"state":"ready","failed":2}""")
+        assertFalse(gateway.client.imageCaptions().retriesFailed)
+    }
+
+    @Test fun a_listing_says_which_readings_are_open() = runTest {
+        listing(""","contentPasses":[{"content":"pdfs","state":"running","seen":3,"added":1},{"content":"pictures","state":"done"},{"content":"sounds","state":"running"}]""")
+        listing(""","contentPasses":[{"content":"pictures","state":"failed","whole":true,"reason":"The service is offline."},{"content":"pdfs","state":"unheard-of"}]""")
+        listing("")
+        val open = List(3) { gateway.client.sources().single().openContentPasses() }
+        assertEquals(mapOf(ResyncContent.PDFS to ContentPass("pdfs", "running", seen = 3, added = 1)), open[0])
+        assertEquals(mapOf(ResyncContent.PICTURES to ContentPass("pictures", "failed", reason = "The service is offline.", whole = true)), open[1])
+        assertTrue(open[2].isEmpty())
     }
 }

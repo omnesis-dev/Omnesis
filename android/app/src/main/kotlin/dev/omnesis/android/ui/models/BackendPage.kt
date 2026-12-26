@@ -221,7 +221,7 @@ private fun CapabilityChecks(
     targets.forEach { target ->
         val state = verifies[target.id]
         ActionRow(
-            ModelManagement.roleLabel(target.role),
+            modelRoleTitle(target.role),
             caption = target.model,
             enabled = !busy,
             busy = state is BackendsViewModel.VerifyState.Verifying,

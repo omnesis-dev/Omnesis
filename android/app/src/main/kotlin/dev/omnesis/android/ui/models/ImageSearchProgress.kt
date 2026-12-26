@@ -4,6 +4,8 @@
 package dev.omnesis.android.ui.models
 
 import android.text.format.Formatter
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.omnesis.android.R
+import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.ModelsOverview
@@ -106,7 +109,12 @@ internal fun RemoteImageModelDialog(recipient: String, onConfirm: () -> Unit, on
         onDismissRequest = onDismiss,
         containerColor = c.bgSecondary,
         title = { Text(stringResource(R.string.image_search_confirm_title, recipient), color = c.textPrimary) },
-        text = { Text(stringResource(R.string.image_search_confirm_body, recipient), color = c.textSecondary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
+                Text(stringResource(R.string.image_search_confirm_body, recipient), color = c.textSecondary)
+                Text(stringResource(R.string.image_captions_paid), color = c.textSecondary)
+            }
+        },
         confirmButton = {
             TextButton(onClick = onConfirm) { Text(stringResource(R.string.image_search_confirm_action), color = c.accent) }
         },

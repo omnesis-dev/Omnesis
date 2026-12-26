@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.ImageSearch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +64,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -74,7 +74,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -200,26 +199,26 @@ fun PicturesFor(ids: Set<String>, content: @Composable () -> Unit) {
 @Composable
 fun rowPicture(documentId: String?): DocumentPreview? = documentId?.let { LocalRowPictures.current[it]?.preview }
 
+/** How large a document's picture is in front of its row, in a small card and in a list. */
+val CompactRowPicture = 24.dp
+val ListRowPicture = 40.dp
+
 /**
- * A row's leading [icon], with the document's picture in its place once it has loaded. The slot is
- * as tall as the icon whatever it shows, and the picture is drawn over the row's own padding, so a
- * row keeps its height when its picture arrives.
+ * The square in front of a document's row: its picture once that has loaded, else [icon]. It
+ * keeps its [size] whatever it holds, so the rows of a list line up and none moves when a
+ * picture arrives.
  */
 @Composable
 fun DocumentRowPicture(
     preview: DocumentPreview?,
-    iconSize: Dp,
+    size: Dp,
     modifier: Modifier = Modifier,
-    width: Dp = 44.dp,
-    height: Dp = 32.dp,
-    icon: @Composable () -> Unit = {},
+    icon: @Composable () -> Unit = { DocumentIcon(if (size > CompactRowPicture) 22.dp else 14.dp) },
 ) {
-    val longestSide = with(LocalDensity.current) { max(width.roundToPx(), height.roundToPx()) }
-    val picture = if (preview == null) Picture.Missing else rememberPicture(preview, longestSide * 2)
-    when (picture) {
-        Picture.Missing -> icon()
-        Picture.Loading -> Box(modifier.size(width, iconSize), contentAlignment = Alignment.Center) { icon() }
-        is Picture.Loaded -> {
+    val pixels = with(LocalDensity.current) { size.roundToPx() }
+    val picture = if (preview == null) Picture.Missing else rememberPicture(preview, pixels * 2)
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        if (picture is Picture.Loaded) {
             val shape = RoundedCornerShape(OmRadius.small)
             Image(
                 bitmap = picture.bitmap,
@@ -227,19 +226,22 @@ fun DocumentRowPicture(
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = CropAlignment,
-                modifier = modifier
-                    .layout { measurable, _ ->
-                        val tile = measurable.measure(Constraints.fixed(width.roundToPx(), height.roundToPx()))
-                        val slot = iconSize.roundToPx()
-                        layout(tile.width, slot) { tile.place(0, (slot - tile.height) / 2) }
-                    }
+                modifier = Modifier
+                    .fillMaxSize()
                     .clip(shape)
                     .border(1.dp, OmTheme.colors.borderLight, shape)
                     .testTag("document.rowPicture"),
             )
+        } else {
+            icon()
         }
     }
 }
+
+/** A document of which nothing is known that has an icon of its own. */
+@Composable
+private fun DocumentIcon(size: Dp) =
+    Icon(Icons.Outlined.Description, contentDescription = null, tint = OmTheme.colors.textMuted, modifier = Modifier.size(size))
 
 /**
  * A document's picture as a small tile in a row. With no picture to show,

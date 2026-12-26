@@ -61,6 +61,7 @@ import dev.omnesis.android.designsystem.components.SourceIcon
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
@@ -392,7 +393,7 @@ private fun AuditCardSectionView(
 /** A document's picture, else its source's icon, else a plain document's. */
 @Composable
 private fun AuditDocumentIcon(documentId: String?, sourceId: String?, size: Dp, catalog: SourceCatalog) =
-    DocumentRowPicture(rowPicture(documentId), iconSize = size, width = 22.dp, height = 16.dp) {
+    DocumentRowPicture(rowPicture(documentId), CompactRowPicture) {
         if (sourceId != null) {
             SourceIcon(catalog.iconModel(sourceId), size = size)
         } else {

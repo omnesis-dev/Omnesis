@@ -5,9 +5,11 @@ package dev.omnesis.android.ui.models
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +35,7 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.ImageCaptionsStatus
 import dev.omnesis.android.ui.common.ActionRow
 import dev.omnesis.android.ui.common.GroupedContent
+import dev.omnesis.android.ui.common.GroupedOutcome
 import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.GroupedSwitch
 import dev.omnesis.android.ui.settings.gateway.ShareBar
@@ -40,7 +43,8 @@ import java.text.NumberFormat
 
 /**
  * How far the model has got in describing the pictures the gateway keeps, on the image
- * descriptions model's page, and the way to have it describe them all again.
+ * descriptions model's page, and the ways to have it describe them again: all of them once it is
+ * done, or the ones it failed on.
  */
 @Composable
 internal fun ImageCaptionsProgress(
@@ -48,16 +52,18 @@ internal fun ImageCaptionsProgress(
     /** An answer is awaited, so nothing else can be asked for. */
     busy: Boolean,
     onRedescribe: () -> Unit,
+    onRetryFailed: () -> Unit,
     onDescribeExisting: () -> Unit,
     modifier: Modifier = Modifier,
+    /** Why the last of these was not done. */
+    error: String? = null,
 ) {
     val c = OmTheme.colors
     val number = NumberFormat.getIntegerInstance()
     val phase = status.phase
     val headline = when {
         phase == ImageCaptionsStatus.Phase.UNKNOWN -> return
-        phase == ImageCaptionsStatus.Phase.UNAVAILABLE ->
-            status.reason?.takeIf { it.isNotBlank() } ?: stringResource(R.string.image_captions_unavailable)
+        phase == ImageCaptionsStatus.Phase.UNAVAILABLE -> stringResource(R.string.image_captions_unavailable)
         status.images == 0 -> stringResource(R.string.image_captions_none)
         phase == ImageCaptionsStatus.Phase.OFF ->
             pluralStringResource(R.plurals.image_captions_kept, status.images, number.format(status.images))
@@ -78,10 +84,20 @@ internal fun ImageCaptionsProgress(
                 color = if (phase == ImageCaptionsStatus.Phase.UNAVAILABLE) c.warning else c.textPrimary,
             )
             if (phase == ImageCaptionsStatus.Phase.DESCRIBING && status.images > 0) ShareBar(status.share)
+            if (phase == ImageCaptionsStatus.Phase.UNAVAILABLE) {
+                if (status.images > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.image_captions_describing, status.total, number.format(status.described), number.format(status.total)),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = c.textPrimary,
+                    )
+                }
+                status.reason?.takeIf { it.isNotBlank() }?.let { Detail(it) }
+            }
             if (status.again > 0) Detail(stringResource(R.string.image_captions_again_keeps))
             if (newOnly) Detail(stringResource(R.string.image_captions_new_only))
             if (status.nothing > 0) Detail(pluralStringResource(R.plurals.image_captions_nothing, status.nothing, number.format(status.nothing)))
-            if (status.failed > 0) Detail(pluralStringResource(R.plurals.image_captions_failed, status.failed, number.format(status.failed)))
+            if (status.failed > 0) FailedPictures(status, busy, onRetryFailed)
             status.recipient?.takeIf { it.isNotBlank() && phase != ImageCaptionsStatus.Phase.OFF }?.let {
                 Detail(stringResource(R.string.image_captions_recipient, it))
             }
@@ -90,20 +106,41 @@ internal fun ImageCaptionsProgress(
         if (newOnly) {
             ActionRow(
                 stringResource(R.string.image_captions_existing_toggle),
+                caption = stringResource(R.string.image_captions_paid).takeIf { !status.recipient.isNullOrBlank() },
                 enabled = !busy,
                 modifier = Modifier.testTag("models.imageCaptions.describeExisting"),
                 onClick = onDescribeExisting,
             )
         }
-        if (phase != ImageCaptionsStatus.Phase.OFF && status.images > 0) {
+        if (phase == ImageCaptionsStatus.Phase.READY && status.images > 0) {
             ActionRow(
                 stringResource(R.string.image_captions_again),
-                enabled = !busy && phase != ImageCaptionsStatus.Phase.UNAVAILABLE,
+                enabled = !busy,
                 modifier = Modifier.testTag("models.imageCaptions.again"),
             ) { asking = true }
         }
+        error?.let { GroupedOutcome(it, failed = true, Modifier.padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md)) }
     }
     if (asking) DescribeAgainDialog(onConfirm = { asking = false; onRedescribe() }, onDismiss = { asking = false })
+}
+
+/** How many the model failed on, and, once it is done with the others, a way to have it try those again. */
+@Composable
+private fun FailedPictures(status: ImageCaptionsStatus, busy: Boolean, onRetry: () -> Unit) {
+    val c = OmTheme.colors
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
+        Column(Modifier.weight(1f)) {
+            Detail(pluralStringResource(R.plurals.image_captions_failed, status.failed, NumberFormat.getIntegerInstance().format(status.failed)))
+        }
+        if (status.phase == ImageCaptionsStatus.Phase.READY && status.retriesFailed) {
+            TextButton(
+                onClick = onRetry,
+                enabled = !busy,
+                modifier = Modifier.testTag("models.imageCaptions.retryFailed"),
+                contentPadding = PaddingValues(horizontal = OmSpacing.sm),
+            ) { Text(stringResource(R.string.image_captions_retry_failed), color = if (busy) c.textMuted else c.accent) }
+        }
+    }
 }
 
 @Composable
@@ -150,10 +187,6 @@ internal fun DescribeImagesDialog(
                 recipient?.let { Text(stringResource(R.string.image_captions_confirm_body, it), color = c.textSecondary) }
                 Text(stringResource(R.string.image_captions_written) + " " + stringResource(R.string.image_captions_by_ai), color = c.textSecondary)
                 if (images > 0) {
-                    Text(
-                        pluralStringResource(R.plurals.image_captions_existing, images, NumberFormat.getIntegerInstance().format(images)),
-                        color = c.textPrimary,
-                    )
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -164,8 +197,16 @@ internal fun DescribeImagesDialog(
                         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.image_captions_existing_toggle), color = c.textPrimary)
+                            Text(
+                                pluralStringResource(
+                                    R.plurals.image_captions_describe_existing, images, NumberFormat.getIntegerInstance().format(images),
+                                ),
+                                color = c.textPrimary,
+                            )
                             Text(stringResource(R.string.image_captions_existing_hint), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                            if (recipient != null) {
+                                Text(stringResource(R.string.image_captions_paid), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+                            }
                         }
                         GroupedSwitch(existing)
                     }

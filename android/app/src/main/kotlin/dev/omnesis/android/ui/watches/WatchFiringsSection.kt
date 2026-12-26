@@ -8,14 +8,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.Icons
@@ -56,6 +54,7 @@ import dev.omnesis.android.ui.common.RowGroup
 import dev.omnesis.android.ui.common.TimeFormat
 import dev.omnesis.android.ui.common.countedHeading
 import dev.omnesis.android.ui.document.DocumentRowPicture
+import dev.omnesis.android.ui.document.ListRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
 /**
@@ -174,7 +173,7 @@ private fun WatchFiringDto.subject(): Pair<String, String?>? {
 }
 
 /** How wide the slot of a [WatchDocumentIcon] is. */
-internal val WATCH_ICON_SLOT = 36.dp
+internal val WATCH_ICON_SLOT = ListRowPicture
 
 /**
  * What a firing was about, in a slot of one width whatever it holds, so a row's words never move:
@@ -182,13 +181,11 @@ internal val WATCH_ICON_SLOT = 36.dp
  */
 @Composable
 internal fun WatchDocumentIcon(documentId: String?, sourceId: String?, catalog: SourceCatalog) {
-    Box(Modifier.width(WATCH_ICON_SLOT), contentAlignment = Alignment.Center) {
-        DocumentRowPicture(rowPicture(documentId), iconSize = 22.dp, width = WATCH_ICON_SLOT, height = 34.dp) {
-            if (sourceId.isNullOrBlank()) {
-                Icon(Icons.Outlined.Notifications, contentDescription = null, tint = OmTheme.colors.textMuted, modifier = Modifier.size(22.dp))
-            } else {
-                SourceIcon(catalog.iconModel(sourceId), size = 22.dp)
-            }
+    DocumentRowPicture(rowPicture(documentId), WATCH_ICON_SLOT) {
+        if (sourceId.isNullOrBlank()) {
+            Icon(Icons.Outlined.Notifications, contentDescription = null, tint = OmTheme.colors.textMuted, modifier = Modifier.size(22.dp))
+        } else {
+            SourceIcon(catalog.iconModel(sourceId), size = 22.dp)
         }
     }
 }

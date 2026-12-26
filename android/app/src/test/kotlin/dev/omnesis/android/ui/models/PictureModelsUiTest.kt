@@ -3,8 +3,12 @@
 
 package dev.omnesis.android.ui.models
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -68,6 +72,7 @@ class PictureModelsUiTest {
                 pictureActions = PictureModelActions(
                     describeWith = { option, existing -> done += "describe ${option.id} existing=$existing" },
                     redescribe = { done += "again" },
+                    retryFailed = { done += "failed" },
                     describeExisting = { done += "existing" },
                     includeOlder = { done += "include $it" },
                     stopOlder = { done += "stop $it" },
@@ -85,7 +90,8 @@ class PictureModelsUiTest {
         show("northstar", PictureModelsUi(ImageCaptionsStatus("off", images = 1_204)))
         choose("northstar/vision")
         compose.onNodeWithText("api.northstar.example will receive", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Your gateway already keeps 1,204 pictures.").assertIsDisplayed()
+        compose.onNodeWithText("Describe the 1,204 existing pictures too").assertIsDisplayed()
+        compose.onNodeWithText("A paid service charges for every picture.").assertIsDisplayed()
         assertTrue(done.isEmpty())
         compose.onNodeWithTag("models.imageCaptions.existing").performClick()
         compose.onNodeWithText("Send copies and use").performClick()
@@ -97,6 +103,8 @@ class PictureModelsUiTest {
         show("here", PictureModelsUi(ImageCaptionsStatus("off", images = 3)))
         choose("here/vision")
         compose.onNodeWithText("will receive", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Describe the 3 existing pictures too").assertIsDisplayed()
+        compose.onNodeWithText("paid service", substring = true).assertDoesNotExist()
         compose.onNode(hasText("Use this model") and hasAnyAncestor(isDialog())).performClick()
         compose.waitForIdle()
         assertEquals(listOf("describe here/vision existing=true"), done)
@@ -148,14 +156,14 @@ class PictureModelsUiTest {
 
     @Test fun a_finished_run_says_what_it_described_and_shows_nothing_left_to_do() {
         show(null, PictureModelsUi(ImageCaptionsStatus("ready", described = 40, images = 52, nothing = 12)), configured = true)
-        compose.onNodeWithText("40 images described").assertExists()
-        compose.onNodeWithText("The model had nothing to say about 12 images.").assertExists()
+        compose.onNodeWithText("40 pictures described").assertExists()
+        compose.onNodeWithText("The model had nothing to say about 12 pictures.").assertExists()
         compose.onNodeWithText("of 52", substring = true).assertDoesNotExist()
     }
 
     @Test fun a_run_over_new_pictures_counts_only_those() {
         show(null, PictureModelsUi(ImageCaptionsStatus("describing", described = 2, images = 1_204, describeExisting = false, waiting = 2)), configured = true)
-        compose.onNodeWithText("2 of 4 images described").assertExists()
+        compose.onNodeWithText("2 of 4 pictures described").assertExists()
         compose.onNodeWithText("keeps its earlier description", substring = true).assertDoesNotExist()
     }
 
@@ -194,6 +202,11 @@ class PictureModelsUiTest {
         show(null, PictureModelsUi(older = sources), configured = true)
         compose.onAllNodesWithText("whole source is read again", substring = true).fetchSemanticsNodes().let { assertEquals(1, it.size) }
         compose.onAllNodesWithText("Include older pictures")[1].performScrollTo().performClick()
+        compose.onNodeWithText("Read all of notes again?").assertIsDisplayed()
+        compose.onNodeWithText("This can take long and cannot be stopped, only paused in Sources. Nothing is deleted.").assertIsDisplayed()
+        assertTrue(done.isEmpty())
+        compose.onNodeWithText("Read again").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("40 pictures checked, 12 added").assertExists()
         compose.onNodeWithText("Stop").performScrollTo().performClick()
         assertEquals(listOf("include notes:local", "stop chat:local"), done)
@@ -203,6 +216,7 @@ class PictureModelsUiTest {
         show(null, PictureModelsUi(older = listOf(OlderPictures("notes:local", narrow = false, state = "running", seen = 40))), configured = true)
         compose.onNodeWithText("40 pictures checked, 0 added").assertExists()
         compose.onNodeWithText("The whole source is read again. This can take long.").assertExists()
+        compose.onNodeWithText("This source is read in one go and can’t be stopped.").assertExists()
         compose.onNodeWithText("Stop").assertDoesNotExist()
         compose.onNodeWithText("Include older pictures").assertDoesNotExist()
     }
@@ -242,5 +256,136 @@ class PictureModelsUiTest {
     @Test fun older_pictures_wait_for_a_model() {
         show(null, PictureModelsUi(older = sources), configured = false)
         compose.onNodeWithTag("models.olderPictures").assertDoesNotExist()
+    }
+
+    @Test fun one_picture_already_there_is_spoken_of_as_one() {
+        show("here", PictureModelsUi(ImageCaptionsStatus("off", images = 1)))
+        choose("here/vision")
+        compose.onNodeWithText("Describe the 1 existing picture too").assertIsDisplayed()
+    }
+
+    private val again = "models.imageCaptions.again"
+
+    @Test fun describing_all_again_is_offered_only_once_it_is_done() {
+        var status by mutableStateOf(ImageCaptionsStatus("ready", described = 9, images = 9))
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) { ImageCaptionsProgress(status, busy = false, {}, {}, {}) }
+        }
+        compose.onNodeWithTag(again).assertExists()
+        for (other in listOf(
+            ImageCaptionsStatus("describing", described = 3, images = 9, waiting = 6),
+            ImageCaptionsStatus("unavailable", described = 3, images = 9),
+            ImageCaptionsStatus("off", images = 9),
+            ImageCaptionsStatus("ready"),
+        )) {
+            compose.runOnIdle { status = other }
+            compose.waitForIdle()
+            compose.onNodeWithTag(again).assertDoesNotExist()
+        }
+    }
+
+    @Test fun failed_pictures_are_tried_again_without_asking() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("ready", described = 7, images = 9, failed = 2, retriesFailed = true)), configured = true)
+        compose.onNodeWithText("The model could not describe 2 pictures.").assertExists()
+        compose.onNodeWithText("Try these again").performScrollTo().performClick()
+        assertEquals(listOf("failed"), done)
+    }
+
+    @Test fun failed_pictures_wait_for_the_others_and_for_a_gateway_that_can_retry_them() {
+        var status by mutableStateOf(ImageCaptionsStatus("ready", described = 7, images = 9, failed = 2))
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) { ImageCaptionsProgress(status, busy = false, {}, {}, {}) }
+        }
+        compose.onNodeWithText("Try these again").assertDoesNotExist()
+        compose.runOnIdle { status = ImageCaptionsStatus("describing", described = 3, images = 9, failed = 2, waiting = 4, retriesFailed = true) }
+        compose.waitForIdle()
+        compose.onNodeWithText("The model could not describe 2 pictures.").assertExists()
+        compose.onNodeWithText("Try these again").assertDoesNotExist()
+    }
+
+    @Test fun a_model_that_does_not_answer_says_the_gateway_goes_on_by_itself_then_how_far_it_got_and_why() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("unavailable", described = 40, images = 52, reason = "The model server does not answer.")), configured = true)
+        fun top(text: String) = compose.onNodeWithText(text).getUnclippedBoundsInRoot().top
+        val lead = top("Pictures can’t be described right now. Your gateway will try again by itself.")
+        val count = top("40 of 52 pictures described")
+        assertTrue(lead < count)
+        assertTrue(count < top("The model server does not answer."))
+    }
+
+    @Test fun describing_the_existing_pictures_later_names_the_cost_only_of_a_service() {
+        var status by mutableStateOf(ImageCaptionsStatus("ready", described = 1, images = 9, describeExisting = false, recipient = "api.northstar.example"))
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) { ImageCaptionsProgress(status, busy = false, {}, {}, {}) }
+        }
+        compose.onNodeWithText("A paid service charges for every picture.").assertExists()
+        compose.runOnIdle { status = status.copy(recipient = null) }
+        compose.waitForIdle()
+        compose.onNodeWithText("A paid service charges for every picture.").assertDoesNotExist()
+    }
+
+    @Test fun a_failed_press_is_explained_in_its_own_source_s_row() {
+        show(null, PictureModelsUi(older = sources, olderError = PictureModelsUi.OlderError("gmail:maya.reeves@example.org", "The computer is asleep")), configured = true)
+        val error = compose.onNodeWithText("The computer is asleep").getUnclippedBoundsInRoot()
+        assertTrue(error.top > compose.onNodeWithText("maya.reeves@example.org").getUnclippedBoundsInRoot().top)
+        assertTrue(error.bottom < compose.onAllNodesWithText("Include older pictures")[1].getUnclippedBoundsInRoot().top)
+    }
+
+    @Test fun a_failed_change_to_the_descriptions_is_explained_among_them() {
+        show(null, PictureModelsUi(ImageCaptionsStatus("ready", described = 9, images = 9), older = sources, captionsError = "The computer is asleep"), configured = true)
+        val error = compose.onNodeWithText("The computer is asleep").getUnclippedBoundsInRoot()
+        assertTrue(error.top > compose.onNodeWithTag(again).getUnclippedBoundsInRoot().top)
+        assertTrue(error.bottom < compose.onNodeWithTag("models.olderPictures").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test fun that_nothing_is_deleted_is_said_once_before_the_sources() {
+        show(null, PictureModelsUi(older = sources), configured = true)
+        val said = compose.onNodeWithText("Nothing is deleted.", substring = true).getUnclippedBoundsInRoot()
+        assertTrue(said.bottom < compose.onNodeWithText("maya.reeves@example.org").getUnclippedBoundsInRoot().top)
+    }
+
+    private val phones = "Phone photos catch up by themselves"
+
+    @Test fun with_no_source_to_read_again_only_the_phones_are_spoken_of() {
+        show(null, PictureModelsUi(older = emptyList()), configured = true)
+        compose.onNodeWithText(phones, substring = true).assertExists()
+        compose.onNodeWithText("Pictures from before", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun a_gateway_that_cannot_read_a_source_again_for_its_pictures_says_nothing_of_it() {
+        show(null, PictureModelsUi(older = null), configured = true)
+        compose.onNodeWithText(phones, substring = true).assertDoesNotExist()
+    }
+
+    @Test fun clearing_the_model_says_what_becomes_of_the_descriptions() {
+        show(null, PictureModelsUi(), configured = true)
+        compose.onNodeWithText("New pictures get no description. Descriptions already written stay.").assertExists()
+    }
+
+    @Test fun a_source_looked_through_for_pictures_alone_starts_on_one_press() {
+        show(null, PictureModelsUi(older = sources), configured = true)
+        compose.onAllNodesWithText("Include older pictures")[0].performScrollTo().performClick()
+        assertEquals(listOf("include gmail:maya.reeves@example.org"), done)
+    }
+
+    @Test fun reading_all_of_a_source_can_be_declined_also_when_trying_again() {
+        show(null, PictureModelsUi(older = listOf(OlderPictures("notes:local", state = "failed", seen = 4))), configured = true)
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Read again").assertDoesNotExist()
+        assertTrue(done.isEmpty())
+    }
+
+    @Test fun a_reading_that_stopped_early_says_why_when_the_gateway_does() {
+        val stopped = OlderPictures("chat:local", narrow = true, state = "failed", seen = 40, added = 12)
+        show(null, PictureModelsUi(older = listOf(stopped, stopped.copy("mail:local", reason = "The service is offline."))), configured = true)
+        compose.onNodeWithText("It stopped before the end. What it brought stays.").assertExists()
+        compose.onNodeWithText("It stopped before the end: The service is offline.").assertExists()
+        compose.onNodeWithText("The pictures already fetched are kept.").assertExists()
+    }
+
+    @Test fun the_consent_for_image_search_elsewhere_names_the_cost() {
+        compose.setContent { OmnesisTheme(darkTheme = false) { RemoteImageModelDialog("api.northstar.example", {}, {}) } }
+        compose.onNodeWithText("A paid service charges for every picture.").assertIsDisplayed()
     }
 }

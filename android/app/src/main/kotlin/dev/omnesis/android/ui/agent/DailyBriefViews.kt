@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.SourceIcon
@@ -81,6 +82,7 @@ import dev.omnesis.android.transport.dto.DailyBriefTaskDto
 import dev.omnesis.android.ui.capture.TaskCompletionCapture
 import dev.omnesis.android.ui.capture.TaskNoteKind
 import dev.omnesis.android.ui.common.classifyGatewayError
+import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
@@ -743,9 +745,10 @@ private fun SourceChip(source: DailyBriefSourceDto, catalog: SourceCatalog, onOp
         clickLabel = "Open the document",
         tag = "dailyBrief.source.${source.id}",
         onClick = { onOpen(source.id) },
+        iconSlot = CompactRowPicture,
     ) {
-        // The chip's icon slot keeps its size, so chips never flow anew when a picture arrives.
-        DocumentRowPicture(rowPicture(source.id), iconSize = 13.dp, width = 16.dp, height = 20.dp) {
+        // The slot keeps its size, so chips never flow anew when a picture arrives.
+        DocumentRowPicture(rowPicture(source.id), CompactRowPicture) {
             SourceIcon(catalog.iconModel(source.sourceType.orEmpty()), size = 13.dp)
         }
     }
@@ -779,6 +782,7 @@ private fun BriefChip(
     clickLabel: String,
     tag: String,
     onClick: () -> Unit,
+    iconSlot: Dp = 14.dp,
     icon: @Composable () -> Unit,
 ) {
     val c = OmTheme.colors
@@ -791,11 +795,11 @@ private fun BriefChip(
             .border(1.dp, c.border, shape)
             .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = spoken }
-            .padding(horizontal = 9.dp, vertical = 6.dp)
+            .padding(horizontal = 9.dp, vertical = 4.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(14.dp), contentAlignment = Alignment.Center) { icon() }
+        Box(Modifier.size(iconSlot), contentAlignment = Alignment.Center) { icon() }
         Spacer(Modifier.width(5.dp))
         Text(
             title,
