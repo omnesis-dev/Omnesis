@@ -443,7 +443,7 @@ internal sealed class TileView : WinView<TileProps>
     private readonly Grid heading = new() { ColumnDefinitions = { new() { Width = GridLength.Auto }, new() } };
     private readonly StatusMark sign = new(showsLabel: false);
     private readonly FontIcon chosen = Symbols.NewIcon(Symbols.GlyphOf(SymbolName.Check), 16);
-    private readonly TextBlock detail = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, maxLines: 2);
+    private readonly TextBlock detail = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary, maxLines: 4);
     private readonly StackPanel marks = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 4, 0, 0) };
     private readonly StatusMark status = new();
     private readonly BadgeLabel badge = new();
