@@ -345,10 +345,12 @@ export class NotesScreen extends Screen {
   #origin({ surface, deviceId }: NoteEntry): string | undefined {
     const { hello, library, words } = this.#app;
     if (!surface) return undefined;
+    // Told from here while this computer collected, or while it only used the library.
+    const { connection } = library.api;
     const here =
       surface === `${hello.platform}-app` &&
-      deviceId !== undefined &&
-      deviceId === library.api.connection.collectorDeviceId;
+      deviceId != null &&
+      [connection.collectorDeviceId, connection.deviceId].includes(deviceId);
     return here ? words.ThisComputer : (surfaces[surface] ?? "Another app");
   }
 
