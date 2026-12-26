@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+using System.Runtime.CompilerServices;
 using Omnesis.Desktop.Shared.Protocol;
 
 namespace Omnesis.Desktop.Gnome.Controls;
@@ -12,6 +13,7 @@ namespace Omnesis.Desktop.Gnome.Controls;
 internal sealed class ItemMenu
 {
     private const string Group = "item";
+    private static readonly ConditionalWeakTable<Gtk.Widget, ItemMenu> menus = [];
     private readonly Gio.SimpleActionGroup actions = Gio.SimpleActionGroup.New();
     private readonly List<string> known = [];
     private readonly Action<string> choose;
@@ -22,6 +24,13 @@ internal sealed class ItemMenu
     {
         this.choose = choose;
         scope.InsertActionGroup(Group, actions);
+        menus.Add(scope, this);
+    }
+
+    /// <summary>Drops the menu of a widget that went away. Its actions keep what they do when they are chosen.</summary>
+    public static void Drop(Gtk.Widget scope)
+    {
+        if (menus.Remove(scope, out ItemMenu? menu)) menu.Show(null);
     }
 
     public Gio.Menu Model { get; } = Gio.Menu.New();
