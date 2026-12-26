@@ -22,6 +22,12 @@ import type Database from "better-sqlite3";
 import type { DocumentInput } from "@omnesis/types";
 import type { CompleteCapability, CompletionOptions, ResolvedAssignment } from "@omnesis/core";
 
+/** Waits until the clock reads a later millisecond than now, so the next timestamp is a later one. */
+async function laterMillisecond(): Promise<void> {
+  const now = Date.now();
+  await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(now), { interval: 1 });
+}
+
 const BLUE = Buffer.from(probeImage([30, 60, 210]).bytes);
 const YELLOW = Buffer.from(probeImage([240, 210, 30]).bytes);
 
@@ -447,7 +453,7 @@ describe("the owner's choices", () => {
     const old = picture("old", 1);
     begin();
     await vi.waitFor(() => expect(service.status().images).toBe(1));
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await laterMillisecond();
     assigned = LOCAL;
     service.configChanged();
     await settled();
@@ -476,7 +482,7 @@ describe("the owner's choices", () => {
 
     let open!: () => void;
     model.gate = new Promise((resolve) => (open = resolve));
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await laterMillisecond();
     service.redescribe();
     await vi.waitFor(() => expect(model.active).toBe(1));
     expect(textOf(id)).toBe("Scene 1 by vision-1.");
@@ -491,7 +497,7 @@ describe("the owner's choices", () => {
     begin();
     await settled();
     model.replies.set(1, "NOTHING");
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await laterMillisecond();
     service.redescribe();
     await vi.waitFor(() => expect(model.shown).toEqual([1, 1]));
     await settled();
