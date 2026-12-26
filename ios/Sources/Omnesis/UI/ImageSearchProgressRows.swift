@@ -12,6 +12,8 @@ struct ImageSearchProgressRows: View {
     static let role = "image-embedder"
 
     let status: ImageSearchStatus
+    /// Whether the page also offers the pictures from before copies were kept.
+    var listsOlderPictures = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -44,7 +46,9 @@ struct ImageSearchProgressRows: View {
     /// On this page "Choose an image search model" is the list right below.
     private var headline: String {
         if status.state != .unavailable, status.images == 0 {
-            return String(localized: "No small copies yet. New pictures get one as they sync; resync a source to include older ones.")
+            return listsOlderPictures
+                ? String(localized: "No small copies yet. New pictures get one as they sync.")
+                : String(localized: "No small copies yet. New pictures get one as they sync; resync a source to include older ones.")
         }
         if status.state == .off {
             return String(localized: "\(status.images.formatted()) small copies kept. Choose a model to search them.")
@@ -102,12 +106,15 @@ struct RemoteImageModelConfirmation: ViewModifier {
 #endif
 
 extension ModelManagement {
-    /// The host that would receive the small copies if `option` served image
-    /// search, or nil when it runs on the gateway's own machine.
+    /// Who would receive the small copies if `option` worked on them, or nil
+    /// when it runs on the gateway's own machine.
     static func imageCopiesRecipient(_ option: PickerOption, overview: ModelsOverview) -> String? {
         guard case .assign(let value) = option.apply,
               let key = value.split(separator: "/", maxSplits: 1).first.map(String.init) else { return nil }
-        guard let url = overview.inference.backends[key]?.url, let host = URL(string: url)?.host else { return key }
+        if let company = PictureCopy.company(running: key) { return company }
+        guard let url = overview.inference.backends[key]?.url, let host = URL(string: url)?.host else {
+            return option.detail.isEmpty ? key : option.detail
+        }
         return DecisionModelSetup.isLoopback(url) ? nil : host
     }
 }

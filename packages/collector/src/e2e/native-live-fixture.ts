@@ -11,8 +11,8 @@
  *
  *   native-live-fixture.ts serve <directory> <gateway config directory>
  *     Runs until terminated. Serves the scripted models (the watch compiler,
- *     the privacy reviewer and the agent), a webhook receiver and an agent
- *     host's published keys, all on loopback, and holds the two computers'
+ *     the privacy reviewer, the agent and one that sees pictures, assigned to
+ *     nothing), a webhook receiver and an agent host's published keys, all on loopback, and holds the two computers'
  *     sockets once `seed` asks for them; writes the gateway's
  *     `omnesis.json` that names them, `fixture.env` (what the gateway's
  *     environment needs) and `fixture.json` (what `seed` needs).
@@ -27,6 +27,7 @@ import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { FictionalAgentHost } from "@omnesis/gateway/src/access/host-identity-test-host.js";
 import { promptTextOf, startOpenAiServer } from "./brain-bench/openai-server.js";
+import { colourOf } from "./image-embed-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { startFixtureCollectors, type FixtureCollectors } from "./native-live-collectors.js";
 import { untilCompiled, type WatchToolAnswer } from "./watch-create-helpers.js";
@@ -38,6 +39,7 @@ const INSTRUCTIONS = "File the invoice under Bills.";
 const CHANGED_INSTRUCTIONS = "File the invoice under Bills and note its due date.";
 const QUESTION = "Where should the fictional pottery class meet?";
 const ANSWER = "The fictional pottery class meets in the ground-floor workshop.";
+const PICTURE_DESCRIPTION = "A turquoise kayak rests on a pebble shore.";
 const RECORDED_AT = "2026-03-02T09:00:00.000Z";
 
 interface Fixture {
@@ -101,6 +103,10 @@ async function listen(server: Server): Promise<string> {
   return `http://127.0.0.1:${address.port}`;
 }
 
+interface PicturePart {
+  image_url?: { url: string };
+}
+
 interface Received {
   challenge?: unknown;
   url?: string;
@@ -148,6 +154,17 @@ function writeOwnerOnly(path: string, content: string): void {
   renameSync(temporary, path);
 }
 
+/** The colour of a test picture, which the gateway asks to know that a model sees; a description of any other. */
+function whatItSees(messages: readonly { content: unknown }[]): string {
+  const picture = messages
+    .flatMap(({ content }) => (Array.isArray(content) ? (content as PicturePart[]) : []))
+    .find((part) => part.image_url)?.image_url?.url;
+  if (!picture) return "No picture was sent.";
+  return picture.startsWith("data:image/png")
+    ? colourOf(Buffer.from(picture.split(",")[1]!, "base64"))
+    : PICTURE_DESCRIPTION;
+}
+
 async function serve(directory: string, configDir: string): Promise<void> {
   // The gateway makes its own certificate after this process has started.
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
@@ -177,6 +194,10 @@ async function serve(directory: string, configDir: string): Promise<void> {
     modelId: "scripted-agent",
     respond: () => ({ kind: "text", text: ANSWER }),
   });
+  const vision = await startOpenAiServer({
+    modelId: "scripted-vision",
+    respond: (messages) => ({ kind: "text", text: whatItSees(messages) }),
+  });
   const host = new FictionalAgentHost();
   await host.start();
   const receiverOrigin = await listen(webhookReceiver());
@@ -190,6 +211,7 @@ async function serve(directory: string, configDir: string): Promise<void> {
           "watch-compiler": { type: "http", url: compiler.url },
           verdicts: { type: "http", url: reviewer.url },
           conversation: { type: "http", url: agent.url },
+          vision: { type: "http", url: vision.url },
         },
         assignments: {
           agent: `conversation/${agent.modelId}`,

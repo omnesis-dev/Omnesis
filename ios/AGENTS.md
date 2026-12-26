@@ -366,6 +366,7 @@ If you're running on a host without Xcode (e.g. the Linux dev box), you can stil
 export OMNESIS_EPIC_MACOS_HOST=<your-macos-ssh-alias>
 scripts/ios-snapshot.sh                                  # the default PreviewSnapshotTests suite
 scripts/ios-snapshot.sh OmnesisTests/PreviewSnapshotTests/testPersonDetail   # one case
+scripts/ios-snapshot.sh --language de OmnesisTests/PreviewSnapshotTests/testPictureScreens   # in German
 ```
 
 `scripts/ios-snapshot.sh` rsyncs your **uncommitted** `ios/` working tree to a **dedicated scratch checkout** on the host (it hard-fails if the target resolves into the primary checkout or a CI runner `_work` clone — it never touches live state), runs the suite over `ssh` with code-signing disabled (a simulator render needs none), then rsyncs the PNGs back to `/tmp/omnesis-snapshots/` on the local box so you can `Read` them. It fails loud at every step (unreachable host, rsync error, build/test failure, or zero PNGs produced) — never a silent empty success. Configure the scratch path / destination / output dir via the env vars documented at the top of the script. Then run the same `Read` + self-critique loop above on the returned PNGs.

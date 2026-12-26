@@ -47,7 +47,7 @@ final class DesktopImageSearchTests: XCTestCase {
                 let page = try DesktopModelsView(
                 initialOverview: Self.overview(assigned: name != "off"), context: library.context
             )
-            try await draw(page, library.store, "models-list-" + name, height: 620) { view in
+            try await DrawnPage.draw(page, library.store, "image-search-models-list-" + name, height: 620) { view in
                 (try? DesktopAccessibilityDriver.element("model-capability-" + Self.role, in: view)) != nil
                     && (name != "ready" || (try? DesktopAccessibilityDriver.contains("1,238 images searchable", in: view)) == true)
             }
@@ -66,7 +66,7 @@ final class DesktopImageSearchTests: XCTestCase {
             let library = try library(search: search)
                 let model = try await loaded(library, assigned: name != "off")
             let page = DesktopModelCapabilityPage(role: Self.role, model: model)
-            try await draw(page, library.store, "models-page-" + name) { view in
+            try await DrawnPage.draw(page, library.store, "image-search-models-page-" + name) { view in
                 try DesktopAccessibilityDriver.contains(XCTUnwrap(expected[name]), in: view)
                     && (name != "off" || (try? DesktopAccessibilityDriver.element("model-current-" + Self.role, in: view)) == nil)
                     && ((try? DesktopAccessibilityDriver.element("image-search-reembed", in: view)) != nil) ==
@@ -79,16 +79,16 @@ final class DesktopImageSearchTests: XCTestCase {
         let library = try library(search: Self.ready)
         let model = try await loaded(library, assigned: true)
         let page = DesktopModelCapabilityPage(role: Self.role, model: model)
-        try await confirm(
-            page, library.store, "models-delete-confirm", press: "image-copies-delete-" + Self.drive,
+        try await DrawnPage.confirm(
+            page, library.store, "image-search-models-delete-confirm", press: "image-copies-delete-" + Self.drive,
             says: "Their text stays searchable. New pictures still get copies while “Keep small image copies” is on."
         )
-        try await confirm(
-            page, library.store, "models-delete-device-confirm", press: "image-copies-delete-example-photos:phone",
+        try await DrawnPage.confirm(
+            page, library.store, "image-search-models-delete-device-confirm", press: "image-copies-delete-example-photos:phone",
             says: "New copies are controlled on the device that sends them"
         )
-        try await confirm(
-            page, library.store, "models-reembed-confirm", press: "image-search-reembed", says: "Text search is unaffected."
+        try await DrawnPage.confirm(
+            page, library.store, "image-search-models-reembed-confirm", press: "image-search-reembed", says: "Text search is unaffected."
         )
         XCTAssertFalse(
             library.fixture.requests.contains { ["DELETE", "POST"].contains($0.httpMethod) },
@@ -105,8 +105,8 @@ final class DesktopImageSearchTests: XCTestCase {
     func testAModelOutsideTheLibrarysComputerIsConfirmedAsSendingPictures() async throws {
         let library = try library(search: Self.off)
         let model = try DesktopAISettingsModel(context: library.context, overview: Self.overview(assigned: false, only: "studio"))
-        try await confirm(
-            DesktopModelCapabilityPage(role: Self.role, model: model), library.store, "models-remote-confirm",
+        try await DrawnPage.confirm(
+            DesktopModelCapabilityPage(role: Self.role, model: model), library.store, "image-search-models-remote-confirm",
             press: "model-choice-\(Self.role)-studio/fictional-vision-embed",
             says: "models.example.com will receive the small copy of every image Omnesis keeps, including phone photos"
         )
@@ -120,13 +120,13 @@ final class DesktopImageSearchTests: XCTestCase {
         let offered = try DesktopAIProviderCatalog.servers(XCTUnwrap(model.roleProviders[Self.role]), overview: XCTUnwrap(model.overview))
         XCTAssertEqual(offered.map(\.name), ["Your own server (vLLM)", "Jina", "Other server"])
         let page = DesktopModelCapabilityPage(role: Self.role, model: model)
-        try await draw(page, library.store, "models-services", height: 1000) { view in
+        try await DrawnPage.draw(page, library.store, "image-search-models-services", height: 1000) { view in
             try DesktopAccessibilityDriver.contains("Your own server (vLLM)", in: view)
                 && !DesktopAccessibilityDriver.contains("Example Chat Service", in: view)
                 && (try? DesktopAccessibilityDriver.element("model-group-\(Self.role)-home", in: view)) != nil
         }
         let own = DesktopAIServerPage(provider: offered[0], preset: model.roleProviders[Self.role]?.first, model: model)
-        try await draw(own, library.store, "models-own-server", height: 520) { view in
+        try await DrawnPage.draw(own, library.store, "image-search-models-own-server", height: 520) { view in
             (try? DesktopAccessibilityDriver.element("server-address", in: view)) != nil
         }
     }
@@ -187,7 +187,7 @@ final class DesktopImageSearchTests: XCTestCase {
             initialImageMatches: 12,
             context: library.context
         )
-        try await draw(page, library.store, "search", height: 480) { view in
+        try await DrawnPage.draw(page, library.store, "image-search-results", height: 480) { view in
             @MainActor func spoken(_ id: String) throws -> String {
                 try DesktopAccessibilityDriver.element("search-document-" + id, in: view).accessibilityTextValue() ?? ""
             }
@@ -206,7 +206,7 @@ final class DesktopImageSearchTests: XCTestCase {
         let page = DesktopPersonDocumentsSection(
             person: person, documents: model.documents, loaded: true, hasMore: false, open: { _ in }, openPerson: { _, _ in }, loadMore: {}
         ).padding()
-        try await draw(page, library.store, "person-documents", height: 360) { view in
+        try await DrawnPage.draw(page, library.store, "image-search-person-documents", height: 360) { view in
             try DesktopAccessibilityDriver.contains("Documents (3)", in: view) && Self.askedForPictures(library, 2)
         }
     }
@@ -250,13 +250,13 @@ final class DesktopImageSearchTests: XCTestCase {
             sessionId: "fixture-session", model: "fictional-model", backend: "fixture", title: "Boats", messages: messages
         ))
         let page = DesktopAskView(initialChat: chat).environment(\.askActivityFrozen, true)
-        try await draw(page, library.store, "ask-sources", width: 1080, height: 740) { view in
+        try await DrawnPage.draw(page, library.store, "image-search-ask-sources", width: 1080, height: 740) { view in
             try DesktopAccessibilityDriver.contains("Preview of IMG_2041.jpg", in: view)
                 && DesktopAccessibilityDriver.contains("Preview of Campsite by the lake.jpg", in: view)
                 && !DesktopAccessibilityDriver.contains("Preview of Coast trip packing list", in: view)
                 && Self.askedForPictures(library, 2)
         }
-        XCTAssertEqual(library.fixture.requests.filter { $0.url?.path == "/documents/bulk" }.count, 2, "Once for each appearance drawn")
+        XCTAssertEqual(library.fixture.requests.filter { $0.url?.path == "/documents/bulk" }.count, 4, "Pictures, then their descriptions, for each appearance drawn")
     }
 
     // MARK: Fixture
@@ -369,88 +369,6 @@ final class DesktopImageSearchTests: XCTestCase {
 
     private static func askedForPictures(_ library: Library, _ count: Int) -> Bool {
         Set(library.fixture.requests.compactMap { $0.url?.path }.filter { $0.hasSuffix("/preview") }).count == count
-    }
-
-    // MARK: Drawing
-
-    /// Draws a page once it says what it should, in light and dark.
-    private func draw(
-        _ page: some View, _ store: DesktopStore, _ name: String, width: CGFloat = 860, height: CGFloat = 820,
-        until ready: @MainActor (NSView) throws -> Bool
-    ) async throws {
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let window = open(page, store, appearance, CGSize(width: width, height: height))
-            defer { close(window) }
-            let view = try XCTUnwrap(window.contentView)
-            try await DesktopAccessibilityDriver.materializeOwnedApplication()
-            try await wait(name) { try ready(view) }
-            // The last picture is decoded after it was asked for.
-            try await Task.sleep(for: .milliseconds(300))
-            try write(view, name, appearance)
-        }
-    }
-
-    /// Presses a button that asks first, checks what the question says, and dismisses it.
-    private func confirm(
-        _ page: some View, _ store: DesktopStore, _ name: String, press button: String, says text: String
-    ) async throws {
-        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-            let window = open(page, store, appearance, CGSize(width: 860, height: 820))
-            defer { close(window) }
-            let view = try XCTUnwrap(window.contentView)
-            try await DesktopAccessibilityDriver.materializeOwnedApplication()
-            try await wait(name) { (try? DesktopAccessibilityDriver.element(button, in: view)) != nil }
-            try DesktopAccessibilityDriver.press(button, in: view)
-            try await wait(name + " question") { window.attachedSheet != nil }
-            let sheet = try XCTUnwrap(window.attachedSheet)
-            let question = try XCTUnwrap(sheet.contentView)
-            try await wait(name + " text") { Self.words(question).contains(text) }
-            try await Task.sleep(for: .milliseconds(300))
-            try write(question, name, appearance)
-            window.endSheet(sheet, returnCode: .cancel)
-        }
-    }
-
-    private static func words(_ view: NSView) -> String {
-        (((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.map(words)).joined(separator: " ")
-    }
-
-    private func open(_ page: some View, _ store: DesktopStore, _ appearance: NSAppearance.Name, _ size: CGSize) -> NSWindow {
-        let hosting = NSHostingView(rootView: NavigationStack { page }.environment(store)
-            .frame(maxWidth: .infinity, maxHeight: .infinity).omnesisTheme()
-            .environment(\.desktopAppearanceOverride, appearance == .aqua ? .light : .dark).background(DesktopTheme.canvas))
-        hosting.sizingOptions = []
-        hosting.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: hosting.frame, styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: appearance)
-        window.contentView = hosting
-        window.makeKeyAndOrderFront(nil)
-        return window
-    }
-
-    /// Takes the page off its window, which ends the requests it repeats.
-    private func close(_ window: NSWindow) {
-        window.contentView = nil
-        window.close()
-    }
-
-    private func wait(_ what: String, _ ready: @MainActor () throws -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(8)
-        while try !ready() {
-            guard ContinuousClock.now < deadline else { return XCTFail("\(what) did not appear") }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-    }
-
-    private func write(_ view: NSView, _ name: String, _ appearance: NSAppearance.Name) throws {
-        let output = URL(fileURLWithPath: "/tmp/omnesis-macos-snapshots", isDirectory: true)
-        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-        try png.write(to: output.appendingPathComponent("image-search-\(name)-\(appearance.rawValue).png"))
     }
 
     private static func descriptor(_ id: String, _ name: String, _ color: String) -> String {

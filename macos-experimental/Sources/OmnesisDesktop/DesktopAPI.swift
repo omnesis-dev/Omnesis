@@ -191,6 +191,8 @@ struct DesktopSource: Decodable, Identifiable {
     let lastSyncedAt: String?
     /// The resync modes the gateway offers for this source; absent from a gateway that predates them.
     let resyncModes: [String]?
+    /// The kinds of content that can be read again on their own, always without deleting anything.
+    let resyncContents: ReadableList<ResyncContentOffer>?
     /// Whether the source has any setting to show; absent from a gateway that predates it, which reads as yes.
     let hasSettings: Bool?
     /// Whether its device pushes what it collects (a phone, a browser), so the library can't ask it to collect now.

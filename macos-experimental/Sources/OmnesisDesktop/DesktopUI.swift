@@ -388,6 +388,8 @@ struct DesktopListRow<Trailing: View>: View {
     let title: String
     var detail: String?
     var art: DesktopIdentityArt?
+    /// The document the row is, whose picture stands in for `art` when there is one.
+    var documentId: String?
     var status: (DesktopStatusKind, String)?
     var action: (() -> Void)?
     @ViewBuilder var trailing: () -> Trailing
@@ -395,7 +397,9 @@ struct DesktopListRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: DesktopDesignTokens.Space.medium) {
-            if let art { DesktopIdentityIcon(art: art, size: 24) }
+            if let art {
+                DesktopDocumentIcon(documentId: documentId, size: 24, pictureSize: 38) { DesktopIdentityIcon(art: art, size: 24) }
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(DesktopDesignTokens.Typography.body.weight(.medium)).lineLimit(1)
                 if let detail {
@@ -429,10 +433,11 @@ extension DesktopListRow where Trailing == EmptyView {
         title: String,
         detail: String? = nil,
         art: DesktopIdentityArt? = nil,
+        documentId: String? = nil,
         status: (DesktopStatusKind, String)? = nil,
         action: (() -> Void)? = nil
     ) {
-        self.init(title: title, detail: detail, art: art, status: status, action: action, trailing: { EmptyView() })
+        self.init(title: title, detail: detail, art: art, documentId: documentId, status: status, action: action, trailing: { EmptyView() })
     }
 }
 

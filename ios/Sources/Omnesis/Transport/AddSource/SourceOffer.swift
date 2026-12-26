@@ -8,8 +8,8 @@ import Foundation
 
 /// A list that keeps the entries it can read and leaves out the rest, so one
 /// entry from a newer gateway or collector never costs the whole list.
-struct ReadableList<Element: Decodable>: Decodable {
-    let items: [Element]
+public struct ReadableList<Element: Decodable>: Decodable {
+    public let items: [Element]
 
     private struct Entry: Decodable {
         let value: Element?
@@ -18,7 +18,7 @@ struct ReadableList<Element: Decodable>: Decodable {
         }
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         items = try [Entry](from: decoder).compactMap(\.value)
     }
 }

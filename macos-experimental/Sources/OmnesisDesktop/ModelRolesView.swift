@@ -11,6 +11,8 @@ struct DesktopModelCapabilityPage: View {
     let model: DesktopAISettingsModel
     @Environment(DesktopStore.self) private var store
     @State private var pending: DesktopModelChoice?
+    /// A model waiting for the person to say which pictures it describes.
+    @State private var describer: DesktopModelChoice?
     @State private var confirmDefault = false
     @State private var applying: String?
     @State private var notice: String?
@@ -85,6 +87,8 @@ struct DesktopModelCapabilityPage: View {
             // While no model reads pictures, the image search state below says so and what a model adds.
             if !(role == DesktopImageSearch.role && model.imageSearch?.status.state == .off) { current }
             if role == DesktopImageSearch.role { DesktopImageSearchSection(model: model) }
+            if role == DesktopImageDescriptions.role { DesktopImageDescriptionsSection(model: model) }
+            if DesktopImageDescriptions.readsPictures(role) { DesktopOlderPicturesSection(model: model) }
             if let notice { DesktopInlineNotice(tone: .success, text: notice) }
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
             if !shortcuts.isEmpty {
@@ -134,6 +138,17 @@ struct DesktopModelCapabilityPage: View {
         } message: {
             Text("The model you choose for answers will also receive the information needed for this task.")
         }
+        .sheet(item: $describer) { choice in
+            DesktopDescribePicturesSheet(
+                model: choice.model.isEmpty ? choice.title : choice.model,
+                recipient: choice.onHost ? nil : recipient(choice),
+                existing: model.imageDescriptions?.images ?? 0,
+                describeExisting: model.imageDescriptions?.describeExisting ?? true
+            ) { describeExisting in
+                model.context?.run { _ in await apply(choice, describeExisting: describeExisting) }
+            }
+            .omnesisTheme()
+        }
         .confirmationDialog(
             pendingTitle,
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -157,8 +172,8 @@ struct DesktopModelCapabilityPage: View {
 
     /// Who receives it: for the copies of pictures, the computer they go to.
     private func recipient(_ choice: DesktopModelChoice) -> String {
-        guard role == DesktopImageSearch.role else { return choice.provider }
-        return host(choice.backend) ?? choice.provider
+        guard DesktopImageDescriptions.readsPictures(role) else { return choice.provider }
+        return PictureCopy.company(running: choice.backend) ?? host(choice.backend) ?? choice.provider
     }
 
     private func host(_ backend: String?) -> String? {
@@ -330,14 +345,18 @@ struct DesktopModelCapabilityPage: View {
         switch choice.apply {
         case .assign(let value):
             let assigned = model.overview?.inference.assignments[role]
+            if assigned?.kind == "anthropic" { return choice.backend == "anthropic" && usesModel(named: choice.model, display) }
             if let runtime = assigned?.nativeRuntime { return value == runtime }
             if let key = assigned?.backendKey, let used = assigned?.model { return value == key + "/" + used }
             if let assigned, assigned.kind == "codex" { return value == "codex/" + (assigned.model ?? display.modelName) }
             return value == display.providerId + "/" + display.modelName
         case .activate(let id, _):
-            return model.overview?.inference.assignments[role]?.model == id || choice.model == display.modelName
-                || display.modelName.hasPrefix(choice.model)
+            return model.overview?.inference.assignments[role]?.model == id || usesModel(named: choice.model, display)
         }
+    }
+
+    private func usesModel(named name: String, _ display: ModelDisplay) -> Bool {
+        name == display.modelName || display.modelName.hasPrefix(name)
     }
 
     private func row(_ choice: DesktopModelChoice, shortcut: Bool = false) -> some View {
@@ -384,6 +403,7 @@ struct DesktopModelCapabilityPage: View {
         let selected = usesAgent ? followsAgent : model.overview?.assignmentDisplays[role]?.configured != true && !settingUp
         let detail = switch role {
         case "agent": "Search keeps working; Omnesis won’t write answers."
+        case DesktopImageDescriptions.role: "New pictures get no description. Descriptions already written stay."
         case DesktopImageSearch.role: "Pictures are found by their text only. The small copies stay until you delete them."
         default: "This work is skipped."
         }
@@ -402,16 +422,18 @@ struct DesktopModelCapabilityPage: View {
     }
 
     private func choose(_ choice: DesktopModelChoice) {
-        if choice.onHost { model.context?.run { _ in await apply(choice) } } else { pending = choice }
+        if role == DesktopImageDescriptions.role, !choice.onHost || (model.imageDescriptions?.images ?? 0) > 0 {
+            describer = choice
+        } else if choice.onHost { model.context?.run { _ in await apply(choice) } } else { pending = choice }
     }
 
-    private func apply(_ choice: DesktopModelChoice?) async {
+    private func apply(_ choice: DesktopModelChoice?, describeExisting: Bool? = nil) async {
         applying = choice?.id ?? "none"
         notice = nil
         problem = nil
         defer { applying = nil }
         do {
-            try await model.apply(choice, for: role)
+            try await model.apply(choice, for: role, describeExisting: describeExisting)
             if let choice {
                 selectedBackend = choice.backend
                 query = ""

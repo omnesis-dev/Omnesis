@@ -33,6 +33,7 @@
       "Omnesis/UI/Annotation*.swift",
       "Omnesis/UI/Document*.swift",
       "Omnesis/UI/FileTypeIcon.swift",
+      "Omnesis/UI/ImageDescriptionNote.swift",
       "Omnesis/UI/ImageMatch*.swift",
       "Omnesis/UI/Search/",
       "Omnesis/UI/SearchView.swift",
@@ -58,6 +59,7 @@
       "/android/core-designsystem/src/main/kotlin/dev/omnesis/android/designsystem/components/FileTypeIcon.kt"
     ],
     "macos": [
+      "OmnesisDesktop/DesktopDocumentPictures.swift",
       "OmnesisDesktop/DesktopOpenInSource.swift",
       "OmnesisDesktop/DesktopSearchSourcePicker.swift",
       "OmnesisDesktop/Document*.swift",

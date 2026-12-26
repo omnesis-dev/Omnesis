@@ -103,6 +103,9 @@ struct DocumentDetailView: View {
                         if !attachments.isEmpty {
                             DocumentAttachmentStrip(attachments: attachments).disabled(readOnly)
                         }
+                        if let caption = doc.caption {
+                            FlatSection(PictureCopy.descriptionTitle) { ImageDescriptionNote(caption: caption) }
+                        }
                         if let bodyLayout {
                             itemizedBody(doc: doc, layout: bodyLayout)
                         } else if !doc.content.isEmpty {

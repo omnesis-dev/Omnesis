@@ -595,7 +595,6 @@ struct TrailTimelineEventBody: View {
     /// Host-installed handler that opens a tapped document in the in-app
     /// viewer. The drawer presents it as a sheet, the inspector pushes it.
     @Environment(\.openTrailDocument) private var openTrailDocument
-    @Environment(\.citedDocumentPreviews) private var citedDocumentPreviews
 
     /// Doc types that warrant a file-type icon next to the title.
     /// Mirrors the portal's `FILE_LIKE_DOC_TYPES` set.
@@ -655,7 +654,7 @@ struct TrailTimelineEventBody: View {
             if !isAttachment, let record = event.record {
                 TrailTimelineRecordKeyFields(keyFields: record.keyFields)
             }
-            keptPicture
+            TimelineDocumentPicture(documentId: event.doc?.documentId, documentType: event.doc?.documentType)
             // "cites X" / "cited by X" lines for every related doc
             // that's ALSO a row on this Timeline. Lets a doc explain
             // why it shows up at all ("Omnesis TODO" cites the PDF
@@ -667,21 +666,6 @@ struct TrailTimelineEventBody: View {
                docAnnotations.note != nil || !docAnnotations.quotes.isEmpty {
                 docAnnotationBlock(docAnnotations)
             }
-        }
-    }
-
-    /// The small copy the gateway keeps of this document's picture.
-    @ViewBuilder
-    private var keptPicture: some View {
-        if let docId = event.doc?.documentId, let preview = citedDocumentPreviews[docId] {
-            DocumentPreviewThumbnail(
-                preview: preview,
-                subject: DocumentPreviewSubject(documentType: event.doc?.documentType),
-                size: .cited
-            )
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-            .onTapGesture { openTrailDocument(docId) }
         }
     }
 
@@ -818,7 +802,7 @@ struct TrailTimelineEventBody: View {
             Text(phrase)
                 .scaledFont(size: 11)
                 .foregroundStyle(Theme.textMuted)
-            SourceIconView(sourceId: rel.sourceId, store: store, size: 11)
+            DocumentIcon(documentId: rel.documentId, sourceId: rel.sourceId, store: store, size: 11, pictureSize: 15)
                 .padding(.top, 1)
                 .accessibilityHidden(true)
             Text(rel.title.isEmpty ? "(untitled)" : rel.title)
@@ -1039,6 +1023,7 @@ struct TrailTimelineRecordBody: View {
             titleRow
             metadataRow
             TrailTimelineRecordKeyFields(keyFields: record.keyFields)
+            TimelineDocumentPicture(documentId: record.boundDocumentId)
         }
     }
 

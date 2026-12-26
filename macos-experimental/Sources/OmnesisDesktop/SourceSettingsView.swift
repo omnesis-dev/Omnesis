@@ -138,8 +138,8 @@ struct DesktopSourceSettingsView: View {
             Text("Omnesis stops collecting it and deletes what it collected, on every computer. Your original accounts and files are not touched.")
         }
         .confirmationDialog("Read \(name) again?", isPresented: $resyncing, presenting: source) { source in
-            DesktopSourceResyncButtons(source: source, name: name) { mode in
-                confirmed.run("resync") { try await library { try await $0.perform { _ = try await $0.admin.resyncSource(sourceId: source.id, mode: mode) } } }
+            DesktopSourceResyncButtons(source: source, name: name) { choice in
+                confirmed.run("resync") { try await library { try await $0.perform { try await choice.start(sourceId: source.id, admin: $0.admin) } } }
             }
         } message: { source in
             Text(DesktopSourceResyncButtons.message(source: source, name: name))

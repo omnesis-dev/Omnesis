@@ -152,6 +152,7 @@ LIVE_SUITES=(
   GatewayLiveE2ESettingsTests
   GatewayLiveE2EFindingTests
   GatewayLiveE2EPhotosTests
+  GatewayLiveE2EPicturesTests
   GatewayLiveE2EAddSourceTests
   GatewayLiveE2ESourceAdminTests
 )

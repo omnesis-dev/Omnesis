@@ -111,6 +111,13 @@ struct DirectCardContent: Equatable, Sendable {
         self.error = error
         self.showsEmpty = showsEmpty
     }
+
+    /// The documents its rows open.
+    var documentIds: [String] {
+        (rows + (sections ?? []).flatMap(\.rows)).compactMap {
+            if case .document(let id, _, _) = $0.destination { id } else { nil }
+        }
+    }
 }
 
 // MARK: - Caps

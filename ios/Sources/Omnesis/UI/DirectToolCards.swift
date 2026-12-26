@@ -54,6 +54,7 @@ struct DirectToolCardView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .documentPictures(for: content.documentIds)
         .padding(.vertical, 4)
         .padding(.leading, 8)
         .sheet(isPresented: $showingRaw) {
@@ -219,7 +220,7 @@ struct DirectCardRowView: View {
     var body: some View {
         switch row.destination {
         case .document(let id, let sourceId, _):
-            Button { pushDocumentId = id } label: { rowBody(sourceId: sourceId) }
+            Button { pushDocumentId = id } label: { rowBody(documentId: id, sourceId: sourceId) }
                 .buttonStyle(.plain)
                 .navigationDestination(item: $pushDocumentId) { pushed in
                     AgentDocumentDetailView(documentId: pushed)
@@ -245,9 +246,9 @@ struct DirectCardRowView: View {
         }
     }
 
-    private func rowBody(sourceId: String?) -> some View {
+    private func rowBody(documentId: String? = nil, sourceId: String?) -> some View {
         HStack(spacing: 6) {
-            rowIcon(sourceId: sourceId)
+            rowIcon(documentId: documentId, sourceId: sourceId)
             VStack(alignment: .leading, spacing: 0) {
                 Text(row.title.isEmpty ? "Untitled" : row.title)
                     .scaledFont(size: 12)
@@ -269,9 +270,15 @@ struct DirectCardRowView: View {
     }
 
     @ViewBuilder
-    private func rowIcon(sourceId: String?) -> some View {
+    private func rowIcon(documentId: String?, sourceId: String?) -> some View {
         if let sourceId {
-            SourceIconView(sourceId: sourceId, store: store, size: 11)
+            DocumentIcon(
+                documentId: documentId,
+                sourceId: sourceId,
+                store: store,
+                size: 11,
+                pictureSize: row.subtitle?.isEmpty == false ? 24 : 15
+            )
         } else if case .person = row.destination {
             Image(systemName: "person.2")
                 .font(.system(size: 11))

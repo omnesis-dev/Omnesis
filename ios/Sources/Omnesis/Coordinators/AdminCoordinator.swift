@@ -538,17 +538,21 @@ final class AdminCoordinator {
         await refreshSources()
     }
 
-    /// Resync the source in `mode`, through the requests its gateway
-    /// understands (`sourceResyncSteps`), or only what `deviceId` sent.
+    /// Resync the source, through the requests its gateway understands
+    /// (`sourceResyncSteps`), or only what one device sent, or only one kind
+    /// of content.
     @discardableResult
-    func resync(sourceId: String, mode: SourceResyncMode, deviceId: String? = nil) async throws -> SourceActionAnswer? {
+    func resync(sourceId: String, _ request: SourceResyncRequest) async throws -> SourceActionAnswer? {
         try requireMutable(sourceId)
         guard let admin = adminClient else { throw GatewayClient.Error.invalidResponse }
-        if let deviceId {
-            return try await .resync(admin.resyncSourceMember(sourceId: sourceId, deviceId: deviceId, mode: mode))
+        if let content = request.content {
+            return try await .resync(admin.resyncSource(sourceId: sourceId, content: content, deviceId: request.deviceId))
+        }
+        if let deviceId = request.deviceId {
+            return try await .resync(admin.resyncSourceMember(sourceId: sourceId, deviceId: deviceId, mode: request.mode))
         }
         let offer = SourceResyncOffer(resyncModes: sources.first { $0.id == sourceId }?.resyncModes)
-        return try await admin.runResync(sourceResyncSteps(offer: offer, mode: mode), sourceId: sourceId)
+        return try await admin.runResync(sourceResyncSteps(offer: offer, mode: request.mode), sourceId: sourceId)
     }
 
     /// Drop a single source from the local caches. Used by AppStore

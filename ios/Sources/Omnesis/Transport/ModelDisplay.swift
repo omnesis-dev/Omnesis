@@ -60,10 +60,18 @@ public struct ModelDisplay: Decodable, Equatable, Sendable {
 extension CapabilityMeta {
     /// Matches CAPABILITY_TO_CATALOG on the gateway. Activating a catalog entry
     /// always targets the original capability, even when it shares Agent’s catalog.
+    static let imageDescriptionsRole = "image-captioner"
+
+    /// Whether the downloadable models can do `role`: they read no pictures.
+    public static func offersLocalModels(for role: String) -> Bool {
+        role != imageDescriptionsRole
+    }
+
     public static func catalogRole(for role: String) -> String? {
         switch role {
         case "embedder": "embed"
-        case "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier": "agent"
+        case "agent", "privacy-reviewer", "background-agent", "watch-compiler", "watch-judge", "entailment-verifier",
+             imageDescriptionsRole: "agent"
         case "transcriber": "transcribe"
         default: nil
         }

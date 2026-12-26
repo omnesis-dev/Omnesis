@@ -15,6 +15,7 @@ enum ModelsPreviewData {
             section: "core"
         ),
         imageSearchCapability,
+        imageDescriptionsCapability,
         CapabilityMeta(
             role: "agent",
             title: "Agent",
@@ -271,7 +272,7 @@ enum ModelsPreviewData {
                     models: ["dots-ocr", "llama-vision-8b"],
                     modelRoles: [
                         "dots-ocr": ["ocr"],
-                        "llama-vision-8b": ["ocr", "agent", "privacy-reviewer"],
+                        "llama-vision-8b": ["ocr", "agent", "privacy-reviewer", "image-captioner"],
                     ],
                     hasApiKey: false
                 ),
@@ -314,6 +315,7 @@ enum ModelsPreviewData {
                 "agent": ResolvedAssignment(kind: "http", available: true),
                 "privacy-reviewer": ResolvedAssignment(kind: "codex", available: true),
                 "transcriber": ResolvedAssignment(kind: "unresolved"),
+                "image-captioner": ResolvedAssignment(kind: "unresolved"),
                 "ocr": ResolvedAssignment(kind: "http", available: false, reason: "Backend unreachable"),
                 "decision": ResolvedAssignment(kind: "typesafe", available: true, model: "jev-example", hasApiKey: true),
             ]
@@ -436,6 +438,17 @@ extension ModelsPreviewData {
         understands both pictures and words. Text search works the same with or without it.
         """,
         icon: "image",
+        section: "core"
+    )
+
+    static let imageDescriptionsCapability = CapabilityMeta(
+        role: "image-captioner",
+        title: "Image descriptions",
+        description: """
+        Writes a short description of each photo and picture attachment, so text search and the assistant can use what it \
+        shows. Reads the small copies your gateway keeps, with a chat model that understands pictures.
+        """,
+        icon: "captions",
         section: "core"
     )
 }

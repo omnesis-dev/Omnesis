@@ -36,6 +36,7 @@ struct AskResearchWorkspace: View {
                 }
             }
         }
+        .documentPictures(for: panels.flatMap { $0.docs.suffix(3).map(\.documentId) })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat-research")
     }
@@ -54,7 +55,9 @@ struct AskResearchWorkspace: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(panel.docs.suffix(3)) { doc in
                     HStack(spacing: 6) {
-                        AskSourceIcon(sourceId: doc.sourceId, size: 12)
+                        DesktopDocumentIcon(documentId: doc.documentId, size: 12, pictureSize: 17) {
+                            AskSourceIcon(sourceId: doc.sourceId, size: 12)
+                        }
                         Text(doc.title ?? "Document").font(DesktopDesignTokens.Typography.caption)
                             .foregroundStyle(DesktopTheme.secondary).lineLimit(1)
                     }

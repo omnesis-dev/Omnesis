@@ -191,7 +191,7 @@ extension PreviewSnapshotTests {
     func testCitedPhotosInTimeline() {
         PreviewMocks.primeDocumentPreviewImages()
         let view = CitationsDrawer(trailAnnotations: PreviewMocks.citedPhotoAnnotations, isOpen: .constant(true))
-            .environment(\.citedDocumentPreviews, PreviewMocks.citedPhotoPreviews)
+            .environment(\.documentPictures, PreviewMocks.citedPhotoPictures)
             .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
             .environment(AppStore.preview())
         snapshot(view, name: "image-ask-sources")

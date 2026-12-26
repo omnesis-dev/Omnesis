@@ -111,6 +111,11 @@ extension PreviewMocks {
             "width": \(cakePhotoPreview.width),
             "height": \(cakePhotoPreview.height),
             "capturedAt": "\(cakePhotoPreview.capturedAt)"
+          },
+          "caption": {
+            "text": "A birthday cake with four lit candles on a wooden table, seen from the side.",
+            "model": "vision-chat-2",
+            "createdAt": "2026-04-12T08:00:00Z"
           }
         }
         """
@@ -169,6 +174,19 @@ extension PreviewMocks {
         "photo-bicycle": bicyclePhotoPreview,
         "photo-lake": lakePhotoPreview,
     ]
+
+    static let bicycleCaption = DocumentCaption(
+        text: "A red bicycle leaning on a yellow wall in a narrow street, with a wicker basket on the handlebars.",
+        model: "vision-chat-2",
+        createdAt: "2026-06-21T09:00:00Z"
+    )
+
+    /// What the bulk lookup answers for the documents above: two pictures, one
+    /// of them described.
+    static let citedPhotoPictures = DocumentPictures(
+        previews: citedPhotoPreviews,
+        captions: ["photo-bicycle": bicycleCaption]
+    )
 }
 
 /// Simple scenes with the light, depth and framing of a snapshot.
