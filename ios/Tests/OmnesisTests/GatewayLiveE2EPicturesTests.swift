@@ -117,7 +117,7 @@ final class GatewayLiveE2EPicturesTests: GatewayLiveE2ECase {
     }
 
     func testReadingAWholeSourceForItsPicturesCannotBeStopped() async throws {
-        let folder = try await XCTUnwrap(admin.addSource(AddSourceRequest(
+        let folder = try await required(admin.addSource(AddSourceRequest(
             deviceId: fixture.studyDeviceId,
             descriptorId: "example-folder",
             accountIds: ["notes"],
