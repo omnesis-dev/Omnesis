@@ -1,10 +1,10 @@
 name: Restore the npm cache
 description: >-
   Restore the npm download cache that actions/setup-node saves from main,
-  without saving one. Every job that installs with npm sets up Node with
-  `cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}` and then runs
-  this action: a run on main restores and saves through setup-node, and any
-  other run (pull requests, test branches, tags) only reads main's entries.
+  without saving one. Every job that installs with npm passes setup-node the
+  npm cache only on main, then runs this action: a run on main restores and
+  saves through setup-node, and any other run (pull requests, test branches,
+  tags) only reads main's entries.
   Each entry is close to a gigabyte, and pull requests saving their own filled
   the repository's 10 GB cache limit within the hour, so eviction removed
   main's entries, including the caches of every other lane.

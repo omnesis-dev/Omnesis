@@ -59,6 +59,9 @@ describe("only main saves the npm cache", () => {
     const action = parse(
       readFileSync(join(root, ".github", "actions", "restore-npm-cache", "action.yml"), "utf8"),
     );
+    // The runner evaluates an expression anywhere in action.yml, and fails to
+    // load the action when one in its metadata names a context it lacks there.
+    expect(JSON.stringify([action.description, action.inputs])).not.toContain("${{");
     const steps = action.runs.steps;
     for (const step of steps) expect(step.if).toBe("github.ref != 'refs/heads/main'");
     expect(steps.some((step) => /^actions\/cache(\/save)?@/u.test(step.uses ?? ""))).toBe(false);
