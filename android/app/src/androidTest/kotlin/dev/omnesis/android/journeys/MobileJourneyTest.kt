@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
@@ -159,7 +160,29 @@ class MobileJourneyTest : JourneyTest() {
         waitFor(hasText("Connected"), "the app did not reconnect on the same pairing", RECONNECT_TIMEOUT_MS)
     }
 
+    /**
+     * Settings → Language → Français → the app restarts its screen in French → back to
+     * the phone's own language. The system applies the choice, so only a device shows it.
+     */
+    @Test
+    fun choosingALanguageChangesTheApp() {
+        launchPaired()
+        tap("menu.toggle")
+        tap("menu.settings")
+        scrollToAndTap("Language")
+        scrollToAndTap("Français")
+        waitFor(hasText("Langue") and hasText("Français"), "Settings did not turn French with French as the choice")
+        scrollToAndTap("Langue")
+        scrollToAndTap("Auto")
+        waitFor(hasText("Language") and hasText("Auto"), "Settings did not return to the phone's language")
+    }
+
     // --- steps ---
+
+    private fun scrollToAndTap(text: String) {
+        waitFor(hasText(text), "\"$text\" never appeared")
+        compose.onAllNodes(hasText(text)).onFirst().performScrollTo().performClick()
+    }
 
     private fun setAirplaneMode(enabled: Boolean) {
         device.executeShellCommand("cmd connectivity airplane-mode ${if (enabled) "enable" else "disable"}")

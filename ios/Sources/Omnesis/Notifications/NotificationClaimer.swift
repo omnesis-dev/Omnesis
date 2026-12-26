@@ -651,7 +651,7 @@ public enum NotificationClaimCredentials {
         switch tlsMode {
         case .system:
             guard baseURL.scheme?.lowercased() == "https" else { return nil }
-            session = URLSession.shared
+            session = OmnesisURLSession.systemTrust
         case .pinnedKeyStrict:
             guard let spki = bundled?.spkiFingerprint, spki.count == 64, spki.allSatisfy(\.isHexDigit),
                   baseURL.scheme?.lowercased() == "https" else { return nil }

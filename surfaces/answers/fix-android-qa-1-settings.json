@@ -1,0 +1,9 @@
+{
+  "journeys": ["settings"],
+  "notNeeded": {
+    "portal": "The portal already offers languages in a list that opens; the other applications have no language setting of their own. The squeezed control was only in the Android app.",
+    "ios": "The portal already offers languages in a list that opens; the other applications have no language setting of their own. The squeezed control was only in the Android app.",
+    "macos": "The portal already offers languages in a list that opens; the other applications have no language setting of their own. The squeezed control was only in the Android app.",
+    "linux-windows": "The portal already offers languages in a list that opens; the other applications have no language setting of their own. The squeezed control was only in the Android app."
+  }
+}
