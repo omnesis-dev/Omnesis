@@ -183,6 +183,14 @@ function messageDate(timestamp: number): string {
 /** Ids looked up per statement by `locateMessages`, under SQLite's bound-parameter limit. */
 const LOCATE_CHUNK = 500;
 
+/** Where a walk over archived messages stands. */
+export interface ArchivedPosition {
+  chatJid: string;
+  /** Unix seconds. */
+  timestamp: number;
+  id: string;
+}
+
 /** Where one message sits in the archive. See `MessageStore.locateMessages`. */
 export interface MessageLocation {
   /** UTC `YYYY-MM-DD` of the day document that renders the message. */
@@ -202,6 +210,10 @@ function storedJidList(json: string | null): string[] | undefined {
   const jids = parsed.filter((jid): jid is string => typeof jid === "string");
   return jids.length > 0 ? jids : undefined;
 }
+
+/** The surviving messages of a chat within a `dayRange`. */
+const SELECT_DAY = `SELECT * FROM messages
+  WHERE chat_jid = ? AND ts >= ? AND ts < ? AND deleted = 0 ORDER BY ts ASC`;
 
 /** Half-open unix-seconds range [start, end) covering a UTC `YYYY-MM-DD`. */
 function dayRange(date: string): [number, number] {
@@ -2041,9 +2053,7 @@ export class MessageStore {
     const stamp = this.db.prepare(
       `UPDATE dirty_days SET emit_seq = ? WHERE chat_jid = ? AND date = ?`,
     );
-    const selectDay = this.db.prepare(
-      `SELECT * FROM messages WHERE chat_jid = ? AND ts >= ? AND ts < ? AND deleted = 0 ORDER BY ts ASC`,
-    );
+    const selectDay = this.db.prepare(SELECT_DAY);
 
     const dirtyKeys = new Set<string>();
     const messagesByKey = new Map<string, StoredMessage[]>();
@@ -2074,6 +2084,41 @@ export class MessageStore {
       emitSeq,
       morePending,
     };
+  }
+
+  /** What `drain` names chats and people with. */
+  names(): {
+    chats: Map<string, StoredChat>;
+    contacts: Map<string, StoredContact>;
+    lidPhoneMap: Map<string, string>;
+  } {
+    return { chats: this.chats, contacts: this.contacts, lidPhoneMap: this._lidPhoneMap };
+  }
+
+  /** The surviving messages of one day, without publishing it. */
+  readDay(chatJid: string, date: string): StoredMessage[] {
+    const rows = this.db.prepare(SELECT_DAY).all(chatJid, ...dayRange(date)) as MessageRow[];
+    return rows.map((row) => this.rowToMessage(row));
+  }
+
+  /**
+   * Surviving pictures and documents, chat by chat and newest first, after the
+   * one at `after`.
+   */
+  attachmentsAfter(
+    after: ArchivedPosition | undefined,
+    opts: { minTimestamp: number; limit: number },
+  ): StoredMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE ${after ? "(chat_jid, ts, id) < (@chatJid, @timestamp, @id) AND" : ""}
+           deleted = 0 AND ts >= @minTimestamp
+           AND type IN ('image', 'document') AND media_json IS NOT NULL
+         ORDER BY chat_jid DESC, ts DESC, id DESC LIMIT @limit`,
+      )
+      .all({ ...after, ...opts }) as MessageRow[];
+    return rows.map((row) => this.rowToMessage(row));
   }
 
   private rowToMessage(r: MessageRow): StoredMessage {

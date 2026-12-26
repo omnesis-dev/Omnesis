@@ -757,6 +757,194 @@ describe("WhatsAppMessagesSource", () => {
       });
     });
 
+    describe("a resync limited to pictures or PDFs", () => {
+      const signal = new AbortController().signal;
+      const at = 1709900000;
+      const media = (id: string, mimetype: string, fileLength: number, filename?: string) => ({
+        mimetype,
+        fileLength,
+        ...(filename ? { filename } : {}),
+        url: `https://mmg.whatsapp.net/m/${id}`,
+        directPath: `/v/t62.abc/${id}`,
+        mediaKey: "AQID",
+        mediaKeyTimestamp: at,
+      });
+      const photo = (id: string, timestamp = at, size = 90_000) =>
+        makeMsg({ id, timestamp, type: "image", text: "", media: media(id, "image/jpeg", size) });
+      const pdf = (id: string, filename: string, timestamp = at) =>
+        makeDocMsg({ id, timestamp, media: media(id, "application/pdf", 2048, filename) });
+      const noText: AttachmentExtractFn = async () => ({
+        text: "",
+        truncated: false,
+        noText: true,
+      });
+      const bytes: MediaDownloadFn = async (msg) => ({
+        kind: "ok",
+        data: new TextEncoder().encode(msg.id),
+      });
+      const children = (docs: DocumentInput[]) =>
+        docs.filter((d) => d.metadata.documentType === "attachment");
+
+      beforeEach(() => {
+        store.addChats([{ jid: "1234@s.whatsapp.net", name: "Alice", isGroup: false }]);
+      });
+
+      test("downloads the photo alone, reads no text, and describes it", async () => {
+        store.addMessages([
+          photo("img-1"),
+          pdf("doc-1", "agenda.pdf", at + 60),
+          makeMsg({
+            id: "voice-1",
+            timestamp: at + 90,
+            type: "audio",
+            text: "",
+            media: { ...media("voice-1", "audio/ogg", 900), isVoiceNote: true },
+          }),
+        ]);
+        const before = createAttSource({
+          downloadMedia: bytes,
+          extractAttachment: noText,
+          mediaAttemptsPerPage: 10,
+        });
+        const boot = await before.sync(null);
+        expect(children(boot.documents)).toEqual([]);
+
+        const download = vi.fn(bytes);
+        const extract = vi.fn(noText);
+        const transcribe = vi.fn();
+        const pictures = fakePictures();
+        const later = new WhatsAppMessagesSource(store, undefined, {
+          attachmentConfig: resolveAttachmentConfig({ extractAttachments: true }),
+          downloadMedia: download,
+          extractAttachment: extract,
+          transcribeAudio: transcribe,
+          pictures,
+        });
+        const page = await later.syncContent(null, { content: "pictures", signal });
+        expect(download.mock.calls.map(([msg]) => msg.id)).toEqual(["img-1"]);
+        expect(extract).not.toHaveBeenCalled();
+        expect(transcribe).not.toHaveBeenCalled();
+        expect(pictures.considered.map((p) => p.read)).toEqual(["failed"]);
+        expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0 });
+        expect(page.documents.map((d) => d.metadata.contentState)).toEqual(["description"]);
+        const [child] = page.documents;
+
+        // A later render of the day keeps the document.
+        store.addMessages([makeMsg({ id: "msg-9", timestamp: at + 120, text: "See you there" })]);
+        const next = await later.sync(boot.cursor);
+        expect(next.documents).toHaveLength(1);
+        expect(next.deletedExternalIds).toEqual([]);
+
+        // Once the message is deleted, the document goes with it.
+        store.markDeleted("1234@s.whatsapp.net", "img-1", at);
+        const gone = await later.sync(next.cursor);
+        expect(gone.deletedExternalIds).toContain(child!.externalId);
+      });
+
+      test("gives a picture the id an ordinary render would", async () => {
+        store.addMessages([photo("img-1"), photo("img-2", at + 60)]);
+        const pictures = fakePictures();
+        const narrow = createAttSource({
+          downloadMedia: bytes,
+          extractAttachment: noText,
+          pictures,
+        });
+        const page = await narrow.syncContent(null, { content: "pictures", signal });
+        const full = createAttSource({
+          downloadMedia: bytes,
+          extractAttachment: noText,
+          pictures: fakePictures(),
+          mediaAttemptsPerPage: 10,
+        });
+        const ids = (docs: DocumentInput[]) => docs.map((d) => d.externalId).sort();
+        expect(page.documents).toHaveLength(2);
+        expect(ids(children((await full.sync(null)).documents))).toEqual(ids(page.documents));
+      });
+
+      test("reads a PDF an earlier sync could not", async () => {
+        store.addMessages([pdf("doc-1", "scan.pdf"), photo("img-1", at + 60)]);
+        let extract = noText;
+        const download = vi.fn(bytes);
+        const attSource = createAttSource({
+          downloadMedia: download,
+          extractAttachment: (...args) => extract(...args),
+          mediaAttemptsPerPage: 10,
+        });
+        const boot = await attSource.sync(null);
+        expect(children(boot.documents)).toEqual([]);
+        extract = async () => ({ text: "Invented lease", truncated: false });
+        download.mockClear();
+        const page = await attSource.syncContent(null, { content: "pdfs", signal });
+        expect(download.mock.calls.map(([msg]) => msg.id)).toEqual(["doc-1"]);
+        expect(page.documents.map((d) => d.content)).toEqual(["Invented lease"]);
+        expect(store.getMessageById("1234@s.whatsapp.net", "doc-1")?.mediaState).toBe("done");
+      });
+
+      test("returns nothing for a file that is gone, and records nothing about it", async () => {
+        store.addMessages([photo("img-1")]);
+        const boot = createAttSource({ downloadMedia: bytes, extractAttachment: noText });
+        await boot.sync(null);
+        const stored = store.getMessageById("1234@s.whatsapp.net", "img-1");
+        const later = createAttSource({
+          downloadMedia: async () => ({ kind: "terminal", error: "gone" }),
+          extractAttachment: noText,
+          pictures: fakePictures(),
+        });
+        const page = await later.syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ documents: [], hasMore: false, seen: 1, failed: 1 });
+        expect(store.getMessageById("1234@s.whatsapp.net", "img-1")).toEqual(stored);
+      });
+
+      test("goes on from the saved position, newest first", async () => {
+        store.addMessages(
+          Array.from({ length: 7 }, (_, i) => photo(`img-${i}`, at + i * 60, 90_000 + i)),
+        );
+        const download = vi.fn(bytes);
+        const make = () =>
+          createAttSource({
+            downloadMedia: download,
+            extractAttachment: noText,
+            pictures: fakePictures(),
+          });
+        const first = await make().syncContent(null, { content: "pictures", signal });
+        expect(first).toMatchObject({ hasMore: true, seen: 5 });
+        const second = await make().syncContent(JSON.parse(JSON.stringify(first.cursor)), {
+          content: "pictures",
+          signal,
+        });
+        expect(second).toMatchObject({ hasMore: false, seen: 2 });
+        expect(download.mock.calls.map(([msg]) => msg.id)).toEqual(
+          [6, 5, 4, 3, 2, 1, 0].map((i) => `img-${i}`),
+        );
+      });
+
+      test("waits where it is while the link is down", async () => {
+        store.addMessages([photo("img-1"), photo("img-2", at + 60, 91_000)]);
+        const attSource = createAttSource({
+          downloadMedia: async (msg) =>
+            msg.id === "img-2"
+              ? bytes(msg)
+              : { kind: "transient", error: "socket-disconnected", offline: true },
+          extractAttachment: noText,
+          pictures: fakePictures(),
+        });
+        const page = await attSource.syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ hasMore: true, wait: true, seen: 1, failed: 0 });
+        expect(page.cursor).toMatchObject({ id: "img-2" });
+        const again = await attSource.syncContent(page.cursor, { content: "pictures", signal });
+        expect(again).toMatchObject({ documents: [], hasMore: true, wait: true, seen: 0 });
+      });
+
+      test("asks WhatsApp for nothing when copies are switched off", async () => {
+        store.addMessages([photo("img-1")]);
+        const download = vi.fn(bytes);
+        const attSource = createAttSource({ downloadMedia: download, extractAttachment: noText });
+        const page = await attSource.syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ documents: [], hasMore: false, seen: 0 });
+        expect(download).not.toHaveBeenCalled();
+      });
+    });
+
     test("does not extract audio or video messages (handled inline / no extractor)", async () => {
       const mockDownload = vi.fn(async () => ({
         kind: "ok" as const,

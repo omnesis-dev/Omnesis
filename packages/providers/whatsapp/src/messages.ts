@@ -15,8 +15,10 @@ import {
   TRANSCRIBER_UNAVAILABLE,
   AUDIO_UNREADABLE,
   AudioUnreadableError,
+  isFileOfContent,
 } from "@omnesis/core";
 import {
+  canReadContent,
   makeCursorValidator,
   readAttachmentWithPicture,
   withDescribedPictures,
@@ -42,6 +44,7 @@ import type {
   TranscriptionPerson,
 } from "@omnesis/core";
 import type {
+  ContentPassPage,
   HistoryCoverage,
   SourcePictures,
   SyncCursor,
@@ -53,12 +56,15 @@ import type {
   DocumentInput,
   SourceId as SourceIdType,
   ProviderId as ProviderIdType,
+  ResyncContent,
   SyncIssue,
 } from "@omnesis/types";
-import type { MessageStore } from "./message-store.js";
+import type { ArchivedPosition, MessageStore } from "./message-store.js";
 import type {
   WhatsAppConnectionFailure,
   WhatsAppSyncCursor,
+  StoredChat,
+  StoredContact,
   StoredMessage,
   MediaOutcome,
 } from "./types.js";
@@ -77,7 +83,8 @@ const log = createLogger("source:whatsapp");
  */
 export type MediaDownloadResult =
   | { kind: "ok"; data: Uint8Array }
-  | { kind: "transient"; error: string }
+  /** `offline`: the link to WhatsApp is down, so no file can be had for now. */
+  | { kind: "transient"; error: string; offline?: true }
   | { kind: "terminal"; error: string };
 
 /** Function to download media from the WhatsApp CDN (with re-upload retry). */
@@ -104,6 +111,45 @@ const DEFAULT_MEDIA_ATTEMPTS_PER_PAGE = 1;
  * backend; a run that stops short leaves the rest to the retry wake.
  */
 const MEDIA_CONTINUATION_MARGIN_MS = 15 * 60_000;
+
+/** Archived messages one page of a resync limited to some content looks at, and files it downloads. */
+const PASS_MESSAGES_PER_PAGE = 500;
+const PASS_FILES_PER_PAGE = 5;
+
+/** Where a resync limited to some content goes on, as its last page left it. */
+function archivedPosition(cursor: SyncCursor | null): ArchivedPosition | undefined {
+  const { chatJid, timestamp, id } = cursor ?? {};
+  return typeof chatJid === "string" && typeof timestamp === "number" && typeof id === "string"
+    ? { chatJid, timestamp, id }
+    : undefined;
+}
+
+/** What naming the people and the chat of a day takes. */
+interface DayNames {
+  chats: Map<string, StoredChat>;
+  contacts: Map<string, StoredContact>;
+  lidPhoneMap: Map<string, string>;
+  contactIndex: ContactIndex;
+}
+
+/** One file of a day and the document it has or would have. */
+interface PassFile {
+  msg: StoredMessage;
+  filename: string;
+  mimeType: string;
+  externalId: string;
+  childMeta: ReturnType<typeof childMetaOf>;
+}
+
+/** A day whose files a resync limited to some content is reading. */
+interface PassDay {
+  chatJid: string;
+  date: string;
+  parent: DocumentInput;
+  /** Its pictures, or its PDFs, by message id. */
+  wanted: ReadonlyMap<string, PassFile>;
+  describe: (msg: StoredMessage) => string;
+}
 
 interface MediaAttemptBudget {
   remaining: number;
@@ -136,11 +182,6 @@ export interface WhatsAppMessagesSourceOptions {
   connectionFailure?: () => WhatsAppConnectionFailure | null;
 }
 
-/**
- * WhatsApp Messages source.
- * Drains buffered messages from the MessageStore and produces
- * per-day-per-chat DocumentInputs.
- */
 /** The file of a message whose attachment gets documents, or null when it carries none. */
 function attachmentFile(
   msg: StoredMessage,
@@ -192,6 +233,53 @@ function attachmentNumbering(
   };
 }
 
+/** What the document of a message's file is built with. */
+function childMetaOf(
+  msg: StoredMessage,
+  { mimeType, fileLength }: { mimeType: string; fileLength: number },
+  seq: number,
+) {
+  return {
+    mimeType,
+    sizeBytes: fileLength,
+    seq,
+    // The parent is a whole day of chat, so its timestamps bound the day
+    // rather than dating this file. Stamp the message that carried it,
+    // or every attachment sent that day sorts as if it arrived with the
+    // first message — and evidence shared in the evening reads as older
+    // than a document from that afternoon.
+    occurredAt: new Date(msg.timestamp * 1000).toISOString(),
+  };
+}
+
+/** Writes the line that stands for a picture of the day `parent` holds. */
+function pictureDescriber(
+  chatJid: string,
+  date: string,
+  parent: DocumentInput,
+  { chats, contacts, lidPhoneMap, contactIndex }: DayNames,
+): (msg: StoredMessage) => string {
+  return (msg) =>
+    describeWhatsAppPicture(
+      msg,
+      { title: parent.title, date },
+      chats.get(chatJid),
+      contacts,
+      lidPhoneMap,
+      contactIndex,
+    );
+}
+
+/** Whether a message says how to fetch and decrypt its media. */
+function hasDownloadKeys(msg: StoredMessage): boolean {
+  return !!msg.media?.mediaKey && (!!msg.media.url || !!msg.media.directPath);
+}
+
+/**
+ * WhatsApp Messages source.
+ * Drains buffered messages from the MessageStore and produces
+ * per-day-per-chat DocumentInputs.
+ */
 export class WhatsAppMessagesSource {
   readonly id: SourceIdType;
   readonly providerId: ProviderIdType;
@@ -199,6 +287,9 @@ export class WhatsAppMessagesSource {
   private isTranscriptionVocabularyEnabled?: () => boolean;
   /** Optional ISO 8601 cutoff — documents older than this are skipped */
   private dataCutoff: string | undefined;
+
+  /** The cutoff in unix seconds, rounded up; 0 when there is none. */
+  private cutoffTimestamp: number;
 
   private attachmentConfig: AttachmentExtractionConfig;
   private extractAttachment?: AttachmentExtractFn;
@@ -219,6 +310,7 @@ export class WhatsAppMessagesSource {
     this.providerId = ProviderId(accountId ? `whatsapp:${accountId}` : "whatsapp");
     // Normalize to full ISO 8601 with milliseconds for consistent string comparison
     this.dataCutoff = options?.dataCutoff ? new Date(options.dataCutoff).toISOString() : undefined;
+    this.cutoffTimestamp = this.dataCutoff ? Math.ceil(Date.parse(this.dataCutoff) / 1000) : 0;
     this.attachmentConfig = options?.attachmentConfig ?? resolveAttachmentConfig();
     this.extractAttachment = options?.extractAttachment;
     this.pictures = options?.pictures;
@@ -234,7 +326,7 @@ export class WhatsAppMessagesSource {
       voiceNotes: !!this.downloadMedia && !!this.transcribeAudio,
       attachments:
         !!this.downloadMedia && this.attachmentConfig.enabled && !!this.extractAttachment,
-      minTimestamp: this.dataCutoff ? Math.ceil(Date.parse(this.dataCutoff) / 1000) : null,
+      minTimestamp: this.dataCutoff ? this.cutoffTimestamp : null,
     });
     this.unregisterConnectionError = options?.offConnectionError;
     this.connectionFailure = options?.connectionFailure;
@@ -273,6 +365,196 @@ export class WhatsAppMessagesSource {
   onResync(): void {
     this.store.resetMediaForResync();
     this.store.markAllDirty();
+  }
+
+  /**
+   * One page of a resync limited to pictures or PDFs, chat by chat and newest
+   * first. The archive says which messages carry one, so WhatsApp is asked for
+   * those files alone. The days themselves are not published again, and what
+   * the retry lifecycle knows of a file changes only when a PDF's text was read.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    const page: ContentPassPage = { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    const host = {
+      attachmentConfig: this.attachmentConfig,
+      extractAttachment: this.extractAttachment,
+      pictures: this.pictures,
+    };
+    if (!this.downloadMedia || !canReadContent(content, host)) return page;
+    const failure = this.connectionFailure?.();
+    if (failure) throw new SyncError(failure.kind, failure.message);
+    let at = archivedPosition(cursor);
+    const goOnFrom = (wait: boolean): ContentPassPage => ({
+      ...page,
+      hasMore: true,
+      ...(wait ? { wait: true } : {}),
+      cursor: { ...at },
+    });
+    const messages = this.store.attachmentsAfter(at, {
+      minTimestamp: this.cutoffTimestamp,
+      limit: PASS_MESSAGES_PER_PAGE,
+    });
+    const { chats, contacts, lidPhoneMap } = this.store.names();
+    const names: DayNames = {
+      chats,
+      contacts,
+      lidPhoneMap,
+      contactIndex: buildContactIndex(contacts, lidPhoneMap),
+    };
+    let open: PassDay | undefined;
+    for (const { chatJid, timestamp, id } of messages) {
+      const date = new Date(timestamp * 1000).toISOString().slice(0, 10);
+      if (open?.date !== date || open.chatJid !== chatJid) {
+        open = this.openPassDay(chatJid, date, content, names);
+      }
+      const file = open?.wanted.get(id);
+      if (open && file) {
+        if (page.seen >= PASS_FILES_PER_PAGE) return goOnFrom(false);
+        signal.throwIfAborted();
+        const read = await this.readForPass(open, file, content);
+        if (read === "offline") return goOnFrom(true);
+        page.seen++;
+        if (read === "failed") page.failed = (page.failed ?? 0) + 1;
+        else if (read.length > 0) {
+          this.store.recordAttachmentDocuments(
+            chatJid,
+            date,
+            id,
+            read.map((doc) => doc.externalId),
+          );
+          page.documents.push(...read);
+        }
+      }
+      at = { chatJid, timestamp, id };
+    }
+    return messages.length === PASS_MESSAGES_PER_PAGE ? goOnFrom(false) : page;
+  }
+
+  /** What reading a day's files for a pass needs; undefined for a day that shows nothing. */
+  private openPassDay(
+    chatJid: string,
+    date: string,
+    content: ResyncContent,
+    names: DayNames,
+  ): PassDay | undefined {
+    const messages = this.store
+      .readDay(chatJid, date)
+      .filter((msg) => msg.timestamp >= this.cutoffTimestamp);
+    if (messages.length === 0) return undefined;
+    const parent = this.dayDocuments(chatJid, date, messages, names, false)[0]!;
+    const numberOf = attachmentNumbering(
+      parent.externalId,
+      messages,
+      this.store.attachmentDocuments(chatJid, date),
+    );
+    const wanted = new Map<string, PassFile>();
+    for (const msg of messages) {
+      const file = attachmentFile(msg);
+      if (!file) continue;
+      // Every file takes its number, so the ones wanted get those a render gives them.
+      const seq = numberOf(msg, file);
+      const { filename, fileLength, mimeType } = file;
+      if (!isFileOfContent(mimeType, content)) continue;
+      const stableId = deriveAttachmentStableId(filename, fileLength, mimeType, seq);
+      wanted.set(msg.id, {
+        msg,
+        filename,
+        mimeType,
+        externalId: attachmentDocumentIds(parent.externalId, stableId)[0]!,
+        childMeta: childMetaOf(msg, file, seq),
+      });
+    }
+    const describe = pictureDescriber(chatJid, date, parent, names);
+    return { chatJid, date, parent, wanted, describe };
+  }
+
+  /**
+   * One file for a resync limited to its kind: the documents it becomes, none
+   * when it adds none, `"failed"` when it cannot be had, `"offline"` when no
+   * file can be for now. A picture is downloaded for its small copy and its
+   * text is not read. A PDF the ordinary syncs still have to read is left to them.
+   */
+  private async readForPass(
+    day: PassDay,
+    { msg, filename, mimeType, externalId, childMeta }: PassFile,
+    content: ResyncContent,
+  ): Promise<DocumentInput[] | "failed" | "offline"> {
+    if (content === "pdfs" && msg.mediaState === "pending") return [];
+    if (
+      // WhatsApp and the phone have both said it is gone.
+      msg.mediaState === "unavailable" ||
+      !hasDownloadKeys(msg) ||
+      !shouldExtractAttachment(mimeType, childMeta.sizeBytes, this.attachmentConfig).extract
+    ) {
+      return "failed";
+    }
+    const download = await this.downloadMedia!(msg);
+    if (download.kind !== "ok") {
+      return download.kind === "transient" && download.offline ? "offline" : "failed";
+    }
+    const { result, describe } = await readAttachmentWithPicture(
+      { extractAttachment: this.extractAttachment!, pictures: this.pictures },
+      {
+        externalId,
+        data: download.data,
+        mimeType,
+        maxTextLength: this.attachmentConfig.maxTextLength,
+        copyOnly: content === "pictures",
+      },
+    );
+    if (describe) {
+      const description = day.describe(msg);
+      return [buildMediaAttachmentDocument(day.parent, filename, { ...childMeta, description })];
+    }
+    if (content === "pictures") return [];
+    if (!result) return "failed";
+    if (result.noText) return [];
+    if (result.extra?.ocrIncomplete !== true) {
+      this.advanceMediaLifecycle(msg, { kind: "extracted" });
+    }
+    return buildAttachmentDocuments(day.parent, filename, result, childMeta);
+  }
+
+  /** The documents of a day's conversation. */
+  private dayDocuments(
+    chatJid: string,
+    date: string,
+    messages: StoredMessage[],
+    { chats, contacts, lidPhoneMap, contactIndex }: DayNames,
+    vocabularyEnabled: boolean,
+  ): DocumentInput[] {
+    // Quoted messages that are not among the day's own are looked up in
+    // the archive, so a reply can name the day its parent sits in. A parent
+    // older than the cutoff has no document to point at.
+    const dayIds = new Set(messages.map((message) => message.id));
+    const quotedIds = [
+      ...new Set(
+        messages.flatMap((message) =>
+          message.quotedId && !dayIds.has(message.quotedId) ? [message.quotedId] : [],
+        ),
+      ),
+    ];
+    const quotedElsewhere = new Map(
+      [...this.store.locateMessages(chatJid, quotedIds)].filter(
+        ([, location]) => location.timestamp >= this.cutoffTimestamp,
+      ),
+    );
+    return normalizeDayChatParts(
+      chatJid,
+      date,
+      messages,
+      chats.get(chatJid),
+      contacts,
+      this.providerId,
+      this.id,
+      lidPhoneMap,
+      contactIndex,
+      vocabularyEnabled,
+      quotedElsewhere,
+    );
   }
 
   async sync(cursor: SyncCursor | null, opts?: SyncOptions): Promise<SyncResult> {
@@ -322,12 +604,6 @@ export class WhatsAppMessagesSource {
       phase: state.phase,
     });
 
-    // If a cutoff is configured, compute the cutoff timestamp (seconds)
-    // so we can skip old messages before normalization.
-    const cutoffTimestamp = this.dataCutoff
-      ? Math.ceil(new Date(this.dataCutoff).getTime() / 1000)
-      : null;
-
     const documents: DocumentInput[] = [];
     let maxTimestamp = state.lastTimestamp;
     let skippedKeys = 0;
@@ -347,9 +623,7 @@ export class WhatsAppMessagesSource {
       if (messages.length === 0) continue;
 
       // Pre-filter: skip messages older than the cutoff before normalization
-      const filtered = cutoffTimestamp
-        ? messages.filter((m) => m.timestamp >= cutoffTimestamp)
-        : messages;
+      const filtered = messages.filter((m) => m.timestamp >= this.cutoffTimestamp);
 
       if (filtered.length === 0) {
         skippedKeys++;
@@ -387,37 +661,14 @@ export class WhatsAppMessagesSource {
         contactIndex,
       );
 
-      // Quoted messages that are not among the day's own are looked up in
-      // the archive, so a reply can name the day its parent sits in. A parent
-      // older than the cutoff has no document to point at.
-      const dayIds = new Set(filtered.map((message) => message.id));
-      const quotedIds = [
-        ...new Set(
-          filtered.flatMap((message) =>
-            message.quotedId && !dayIds.has(message.quotedId) ? [message.quotedId] : [],
-          ),
-        ),
-      ];
-      const quotedElsewhere = new Map(
-        [...this.store.locateMessages(chatJid, quotedIds)].filter(
-          ([, location]) => !cutoffTimestamp || location.timestamp >= cutoffTimestamp,
-        ),
-      );
-
       // One document, or several parts for a day too long for one. Attachments
       // hang under the day's first document, whose id is the day's own.
-      const dayDocs = normalizeDayChatParts(
+      const dayDocs = this.dayDocuments(
         chatJid,
         date,
         filtered,
-        chat,
-        contacts,
-        this.providerId,
-        this.id,
-        lidPhoneMap,
-        contactIndex,
+        { chats, contacts, lidPhoneMap, contactIndex },
         vocabularyEnabled,
-        quotedElsewhere,
       );
       const doc = dayDocs[0];
 
@@ -432,15 +683,7 @@ export class WhatsAppMessagesSource {
         doc,
         filtered,
         mediaBudget,
-        (msg) =>
-          describeWhatsAppPicture(
-            msg,
-            { title: doc.title, date },
-            chat,
-            contacts,
-            lidPhoneMap,
-            contactIndex,
-          ),
+        pictureDescriber(chatJid, date, doc, { chats, contacts, lidPhoneMap, contactIndex }),
         this.store.attachmentDocuments(chatJid, date),
         (msg, docs) =>
           this.store.recordAttachmentDocuments(
@@ -660,17 +903,7 @@ export class WhatsAppMessagesSource {
       const seq = numberOf(msg, file);
       const attachmentId = deriveAttachmentStableId(filename, fileLength, mimeType, seq);
       const externalId = attachmentDocumentIds(parentDoc.externalId, attachmentId)[0]!;
-      const childMeta = {
-        mimeType,
-        sizeBytes: fileLength,
-        seq,
-        // The parent is a whole day of chat, so its timestamps bound the day
-        // rather than dating this file. Stamp the message that carried it,
-        // or every attachment sent that day sorts as if it arrived with the
-        // first message — and evidence shared in the evening reads as older
-        // than a document from that afternoon.
-        occurredAt: new Date(msg.timestamp * 1000).toISOString(),
-      };
+      const childMeta = childMetaOf(msg, file, seq);
       const info = (reason?: AttachmentInfo["reason"]): void => {
         attachmentInfos.push({
           filename,
@@ -707,7 +940,7 @@ export class WhatsAppMessagesSource {
       }
 
       // No decryption descriptors → unfetchable; terminal.
-      if (!msg.media!.mediaKey || (!msg.media!.url && !msg.media!.directPath)) {
+      if (!hasDownloadKeys(msg)) {
         info("download-failed");
         this.advanceMediaLifecycle(msg, { kind: "terminal", error: "no-decryption-keys" });
         continue;
