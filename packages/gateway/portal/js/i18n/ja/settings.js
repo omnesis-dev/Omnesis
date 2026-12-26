@@ -779,6 +779,8 @@ export const settings = {
   "settings.models.caption.describeExisting": "既存の画像の説明も書く",
   "settings.models.caption.describeExistingHint": "オフの場合は、新しい画像だけに説明が書かれます。",
   "settings.models.caption.progress": { other: "{images}枚中{described}枚の説明を作成済み" },
+  "settings.models.caption.againProgress": "説明を書き直しています：{images}枚中{done}枚完了",
+  "settings.models.caption.againKeeps": "新しい説明ができるまで、各画像の以前の説明がそのまま使われます。",
   "settings.models.caption.ready": { other: "{images}枚の画像の説明を作成済み" },
   "settings.models.caption.nothing": { other: "{images}枚の画像については、モデルから説明することがありませんでした。" },
   "settings.models.caption.failed": { other: "モデルは{images}枚の画像の説明を書けませんでした。" },

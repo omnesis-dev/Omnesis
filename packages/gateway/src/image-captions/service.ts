@@ -77,6 +77,8 @@ export interface ImageCaptionDetails extends ImageCaptionStatus {
   /** Whether pictures kept before the model was chosen are described too. */
   describeExisting: boolean;
   waiting: number;
+  /** Those of `waiting` the owner asked to describe again; what they have serves meanwhile. */
+  again: number;
   failed: number;
 }
 
@@ -175,9 +177,8 @@ export class ImageCaptionService {
   details(): ImageCaptionDetails {
     const resolved = this.deps.resolveAssigned();
     const assigned = this.assigned(resolved);
-    const { images, described, nothing, failed, waiting } = (this.counts ??= this.state.counts(
-      assigned ? this.arrivedSince() : null,
-    ));
+    const { images, described, nothing, failed, waiting, again } = (this.counts ??=
+      this.state.counts(assigned ? this.arrivedSince() : null));
     const recipient = assigned ? recipientOf(resolved) : null;
     const base = {
       images,
@@ -185,6 +186,7 @@ export class ImageCaptionService {
       nothing,
       failed,
       waiting: assigned ? waiting : 0,
+      again: assigned ? again : 0,
       model: this.deps.assignmentValue(),
       describeExisting: this.deps.describeExisting(),
       ...(recipient === null ? {} : { recipient }),

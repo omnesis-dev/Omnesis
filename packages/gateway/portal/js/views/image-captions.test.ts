@@ -118,6 +118,15 @@ describe("Image descriptions on the Models tab", () => {
     expect(host.textContent).toContain("The model had nothing to say about 3 images.");
   });
 
+  it("says that descriptions stay while every picture is described again", async () => {
+    api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
+    api.getImageCaptions.mockResolvedValue(captions({ state: "describing", images: 10, described: 0, waiting: 10, again: 10 }));
+    await open();
+    expect(host.textContent).toContain("Describing again: 0 of 10 done");
+    expect(host.textContent).toContain("Each picture keeps its earlier description until the new one is written.");
+    expect(host.textContent).not.toContain("images described");
+  });
+
   it("counts only the pictures it is asked for while existing ones are left out", async () => {
     api.getModelsOverview.mockResolvedValue(overview({ assigned: true }));
     api.getImageCaptions.mockResolvedValue(captions({ state: "describing", described: 2, waiting: 2, describeExisting: false }));

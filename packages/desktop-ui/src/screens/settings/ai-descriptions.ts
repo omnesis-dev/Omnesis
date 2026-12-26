@@ -25,6 +25,8 @@ const imageCaptions = z.looseObject({
   nothing: z.number().default(0),
   failed: z.number().default(0),
   waiting: z.number().default(0),
+  /** Pictures being described again, whose earlier descriptions still serve. */
+  again: z.number().default(0),
   reason: z.string().nullish(),
   model: z.string().nullish(),
   /** Who receives the small copies, when the model runs outside the library's computer. */
@@ -48,7 +50,11 @@ function progressOf({ described, nothing, failed, waiting, images }: State) {
 /** How many of the kept copies have a description, in one line. */
 export function descriptionProgress(app: App, state: State | undefined): string | undefined {
   if (state?.state === "describing") {
-    return `${app.formats.number(state.described)} of ${pictures(app, progressOf(state).total, "image")} described`;
+    const { done, total } = progressOf(state);
+    if (state.again > 0) {
+      return `Describing again: ${app.formats.number(done)} of ${app.formats.number(total)} done`;
+    }
+    return `${app.formats.number(state.described)} of ${pictures(app, total, "image")} described`;
   }
   if (state?.state !== "ready") return undefined;
   return state.images === 0
@@ -142,6 +148,7 @@ export class ImageDescriptions extends Model {
     const { done, total } = progressOf(state);
     const newOnly = state.describeExisting === false;
     const notes = [
+      state.again > 0 && "Each picture keeps its earlier description until the new one is written.",
       state.images === 0 && "New pictures get one as they sync.",
       newOnly && "Only pictures that arrived after you chose a model are described.",
       state.nothing > 0 &&
