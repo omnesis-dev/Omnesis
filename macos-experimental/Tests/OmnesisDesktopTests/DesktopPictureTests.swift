@@ -30,6 +30,12 @@ final class DesktopPictureTests: XCTestCase {
                 + "Your library sends the small copies to ai.example.com, which runs vision-chat. " + PictureCopy.writtenByAI
         )
         XCTAssertEqual(DesktopImageDescriptions.notes(ImageCaptionsStatus(state: .ready, described: 3, images: 3)), PictureCopy.writtenByAI)
+        let again = ImageCaptionsStatus(state: .describing, images: 10, waiting: 10, again: 10)
+        XCTAssertEqual(DesktopImageDescriptions.progress(again), "Describing again: 0 of 10 done")
+        XCTAssertEqual(
+            DesktopImageDescriptions.notes(again),
+            "Each picture keeps its earlier description until the new one is written. " + PictureCopy.writtenByAI
+        )
         XCTAssertNil(DesktopImageDescriptions.progress(ImageCaptionsStatus(state: .off, images: 3)))
         XCTAssertNil(DesktopImageDescriptions.progress(nil))
     }
@@ -38,6 +44,7 @@ final class DesktopPictureTests: XCTestCase {
         let expected = [
             "off": "Older pictures",
             "describing": "412 of \(3410.formatted()) images described",
+            "again": "Describing again: 0 of 10 done",
             "ready": "\(3391.formatted()) images described",
             "unavailable": "The model server at 127.0.0.1:9001 is not answering.",
         ]
@@ -200,6 +207,7 @@ final class DesktopPictureTests: XCTestCase {
     private static let states = [
         ("off", #"{"state":"off","images":3410}"#),
         ("describing", describing),
+        ("again", #"{"state":"describing","model":"home/vision-chat","described":0,"images":10,"describeExisting":true,"waiting":10,"again":10}"#),
         ("ready", #"{"state":"ready","model":"home/vision-chat","described":3391,"nothing":17,"images":3410,"describeExisting":true,"failed":2}"#),
         ("unavailable", #"{"state":"unavailable","images":3410,"reason":"The model server at 127.0.0.1:9001 is not answering."}"#),
     ]

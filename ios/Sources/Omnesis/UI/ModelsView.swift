@@ -258,6 +258,7 @@ struct ModelsView: View {
         }
         guard !Task.isCancelled, overviewRefreshGate.isCurrent(ticket) else { return }
         loading = false
+        await refreshDescriptions()
     }
 
     /// Refresh one visible-screen snapshot using the currently paired gateway.
@@ -270,6 +271,12 @@ struct ModelsView: View {
         overview = fresh
         let status = store.statusSnapshot
         if status?.imageSearch?.state == .indexing || status?.imageCaptions?.state == .describing { await store.refreshGatewayStats() }
+        await refreshDescriptions()
+    }
+
+    /// While pictures are described, the list also needs what only the detail says.
+    private func refreshDescriptions() async {
+        if store.statusSnapshot?.imageCaptions?.state == .describing { await pictureWork?.refresh() }
     }
 }
 

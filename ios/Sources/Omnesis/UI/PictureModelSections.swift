@@ -81,6 +81,7 @@ struct ImageDescriptionProgressRows: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 4) {
+                if status.again > 0 { Text(PictureCopy.againKeeps) }
                 if status.nothing > 0 { Text(PictureCopy.nothingToSay(status.nothing)) }
                 if status.failed > 0 { Text(PictureCopy.couldNotDescribe(status.failed)) }
                 if status.describeExisting == false, status.state == .describing || status.state == .ready {
@@ -258,6 +259,7 @@ enum PictureWorkPreview {
         ImageCaptionsStatus(state: .off, images: 0),
         ImageCaptionsStatus(state: .off, images: 3410),
         describing,
+        ImageCaptionsStatus(state: .describing, described: 0, images: 3410, model: "studio/vision-chat-2", waiting: 3410, again: 3410),
         ImageCaptionsStatus(state: .ready, described: 3391, images: 3410, nothing: 17, model: "studio/vision-chat-2", failed: 2),
         ImageCaptionsStatus(state: .unavailable, described: 412, images: 3410, reason: "Studio could not be reached."),
     ]

@@ -70,6 +70,9 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     public let recipient: String?
     public let describeExisting: Bool?
     public let waiting: Int
+    /// Those of `waiting` being described again. What was written about them
+    /// before serves until its successor is there.
+    public let again: Int
     public let failed: Int
 
     public init(
@@ -82,6 +85,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         recipient: String? = nil,
         describeExisting: Bool? = nil,
         waiting: Int = 0,
+        again: Int = 0,
         failed: Int = 0
     ) {
         self.state = state
@@ -93,11 +97,12 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         self.recipient = recipient
         self.describeExisting = describeExisting
         self.waiting = waiting
+        self.again = again
         self.failed = failed
     }
 
     private enum CodingKeys: String, CodingKey {
-        case state, described, images, nothing, reason, model, recipient, describeExisting, waiting, failed
+        case state, described, images, nothing, reason, model, recipient, describeExisting, waiting, again, failed
     }
 
     /// A state this build does not know reads as `unavailable`: the feature is
@@ -113,6 +118,7 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
         recipient = values.lenient(String.self, forKey: .recipient)
         describeExisting = values.lenient(Bool.self, forKey: .describeExisting)
         waiting = values.lenient(Int.self, forKey: .waiting) ?? 0
+        again = values.lenient(Int.self, forKey: .again) ?? 0
         failed = values.lenient(Int.self, forKey: .failed) ?? 0
     }
 
@@ -121,6 +127,14 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     public var recipientLine: String? {
         guard let recipient, let model else { return nil }
         return String(localized: "Your gateway sends the small copies to \(recipient), which runs \(model).")
+    }
+
+    /// This summary from `GET /status`, or the fuller reading of the same work
+    /// when one is at hand: only that one tells pictures being described again
+    /// from pictures without a description.
+    func detailed(by detail: ImageCaptionsStatus?) -> ImageCaptionsStatus {
+        guard state == .describing, let detail, detail.state == .describing else { return self }
+        return detail
     }
 
     /// The pictures the model answered or failed on.
@@ -146,6 +160,8 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
             guard images > 0 else { return String(localized: "No small copies yet. New pictures get one as they sync.") }
             return PictureCopy.existingPictures(images) + " "
                 + String(localized: "You choose whether they are described too when you choose a model.")
+        case .describing where again > 0:
+            return String(localized: "Describing again: \(done.formatted()) of \(total.formatted()) done")
         case .describing:
             return String(localized: "\(described.formatted()) of \(total.formatted()) images described")
         case .ready:

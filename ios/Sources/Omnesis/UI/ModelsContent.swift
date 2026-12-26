@@ -145,7 +145,8 @@ struct ModelsContent: View {
         case ImageSearchProgressRows.role:
             imageSearch.flatMap { $0.state == .indexing || $0.state == .ready ? $0.summary : nil }
         case PictureModelSections.describerRole:
-            imageDescriptions.flatMap { $0.state == .describing || $0.state == .ready ? $0.summary : nil }
+            imageDescriptions?.detailed(by: pictureWork?.descriptions)
+                .flatMap { $0.state == .describing || $0.state == .ready ? $0.summary : nil }
         default: nil
         }
     }

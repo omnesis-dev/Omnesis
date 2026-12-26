@@ -128,6 +128,22 @@ final class PictureWireTests: XCTestCase {
         XCTAssertEqual(newOnly.fraction, 0.5)
     }
 
+    func testDescribingAgainDoesNotReadAsIfDescriptionsHadGone() throws {
+        let again = try decode(ImageCaptionsStatus.self, """
+        {"state":"describing","described":0,"images":10,"waiting":10,"again":10,"failed":0}
+        """)
+        XCTAssertEqual(again.summary, "Describing again: 0 of 10 done")
+        XCTAssertEqual(
+            PictureCopy.againKeeps, "Each picture keeps its earlier description until the new one is written."
+        )
+        let summary = ImageCaptionsStatus(state: .describing, described: 0, images: 10)
+        XCTAssertEqual(summary.detailed(by: again), again)
+        XCTAssertEqual(summary.detailed(by: nil), summary)
+        XCTAssertEqual(summary.detailed(by: ImageCaptionsStatus(state: .off, images: 10)), summary)
+        let ready = ImageCaptionsStatus(state: .ready, described: 10, images: 10)
+        XCTAssertEqual(ready.detailed(by: again), ready, "a finished run is not hidden by an older reading")
+    }
+
     func testAModelAndTheExistingPicturesAreChosenInOneChange() async throws {
         let session = Session(["/admin/config": "{}"])
         try await admin(session).assignDescriber("anthropic/claude-example", describeExisting: false)

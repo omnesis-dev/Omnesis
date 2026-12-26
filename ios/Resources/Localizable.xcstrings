@@ -38745,6 +38745,64 @@
         }
       }
     },
+    "Describing again: %@ of %@ done": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneute Beschreibung: %1$@ von %2$@ fertig"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Describiendo de nuevo: %1$@ de %2$@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nouvelle description en cours : %1$@ sur %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova descrizione in corso: %1$@ di %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "説明を書き直しています：%2$@枚中%1$@枚完了"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 설명하는 중: %2$@개 중 %1$@개 완료"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descrevendo de novo: %1$@ de %2$@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Повторное описание: готово %1$@ из %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在重新描述：已完成 %1$@/%2$@"
+          }
+        }
+      }
+    },
     "Descriptions are written by AI and can be wrong. They are always marked as such.": {
       "localizations": {
         "de": {
@@ -41235,6 +41293,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "每个决定都会用服务的公钥验证。"
+          }
+        }
+      }
+    },
+    "Each picture keeps its earlier description until the new one is written.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jedes Bild behält seine bisherige Beschreibung, bis die neue geschrieben ist."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada imagen conserva su descripción anterior hasta que se escribe la nueva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chaque image garde sa description précédente jusqu’à ce que la nouvelle soit écrite."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ogni immagine conserva la descrizione precedente finché non viene scritta quella nuova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新しい説明ができるまで、各画像の以前の説明がそのまま使われます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "새 설명이 작성될 때까지 각 이미지의 이전 설명이 그대로 유지됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cada imagem mantém a descrição anterior até a nova ser escrita."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Прежнее описание каждого изображения сохраняется, пока не будет написано новое."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在新描述写好之前，每张图片会保留原来的描述。"
           }
         }
       }

@@ -23,6 +23,7 @@ enum DesktopImageDescriptions {
     /// What the progress alone does not say.
     static func notes(_ status: ImageCaptionsStatus) -> String? {
         let notes = [
+            status.again > 0 ? PictureCopy.againKeeps : nil,
             status.nothing > 0 ? PictureCopy.nothingToSay(status.nothing) : nil,
             status.failed > 0 ? PictureCopy.couldNotDescribe(status.failed) : nil,
             status.describeExisting == false ? PictureCopy.newPicturesOnly : nil,

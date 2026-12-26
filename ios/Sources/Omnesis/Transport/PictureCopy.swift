@@ -35,6 +35,10 @@ public enum PictureCopy {
         String(localized: "Only pictures that arrived after you chose a model are described.")
     }
 
+    public static var againKeeps: String {
+        String(localized: "Each picture keeps its earlier description until the new one is written.")
+    }
+
     /// Said before a model outside the gateway's machine is given the pictures.
     public static func remoteDescriber(_ recipient: String) -> String {
         String(localized: """
