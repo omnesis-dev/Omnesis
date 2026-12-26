@@ -1,5 +1,14 @@
 # @omnesis/provider-google
 
+## 0.10.5
+
+### Patch Changes
+
+- @omnesis/config@0.10.5
+  - @omnesis/core@0.10.5
+  - @omnesis/source-sdk@0.10.5
+  - @omnesis/types@0.10.5
+
 ## 0.10.4
 
 ### Patch Changes
