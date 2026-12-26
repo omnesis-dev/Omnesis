@@ -53,6 +53,8 @@ const ASSIGNED_SINCE = "captions_assigned_since";
 const AGAIN_SINCE = "captions_again_since";
 /** Set while pictures done before then are still being marked. */
 const AGAIN_MARKING = "captions_again_marking";
+/** The value of {@link AGAIN_MARKING} while only the failed ones are marked. */
+const FAILED_ONLY = "failed";
 
 /** Calls that ended in an error before a picture is left alone. */
 const MAX_ATTEMPTS = 3;
@@ -271,6 +273,12 @@ export class CaptionState {
     })();
   }
 
+  /** Ask again only for the pictures the model could not describe. */
+  askFailedAgain(): void {
+    // Every picture is being asked for already, those among them.
+    if (this.read(AGAIN_MARKING) === null) this.write(AGAIN_MARKING, FAILED_ONLY);
+  }
+
   /** From when on a description answers the last request to describe them again; '' when there was none. */
   againSince(): string {
     return this.read(AGAIN_SINCE) ?? "";
@@ -278,15 +286,20 @@ export class CaptionState {
 
   /** Mark up to `limit` pictures the owner asked for again; false once all are. */
   markAgain(limit: number): boolean {
-    if (this.read(AGAIN_MARKING) === null) return false;
-    const { changes } = this.db
-      .prepare(
-        `UPDATE image_descriptions SET state = 'again', attempts = 0
-          WHERE document_id IN (
-            SELECT document_id FROM image_descriptions
-             WHERE state IN ('described', 'nothing', 'failed') AND marked_at <= ? LIMIT ?)`,
-      )
-      .run(this.againSince(), limit);
+    const marking = this.read(AGAIN_MARKING);
+    if (marking === null) return false;
+    const mark = (which: string, ...values: unknown[]) =>
+      this.db
+        .prepare(
+          `UPDATE image_descriptions SET state = 'again', attempts = 0
+            WHERE document_id IN (
+              SELECT document_id FROM image_descriptions WHERE ${which} LIMIT ?)`,
+        )
+        .run(...values, limit);
+    const { changes } =
+      marking === FAILED_ONLY
+        ? mark("state = 'failed'")
+        : mark("state IN ('described', 'nothing', 'failed') AND marked_at <= ?", this.againSince());
     if (changes > 0) return true;
     this.write(AGAIN_MARKING, null);
     return false;

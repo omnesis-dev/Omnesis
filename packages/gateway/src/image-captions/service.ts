@@ -80,6 +80,8 @@ export interface ImageCaptionDetails extends ImageCaptionStatus {
   /** Those of `waiting` the owner asked to describe again; what they have serves meanwhile. */
   again: number;
   failed: number;
+  /** The failed ones can be tried again on their own. */
+  retriesFailed: true;
 }
 
 export interface ImageCaptionDeps {
@@ -169,6 +171,12 @@ export class ImageCaptionService {
     this.configChanged();
   }
 
+  /** Try the pictures the model could not describe once more. */
+  retryFailed(): void {
+    this.state.askFailedAgain();
+    this.configChanged();
+  }
+
   status(): ImageCaptionStatus {
     const { state, described, images, nothing, reason } = this.details();
     return { state, described, images, nothing, ...(reason === undefined ? {} : { reason }) };
@@ -189,6 +197,7 @@ export class ImageCaptionService {
       again: assigned ? again : 0,
       model: this.deps.assignmentValue(),
       describeExisting: this.deps.describeExisting(),
+      retriesFailed: true as const,
       ...(recipient === null ? {} : { recipient }),
     };
     if (!assigned) return { ...base, state: "off" };

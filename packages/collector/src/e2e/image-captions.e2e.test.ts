@@ -274,6 +274,7 @@ describe("image descriptions", () => {
       again: 0,
       model: "vision/sees",
       describeExisting: true,
+      retriesFailed: true,
     });
   });
 
@@ -328,6 +329,14 @@ describe("image descriptions", () => {
   test("a restart asks about no picture again, and describing all again asks about each", async () => {
     server.seen.length = 0;
     await harness.restartGateway();
+    await reaches({ state: "ready", described: 2 });
+    expect(server.seen).toEqual([]);
+
+    // Nothing failed, so there is nothing to try again; a request it does not know starts nothing.
+    const only = (which: string) =>
+      call(`/admin/image-captions/redescribe?only=${which}`, { method: "POST" });
+    expect((await only("some")).status).toBe(400);
+    expect((await only("failed")).status).toBe(202);
     await reaches({ state: "ready", described: 2 });
     expect(server.seen).toEqual([]);
 

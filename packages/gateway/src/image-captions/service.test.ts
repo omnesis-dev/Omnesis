@@ -223,6 +223,7 @@ describe("describing", () => {
       again: 0,
       model: "local/vision-1",
       describeExisting: true,
+      retriesFailed: true,
     });
   });
 
@@ -514,6 +515,27 @@ describe("a backend that fails", () => {
     service.configChanged();
     await quiet();
     expect(model.shown.filter((n) => n === 2)).toHaveLength(3);
+
+    // Asked for by the owner, it is tried again alone.
+    model.replies.delete(2);
+    model.shown.length = 0;
+    service.retryFailed();
+    await vi.waitFor(() => expect(textOf(ids[1]!)).toBe("Scene 2 by vision-1."));
+    await settled();
+    expect(model.shown).toEqual([2]);
+    expect(service.details()).toMatchObject({ described: 3, failed: 0, again: 0 });
+  });
+
+  test("trying the failed ones again never narrows a request for every picture", async () => {
+    for (let n = 1; n <= 2; n++) picture(`p${n}`, n);
+    begin();
+    await settled();
+    model.shown.length = 0;
+    await laterMillisecond();
+    service.redescribe();
+    service.retryFailed();
+    await vi.waitFor(() => expect([...model.shown].sort()).toEqual([1, 2]));
+    await settled();
   });
 
   test("pictures set aside do not hold back those asked for again", async () => {
