@@ -219,14 +219,27 @@ describe("the journey stage", () => {
   it("fails on a control that does nothing", async () => {
     application.add("broken", 100);
     application.dead.add("broken");
-    await expect(stage.click("broken")).rejects.toThrow('Clicking "broken" did nothing.');
+    const hasty = new Stage(automation, application, folder, undefined, 300);
+    await expect(hasty.click("broken")).rejects.toThrow('Clicking "broken" did nothing.');
+  });
+
+  it("waits for a control that reacts late, and tells how long it took", async () => {
+    application.add("late", 100);
+    const press = application.click.bind(application);
+    vi.spyOn(application, "click").mockImplementation((x, y) => {
+      setTimeout(() => void press(x, y), 3_100);
+      return Promise.resolve();
+    });
+    await stage.click("late");
+    expect(stage.slow).toEqual([expect.stringMatching(/^"late" took \d+ ms to react$/u)]);
   });
 
   it("fails on a control that something else covers", async () => {
     application.add("under", 100);
     const cover = application.add("cover", 100);
     application.dead.add("cover");
-    await expect(stage.click("under")).rejects.toThrow("did nothing");
+    const hasty = new Stage(automation, application, folder, undefined, 300);
+    await expect(hasty.click("under")).rejects.toThrow("did nothing");
     expect(application.events.some((event) => event.node === cover.id)).toBe(false);
   });
 

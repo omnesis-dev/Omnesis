@@ -18,8 +18,12 @@ const SCROLLS = 25;
 const TITLE_BAR = 20;
 /** A click this close to the window's end could land on the taskbar below it. */
 const EDGE = 16;
-/** How long a click may take to show that it did something. */
-const REACTION_MS = 3_000;
+/** How long a click may take to show that it did something. A computer can stall for some seconds. */
+const REACTION_MS = 10_000;
+/** A click that takes longer than this to show is worth knowing about. */
+const SLOW_MS = 3_000;
+/** How long a list gets to load before the page is searched for what it does not show. */
+const LOAD_MS = 3_000;
 /** GTK says this of a session without a desktop portal, then opens the link without one. */
 const NO_PORTAL = /Not a supported version of the OpenURI portal: 0$/u;
 
@@ -49,10 +53,20 @@ export class Stage {
   readonly #input: Input;
   readonly #pictures: string;
   readonly #outside: Outside | undefined;
+  readonly #reactionMs: number;
+  /** Clicks that worked, but took long to show it. */
+  readonly slow: string[] = [];
   #picture = 0;
   #ended = false;
 
-  constructor(automation: Automation, input: Input, pictures: string, outside?: Outside) {
+  constructor(
+    automation: Automation,
+    input: Input,
+    pictures: string,
+    outside?: Outside,
+    reactionMs = REACTION_MS,
+  ) {
+    this.#reactionMs = reactionMs;
     this.#automation = automation;
     this.#input = input;
     this.#pictures = pictures;
@@ -251,8 +265,7 @@ export class Stage {
   /** The place with this title inside a node, such as a row of a table, which may be further down. */
   async part(name: string, title: string): Promise<string> {
     await this.see(name);
-    // A list that still loads is short, so it gets a moment before the page is searched.
-    const loaded = Date.now() + REACTION_MS;
+    const loaded = Date.now() + LOAD_MS;
     const deadline = Date.now() + 2 * WAIT_MS;
     let turns = 0;
     while (Date.now() < deadline) {
@@ -323,11 +336,14 @@ export class Stage {
     const shape = outline(await this.look());
     const { x, y } = await this.#onScreen(centre(bounds));
     await this.#input.click(x, y, options.button, options.count);
-    const deadline = Date.now() + REACTION_MS;
-    while (Date.now() < deadline) {
+    const clicked = Date.now();
+    while (Date.now() < clicked + this.#reactionMs) {
       const events = await this.#automation.events(before.length);
-      if (events.some((event) => event.node === node.id)) return;
-      if (outline(await this.look()) !== shape) return;
+      if (events.some((event) => event.node === node.id) || outline(await this.look()) !== shape) {
+        const taken = Date.now() - clicked;
+        if (taken > SLOW_MS) this.slow.push(`"${name}" took ${taken} ms to react`);
+        return;
+      }
       await delay(LOOK_MS);
     }
     throw new Error(`Clicking "${name}"${options.part ? ` (${options.part})` : ""} did nothing.`);

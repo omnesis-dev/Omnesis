@@ -160,6 +160,7 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
       failure = error instanceof Error ? error.message : String(error);
       await stage.picture("failed").catch(() => undefined);
     }
+    for (const click of stage.slow) print(`slow     ${journey.id}: ${click}`);
   } catch (error) {
     failure = error instanceof Error ? error.message : String(error);
   }
