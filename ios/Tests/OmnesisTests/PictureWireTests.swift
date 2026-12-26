@@ -321,13 +321,13 @@ final class PictureWireTests: XCTestCase {
         XCTAssertNotNil(inbound.preview)
     }
 
+    private struct Asked: Decodable, Equatable {
+        let ids: [String]
+        let summary: Bool
+    }
+
     /// Answers as the gateway does: only the full reply carries what a model wrote.
     private final class BulkGateway: URLSessionLike, @unchecked Sendable {
-        struct Asked: Decodable, Equatable {
-            let ids: [String]
-            let summary: Bool
-        }
-
         private let lock = NSLock()
         private var stored: [Asked] = []
         private let fullStatus: Int
@@ -366,12 +366,12 @@ final class PictureWireTests: XCTestCase {
         let plain = try await client.documentPictures(ids: ["photo-1", "mail-1"])
         XCTAssertEqual(Array(plain.previews.keys), ["photo-1"])
         XCTAssertTrue(plain.captions.isEmpty)
-        XCTAssertEqual(gateway.asked, [.init(ids: ["photo-1", "mail-1"], summary: true)])
+        XCTAssertEqual(gateway.asked, [Asked(ids: ["photo-1", "mail-1"], summary: true)])
 
         let described = try await client.documentPictures(ids: ["photo-1", "mail-1"], described: true)
         XCTAssertEqual(described.previews, plain.previews)
         XCTAssertEqual(described.captions, ["photo-1": DocumentCaption(text: "A lake.", model: "m")])
-        XCTAssertEqual(gateway.asked.last, .init(ids: ["photo-1"], summary: false))
+        XCTAssertEqual(gateway.asked.last, Asked(ids: ["photo-1"], summary: false))
     }
 
     func testPicturesStandWhenTheirDescriptionsCannotBeRead() async throws {
