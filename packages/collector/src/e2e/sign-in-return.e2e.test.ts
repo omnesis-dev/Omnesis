@@ -587,7 +587,7 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
     try {
       const { items } = await call<{ items: Array<{ spec: unknown }> }>("/admin/credentials");
       const specs = JSON.stringify(items);
-      expect(specs).toContain("http://localhost:3000/oauth2callback");
+      expect(specs).toContain("http://localhost:3002/oauth2callback");
       expect(specs).not.toContain(RETURN_ADDRESSES_FIELD);
       expect(specs).not.toContain("{returnAddresses}");
       expect(specs).not.toContain(DEFAULT_SIGN_IN_PAGE);
