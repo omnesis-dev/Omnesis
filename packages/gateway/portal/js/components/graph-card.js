@@ -7,14 +7,15 @@ import { useState, useEffect } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 import { getDocumentGraph } from "../api.js";
 import { buildTimeline } from "../lib/graph-timeline.js";
-import { TimelineColumn } from "./timeline.js";
+import { useDocumentPreviews } from "../lib/document-previews.js";
+import { TimelineColumn, timelineDocumentIds } from "./timeline.js";
 import {
   isOpenableExternalUrl,
   sourceLabel,
-  sourceIcon,
 } from "../lib/format.js";
 import { FileTypeIcon } from "../lib/file-type-icons.js";
-import { PreviewThumbnail } from "./document-preview.js";
+import { DocumentIcon } from "./document-icon.js";
+import { PreviewThumbnail, previewSrc } from "./document-preview.js";
 import { renderResolvedPersonMini, groupPeopleByPerson } from "../lib/person-card.js";
 import { cursorPageBoundaryState, LoadMore } from "./load-more.js";
 import { t } from "../lib/i18n.js";
@@ -317,6 +318,8 @@ function TimelineTabBody({ documentId }) {
     return () => { cancelled = true; };
   }, [documentId]);
 
+  const previews = useDocumentPreviews(timelineDocumentIds(state.events));
+
   if (state.status === "loading") {
     return html`<div class="graph-card-tab-body"><${Loading} label=${t("content.graphCard.loadingTimeline")} /></div>`;
   }
@@ -325,7 +328,7 @@ function TimelineTabBody({ documentId }) {
   }
   return html`
     <div class="graph-card-tab-body graph-card-timeline">
-      <${TimelineColumn} events=${state.events} />
+      <${TimelineColumn} events=${state.events} previews=${previews} />
     </div>
   `;
 }
@@ -417,12 +420,17 @@ function AttachmentRow({ info, child }) {
         </span>
         ${titleNode}
       </div>
-      <div class=${child?.preview ? "graph-row-sub graph-row-sub-thumb" : "graph-row-sub"}>
+      <div class=${rowSubClass(child?.preview)}>
         <span>${formatSize(info.size)}</span>
         <${AttachmentStatusPill} info=${info} hasChild=${!!child} />
       </div>
     </div>
   `;
+}
+
+/** The line under a row's title, indented to stay under it beside a picture or an icon. */
+function rowSubClass(preview) {
+  return previewSrc(preview) ? "graph-row-sub graph-row-sub-thumb" : "graph-row-sub";
 }
 
 // ─── Outbound resolved-doc rows ──────────────────────────────────────
@@ -437,10 +445,10 @@ function OutboundDocRow({ link }) {
   return html`
     <a class="graph-row graph-row-stacked graph-row-link" href=${"/portal/doc/" + encodeURIComponent(link.targetDocId)} onClick=${onClick}>
       <div class="graph-row-main">
-        ${link.targetSourceId && html`<span class="graph-row-icon">${sourceIcon(link.targetSourceId, { size: 16 })}</span>`}
+        ${link.targetSourceId && html`<span class="graph-row-icon"><${DocumentIcon} sourceId=${link.targetSourceId} preview=${link.preview ?? null} size=${16} /></span>`}
         <span class="graph-row-title">${title}</span>
       </div>
-      <div class="graph-row-sub">
+      <div class=${rowSubClass(link.preview)}>
         ${link.targetSourceId && html`<span>${sourceLabel(link.targetSourceId)}</span>`}
         ${linkType !== "references" && html`<span class="graph-row-edge-type">${linkType}</span>`}
       </div>
@@ -524,10 +532,10 @@ function InboundDocRow({ link }) {
   return html`
     <a class="graph-row graph-row-stacked graph-row-link" href=${"/portal/doc/" + encodeURIComponent(link.sourceDocId)} onClick=${onClick}>
       <div class="graph-row-main">
-        <span class="graph-row-icon">${sourceIcon(link.sourceSourceId, { size: 16 })}</span>
+        <span class="graph-row-icon"><${DocumentIcon} sourceId=${link.sourceSourceId} preview=${link.preview ?? null} size=${16} /></span>
         <span class="graph-row-title">${title}</span>
       </div>
-      <div class="graph-row-sub">
+      <div class=${rowSubClass(link.preview)}>
         <span>${sourceLabel(link.sourceSourceId)}</span>
         ${link.linkType && link.linkType !== "references" && html`<span class="graph-row-edge-type">${link.linkType}</span>`}
       </div>
@@ -547,10 +555,10 @@ function SimilarDocRow({ edge }) {
   return html`
     <a class="graph-row graph-row-stacked graph-row-link" href=${"/portal/doc/" + encodeURIComponent(edge.otherDocId)} onClick=${onClick}>
       <div class="graph-row-main">
-        ${edge.otherSourceId && html`<span class="graph-row-icon">${sourceIcon(edge.otherSourceId, { size: 16 })}</span>`}
+        ${edge.otherSourceId && html`<span class="graph-row-icon"><${DocumentIcon} sourceId=${edge.otherSourceId} preview=${edge.preview ?? null} size=${16} /></span>`}
         <span class="graph-row-title">${title}</span>
       </div>
-      <div class="graph-row-sub">
+      <div class=${rowSubClass(edge.preview)}>
         ${edge.otherSourceId && html`<span>${sourceLabel(edge.otherSourceId)}</span>`}
         <span class="graph-row-edge-type" title=${`Jaccard ${edge.jaccard.toFixed(2)}, df2=${edge.pairUniqueDf2}, containment=${edge.containmentMin.toFixed(2)}`}>${similarity}</span>
       </div>

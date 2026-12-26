@@ -48,7 +48,16 @@ export function documentRead(result) {
   return null;
 }
 
-export function createAgentToolRenderer({ sourceIcon = () => "📄", renderLoopRow } = {}) {
+/**
+ * `documentIcon(ref)` draws the mark in front of a document a step found. A
+ * host that can show the document's own picture supplies it; the source's
+ * icon stands in otherwise.
+ */
+export function createAgentToolRenderer({
+  sourceIcon = () => "📄",
+  documentIcon = (ref) => sourceIcon(ref.sourceId, { size: 11 }),
+  renderLoopRow,
+} = {}) {
   const loopRow =
     renderLoopRow ??
     ((loop) =>
@@ -157,7 +166,7 @@ export function createAgentToolRenderer({ sourceIcon = () => "📄", renderLoopR
               itemView=${(ref) => html`
                 <div class="agent-ephemeral-result">
                   <span class="agent-ephemeral-result-icon"
-                    >${sourceIcon(ref.sourceId, { size: 11 })}</span
+                    >${documentIcon(ref)}</span
                   >
                   <span class="agent-ephemeral-result-title">${ref.title || "Untitled"}</span>
                   ${loopChip(ref)}
@@ -204,7 +213,7 @@ export function createAgentToolRenderer({ sourceIcon = () => "📄", renderLoopR
               itemView=${(doc) => html`
                 <div class="agent-ephemeral-result">
                   <span class="agent-ephemeral-result-icon"
-                    >${sourceIcon(doc.sourceId, { size: 11 })}</span
+                    >${documentIcon(doc)}</span
                   >
                   <span class="agent-ephemeral-result-title">${doc.title || "Untitled"}</span>
                 </div>
@@ -257,7 +266,7 @@ export function createAgentToolRenderer({ sourceIcon = () => "📄", renderLoopR
     const titleNode = docRef
       ? html`<span class="agent-ephemeral-doc-title">
           <span class="agent-ephemeral-result-icon"
-            >${sourceIcon(docRef.sourceId, { size: 11 })}</span
+            >${documentIcon(docRef)}</span
           >
           <span>${docRef.title || "Untitled"}</span>
           ${loopChip(docRef)}
@@ -610,7 +619,7 @@ export function createAgentToolRenderer({ sourceIcon = () => "📄", renderLoopR
                   ? html`
                       <div class="agent-ephemeral-result">
                         <span class="agent-ephemeral-result-icon"
-                          >${sourceIcon(item.ref.sourceId, { size: 11 })}</span
+                          >${documentIcon(item.ref)}</span
                         >
                         <span class="agent-ephemeral-result-title"
                           >${item.ref.title || "Untitled"}</span

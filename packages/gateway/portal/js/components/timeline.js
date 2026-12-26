@@ -92,6 +92,18 @@ function buildAuthorColorMap(annotations) {
   return map;
 }
 
+/** Every document the timeline draws a row for, to look up their previews. */
+export function timelineDocumentIds(events) {
+  const ids = new Set();
+  for (const event of events ?? []) {
+    for (const row of [event, ...(event.attachments ?? [])]) {
+      const id = row.doc?.documentId ?? row.record?.boundDocumentId;
+      if (id) ids.add(id);
+    }
+  }
+  return [...ids];
+}
+
 /**
  * Top-level timeline view. Renders a vertical list of events with a
  * spine + day headers. Accepts an optional `annotations` prop:
@@ -119,7 +131,8 @@ function buildAuthorColorMap(annotations) {
  * document-detail Timeline tab uses that mode.
  *
  * `previews` (`{ [docId]: preview }`) shows a cited document's kept picture
- * above its quotes; a document absent from it keeps its text-only row.
+ * above its quotes, and a cited record shows the picture of the document it
+ * belongs to; a document absent from it keeps its text-only row.
  *
  * `hideRelations` (default false) overrides the filter and hides
  * the entire related section. Kept for old call sites that haven't
@@ -294,7 +307,7 @@ function EventBody({ event, isAttachment, annotations, hideRelations, visibleDoc
   // instead. Records never nest as attachments, so this only fires at
   // top level.
   if (!event.doc) {
-    return html`<${RecordBody} record=${event.record} time=${event.at} />`;
+    return html`<${RecordBody} record=${event.record} time=${event.at} preview=${previews?.[event.record?.boundDocumentId]} />`;
   }
   const { doc, people } = event;
   // Filter pipeline: `hideRelations` is the hard off-switch (kept for
@@ -429,7 +442,7 @@ function EventBody({ event, isAttachment, annotations, hideRelations, visibleDoc
  * that document (and onward to the source app via the doc-detail "Open
  * in source"); when null it renders as plain text — no dead link.
  */
-function RecordBody({ record, time }) {
+function RecordBody({ record, time, preview }) {
   if (!record) return null;
   const title = record.title || record.tableDisplayName || t("content.timeline.recordFallback");
   const titleNode = record.boundDocumentId
@@ -458,6 +471,11 @@ function RecordBody({ record, time }) {
         : null}
     </div>
     <${RecordKeyFields} keyFields=${record.keyFields} />
+    <${PreviewThumbnail}
+      preview=${preview}
+      alt=${t("content.docPreview.alt", { title })}
+      className="timeline-preview"
+    />
   `;
 }
 

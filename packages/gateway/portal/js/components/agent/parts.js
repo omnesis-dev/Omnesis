@@ -30,7 +30,8 @@ import { MessageActions } from "./message-actions.js";
 import { AssistantMarkdown } from "./assistant-markdown.js";
 import { DocChip } from "../doc-chip.js";
 import { Modal } from "../modal.js";
-import { TimelineColumn } from "../timeline.js";
+import { DocumentIcon } from "../document-icon.js";
+import { TimelineColumn, timelineDocumentIds } from "../timeline.js";
 import { useDocumentPreviews } from "../../lib/document-previews.js";
 import { buildUnifiedTimeline } from "../../views/agent-reducer.js";
 import { getSlashCommand, matchSlashCommands, sendOptionsForArmed } from "../../lib/slash-commands.js";
@@ -41,7 +42,10 @@ import { conversationDraftRevision, clearConversationDraft, readConversationDraf
 // surrounding font size rather than the portal default (16px). 12px reads
 // as "alongside a word" instead of "label header".
 const AGENT_ICON_PX = 12;
-const sharedTools = createAgentToolRenderer({ sourceIcon, renderLoopRow: loopRow });
+/** The mark in front of a document in a step's results; `ref` names it by id and source. */
+const documentIcon = (ref) =>
+  html`<${DocumentIcon} documentId=${ref?.documentId} sourceId=${ref?.sourceId} size=${11} />`;
+const sharedTools = createAgentToolRenderer({ sourceIcon, documentIcon, renderLoopRow: loopRow });
 
 /**
  * Parse a `#rrggbb` hex string into an `rgba(r, g, b, a)` CSS colour.
@@ -502,18 +506,14 @@ function traceSeedsDisplay(args, result) {
   const byId = new Map(
     flattenTrailDocs(trailed?.events ?? []).map((doc) => [doc.documentId, doc]),
   );
-  let iconSourceId = null;
-  let href = null;
+  let first = null;
   const titles = ids.map((id) => {
     const doc = byId.get(id);
     if (!doc) return id;
-    if (iconSourceId == null) {
-      iconSourceId = doc.sourceId || null;
-      href = doc.documentId ? docHref(doc.documentId) : null;
-    }
+    first ??= doc;
     return doc.title || id;
   });
-  return { text: titles.join(", "), icon: sourceIcon(iconSourceId, { size: 11 }), href };
+  return { text: titles.join(", "), icon: documentIcon(first), href: first ? docHref(first.documentId) : null };
 }
 
 /**
@@ -536,7 +536,7 @@ function entitySeedDisplay(args, data) {
     const doc = docs.find((entry) => entry?.documentId === seedId);
     return {
       text: label,
-      icon: sourceIcon(doc?.sourceId, { size: 11 }),
+      icon: documentIcon({ documentId: seedId, sourceId: doc?.sourceId }),
       href: seedId ? docHref(seedId) : null,
     };
   }
@@ -602,7 +602,7 @@ function StaticToolCard({ call }) {
         .slice(0, EPHEMERAL_SEARCH_RESULTS_MAX)
         .map((r) =>
           row(
-            sourceIcon(r.sourceId, { size: 11 }),
+            documentIcon(r),
             r.title,
             r.documentId ? docHref(r.documentId) : null,
           ),
@@ -617,7 +617,7 @@ function StaticToolCard({ call }) {
     if (read) matched = true;
     if (ref) {
       const opened = html`
-        <span class="agent-ephemeral-result-icon">${sourceIcon(ref.sourceId, { size: 11 })}</span>
+        <span class="agent-ephemeral-result-icon">${documentIcon(ref)}</span>
         <span>${ref.title || "Untitled"}</span>`;
       headerExtra = ref.documentId
         ? html`<a
@@ -661,7 +661,7 @@ function StaticToolCard({ call }) {
     if (call.result?.kind === "event_trail.built") {
       matched = true;
       items = flattenTrailDocs(call.result.events ?? []).map((d) =>
-        row(sourceIcon(d.sourceId, { size: 11 }), d.title, docHref(d.documentId)),
+        row(documentIcon(d), d.title, docHref(d.documentId)),
       );
     }
   } else if (tool === "lookup_people") {
@@ -695,7 +695,7 @@ function StaticToolCard({ call }) {
     if (ref) {
       items = [
         row(
-          sourceIcon(ref.sourceId, { size: 11 }),
+          documentIcon(ref),
           ref.title,
           ref.documentId ? docHref(ref.documentId) : null,
         ),
@@ -1335,7 +1335,7 @@ function neighborhoodRows(data) {
   for (const d of docs) {
     rows.push(
       staticResultRow(
-        sourceIcon(d.sourceId, { size: 11 }),
+        documentIcon(d),
         d.title,
         d.documentId ? docHref(d.documentId) : null,
       ),
@@ -1437,7 +1437,7 @@ function firstLine(s) {
 
 export function TimelinePanel({ trailAnnotations, records }) {
   const events = buildUnifiedTimeline(trailAnnotations?.byDoc, records ?? []);
-  const previews = useDocumentPreviews(events.map((event) => event.doc?.documentId).filter(Boolean));
+  const previews = useDocumentPreviews(timelineDocumentIds(events));
   if (events.length === 0) {
     return html`
       <aside class="agent-cite agent-cite-empty">
