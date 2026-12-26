@@ -61,7 +61,7 @@ final class DesktopPictureTests: XCTestCase {
             let model = try await loaded(library, assigned: name != "off")
             let page = DesktopModelCapabilityPage(role: Self.role, model: model)
             try await DrawnPage.draw(page, library.store, "picture-descriptions-" + name, height: 1000) { view in
-                func shows(_ id: String) -> Bool {
+                @MainActor func shows(_ id: String) -> Bool {
                     (try? DesktopAccessibilityDriver.element(id, in: view)) != nil
                 }
                 return try DesktopAccessibilityDriver.contains(XCTUnwrap(expected[name]), in: view)

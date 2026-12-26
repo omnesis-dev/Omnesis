@@ -51,7 +51,7 @@ final class ImageSearchWireTests: XCTestCase {
             bytes: 90210,
             servingPrevious: true
         ))
-        XCTAssertEqual(status.summary, "\(1876.formatted()) of \(3410.formatted()) images searchable on your gateway, from all sources")
+        XCTAssertEqual(status.summary, "\(1876.formatted()) of \(3410.formatted()) pictures searchable on your gateway, from all sources")
     }
 
     func testAStateThisBuildDoesNotKnowClaimsNothing() throws {
@@ -241,7 +241,7 @@ final class ImageSearchWireTests: XCTestCase {
         XCTAssertNil(done.phone)
         XCTAssertNil(done.waiting)
         XCTAssertNil(done.remote)
-        XCTAssertEqual(done.gateway, "12 images searchable on your gateway, from all sources")
+        XCTAssertEqual(done.gateway, "12 pictures searchable on your gateway, from all sources")
         XCTAssertNil(done.cost)
         XCTAssertNil(done.chooseModel)
 

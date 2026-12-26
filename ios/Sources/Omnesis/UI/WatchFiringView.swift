@@ -161,7 +161,7 @@ struct WatchFiringContent: View {
                         onOpenDocument(DocumentRoute(documentId: document.id, title: document.title))
                     } label: {
                         HStack(spacing: Theme.Spacing.md) {
-                            WatchFiringDocumentName(document: document)
+                            WatchFiringDocumentName(document: document) { EmptyView() }
                             Spacer(minLength: 0)
                             GroupedChevron()
                         }
