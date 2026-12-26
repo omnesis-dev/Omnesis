@@ -58,6 +58,15 @@ describe("the list of sources", () => {
       "Garden · 012345",
       "Garden · fedcba",
     ]);
+    for (const vault of library.sources) {
+      Object.assign(vault, { account: { id: vault.accountId, label: "Garden" } });
+    }
+    app.library.refresh();
+    await ui.settle();
+    expect(rows().map(({ cells }) => cells[0]!.detail)).toEqual([
+      "Garden · 012345",
+      "Garden · fedcba",
+    ]);
   });
 
   it("shows every source in order with its state, its items and where it is collected", async () => {

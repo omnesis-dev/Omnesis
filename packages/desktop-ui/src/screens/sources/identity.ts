@@ -23,12 +23,14 @@ export function accountLabel(app: App, source: SourceRow): string | undefined {
   const { accountId, type } = source;
   const name = sourceName(app, source);
   const label = source.account?.label?.trim();
+  // Its first characters are enough to tell two apart, and still fit a column.
+  const ending = GENERATED_ENDING.exec(accountId)?.[1]?.slice(0, 6);
   if (label && label !== name) {
     const twins = (app.library.sources ?? []).filter(
       (other) =>
         other.type === type && other.id !== source.id && other.account?.label?.trim() === label,
     );
-    return twins.length > 0 && accountId !== label ? `${label} · ${accountId}` : label;
+    return twins.length > 0 && accountId !== label ? `${label} · ${ending ?? accountId}` : label;
   }
   if (["local", "default", type, name].includes(accountId)) return undefined;
   const short = accountId.replace(GENERATED_ENDING, "");
@@ -39,9 +41,7 @@ export function accountLabel(app: App, source: SourceRow): string | undefined {
       other.accountId.replace(GENERATED_ENDING, "") === short,
   );
   if (!twin) return short;
-  // Its first characters are enough to tell them apart, and still fit a column.
-  const ending = GENERATED_ENDING.exec(accountId)?.[1];
-  return ending ? `${short} · ${ending.slice(0, 6)}` : short;
+  return ending ? `${short} · ${ending}` : short;
 }
 
 /** This computer as the library knows it, when it collects. */
@@ -62,6 +62,10 @@ export const deviceInSentence = (app: App, id: string): string =>
 /** In a menu item or a button, whose words start with capitals. */
 export const deviceInTitle = (app: App, id: string): string =>
   id === thisCollector(app) ? app.words.thisComputerTitle : deviceName(app, id);
+
+/** Points at a computer the sentence or its row already names. */
+export const hereOrThere = (app: App, id: string): "here" | "there" =>
+  id === thisCollector(app) ? "here" : "there";
 
 export const canCollect = (device: DeviceRow | undefined): boolean =>
   device !== undefined && device.revokedAt == null && device.needsPairing !== true;
