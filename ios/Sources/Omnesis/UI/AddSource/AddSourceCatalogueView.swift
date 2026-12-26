@@ -100,6 +100,7 @@ struct AddSourceCatalogueList: View {
     /// Opens the pairing of a computer.
     let onConnect: () -> Void
     let onPick: (SourceCatalogue.Tile) -> Void
+    @State private var isSearching = false
 
     var body: some View {
         let tiles = catalogue.tiles(matching: filter)
@@ -138,14 +139,22 @@ struct AddSourceCatalogueList: View {
         }
         .groupedPage()
         .searchable(
-            text: $filter, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(verbatim: AddSourceCopy.filter)
+            text: $filter,
+            isPresented: $isSearching,
+            placement: .navigationBarDrawer(displayMode: .always),
+            prompt: Text(verbatim: AddSourceCopy.filter)
         )
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
     }
 
     private func row(_ tile: SourceCatalogue.Tile) -> some View {
-        Button { onPick(tile) } label: {
+        Button {
+            // A search left open is opened again when this page comes back into
+            // view, and UIKit aborts the app if the page is then on its way out.
+            isSearching = false
+            onPick(tile)
+        } label: {
             opening {
                 Label {
                     VStack(alignment: .leading, spacing: 2) {
