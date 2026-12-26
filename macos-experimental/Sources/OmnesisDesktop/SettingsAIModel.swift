@@ -183,6 +183,12 @@ final class DesktopAISettingsModel: Identifiable {
         imageDescriptions = try await context.perform { try await $0.admin.describeImagesAgain() }
     }
 
+    /// Has the chosen model try the pictures it failed on again, and no others.
+    func retryFailedDescriptions() async throws {
+        guard let context else { throw CancellationError() }
+        imageDescriptions = try await context.perform { try await $0.admin.retryFailedImages() }
+    }
+
     /// Fetches one source's pictures from before copies were kept. Nothing is deleted.
     func includeOlderPictures(sourceId: String) async throws {
         guard let context else { throw CancellationError() }

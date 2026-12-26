@@ -20,12 +20,12 @@ final class DesktopImageSearchTests: XCTestCase {
     func testEachStateReadsAsOneLine() throws {
         XCTAssertNil(try state(#"{"state":"off"}"#).progress)
         XCTAssertNil(try state(#"{"state":"unavailable","reason":"The model server is not answering."}"#).progress)
-        XCTAssertEqual(try state(#"{"state":"ready","images":1,"embedded":1}"#).progress, "1 image searchable")
+        XCTAssertEqual(try state(#"{"state":"ready","images":1,"embedded":1}"#).progress, "1 picture searchable")
         let indexing = try state(#"{"state":"indexing","images":1240,"embedded":310,"servingPrevious":true,"failed":2}"#)
-        XCTAssertEqual(indexing.progress, "Preparing for the new model: \(310.formatted()) of \(1240.formatted()) images")
+        XCTAssertEqual(indexing.progress, "Preparing for the new model: \(310.formatted()) of \(1240.formatted()) pictures")
         XCTAssertEqual(
             indexing.notes,
-            "Search keeps using the previous model until then. The model could not read 2 images. They can still be found by their text."
+            "Search keeps using the previous model until then. The model could not read 2 pictures. They can still be found by their text."
         )
         let remote =
             try state(
@@ -33,7 +33,7 @@ final class DesktopImageSearchTests: XCTestCase {
             )
         XCTAssertEqual(
             remote.notes,
-            "The model could not read 1 image. It can still be found by its text. "
+            "The model could not read 1 picture. It can still be found by its text. "
                 + "Your library sends the small copies to ai.example.com, which runs picture-embed."
         )
         XCTAssertNil(try state(#"{"state":"ready","images":3,"embedded":3}"#).notes)
@@ -49,7 +49,7 @@ final class DesktopImageSearchTests: XCTestCase {
             )
             try await DrawnPage.draw(page, library.store, "image-search-models-list-" + name, height: 620) { view in
                 (try? DesktopAccessibilityDriver.element("model-capability-" + Self.role, in: view)) != nil
-                    && (name != "ready" || (try? DesktopAccessibilityDriver.contains("1,238 images searchable", in: view)) == true)
+                    && (name != "ready" || (try? DesktopAccessibilityDriver.contains("1,238 pictures searchable", in: view)) == true)
             }
         }
     }
@@ -57,9 +57,9 @@ final class DesktopImageSearchTests: XCTestCase {
     func testThePageSaysWhatEachStateMeans() async throws {
         let expected = [
             "off": "It needs a server running a model that understands both pictures and words",
-            "indexing": "310 of 1,240 images searchable",
+            "indexing": "310 of 1,240 pictures searchable",
             "previous": "Search keeps using the previous model until then.",
-            "ready": "The model could not read 2 images.",
+            "ready": "The model could not read 2 pictures.",
             "unavailable": "The model server at 127.0.0.1:9001 is not answering.",
         ]
         for (name, search) in Self.states {
@@ -108,7 +108,7 @@ final class DesktopImageSearchTests: XCTestCase {
         try await DrawnPage.confirm(
             DesktopModelCapabilityPage(role: Self.role, model: model), library.store, "image-search-models-remote-confirm",
             press: "model-choice-\(Self.role)-studio/fictional-vision-embed",
-            says: "models.example.com will receive the small copy of every image Omnesis keeps, including phone photos"
+            says: "Originals are not sent. " + PictureCopy.paidPerPicture
         )
         XCTAssertFalse(library.fixture.requests.contains { $0.httpMethod == "PATCH" })
     }
@@ -179,7 +179,7 @@ final class DesktopImageSearchTests: XCTestCase {
          "timing":{"totalMs":41},"stages":{"image":{"status":"ok","candidates":12}}}
         """.utf8))
         XCTAssertEqual(response.results.map(\.imageMatch), [true, false, false])
-        XCTAssertTrue(DesktopSearchView.report(response).contains("12 image matches"))
+        XCTAssertTrue(DesktopSearchView.report(response).contains("12 picture matches"))
         let page = DesktopSearchView(
             initialQuery: "boats",
             initialCompletedQuery: "boats",
@@ -192,7 +192,7 @@ final class DesktopImageSearchTests: XCTestCase {
                 try DesktopAccessibilityDriver.element("search-document-" + id, in: view).accessibilityTextValue() ?? ""
             }
             return try DesktopAccessibilityDriver.contains("12 pictures match", in: view)
-                && spoken("harbour").contains("Matched by image") && !spoken("lake").contains("Matched by image")
+                && spoken("harbour").contains("Matched by picture") && !spoken("lake").contains("Matched by picture")
                 && Self.askedForPictures(library, 2)
         }
     }

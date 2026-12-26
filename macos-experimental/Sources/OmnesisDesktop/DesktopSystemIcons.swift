@@ -75,8 +75,10 @@ final class DesktopSystemIcons {
         guard let bitmap = NSBitmapImageRep(
             bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8, samplesPerPixel: 4,
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
+        ) else { return nil }
+        // A context takes its scale from the size the bitmap has when it is made.
         bitmap.size = NSSize(width: points, height: points)
+        guard let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return nil }
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
         icon.draw(in: NSRect(x: 0, y: 0, width: points, height: points))
