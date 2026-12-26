@@ -21,12 +21,13 @@ import { addablePresets, backendServes } from "./backend-setup.js";
 
 /**
  * Capability role → bundled-catalog role. A capability with no bundled catalog
- * (ocr, image-embedder) maps to `undefined`: it has no Local or Anthropic-catalog card, only
+ * (ocr, image-embedder, image-captioner) maps to `undefined`: it has no Local or Anthropic-catalog card, only
  * HTTP backends.
  */
 export const CAPABILITY_TO_CATALOG = {
   embedder: "embed",
   "image-embedder": undefined,
+  "image-captioner": undefined,
   agent: "agent",
   "privacy-reviewer": "agent",
   "background-agent": "agent",

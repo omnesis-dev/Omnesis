@@ -8,7 +8,9 @@
 // deletes what the source ingested and imports it again. Which of them a
 // resync offers comes from the gateway — `resyncModes` on the source for the
 // whole source, the source's multi-device mode for one of its devices — so a
-// choice that would do nothing is never drawn.
+// choice that would do nothing is never drawn. A source that can read only its
+// pictures or its PDFs again adds those as choices of their own; both are in
+// place.
 
 import { t } from "./i18n.js";
 
@@ -48,17 +50,33 @@ export function offeredModes(source, device) {
     : [RESYNC_IN_PLACE];
 }
 
+/** The titles and texts of the contents a source can read again on their own. */
+const CONTENT_COPY = {
+  pictures: { title: "sources.resync.picturesTitle", body: "sources.resync.picturesBody" },
+  pdfs: { title: "sources.resync.pdfsTitle", body: "sources.resync.pdfsBody" },
+};
+
+/**
+ * The contents a resync can be limited to, as `{ content, narrow }`. Empty for
+ * a gateway that does not list them: it would ignore the limit.
+ */
+export function offeredContents(source, device) {
+  if (!Array.isArray(source?.resyncContents)) return [];
+  if (!offeredModes(source, device).includes(RESYNC_IN_PLACE)) return [];
+  return source.resyncContents.filter((offer) => Object.hasOwn(CONTENT_COPY, offer?.content));
+}
+
 /**
  * The dialog's content for one scope of one source.
  *
  * @param {object} args
- * @param {object} args.source — the Sources row (`resyncModes`, `multiDeviceMode`).
+ * @param {object} args.source — the Sources row (`resyncModes`, `resyncContents`, `multiDeviceMode`).
  * @param {string} args.label — the source's display name.
  * @param {{name: string} | null} [args.device] — the device the resync is
  *   scoped to; null for the whole source.
  * @param {boolean} [args.brainNote] — whether the gateway runs the Brain, so
  *   "From scratch" says what that does to what the Brain built.
- * @returns {{modes: Array<{id: string, title: string, body: string, note: string | null}>, footnote: string | null}}
+ * @returns {{modes: Array<{id: string, content?: string, title: string, body: string, note: string | null}>, footnote: string | null}}
  */
 export function resyncOptions({ source, label, device = null, brainNote = false }) {
   const offered = offeredModes(source, device);
@@ -90,6 +108,15 @@ export function resyncOptions({ source, label, device = null, brainNote = false 
   } else if (modes.length === 1 && modes[0].id === RESYNC_IN_PLACE && device) {
     footnote = `Nothing is deleted. To clear duplicate or stray records, resync the whole source from scratch.`;
   }
+  const contents = offeredContents(source, device).map(({ content, narrow }) => ({
+    id: content,
+    content,
+    title: t(CONTENT_COPY[content].title),
+    body: `${t(CONTENT_COPY[content].body, { label })} ${t("settings.models.older.keeps")}`,
+    note: narrow === false ? t("settings.models.older.wholeSource") : null,
+  }));
+  const wipe = modes.findIndex((mode) => mode.id === RESYNC_FROM_SCRATCH);
+  modes.splice(wipe === -1 ? modes.length : wipe, 0, ...contents);
   return { modes, footnote };
 }
 

@@ -65,6 +65,8 @@ export const content = {
   "content.docPreview.alt": "{title} 미리보기",
   "content.docPreview.thisDocument": "이 문서",
   "content.docPreview.captured": "{ago} 캡처한 미리보기",
+  "content.caption.title": "이미지 설명",
+  "content.caption.byAi": "AI가 작성함({model}). 틀릴 수 있습니다.",
   "content.score.bm25": "BM25: #{rank}",
   "content.score.vec": "벡터: #{rank}",
   "content.score.time": "시간: #{rank}",

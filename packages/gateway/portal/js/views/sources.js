@@ -735,6 +735,7 @@ export function SourcesView({ demo = false } = {}) {
           pushBased: !!r.pushBased,
           // An absent list means the gateway has not advertised resync mode support.
           resyncModes: Array.isArray(r.resyncModes) ? r.resyncModes : undefined,
+          resyncContents: Array.isArray(r.resyncContents) ? r.resyncContents : undefined,
           // Whether the source has a setting to show; a gateway that does
           // not say leaves it absent, which reads as yes.
           hasSettings: typeof r.hasSettings === "boolean" ? r.hasSettings : undefined,
@@ -964,11 +965,11 @@ export function SourcesView({ demo = false } = {}) {
     }
   }
 
-  function confirmResync(sourceId, { scopeId, mode }) {
+  function confirmResync(sourceId, { scopeId, mode, content }) {
     setResyncDialog(null);
     const deviceId = scopeId === RESYNC_WHOLE_SOURCE ? undefined : scopeId;
     return withBusy(sourceId, "resyncing", async () => {
-      const response = await resyncSource(sourceId, { deviceId, mode });
+      const response = await resyncSource(sourceId, { deviceId, mode, content });
       showSyncNote(sourceId, resyncNote(response, deviceById));
     });
   }

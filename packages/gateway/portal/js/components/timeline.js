@@ -29,6 +29,7 @@ import {
 import { sourceIcon, sourceAccentColor, isOpenableExternalUrl } from "../lib/format.js";
 import { FileTypeIcon } from "../lib/file-type-icons.js";
 import { PreviewThumbnail } from "./document-preview.js";
+import { ImageCaption } from "./image-caption.js";
 import { formatDate as formatLocaleDate, formatTime as formatLocaleTime } from "../lib/locale-format.js";
 
 // Doc types that warrant a file-type icon (mirrors the rule in
@@ -133,12 +134,14 @@ export function timelineDocumentIds(events) {
  * `previews` (`{ [docId]: preview }`) shows a cited document's kept picture
  * above its quotes, and a cited record shows the picture of the document it
  * belongs to; a document absent from it keeps its text-only row.
+ * `captions` (`{ [docId]: caption }`) adds the description written of that
+ * picture under it.
  *
  * `hideRelations` (default false) overrides the filter and hides
  * the entire related section. Kept for old call sites that haven't
  * migrated to `visibleDocIds`.
  */
-export function TimelineColumn({ events, annotations, hideRelations, visibleDocIds, previews }) {
+export function TimelineColumn({ events, annotations, hideRelations, visibleDocIds, previews, captions }) {
   if (!events || events.length === 0) {
     return html`
       <aside class="graph-debug-timeline">
@@ -199,6 +202,7 @@ export function TimelineColumn({ events, annotations, hideRelations, visibleDocI
                   visibleDocIds=${visibleDocIds}
                   authorColorMap=${authorColorMap}
                   previews=${previews}
+                  captions=${captions}
                 />`,
           );
         })()}
@@ -243,7 +247,7 @@ function formatDateHeader(iso) {
  * its quotes + note hang off the matching parent doc row or
  * attachment row.
  */
-function TimelineBundle({ event, nextAccent, annotations, hideRelations, visibleDocIds, authorColorMap, previews }) {
+function TimelineBundle({ event, nextAccent, annotations, hideRelations, visibleDocIds, authorColorMap, previews, captions }) {
   const attachments = event.attachments ?? [];
   const containsSeed =
     event.kind === "seed" || attachments.some((a) => a.kind === "seed");
@@ -272,6 +276,7 @@ function TimelineBundle({ event, nextAccent, annotations, hideRelations, visible
           visibleDocIds=${visibleDocIds}
           authorColorMap=${authorColorMap}
           previews=${previews}
+          captions=${captions}
         />
         ${attachments.map(
           (a) => html`
@@ -287,6 +292,7 @@ function TimelineBundle({ event, nextAccent, annotations, hideRelations, visible
                 visibleDocIds=${visibleDocIds}
                 authorColorMap=${authorColorMap}
                 previews=${previews}
+                captions=${captions}
               />
             </div>
           `,
@@ -301,13 +307,13 @@ function TimelineBundle({ event, nextAccent, annotations, hideRelations, visible
  * level or nested attachment). `isAttachment` switches in the
  * paperclip prefix + tighter filename formatting.
  */
-function EventBody({ event, isAttachment, annotations, hideRelations, visibleDocIds, authorColorMap, previews }) {
+function EventBody({ event, isAttachment, annotations, hideRelations, visibleDocIds, authorColorMap, previews, captions }) {
   // A record-only event (a bound DuckDB row with no co-described
   // document) has no `doc` to head the row — render the record body
   // instead. Records never nest as attachments, so this only fires at
   // top level.
   if (!event.doc) {
-    return html`<${RecordBody} record=${event.record} time=${event.at} preview=${previews?.[event.record?.boundDocumentId]} />`;
+    return html`<${RecordBody} record=${event.record} time=${event.at} preview=${previews?.[event.record?.boundDocumentId]} caption=${captions?.[event.record?.boundDocumentId]} />`;
   }
   const { doc, people } = event;
   // Filter pipeline: `hideRelations` is the hard off-switch (kept for
@@ -425,6 +431,7 @@ function EventBody({ event, isAttachment, annotations, hideRelations, visibleDoc
       alt=${t("content.docPreview.alt", { title: doc.title || t("content.docPreview.thisDocument") })}
       className="timeline-preview"
     />
+    <${ImageCaption} caption=${captions?.[doc.documentId]} compact />
     ${docAnnotations ? html`<${DocAnnotationBlock} annotations=${docAnnotations} isConversation=${CONVERSATION_DOC_TYPES.has(doc.documentType)} authorColorMap=${authorColorMap} />` : null}
   `;
 }
@@ -442,7 +449,7 @@ function EventBody({ event, isAttachment, annotations, hideRelations, visibleDoc
  * that document (and onward to the source app via the doc-detail "Open
  * in source"); when null it renders as plain text — no dead link.
  */
-function RecordBody({ record, time, preview }) {
+function RecordBody({ record, time, preview, caption }) {
   if (!record) return null;
   const title = record.title || record.tableDisplayName || t("content.timeline.recordFallback");
   const titleNode = record.boundDocumentId
@@ -476,6 +483,7 @@ function RecordBody({ record, time, preview }) {
       alt=${t("content.docPreview.alt", { title })}
       className="timeline-preview"
     />
+    <${ImageCaption} caption=${caption} compact />
   `;
 }
 

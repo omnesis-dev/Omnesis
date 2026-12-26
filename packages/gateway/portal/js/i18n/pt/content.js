@@ -65,6 +65,8 @@ export const content = {
   "content.docPreview.alt": "Prévia de {title}",
   "content.docPreview.thisDocument": "este documento",
   "content.docPreview.captured": "Prévia capturada {ago}",
+  "content.caption.title": "Descrição da imagem",
+  "content.caption.byAi": "Escrita por IA ({model}). Pode estar errada.",
   "content.score.bm25": "BM25: #{rank}",
   "content.score.vec": "Vec: #{rank}",
   "content.score.time": "Tempo: #{rank}",

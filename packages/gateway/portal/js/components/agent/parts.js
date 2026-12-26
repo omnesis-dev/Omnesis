@@ -32,7 +32,7 @@ import { DocChip } from "../doc-chip.js";
 import { Modal } from "../modal.js";
 import { DocumentIcon } from "../document-icon.js";
 import { TimelineColumn, timelineDocumentIds } from "../timeline.js";
-import { useDocumentPreviews } from "../../lib/document-previews.js";
+import { useDocumentPictures } from "../../lib/document-previews.js";
 import { buildUnifiedTimeline } from "../../views/agent-reducer.js";
 import { getSlashCommand, matchSlashCommands, sendOptionsForArmed } from "../../lib/slash-commands.js";
 
@@ -1437,7 +1437,7 @@ function firstLine(s) {
 
 export function TimelinePanel({ trailAnnotations, records }) {
   const events = buildUnifiedTimeline(trailAnnotations?.byDoc, records ?? []);
-  const previews = useDocumentPreviews(timelineDocumentIds(events));
+  const { previews, captions } = useDocumentPictures(timelineDocumentIds(events));
   if (events.length === 0) {
     return html`
       <aside class="agent-cite agent-cite-empty">
@@ -1464,6 +1464,7 @@ export function TimelinePanel({ trailAnnotations, records }) {
         annotations=${trailAnnotations}
         visibleDocIds=${visibleDocIds}
         previews=${previews}
+        captions=${captions}
       />
     </aside>
   `;

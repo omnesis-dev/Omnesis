@@ -7,7 +7,7 @@ import { useState, useEffect } from "preact/hooks";
 import { navigate } from "../lib/router.js";
 import { getDocumentGraph } from "../api.js";
 import { buildTimeline } from "../lib/graph-timeline.js";
-import { useDocumentPreviews } from "../lib/document-previews.js";
+import { useDocumentPictures } from "../lib/document-previews.js";
 import { TimelineColumn, timelineDocumentIds } from "./timeline.js";
 import {
   isOpenableExternalUrl,
@@ -318,7 +318,7 @@ function TimelineTabBody({ documentId }) {
     return () => { cancelled = true; };
   }, [documentId]);
 
-  const previews = useDocumentPreviews(timelineDocumentIds(state.events));
+  const { previews, captions } = useDocumentPictures(timelineDocumentIds(state.events));
 
   if (state.status === "loading") {
     return html`<div class="graph-card-tab-body"><${Loading} label=${t("content.graphCard.loadingTimeline")} /></div>`;
@@ -328,7 +328,7 @@ function TimelineTabBody({ documentId }) {
   }
   return html`
     <div class="graph-card-tab-body graph-card-timeline">
-      <${TimelineColumn} events=${state.events} previews=${previews} />
+      <${TimelineColumn} events=${state.events} previews=${previews} captions=${captions} />
     </div>
   `;
 }

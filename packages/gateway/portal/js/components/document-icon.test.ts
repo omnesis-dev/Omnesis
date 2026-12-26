@@ -6,13 +6,13 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const api = vi.hoisted(() => ({ getDocumentSummariesBulk: vi.fn() }));
+const api = vi.hoisted(() => ({ getDocumentSummariesBulk: vi.fn(), getDocumentsBulk: vi.fn() }));
 vi.mock("../api.js", async (original) => ({ ...(await original<object>()), ...api }));
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { DocumentIcon } from "./document-icon.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
-import { resetDocumentPreviews } from "../lib/document-previews.js";
+import { resetDocumentPreviews, useDocumentPictures } from "../lib/document-previews.js";
 
 const previewOf = (id: string) => ({ url: `/documents/${id}/preview`, width: 640, height: 480 });
 const icon = h("i", { class: "source" });
@@ -22,6 +22,7 @@ let host: HTMLElement;
 beforeEach(() => {
   vi.useFakeTimers();
   api.getDocumentSummariesBulk.mockReset();
+  api.getDocumentsBulk.mockReset();
   resetDocumentPreviews();
   const dom = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { document: dom.document, window: dom.window });
@@ -97,5 +98,20 @@ describe("DocumentIcon", () => {
     show({ preview: { url: "https://elsewhere.example.com/documents/a/preview" } });
     expect(pictures()).toEqual([]);
     expect(icons()).toBe(1);
+  });
+});
+
+describe("useDocumentPictures", () => {
+  test("reads a description only for the documents that have a picture", async () => {
+    const caption = { text: "A lighthouse.", model: "vision-chat", createdAt: "2026-05-02T12:00:00.000Z" };
+    api.getDocumentSummariesBulk.mockResolvedValue({ docs: { a: { preview: previewOf("a") }, b: {} } });
+    api.getDocumentsBulk.mockResolvedValue({ docs: { a: { content: "Photo", caption } } });
+    let seen;
+    const Probe = () => { seen = useDocumentPictures(["a", "b"]); return null; };
+    await act(() => render(h(Probe, null), host));
+    await settle();
+    await settle();
+    expect(api.getDocumentsBulk).toHaveBeenCalledExactlyOnceWith(["a"]);
+    expect(seen).toEqual({ previews: { a: previewOf("a") }, captions: { a: caption } });
   });
 });
