@@ -62,7 +62,9 @@ internal sealed class PageStackView : GtkView<PageStackProps>
     /// <summary>Goes from the pages on show to the wanted ones, with the animation that says what happened.</summary>
     private void Arrange()
     {
-        Adw.NavigationPage[] wanted = [.. pages.Where(page => !left.Contains(page)).Select(page => page.Page)];
+        PageView[] staying = [.. pages.Where(page => !left.Contains(page))];
+        for (int index = 0; index < staying.Length; index++) staying[index].Back = index > 0 ? () => view.Pop() : null;
+        Adw.NavigationPage[] wanted = [.. staying.Select(page => page.Page)];
         List<Adw.NavigationPage> shown = Shown();
         if (wanted.Length == 0 || wanted.SequenceEqual(shown)) return;
         arranging = true;
@@ -104,6 +106,9 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly Adw.HeaderBar header = Adw.HeaderBar.New();
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
     private readonly Gtk.MenuButton menu = PrimaryMenu.NewButton();
+    private readonly Gtk.Button backButton = Gtk.Button.NewFromIconName("go-previous-symbolic");
+    private readonly WindowButtons startButtons;
+    private readonly WindowButtons endButtons;
     private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
     private readonly Gtk.Label largeTitle = Gtk.Label.New(null);
     private readonly Gtk.Label subtitle = Gtk.Label.New(null);
@@ -124,6 +129,7 @@ internal sealed class PageView : GtkView<PageProps>
     // single line, however many they need at the width of the page.
     private readonly Gtk.Box stage = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
     private Gtk.Box footerPlace;
+    private Action? back;
     private GtkView? landed;
     private LandingGround? ground;
     private bool? scrolls;
@@ -140,6 +146,18 @@ internal sealed class PageView : GtkView<PageProps>
         icon = new IconImage(kit.Assets, kit.Appearance, 28, 40, badgesSymbols: true);
         AtEnd(icon.Dispose);
         header.SetTitleWidget(title);
+        startButtons = new WindowButtons(kit.Window, Gtk.PackType.Start);
+        endButtons = new WindowButtons(kit.Window, Gtk.PackType.End);
+        AtEnd(startButtons.Dispose);
+        AtEnd(endButtons.Dispose);
+        backButton.SetTooltipText("Back");
+        backButton.OnClicked += (_, _) => (back ?? kit.ShowSidebar)();
+        header.SetShowStartTitleButtons(false);
+        header.SetShowEndTitleButtons(false);
+        header.SetShowBackButton(false);
+        header.PackStart(startButtons.Widget);
+        header.PackStart(backButton);
+        header.PackEnd(endButtons.Widget);
         view.AddTopBar(header);
 
         banner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.BecomeStrip() };
@@ -221,6 +239,16 @@ internal sealed class PageView : GtkView<PageProps>
     }
 
     public Adw.NavigationPage Page { get; }
+
+    /// <summary>Goes to the page under this one. Without one, a narrow window still has the sidebar to go to.</summary>
+    public Action? Back
+    {
+        set
+        {
+            back = value;
+            ShowCorner();
+        }
+    }
 
     public override Gtk.Widget Widget => Page;
 
@@ -332,7 +360,16 @@ internal sealed class PageView : GtkView<PageProps>
     private void Follow()
     {
         menu.SetVisible(kit.Layout == WindowLayout.Setup);
+        ShowCorner();
         PlaceActions();
+    }
+
+    /// <summary>The start of the bar is a corner of the window unless the sidebar is beside it.</summary>
+    private void ShowCorner()
+    {
+        bool alone = kit.Layout == WindowLayout.Setup || kit.Narrow;
+        startButtons.Show(alone);
+        backButton.SetVisible(back is not null || (kit.Narrow && kit.Layout == WindowLayout.Library));
     }
 
     /// <summary>

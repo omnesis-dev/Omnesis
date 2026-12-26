@@ -40,6 +40,47 @@ public sealed class WindowTests
         kit.Window.Destroy();
     }
 
+    /// <remarks>
+    /// GTK never forgets all of the listeners that a button with a named action adds to the containers around
+    /// it. With one on every page, a dialog took half a minute to open after a few hundred pages.
+    /// </remarks>
+    [Fact]
+    public void NoPageOrDialogHasAButtonThatActsByName()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Toasts.SetChild(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"library"}},
+              {"op":"create","node":2,"kind":"sidebar","parent":1,"slot":"sidebar","index":0,"props":{"title":"Omnesis"}},
+              {"op":"create","node":3,"kind":"pageStack","parent":1,"slot":"children","index":0,"events":["back"],"props":{}},
+              {"op":"create","node":4,"kind":"page","parent":3,"slot":"children","index":0,"props":{"title":"Sources"}},
+              {"op":"create","node":5,"kind":"page","parent":3,"slot":"children","index":1,"props":{"title":"Notes"}},
+              {"op":"create","node":6,"kind":"dialog","parent":1,"slot":"overlays","index":0,"events":["close"],"props":{"title":"All Sources"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Button[] buttons = [.. All(kit.Window).OfType<Gtk.Button>()];
+        Assert.Contains(buttons, button => button.GetMapped() && button.GetIconName() == "window-close-symbolic");
+        Assert.Contains(buttons, button => button.GetMapped() && button.GetIconName() == "go-previous-symbolic");
+        Assert.DoesNotContain(buttons, button => button.GetActionName() is not null);
+        kit.Window.Destroy();
+    }
+
+    [Theory]
+    [InlineData(":minimize,maximize,close", "", "minimize maximize close", "", "close")]
+    [InlineData("close,minimize:icon", "close minimize", "", "close", "")]
+    [InlineData("menu:", "", "", "", "close")]
+    [InlineData("", "", "", "", "close")]
+    public void TheWindowHasTheButtonsOfTheDesktop(string layout, string start, string end, string dialogStart, string dialogEnd)
+    {
+        string Names(bool atStart, bool dialog) => string.Join(' ', WindowButtons.Chosen(layout, atStart, dialog));
+        Assert.Equal((start, end), (Names(true, false), Names(false, false)));
+        Assert.Equal((dialogStart, dialogEnd), (Names(true, true), Names(false, true)));
+    }
+
     [Fact]
     public void TheStartingPageSaysWhatTheFirstPageOfSetupSays()
     {
