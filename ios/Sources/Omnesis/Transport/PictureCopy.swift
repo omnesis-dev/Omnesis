@@ -158,17 +158,16 @@ extension OlderPictures {
     public var progress: String? {
         switch state {
         case .offered:
-            nil
+            return nil
         case .waiting:
-            String(localized: "Waiting to start")
+            return String(localized: "Waiting to start")
         case .running:
-            String(localized: "\(seen.formatted()) pictures checked, \(added.formatted()) added")
+            return String(localized: "\(seen.formatted()) pictures checked, \(added.formatted()) added")
         case .done:
-            added == 1
-                ? String(localized: "Done. 1 picture added.")
-                : String(localized: "Done. \(added.formatted()) pictures added.")
+            guard added != 1 else { return String(localized: "Done. 1 picture added.") }
+            return String(localized: "Done. \(added.formatted()) pictures added.")
         case .failed:
-            String(localized: "It stopped before the end. What it brought stays.")
+            return String(localized: "It stopped before the end. What it brought stays.")
         }
     }
 
