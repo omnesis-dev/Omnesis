@@ -40,7 +40,11 @@ struct DesktopDocumentConnections: View {
             .pickerStyle(.segmented).labelsHidden()
             .accessibilityIdentifier("document-connections-view")
             switch tab {
-            case .kinds: kinds
+            case .kinds:
+                Group { kinds }.environment(
+                    \.documentPictures,
+                    DocumentPictures(outbound: content.outbound, inbound: content.inbound, similar: content.similar)
+                )
             case .timeline:
                 DesktopDocumentTimeline(documentId: content.document.id, context: context)
             }
@@ -73,7 +77,7 @@ struct DesktopDocumentConnections: View {
             group("Links to", hint: "documents this one references") {
                 ForEach(linked) { ref in
                     documentRow(id: ref.targetDocId ?? "", title: ref.targetTitle, sourceId: ref.targetSourceId,
-                                preview: ref.preview, extra: Self.relationship(ref.linkType))
+                                extra: Self.relationship(ref.linkType))
                 }
             }
         }
@@ -81,7 +85,7 @@ struct DesktopDocumentConnections: View {
             group("Linked from", hint: "documents that reference this one") {
                 ForEach(content.inbound) { ref in
                     documentRow(id: ref.sourceDocId, title: ref.sourceTitle, sourceId: ref.sourceSourceId,
-                                preview: ref.preview, extra: Self.relationship(ref.linkType))
+                                extra: Self.relationship(ref.linkType))
                 }
                 if content.inboundPage?.hasMore == true {
                     DesktopActionButton(title: "Load More", workingTitle: "Loading…") { try await loadMore(.inbound) }
@@ -93,7 +97,7 @@ struct DesktopDocumentConnections: View {
             group("Similar", hint: "near-duplicates") {
                 ForEach(content.similar) { edge in
                     documentRow(id: edge.otherDocId, title: edge.otherTitle, sourceId: edge.otherSourceId,
-                                preview: edge.preview, extra: "\(Int((edge.jaccard * 100).rounded()))% similar")
+                                extra: "\(Int((edge.jaccard * 100).rounded()))% similar")
                 }
                 if content.similarCursor != nil {
                     DesktopActionButton(title: "Load More", workingTitle: "Loading…") { try await loadMore(.similar) }
@@ -124,14 +128,14 @@ struct DesktopDocumentConnections: View {
         }
     }
 
-    private func documentRow(id: String, title: String?, sourceId: String?, preview: DocumentPreview?, extra: String?) -> some View {
+    private func documentRow(id: String, title: String?, sourceId: String?, extra: String?) -> some View {
         let source = sourceId.map { store.sourceIdentity($0) }
         let name = title.flatMap { $0.isEmpty ? nil : $0 } ?? String(id.prefix(12))
         return Button {
             navigator?.open(.document(DesktopDocumentSelection(id: id, title: name, originalURL: nil)))
         } label: {
             HStack(alignment: .top, spacing: 8) {
-                DesktopDocumentIcon(documentId: id, preview: preview, context: context, size: 16, pictureSize: 28) {
+                DesktopDocumentIcon(documentId: id, context: context, size: 16, pictureSize: 28) {
                     DesktopIdentityIcon(art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), size: 16)
                 }
                 VStack(alignment: .leading, spacing: 1) {

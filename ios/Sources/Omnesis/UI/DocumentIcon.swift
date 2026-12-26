@@ -24,16 +24,14 @@ struct DocumentIcon: View {
     /// The picture's side. No more than the row's own height, or neighbouring
     /// pictures touch.
     let pictureSize: CGFloat
-    /// The picture the row's own data names; a row without one is looked up in
-    /// the list's.
-    var preview: DocumentPreview?
 
     var body: some View {
-        if let known = preview ?? documentId.flatMap({ pictures.previews[$0] }) {
+        if let known = documentId.flatMap({ pictures.previews[$0] }) {
             SmallDocumentPicture(preview: known, side: pictureSize) { icon }
                 .frame(width: pictureSize, height: size)
         } else {
-            icon
+            // As wide as a picture in a list that has some, so every title starts at the same place.
+            icon.frame(width: pictures.previews.isEmpty ? nil : pictureSize)
         }
     }
 
@@ -74,12 +72,11 @@ struct SmallDocumentPicture<Fallback: View>: View {
 @available(iOS 17.0, *)
 struct TrailingDocumentPicture: View {
     @Environment(\.documentPictures) private var pictures
-    var documentId: String?
-    var preview: DocumentPreview?
+    let documentId: String?
     var side: CGFloat = 36
 
     var body: some View {
-        if let known = preview ?? documentId.flatMap({ pictures.previews[$0] }) {
+        if let known = documentId.flatMap({ pictures.previews[$0] }) {
             SmallDocumentPicture(preview: known, side: side) { Color.clear }
                 .frame(width: side, height: 0)
         }
@@ -101,25 +98,27 @@ struct DocumentIconGallery: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach([(11.0, 18.0), (14, 24), (20, 34)], id: \.0) { size, picture in
-                row("Red bicycle by the canal", size, picture, PreviewMocks.citedPhotoPreviews["photo-bicycle"])
-                row("Lake at dusk", size, picture, PreviewMocks.citedPhotoPreviews["photo-lake"])
-                row("A picture that cannot be loaded", size, picture, Self.missing)
-                row("A document without a picture", size, picture, nil)
+                row("Red bicycle by the canal", "photo-bicycle", size, picture)
+                row("Lake at dusk", "photo-lake", size, picture)
+                row("A picture that cannot be loaded", "no-longer-kept", size, picture)
+                row("A document without a picture", "note", size, picture)
             }
         }
         .padding()
         .background(Theme.bgPrimary)
+        .environment(\.documentPictures, DocumentPictures(
+            previews: PreviewMocks.citedPhotoPreviews.merging(["no-longer-kept": Self.missing]) { known, _ in known }
+        ))
     }
 
-    private func row(_ title: String, _ size: CGFloat, _ picture: CGFloat, _ preview: DocumentPreview?) -> some View {
+    private func row(_ title: String, _ id: String, _ size: CGFloat, _ picture: CGFloat) -> some View {
         HStack(spacing: 8) {
             DocumentIcon(
-                documentId: title,
+                documentId: id,
                 sourceId: PreviewMocks.sourceGmail.id,
                 store: AppStore.preview(),
                 size: size,
-                pictureSize: picture,
-                preview: preview
+                pictureSize: picture
             )
             Text(title).font(.footnote)
             Spacer(minLength: 0)

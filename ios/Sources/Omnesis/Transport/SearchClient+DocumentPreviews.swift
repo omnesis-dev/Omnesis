@@ -13,6 +13,15 @@ public struct DocumentPictures: Equatable, Sendable {
         self.captions = captions
     }
 
+    /// The pictures the documents linked to another arrive with.
+    public init(outbound: [OutboundRef], inbound: [InboundRef], similar: [NearDupEdge]) {
+        let named = outbound.map { ($0.targetDocId, $0.preview) } + inbound.map { ($0.sourceDocId, $0.preview) }
+            + similar.map { ($0.otherDocId, $0.preview) }
+        for case (let id?, let preview?) in named {
+            previews[id] = preview
+        }
+    }
+
     public func merging(_ other: DocumentPictures) -> DocumentPictures {
         DocumentPictures(
             previews: previews.merging(other.previews) { _, new in new },

@@ -111,6 +111,9 @@ struct DocumentInspectorSheet: View {
                                     onLoadMoreInbound: onLoadMoreInbound,
                                     onLoadMoreNearDupes: onLoadMoreNearDupes
                                 )
+                                .environment(\.documentPictures, DocumentPictures(
+                                    outbound: refs?.outbound ?? [], inbound: refs?.inbound ?? [], similar: nearDupes?.edges ?? []
+                                ))
                             case .timeline:
                                 EmptyView()
                             }
@@ -801,7 +804,7 @@ private struct OutboundDocGraphRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
-                    TrailingDocumentPicture(preview: ref.preview, side: 34)
+                    TrailingDocumentPicture(documentId: ref.targetDocId, side: 34)
                     Image(systemName: "chevron.right")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(Theme.textMuted)
@@ -856,8 +859,7 @@ private struct InboundDocGraphRow: View {
                     sourceId: ref.sourceSourceId,
                     store: store,
                     size: 20,
-                    pictureSize: 34,
-                    preview: ref.preview
+                    pictureSize: 34
                 )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(ref.sourceTitle.isEmpty ? "(untitled)" : ref.sourceTitle)
@@ -902,8 +904,7 @@ private struct NearDupGraphRow: View {
                     sourceId: edge.otherSourceId,
                     store: store,
                     size: 20,
-                    pictureSize: 34,
-                    preview: edge.preview
+                    pictureSize: 34
                 )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(edge.otherTitle.isEmpty ? "(untitled)" : edge.otherTitle)

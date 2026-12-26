@@ -65,15 +65,13 @@ struct DesktopDocumentIcon<Icon: View>: View {
     @Environment(\.documentPictures) private var pictures
     /// Nil for a document whose picture must not be shown.
     let documentId: String?
-    /// The picture the row's own data names; a row without one is looked up in the list's.
-    var preview: DocumentPreview?
     var context: DesktopAPIContext?
     let size: CGFloat
     let pictureSize: CGFloat
     @ViewBuilder var icon: () -> Icon
 
     var body: some View {
-        if let known = preview ?? documentId.flatMap({ pictures.previews[$0] }) {
+        if let known = documentId.flatMap({ pictures.previews[$0] }) {
             let shape = RoundedRectangle(cornerRadius: min(pictureSize / 5, DesktopDesignTokens.Radius.control))
             DesktopPreview(
                 preview: known, context: context ?? store?.apiContext,
@@ -85,7 +83,8 @@ struct DesktopDocumentIcon<Icon: View>: View {
                 .frame(width: pictureSize, height: size)
                 .accessibilityHidden(true)
         } else {
-            icon()
+            // As wide as a picture in a list that has some, so every title starts at the same place.
+            icon().frame(width: pictures.previews.isEmpty ? nil : pictureSize)
         }
     }
 }

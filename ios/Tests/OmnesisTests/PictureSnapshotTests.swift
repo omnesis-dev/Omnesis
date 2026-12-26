@@ -38,26 +38,26 @@ extension PreviewSnapshotTests {
     func testAPictureNeverChangesTheHeightOfItsRow() {
         PreviewMocks.primeDocumentPreviewImages()
         let store = AppStore.preview()
-        func height(_ view: some View) -> CGFloat {
-            UIHostingController(rootView: view.environment(store).environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource))
+        func height(_ view: some View, _ previews: [String: DocumentPreview]) -> CGFloat {
+            let shown = view.environment(store)
+                .environment(\.documentPictures, DocumentPictures(previews: previews))
+                .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+            return UIHostingController(rootView: shown)
                 .sizeThatFits(in: CGSize(width: 393, height: CGFloat.greatestFiniteMagnitude)).height
         }
+        let kept = ["a": PreviewMocks.lakePhotoPreview]
         for (size, picture) in [(11.0, 18.0), (14, 24), (20, 34)] {
-            func row(_ preview: DocumentPreview?) -> some View {
-                HStack {
-                    DocumentIcon(documentId: "a", sourceId: "web", store: store, size: size, pictureSize: picture, preview: preview)
-                    Text(verbatim: "Lake")
-                }
-            }
-            XCTAssertEqual(height(row(nil)), height(row(PreviewMocks.lakePhotoPreview)))
-        }
-        func trailing(_ preview: DocumentPreview?) -> some View {
-            HStack {
+            let row = HStack {
+                DocumentIcon(documentId: "a", sourceId: "web", store: store, size: size, pictureSize: picture)
                 Text(verbatim: "Lake")
-                TrailingDocumentPicture(preview: preview)
             }
+            XCTAssertEqual(height(row, [:]), height(row, kept))
         }
-        XCTAssertEqual(height(trailing(nil)), height(trailing(PreviewMocks.lakePhotoPreview)))
+        let trailing = HStack {
+            Text(verbatim: "Lake")
+            TrailingDocumentPicture(documentId: "a")
+        }
+        XCTAssertEqual(height(trailing, [:]), height(trailing, kept))
     }
 
     func testSearchFactsShowPictures() {
