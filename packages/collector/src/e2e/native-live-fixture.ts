@@ -11,7 +11,7 @@
  *
  *   native-live-fixture.ts serve <directory> <gateway config directory>
  *     Runs until terminated. Serves the scripted models (the watch compiler,
- *     the privacy reviewer and the agent), a webhook receiver and an agent
+ *     the privacy reviewer, the agent and one that sees pictures), a webhook receiver and an agent
  *     host's published keys, all on loopback, and holds the two computers'
  *     sockets once `seed` asks for them; writes the gateway's
  *     `omnesis.json` that names them, `fixture.env` (what the gateway's
@@ -29,6 +29,7 @@ import { FictionalAgentHost } from "@omnesis/gateway/src/access/host-identity-te
 import { promptTextOf, startOpenAiServer } from "./brain-bench/openai-server.js";
 import { authorizeMcpClient, type AuthorizedMcpClient } from "./mcp-oauth-helper.js";
 import { startFixtureCollectors, type FixtureCollectors } from "./native-live-collectors.js";
+import { startVisionModel } from "./native-live-pictures.js";
 import { untilCompiled, type WatchToolAnswer } from "./watch-create-helpers.js";
 
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
@@ -177,6 +178,7 @@ async function serve(directory: string, configDir: string): Promise<void> {
     modelId: "scripted-agent",
     respond: () => ({ kind: "text", text: ANSWER }),
   });
+  const vision = await startVisionModel();
   const host = new FictionalAgentHost();
   await host.start();
   const receiverOrigin = await listen(webhookReceiver());
@@ -190,6 +192,8 @@ async function serve(directory: string, configDir: string): Promise<void> {
           "watch-compiler": { type: "http", url: compiler.url },
           verdicts: { type: "http", url: reviewer.url },
           conversation: { type: "http", url: agent.url },
+          // Assigned to nothing: the phone chooses it.
+          vision: { type: "http", url: vision.url },
         },
         assignments: {
           agent: `conversation/${agent.modelId}`,
