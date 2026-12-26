@@ -500,6 +500,47 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void AFieldStaysInSightWhenAFooterTakesItsPlace()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        kit.Window.SetDefaultSize(600, 500);
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view =>
+        {
+            Adw.NavigationView pages = Adw.NavigationView.New();
+            if (view is PageView page) pages.Add(page.Page);
+            kit.Window.SetContent(pages);
+        };
+        string fields = string.Join(",", Enumerable.Range(0, 20).Select(index =>
+            $$$"""{"op":"create","node":{{{index + 2}}},"kind":"textRow","parent":1,"slot":"children","index":{{{index}}},"props":{"label":"Field {{{index}}}","value":""}}"""));
+        tree.Apply(JsonNode.Parse($$$"""
+            [{"op":"create","node":1,"kind":"page","parent":0,"slot":"children","index":0,"props":{"title":"Settings"}},{{{fields}}}]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Text lowest = All(kit.Window).OfType<Gtk.Text>().Last(text => Bottom(text) < kit.Window.GetHeight());
+        lowest.GrabFocus();
+        Run();
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":90,"kind":"button","parent":1,"slot":"footer","index":0,"events":["activate"],"props":{"title":"Discard Changes"}},
+              {"op":"create","node":91,"kind":"button","parent":1,"slot":"footer","index":1,"events":["activate"],"props":{"title":"Save"}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.Label discard = All(kit.Window).OfType<Gtk.Label>().First(label => label.GetText() == "Discard Changes");
+        Assert.True(discard.ComputeBounds(kit.Window, out Graphene.Rect footer));
+        Assert.InRange(Bottom(lowest), 0, footer.GetY());
+        kit.Window.Destroy();
+
+        float Bottom(Gtk.Widget widget)
+        {
+            Assert.True(widget.ComputeBounds(kit.Window, out Graphene.Rect bounds));
+            return bounds.GetY() + bounds.GetHeight();
+        }
+    }
+
+    [Fact]
     public void ACardIsNoTallerThanWhatItSaysOnAPageWithRoomLeft()
     {
         (Kit kit, GtkViewFactory factory) = Open();

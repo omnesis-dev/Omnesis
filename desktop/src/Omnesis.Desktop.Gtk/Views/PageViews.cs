@@ -224,6 +224,13 @@ internal sealed class PageView : GtkView<PageProps>
 
         // The bar names the page once its title has scrolled away.
         scroller.GetVadjustment()!.OnValueChanged += (_, _) => ShowTitle();
+        double height = 0;
+        scroller.GetVadjustment()!.OnChanged += (adjustment, _) =>
+        {
+            double now = adjustment.GetPageSize();
+            if (now < height) MainLoop.Soon(ShowFocused);
+            height = now;
+        };
         kit.ShapeChanged += Follow;
         AtEnd(() => kit.ShapeChanged -= Follow);
         kit.Pages.Add(this);
@@ -330,6 +337,12 @@ internal sealed class PageView : GtkView<PageProps>
 
         PlaceActions();
         FillHeight();
+    }
+
+    /// <summary>Keeps the field being typed in above a footer that has just taken some of the page's height.</summary>
+    private void ShowFocused()
+    {
+        if (Focus.Inside(scroller) is { } focused) (focused.GetAncestor(Gtk.Viewport.GetGType()) as Gtk.Viewport)?.ScrollTo(focused, null);
     }
 
     private void ShowTitle() => header.SetShowTitle(titled && (scrolls == false || scroller.GetVadjustment()!.GetValue() > largeTitle.GetHeight()));
