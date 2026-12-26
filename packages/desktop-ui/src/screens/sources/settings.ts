@@ -41,7 +41,7 @@ const refusedFields = z.array(z.looseObject({ path: z.string(), message: z.strin
 const ORIGINS: Readonly<Record<string, string>> = {
   default: "Default",
   source: "Set for this source",
-  device: "Set for this computer",
+  device: "Set here",
   type: "Inherited from all sources of this type",
   "all-sources": "Inherited from all sources",
   retention: "Inherited from how long your library keeps items",
