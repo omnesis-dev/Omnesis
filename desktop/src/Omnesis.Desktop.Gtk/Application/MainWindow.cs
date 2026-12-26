@@ -18,6 +18,7 @@ internal sealed class MainWindow
     private readonly Adw.ApplicationWindow window;
     private readonly Adw.Bin content = Adw.Bin.New();
     private StartingPage? starting;
+    private bool filledScreen;
 
     public MainWindow(DesktopApplication application, AssetStore assets, string scratch)
     {
@@ -62,6 +63,8 @@ internal sealed class MainWindow
     public void Show()
     {
         bool wasShown = IsShown;
+        // The toolkit forgets it with the window that was closed.
+        if (!wasShown && filledScreen) window.Maximize();
         window.Present();
         if (!wasShown) application.Send(app => app.Visibility(true));
     }
@@ -133,6 +136,7 @@ internal sealed class MainWindow
     public void Leave()
     {
         Remember();
+        filledScreen = window.IsMaximized();
         window.SetVisible(false);
     }
 

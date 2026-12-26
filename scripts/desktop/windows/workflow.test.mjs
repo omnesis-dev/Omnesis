@@ -40,13 +40,15 @@ test("an installer is installed, updated and removed away from production", () =
 });
 
 test("the application is tested and driven through its journeys", () => {
-  const { steps } = jobs.application;
+  const { steps, strategy } = jobs.application;
+  expect(strategy.matrix.part).toEqual(["start", "library"]);
   const order = [
     "production-network.sh isolate",
     "dotnet test tests/Omnesis.Desktop.Shared.Tests",
     "-p:OmnesisAutomation=true",
     "dev-instance.sh start",
-    "journeys/local-windows.ts",
+    "--starts fresh --starts gallery",
+    "--starts library",
     "production-network.sh verify",
   ].map((part) => steps.findIndex((step) => step.run?.includes(part)));
   expect(order).not.toContain(-1);

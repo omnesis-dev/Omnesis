@@ -19,6 +19,8 @@ internal sealed class Notifications : IDisposable
     private Tray? tray;
     private Action<string>? answered;
     private bool registered;
+    /// <summary>What the tray icon said last, and nobody answered or took back.</summary>
+    private Notification? told;
 
     /// <remarks>
     /// Windows hands over the clicked notification only to a registered application: one that asks what
@@ -64,7 +66,12 @@ internal sealed class Notifications : IDisposable
     {
         if (!registered)
         {
-            tray?.Tell(wanted.Title, wanted.Body ?? "", () => answered?.Invoke(wanted.Id));
+            told = wanted;
+            tray?.Tell(wanted.Title, wanted.Body ?? "", () =>
+            {
+                told = null;
+                answered?.Invoke(wanted.Id);
+            });
             return;
         }
 
@@ -78,7 +85,15 @@ internal sealed class Notifications : IDisposable
 
     public async Task Withdraw(string id)
     {
-        if (registered) await AppNotificationManager.Default.RemoveByTagAsync(TagOf(id));
+        if (registered)
+        {
+            await AppNotificationManager.Default.RemoveByTagAsync(TagOf(id));
+        }
+        else if (told?.Id == id)
+        {
+            told = null;
+            tray?.Silence();
+        }
     }
 
     public void Dispose()
@@ -87,6 +102,12 @@ internal sealed class Notifications : IDisposable
         registered = false;
         AppNotificationManager.Default.Unregister();
     }
+
+#if AUTOMATION
+    /// <summary>The icon shows one message at a time. A journey runs where there is no notification centre.</summary>
+    public IReadOnlyList<Omnesis.Desktop.Shared.Automation.AutomationNotice> Shown =>
+        told is { } notice ? [new(notice.Title, notice.Body ?? "")] : [];
+#endif
 
     private static string TagOf(string id) => id.Length <= LongestTag ? id : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id)));
 }

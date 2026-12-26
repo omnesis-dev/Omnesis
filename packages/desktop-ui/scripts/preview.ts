@@ -35,12 +35,52 @@ const collectorDeviceId = devices.find(
 const state: LifecycleState = {
   phase: "ready",
   mode: "home",
+  installationId: "preview",
   encrypted: true,
   collecting: true,
   storageAdmission: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
   remoteRoute: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
   connection: { ...connection, ...(collectorDeviceId ? { collectorDeviceId } : {}) },
 };
+
+/**
+ * An installation with a newer version to find, which no checkout has. A look for updates that the
+ * owner did not ask for finds nothing: the page of updates reads the state again when it opens.
+ */
+function withUpdates(lifecycle: FakeLifecycle): FakeLifecycle {
+  const [current, next] = ["1.4.0", "1.5.0"];
+  const version = (phase: string, running: string, more: object = {}): object => ({
+    kind: "desktopUpdate",
+    phase,
+    currentVersion: running,
+    message: "",
+    ...more,
+  });
+  let shown: object = version("idle", current);
+  let reads = 0;
+  const confirmationId = "a".repeat(64);
+  lifecycle.answers.set("updateStatus", () => {
+    reads++;
+    return shown;
+  });
+  lifecycle.answers.set("updateCheck", () => {
+    if (reads > 1) shown = version("available", current, { targetVersion: next, confirmationId });
+    return shown;
+  });
+  lifecycle.answers.set("updateApply", async () => {
+    const totalBytes = 2e7;
+    for (let bytes = 0; bytes <= totalBytes; bytes += totalBytes / 4) {
+      const progress = { stage: "download", bytes, totalBytes };
+      lifecycle.raise({ id: `download-${bytes}`, kind: "desktopUpdateProgress", ...progress });
+      await delay(500);
+    }
+    shown = version("complete", next, { targetVersion: next, confirmationId, recovery: "resume" });
+    return shown;
+  });
+  lifecycle.answers.set("updateRestore", () => (shown = version("resumed", current)));
+  return lifecycle;
+}
+
 const SETTLE_MS = Number(process.env.PREVIEW_WAIT_MS ?? 1500);
 
 const outline = (node: ShownNode, depth = 0): string => {
@@ -59,7 +99,7 @@ const [place, ...actions] = process.argv.slice(2);
 if (place === undefined) {
   await serveApp(
     { input: process.stdin, output: process.stdout, onError: (error) => console.error(error) },
-    new FakeLifecycle(state),
+    withUpdates(new FakeLifecycle(state)),
   );
 } else {
   if (!(places as readonly string[]).includes(place)) {

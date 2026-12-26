@@ -23,6 +23,12 @@ const STATUS_INTERVAL_MS = 5_000;
 /** A library that is well can miss two checks in a row on a busy computer, each of them slow to fail. */
 const OUTAGE_MS = 45_000;
 
+/** A library out of reach comes without word on whether this computer collects for it, so the last word holds. */
+const withCollecting = (state: LifecycleState, previous?: LifecycleState): LifecycleState =>
+  state.mode === "joined" && previous?.mode === "joined" && state.collecting === undefined
+    ? { ...state, collecting: previous.collecting }
+    : state;
+
 export interface SessionHost {
   openUrl(url: string): void;
   presentWindow(): void;
@@ -267,8 +273,8 @@ export class Session extends Model {
       this.fail(new Error("Omnesis received an answer it does not understand. Restart Omnesis."));
       return;
     }
-    const state = parsed.data;
     const previous = this.#state;
+    const state = withCollecting(parsed.data, previous);
     this.#state = state;
     if (this.#account?.finished && state.phase !== "accountRequired") this.#account = undefined;
     // Setup's page explains this phase from the state itself, so it is no failure to repeat.

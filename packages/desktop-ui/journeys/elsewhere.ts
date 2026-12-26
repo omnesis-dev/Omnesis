@@ -28,10 +28,22 @@ export interface Elsewhere {
   approve(code: string): Promise<void>;
   /** Whether the library on the other computer has a document with this word. */
   holds(word: string): Promise<boolean>;
+  /** Turns the library on the other computer off while this runs, and on again after it. */
+  interrupt(meanwhile: () => Promise<void>): Promise<void>;
+  /** The owner makes their passkey the key to changes of the library on the other computer. */
+  protect(): Promise<void>;
+  /** Confirms a change with the passkey on the page the application opened. */
+  confirm(): Promise<void>;
+  /** Resolves once the page the application opened shows the owner's account with that library in it. */
+  manageAccount(): Promise<void>;
   /** Another computer signs in with the owner's account to use and collect for their library. */
   arrive(): Promise<Newcomer>;
   /** A folder of notes on the application's computer. */
   notes(): Promise<string>;
+  /** Writes `laterNote` into that folder. */
+  writeNote(): Promise<void>;
+  /** Whether the owner's programs on the application's computer may read the folder that one is in. */
+  allowNotes(allowed: boolean): Promise<void>;
   /** Ends everything. Throws when something asked for one of Omnesis's own services meanwhile. */
   close(): Promise<void>;
 }
@@ -39,8 +51,9 @@ export interface Elsewhere {
 /** What a module named by a target exports to provide it. */
 export type OpenElsewhere = (directory: string) => Promise<Elsewhere>;
 
-/** The only note in `notes()`. */
+/** The only note in `notes()`, until `writeNote()`. */
 export const note = { title: "Greenhouse plan", word: "marigolds" } as const;
+export const laterNote = { title: "Harvest list", word: "beetroot" } as const;
 /** The only document of the library on the other computer. */
 export const record = { title: "Boat club minutes", word: "regatta" } as const;
 /** All that the library's scripted assistant ever answers. */

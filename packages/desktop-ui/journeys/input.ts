@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { execFile, spawn } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -22,6 +25,8 @@ export interface Input {
   /** A combination such as `ctrl+comma`, in X key names. */
   press(keys: string): Promise<void>;
   screenshot(path: string): Promise<void>;
+  /** How bright the whole screen is, from 0 for black to 1 for white. */
+  brightness(): Promise<number>;
 }
 
 const PLAIN: Record<string, string> = {
@@ -181,6 +186,18 @@ export function virtualMachineInput(options: {
         ),
       ),
     screenshot: (path) => session((send) => send("screendump", { filename: path, format: "png" })),
+    async brightness() {
+      const folder = await mkdtemp(join(tmpdir(), "omnesis-screen-"));
+      try {
+        const path = join(folder, "screen.ppm");
+        await session((send) => send("screendump", { filename: path, format: "ppm" }));
+        // Three bytes for each pixel follow a header of a few characters.
+        const pixels = (await readFile(path)).subarray(-3 * options.width * options.height);
+        return pixels.reduce((sum, value) => sum + value, 0) / pixels.length / 255;
+      } finally {
+        await rm(folder, { recursive: true, force: true });
+      }
+    },
   };
 }
 
@@ -213,11 +230,21 @@ export function xInput(): Input {
     screenshot: async (path) => {
       await run("import", ["-window", "root", path]);
     },
+    async brightness() {
+      const small = ["-colorspace", "Gray", "-resize", "1x1!", "-depth", "8", "gray:-"];
+      const { stdout } = await run("import", ["-window", "root", ...small], { encoding: "buffer" });
+      return stdout[0]! / 255;
+    },
   };
 }
 
+export interface WindowsDesktop extends Input {
+  /** An action of `windows-input.ps1` that has an answer. */
+  ask(action: object): Promise<unknown>;
+}
+
 /** Drives the Windows desktop this runs in. */
-export function windowsInput(): Input {
+export function windowsInput(): WindowsDesktop {
   const script = fileURLToPath(new URL("windows-input.ps1", import.meta.url));
   const desk = spawn(
     "powershell.exe",
@@ -228,7 +255,7 @@ export function windowsInput(): Input {
   desk.unref();
   for (const stream of [desk.stdin, desk.stdout]) (stream as Socket).unref();
   const answers = createInterface({ input: desk.stdout })[Symbol.asyncIterator]();
-  const act = async (action: object): Promise<void> => {
+  const ask = async (action: object): Promise<unknown> => {
     (desk.stdout as Socket).ref();
     // Windows PowerShell reads its input in the computer's old code page, so only ASCII is sent.
     const line = JSON.stringify(action).replace(
@@ -239,7 +266,12 @@ export function windowsInput(): Input {
     const { value, done } = await answers.next();
     (desk.stdout as Socket).unref();
     if (done) throw new Error("The Windows desktop's input ended.");
-    if (value !== "ok") throw new Error(value);
+    if (value === "ok") return undefined;
+    if (!value.startsWith("ok ")) throw new Error(value);
+    return JSON.parse(value.slice(3)) as unknown;
+  };
+  const act = async (action: object): Promise<void> => {
+    await ask(action);
   };
   return {
     click: (x, y, button = "left", count = 1) => act({ do: "click", x, y, button, count }),
@@ -247,5 +279,7 @@ export function windowsInput(): Input {
     type: (text) => act({ do: "type", text }),
     press: (keys) => act({ do: "press", keys }),
     screenshot: (path) => act({ do: "screenshot", path }),
+    brightness: async () => z.number().parse(await ask({ do: "brightness" })),
+    ask,
   };
 }

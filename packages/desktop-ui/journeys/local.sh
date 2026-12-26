@@ -7,6 +7,7 @@
 #   local.sh <output folder> [journey…]
 # The `library` journeys use the library that OMNESIS_GATEWAY_URL, OMNESIS_TOKEN and
 # NODE_EXTRA_CA_CERTS name (scripts/dev-instance.sh info prints them) and are skipped without one.
+# The journeys that use the desktop around the window need the panel of scripts/desktop/linux/session.sh.
 # The `account` journeys are skipped outside scripts/desktop/linux/own-network.sh.
 set -euo pipefail
 
@@ -95,8 +96,9 @@ start)
     }
     if [[ $2 == account ]]; then
       # What surrounds it is already on a network of its own, which it joins under a name of its own.
+      # It may do no more than any program of its user, whom a folder can keep out.
       interface="exec node --import tsx ../../scripts/desktop/roles-interface.mts desktop ui"
-      network=(unshare --uts bash -c 'hostname study-computer && exec "$@"' named)
+      network=(unshare --uts bash -c 'hostname study-computer && exec setpriv --inh-caps=-all --ambient-caps=-all -- "$@"' named)
       # The display knows its programs by the computer's name, unless told that any will do.
       cookie=$(xauth nlist "$DISPLAY")
       sed 's/^..../ffff/' <<<"$cookie" | xauth nmerge -
@@ -110,6 +112,14 @@ start)
     >"$OMNESIS_JOURNEYS_STATE/application.log" 2>&1 </dev/null &
   echo $! >"$OMNESIS_JOURNEYS_STATE/pid"
   exit
+  ;;
+shortcut)
+  # As the launcher runs an entry of the application's menu.
+  command=$(sed -n "/^\[Desktop Action $2\]/,/^\[/s/^Exec=//p" \
+    "$root/desktop/packaging/linux/dev.omnesis.Omnesis.desktop")
+  [[ -n $command ]] || { echo "The application has no shortcut named $2." >&2; exit 1; }
+  # shellcheck disable=SC2086 # A command with its arguments.
+  exec $command
   ;;
 stop)
   stop_application
@@ -127,18 +137,20 @@ export OMNESIS_JOURNEYS_STATE OMNESIS_SCENES_PORT=${OMNESIS_SCENES_PORT:-17811}
 OMNESIS_JOURNEYS_STATE=$(mktemp -d)
 trap 'stop_application; remove_state' EXIT
 node -e '
-  const [script, state, library, scenes, elsewhere] = process.argv.slice(1);
+  const [script, state, library, scenes, elsewhere, panel] = process.argv.slice(1);
   const start = (kind) => [script, "start", kind];
   process.stdout.write(JSON.stringify({
     name: "this computer",
     automation: `${state}/automation.sock`,
     input: { type: "x" },
+    ...(panel && { desk: { type: "panel", socket: panel } }),
+    shortcut: [script, "shortcut"],
     start: { fresh: start("fresh"), gallery: start("gallery"), ...(library && { library: start("library") }), ...(scenes && { scenes: start("scenes") }), ...(elsewhere && { account: start("account") }) },
     ...(elsewhere && { elsewhere }),
     stop: [script, "stop"],
   }));
 ' "$journeys/local.sh" "$OMNESIS_JOURNEYS_STATE" "${OMNESIS_GATEWAY_URL:-}" "${OMNESIS_SCENES:-}" \
-  "${OMNESIS_JOURNEYS_TRUST:+$root/scripts/desktop/roles-world.mts}" \
+  "${OMNESIS_JOURNEYS_TRUST:+$root/scripts/desktop/roles-world.mts}" "${OMNESIS_JOURNEYS_PANEL:-}" \
   >"$OMNESIS_JOURNEYS_STATE/target.json"
 node --import tsx "$journeys/run.ts" --target "$OMNESIS_JOURNEYS_STATE/target.json" \
   --output "$output" "$@"

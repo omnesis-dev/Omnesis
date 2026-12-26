@@ -27,11 +27,14 @@ import {
 } from "@omnesis/core";
 import { localAcmeAuthority } from "../../packages/cloud-relay/test/acme-authority.js";
 import {
+  clickFirst,
+  confirmPasskeyHere,
   connectGatewayBySignIn,
   connectThisGateway,
   createAccountWithPasskey,
   EnrollmentGateway,
   EnrollmentWorld,
+  expectText,
   PasskeyBrowser,
   pressContinue,
   RELAY_HOST,
@@ -50,6 +53,7 @@ import { e2eGatewayEnv } from "../../packages/collector/src/e2e/gateway-env.js";
 import { mockDoc } from "../../packages/collector/src/e2e/mock-source.js";
 import {
   answer,
+  laterNote,
   note,
   record,
   type Elsewhere,
@@ -229,12 +233,14 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
     const browser = await PasskeyBrowser.launch(world);
     closing.push(() => browser.close());
     const owner = await browser.session();
+    // The program that runs this names the functions it hands to a page with a helper of its own.
+    await owner.context.addInitScript("globalThis.__name = (value) => value;");
     const pagesFile = join(directory, "pages");
     await writeFile(pagesFile, "");
     await computer.writePages(pagesFile);
     let visited = 0;
-    /** The page the application opened last, once it opens one that was not visited yet. */
-    const page = async (): Promise<string> => {
+    /** The page of this site that the application opened last, once it opens one not visited yet. */
+    const page = async (site = world.relayOrigin): Promise<string> => {
       const pages = await waitFor(
         async () => {
           const opened = (await readFile(pagesFile, "utf8")).split("\n").filter(Boolean);
@@ -245,7 +251,7 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
       );
       visited = pages.length;
       const url = pages.at(-1)!;
-      if (new URL(url).origin !== world.relayOrigin)
+      if (new URL(url).origin !== site)
         throw new Error(`The application opened ${new URL(url).origin}.`);
       return url;
     };
@@ -255,6 +261,8 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
       if (!library) throw new Error("No other computer keeps a library.");
       return library;
     };
+    const documents = join(directory, "Documents");
+    const vault = join(documents, "Garden");
     return {
       environment: { JOURNEYS_WORLD: settingsFile, JOURNEYS_PAGES: pagesFile },
       async keepLibrary() {
@@ -298,6 +306,26 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
           `/documents/search?q=${encodeURIComponent(word)}`,
         );
         return results.length > 0;
+      },
+      async interrupt(meanwhile) {
+        await kept().harness.restartGateway(meanwhile);
+        await waitFor(
+          async () => (await kept().status()).tunnel.state === "online",
+          "the other computer's library to come back",
+          APPEARS_MS,
+        );
+      },
+      async protect() {
+        await confirmPasskeyHere(kept(), owner);
+      },
+      async confirm() {
+        await owner.page.goto(await page(kept().publicOrigin));
+        await clickFirst(owner.page, ["Confirm with passkey"]);
+        await expectText(owner.page, "Confirmed. Return to the app to finish.");
+      },
+      async manageAccount() {
+        await owner.page.goto(await page());
+        await expectText(owner.page, kept().hostname);
       },
       async arrive(): Promise<Newcomer> {
         const newcomer = await DesktopRuntimeFixture.create({
@@ -347,13 +375,21 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
         };
       },
       async notes() {
-        const vault = join(directory, "Garden");
         await mkdir(join(vault, ".obsidian"), { recursive: true });
         await writeFile(
           join(vault, `${note.title}.md`),
           `# ${note.title}\n\nSow the ${note.word} under glass in March.\n`,
         );
         return vault;
+      },
+      async writeNote() {
+        await writeFile(
+          join(vault, `${laterNote.title}.md`),
+          `# ${laterNote.title}\n\nDig up the ${laterNote.word} before the frost.\n`,
+        );
+      },
+      async allowNotes(allowed) {
+        await computer.allowReading(documents, allowed);
       },
       close,
     };

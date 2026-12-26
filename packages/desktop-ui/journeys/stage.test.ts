@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Automation, type SeenNode } from "./automation.js";
 import { characterKeys, type Input } from "./input.js";
-import { journeys } from "./journeys/index.js";
 import { Stage } from "./stage.js";
+import type { Desk } from "./desk.js";
 
 const SCREEN = { width: 1000, height: 700 };
 /** The window fills the screen below a 40 pixel bar. */
@@ -115,7 +115,15 @@ class FakeApplication implements Input {
     await Promise.resolve();
     if (keys === "ctrl+a") this.#all = true;
     if (keys === "Delete") this.#typing!.props!["value"] = "";
+    if (keys === "alt+F4") this.state = "hidden";
+    if (keys === "Tab") {
+      const at = this.nodes.findIndex((node) => node.focused);
+      if (at >= 0) this.nodes[at]!.focused = false;
+      this.nodes[(at + 1) % this.nodes.length]!.focused = true;
+    }
   }
+
+  brightness = (): Promise<number> => Promise.resolve(1);
 
   async screenshot(): Promise<void> {}
 }
@@ -301,44 +309,34 @@ describe("the journey stage", () => {
     automation.close();
     await expect(looking).rejects.toThrow("The application closed");
   });
-});
 
-describe("the journeys", () => {
-  interface Mapped {
-    readonly where?: Readonly<Record<string, string>>;
-    readonly journeys?: Readonly<Record<string, Mapped>>;
-  }
-  const readMap = async (): Promise<Map<string, Mapped>> => {
-    const folder = new URL("../../../surfaces/journeys/", import.meta.url);
-    const names = await readdir(folder);
-    return new Map(
-      await Promise.all(
-        names.map(async (name): Promise<[string, Mapped]> => [
-          name.replace(/\.json$/, ""),
-          JSON.parse(await readFile(new URL(name, folder), "utf8")) as Mapped,
-        ]),
-      ),
-    );
-  };
-
-  it("have their own names and name journeys of the map", async () => {
-    const map = await readMap();
-    const known = [...map].flatMap(([id, { journeys: inner }]) => [
-      id,
-      ...Object.keys(inner ?? {}).map((name) => `${id}/${name}`),
-    ]);
-    expect(new Set(journeys.map(({ id }) => id)).size).toBe(journeys.length);
-    for (const journey of journeys) for (const area of journey.areas) expect(known).toContain(area);
+  it("moves the keyboard from control to control", async () => {
+    application.add("one", 100);
+    application.add("two", 200);
+    await stage.tabTo("two");
+    await stage.focused("two");
   });
 
-  it("prove every journey these applications have", async () => {
-    // Seen only when something outside the window happens, or not a page of its own.
-    const undriven = ["connection", "developer-notes", "notifications", "watches", "wording"];
-    const proven = new Set(journeys.flatMap(({ areas }) => areas.map((id) => id.split("/")[0])));
-    const here = [...(await readMap())].filter(([, { where = {} }]) =>
-      /^(yes|simpler)/.test(where["linux-windows"] ?? where["desktop"] ?? where["all"] ?? "no"),
-    );
-    expect(here.map(([id]) => id).filter((id) => !proven.has(id))).toEqual(undriven);
+  it("closes the window without ending the application, and sees it come back", async () => {
+    await stage.close();
+    application.state = "maximized";
+    await stage.returned();
+  });
+
+  it("follows the notifications of the desktop around the window", async () => {
+    let shown = [{ title: "A device is waiting", body: "" }];
+    const desk = { notices: () => Promise.resolve(shown) } as unknown as Desk;
+    const around = new Stage(automation, application, folder, {
+      desk,
+      shortcut: () => Promise.resolve(),
+    });
+    await around.noticed("A device is waiting");
+    shown = [];
+    await around.withdrawn("A device is waiting");
+  });
+
+  it("says when nothing around the window can be used", async () => {
+    await expect(stage.noticed("A device is waiting")).rejects.toThrow("cannot be used");
   });
 });
 

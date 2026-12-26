@@ -3,8 +3,8 @@
 # Copyright (c) 2026 Adrien Conrath
 
 # Runs a command in a desktop session of its own, on a computer without one: a virtual X display with
-# a window manager, a session bus, a notification service that shows nothing and an unlocked login
-# keyring in a throwaway home folder.
+# a window manager, a session bus, a panel for tray icons and notifications (panel.py) and an unlocked
+# login keyring in a throwaway home folder. OMNESIS_JOURNEYS_PANEL names the panel's socket.
 #   session.sh <command…>
 set -euo pipefail
 
@@ -19,12 +19,16 @@ printf '[keyring]\ndisplay-name=Login\nctime=0\nmtime=0\nlock-on-idle=false\nloc
 printf login >"$XDG_DATA_HOME/keyrings/default"
 chmod 600 "$XDG_DATA_HOME"/keyrings/*
 
-# Notifications arrive as on a real desktop, but never cover what a test clicks.
-printf '[everything]\nskip_display = true\n' >"$state/dunstrc"
-
+export OMNESIS_JOURNEYS_PANEL="$state/panel.sock"
 export GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1
 xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" \
   dbus-run-session -- bash -c '
     openbox >/dev/null 2>&1 &
-    dunst -conf "$0" >/dev/null 2>&1 &
-    "$@"' "$state/dunstrc" "$@"
+    /usr/bin/python3 "$0" "$OMNESIS_JOURNEYS_PANEL" &
+    # Programs ask once, as they start, whether the desktop shows tray icons.
+    for ((turn = 0; turn < 100; turn++)); do
+      [[ -S $OMNESIS_JOURNEYS_PANEL ]] && break
+      sleep 0.1
+    done
+    [[ -S $OMNESIS_JOURNEYS_PANEL ]] || { echo "The panel did not start." >&2; exit 1; }
+    "$@"' "$(dirname "${BASH_SOURCE[0]}")/panel.py" "$@"

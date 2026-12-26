@@ -146,6 +146,15 @@ function endLibrary(): void {
   if (ended.status !== 0) throw new Error("The new library did not end.");
 }
 
+/** Starts the application again as an entry of its taskbar menu does, which the running one takes over. */
+async function shortcut(name: string): Promise<number> {
+  const argument = { "new-conversation": "--new-conversation", tell: "--tell", find: "--find" }[
+    name
+  ];
+  if (!application || !argument) throw new Error(`The application has no shortcut named ${name}.`);
+  return run([application, argument], { stdio: "inherit" });
+}
+
 async function start(state: string, kind: string): Promise<void> {
   if (!application) throw new Error("Build the application for automation first (README.md).");
   if (kind === "fresh") await keepNamesHere();
@@ -228,6 +237,8 @@ async function play(output: string, chosen: string[]): Promise<number> {
       name: "this computer",
       automation: AUTOMATION,
       input: { type: "windows" },
+      desk: { type: "windows" },
+      shortcut: itself("shortcut"),
       start: {
         fresh: itself("start", state, "fresh"),
         gallery: itself("start", state, "gallery"),
@@ -273,6 +284,9 @@ switch (action) {
     break;
   case "interface":
     process.exitCode = await runInterface(rest[0]!, rest[1]!);
+    break;
+  case "shortcut":
+    process.exitCode = await shortcut(rest[0]!);
     break;
   case "stop":
     stop(rest[0]!, rest[1]!);

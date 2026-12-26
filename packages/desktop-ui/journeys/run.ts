@@ -11,9 +11,16 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { Automation } from "./automation.js";
-import { virtualMachineInput, windowsInput, xInput, type Input } from "./input.js";
+import { linuxPanel, windowsDesk } from "./desk.js";
+import {
+  virtualMachineInput,
+  windowsInput,
+  xInput,
+  type Input,
+  type WindowsDesktop,
+} from "./input.js";
 import { journeys } from "./journeys/index.js";
-import { Stage } from "./stage.js";
+import { Stage, type Outside } from "./stage.js";
 import type { Elsewhere, OpenElsewhere } from "./elsewhere.js";
 import type { Journey } from "./journey.js";
 
@@ -32,6 +39,15 @@ const target = z.object({
     z.object({ type: z.literal("x") }),
     z.object({ type: z.literal("windows") }),
   ]),
+  /** Where the tray and the notifications of the desktop are, for a runner that reaches them. */
+  desk: z
+    .discriminatedUnion("type", [
+      z.object({ type: z.literal("panel"), socket: z.string() }),
+      z.object({ type: z.literal("windows") }),
+    ])
+    .optional(),
+  /** Uses the shortcut of the application's own launcher whose name follows. */
+  shortcut: command.optional(),
   /** Bring the application to where a journey starts; each returns once it was launched. */
   start: z.object({
     fresh: command.optional(),
@@ -46,6 +62,13 @@ const target = z.object({
   stop: command.optional(),
 });
 type Target = z.infer<typeof target>;
+
+/** Whether this computer can play a journey, or why not. */
+function obstacle(journey: Journey, on: Target): string | undefined {
+  if (!on.start[journey.starts]) return `no "${journey.starts}" start`;
+  if (journey.outside && !(on.desk && on.shortcut)) return "no desk to use";
+  return undefined;
+}
 
 const LAUNCH_MS = 90_000;
 /** What surrounds an `account` journey adds settings of its own that the application must not get. */
@@ -89,6 +112,18 @@ function inputOf(chosen: Target["input"]): Input {
   }
 }
 
+function outsideOf(on: Target, automation: Automation, hand: Input): Outside | undefined {
+  const { desk, shortcut } = on;
+  if (!desk || !shortcut) return undefined;
+  return {
+    desk:
+      desk.type === "panel"
+        ? linuxPanel(desk.socket)
+        : windowsDesk(hand as WindowsDesktop, automation),
+    shortcut: (name) => execute([...shortcut, name]),
+  };
+}
+
 async function openElsewhere(on: Target, directory: string): Promise<Elsewhere> {
   if (!on.elsewhere) throw new Error(`${on.name} does not say what is around it.`);
   const module = (await import(pathToFileURL(on.elsewhere).href)) as {
@@ -115,7 +150,7 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
     await execute(on.start[journey.starts]!, elsewhere?.environment);
     automation = await attach(on.automation);
     input ??= inputOf(on.input);
-    const stage = new Stage(automation, input, pictures);
+    const stage = new Stage(automation, input, pictures, outsideOf(on, automation, input));
     try {
       await stage.open(size);
       if (journey.starts === "account") await journey.run(stage, elsewhere!);
@@ -148,7 +183,7 @@ const { values, positionals } = parseArgs({
     output: { type: "string" },
     list: { type: "boolean", default: false },
     window: { type: "string" },
-    starts: { type: "string" },
+    starts: { type: "string", multiple: true },
   },
 });
 const [, width, height] = /^(\d+)x(\d+)$/u.exec(values.window ?? "") ?? [];
@@ -160,7 +195,7 @@ if (unknown.length > 0) throw new Error(`Unknown journeys: ${unknown.join(", ")}
 const chosen = journeys.filter(
   ({ id, starts }) =>
     (positionals.length === 0 || positionals.includes(id)) &&
-    (values.starts === undefined || values.starts === starts),
+    (values.starts === undefined || values.starts.includes(starts)),
 );
 if (chosen.length === 0) throw new Error("No journey starts like this.");
 
@@ -169,14 +204,15 @@ if (values.list) {
 } else {
   if (!values.target || !values.output)
     throw new Error(
-      "Usage: run.ts --target <target.json> --output <folder> [--window WIDTHxHEIGHT] [--starts <start>] [journey…]",
+      "Usage: run.ts --target <target.json> --output <folder> [--window WIDTHxHEIGHT] [--starts <start>]… [journey…]",
     );
   const on = target.parse(JSON.parse(await readFile(values.target, "utf8")));
   const results: { id: string; result: "passed" | "failed" | "skipped"; failure?: string }[] = [];
   for (const journey of chosen) {
-    if (!on.start[journey.starts]) {
+    const missing = obstacle(journey, on);
+    if (missing) {
       results.push({ id: journey.id, result: "skipped" });
-      print(`skipped  ${journey.id}: ${on.name} has no "${journey.starts}" start`);
+      print(`skipped  ${journey.id}: ${on.name} has ${missing}`);
       continue;
     }
     const failure = await play(journey, on, values.output);

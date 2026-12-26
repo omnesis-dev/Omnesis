@@ -226,6 +226,15 @@ describe("a connection that ends and comes back", () => {
       expect(app.library).toBe(before);
     });
 
+    it("still knows whether this computer collects for a library that is away", async () => {
+      const { lifecycle } = await begin();
+      lifecycle.state = { ...readyState, mode: "joined", collecting: false };
+      await pass(ui, 6_000);
+      lifecycle.state = { phase: "waiting", mode: "joined" };
+      await pass(ui, 6_000);
+      expect(app.session.state).toMatchObject({ phase: "waiting", collecting: false });
+    });
+
     it("closes the library once the outage lasts", async () => {
       const { lifecycle } = await begin();
       lifecycle.state = late;

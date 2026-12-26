@@ -9,7 +9,7 @@
  */
 import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
-import { appendFile, writeFile } from "node:fs/promises";
+import { appendFile, chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -22,6 +22,8 @@ export interface Computer {
   trust(certificate: string): Promise<void>;
   /** Adds the address of every page that a program opens to this file, one on each line. */
   writePages(file: string): Promise<void>;
+  /** Whether programs of this user may read this folder. */
+  allowReading(folder: string, allowed: boolean): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -33,6 +35,7 @@ function linux(): Computer {
     dnsPort: 53,
     trust: (certificate) => appendFile(authorities, `\n${certificate}`),
     writePages: () => Promise.resolve(),
+    allowReading: (folder, allowed) => chmod(folder, allowed ? 0o700 : 0),
     close: () => Promise.resolve(),
   };
 }
@@ -89,6 +92,14 @@ function windows(directory: string): Computer {
         await run("reg.exe", ["add", key, "/v", "Debugger", "/t", "REG_SZ", "/d", command, "/f"]);
         undo.push(() => run("reg.exe", ["delete", key, "/v", "Debugger", "/f"]));
       }
+    },
+    async allowReading(folder, allowed) {
+      // Everyone, by the number that is the same in every language.
+      const everyone = "*S-1-1-0";
+      await run(
+        "icacls.exe",
+        allowed ? [folder, "/remove:d", everyone] : [folder, "/deny", `${everyone}:(OI)(CI)(RX)`],
+      );
     },
     async close() {
       const undone = await Promise.allSettled(undo.splice(0).map((step) => step()));

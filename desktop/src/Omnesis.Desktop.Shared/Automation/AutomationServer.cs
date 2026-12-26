@@ -21,10 +21,14 @@ public sealed record AutomationPart(string Id, string? Title, AutomationBounds B
 public sealed record AutomationState(
     AutomationBounds? Bounds, bool Visible, bool Enabled, bool Focused, IReadOnlyList<AutomationPart> Parts);
 
+/// <param name="State">`normal`, `maximized`, or `hidden` while the application runs without its window.</param>
 /// <param name="X">Where the content starts on the screen, for a system that tells. A maximized window needs none.</param>
 public sealed record AutomationWindow(
     string State, bool Active, double Width, double Height, double Scale, double ScreenWidth, double ScreenHeight,
     double? X = null, double? Y = null);
+
+/// <summary>What the application told its owner outside the window, and has not taken back.</summary>
+public sealed record AutomationNotice(string Title, string Body);
 
 /// <summary>Implemented by every native view of an automation build.</summary>
 public interface IAutomationView
@@ -38,6 +42,9 @@ public interface IAutomationHost
 
     IReadOnlyList<string> Problems { get; }
 
+    /// <summary>For a desktop that cannot be asked what it shows.</summary>
+    IReadOnlyList<AutomationNotice> Notices => [];
+
     /// <summary>An animation is about to move things that stand still now. A snapshot waits for its end.</summary>
     bool IsMoving => false;
 
@@ -47,6 +54,7 @@ public interface IAutomationHost
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(AutomationState))]
 [JsonSerializable(typeof(AutomationWindow))]
+[JsonSerializable(typeof(IReadOnlyList<AutomationNotice>))]
 internal sealed partial class AutomationJson : JsonSerializerContext;
 
 /// <summary>Answers the journey suite. See README.md beside this file.</summary>
@@ -146,6 +154,8 @@ public sealed class AutomationServer(ViewTree tree, IAutomationHost host, Action
                 };
             case "problems":
                 return new JsonObject { ["problems"] = new JsonArray([.. host.Problems.Select(problem => JsonValue.Create(problem))]) };
+            case "notices":
+                return new JsonObject { ["notices"] = JsonSerializer.SerializeToNode(host.Notices, AutomationJson.Default.IReadOnlyListAutomationNotice) };
             case "window":
                 host.Change((string?)request["state"], (int?)request["width"], (int?)request["height"]);
                 return new JsonObject { ["window"] = Window() };

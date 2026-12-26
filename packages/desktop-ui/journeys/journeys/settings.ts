@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { library } from "../library.js";
 import type { Journey } from "../journey.js";
 
 export const settingsJourneys: readonly Journey[] = [
@@ -28,17 +29,139 @@ export const settingsJourneys: readonly Journey[] = [
   },
   {
     id: "appearance",
-    title: "Switch to the dark appearance and back",
-    areas: ["settings"],
+    title: "Switch to the dark appearance and to the light one while a question is half written",
+    areas: ["settings", "shell/window"],
+    starts: "library",
+    async run(stage) {
+      const question = "Who booked the";
+      const appear = async (id: string): Promise<number> => {
+        await stage.click("sidebar-place-settings");
+        await stage.click("desktop-appearance");
+        await stage.click("desktop-appearance", { part: id });
+        await stage.picture(id);
+        return stage.brightness();
+      };
+      await stage.click("sidebar-place-ask");
+      await stage.fill("chat-input", question);
+      const light = await appear("light");
+      const dark = await appear("dark");
+      if (light < 0.7 || dark > 0.35)
+        throw new Error(`The light window is ${light} bright and the dark one ${dark}.`);
+      await stage.click("sidebar-place-ask");
+      const { props } = await stage.see("chat-input");
+      if (String(props?.["value"]).trimEnd() !== question)
+        throw new Error("The question was lost with the colours.");
+      await stage.picture("dark-question");
+      const again = await appear("light");
+      if (Math.abs(again - light) > 0.05) throw new Error(`Light again is ${again}, not ${light}.`);
+      await appear("system");
+    },
+  },
+  {
+    id: "update-found",
+    title: "Look for a new version, install it, then go back to the one before",
+    areas: ["lifecycle/updates"],
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-settings");
-      await stage.click("desktop-appearance");
-      await stage.click("desktop-appearance", { part: "dark" });
-      await stage.picture("dark");
-      await stage.click("desktop-appearance");
-      await stage.click("desktop-appearance", { part: "system" });
-      await stage.picture("system");
+      await stage.click("settings-updates");
+      await stage.reads("Omnesis 1.4.0");
+      await stage.click("update-check");
+      await stage.reads("Omnesis 1.5.0 is available");
+      await stage.read(/^Last checked /u);
+      await stage.picture("available");
+      await stage.click("update-primary");
+      await stage.read(/^Downloaded [1-9]\S* MB of 20 MB$/u);
+      await stage.picture("downloading");
+      await stage.reads("Updated to 1.5.0");
+      await stage.gone("update-primary");
+      await stage.picture("updated");
+      await stage.click("update-actions");
+      await stage.click("update-actions", { part: "back" });
+      await stage.click("update-go-back", { part: "confirm" });
+      await stage.read(/^You went back to this version\./u);
+      await stage.reads("Omnesis 1.4.0");
+
+      // The choice outlives the page that made it.
+      const looks = (value: boolean): Promise<true> =>
+        stage.until(`Looking for new versions is not ${value ? "on" : "off"}.`, async () =>
+          (await stage.see("update-check-automatically")).props?.["value"] === value
+            ? true
+            : undefined,
+        );
+      await looks(true);
+      await stage.click("update-check-automatically");
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-updates");
+      await looks(false);
+      await stage.picture("by-hand");
+    },
+  },
+  {
+    id: "memory-limit",
+    title: "Limit the memory of the library, then let Omnesis decide again",
+    areas: ["lifecycle/performance"],
+    starts: "library",
+    async run(stage) {
+      const kept = async (): Promise<number | undefined> => {
+        const { config } = await library.get<{
+          config: { gateway?: { memoryLimitMb?: number | null } };
+        }>("/admin/config");
+        return config.gateway?.memoryLimitMb ?? undefined;
+      };
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-tabs", { part: "memory" });
+      const { props } = await stage.see("memory-usage");
+      if (!/\d/u.test(String(props?.["value"]))) throw new Error("No memory use is shown.");
+      await stage.click("memory-library");
+      await stage.fill("memory-library-size", "100");
+      await stage.read(/^Enter a whole number of at least 256\.$/u);
+      await stage.picture("too-small");
+      await stage.fill("memory-library-size", "3072");
+      await stage.click("memory-save");
+      await stage.gone("memory-save");
+      await stage.see("memory-restart-needed");
+      await stage.picture("saved");
+      if ((await kept()) !== 3072) throw new Error("The library does not have the new limit.");
+      await stage.click("memory-library");
+      await stage.click("memory-save");
+      await stage.gone("memory-save");
+      if ((await kept()) !== undefined) throw new Error("The library still has a limit.");
+    },
+  },
+  {
+    id: "privacy-choice",
+    title: "Decide whether AI services elsewhere may be used, and see that nothing is reported",
+    areas: ["settings/privacy"],
+    starts: "library",
+    async run(stage) {
+      const allowed = async (): Promise<boolean> => {
+        const { config } = await library.get<{
+          config: { inference?: { allowRemoteInference?: boolean } };
+        }>("/admin/config");
+        return config.inference?.allowRemoteInference === true;
+      };
+      const becomes = (wanted: boolean): Promise<true> =>
+        stage.until(`The library does not have the choice "${wanted}".`, async () =>
+          (await allowed()) === wanted ? true : undefined,
+        );
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-tabs", { part: "privacy" });
+      // A library with invented records never reports itself.
+      await stage.see("reports-off");
+      await stage.gone("reports-toggle");
+      const before = (await stage.see("privacy-remote")).props?.["value"] === true;
+      if (before !== (await allowed())) throw new Error("The switch differs from the library.");
+      const says = {
+        true: /^No external AI services are listed/u,
+        false: /^Nothing is sent to an AI/u,
+      };
+      for (const wanted of [!before, before]) {
+        await stage.click("privacy-remote");
+        await becomes(wanted);
+        await stage.read(says[`${wanted}`]);
+        await stage.picture(wanted ? "allowed" : "refused");
+      }
     },
   },
   {

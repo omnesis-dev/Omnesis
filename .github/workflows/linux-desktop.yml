@@ -48,10 +48,10 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends \
-            adwaita-icon-theme at-spi2-core dbus dbus-x11 dunst fonts-cantarell fonts-noto-color-emoji \
+            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-cantarell fonts-noto-color-emoji \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
-            openbox xauth xdotool xvfb
+            openbox python3-gi xauth xdotool xvfb
           # Lets a journey run the application in a network of its own.
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - name: Test the application
@@ -66,6 +66,7 @@ jobs:
       - name: Start a library with invented records
         env:
           OMNESIS_CONFIG_DIR: ${{ runner.temp }}/library
+          OMNESIS_DEV_MODE: "1"
         run: scripts/dev-instance.sh start
       - name: Play the journeys
         env:
@@ -75,7 +76,8 @@ jobs:
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/journeys/crash.%p
         run: |
           eval "$(scripts/dev-instance.sh info | grep '^export')"
-          scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/journeys"
+          scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/journeys" \
+            --starts fresh --starts gallery --starts library
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
@@ -118,10 +120,10 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends \
-            adwaita-icon-theme at-spi2-core dbus dbus-x11 dunst fonts-cantarell fonts-noto-color-emoji \
+            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-cantarell fonts-noto-color-emoji \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
-            openbox xauth xdotool xvfb
+            openbox python3-gi xauth xdotool xvfb
           # Lets the journeys have a network of their own.
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - name: Install the browser that signs in
@@ -181,10 +183,10 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 update -qq
           sudo apt-get install -y --no-install-recommends \
-            adwaita-icon-theme at-spi2-core dbus dbus-x11 dunst fonts-cantarell fonts-noto-color-emoji \
+            adwaita-icon-theme at-spi2-core dbus dbus-x11 fonts-cantarell fonts-noto-color-emoji \
             gnome-keyring gsettings-desktop-schemas imagemagick iproute2 libadwaita-1-0 libegl1 \
             libgl1-mesa-dri libglib2.0-bin libgtk-4-1 librsvg2-common libsecret-1-0 libsecret-tools \
-            openbox xauth xdotool xvfb
+            openbox python3-gi xauth xdotool xvfb
           # Lets a journey run the application in a network of its own.
           sudo sysctl -q kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build the application the journeys drive
@@ -197,7 +199,7 @@ jobs:
           ADW_DEBUG_COLOR_SCHEME: prefer-${{ matrix.theme }}
           DOTNET_DbgEnableMiniDump: "1"
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/windows/crash.%p
-        run: scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/windows" scenes
+        run: scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh "$RUNNER_TEMP/windows" --starts scenes
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:

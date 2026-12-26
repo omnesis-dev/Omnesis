@@ -46,6 +46,8 @@ const event = z.object({
   value: z.unknown().optional(),
 });
 
+const notice = z.object({ title: z.string(), body: z.string() });
+
 export type Bounds = z.infer<typeof bounds>;
 export type SeenPart = z.infer<typeof part>;
 export type SeenNode = z.infer<typeof node>;
@@ -102,6 +104,11 @@ export class Automation {
   /** Every warning and error the native toolkit logged. */
   async problems(): Promise<string[]> {
     return z.object({ problems: z.array(z.string()) }).parse(await this.#ask("problems")).problems;
+  }
+
+  /** The notifications the application showed and did not take back, where only it can tell. */
+  async notices(): Promise<z.infer<typeof notice>[]> {
+    return z.object({ notices: z.array(notice) }).parse(await this.#ask("notices")).notices;
   }
 
   async resize(change: { state?: string; width?: number; height?: number }): Promise<void> {

@@ -11,7 +11,7 @@ using Windows.Graphics;
 namespace Omnesis.Desktop.WinUI.Automation;
 
 /// <summary>Tells the journey suite what the window shows.</summary>
-internal sealed class Journeys(MainWindow window) : IAutomationHost
+internal sealed class Journeys(MainWindow window, Host.Notifications notifications) : IAutomationHost
 {
     private AppWindow Native => window.Window.AppWindow;
 
@@ -24,7 +24,7 @@ internal sealed class Journeys(MainWindow window) : IAutomationHost
             RectInt32 screen = DisplayArea.GetFromWindowId(Native.Id, DisplayAreaFallback.Nearest).OuterBounds;
             PointInt32 corner = Host.Native.ContentOrigin(window.Handle);
             return new AutomationWindow(
-                Native.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized } ? "maximized" : "normal",
+                !window.IsShown ? "hidden" : Native.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized } ? "maximized" : "normal",
                 Host.Native.GetForegroundWindow() == window.Handle,
                 Native.ClientSize.Width / Scale,
                 Native.ClientSize.Height / Scale,
@@ -38,12 +38,15 @@ internal sealed class Journeys(MainWindow window) : IAutomationHost
 
     public IReadOnlyList<string> Problems => Trouble.Problems;
 
+    public IReadOnlyList<AutomationNotice> Notices => notifications.Shown;
+
     public bool IsMoving => Stage.IsMoving(window.Window.Content);
 
-    public static async void Serve(UiConnection connection, MainWindow window, Action<Action> post, CancellationToken cancellation)
+    public static async void Serve(
+        UiConnection connection, MainWindow window, Host.Notifications notifications, Action<Action> post, CancellationToken cancellation)
     {
         if (Environment.GetEnvironmentVariable(AutomationServer.Variable) is not { Length: > 0 } place) return;
-        AutomationServer server = new(connection.Tree, new Journeys(window), post);
+        AutomationServer server = new(connection.Tree, new Journeys(window, notifications), post);
         connection.EventSent += server.Record;
         try
         {

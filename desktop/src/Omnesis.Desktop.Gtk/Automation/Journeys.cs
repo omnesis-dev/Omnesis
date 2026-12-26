@@ -38,7 +38,7 @@ internal sealed class Journeys(Adw.ApplicationWindow window) : IAutomationHost
             bool fills = surface is not null && surface.GetWidth() == screen.Width && surface.GetHeight() == screen.Height;
             window.GetSurfaceTransform(out double left, out double top);
             return new AutomationWindow(
-                window.IsMaximized() ? "maximized" : "normal",
+                !window.GetVisible() ? "hidden" : window.IsMaximized() ? "maximized" : "normal",
                 window.GetIsActive(),
                 window.GetWidth(),
                 window.GetHeight(),

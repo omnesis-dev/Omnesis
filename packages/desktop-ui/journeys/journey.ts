@@ -8,8 +8,10 @@ interface Described {
   readonly id: string;
   /** What the owner sets out to do. */
   readonly title: string;
-  /** Journeys of `surfaces/journeys/` it proves. None for the gallery, which is no feature. */
+  /** Journeys of `surfaces/journeys/` it proves. */
   readonly areas: readonly string[];
+  /** It uses the tray, the notifications or the shortcuts of the desktop around the window. */
+  readonly outside?: true;
 }
 
 /** One about the application and at most one library. */

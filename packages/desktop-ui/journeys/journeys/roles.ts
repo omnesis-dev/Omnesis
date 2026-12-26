@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { answer, note, record, type Elsewhere } from "../elsewhere.js";
+import { answer, laterNote, note, record, type Elsewhere } from "../elsewhere.js";
 import type { AccountJourney } from "../journey.js";
 import type { Stage } from "../stage.js";
 
 /** Starting the library, its certificate and its connection take longer than a control to appear. */
 const WORK_MS = 3 * 60_000;
+const OBSIDIAN = "Obsidian Notes";
+const NEEDS_ACCESS = `Omnesis needs permission to read ${OBSIDIAN}`;
 
 /** The library lets this computer in after its owner compared the code on both. */
 async function compare(stage: Stage, elsewhere: Elsewhere): Promise<void> {
@@ -58,8 +60,8 @@ async function find(stage: Stage, wanted: { title: string; word: string }): Prom
   await stage.titled("search-document-", wanted.title);
 }
 
-/** Adds the folder of notes and waits for its note to be in the library. */
-async function addNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
+/** Names the folder of notes on the page that adds it. */
+async function chooseNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   const folder = await elsewhere.notes();
   await stage.click("sidebar-place-sources");
   await stage.click(await stage.first("add-source"));
@@ -67,12 +69,27 @@ async function addNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await stage.click("add-source-obsidian-notes");
   await stage.fill("source-param-vaultPath", folder);
   await stage.picture("folder");
+}
+
+/** Adds the folder of notes and waits for its note to be in the library. */
+async function addNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
+  await chooseNotes(stage, elsewhere);
   await stage.click("source-setup-continue");
+  await notesAdded(stage);
+}
+
+async function notesAdded(stage: Stage): Promise<void> {
   await stage.see("source-setup-added", WORK_MS);
   await stage.picture("added");
   await stage.click("source-setup-done");
   await stage.click("sidebar-place-sources");
-  await stage.part("sources-table", "Obsidian Notes");
+  await stage.part("sources-table", OBSIDIAN);
+}
+
+/** Opens the page of the folder of notes. */
+async function openNotes(stage: Stage): Promise<void> {
+  await stage.click("sidebar-place-sources");
+  await stage.click("sources-table", { part: await stage.part("sources-table", OBSIDIAN) });
 }
 
 async function openCollecting(stage: Stage): Promise<void> {
@@ -106,7 +123,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
   {
     id: "role-keep",
     title: "Let another computer into the library kept here and see it in Devices",
-    areas: ["devices", "assistants"],
+    areas: ["devices", "devices/waiting", "assistants"],
     starts: "account",
     async run(stage, elsewhere) {
       await create(stage, elsewhere);
@@ -216,6 +233,104 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.picture("removed");
       if (!(await elsewhere.holds(record.word)))
         throw new Error("The library on the other computer lost its document.");
+    },
+  },
+  {
+    id: "folder-denied",
+    title: "Give Omnesis access to a folder when it is added, and again after it was taken away",
+    areas: ["sources/permission", "sources/add"],
+    starts: "account",
+    async run(stage, elsewhere) {
+      await create(stage, elsewhere);
+      await chooseNotes(stage, elsewhere);
+      await elsewhere.allowNotes(false);
+      await stage.click("source-setup-continue");
+      await stage.read(/^Vault path (?:cannot be read|does not exist): /u);
+      await stage.gone("source-setup-added");
+      await stage.picture("refused");
+      await elsewhere.allowNotes(true);
+      await stage.click("source-setup-continue");
+      await notesAdded(stage);
+      await find(stage, note);
+
+      await elsewhere.allowNotes(false);
+      await openNotes(stage);
+      await stage.click("source-settings-collect");
+      await stage.reads(NEEDS_ACCESS, WORK_MS);
+      await stage.picture("lost");
+      // Every other page says so too.
+      await stage.click("sidebar-place-ask");
+      await stage.reads("Omnesis needs your permission", WORK_MS);
+      await stage.picture("reminded");
+      await openNotes(stage);
+      await stage.reads(NEEDS_ACCESS);
+      await elsewhere.allowNotes(true);
+      await elsewhere.writeNote();
+      await stage.click("source-settings-fix");
+      await stage.gone("source-settings-fix", WORK_MS);
+      await stage.picture("again");
+      await find(stage, laterNote);
+      // What was collected before is still there.
+      await find(stage, note);
+    },
+  },
+  {
+    id: "library-away",
+    title: "Lose the library of another computer for a while, and go on where one was",
+    areas: ["connection", "settings", "library"],
+    starts: "account",
+    async run(stage, elsewhere) {
+      const draft = "When is the regatta?";
+      await join(stage, elsewhere, "use");
+      await stage.click("sidebar-place-ask");
+      await stage.fill("chat-input", draft);
+      await stage.click("sidebar-place-settings");
+      await stage.read(/^Your library is connected$/u, WORK_MS);
+      await elsewhere.interrupt(async () => {
+        await stage.read(/^Omnesis couldn’t check your library$/u, WORK_MS);
+        await stage.reads("This computer only uses your library.");
+        await stage.picture("away");
+        await stage.click("sidebar-place-ask");
+        await stage.reads(draft);
+        await stage.click("sidebar-place-settings");
+      });
+      await stage.read(/^Your library is connected$/u, WORK_MS);
+      await stage.picture("back");
+      await stage.click("sidebar-place-ask");
+      await stage.reads(draft);
+      await stage.focused("chat-input");
+      await stage.press("Return");
+      await stage.read(new RegExp(answer, "u"), WORK_MS);
+      await find(stage, record);
+    },
+  },
+  {
+    id: "passkey-change",
+    title: "Open the account, then let a phone in, which the library allows only with the passkey",
+    areas: ["connection/passkey", "away/account", "devices"],
+    starts: "account",
+    async run(stage, elsewhere) {
+      await join(stage, elsewhere, "use");
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-manage-account");
+      await elsewhere.manageAccount();
+
+      await elsewhere.protect();
+      await stage.click("sidebar-place-devices");
+      await stage.click("devices-connect");
+      await stage.click("connect-device-ios");
+      await stage.see("passkey-message", WORK_MS);
+      await stage.picture("asks");
+      await stage.click("passkey-cancel");
+      await stage.read(/^Your passkey is needed for this change\. Nothing was changed\.$/u);
+      await stage.gone("phone-pairing-qr");
+      await stage.picture("cancelled");
+      await stage.click("phone-pairing-create");
+      await stage.see("passkey-message", WORK_MS);
+      await elsewhere.confirm();
+      await stage.see("phone-pairing-qr", WORK_MS);
+      await stage.gone("passkey-message");
+      await stage.picture("confirmed");
     },
   },
 ];

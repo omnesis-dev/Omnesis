@@ -513,12 +513,16 @@ GitHub-hosted runners in these ways:
 
 - **Journeys** (`packages/desktop-ui/journeys`) use the application with the
   pointer and the keyboard against a synthetic library, from a computer without
-  Omnesis to removing it.
+  Omnesis to removing it. They also use the desktop around the window: the tray
+  icon, the notifications and the launcher's shortcuts. Every area that
+  `surfaces/journeys` gives these applications is in a journey, or has its
+  reason in `unplayed.ts`; a unit test fails otherwise.
 - **Roles** (`packages/desktop-ui/journeys/journeys/roles.ts`) set the
   application up as each thing a computer can be: the one that keeps the
   library, one that collects for the library of another computer, and one that
-  only uses it. They also move it between these roles, and on Linux let a
-  second computer in. The account, relay, certificates and other computers are
+  only uses it. They also move it between these roles, turn the other
+  computer's library off and on, confirm a change with a passkey, and on Linux
+  let a second computer in. The account, relay, certificates and other computers are
   real programs on the same runner.
 - **Every window** (`packages/desktop-ui/scenes`) records each distinct window
   that the interface's unit tests draw, then has the application draw them all,
