@@ -58,9 +58,13 @@ const catalogRoles: Readonly<Record<string, string>> = {
   "background-agent": "agent",
   "watch-compiler": "agent",
   "watch-judge": "agent",
+  "image-captioner": "agent",
   transcriber: "transcribe",
 };
 export const catalogRole = (role: string): string | undefined => catalogRoles[role];
+
+/** Chat work the private models can’t do: they read no pictures. */
+const noPrivateModel = new Set(["image-captioner"]);
 
 /** Work whose choice of model can be tried on a real request before it is made. */
 const checkable = new Set([
@@ -108,6 +112,11 @@ const roleWords: Readonly<Record<string, RoleWords>> = {
     title: "Image search",
     detail: "Finds photos and picture attachments by what they show.",
     symbol: "image",
+  },
+  "image-captioner": {
+    title: "Image descriptions",
+    detail: "Writes a short description of each photo and picture attachment.",
+    symbol: "note",
   },
   ocr: {
     title: "Reads images",
@@ -317,7 +326,7 @@ export function servicesFor(role: string, overview: ModelsOverview): ModelServic
     catalog.filter(
       (entry) => kind !== undefined && entry.kind === of && entry.roles.includes(kind),
     );
-  const local = entries("gguf");
+  const local = noPrivateModel.has(role) ? [] : entries("gguf");
   if (local.length > 0) {
     services.push({
       key: "local",
@@ -361,7 +370,11 @@ export function servicesFor(role: string, overview: ModelsOverview): ModelServic
       confidential: false,
       available: key.status !== "unreachable",
       typed: false,
-      choices: claude.map((entry) => catalogChoice(entry, kind!, "anthropic", installed)),
+      choices: claude.map((entry) => ({
+        ...catalogChoice(entry, kind!, "anthropic", installed),
+        // Written with its settings in one change, so the library checks the model before any applies.
+        ...(role === "image-captioner" && { apply: { type: "assign", value: entry.id } as const }),
+      })),
     });
   }
   return services.filter((service) => service !== undefined);

@@ -5,8 +5,8 @@ import { canOpen } from "../../app/web-links.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { openDocument } from "../links.js";
+import type { DocumentPictures } from "../../library/document-pictures.js";
 import type { App } from "../../app/app.js";
-import type { CitedPictures } from "./cited-pictures.js";
 import type { Evidence, Quote } from "./evidence.js";
 
 /** One quiet colour for each author, in the order they appear. */
@@ -28,7 +28,7 @@ const fieldValue = (value: unknown): string =>
 export function sourcesView(
   app: App,
   evidence: readonly Evidence[],
-  pictures: CitedPictures,
+  pictures: DocumentPictures,
 ): UiNode {
   const authors = new Map<string, string>();
   const colour = (author: string | undefined): string | undefined => {
@@ -70,16 +70,18 @@ export function sourcesView(
         const source = record.sourceId ? sourceIdentity(app, record.sourceId) : undefined;
         const document = record.boundDocumentId;
         const table = record.tableDisplayName;
+        const title = record.title || table || "Record";
         return ui.timelineItem(
           {
             key: `record-${item.key}`,
             name: `chat-document-${item.key}`,
-            title: record.title || table || "Record",
+            title,
             subtitle: record.title ? table : undefined,
             icon: source?.icon ?? { symbol: "database" },
             ...when,
             ...(document ? { onActivate: () => openDocument(app, document) } : {}),
           },
+          document && pictures.draw(document, title),
           record.keyFields?.map((field, index) =>
             ui.text({
               key: `field-${index}`,

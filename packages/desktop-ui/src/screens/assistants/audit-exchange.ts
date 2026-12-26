@@ -6,6 +6,7 @@ import { markdownBlocks } from "../../app/markdown.js";
 import { Screen } from "../../app/navigator.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
 import { openDocument } from "../links.js";
 import { iconOf } from "./agents.js";
 import { openRequest } from "./approvals-page.js";
@@ -61,6 +62,7 @@ type Clock = (at: number | null | undefined) => string | undefined;
 export class ExchangeScreen extends Screen {
   readonly #record: Loaded<AuditRecord>;
   readonly #openings = this.adopt(new Openings());
+  readonly #pictures: DocumentPictures;
   readonly #trouble = this.adopt(new Trouble("audit-delete-failure"));
   #live: LiveAnswer | undefined;
   #deleting = false;
@@ -77,6 +79,14 @@ export class ExchangeScreen extends Screen {
         const record = await readRecord(app.library, from);
         if (!record) throw new OwnerMessage("This question is no longer in the record.");
         return record;
+      }),
+    );
+    this.#pictures = this.adopt(new DocumentPictures(app));
+    this.own(
+      this.#record.subscribe(() => {
+        const { draftCitations, pendingCitations, sharedCitations } = this.#exchange;
+        const cited = [draftCitations, pendingCitations, sharedCitations].flat();
+        void this.#pictures.load(cited.map(({ documentId }) => documentId));
       }),
     );
     this.own(app.library.approvals.subscribe(() => this.changed()));
@@ -512,7 +522,11 @@ export class ExchangeScreen extends Screen {
             [source.name, date && `${date}${mark("timestamp")}`].filter(Boolean).join(" · "),
             ...links,
           ].join("\n"),
-          icon: source.icon,
+          // The picture would say what a withheld title or citation no longer does.
+          icon:
+            removed || hidden.includes("title")
+              ? source.icon
+              : this.#pictures.icon(citation.documentId, source.icon),
           ...(removed || hidden.length > 0
             ? {
                 status: {

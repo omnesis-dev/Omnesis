@@ -19,7 +19,7 @@ import {
   getWatermark,
   setWatermark,
   getIndexedDocumentStates,
-  itemCutsKey,
+  chunkingKey,
   adoptIndexedDocumentSourceEvent,
   markIndexedDocumentEvent,
   removeIndexedDocument,
@@ -393,7 +393,7 @@ export class Indexer {
             chunks: chunkRows,
             isUpdate,
             sourceEventAt: doc.updatedAt,
-            itemCuts: itemCutsKey(doc.itemStarts),
+            itemCuts: chunkingKey(doc),
           });
           writeMetadata.push({ doc, isUpdate, truncated, dropped });
         } catch (err) {
@@ -684,9 +684,11 @@ export class Indexer {
     // Advance watermark only to the safe point
     finishScan();
 
-    const recut = await this.reconcileItemLayouts();
-    updated += recut.updated;
-    errors += recut.errors;
+    for (const stream of ["item layout", "picture description"] as const) {
+      const recut = await this.reconcileChunking(stream);
+      updated += recut.updated;
+      errors += recut.errors;
+    }
 
     if (indexed > 0 || updated > 0 || errors > 0) {
       log.info(
@@ -954,7 +956,7 @@ export class Indexer {
               contentHash: doc.contentHash,
               chunks: chunkRows,
               sourceEventAt: doc.updatedAt,
-              itemCuts: itemCutsKey(doc.itemStarts),
+              itemCuts: chunkingKey(doc),
             });
             if (truncated > 0 || dropped > 0) {
               degradedByDoc.push({ doc, truncated, dropped });
@@ -1020,30 +1022,36 @@ export class Indexer {
   }
 
   /**
-   * Re-cut the chunks of documents whose item layout moved while their body
-   * stayed the same. Such a write leaves the document's update timestamp
-   * alone, so the update scan never revisits it; this pass walks the layout
-   * changes after its own cursor instead, one page per cycle. A re-cut keeps
-   * the document's recorded source event: nothing happened to the document
-   * itself, so it is not a corpus update. A document not indexed yet, or
-   * indexed at another body, is left to the update scan, which chunks it at
-   * whatever layout it then has.
+   * Re-cut the chunks of documents whose item layout moved, or whose picture
+   * was given a description or lost one, while their body stayed the same.
+   * Such a write leaves the document's update timestamp alone, so the update
+   * scan never revisits it; this pass walks each stream of changes after a
+   * cursor of its own instead, one page per cycle. A re-cut keeps the
+   * document's recorded source event: nothing happened to the document itself,
+   * so it is not a corpus update. A document not indexed yet, or indexed at
+   * another body, is left to the update scan, which chunks it from whatever
+   * layout and description it then has.
    */
-  private async reconcileItemLayouts(): Promise<{ updated: number; errors: number }> {
+  private async reconcileChunking(
+    stream: "item layout" | "picture description",
+  ): Promise<{ updated: number; errors: number }> {
     const none = { updated: 0, errors: 0 };
-    if (!this.source.listItemLayoutChanges || this.growthPaused) return none;
-    const changes = await this.source.listItemLayoutChanges(
-      parseItemLayoutCursor(getWatermark(this.db, ITEM_LAYOUT_CURSOR_KEY)),
-      this.pageSize,
-    );
+    if (this.growthPaused) return none;
+    const cursorKey = stream === "item layout" ? ITEM_LAYOUT_CURSOR_KEY : CAPTION_CURSOR_KEY;
+    const after = parseChangeCursor(getWatermark(this.db, cursorKey));
+    const changes: Array<ItemLayoutCursor & { contentHash?: string }> =
+      (stream === "item layout"
+        ? await this.source.listItemLayoutChanges?.(after, this.pageSize)
+        : await this.source.listCaptionChanges?.(after, this.pageSize)) ?? [];
     if (changes.length === 0) return none;
     const states = getIndexedDocumentStates(
       this.db,
       changes.map((change) => change.documentId),
     );
-    const stale = changes.filter(
-      (change) => states.get(change.documentId)?.contentHash === change.contentHash,
-    );
+    const stale = changes.filter(({ documentId, contentHash }) => {
+      const state = states.get(documentId);
+      return state && (contentHash === undefined || state.contentHash === contentHash);
+    });
     const docs = new Map(
       (stale.length > 0 ? await this.source.getByIds(stale.map((c) => c.documentId)) : []).map(
         (doc) => [doc.id, doc],
@@ -1065,7 +1073,7 @@ export class Indexer {
       const doc = docs.get(change.documentId);
       const existing = states.get(change.documentId);
       if (doc && existing && existing.contentHash === doc.contentHash) {
-        const itemCuts = itemCutsKey(doc.itemStarts);
+        const itemCuts = chunkingKey(doc);
         if (itemCuts !== existing.itemCuts) {
           normalizeForChunking(doc);
           try {
@@ -1087,7 +1095,7 @@ export class Indexer {
             // stops before it so the next cycle tries it again.
             errors++;
             log.warn(
-              `Could not re-cut ${doc.id} at its item layout: ${err instanceof Error ? err.message : String(err)}`,
+              `Could not re-cut ${doc.id} for its ${stream}: ${err instanceof Error ? err.message : String(err)}`,
             );
             break;
           }
@@ -1109,9 +1117,11 @@ export class Indexer {
       }
     }
     if (through) {
-      setWatermark(this.db, ITEM_LAYOUT_CURSOR_KEY, formatItemLayoutCursor(through));
+      setWatermark(this.db, cursorKey, formatChangeCursor(through));
     }
-    if (writes.length > 0) log.info(`Re-cut ${writes.length} document(s) at their item layout`);
+    if (writes.length > 0) {
+      log.info(`Re-cut ${writes.length} document(s) after a change of ${stream}`);
+    }
     return { updated: writes.length, errors };
   }
 
@@ -1355,7 +1365,7 @@ export class Indexer {
       chunkRows,
       this.indexWriteOptions,
       doc.updatedAt,
-      itemCutsKey(doc.itemStarts),
+      chunkingKey(doc),
     );
     if (truncated > 0 || dropped > 0) {
       recordIndexDegraded(this.db, doc.id, doc.sourceId, truncated, dropped);
@@ -1370,14 +1380,15 @@ export class Indexer {
   }
 }
 
-/** Where {@link Indexer.reconcileItemLayouts} has walked the layout changes to. */
+/** Where {@link Indexer.reconcileChunking} has walked each stream of changes to. */
 const ITEM_LAYOUT_CURSOR_KEY = "item_layout_cursor";
+const CAPTION_CURSOR_KEY = "caption_cursor";
 
-function formatItemLayoutCursor(cursor: ItemLayoutCursor): string {
+function formatChangeCursor(cursor: ItemLayoutCursor): string {
   return `${cursor.changedAt}:${cursor.documentId}`;
 }
 
-function parseItemLayoutCursor(raw: string | null): ItemLayoutCursor | null {
+function parseChangeCursor(raw: string | null): ItemLayoutCursor | null {
   if (raw === null) return null;
   const split = raw.indexOf(":");
   const changedAt = Number(raw.slice(0, split));

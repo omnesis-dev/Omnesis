@@ -370,6 +370,27 @@ describe("the filter of one account", () => {
     await ui.act("assistant-access-sources-filter-mail:two");
   }
 
+  it("shows the picture of an item it could not check", async () => {
+    library.on("GET", BASE, { sourceId: "mail:two", connected: true, fields: [field] });
+    library.on("GET", `${BASE}/options`, {
+      sourceId: "mail:two",
+      items: [{ ref: travel, label: "Travel", count: 4 }],
+    });
+    library.on("POST", `${BASE}/preview`, { sourceId: "mail:two", visible: 4, unmatched: 2 });
+    library.on("POST", `${BASE}/unchecked`, { items: [{ id: "d1" }, { id: "d2" }] });
+    library.pictures({ d1: {} });
+    await openFilter();
+    await ui.act("source-filter-mode", "change", "only");
+    const item = ui.all().find(({ name }) => name?.startsWith("filter-picker-item-"));
+    await ui.act(item!.name!, "change", true);
+    await vi.waitFor(() => expect(ui.find("source-filter-inspect")).toBeDefined());
+    await ui.act("source-filter-inspect");
+    expect(ui.get("source-filter-hidden-d1").props.icon).toMatchObject({
+      asset: expect.stringContaining("/documents/d1/preview"),
+    });
+    expect(ui.get("source-filter-hidden-d2").props.icon).toBeDefined();
+  });
+
   it("shares only what was chosen, once the level is reviewed and saved", async () => {
     library.on("GET", BASE, { sourceId: "mail:two", connected: true, fields: [field] });
     library.on("GET", `${BASE}/options`, {

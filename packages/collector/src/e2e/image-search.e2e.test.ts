@@ -5,13 +5,18 @@
  * Image search on a real gateway: two phones host one photo library source and
  * send small copies, a scripted model server embeds them, and searches find
  * photos by what they show. Covers choosing, changing and removing the model,
- * a restart, a model server that goes away, and deleting one phone's copies.
+ * a restart, a model server that goes away, deleting one phone's copies, and the
+ * assistant citing a photo it was offered, which is how the owner gets to see it.
  */
 
 import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
+import { runAgentTurn } from "./agent-turn-helpers.js";
 import {
   pictureOf,
   startImageEmbedServer,
@@ -48,6 +53,7 @@ let harness: MultiCollectorHarness;
 let server: ImageEmbedServer;
 let iphone: Phone;
 let android: Phone;
+let cassettes: string;
 
 const call = (path: string, token: string, init?: RequestInit) =>
   fetch(`${harness.gatewayUrl}${path}`, {
@@ -141,10 +147,55 @@ const byPicture = async (text: string) =>
 const finds = (text: string, titles: string[]) =>
   vi.waitFor(async () => expect(await byPicture(text)).toEqual(titles), WAIT);
 
+const PICTURE_NOTE = "May show the bicycle you asked about";
+
+/**
+ * A scripted turn that searches for a picture and cites it. Neither call
+ * carries a recorded result, so the gateway runs both tools for real.
+ */
+function writePictureCassette(dir: string): void {
+  const entries = [
+    ["agent.message.start", { role: "assistant" }],
+    [
+      "agent.tool.start",
+      { toolCallId: "find", tool: "search_many", args: { queries: [{ query: "bicycle" }] } },
+    ],
+    [
+      "agent.tool.start",
+      {
+        toolCallId: "cite",
+        tool: "annotate_many",
+        args: { annotations: [{ documentId: "$DOC_1002", note: PICTURE_NOTE }] },
+      },
+    ],
+    ["agent.text.delta", { delta: "This photo may show it." }],
+    ["agent.message.end", { stopReason: "end_turn" }],
+  ] as const;
+  const lines = entries.map(([type, payload]) =>
+    JSON.stringify({
+      afterMs: 0,
+      event: { type, payload: { sessionId: "$SESSION", messageId: "$MSG", ...payload } },
+    }),
+  );
+  writeFileSync(join(dir, "picture.jsonl"), `${lines.join("\n")}\n`);
+  writeFileSync(
+    join(dir, "picture.meta.json"),
+    JSON.stringify({
+      triggers: ["photo of a bicycle"],
+      placeholders: { docExternalIds: ["1002"] },
+    }),
+  );
+}
+
 describe("image search", () => {
   beforeAll(async () => {
     server = await startImageEmbedServer(["pictures-one", "pictures-two"]);
-    harness = new MultiCollectorHarness();
+    cassettes = mkdtempSync(join(tmpdir(), "omnesis-picture-cassettes-"));
+    writePictureCassette(cassettes);
+    harness = new MultiCollectorHarness({
+      extraGatewayEnv: { OMNESIS_AGENT_FIXTURE: cassettes },
+      gatewayConfig: { inference: { assignments: { agent: "replay" } } },
+    });
     await harness.start();
     iphone = await pair("ios");
     android = await pair("android");
@@ -157,6 +208,7 @@ describe("image search", () => {
   afterAll(async () => {
     await harness?.destroy();
     await server?.close();
+    rmSync(cassettes, { recursive: true, force: true });
   }, 15_000);
 
   test("keeps the copies and embeds nothing until a model is chosen", async () => {
@@ -193,6 +245,31 @@ describe("image search", () => {
   test("a photo taken later is found without any request", async () => {
     await takePhoto(android, "1003", "tractor");
     await finds("tractor", ["IMG_1003"]);
+  });
+
+  test("the assistant cites a photo whose text says nothing, and the client can show it", async () => {
+    const { events } = await runAgentTurn(
+      { gatewayUrl: harness.gatewayUrl, apiKey: harness.bootstrapToken },
+      "Is there a photo of a bicycle?",
+    );
+    const found = events.find(
+      (event) => event.type === "agent.tool.result" && event.payload.toolCallId === "find",
+    );
+    expect(JSON.stringify(found?.payload)).toContain("cite each picture you mention");
+
+    const citations = events.filter((event) => event.type === "agent.citation");
+    expect(citations).toHaveLength(1);
+    const [citation] = citations;
+    expect(citation!.payload).toMatchObject({ note: PICTURE_NOTE, ref: { title: "IMG_1002" } });
+    expect(citation!.payload.quote).toBeUndefined();
+
+    const cited = citation!.payload.documentId as string;
+    const { docs } = await post<{ docs: Record<string, { preview?: { url: string } }> }>(
+      "/documents/bulk",
+      { ids: [cited], summary: true },
+    );
+    const image = await call(docs[cited]!.preview!.url, harness.bootstrapToken);
+    expect(Buffer.from(await image.arrayBuffer())).toEqual(pictureOf("bicycle"));
   });
 
   test("changing the model embeds the kept copies again while searches keep working", async () => {

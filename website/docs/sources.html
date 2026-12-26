@@ -2920,17 +2920,21 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   everything the source has indexed and then imports it again: search for the source
                   is empty until it finishes, and items you had deleted one by one come back. Use it
                   when the indexed data must be rebuilt. The CLI asks before a from-scratch resync;
-                  pass <code>--yes</code> in scripts. <strong>Resync</strong> on a source's page in
-                  the mobile apps offers the same two ways when supported. Before starting an
-                  in-place resync, the app checks that the gateway still offers it for that account.
-                  If it cannot confirm support, nothing starts. Update the gateway and reopen the
-                  account before trying again. Pages captured by the browser extension cannot be
-                  resynced, because the gateway has nowhere to fetch them again from. A phone source
-                  has no Resync in the portal: resync it from the CLI or the mobile apps. The phone
-                  sends data again on its next sync, limited to what it can still read. Wait for any
-                  current phone sync to finish before starting a resync. Older apps or gateways can
-                  let a sync already in progress overwrite the reset. A from-scratch resync can
-                  permanently lose history that the phone can no longer access.
+                  pass <code>--yes</code> in scripts. Where a source supports it, the dialog also
+                  offers <strong>Only pictures</strong> and <strong>Only PDFs</strong>: these read
+                  just those files again, in place, and add the ones that are missing. Nothing is
+                  deleted. A source that cannot narrow the read goes through everything again, and
+                  the dialog says so. <strong>Resync</strong> on a source's page in the mobile apps
+                  offers the same two ways when supported. Before starting an in-place resync, the
+                  app checks that the gateway still offers it for that account. If it cannot confirm
+                  support, nothing starts. Update the gateway and reopen the account before trying
+                  again. Pages captured by the browser extension cannot be resynced, because the
+                  gateway has nowhere to fetch them again from. A phone source has no Resync in the
+                  portal: resync it from the CLI or the mobile apps. The phone sends data again on
+                  its next sync, limited to what it can still read. Wait for any current phone sync
+                  to finish before starting a resync. Older apps or gateways can let a sync already
+                  in progress overwrite the reset. A from-scratch resync can permanently lose
+                  history that the phone can no longer access.
                 </td>
               </tr>
               <tr>

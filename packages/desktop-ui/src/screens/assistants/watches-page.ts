@@ -5,6 +5,7 @@ import { Screen } from "../../app/navigator.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { withPasskey } from "../../library/step-up.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { DocumentPictures, TIMELINE_PICTURE } from "../../library/document-pictures.js";
 import { openDocument } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
 import { iconOf } from "./agents.js";
@@ -184,6 +185,7 @@ export const openWatch = (app: App, id: string, name = "Watch"): void =>
 export class WatchScreen extends Screen {
   readonly #watch: Loaded<WatchDetail>;
   readonly #firings;
+  readonly #pictures: DocumentPictures;
   readonly #instructions;
   readonly #trouble = this.adopt(new Trouble("watch-change-problem"));
   #limit = PAGE;
@@ -203,10 +205,13 @@ export class WatchScreen extends Screen {
         readWatch(library, id),
       ),
     );
+    this.#pictures = this.adopt(new DocumentPictures(app));
     this.#firings = this.adopt(
-      new Loaded("watch-matches-failure", "Its matches could not be loaded.", () =>
-        readFirings(library, id, this.#limit),
-      ),
+      new Loaded("watch-matches-failure", "Its matches could not be loaded.", async () => {
+        const firings = await readFirings(library, id, this.#limit);
+        await this.#pictures.load(firings.flatMap((each) => each.documents.map((item) => item.id)));
+        return firings;
+      }),
     );
     this.#instructions = this.adopt(
       new Loaded("watch-instructions-failure", "Its instructions could not be loaded.", () =>
@@ -551,12 +556,14 @@ export class WatchScreen extends Screen {
                     status: firingStatus(app, firing, name),
                     ...(single ? { onActivate: () => openDocument(app, single.id) } : {}),
                   },
+                  single &&
+                    this.#pictures.draw(single.id, single.title || "Untitled", TIMELINE_PICTURE),
                   documents.length > 1 &&
                     documents.map((document) =>
                       ui.row({
                         key: document.id,
                         title: document.title || "Untitled",
-                        icon: iconOfItem(document),
+                        icon: this.#pictures.icon(document.id, iconOfItem(document)),
                         onActivate: () => openDocument(app, document.id),
                       }),
                     ),

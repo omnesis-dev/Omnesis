@@ -26,6 +26,7 @@
  * yet is worse than letting the rare duplicate through.
  */
 
+import { CAPTION_LABEL } from "../data/caption-view.js";
 import type Database from "better-sqlite3";
 import type { SearchResultItem } from "./types.js";
 
@@ -98,8 +99,14 @@ export function dedupeByContentHashWith(
       if (deduped.length >= limit) break;
       continue;
     }
-    if (seen.has(hash)) continue;
-    seen.add(hash);
+    // Pictures without text of their own read the same until their descriptions
+    // tell them apart, so a match in a description is a duplicate only of the
+    // same words.
+    const identity = result.chunkText.startsWith(CAPTION_LABEL)
+      ? `${hash}\n${result.chunkText}`
+      : hash;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     deduped.push(result);
     if (deduped.length >= limit) break;
   }

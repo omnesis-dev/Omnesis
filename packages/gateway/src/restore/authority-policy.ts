@@ -215,6 +215,8 @@ const groups: Record<
     "source_filter_item_members",
     "source_filter_items",
     "source_filter_lists",
+    // Descriptions of the restored documents' pictures; the pictures' own state is rechecked at startup.
+    "document_captions",
     "document_continuations",
     "document_item_layouts",
     "document_items",

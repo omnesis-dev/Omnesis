@@ -12,6 +12,10 @@ export const sources = {
   "sources.resync.cancel": "취소",
   "sources.resync.confirmDelete": "삭제 후 다시 동기화",
   "sources.resync.confirm": "다시 동기화",
+  "sources.resync.picturesTitle": "이미지만",
+  "sources.resync.picturesBody": "{label}의 이미지를 다시 읽고 빠진 것을 추가합니다.",
+  "sources.resync.pdfsTitle": "PDF만",
+  "sources.resync.pdfsBody": "{label}의 PDF를 다시 읽고 빠진 텍스트를 추가합니다.",
   "sources.notices.problem": {
     "other": "문제 {count}건"
   },

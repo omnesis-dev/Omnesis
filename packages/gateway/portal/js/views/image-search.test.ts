@@ -167,9 +167,14 @@ describe("Image search on the Models tab", () => {
     expect(api.reembedImages).not.toHaveBeenCalled();
     await click("Read again");
     expect(host.querySelector("[role=alert]").textContent).toContain("could not be started");
+    api.getImageSearch.mockResolvedValue(status({ state: "indexing" }));
     await click("Read all images again");
     await click("Read again");
     expect(host.textContent).toContain("Started.");
+    api.getImageSearch.mockResolvedValue(status());
+    await click("Read all images again");
+    await click("Read again");
+    expect(host.textContent).not.toContain("Started.");
   });
 
   it.each([true, false])("asks before a remote model receives the copies (cloud inference allowed: %s)", async (allowRemote) => {

@@ -187,7 +187,9 @@
           makes from them. Small copies are at most 768 pixels a side and carry no location or
           camera data. When encryption at rest is enabled, this store is encrypted under its own key
           like the other databases. A thumbnail is served only while its document is readable, and
-          is deleted with it.
+          is deleted with it. The <a href="operating#image-descriptions">descriptions</a> a model
+          writes from the small copies are stored in the main database beside the document, are
+          readable by whoever may read the document, and are deleted with it.
         </p>
 
         <p>

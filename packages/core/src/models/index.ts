@@ -46,6 +46,8 @@ export type {
 export type {
   EmbedCapability,
   CompleteCapability,
+  CompletionImage,
+  CompletionOptions,
   TranscribeCapability,
   TranscriptionResult,
   TranscriptSegment,

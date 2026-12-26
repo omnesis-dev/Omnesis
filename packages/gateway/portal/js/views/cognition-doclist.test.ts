@@ -17,7 +17,11 @@
 //
 // All fixture data is invented; none comes from any real corpus.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The expansion below calls components outside a render, so the one with hooks
+// stands in as the icon it falls back to.
+vi.mock("../components/document-icon.js", () => ({ DocumentIcon: ({ icon }) => icon }));
 
 const PNG_DATA_URI = "data:image/png;base64,iVBORw0KGgo=";
 

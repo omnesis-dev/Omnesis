@@ -6,8 +6,8 @@
  *
  * Wherever the portal names a document it came to through something else — a
  * researcher's reading list, the evidence behind a watch firing — it is the
- * same fact and reads the same way: the source's icon, the title, and a link
- * that lands on the document. Modifier and middle clicks fall through to the
+ * same fact and reads the same way: its picture or its source's icon, the
+ * title, and a link that lands on the document. Modifier and middle clicks fall through to the
  * browser's open-in-new-tab.
  *
  * The icon and the accent come from the source registry via `sourceId`, so a
@@ -18,8 +18,9 @@
 import { html } from "htm/preact";
 import { sourceTypeOf } from "../lib/source-id.js";
 
-import { sourceIcon, sourceLabel } from "../lib/format.js";
+import { sourceLabel } from "../lib/format.js";
 import { navigate } from "../lib/router.js";
+import { DocumentIcon } from "./document-icon.js";
 
 export function DocChip({ documentId, title, sourceId, className = "" }) {
   const href = `/portal/doc/${encodeURIComponent(documentId)}`;
@@ -36,7 +37,7 @@ export function DocChip({ documentId, title, sourceId, className = "" }) {
       onClick=${onClick}
       title=${`${title || "Untitled"} · ${sourceLabel(sourceId)}`}
     >
-      <span class="doc-chip-icon">${sourceIcon(sourceId, { size: 13 })}</span>
+      <span class="doc-chip-icon"><${DocumentIcon} documentId=${documentId} sourceId=${sourceId} /></span>
       <span class="doc-chip-title">${title || "Untitled"}</span>
     </a>
   `;

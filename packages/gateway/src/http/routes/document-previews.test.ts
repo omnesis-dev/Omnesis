@@ -38,6 +38,7 @@ import {
   isSourceCleanupPending,
 } from "../../data/repositories/SourceRepository.js";
 import { DocumentPreviewStore, MAX_PREVIEW_BYTES } from "../../previews/store.js";
+import { setActiveAlgoVersion } from "../../near-dupes/meta.js";
 import { createDeclaredPreviewAdmission } from "../../previews/declared-admission.js";
 import {
   CollectorDescriptorCache,
@@ -882,5 +883,62 @@ describe("small copies from a phone", () => {
     const { docs } = (await res.json()) as { docs: Record<string, { preview?: { url: string } }> };
     expect(docs[ids[0]!]!.preview?.url).toBe(`/documents/${ids[0]}/preview`);
     expect(docs[ids[1]!]).not.toHaveProperty("preview");
+  });
+});
+
+describe("rows that name another document", () => {
+  const plain = "https://news.example.com/no-copy";
+  const pictured = "https://news.example.com/story";
+
+  beforeEach(async () => {
+    await setScreenshots(true);
+    await pushPage(plain);
+    await pushPage(pictured);
+    expect((await upload(pictured)).status).toBe(200);
+  });
+
+  const read = async <T>(path: string) => {
+    const res = await call(path, readToken);
+    expect(res.status).toBe(200);
+    return (await res.json()) as T;
+  };
+  type Row = { preview?: { url: string } };
+
+  test("links carry the preview of the document they lead to, in each direction", async () => {
+    const from = documentIdFor(plain);
+    const to = documentIdFor(pictured);
+    const insert = db.prepare(
+      `INSERT INTO document_links (source_doc_id, target_doc_id, link_type, raw_target, normalized_target, created_at)
+       VALUES (?, ?, 'url', ?, ?, 0)`,
+    );
+    insert.run(from, to, pictured, pictured);
+    insert.run(from, null, "https://elsewhere.example.org/", "https://elsewhere.example.org/");
+    insert.run(to, from, plain, plain);
+
+    const url = `/documents/${to}/preview`;
+    const refs = await read<{ outbound: Row[]; inbound: Row[] }>(`/documents/${from}/refs`);
+    expect(refs.outbound.map((row) => row.preview?.url)).toEqual([url, undefined]);
+    expect(refs.inbound.map((row) => row.preview?.url)).toEqual([url]);
+    const page = await read<{ items: Row[] }>(`/documents/${from}/refs/outbound`);
+    expect(page.items.map((row) => row.preview?.url)).toEqual([url, undefined]);
+    const back = await read<{ items: Row[] }>(`/documents/${to}/refs/inbound`);
+    expect(back.items).toHaveLength(1);
+    expect(back.items[0]).not.toHaveProperty("preview");
+  });
+
+  test("similar documents carry theirs", async () => {
+    const [a, b] = [documentIdFor(plain), documentIdFor(pictured)].sort() as [string, string];
+    setActiveAlgoVersion(db, "v1");
+    db.prepare(
+      `INSERT INTO near_dup_edges (doc_a, doc_b, algo_version, jaccard,
+         pair_unique_df2, pair_unique_df5, containment_min, gate_family, computed_at)
+       VALUES (?, ?, 'v1', 0.9, 5, 10, 0.95, 'web', 0)`,
+    ).run(a, b);
+    const near = await read<{ edges: Row[] }>(`/documents/${documentIdFor(plain)}/near-dupes`);
+    expect(near.edges.map((row) => row.preview?.url)).toEqual([
+      `/documents/${documentIdFor(pictured)}/preview`,
+    ]);
+    const other = await read<{ edges: Row[] }>(`/documents/${documentIdFor(pictured)}/near-dupes`);
+    expect(other.edges[0]).not.toHaveProperty("preview");
   });
 });

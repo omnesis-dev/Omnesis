@@ -12,6 +12,10 @@ export const sources = {
   "sources.resync.cancel": "Отмена",
   "sources.resync.confirmDelete": "Удалить и синхронизировать",
   "sources.resync.confirm": "Синхронизировать",
+  "sources.resync.picturesTitle": "Только изображения",
+  "sources.resync.picturesBody": "Заново читает изображения в источнике «{label}» и добавляет недостающие.",
+  "sources.resync.pdfsTitle": "Только PDF",
+  "sources.resync.pdfsBody": "Заново читает PDF в источнике «{label}» и добавляет недостающий текст.",
   "sources.notices.problem": {
     "one": "{count} проблема",
     "few": "{count} проблемы",

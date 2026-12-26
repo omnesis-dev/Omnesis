@@ -5,6 +5,7 @@ import { friendlyDate } from "../../app/friendly-date.js";
 import { markdownBlocks } from "../../app/markdown.js";
 import { heldAnswerText, type Citation, type WaitingFor } from "../../library/approvals.js";
 import { sourceIdentity } from "../../library/catalog.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { iconOf, nameOf } from "./agents.js";
 import { openPolicy } from "./policy-page.js";
@@ -22,8 +23,17 @@ export class HeldAnswerScreen extends RequestScreen<"answer"> {
     ),
   );
 
+  /** For the owner, who decides: the assistant receives the row's words only. */
+  readonly #pictures = this.adopt(new DocumentPictures(this.app));
+
   constructor(app: App, item: WaitingFor<"answer">) {
     super(app, item);
+    this.own(
+      this.#detail.subscribe(() => {
+        const citations = this.#detail.value?.candidateCitations ?? [];
+        void this.#pictures.load(citations.map(({ documentId }) => documentId));
+      }),
+    );
     void this.#detail.load();
   }
 
@@ -87,7 +97,9 @@ export class HeldAnswerScreen extends RequestScreen<"answer"> {
         detail.candidateCitations.length > 0 &&
           ui.group(
             { name: "held-answer-sources", title: "Sources it would receive" },
-            detail.candidateCitations.map((citation, index) => citationRow(app, citation, index)),
+            detail.candidateCitations.map((citation, index) =>
+              citationRow(app, citation, index, this.#pictures),
+            ),
           ),
         policy?.policyFamilyId &&
           ui.row({
@@ -115,7 +127,12 @@ export class HeldAnswerScreen extends RequestScreen<"answer"> {
 }
 
 /** Approving shares the title, date and links too, so each one shows in full. */
-export function citationRow(app: App, citation: Citation, index: number): UiNode {
+function citationRow(
+  app: App,
+  citation: Citation,
+  index: number,
+  pictures: DocumentPictures,
+): UiNode {
   const source = sourceIdentity(app, citation.sourceType);
   const links = [citation.sourceUrl, citation.appUrl].flatMap((link) => link?.trim() || []);
   const date = friendlyDate(app.formats, citation.timestamp);
@@ -123,7 +140,7 @@ export function citationRow(app: App, citation: Citation, index: number): UiNode
     name: `citation-${index}`,
     title: citation.title?.trim() || "Untitled",
     subtitle: [[source.name, date].filter(Boolean).join(" · "), ...links].join("\n"),
-    icon: source.icon,
+    icon: pictures.icon(citation.documentId, source.icon),
   });
 }
 

@@ -611,6 +611,8 @@ export const docBodySchema = z
     sourceId: z.string().min(1).optional(),
     title: z.string().optional(),
     content: z.string().optional(),
+    /** What an AI model says the picture shows, when the document is one. */
+    caption: z.object({ text: z.string(), model: z.string(), createdAt: z.string() }).optional(),
     metadata: z.record(z.string(), z.unknown()).optional(),
     sourceCreatedAt: z.string().optional(),
     sourceUpdatedAt: z.string().optional(),

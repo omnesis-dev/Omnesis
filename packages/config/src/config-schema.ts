@@ -3892,6 +3892,7 @@ const inferenceModelSettingsObject = z
   .object({
     embedder: modelSettingsEntry.optional(),
     "image-embedder": modelSettingsEntry.optional(),
+    "image-captioner": modelSettingsEntry.optional(),
     agent: modelSettingsEntry.optional(),
     "privacy-reviewer": modelSettingsEntry.optional(),
     transcriber: modelSettingsEntry.optional(),
@@ -3911,6 +3912,10 @@ const inferenceAssignmentsObject = z
     // Image search: "<httpBackend>/<model>", a model that embeds pictures and
     // words in one space. Never assigned by default; independent of `embedder`.
     "image-embedder": assignmentValue.optional(),
+    // Image descriptions: a chat model that reads pictures, as
+    // "<httpBackend>/<model>", "codex/<model>", "claude-code/<model>" or
+    // "anthropic/<model>". Never assigned by default.
+    "image-captioner": assignmentValue.optional(),
     agent: assignmentValue.optional(),
     // Optional override. Omission and null both follow the Agent model.
     "privacy-reviewer": assignmentValue.optional(),
@@ -4094,6 +4099,18 @@ const backendKey = z
     message: "Backend name cannot be 'local', 'anthropic', 'codex', 'replay', or contain '/'",
   });
 
+// Image descriptions: what the `image-captioner` model is asked to read.
+const imageCaptionsSettings = z
+  .object({
+    describeExisting: z
+      .boolean()
+      .describe(
+        "Describe the pictures the gateway already keeps when a model is assigned to Image descriptions. On by default; set false to describe only pictures whose small copy arrives after the assignment.",
+      )
+      .optional(),
+  })
+  .strict();
+
 const transcriptionVocabularySettings = z
   .object({
     enabled: z
@@ -4267,6 +4284,7 @@ const inference = z
     dictation: dictationSettings.optional(),
     recordings: recordingsSettings.optional(),
     transcriptionVocabulary: transcriptionVocabularySettings.optional(),
+    imageCaptions: imageCaptionsSettings.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {

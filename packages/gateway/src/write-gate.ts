@@ -155,6 +155,11 @@ import {
  */
 
 import { advanceOccWatermark } from "./data/occ-materialized.js";
+import {
+  hideReplacedCaptions,
+  setDocumentCaption,
+  type DocumentCaptionWrite,
+} from "./data/document-captions.js";
 import { deleteSourceItemsStep, type SourceItemsCursor } from "./data/document-items.js";
 import type { PairingGenerationFence } from "./data/pairing-generation-fence.js";
 import { withPairingGenerationFence } from "./data/pairing-generation-fence.js";
@@ -2033,6 +2038,12 @@ export interface WriteGate extends KnowledgeWriteGate {
     usage: CognitionRunUsage,
     opts?: { countRun?: boolean },
   ): Promise<void>;
+  /** Keep the description of a document's picture. False when the document has gone. */
+  setDocumentCaption(caption: DocumentCaptionWrite): Promise<boolean>;
+  /** Empty the descriptions of pictures that have been replaced since; each entry names the picture the document has now. */
+  hideReplacedCaptions(
+    pictures: ReadonlyArray<{ documentId: string; etag: string }>,
+  ): Promise<void>;
   /** Record a duration snapshot without fabricating token usage or a dollar cost. */
   recordLiveVoiceUsage(input: LiveVoiceUsageSample): Promise<void>;
   /** Append one decision-model answer to the decision ledger (idempotent on id). */
@@ -3295,6 +3306,8 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
     recordLiveVoiceUsage: (input) => call("live.recordVoiceUsage", [input]),
     recordCognitionSpend: (day, mechanism, modelId, usage, opts) =>
       call("cognition.recordCognitionSpend", [day, mechanism, modelId, usage, opts]),
+    setDocumentCaption: (caption) => call("captions.set", [caption]),
+    hideReplacedCaptions: (pictures) => call("captions.hideReplaced", [[...pictures]]),
     recordCognitionDecision: (record) => call("cognition.recordDecision", [record]),
     createOpenLoop: (input, dependencies, now) =>
       call("cognition.openLoopCreate", [input, dependencies, now]),
@@ -4129,6 +4142,8 @@ export function directWriteGate(db: Db): WriteGate {
     recordCognitionSpend: async (day, mechanism, modelId, usage, opts) => {
       recordCognitionSpend(db, day, mechanism, modelId, usage, opts);
     },
+    setDocumentCaption: async (caption) => setDocumentCaption(db, caption),
+    hideReplacedCaptions: async (pictures) => hideReplacedCaptions(db, pictures),
     recordCognitionDecision: async (record) => {
       insertCognitionDecision(db, record);
     },

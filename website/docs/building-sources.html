@@ -1142,8 +1142,19 @@ const { content, items } = out.finish();</pre>
           deserves a document of its own: emit one that says what the picture is, who sent it and
           when, under the id its text would have had. <code>withDescribedPictures</code> joins those
           documents with the ones holding text. The copies are what
-          <a href="search#image-search">image search</a> reads, so a source needs nothing more for
-          its pictures to be found.
+          <a href="search#image-search">image search</a> reads, and what
+          <a href="operating#image-descriptions">image descriptions</a> are written from, so a
+          source needs nothing more for its pictures to be found.
+        </p>
+        <p>
+          A description is written only for a document that is itself a picture: one whose
+          <code>documentType</code> is <code>photo</code> or <code>screenshot</code>, or whose
+          <code>metadata.extra.mimeType</code> starts with <code>image/</code>. Attachment documents
+          built with the SDK carry that type already. A source whose device writes its own caption
+          into the text declares the start of that line as
+          <code>deviceCaption: { linePrefix }</code> in its
+          <a href="#describing-records">record description</a>; the gateway leaves the line out of
+          what is searched and read while its own description exists, and restores it otherwise.
         </p>
 
         <h3 id="describing-records">Describing your records</h3>

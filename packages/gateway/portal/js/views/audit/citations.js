@@ -11,7 +11,12 @@
  * Only an http(s) link is clickable, and it opens in a new tab with no opener
  * and no referrer; any other scheme is shown as plain text, because a click on
  * it would hand the URL to whichever native app claims the scheme. Nothing on
- * this list fetches anything: no favicon, no preview, no prefetch.
+ * this list fetches from a citation's links: no favicon, no prefetch.
+ *
+ * A citation that went out whole shows the small picture the gateway keeps of
+ * its document, read by the owner's own session; the answer never carried it.
+ * One the privacy check withheld, or whose title it withheld, shows none: the
+ * picture would say what the withheld text no longer does.
  *
  * Given the citations the draft carried as a baseline, the list also shows what
  * the privacy check withheld: a citation the draft had and the answer does not
@@ -26,6 +31,7 @@
 import { html } from "htm/preact";
 
 import { t } from "../../lib/i18n.js";
+import { DocumentIcon } from "../../components/document-icon.js";
 import { sourceLabel } from "../../lib/format.js";
 import { formatPrivacyDay } from "../shared/privacy-vocabulary.js";
 
@@ -130,6 +136,10 @@ function CitationLink({ label, field, row }) {
   </div>`;
 }
 
+function CitationPicture({ documentId }) {
+  return html`<${DocumentIcon} documentId=${documentId} icon=${null} />`;
+}
+
 function CitationRow({ row }) {
   const { citation, removed } = row;
   const titleWithheld = row.withheld.includes("title");
@@ -141,6 +151,7 @@ function CitationRow({ row }) {
       ${removed
         ? html`<span class="privacy-chip privacy-chip--kept">${t("access.audit.cite.withheldChip")}</span>`
         : null}
+      ${removed || titleWithheld ? null : html`<${CitationPicture} documentId=${citation.documentId} />`}
       ${titleWithheld
         ? html`<del class="privacy-citation-title">${title}</del> <${WithheldTag} />`
         : html`<span class="privacy-citation-title">${present(title) ? title : t("access.audit.cite.untitled")}</span>`}

@@ -278,6 +278,7 @@ const SAFE_TABLES = new Set([
   "document_filter_value_sources",
   "source_filter_indexing",
   "document_links",
+  "document_captions",
   "document_continuations",
   "document_item_layouts",
   "document_items",

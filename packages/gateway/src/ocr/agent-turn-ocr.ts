@@ -26,8 +26,9 @@ export class AgentTurnOcr implements OcrCapability {
 
   async recognize(image: Uint8Array, mimeType: string): Promise<OcrResult> {
     // Keep image bytes inline: no temporary corpus files or additional image URL fetches.
-    const url = `data:${mimeType || "image/png"};base64,${Buffer.from(image).toString("base64")}`;
-    const text = await this.completer.complete(OCR_PROMPT, { images: [{ url }] });
+    const text = await this.completer.complete(OCR_PROMPT, {
+      images: [{ bytes: image, mimeType: mimeType || "image/png" }],
+    });
     return { text: text.trim() };
   }
 

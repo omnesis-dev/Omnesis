@@ -24,7 +24,9 @@ import type { ToolContext, ToolHandle } from "../backend.js";
 /** Told to the model wherever it can search documents. */
 export const IMAGE_SEARCH_HINT =
   "When the user has image search on, photos and picture attachments are also " +
-  'found by what they show: to look for one, describe the scene ("red bicycle").';
+  'found by what they show: to look for one, describe the scene ("red bicycle"). ' +
+  'A hit whose text opens with "Image description (written by AI):" matched a model\'s ' +
+  "description of the picture, which can be wrong.";
 
 /**
  * Build the `search_documents` argument schema. A fresh instance per call so

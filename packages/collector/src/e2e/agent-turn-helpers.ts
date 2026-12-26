@@ -14,6 +14,12 @@ interface SearchResponse {
   results?: unknown[];
 }
 
+/** What driving a turn needs of a harness: where its gateway is and a token for it. */
+export interface AgentTurnGateway {
+  gatewayUrl: string;
+  apiKey: string;
+}
+
 const TURN_TIMEOUT_MS = 20_000;
 
 export async function waitForAgentSearchReady(
@@ -77,7 +83,7 @@ export async function describeIndexerState(harness: SyntheticE2EHarness): Promis
 }
 
 export async function runAgentTurn(
-  harness: SyntheticE2EHarness,
+  harness: AgentTurnGateway,
   text: string,
 ): Promise<{
   session: { sessionId: string; backend: string; model: string };
@@ -122,7 +128,7 @@ export async function runAgentTurn(
 }
 
 export async function gatewayJson<T>(
-  harness: SyntheticE2EHarness,
+  harness: AgentTurnGateway,
   path: string,
   init: RequestInit = {},
 ): Promise<T> {

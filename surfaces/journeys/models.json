@@ -8,7 +8,9 @@
   "files": {
     "portal": [
       "views/models.js",
+      "views/image-captions.js",
       "views/image-search.js",
+      "views/older-pictures.js",
       "views/model-*.js",
       "views/decision-models.js",
       "lib/backend-*.js",

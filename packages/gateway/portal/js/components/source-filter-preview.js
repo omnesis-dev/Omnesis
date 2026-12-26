@@ -3,6 +3,7 @@
 
 import { getUncheckedFilterRecords } from "../api.js";
 import { html } from "htm/preact";
+import { DocumentIcon } from "./document-icon.js";
 import { Loading } from "./loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { t, tRich } from "../lib/i18n.js";
@@ -118,6 +119,7 @@ function UncheckedRecords({ sourceId, policy }) {
   }, [sourceId, policyIdentity, page, attempt]);
   return html`<div class="source-filter-unchecked-records" aria-live="polite">
     ${items.length ? html`<ul>${items.map((item) => html`<li key=${item.id}>
+      <${DocumentIcon} documentId=${item.id} sourceId=${sourceId} />
       <a href=${`/portal/doc/${encodeURIComponent(item.id)}`} target="_blank" rel="noopener">${item.title || t("filters.unchecked.untitled")}</a>
       <span>${t(item.reason === "older" ? "filters.unchecked.older" : "filters.unchecked.unknown")}</span>
     </li>`)}</ul>` : null}

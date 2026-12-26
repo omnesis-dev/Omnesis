@@ -58,6 +58,7 @@ function healthyInference(): InferenceOverview {
       "entailment-verifier": { role: "entailment-verifier", kind: "disabled" },
       decision: { role: "decision", kind: "disabled" },
       "image-embedder": { role: "image-embedder", kind: "disabled" },
+      "image-captioner": { role: "image-captioner", kind: "disabled" },
       "speech-to-speech": { role: "speech-to-speech", kind: "disabled" },
     },
   };

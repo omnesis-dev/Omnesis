@@ -174,4 +174,20 @@ describe("resync capability checks", () => {
       method: "POST", body: JSON.stringify({ deviceId: "dev-a", mode: "in-place" }),
     }));
   });
+
+  test("a limited resync names its content and stays in place", async () => {
+    const fetchMock = respond(200, { items: [{ id, resyncModes: ["in-place"], resyncContents: [{ content: "pictures", narrow: true }] }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await sourcesApi.resyncSource(id, { mode: "in-place", content: "pictures" });
+    expect(fetchMock).toHaveBeenLastCalledWith("/admin/sources/notes%3Alocal/resync", expect.objectContaining({
+      method: "POST", body: JSON.stringify({ mode: "in-place", content: "pictures" }),
+    }));
+  });
+
+  test.each([undefined, [], [{ content: "pdfs", narrow: true }]])("a content the source does not list is never sent %#", async (resyncContents) => {
+    const fetchMock = respond(200, { items: [{ id, resyncModes: ["in-place"], resyncContents }] });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(sourcesApi.resyncSource(id, { mode: "in-place", content: "pictures" })).rejects.toThrow("Update the gateway");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

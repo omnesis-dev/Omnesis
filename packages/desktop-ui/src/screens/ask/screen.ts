@@ -5,14 +5,14 @@ import { notResponding, plainName, providerName } from "../../library/model-name
 import { Screen } from "../../app/navigator.js";
 import { loadProviderLogo, providerIcon } from "../../library/provider-logo.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
 import { firstSource } from "../first-source.js";
 import { showSettings } from "../links.js";
 import { placeTitles } from "../titles.js";
 import { Chat, type ModelInfo, type Origin } from "./chat.js";
-import { CitedPictures } from "./cited-pictures.js";
 import { composerView } from "./composer-view.js";
 import { sourcesView } from "./sources-view.js";
-import { documents, researchView, TurnsView } from "./turns-view.js";
+import { documents, documentsPassing, researchView, TurnsView } from "./turns-view.js";
 import type { App } from "../../app/app.js";
 import type { Evidence } from "./evidence.js";
 
@@ -34,7 +34,7 @@ export class AskScreen extends Screen {
   readonly #app: App;
   readonly #chat: Chat;
   readonly #turns: TurnsView;
-  readonly #pictures: CitedPictures;
+  readonly #pictures: DocumentPictures;
   #cited: readonly Evidence[] = [];
   #sourcesOpen = false;
   #sources: { readonly evidence: readonly Evidence[]; readonly node: UiNode } | undefined;
@@ -43,8 +43,11 @@ export class AskScreen extends Screen {
     super();
     this.#app = app;
     this.#chat = this.adopt(new Chat(app, conversation, question));
+    this.#pictures = new DocumentPictures(app, { descriptions: true });
+    this.own(() => this.#pictures.dispose());
     this.#turns = new TurnsView(
       app,
+      this.#pictures,
       {
         edit: (text) => this.#chat.edit(text),
         askAgain: (text) => app.run(this.#chat.send(text)),
@@ -59,10 +62,9 @@ export class AskScreen extends Screen {
         this.#sources = undefined;
       }),
     );
-    this.#pictures = new CitedPictures(app);
-    this.own(() => this.#pictures.dispose());
     this.own(
       this.#pictures.subscribe(() => {
+        this.#turns.reset();
         this.#sources = undefined;
         this.changed();
       }),
@@ -71,12 +73,19 @@ export class AskScreen extends Screen {
       const { items } = this.#chat.transcript.evidence;
       if (items === this.#cited) return;
       this.#cited = items;
-      this.#pictures.load(
-        items.flatMap((item) => ("document" in item ? item.document.ref.documentId : [])),
+      void this.#pictures.load(
+        items.flatMap((item) =>
+          "document" in item ? item.document.ref.documentId : (item.record.boundDocumentId ?? []),
+        ),
       );
     };
     this.own(this.#chat.subscribe(followEvidence));
     followEvidence();
+    this.own(
+      this.#chat.subscribe(
+        () => void this.#pictures.load(documentsPassing(this.#chat.transcript.turns)),
+      ),
+    );
     let provider: string | undefined;
     const followModel = (): void => {
       const next = this.#chat.model?.providerId;
@@ -236,7 +245,7 @@ export class AskScreen extends Screen {
                   })),
                 }),
               ),
-            researchers.length > 0 && researchView(this.#app, researchers),
+            researchers.length > 0 && researchView(this.#app, researchers, this.#pictures),
           ),
     );
   }

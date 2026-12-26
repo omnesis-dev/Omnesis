@@ -65,6 +65,8 @@ export const content = {
   "content.docPreview.alt": "{title} 的预览",
   "content.docPreview.thisDocument": "此文档",
   "content.docPreview.captured": "预览抓取于 {ago}",
+  "content.caption.title": "图片描述",
+  "content.caption.byAi": "由 AI 撰写（{model}），可能有误。",
   "content.score.bm25": "BM25：#{rank}",
   "content.score.vec": "向量：#{rank}",
   "content.score.time": "时间：#{rank}",

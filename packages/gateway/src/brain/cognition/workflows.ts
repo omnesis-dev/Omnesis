@@ -51,6 +51,7 @@ import { WORTH_GATE_SPEND_MECHANISM } from "../worth-gate/gate.js";
 import { RECORD_CHECK_SPEND_MECHANISM } from "../record-check/rubric.js";
 import { OBSERVATION_SALIENCE_SPEND_MECHANISM } from "../observations/salience.js";
 import { MENTION_WORTH_GATE_SPEND_MECHANISM } from "../../enrichment/dates/config.js";
+import { IMAGE_CAPTIONS_SPEND_MECHANISM } from "../../image-captions/prompt.js";
 import type { CognitionRunKind } from "../storage/types.js";
 
 /**
@@ -270,6 +271,7 @@ const NON_WORKFLOW_MECHANISM_LABELS: Readonly<Record<string, string>> = {
   [RECORD_CHECK_SPEND_MECHANISM]: "Decision model · record check",
   [OBSERVATION_SALIENCE_SPEND_MECHANISM]: "Decision model · observation salience",
   [MENTION_WORTH_GATE_SPEND_MECHANISM]: "Decision model · mention worth gate",
+  [IMAGE_CAPTIONS_SPEND_MECHANISM]: "Image descriptions",
   [WATCH_FIRING_OPENING_SPEND_MECHANISM]: "Watch opening message",
   [NOTE_AGENT_SPEND_MECHANISM]: "Note agent",
   [deepResearchSpendMechanism("research-planner")]: "Deep Research · planner",
