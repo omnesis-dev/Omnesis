@@ -322,6 +322,7 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
         menu = new ItemMenu(events.Choose);
         button.Content = content.Element;
         button.Flyout = menu.Flyout;
+        menu.Flyout.Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.BottomEdgeAlignedLeft;
     }
 
     public override FrameworkElement Element => button;
