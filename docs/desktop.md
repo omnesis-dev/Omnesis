@@ -514,12 +514,12 @@ GitHub-hosted runners in these ways:
 - **Journeys** (`packages/desktop-ui/journeys`) use the application with the
   pointer and the keyboard against a synthetic library, from a computer without
   Omnesis to removing it.
-- **Roles** (`packages/desktop-ui/journeys/journeys/roles.ts`, Linux) set the
+- **Roles** (`packages/desktop-ui/journeys/journeys/roles.ts`) set the
   application up as each thing a computer can be: the one that keeps the
   library, one that collects for the library of another computer, and one that
-  only uses it. They also move it between these roles and let a second computer
-  in. The account, relay, certificates and other computers are real programs on
-  a network with nothing but the runner in it.
+  only uses it. They also move it between these roles, and on Linux let a
+  second computer in. The account, relay, certificates and other computers are
+  real programs on the same runner.
 - **Every window** (`packages/desktop-ui/scenes`) records each distinct window
   that the interface's unit tests draw, then has the application draw them all,
   in light and dark. It fails when a window cannot be drawn or the toolkit

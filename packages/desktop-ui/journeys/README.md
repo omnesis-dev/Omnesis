@@ -34,6 +34,9 @@ on a computer that is thrown away afterwards:
     cd desktop; dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true; cd ..
     node --import tsx packages/desktop-ui/journeys/local-windows.ts C:\journeys [journey…]
 
+The `account` journeys change whom the computer trusts, which program opens links, and need the resolver
+of `scripts/ci/production-network.sh`, so `OMNESIS_JOURNEYS_ROLES=1` offers them on a hosted runner only.
+
 Pull requests that touch an application run all of its journeys this way (`linux-desktop.yml`,
 `windows-desktop.yml`) and keep the pictures for a week.
 
@@ -84,10 +87,14 @@ computer that runs the applications' own runtime. The application runs its ordin
 gateway and collector. `scripts/desktop/roles-interface.mts` starts them, and only tells them which relay
 and which certificate authority to use, and that no search model is to be downloaded.
 
-`scripts/desktop/linux/own-network.sh` puts all of it on a network with only this computer in it, with
-its own names and trusted authorities. A question for one of Omnesis's own services fails the journey.
-Each journey starts over with a new account and new computers. The application's folder also keeps the
-logs of the library and the collector.
+On Linux, `scripts/desktop/linux/own-network.sh` puts all of it on a network with only this computer in it,
+with its own names and trusted authorities. On Windows, `scripts/desktop/roles-computer.mts` changes the
+runner itself. A question for one of Omnesis's own services fails the journey, or the job on Windows.
+`role-keep` is not played on Windows: its second computer is `DesktopRuntimeFixture`, which stands in for
+the credential commands of macOS and Linux with shell programs.
+
+Each journey starts over with a new account and new computers. Its folder also keeps the logs of the
+library and the collector.
 
 ## Scenes
 

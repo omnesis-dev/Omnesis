@@ -42,6 +42,19 @@ async def main():
     listen_port = int(config.get("listen_port", 53))
     upstream_port = int(config.get("upstream_port", 53))
 
+    async def ask_local(packet, port):
+        """A name some test may serve on this runner. Nobody else is asked for it."""
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as local:
+            local.setblocking(False)
+            try:
+                await loop.sock_sendto(local, packet, ("127.0.0.1", port))
+                response, _ = await asyncio.wait_for(loop.sock_recvfrom(local, 65535), 2)
+                if len(response) >= 12 and response[:2] == packet[:2]:
+                    return response
+            except (OSError, TimeoutError):
+                pass
+        return refusal(packet, 3)
+
     async def answer(packet, tcp=False):
         try:
             name = question(packet)
@@ -51,6 +64,9 @@ async def main():
             with open(config["record"], "a", encoding="utf-8") as out:
                 out.write(f"{time.time_ns()} DNS query for {name}\n")
             return refusal(packet, 5)
+        for suffix, port in config.get("local", {}).items():
+            if name == suffix or name.endswith("." + suffix):
+                return await ask_local(packet, port)
         for server in config["upstream"]:
             try:
                 if tcp:

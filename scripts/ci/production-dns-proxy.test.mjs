@@ -33,6 +33,14 @@ async function slowUpstream(delayMs) {
   return socket;
 }
 
+function isOpen(socket) {
+  try {
+    return socket.address() !== undefined;
+  } catch {
+    return false;
+  }
+}
+
 async function ask(port, packet, timeoutMs) {
   const socket = createSocket("udp4");
   try {
@@ -77,6 +85,8 @@ describe("the Windows CI DNS proxy", () => {
   test("keeps answering after clients give up before their answers arrive", async () => {
     scratch = mkdtempSync(join(tmpdir(), "omnesis-dns-proxy-"));
     const upstream = await slowUpstream(300);
+    const local = await slowUpstream(0);
+    const localPort = local.address().port;
     const port = 20_000 + Math.floor(Math.random() * 20_000);
     const config = join(scratch, "proxy.json");
     const record = join(scratch, "refusals.log");
@@ -88,6 +98,7 @@ describe("the Windows CI DNS proxy", () => {
         listen_port: port,
         record,
         deny: ["omnesis.app"],
+        local: { "relay.example.test": localPort },
       }),
     );
     let owner;
@@ -100,6 +111,7 @@ describe("the Windows CI DNS proxy", () => {
     } catch (error) {
       retainScratch = ownedProcessCleanupReceipt(error) !== undefined;
       upstream.close();
+      local.close();
       throw error;
     }
     const output = createInterface({ input: owner.child.stdout });
@@ -124,10 +136,20 @@ describe("the Windows CI DNS proxy", () => {
       expect(later.readUInt16BE(0)).toBe(99);
       const refused = await ask(port, query(100, "relay.omnesis.app"), 5_000);
       expect(refused[3] & 0x0f).toBe(5);
+      const served = await ask(port, query(101, "name.relay.example.test"), 5_000);
+      expect([served.readUInt16BE(0), served[3] & 0x0f]).toEqual([101, 0]);
+      // Nobody else is asked once nobody on this computer serves the name.
+      const asked = [];
+      upstream.on("message", (packet) => asked.push(packet.readUInt16BE(0)));
+      await new Promise((resolve) => local.close(resolve));
+      const missing = await ask(port, query(102, "relay.example.test"), 5_000);
+      expect(missing[3] & 0x0f).toBe(3);
+      expect(asked).toEqual([]);
       expect(readFileSync(record, "utf8")).toMatch(/DNS query for relay\.omnesis\.app/u);
     } finally {
       output.close();
       upstream.close();
+      if (isOpen(local)) local.close();
       await stop(owner);
     }
   }, 30_000);

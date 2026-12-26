@@ -3,7 +3,7 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -48,11 +48,13 @@ const target = z.object({
 type Target = z.infer<typeof target>;
 
 const LAUNCH_MS = 90_000;
+/** What surrounds an `account` journey adds settings of its own that the application must not get. */
+const inherited = { ...process.env };
 
 async function execute(argv: string[], environment: Elsewhere["environment"] = {}): Promise<void> {
   const child = spawn(argv[0]!, argv.slice(1), {
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...process.env, ...environment },
+    env: { ...inherited, ...environment },
   });
   const [code] = (await once(child, "exit")) as [number | null];
   if (code !== 0) throw new Error(`${argv[0]} ended with ${code}.`);
@@ -107,7 +109,7 @@ async function play(journey: Journey, on: Target, folder: string): Promise<strin
   let directory: string | undefined;
   try {
     if (journey.starts === "account") {
-      directory = await mkdtemp(join(tmpdir(), "omnesis-elsewhere-"));
+      directory = await mkdtemp(join(await realpath(tmpdir()), "omnesis-elsewhere-"));
       elsewhere = await openElsewhere(on, directory);
     }
     await execute(on.start[journey.starts]!, elsewhere?.environment);

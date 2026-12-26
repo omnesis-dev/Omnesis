@@ -5,18 +5,20 @@
  * Everything around the computer that a journey's application runs on, for the journeys about what
  * that computer can be to its owner's library (`packages/desktop-ui/journeys/journeys/roles.ts`):
  * the real relay with its accounts, a certificate authority, the owner's browser with a passkey, and
- * the owner's other computers. `scripts/desktop/linux/own-network.sh` gives it the network it needs.
+ * the owner's other computers. `roles-computer.mts` says what it needs of the computer.
  */
-import { appendFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
+import { resolve4 } from "node:dns/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { hostedGatewayHostname } from "@omnesis/cloud-relay";
 import {
   AccountId,
+  createWindowsPrivateFile,
   ensureInstallRootKey,
   markSecretFileEncryptionRequired,
   markStorageEncryptionRequired,
@@ -53,6 +55,7 @@ import {
   type Elsewhere,
   type Newcomer,
 } from "../../packages/desktop-ui/journeys/elsewhere.js";
+import { thisComputer } from "./roles-computer.mjs";
 import type { AddressInfo } from "node:net";
 import type { RolesSettings } from "./roles-interface.mjs";
 
@@ -155,13 +158,6 @@ function encryptedLibrary(modelUrl: string) {
   };
 }
 
-/** Lets this computer trust an authority, in the store that `own-network.sh` made for it. */
-async function trust(certificate: string): Promise<void> {
-  const store = process.env.OMNESIS_JOURNEYS_TRUST;
-  if (!store) throw new Error("Run it inside scripts/desktop/linux/own-network.sh.");
-  await appendFile(store, `\n${certificate}`);
-}
-
 export async function openElsewhere(directory: string): Promise<Elsewhere> {
   const closing: (() => Promise<unknown>)[] = [];
   const productionQueries = new Set<string>();
@@ -175,10 +171,15 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
     if (failures.length > 0) throw new AggregateError(failures, failures.map(String).join("\n"));
   };
   try {
+    const computer = thisComputer(directory);
+    closing.push(() => computer.close());
     // The library on the other computer opens its key with a passphrase; the application's own
     // processes never see these.
     const passphrase = join(directory, "passphrase");
-    await writeFile(passphrase, randomBytes(16).toString("hex"), { mode: 0o600 });
+    const words = randomBytes(16).toString("hex");
+    if (process.platform === "win32")
+      await createWindowsPrivateFile(passphrase, Buffer.from(words));
+    else await writeFile(passphrase, words, { mode: 0o600 });
     process.env.OMNESIS_SECRET_STORE = "passphrase";
     process.env.OMNESIS_KEYRING_PASSPHRASE_FILE = passphrase;
 
@@ -194,13 +195,20 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
       { leafExtensions: [SCT_EXTENSION_LINE] },
     );
     closing.push(() => authority.close());
-    const dns = await startDesktopAccountDns(world.dnsApiUrl().replace(/\/client\/v4$/u, ""), 53);
+    const dns = await startDesktopAccountDns(
+      world.dnsApiUrl().replace(/\/client\/v4$/u, ""),
+      computer.dnsPort,
+    );
     closing.push(async () => {
       for (const name of dns.productionQueries) productionQueries.add(name);
       await dns.close();
     });
-    await trust(world.pki.caCert);
-    await trust(authority.root);
+    // The application's own processes ask the computer's resolver, as nothing else here does.
+    const answered = await resolve4(RELAY_HOST).catch(() => []);
+    if (answered.join() !== "127.0.0.1")
+      throw new Error("This computer does not ask for names where the journey answers.");
+    await computer.trust(world.pki.caCert);
+    await computer.trust(authority.root);
     const authorityFile = join(directory, "authority.pem");
     await writeFile(authorityFile, authority.root, { mode: 0o600 });
 
@@ -223,6 +231,7 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
     const owner = await browser.session();
     const pagesFile = join(directory, "pages");
     await writeFile(pagesFile, "");
+    await computer.writePages(pagesFile);
     let visited = 0;
     /** The page the application opened last, once it opens one that was not visited yet. */
     const page = async (): Promise<string> => {
@@ -291,16 +300,16 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
         return results.length > 0;
       },
       async arrive(): Promise<Newcomer> {
-        const computer = await DesktopRuntimeFixture.create({
+        const newcomer = await DesktopRuntimeFixture.create({
           prepareInstall: false,
           systemTrustRuntime: true,
           relayUrl: world.relayOrigin,
         });
-        closing.push(() => computer.close());
-        await installDesktopAccountBridge(computer, {});
+        closing.push(() => newcomer.close());
+        await installDesktopAccountBridge(newcomer, {});
         const codes: string[] = [];
         let asked = 0;
-        const done = computer.interactiveCommand(
+        const done = newcomer.interactiveCommand(
           "connect",
           undefined,
           (interaction) => {
