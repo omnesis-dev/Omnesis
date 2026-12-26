@@ -18,7 +18,7 @@ final class PictureWork {
     private(set) var older: [OlderPictures]?
     /// The sources whose button was just pressed.
     private(set) var asking: Set<String> = []
-    private(set) var startingAgain = false
+    private(set) var startingDescriptions = false
     /// Why the last thing asked for did not happen.
     private(set) var failure: String?
 
@@ -64,9 +64,17 @@ final class PictureWork {
         try await client.setDescribeExistingImages(describe)
     }
 
+    /// Describe the pictures kept before the model was chosen as well.
+    func includeExisting() async {
+        startingDescriptions = true
+        defer { startingDescriptions = false }
+        await attempt { try await $0.setDescribeExistingImages(true) }
+        await refresh()
+    }
+
     func describeAgain() async {
-        startingAgain = true
-        defer { startingAgain = false }
+        startingDescriptions = true
+        defer { startingDescriptions = false }
         await attempt { descriptions = try await $0.describeImagesAgain() }
     }
 
@@ -91,7 +99,7 @@ final class PictureWork {
             guard let client = client() else { throw URLError(.cannotConnectToHost) }
             try await request(client)
         } catch SourceResyncError.notOffered {
-            failure = String(localized: "This source cannot fetch only its pictures right now.")
+            failure = String(localized: "This could not be started. Try again.")
         } catch {
             failure = deviceGatewayMessage(error)
         }

@@ -131,7 +131,7 @@ struct SourceResyncSheet: View {
         } header: {
             Text(PictureCopy.readAgain)
         } footer: {
-            if let content { Text(PictureCopy.onlyDetail(content)) }
+            if let content { Text(PictureCopy.onlyDetail(content, source: sourceName)) }
         }
         .textCase(nil)
         .groupedRows()

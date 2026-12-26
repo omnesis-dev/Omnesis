@@ -25,22 +25,34 @@ struct PictureModelSections: View {
 
     var body: some View {
         if role == ImageSearchProgressRows.role, let imageSearch {
-            Section { ImageSearchProgressRows(status: imageSearch) }.groupedRows()
+            Section { ImageSearchProgressRows(status: imageSearch, listsOlderPictures: work?.older != nil) }.groupedRows()
         }
         if role == Self.describerRole, let descriptions = work?.descriptions ?? descriptions {
             Section {
                 ImageDescriptionProgressRows(status: descriptions)
                 if let work, descriptions.images > 0, descriptions.state == .ready || descriptions.state == .describing {
-                    GroupedActionRow(title: PictureCopy.describeAgain, symbol: "arrow.clockwise", running: work.startingAgain) {
-                        confirmsAgain = true
+                    Group {
+                        if descriptions.describeExisting == false {
+                            GroupedActionRow(title: PictureCopy.describeExisting, symbol: "photo.stack", running: false) {
+                                Task { await work.includeExisting() }
+                            }
+                            .accessibilityIdentifier("models.describeExisting")
+                        }
+                        GroupedActionRow(
+                            title: PictureCopy.describeAgain, symbol: "arrow.clockwise", running: work.startingDescriptions
+                        ) {
+                            confirmsAgain = true
+                        }
+                        .accessibilityIdentifier("models.describeAgain")
                     }
-                    .disabled(work.startingAgain)
-                    .accessibilityIdentifier("models.describeAgain")
+                    .disabled(work.startingDescriptions)
                 }
+            } footer: {
+                Text(PictureCopy.writtenByAI)
             }
             .groupedRows()
             .alert(PictureCopy.describeAgainTitle, isPresented: $confirmsAgain) {
-                Button(PictureCopy.describeAgain) { Task { await work?.describeAgain() } }
+                Button(PictureCopy.describeAgainConfirm) { Task { await work?.describeAgain() } }
                 Button(String(localized: "Cancel"), role: .cancel) {}
             } message: {
                 Text(PictureCopy.describeAgainMessage)
@@ -208,15 +220,19 @@ struct DescribePicturesSheet: View {
             }
         ) {
             Section {
-                if let recipient {
-                    Text(PictureCopy.remoteDescriber(recipient)).foregroundStyle(Theme.textPrimary)
+                VStack(alignment: .leading, spacing: Theme.Spacing.sm) {
+                    if let recipient { Text(PictureCopy.remoteDescriber(recipient)) }
+                    Text(PictureCopy.whereKept + " " + PictureCopy.writtenByAI)
                 }
+                .foregroundStyle(Theme.textPrimary)
                 if existing > 0 {
                     Text(PictureCopy.existingPictures(existing)).foregroundStyle(Theme.textPrimary)
                     Toggle(PictureCopy.describeExisting, isOn: $describesExisting).tint(Theme.accent)
                 }
             } header: {
                 GroupHeading(option.label)
+            } footer: {
+                if existing > 0 { Text(PictureCopy.describeExistingHint) }
             }
             .groupedRows()
         }

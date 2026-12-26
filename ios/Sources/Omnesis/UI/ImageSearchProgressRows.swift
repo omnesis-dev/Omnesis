@@ -12,6 +12,8 @@ struct ImageSearchProgressRows: View {
     static let role = "image-embedder"
 
     let status: ImageSearchStatus
+    /// Whether the page also offers the pictures from before copies were kept.
+    var listsOlderPictures = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -44,7 +46,9 @@ struct ImageSearchProgressRows: View {
     /// On this page "Choose an image search model" is the list right below.
     private var headline: String {
         if status.state != .unavailable, status.images == 0 {
-            return String(localized: "No small copies yet. New pictures get one as they sync; resync a source to include older ones.")
+            return listsOlderPictures
+                ? String(localized: "No small copies yet. New pictures get one as they sync.")
+                : String(localized: "No small copies yet. New pictures get one as they sync; resync a source to include older ones.")
         }
         if status.state == .off {
             return String(localized: "\(status.images.formatted()) small copies kept. Choose a model to search them.")

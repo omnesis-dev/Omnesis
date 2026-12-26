@@ -3655,6 +3655,64 @@
         }
       }
     },
+    "%@ images described": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Bilder beschrieben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ imágenes descritas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ images décrites"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ immagini descritte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@枚の画像の説明を作成済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 %@개 설명됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ imagens descritas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Описано: %@ изображений"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 张图片已有描述"
+          }
+        }
+      }
+    },
     "%@ images searchable on your gateway, from all sources": {
       "localizations": {
         "de": {
@@ -4815,6 +4873,64 @@
         }
       }
     },
+    "%@ of %@ images described": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ von %2$@ Bildern beschrieben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de %2$@ imágenes descritas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ images décrites sur %2$@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ di %2$@ immagini descritte"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@枚中%1$@枚の説明を作成済み"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미지 %2$@개 중 %1$@개 설명됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ de %2$@ imagens descritas"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Описано: %1$@ из %2$@ изображений"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ 张图片中有 %1$@ 张已有描述"
+          }
+        }
+      }
+    },
     "%@ of %@ images searchable on your gateway, from all sources": {
       "localizations": {
         "de": {
@@ -4869,64 +4985,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的 gateway 上来自所有数据源的 %@/%@ 张图片可搜索"
-          }
-        }
-      }
-    },
-    "%@ of %@ pictures described": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ von %@ Bildern beschrieben"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ de %@ imágenes descritas"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ images décrites sur %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ di %@ immagini descritte"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%2$@枚中%1$@枚の画像を説明済み"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이미지 %2$@개 중 %1$@개 설명됨"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ de %@ imagens descritas"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Описано: %@ из %@ изображений"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已描述 %@ 张图片，共 %@ 张"
           }
         }
       }
@@ -5047,118 +5105,60 @@
         }
       }
     },
-    "%@ pictures described": {
+    "%@ pictures checked, %@ added": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ Bilder beschrieben"
+            "value": "%1$@ Bilder geprüft, %2$@ hinzugefügt"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ imágenes descritas"
+            "value": "%1$@ imágenes revisadas, %2$@ añadidas"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ images décrites"
+            "value": "%1$@ images vérifiées, %2$@ ajoutées"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ immagini descritte"
+            "value": "%1$@ immagini controllate, %2$@ aggiunte"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@枚の画像を説明済み"
+            "value": "%1$@枚を確認、%2$@枚を追加"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이미지 %@개 설명됨"
+            "value": "이미지 %1$@개 확인, %2$@개 추가"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ imagens descritas"
+            "value": "%1$@ imagens verificadas, %2$@ adicionadas"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Описано %@ изображений"
+            "value": "Проверено изображений: %1$@, добавлено: %2$@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已描述 %@ 张图片"
-          }
-        }
-      }
-    },
-    "%@ pictures kept. Choose a model to describe them.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ Bilder aufbewahrt. Wählen Sie ein Modell, um sie zu beschreiben."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ imágenes guardadas. Elige un modelo para describirlas."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ images conservées. Choisissez un modèle pour les décrire."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ immagini conservate. Scegli un modello per descriverle."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@枚の画像を保存しています。説明を作成するモデルを選択してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이미지 %@개를 보관 중입니다. 설명할 모델을 선택하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ imagens guardadas. Escolha um modelo para descrevê-las."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сохранено %@ изображений. Выберите модель, чтобы описать их."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已保留 %@ 张图片。选择一个模型来描述它们。"
+            "value": "已检查 %1$@ 张图片，已添加 %2$@ 张"
           }
         }
       }
@@ -6439,60 +6439,60 @@
         }
       }
     },
-    "%@ will receive the small copy of each picture it describes, including phone photos and pictures from messages, email and files, and a description of each picture is written. Originals are not sent.": {
+    "%@ will receive the small copies of your pictures, including phone photos and pictures from messages, email and files. Originals are not sent.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ erhält die kleine Kopie jedes beschriebenen Bildes, einschließlich Fotos vom Telefon und Bildern aus Nachrichten, E-Mails und Dateien, und zu jedem Bild wird eine Beschreibung geschrieben. Originale werden nicht gesendet."
+            "value": "%@ erhält die kleinen Kopien Ihrer Bilder, einschließlich Fotos vom Telefon und Bildern aus Nachrichten, E-Mails und Dateien. Originale werden nicht gesendet."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ recibirá la copia pequeña de cada imagen que describa, incluidas las fotos del teléfono y las imágenes de mensajes, correos y archivos, y se escribirá una descripción de cada una. Los originales no se envían."
+            "value": "%@ recibirá las copias pequeñas de tus imágenes, incluidas las fotos del teléfono y las imágenes de mensajes, correos y archivos. Los originales no se envían."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ recevra la petite copie de chaque image décrite, y compris les photos du téléphone et les images des messages, e-mails et fichiers, et une description de chaque image sera rédigée. Les originaux ne sont pas envoyés."
+            "value": "%@ recevra les petites copies de vos images, y compris les photos du téléphone et les images des messages, des e-mails et des fichiers. Les originaux ne sont pas envoyés."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ riceverà la piccola copia di ogni immagine descritta, comprese le foto del telefono e le immagini di messaggi, email e file, e verrà scritta una descrizione di ogni immagine. Gli originali non vengono inviati."
+            "value": "%@ riceverà le piccole copie delle tue immagini, comprese le foto del telefono e le immagini di messaggi, email e file. Gli originali non vengono inviati."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@は、説明する各画像の小さなコピー（スマートフォンの写真、メッセージ・メール・ファイルの画像を含む）を受け取り、画像ごとに説明が作成されます。元の画像は送信されません。"
+            "value": "%@は、スマートフォンの写真やメッセージ・メール・ファイルの画像を含む、あなたの画像の小さなコピーを受け取ります。元の画像は送信されません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@은(는) 설명할 각 이미지의 작은 사본(휴대전화 사진, 메시지·이메일·파일의 이미지 포함)을 받으며, 이미지마다 설명이 작성됩니다. 원본은 전송되지 않습니다."
+            "value": "%@은(는) 휴대전화 사진과 메시지·이메일·파일의 이미지를 포함한 이미지의 작은 사본을 받습니다. 원본은 전송되지 않습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ receberá a cópia pequena de cada imagem descrita, incluindo fotos do celular e imagens de mensagens, e-mails e arquivos, e uma descrição de cada imagem será escrita. Os originais não são enviados."
+            "value": "%@ receberá as cópias pequenas das suas imagens, incluindo fotos do celular e imagens de mensagens, e-mails e arquivos. Os originais não são enviados."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ получит маленькую копию каждого описываемого изображения, включая фото с телефона и изображения из сообщений, писем и файлов, и для каждого будет составлено описание. Оригиналы не отправляются."
+            "value": "%@ получит маленькие копии ваших изображений, включая фото с телефона и изображения из сообщений, писем и файлов. Оригиналы не отправляются."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 将收到所描述的每张图片的小尺寸副本，包括手机照片以及消息、邮件和文件里的图片，并为每张图片撰写描述。原图不会发送。"
+            "value": "%@ 将收到你的图片的小尺寸副本，包括手机照片以及消息、邮件和文件里的图片。原图不会发送。"
           }
         }
       }
@@ -10031,6 +10031,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "此类别已有正在进行的清理"
+          }
+        }
+      }
+    },
+    "A description of each picture is written and kept on this gateway.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu jedem Bild wird eine Beschreibung geschrieben und auf diesem Gateway gespeichert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se escribe una descripción de cada imagen y se guarda en este gateway."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une description de chaque image est rédigée et conservée sur ce gateway."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Viene scritta una descrizione di ogni immagine e conservata su questo gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "各画像の説明が書かれ、このgatewayに保存されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "각 이미지의 설명이 작성되어 이 gateway에 보관됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uma descrição de cada imagem é escrita e guardada neste gateway."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для каждого изображения пишется описание, которое хранится на этом gateway."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统会为每张图片写一段描述，并保存在此 gateway 上。"
           }
         }
       }
@@ -26507,64 +26565,6 @@
         }
       }
     },
-    "Checked: %@. Added: %@.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Geprüft: %@. Hinzugefügt: %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Revisadas: %@. Añadidas: %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vérifiées : %@. Ajoutées : %@."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Controllate: %@. Aggiunte: %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "確認済み：%@、追加：%@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "확인: %@, 추가: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Verificadas: %@. Adicionadas: %@."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Проверено: %@. Добавлено: %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已检查：%@，已添加：%@"
-          }
-        }
-      }
-    },
     "Checker": {
       "localizations": {
         "de": {
@@ -38397,12 +38397,70 @@
         }
       }
     },
+    "Describe again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut beschreiben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Describir de nuevo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Décrire à nouveau"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descrivi di nuovo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "書き直す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 설명"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descrever de novo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Описать заново"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新描述"
+          }
+        }
+      }
+    },
     "Describe all again": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle neu beschreiben"
+            "value": "Alle erneut beschreiben"
           }
         },
         "es": {
@@ -38426,7 +38484,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "すべてもう一度説明"
+            "value": "すべての説明を書き直す"
           }
         },
         "ko": {
@@ -38460,13 +38518,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alle Bilder neu beschreiben?"
+            "value": "Alle Bilder erneut beschreiben?"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿Describir todas las imágenes de nuevo?"
+            "value": "¿Describir de nuevo todas las imágenes?"
           }
         },
         "fr": {
@@ -38484,7 +38542,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "すべての画像をもう一度説明しますか？"
+            "value": "すべての画像の説明を書き直しますか？"
           }
         },
         "ko": {
@@ -38508,7 +38566,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要重新描述所有图片吗？"
+            "value": "要为所有图片重新写描述吗？"
           }
         }
       }
@@ -38518,7 +38576,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auch vorhandene Bilder beschreiben"
+            "value": "Vorhandene Bilder ebenfalls beschreiben"
           }
         },
         "es": {
@@ -38542,13 +38600,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "既存の画像も説明する"
+            "value": "既存の画像の説明も書く"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "기존 이미지도 설명"
+            "value": "기존 이미지도 설명하기"
           }
         },
         "pt-BR": {
@@ -38560,71 +38618,71 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Описать и уже имеющиеся изображения"
+            "value": "Описывать и уже имеющиеся изображения"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "同时描述已有图片"
+            "value": "也为现有图片写描述"
           }
         }
       }
     },
-    "Descriptions already written for these photos stay.": {
+    "Descriptions are written by AI and can be wrong. They are always marked as such.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bereits geschriebene Beschreibungen dieser Fotos bleiben erhalten."
+            "value": "Beschreibungen werden von KI geschrieben und können falsch sein. Sie sind immer entsprechend gekennzeichnet."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las descripciones ya escritas de estas fotos se conservan."
+            "value": "Las descripciones las escribe una IA y pueden ser erróneas. Siempre se indican como tales."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les descriptions déjà rédigées de ces photos sont conservées."
+            "value": "Les descriptions sont rédigées par une IA et peuvent être erronées. Elles sont toujours signalées comme telles."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le descrizioni già scritte di queste foto restano."
+            "value": "Le descrizioni sono scritte dall’IA e possono essere sbagliate. Sono sempre contrassegnate come tali."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "これらの写真の作成済みの説明は残ります。"
+            "value": "説明はAIが書いたもので、間違っていることがあります。常にその旨が表示されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 사진에 이미 작성된 설명은 유지됩니다."
+            "value": "설명은 AI가 작성하며 틀릴 수 있습니다. 항상 그렇게 표시됩니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As descrições já escritas dessas fotos são mantidas."
+            "value": "As descrições são escritas por IA e podem estar erradas. Elas são sempre identificadas como tal."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Уже составленные описания этих фото сохранятся."
+            "value": "Описания пишет ИИ, и в них могут быть ошибки. Они всегда помечены соответствующим образом."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这些照片已撰写的描述会保留。"
+            "value": "描述由 AI 撰写，可能有误，并且始终会标明。"
           }
         }
       }
@@ -40601,60 +40659,118 @@
         }
       }
     },
-    "Done. Checked: %@. Added: %@.": {
+    "Done. %@ pictures added.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fertig. Geprüft: %@. Hinzugefügt: %@."
+            "value": "Fertig. %@ Bilder hinzugefügt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Listo. Revisadas: %@. Añadidas: %@."
+            "value": "Listo. %@ imágenes añadidas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminé. Vérifiées : %@. Ajoutées : %@."
+            "value": "Terminé. %@ images ajoutées."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fatto. Controllate: %@. Aggiunte: %@."
+            "value": "Fatto. %@ immagini aggiunte."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "完了しました。確認済み：%@、追加：%@"
+            "value": "完了しました。%@枚の画像を追加しました。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "완료. 확인: %@, 추가: %@"
+            "value": "완료했습니다. 이미지 %@개를 추가했습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Concluído. Verificadas: %@. Adicionadas: %@."
+            "value": "Concluído. %@ imagens adicionadas."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Готово. Проверено: %@. Добавлено: %@."
+            "value": "Готово. Добавлено изображений: %@."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已完成。已检查：%@，已添加：%@"
+            "value": "已完成。已添加 %@ 张图片。"
+          }
+        }
+      }
+    },
+    "Done. 1 picture added.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fertig. 1 Bild hinzugefügt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo. 1 imagen añadida."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminé. 1 image ajoutée."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fatto. 1 immagine aggiunta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完了しました。1枚の画像を追加しました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "완료했습니다. 이미지 1개를 추가했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluído. 1 imagem adicionada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово. Добавлено изображений: 1."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已完成。已添加 1 张图片。"
           }
         }
       }
@@ -51215,6 +51331,64 @@
         }
       }
     },
+    "Image descriptions already written stay.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereits geschriebene Bildbeschreibungen bleiben erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las descripciones de imágenes ya escritas se conservan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les descriptions d’images déjà rédigées sont conservées."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le descrizioni delle immagini già scritte restano."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "すでに書かれた画像の説明は残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이미 작성된 이미지 설명은 그대로 남습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "As descrições de imagens já escritas permanecem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже написанные описания изображений остаются."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已写好的图片描述会保留。"
+          }
+        }
+      }
+    },
     "Image descriptions are not working right now.": {
       "localizations": {
         "de": {
@@ -52996,13 +53170,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Incluir imagens antigas"
+            "value": "Incluir imagens mais antigas"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Добавить старые изображения"
+            "value": "Добавить прежние изображения"
           }
         },
         "zh-Hans": {
@@ -55387,6 +55561,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "因要唤醒的设备已不再配对而停止。"
+          }
+        }
+      }
+    },
+    "It stopped before the end. What it brought stays.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vorzeitig beendet. Was bereits abgerufen wurde, bleibt erhalten."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se detuvo antes de terminar. Lo que trajo se conserva."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêt avant la fin. Ce qui a été récupéré est conservé."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Si è fermato prima della fine. Quanto recuperato resta."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "途中で停止しました。取得済みのものは残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끝나기 전에 중단되었습니다. 이미 가져온 것은 그대로 남습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parou antes do fim. O que foi buscado permanece."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановлено до завершения. Полученное сохранено."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在完成前停止了。已获取的内容会保留。"
           }
         }
       }
@@ -65778,31 +66010,31 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Neue Bilder sind abgedeckt. Bilder von früher müssen aus jeder Quelle erneut abgerufen werden."
+            "value": "Neue Bilder sind abgedeckt. Frühere Bilder müssen aus jeder Quelle erneut abgerufen werden."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las imágenes nuevas ya están incluidas. Las anteriores hay que volver a obtenerlas de cada fuente."
+            "value": "Las imágenes nuevas ya están cubiertas. Las anteriores deben volver a obtenerse de cada fuente."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les nouvelles images sont prises en charge. Les anciennes doivent être récupérées à nouveau depuis chaque source."
+            "value": "Les nouvelles images sont prises en charge. Celles d’avant doivent être récupérées à nouveau depuis chaque source."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le nuove immagini sono coperte. Quelle precedenti vanno recuperate di nuovo da ogni sorgente."
+            "value": "Le nuove immagini sono già incluse. Quelle precedenti vanno recuperate di nuovo da ogni sorgente."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "新しい画像は対象になっています。以前の画像は、各ソースからもう一度取得する必要があります。"
+            "value": "新しい画像は対象になっています。以前の画像は、ソースごとに取得し直す必要があります。"
           }
         },
         "ko": {
@@ -65814,19 +66046,19 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As imagens novas já estão incluídas. As antigas precisam ser buscadas de novo em cada fonte."
+            "value": "As novas imagens já estão incluídas. As anteriores precisam ser buscadas de novo em cada fonte."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Новые изображения уже учтены. Более старые нужно заново получить из каждого источника."
+            "value": "Новые изображения уже учитываются. Прежние нужно заново получить из каждого источника."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "新图片已涵盖。较早的图片需要从每个数据源重新获取。"
+            "value": "新图片已包含在内。之前的图片需要从每个数据源重新获取。"
           }
         }
       }
@@ -69079,64 +69311,6 @@
         }
       }
     },
-    "No pictures to describe yet.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Noch keine Bilder zum Beschreiben."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aún no hay imágenes que describir."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas encore d’images à décrire."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ancora nessuna immagine da descrivere."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "説明する画像はまだありません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "아직 설명할 이미지가 없습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ainda não há imagens para descrever."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Пока нет изображений для описания."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "还没有可描述的图片。"
-          }
-        }
-      }
-    },
     "No possible duplicates": {
       "localizations": {
         "de": {
@@ -69597,6 +69771,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚未排除任何网站。"
+          }
+        }
+      }
+    },
+    "No small copies yet. New pictures get one as they sync.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine kleinen Kopien. Neue Bilder erhalten beim Synchronisieren eine."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aún no hay copias pequeñas. Las imágenes nuevas reciben una al sincronizarse."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune petite copie pour l’instant. Les nouvelles images en reçoivent une lors de la synchronisation."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non ci sono ancora piccole copie. Le nuove immagini ne ricevono una durante la sincronizzazione."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小さなコピーはまだありません。新しい画像には同期時に作成されます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아직 작은 사본이 없습니다. 새 이미지는 동기화될 때 사본이 만들어집니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda não há cópias pequenas. As novas imagens recebem uma ao sincronizar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Маленьких копий пока нет. Новые изображения получают копию при синхронизации."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有小尺寸副本。新图片会在同步时生成副本。"
           }
         }
       }
@@ -72680,13 +72912,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nichts wird gelöscht. Was nicht mehr abgerufen werden kann, behält, was Omnesis bereits daraus gelesen hat."
+            "value": "Es wird nichts gelöscht. Was nicht mehr abgerufen werden kann, behält, was Omnesis bereits daraus gelesen hat."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "No se borra nada. Lo que ya no se pueda obtener conserva lo que Omnesis ya leyó de ello."
+            "value": "No se borra nada. Lo que ya no se puede obtener conserva lo que Omnesis ya leyó de ello."
           }
         },
         "fr": {
@@ -72698,19 +72930,19 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Non viene eliminato nulla. Ciò che non può più essere recuperato conserva quanto Omnesis ne ha già letto."
+            "value": "Non viene eliminato nulla. Ciò che non si può più recuperare mantiene quello che Omnesis ne ha già letto."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "何も削除されません。もう取得できないものは、Omnesisがすでに読み取った内容がそのまま残ります。"
+            "value": "何も削除されません。取得できなくなったものについては、Omnesisがすでに読み取った内容が残ります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "아무것도 삭제되지 않습니다. 더 이상 가져올 수 없는 항목은 Omnesis가 이미 읽은 내용을 그대로 유지합니다."
+            "value": "아무것도 삭제되지 않습니다. 더 이상 가져올 수 없는 항목은 Omnesis가 이미 읽은 내용을 유지합니다."
           }
         },
         "pt-BR": {
@@ -72722,7 +72954,7 @@
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ничего не удаляется. Для того, что уже нельзя получить, сохраняется всё, что Omnesis успел прочитать."
+            "value": "Ничего не удаляется. Для того, что больше нельзя получить, остаётся уже прочитанное Omnesis."
           }
         },
         "zh-Hans": {
@@ -74050,13 +74282,13 @@
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Imagens antigas"
+            "value": "Imagens mais antigas"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Старые изображения"
+            "value": "Прежние изображения"
           }
         },
         "zh-Hans": {
@@ -77912,13 +78144,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "PDF uniquement"
+            "value": "Uniquement les PDF"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solo PDF"
+            "value": "Solo i PDF"
           }
         },
         "ja": {
@@ -78376,13 +78608,13 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Images uniquement"
+            "value": "Uniquement les images"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solo immagini"
+            "value": "Solo le immagini"
           }
         },
         "ja": {
@@ -78417,60 +78649,60 @@
         }
       }
     },
-    "Only pictures that arrived after you chose the model are described.": {
+    "Only pictures that arrived after you chose a model are described.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nur Bilder, die nach der Auswahl des Modells eingegangen sind, werden beschrieben."
+            "value": "Nur Bilder, die nach der Wahl des Modells angekommen sind, werden beschrieben."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Solo se describen las imágenes que llegaron después de elegir el modelo."
+            "value": "Solo se describen las imágenes que llegaron después de elegir un modelo."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Seules les images arrivées après le choix du modèle sont décrites."
+            "value": "Seules les images arrivées après le choix d’un modèle sont décrites."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Vengono descritte solo le immagini arrivate dopo la scelta del modello."
+            "value": "Vengono descritte solo le immagini arrivate dopo la scelta di un modello."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルの選択後に届いた画像だけが説明されます。"
+            "value": "モデルを選んだ後に届いた画像だけに説明が書かれます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모델을 선택한 뒤에 들어온 이미지만 설명합니다."
+            "value": "모델을 선택한 후에 들어온 이미지만 설명합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Só são descritas as imagens que chegaram depois da escolha do modelo."
+            "value": "Só são descritas as imagens que chegaram depois da escolha de um modelo."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Описываются только изображения, полученные после выбора модели."
+            "value": "Описываются только изображения, поступившие после выбора модели."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只描述选择模型之后收到的图片。"
+            "value": "只为选择模型之后收到的图片写描述。"
           }
         }
       }
@@ -83178,7 +83410,7 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Fotos vom Telefon werden von selbst nachgeholt, sobald „Fotos nach ihrem Inhalt finden“ auf diesem Telefon eingeschaltet ist."
+            "value": "Fotos vom Telefon werden von selbst nachgeholt, sobald auf dem jeweiligen Telefon „Fotos nach ihrem Inhalt finden“ eingeschaltet ist."
           }
         },
         "es": {
@@ -83190,7 +83422,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les photos du téléphone se mettent à jour d’elles-mêmes dès que « Trouver des photos d’après ce qu’elles montrent » est activé sur ce téléphone."
+            "value": "Les photos du téléphone se rattrapent d’elles-mêmes une fois « Trouver des photos d’après ce qu’elles montrent » activé sur ce téléphone."
           }
         },
         "it": {
@@ -83202,19 +83434,19 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "スマートフォンの写真は、そのスマートフォンで「写っているもので写真を探す」をオンにすると自動的に追加されます。"
+            "value": "スマートフォンの写真は、そのスマートフォンで「写っているもので写真を探す」をオンにすると、自動的に追加されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "휴대전화 사진은 해당 휴대전화에서 ‘사진에 보이는 내용으로 찾기’를 켜면 자동으로 추가됩니다."
+            "value": "휴대전화 사진은 해당 휴대전화에서 ‘사진에 보이는 내용으로 찾기’를 켜면 저절로 채워집니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As fotos do celular se atualizam sozinhas quando “Encontrar fotos pelo que elas mostram” está ativado nesse celular."
+            "value": "As fotos do celular são incluídas sozinhas quando “Encontrar fotos pelo que elas mostram” está ativado naquele celular."
           }
         },
         "ru": {
@@ -83463,60 +83695,60 @@
         }
       }
     },
-    "Pictures that have expired at the source can no longer be fetched.": {
+    "Pictures the service no longer keeps cannot be fetched.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bilder, die in der Quelle abgelaufen sind, können nicht mehr abgerufen werden."
+            "value": "Bilder, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Las imágenes que han caducado en la fuente ya no se pueden obtener."
+            "value": "Las imágenes que el servicio ya no guarda no se pueden obtener."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les images qui ont expiré dans la source ne peuvent plus être récupérées."
+            "value": "Les images que le service ne conserve plus ne peuvent pas être récupérées."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le immagini scadute nella sorgente non possono più essere recuperate."
+            "value": "Le immagini che il servizio non conserva più non si possono recuperare."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ソース側で期限切れになった画像は、もう取得できません。"
+            "value": "サービス側にもう残っていない画像は取得できません。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "소스에서 만료된 이미지는 더 이상 가져올 수 없습니다."
+            "value": "서비스에 더 이상 보관되지 않는 이미지는 가져올 수 없습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As imagens que expiraram na fonte não podem mais ser buscadas."
+            "value": "As imagens que o serviço não guarda mais não podem ser buscadas."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Изображения, срок хранения которых в источнике истёк, получить уже нельзя."
+            "value": "Изображения, которые сервис больше не хранит, получить нельзя."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在数据源中已过期的图片无法再获取。"
+            "value": "服务不再保留的图片无法获取。"
           }
         }
       }
@@ -85257,6 +85489,122 @@
           "stringUnit": {
             "state": "translated",
             "value": "首次读取你的内容"
+          }
+        }
+      }
+    },
+    "Reads PDFs in %@ again and adds the text that is missing.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liest PDFs in %@ erneut und ergänzt fehlenden Text."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a leer los PDF de %@ y añade el texto que falta."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relit les PDF de %@ et ajoute le texte qui manque."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rilegge i PDF di %@ e aggiunge il testo mancante."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@のPDFを読み直し、足りないテキストを追加します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 PDF를 다시 읽고 빠진 텍스트를 추가합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê de novo os PDFs de %@ e adiciona o texto que falta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заново читает PDF в источнике «%@» и добавляет недостающий текст."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新读取 %@ 中的 PDF，并添加缺少的文字。"
+          }
+        }
+      }
+    },
+    "Reads pictures in %@ again and adds the ones that are missing.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liest Bilder in %@ erneut und fügt fehlende hinzu."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a leer las imágenes de %@ y añade las que faltan."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relit les images de %@ et ajoute celles qui manquent."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rilegge le immagini di %@ e aggiunge quelle mancanti."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@の画像を読み直し、足りないものを追加します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@의 이미지를 다시 읽고 빠진 것을 추가합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lê de novo as imagens de %@ e adiciona as que faltam."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заново читает изображения в источнике «%@» и добавляет недостающие."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新读取 %@ 中的图片，并添加缺少的图片。"
           }
         }
       }
@@ -114203,7 +114551,7 @@
         }
       }
     },
-    "The model could not describe %@ pictures.": {
+    "The model could not describe %@ images.": {
       "localizations": {
         "de": {
           "stringUnit": {
@@ -114232,7 +114580,7 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルは%@枚の画像を説明できませんでした。"
+            "value": "モデルは%@枚の画像の説明を書けませんでした。"
           }
         },
         "ko": {
@@ -114257,6 +114605,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "模型无法描述 %@ 张图片。"
+          }
+        }
+      }
+    },
+    "The model could not describe 1 image.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Modell konnte 1 Bild nicht beschreiben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El modelo no pudo describir 1 imagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le modèle n’a pas pu décrire 1 image."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il modello non è riuscito a descrivere 1 immagine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルは1枚の画像の説明を書けませんでした。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델이 이미지 1개를 설명하지 못했습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O modelo não conseguiu descrever 1 imagem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модель не смогла описать 1 изображение."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型无法描述 1 张图片。"
           }
         }
       }
@@ -114319,60 +114725,60 @@
         }
       }
     },
-    "The model reads every picture again and writes a new description. With many pictures this can take long, and a paid model costs again.": {
+    "The model reads every kept picture and writes a new description of each. This can take a while, and a paid service charges for every picture.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Modell liest jedes Bild erneut und schreibt eine neue Beschreibung. Bei vielen Bildern kann das lange dauern, und ein kostenpflichtiges Modell kostet erneut."
+            "value": "Das Modell liest jedes aufbewahrte Bild und schreibt zu jedem eine neue Beschreibung. Das kann eine Weile dauern, und ein kostenpflichtiger Dienst berechnet jedes Bild."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El modelo vuelve a leer cada imagen y escribe una descripción nueva. Con muchas imágenes puede tardar mucho, y un modelo de pago vuelve a costar."
+            "value": "El modelo lee cada imagen guardada y escribe una nueva descripción de cada una. Puede tardar un rato, y un servicio de pago cobra por cada imagen."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le modèle relit chaque image et rédige une nouvelle description. Avec beaucoup d’images, cela peut être long, et un modèle payant coûte à nouveau."
+            "value": "Le modèle lit chaque image conservée et rédige une nouvelle description de chacune. Cela peut prendre du temps, et un service payant facture chaque image."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Il modello rilegge ogni immagine e scrive una nuova descrizione. Con molte immagini può volerci molto, e un modello a pagamento costa di nuovo."
+            "value": "Il modello legge ogni immagine conservata e ne scrive una nuova descrizione. Può richiedere tempo, e un servizio a pagamento addebita ogni immagine."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "モデルがすべての画像をもう一度読み取り、新しい説明を作成します。画像が多いと時間がかかることがあり、有料モデルでは再び費用がかかります。"
+            "value": "モデルが保存済みのすべての画像を読み取り、それぞれの説明を新しく書きます。時間がかかることがあり、有料サービスでは画像ごとに料金がかかります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모델이 모든 이미지를 다시 읽고 새 설명을 작성합니다. 이미지가 많으면 오래 걸릴 수 있고, 유료 모델은 비용이 다시 발생합니다."
+            "value": "모델이 보관된 모든 이미지를 읽고 각각 새 설명을 작성합니다. 시간이 걸릴 수 있으며, 유료 서비스는 이미지마다 요금을 부과합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O modelo lê cada imagem de novo e escreve uma nova descrição. Com muitas imagens, isso pode demorar, e um modelo pago custa de novo."
+            "value": "O modelo lê cada imagem guardada e escreve uma nova descrição de cada uma. Isso pode demorar, e um serviço pago cobra por imagem."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Модель заново прочитает каждое изображение и напишет новое описание. Если изображений много, это может занять много времени, а платная модель снова потребует расходов."
+            "value": "Модель прочитает каждое сохранённое изображение и напишет для него новое описание. Это может занять время, а платный сервис берёт плату за каждое изображение."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "模型会重新读取每张图片并撰写新的描述。图片较多时可能需要很长时间，付费模型会再次产生费用。"
+            "value": "模型会读取每张保留的图片，并为每张写新的描述。这可能需要一些时间，付费服务会按图片收费。"
           }
         }
       }
@@ -117219,60 +117625,60 @@
         }
       }
     },
-    "The whole source is read again, which can take long.": {
+    "The whole source is read again. This can take long.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die gesamte Quelle wird erneut gelesen, was lange dauern kann."
+            "value": "Die gesamte Quelle wird erneut gelesen. Das kann lange dauern."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Se vuelve a leer toda la fuente, lo que puede tardar mucho."
+            "value": "Se vuelve a leer toda la fuente. Puede tardar mucho."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toute la source est relue, ce qui peut être long."
+            "value": "Toute la source est relue. Cela peut être long."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Viene riletta l’intera sorgente e può volerci molto."
+            "value": "L’intera sorgente viene riletta. Può richiedere molto tempo."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ソース全体をもう一度読み取るため、時間がかかることがあります。"
+            "value": "ソース全体を読み直します。時間がかかることがあります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "소스 전체를 다시 읽으므로 오래 걸릴 수 있습니다."
+            "value": "소스 전체를 다시 읽습니다. 오래 걸릴 수 있습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A fonte inteira é lida de novo, o que pode demorar."
+            "value": "A fonte inteira é lida de novo. Isso pode demorar bastante."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Источник читается заново целиком, это может занять много времени."
+            "value": "Весь источник читается заново. Это может занять много времени."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "将重新读取整个数据源，可能需要很长时间。"
+            "value": "会重新读取整个数据源，可能需要较长时间。"
           }
         }
       }
@@ -120177,6 +120583,64 @@
         }
       }
     },
+    "This could not be started. Try again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das konnte nicht gestartet werden. Versuchen Sie es erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo iniciar. Inténtalo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de lancer l’opération. Réessayez."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossibile avviare l’operazione. Riprova."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "開始できませんでした。もう一度お試しください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "시작하지 못했습니다. 다시 시도하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não foi possível iniciar. Tente novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не удалось запустить. Попробуйте ещё раз."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开始。请重试。"
+          }
+        }
+      }
+    },
     "This device": {
       "localizations": {
         "de": {
@@ -120347,64 +120811,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法检查此设备的来源：%@"
-          }
-        }
-      }
-    },
-    "This did not finish. Checked: %@. Added: %@.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nicht abgeschlossen. Geprüft: %@. Hinzugefügt: %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No se completó. Revisadas: %@. Añadidas: %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Opération inachevée. Vérifiées : %@. Ajoutées : %@."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non completato. Controllate: %@. Aggiunte: %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "完了しませんでした。確認済み：%@、追加：%@"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "완료하지 못했습니다. 확인: %@, 추가: %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não foi concluído. Verificadas: %@. Adicionadas: %@."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не завершено. Проверено: %@. Добавлено: %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未完成。已检查：%@，已添加：%@"
           }
         }
       }
@@ -124233,64 +124639,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "此登录已不再进行。请重新开始。"
-          }
-        }
-      }
-    },
-    "This source cannot fetch only its pictures right now.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Diese Quelle kann im Moment nicht nur ihre Bilder abrufen."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta fuente no puede obtener solo sus imágenes en este momento."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cette source ne peut pas récupérer uniquement ses images pour le moment."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Al momento questa fonte non può recuperare solo le sue immagini."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このソースは現在、画像だけを取得することができません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 소스는 지금 이미지만 가져올 수 없습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esta fonte não pode buscar apenas as imagens no momento."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Сейчас этот источник не может получить только изображения."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此来源目前无法只获取图片。"
           }
         }
       }
@@ -132763,64 +133111,6 @@
         }
       }
     },
-    "Waiting for the source to start": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wartet auf den Start der Quelle"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Esperando a que empiece la fuente"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "En attente du démarrage de la source"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In attesa che la sorgente inizi"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ソースの開始を待っています"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "소스가 시작되기를 기다리는 중"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aguardando a fonte começar"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ожидание запуска источника"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在等待数据源开始"
-          }
-        }
-      }
-    },
     "Waiting for you": {
       "localizations": {
         "de": {
@@ -137403,6 +137693,64 @@
         }
       }
     },
+    "Without this, only new pictures are described.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ohne diese Option werden nur neue Bilder beschrieben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin esta opción, solo se describen las imágenes nuevas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sans cette option, seules les nouvelles images sont décrites."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Senza questa opzione vengono descritte solo le nuove immagini."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフの場合は、新しい画像だけに説明が書かれます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 옵션을 끄면 새 이미지만 설명합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sem esta opção, só as novas imagens são descritas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без этого описываются только новые изображения."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不勾选时，只为新图片写描述。"
+          }
+        }
+      }
+    },
     "Woke an agent": {
       "localizations": {
         "de": {
@@ -137646,13 +137994,13 @@
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escrita por IA (%@). Puede ser incorrecta."
+            "value": "Escrita por IA (%@). Puede ser errónea."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Écrite par une IA (%@). Elle peut être erronée."
+            "value": "Rédigée par une IA (%@). Elle peut être erronée."
           }
         },
         "it": {
@@ -137664,13 +138012,13 @@
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "AIが作成しました（%@）。誤りがある場合があります。"
+            "value": "AIが作成（%@）。間違っていることがあります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI가 작성했습니다(%@). 틀릴 수 있습니다."
+            "value": "AI가 작성함(%@). 틀릴 수 있습니다."
           }
         },
         "pt-BR": {
@@ -138215,64 +138563,6 @@
         }
       }
     },
-    "You already have %@ pictures.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sie haben bereits %@ Bilder."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ya tienes %@ imágenes."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous avez déjà %@ images."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hai già %@ immagini."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "すでに%@枚の画像があります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이미 이미지 %@개가 있습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Você já tem %@ imagens."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "У вас уже есть %@ изображений."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你已有 %@ 张图片。"
-          }
-        }
-      }
-    },
     "You approve each one in Devices.": {
       "localizations": {
         "de": {
@@ -138675,6 +138965,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法重新配对你正在使用的手机。"
+          }
+        }
+      }
+    },
+    "You choose whether they are described too when you choose a model.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei der Wahl des Modells entscheiden Sie, ob sie ebenfalls beschrieben werden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Al elegir un modelo decides si también se describen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En choisissant un modèle, vous décidez si elles sont décrites elles aussi."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quando scegli un modello decidi se descrivere anche queste."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モデルを選ぶときに、それらの説明も書くかどうかを選べます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모델을 선택할 때 이 이미지들도 설명할지 정합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ao escolher um modelo, você decide se elas também serão descritas."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "При выборе модели вы решите, описывать ли и их."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择模型时，你可以决定是否也为它们写描述。"
           }
         }
       }
@@ -139723,6 +140071,122 @@
         }
       }
     },
+    "Your gateway already keeps %@ pictures.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Gateway bewahrt bereits %@ Bilder auf."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu gateway ya guarda %@ imágenes."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre gateway conserve déjà %@ images."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il gateway conserva già %@ immagini."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gatewayにはすでに%@枚の画像が保存されています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway에 이미 이미지 %@개가 보관되어 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu gateway já guarda %@ imagens."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На gateway уже хранится %@ изображений."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway 已保留 %@ 张图片。"
+          }
+        }
+      }
+    },
+    "Your gateway already keeps 1 picture.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Gateway bewahrt bereits 1 Bild auf."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu gateway ya guarda 1 imagen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre gateway conserve déjà 1 image."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il gateway conserva già 1 immagine."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gatewayにはすでに1枚の画像が保存されています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway에 이미 이미지 1개가 보관되어 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu gateway já guarda 1 imagem."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "На gateway уже хранится 1 изображение."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "gateway 已保留 1 张图片。"
+          }
+        }
+      }
+    },
     "Your gateway cannot be reached.": {
       "localizations": {
         "de": {
@@ -140589,64 +141053,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的 gateway 会将小尺寸副本发送给 %@，该服务运行 %@。"
-          }
-        }
-      }
-    },
-    "Your gateway sends the small copies to %@, which writes a description of each picture.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ihr Gateway sendet die kleinen Kopien an %@, wo eine Beschreibung jedes Bildes geschrieben wird."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tu gateway envía las copias pequeñas a %@, donde se escribe una descripción de cada imagen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Votre gateway envoie les petites copies à %@, qui rédige une description de chaque image."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il tuo gateway invia le piccole copie a %@, che scrive una descrizione di ogni immagine."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "gatewayは小さなコピーを%@に送信し、そこで各画像の説明が作成されます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "gateway가 작은 사본을 %@(으)로 보내며, 그곳에서 각 이미지의 설명을 작성합니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Seu gateway envia as cópias pequenas para %@, que escreve uma descrição de cada imagem."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ваш gateway отправляет маленькие копии на %@, где составляется описание каждого изображения."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你的 gateway 会将小尺寸副本发送给 %@，由其为每张图片撰写描述。"
           }
         }
       }
@@ -145293,6 +145699,71 @@
           "stringUnit": {
             "state": "translated",
             "value": "离线"
+          }
+        }
+      }
+    },
+    "olderPictures.stop": {
+      "comment": "Button that stops fetching older pictures.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stoppen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stop"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrompi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "중지"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Остановить"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "停止"
           }
         }
       }

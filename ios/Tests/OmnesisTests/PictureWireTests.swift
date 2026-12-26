@@ -92,10 +92,10 @@ final class PictureWireTests: XCTestCase {
             waiting: 2996,
             failed: 2
         ))
-        XCTAssertEqual(status.summary, "412 of \(3410.formatted()) pictures described")
+        XCTAssertEqual(status.summary, "412 of \(3410.formatted()) images described")
         XCTAssertEqual(
             status.recipientLine,
-            "Your gateway sends the small copies to api.northstar.example, which writes a description of each picture."
+            "Your gateway sends the small copies to api.northstar.example, which runs northstar/vision-chat-2."
         )
         let unknown = try decode(ImageCaptionsStatus.self, #"{"state":"napping"}"#)
         XCTAssertEqual(unknown.state, .unavailable)
@@ -149,17 +149,30 @@ final class PictureWireTests: XCTestCase {
         XCTAssertEqual(row(.offered).cautions, [])
         XCTAssertNil(row(.offered).progress)
         XCTAssertEqual(row(.offered).startTitle, "Include older pictures")
-        XCTAssertEqual(row(.offered, narrow: false).cautions, ["The whole source is read again, which can take long."])
+        XCTAssertEqual(row(.offered, narrow: false).cautions, ["The whole source is read again. This can take long."])
         XCTAssertEqual(row(.offered, note: .wholeSource).cautions, row(.offered, narrow: false, note: .wholeSource).cautions)
         XCTAssertEqual(
             row(.offered, note: .mayMissExpired).cautions,
-            ["Pictures that have expired at the source can no longer be fetched."]
+            ["Pictures the service no longer keeps cannot be fetched."]
         )
-        XCTAssertEqual(row(.running).progress, "Checked: 40. Added: 7.")
+        XCTAssertEqual(row(.running).progress, "40 pictures checked, 7 added")
+        XCTAssertEqual(row(.done).progress, "Done. 7 pictures added.")
+        XCTAssertEqual(row(.failed).progress, "It stopped before the end. What it brought stays.")
         XCTAssertNil(row(.running).startTitle)
         XCTAssertNil(row(.done).startTitle)
         XCTAssertEqual(row(.failed).startTitle, "Try again")
         XCTAssertEqual([ContentPassState.offered, .waiting, .running, .done, .failed].map(\.underway), [false, true, true, false, false])
+    }
+
+    func testReadingOneKindAgainSaysWhatItDoes() {
+        XCTAssertEqual(
+            PictureCopy.onlyDetail(ResyncContentOffer(content: .pictures, narrow: true), source: "Gmail"),
+            "Reads pictures in Gmail again and adds the ones that are missing. \(PictureCopy.nothingDeleted)"
+        )
+        XCTAssertEqual(
+            PictureCopy.onlyDetail(ResyncContentOffer(content: .pdfs, narrow: false), source: "Gmail"),
+            "Reads PDFs in Gmail again and adds the text that is missing. \(PictureCopy.nothingDeleted) \(PictureCopy.wholeSource)"
+        )
     }
 
     // MARK: - Reading one kind of content again

@@ -168,6 +168,13 @@ final class DesktopAISettingsModel: Identifiable {
         imageDescriptions = fresh
     }
 
+    /// Has the chosen model describe the pictures kept before it was chosen as well.
+    func describeExistingImages() async throws {
+        guard let context else { throw CancellationError() }
+        try await context.perform { try await $0.admin.setDescribeExistingImages(true) }
+        imageDescriptions = try await context.perform { try await $0.admin.imageCaptions() }
+    }
+
     /// Has the chosen model write every description again.
     func describeImagesAgain() async throws {
         guard let context else { throw CancellationError() }

@@ -18,23 +18,38 @@ public enum PictureCopy {
     }
 
     public static func existingPictures(_ count: Int) -> String {
-        String(localized: "You already have \(count.formatted()) pictures.")
+        count == 1
+            ? String(localized: "Your gateway already keeps 1 picture.")
+            : String(localized: "Your gateway already keeps \(count.formatted()) pictures.")
     }
 
     public static var describeExisting: String {
         String(localized: "Describe existing pictures too")
     }
 
+    public static var describeExistingHint: String {
+        String(localized: "Without this, only new pictures are described.")
+    }
+
     public static var newPicturesOnly: String {
-        String(localized: "Only pictures that arrived after you chose the model are described.")
+        String(localized: "Only pictures that arrived after you chose a model are described.")
     }
 
     /// Said before a model outside the gateway's machine is given the pictures.
     public static func remoteDescriber(_ recipient: String) -> String {
         String(localized: """
-        \(recipient) will receive the small copy of each picture it describes, including phone photos and pictures \
-        from messages, email and files, and a description of each picture is written. Originals are not sent.
+        \(recipient) will receive the small copies of your pictures, including phone photos and pictures from \
+        messages, email and files. Originals are not sent.
         """)
+    }
+
+    /// Said before any model writes descriptions.
+    public static var whereKept: String {
+        String(localized: "A description of each picture is written and kept on this gateway.")
+    }
+
+    public static var writtenByAI: String {
+        String(localized: "Descriptions are written by AI and can be wrong. They are always marked as such.")
     }
 
     public static var describeAgain: String {
@@ -47,18 +62,24 @@ public enum PictureCopy {
 
     public static var describeAgainMessage: String {
         String(localized: """
-        The model reads every picture again and writes a new description. With many pictures this can take long, \
-        and a paid model costs again.
+        The model reads every kept picture and writes a new description of each. This can take a while, and a paid \
+        service charges for every picture.
         """)
     }
 
+    public static var describeAgainConfirm: String {
+        String(localized: "Describe again")
+    }
+
     public static func couldNotDescribe(_ count: Int) -> String {
-        String(localized: "The model could not describe \(count.formatted()) pictures.")
+        count == 1
+            ? String(localized: "The model could not describe 1 image.")
+            : String(localized: "The model could not describe \(count.formatted()) images.")
     }
 
     /// Said where the small copies are deleted.
     public static var descriptionsStay: String {
-        String(localized: "Descriptions already written for these photos stay.")
+        String(localized: "Image descriptions already written stay.")
     }
 
     // MARK: Older pictures
@@ -76,11 +97,11 @@ public enum PictureCopy {
     }
 
     public static var wholeSource: String {
-        String(localized: "The whole source is read again, which can take long.")
+        String(localized: "The whole source is read again. This can take long.")
     }
 
     public static var mayMissExpired: String {
-        String(localized: "Pictures that have expired at the source can no longer be fetched.")
+        String(localized: "Pictures the service no longer keeps cannot be fetched.")
     }
 
     public static var nothingDeleted: String {
@@ -94,7 +115,7 @@ public enum PictureCopy {
     }
 
     public static var stop: String {
-        String(localized: "Stop")
+        String(localized: "olderPictures.stop", defaultValue: "Stop")
     }
 
     // MARK: Resync
@@ -114,9 +135,13 @@ public enum PictureCopy {
         }
     }
 
-    /// What to know before reading only `offer` again.
-    public static func onlyDetail(_ offer: ResyncContentOffer) -> String {
-        offer.narrow ? nothingDeleted : wholeSource + " " + nothingDeleted
+    /// What reading only `offer` of `source` again does.
+    public static func onlyDetail(_ offer: ResyncContentOffer, source: String) -> String {
+        let reads = switch offer.content {
+        case .pictures: String(localized: "Reads pictures in \(source) again and adds the ones that are missing.")
+        case .pdfs: String(localized: "Reads PDFs in \(source) again and adds the text that is missing.")
+        }
+        return [reads, nothingDeleted, offer.narrow ? nil : wholeSource].compactMap(\.self).joined(separator: " ")
     }
 }
 
@@ -135,13 +160,15 @@ extension OlderPictures {
         case .offered:
             nil
         case .waiting:
-            String(localized: "Waiting for the source to start")
+            String(localized: "Waiting to start")
         case .running:
-            String(localized: "Checked: \(seen.formatted()). Added: \(added.formatted()).")
+            String(localized: "\(seen.formatted()) pictures checked, \(added.formatted()) added")
         case .done:
-            String(localized: "Done. Checked: \(seen.formatted()). Added: \(added.formatted()).")
+            added == 1
+                ? String(localized: "Done. 1 picture added.")
+                : String(localized: "Done. \(added.formatted()) pictures added.")
         case .failed:
-            String(localized: "This did not finish. Checked: \(seen.formatted()). Added: \(added.formatted()).")
+            String(localized: "It stopped before the end. What it brought stays.")
         }
     }
 

@@ -114,22 +114,21 @@ public struct ImageCaptionsStatus: Decodable, Equatable, Sendable {
     /// Who else receives the pictures, or nil when they stay on the gateway's
     /// machine.
     public var recipientLine: String? {
-        guard let recipient else { return nil }
-        return String(localized: """
-        Your gateway sends the small copies to \(recipient), which writes a description of each picture.
-        """)
+        guard let recipient, let model else { return nil }
+        return String(localized: "Your gateway sends the small copies to \(recipient), which runs \(model).")
     }
 
     /// The one line that says how far the descriptions have got.
     public var summary: String {
         switch state {
         case .off:
-            guard images > 0 else { return String(localized: "No pictures to describe yet.") }
-            return String(localized: "\(images.formatted()) pictures kept. Choose a model to describe them.")
+            guard images > 0 else { return String(localized: "No small copies yet. New pictures get one as they sync.") }
+            return PictureCopy.existingPictures(images) + " "
+                + String(localized: "You choose whether they are described too when you choose a model.")
         case .describing:
-            return String(localized: "\(described.formatted()) of \(images.formatted()) pictures described")
+            return String(localized: "\(described.formatted()) of \(images.formatted()) images described")
         case .ready:
-            return String(localized: "\(described.formatted()) pictures described")
+            return String(localized: "\(described.formatted()) images described")
         case .unavailable:
             return reason ?? String(localized: "Image descriptions are not working right now.")
         }

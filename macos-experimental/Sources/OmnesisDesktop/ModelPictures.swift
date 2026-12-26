@@ -25,7 +25,8 @@ enum DesktopImageDescriptions {
         let notes = [
             status.failed > 0 ? PictureCopy.couldNotDescribe(status.failed) : nil,
             status.describeExisting == false ? PictureCopy.newPicturesOnly : nil,
-            status.recipient.map { "Your library sends the small copies to \($0), which writes a description of each picture." },
+            status.recipient.map { "Your library sends the small copies to \($0), which runs \(status.model ?? "the model")." },
+            PictureCopy.writtenByAI,
         ].compactMap(\.self)
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
@@ -49,7 +50,7 @@ struct DesktopImageDescriptionsSection: View {
                 }
             }
             .confirmationDialog(PictureCopy.describeAgainTitle, isPresented: $confirmAgain, titleVisibility: .visible) {
-                Button(PictureCopy.describeAgain) { describeAgain() }.accessibilityIdentifier("image-descriptions-again-confirm")
+                Button(PictureCopy.describeAgainConfirm) { start { try await model.describeImagesAgain() } }.accessibilityIdentifier("image-descriptions-again-confirm")
             } message: {
                 Text(PictureCopy.describeAgainMessage)
             }
@@ -70,6 +71,11 @@ struct DesktopImageDescriptionsSection: View {
                 message: DesktopImageDescriptions.notes(status)
             ) {
                 if status.images > 0 {
+                    if status.describeExisting == false {
+                        Button(PictureCopy.describeExisting) { start { try await model.describeExistingImages() } }
+                            .buttonStyle(DesktopButtonStyle()).disabled(working)
+                            .accessibilityIdentifier("image-descriptions-include-existing")
+                    }
                     Button(PictureCopy.describeAgain) { confirmAgain = true }
                         .buttonStyle(DesktopButtonStyle()).disabled(working)
                         .accessibilityIdentifier("image-descriptions-again")
@@ -79,13 +85,13 @@ struct DesktopImageDescriptionsSection: View {
         }
     }
 
-    private func describeAgain() {
+    private func start(_ request: @escaping @MainActor () async throws -> Void) {
         model.context?.run { _ in
             working = true
             problem = nil
             defer { working = false }
             do {
-                try await model.describeImagesAgain()
+                try await request()
             } catch is CancellationError {} catch {
                 problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t start this. Try again.")
             }
@@ -200,10 +206,16 @@ struct DesktopDescribePicturesSheet: View {
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Text("A description of each picture is written and kept in your library. " + PictureCopy.writtenByAI)
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if existing > 0 {
-                Text(PictureCopy.existingPictures(existing)).font(DesktopDesignTokens.Typography.body)
+                Text("Your library already keeps \(existing == 1 ? "1 picture" : "\(existing.formatted()) pictures").")
+                    .font(DesktopDesignTokens.Typography.body)
                 Toggle(PictureCopy.describeExisting, isOn: $describeExisting)
                     .accessibilityIdentifier("image-descriptions-existing")
+                Text(PictureCopy.describeExistingHint)
+                    .font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.secondary)
             }
             HStack {
                 Spacer()

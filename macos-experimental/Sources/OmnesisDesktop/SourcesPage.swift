@@ -811,7 +811,7 @@ struct DesktopSourceResyncButtons: View {
 
     static func message(source: DesktopSource, name: String) -> String {
         let contents = contents(source).map { offer in
-            "\(PictureCopy.only(offer.content)): \(PictureCopy.onlyDetail(offer))"
+            "\(PictureCopy.only(offer.content)): \(PictureCopy.onlyDetail(offer, source: name))"
         }
         return ([everything(source: source, name: name)] + contents).joined(separator: "\n\n")
     }
