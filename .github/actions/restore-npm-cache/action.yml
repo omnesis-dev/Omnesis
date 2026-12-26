@@ -1,0 +1,45 @@
+name: Restore the npm cache
+description: >-
+  Restore the npm download cache that actions/setup-node saves from main,
+  without saving one. Every job that installs with npm sets up Node with
+  `cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}` and then runs
+  this action: a run on main restores and saves through setup-node, and any
+  other run (pull requests, test branches, tags) only reads main's entries.
+  Each entry is close to a gigabyte, and pull requests saving their own filled
+  the repository's 10 GB cache limit within the hour, so eviction removed
+  main's entries, including the caches of every other lane.
+inputs:
+  cache-dependency-path:
+    description: >-
+      The lockfiles the entry's key hashes, as passed to setup-node's input of
+      the same name. Relative to the workspace.
+    default: package-lock.json
+runs:
+  using: composite
+  steps:
+    # setup-node names its entry node-cache-<RUNNER_OS>-<os.arch()>-npm-<hash>
+    # and stores the directory `npm config get cache` prints; the restore must
+    # use the same key and the same path string to find it.
+    - name: Locate the npm cache
+      id: npm-cache
+      if: github.ref != 'refs/heads/main'
+      shell: bash
+      run: |
+        case "$RUNNER_ARCH" in
+          X64) arch=x64 ;;
+          ARM64) arch=arm64 ;;
+          X86) arch=ia32 ;;
+          ARM) arch=arm ;;
+          *) echo "::error::Unknown runner architecture $RUNNER_ARCH"; exit 1 ;;
+        esac
+        echo "path=$(npm config get cache)" >> "$GITHUB_OUTPUT"
+        echo "prefix=node-cache-${RUNNER_OS}-${arch}-npm-" >> "$GITHUB_OUTPUT"
+    # A lockfile that differs from main's falls back to main's newest entry for
+    # this platform, which npm ci then tops up.
+    - name: Restore the npm cache
+      if: github.ref != 'refs/heads/main'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.npm-cache.outputs.path }}
+        key: ${{ steps.npm-cache.outputs.prefix }}${{ hashFiles(inputs.cache-dependency-path) }}
+        restore-keys: ${{ steps.npm-cache.outputs.prefix }}
