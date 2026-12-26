@@ -23,6 +23,7 @@ import {
   CATALOG_ROLE_CAPABILITY,
   catalogForRole,
   DEFAULT_CONFIG_DIR,
+  isLoopbackInferenceUrl,
   MODEL_ROLES,
 } from "@omnesis/core";
 import {
@@ -604,6 +605,39 @@ function roleListHelp(caps: CapabilityMetadata[]): string {
   return cognition.length > 0 ? `core: ${names("core")}; cognition: ${cognition}` : names("core");
 }
 
+/** Who receives the pictures a model reads, or null when it runs on the gateway's own machine. */
+export function pictureRecipient(
+  assignment: string,
+  backends: Readonly<Record<string, { url?: string }>>,
+): string | null {
+  const backend = assignment.split("/", 1)[0]!;
+  if (backend === "anthropic" || backend === "claude-code") return "Anthropic";
+  if (backend === "codex") return "OpenAI";
+  const url = backends[backend]?.url;
+  return url === undefined || isLoopbackInferenceUrl(url) ? null : new URL(url).hostname;
+}
+
+/** What assigning an image description model starts, told before it does. */
+export function imageCaptionerNotice(
+  captions: { images?: number; describeExisting?: boolean },
+  recipient: string | null,
+): string[] {
+  const lines: string[] = [];
+  if (captions.describeExisting === false) {
+    lines.push("Pictures that arrive from now on will be described in the background.");
+  } else if (captions.images !== undefined) {
+    lines.push(
+      `${captions.images} kept pictures, and new ones, will be described in the background. For new ones only: omnesis config set inference.imageCaptions.describeExisting false`,
+    );
+  }
+  if (recipient !== null) {
+    lines.push(
+      `Omnesis will send the small copy of those pictures to ${recipient}. Originals are not sent. To stop: omnesis model assign image-captioner disabled`,
+    );
+  }
+  return lines;
+}
+
 const modelAssignCommand = defineCommand({
   meta: { name: "assign", description: "Assign a model to a capability role" },
   args: {
@@ -683,6 +717,19 @@ const modelAssignCommand = defineCommand({
       }
     }
 
+    // Said before the change: describing, and sending, starts with it.
+    if (role === "image-captioner" && assignment !== null) {
+      const answer = await gatewayFetch("/admin/image-captions");
+      const captions = (answer.ok ? await answer.json() : {}) as {
+        images?: number;
+        describeExisting?: boolean;
+      };
+      const { backends } = (await getOverview()).inference;
+      for (const line of imageCaptionerNotice(captions, pictureRecipient(assignment, backends))) {
+        console.log(line);
+      }
+    }
+
     const res = await gatewayFetch("/admin/config", {
       method: "PATCH",
       body: JSON.stringify({ inference: { assignments: { [role]: assignment } } }),
@@ -716,27 +763,6 @@ const modelAssignCommand = defineCommand({
       if (imageSearch?.recipient) {
         console.log(
           `Omnesis sends the small copy of every image it keeps, and the words you search for, to ${imageSearch.recipient}. Originals are not sent. To stop: omnesis model assign image-embedder disabled`,
-        );
-      }
-    }
-
-    if (role === "image-captioner" && assignment !== null) {
-      const answer = await gatewayFetch("/admin/image-captions");
-      const captions = (answer.ok ? await answer.json() : {}) as {
-        images?: number;
-        describeExisting?: boolean;
-        recipient?: string;
-      };
-      if (captions.images !== undefined) {
-        console.log(
-          captions.describeExisting === false
-            ? "Pictures that arrive from now on are described in the background."
-            : `${captions.images} kept pictures, and new ones, are described in the background. For new ones only: omnesis config set inference.imageCaptions.describeExisting false`,
-        );
-      }
-      if (captions.recipient) {
-        console.log(
-          `Omnesis sends the small copy of those pictures to ${captions.recipient}. Originals are not sent. To stop: omnesis model assign image-captioner disabled`,
         );
       }
     }
