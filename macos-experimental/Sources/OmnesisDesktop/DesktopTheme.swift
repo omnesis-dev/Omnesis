@@ -134,15 +134,17 @@ private struct DesktopThemeModifier: ViewModifier {
                 .scrollContentBackground(.hidden)
                 .groupBoxStyle(DesktopGroupBoxStyle())
                 .background(DesktopTheme.canvas.ignoresSafeArea())
+                // A scene refresh can clear NSWindow.appearance independently of the
+                // toolbar preference. Keep content and the owning window in sync.
+                .environment(\.colorScheme, scheme)
+                .background(DesktopWindowAppearance(appearance: appearance))
 
             if sceneManaged {
-                // The scene owns the title and toolbar as well as the content. Leave
-                // System unmodified so a previous explicit scheme cannot feed back.
+                // A nil preference and window override return control to macOS.
                 themed.preferredColorScheme(appearance.colorScheme)
             } else {
                 // Standalone NSHostingViews have no Window scene to apply the preference.
-                themed.environment(\.colorScheme, scheme)
-                    .background(DesktopWindowAppearance(appearance: appearance))
+                themed
             }
         }
     }
