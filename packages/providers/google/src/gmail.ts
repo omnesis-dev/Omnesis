@@ -181,8 +181,16 @@ function laterDate(a?: Date, b?: Date): Date | undefined {
   return a ?? b;
 }
 
-/** Format a Date as Gmail's `after:` operand — UTC `YYYY/MM/DD`. */
-function gmailAfterDate(d: Date): string {
+/**
+ * The last day whose midnight is at or before `instant` everywhere, as Gmail's
+ * `after:` operand. Gmail starts a day at midnight Pacific time, eight hours
+ * after the UTC day has begun, so the UTC day itself would leave out the mail
+ * of its first hours. Twelve hours cover every timezone. A date rather than an
+ * exact instant keeps the query the same while a rolling cutoff moves, as the
+ * page tokens issued for it expect.
+ */
+function gmailAfterDate(instant: Date): string {
+  const d = new Date(instant.getTime() - 12 * 60 * 60 * 1000);
   const yyyy = d.getUTCFullYear();
   const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
   const dd = String(d.getUTCDate()).padStart(2, "0");
@@ -194,7 +202,7 @@ function listQuery(afterFloor: Date | undefined, before?: Date): string {
   let q = "-in:spam -in:trash";
   if (afterFloor) q += ` after:${gmailAfterDate(afterFloor)}`;
   // Seconds since the epoch: Gmail reads a bare number as an exact instant,
-  // where a date would be midnight in the account's timezone.
+  // where a date would be midnight Pacific time.
   if (before) q += ` before:${Math.ceil(before.getTime() / 1000)}`;
   return q;
 }
