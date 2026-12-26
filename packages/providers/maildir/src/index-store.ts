@@ -300,6 +300,17 @@ export class MaildirIndex {
   }
 
   /**
+   * Record what became of a message's attachments when they were read apart
+   * from its emission. The rest of its row, and whether the message is due to
+   * be emitted, stay as they are.
+   */
+  recordAttachments(key: string, attachments: readonly EmittedAttachment[]): void {
+    this.db
+      .prepare("UPDATE emitted SET state = json_set(state, '$.attachments', json(?)) WHERE key = ?")
+      .run(JSON.stringify(attachments), key);
+  }
+
+  /**
    * Record one page's emissions, and forget messages no longer on disk.
    *
    * Refuses when another generation has taken the index since the page began:

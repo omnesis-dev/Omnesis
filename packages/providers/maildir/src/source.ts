@@ -30,21 +30,27 @@ import { randomUUID, createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
-import { SnapshotEnumeration, isReadAccessDenied } from "@omnesis/source-sdk";
+import { SnapshotEnumeration, canReadContent, isReadAccessDenied } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { MaildirIndex } from "./index-store.js";
 import { folderTag, tooLargeError, walkMaildir } from "./layout.js";
 import { MAX_MESSAGE_BYTES, parseMessageFile, scanMessage } from "./message.js";
-import { emittedDocumentIds, normalizeMessage } from "./normalizer.js";
+import {
+  emittedDocumentIds,
+  isAttachmentOf,
+  normalizeMessage,
+  readAttachmentsOfContent,
+} from "./normalizer.js";
 import type { AttachmentExtractionConfig, AttachmentExtractFn } from "@omnesis/core";
 import type {
+  ContentPassPage,
   SyncCursor,
   SyncOptions,
   SyncProgress,
   SyncResult,
   SourcePictures,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, SyncIssue } from "@omnesis/types";
+import type { DocumentInput, ResyncContent, SyncIssue } from "@omnesis/types";
 import type { EmittedAttachment, EmittedRow, FileRow } from "./index-store.js";
 import type { MaildirWalk, WalkLimits } from "./layout.js";
 import type { MessagePlacement, NormalizeContext } from "./normalizer.js";
@@ -86,6 +92,8 @@ const PLAN_TTL_MS = 10 * 60 * 1000;
  * index remembers what was read and emitted, so the next sync continues.
  */
 const SYNC_BUDGET_MS = 20 * 60 * 1000;
+/** Messages one page of a resync limited to some content parses. */
+const PASS_MESSAGES_PER_PAGE = 20;
 
 export interface MaildirLimits extends WalkLimits {
   /**
@@ -136,15 +144,32 @@ interface PlanEntry extends MessagePlacement {
   earlier?: EmittedAttachment[];
 }
 
-interface CyclePlan {
+/** The folders of a walk, by mailbox id. */
+interface Mailboxes {
+  mailboxDirs: Map<string, string>;
+  mailboxNames: Map<string, string>;
+  sentMailboxes: Set<string>;
+}
+
+/** A message with attachments a resync limited to some content asks for. */
+interface PassEntry extends MessagePlacement {
+  paths: string[];
+  attachments: EmittedAttachment[];
+  wanted: number;
+}
+
+/** Where a resync limited to some content stands: the last message it read. */
+interface PassPosition {
+  dateMs: number;
+  key: string;
+}
+
+interface CyclePlan extends Mailboxes {
   generation: string;
   /** The cursor seq the next page must arrive with for this plan to still apply. */
   seq: number;
   builtAt: number;
   walk: MaildirWalk;
-  mailboxDirs: Map<string, string>;
-  mailboxNames: Map<string, string>;
-  sentMailboxes: Set<string>;
   /** Files the index has not read yet, in the order the scan stage reads them. */
   unscanned: FileRow[];
   /** How many files this cycle could not read; reported once, on the final page. */
@@ -176,6 +201,49 @@ function isGoneError(err: unknown): boolean {
   return code === "ENOENT" || code === "ENOTDIR";
 }
 
+function mailboxesOf(walk: MaildirWalk): Mailboxes {
+  return {
+    mailboxDirs: new Map(walk.mailboxes.map((m) => [m.id, m.dir])),
+    mailboxNames: new Map(walk.mailboxes.map((m) => [m.id, m.name])),
+    sentMailboxes: new Set(walk.mailboxes.filter((m) => m.sent).map((m) => m.id)),
+  };
+}
+
+function passPosition(cursor: SyncCursor | null): PassPosition | undefined {
+  const { dateMs, key } = cursor ?? {};
+  return typeof dateMs === "number" && typeof key === "string" ? { dateMs, key } : undefined;
+}
+
+/** Newest first; a message sent at the same moment as another keeps one place. */
+function comparePass(a: PassPosition, b: PassPosition): number {
+  return b.dateMs - a.dateMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+}
+
+/** The files that hold each message, by its key. */
+function byMessage(files: readonly FileRow[]): Map<string, FileRow[]> {
+  const byKey = new Map<string, FileRow[]>();
+  for (const file of files) {
+    if (file.key === null) continue;
+    const list = byKey.get(file.key);
+    if (list) list.push(file);
+    else byKey.set(file.key, [file]);
+  }
+  return byKey;
+}
+
+/** Everything that decides a message's emitted documents, beside its own text. */
+function messageSignature(
+  { folders, sent, flagged, answered }: MessagePlacement,
+  fingerprint: string,
+): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([MAILDIR_OUTPUT_REVISION, fingerprint, folders, sent, flagged, answered]),
+    )
+    .digest("hex")
+    .slice(0, 32);
+}
+
 export function isMaildirCursor(value: unknown): value is MaildirCursor {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const cursor = value as Record<string, unknown>;
@@ -198,6 +266,8 @@ export class MaildirSource {
   private readonly now: () => number;
   private index?: MaildirIndex;
   private plan?: CyclePlan;
+  /** What a resync limited to some content still has to read, after the page that returned `at`. */
+  private pass?: { content: ResyncContent; at: PassPosition; entries: PassEntry[] };
   /** Bumped by a resync, so a page still being built for the old run cannot record anything. */
   private epoch = 0;
   private syncInFlight = false;
@@ -228,6 +298,7 @@ export class MaildirSource {
 
   dispose(): Promise<void> {
     this.plan = undefined;
+    this.pass = undefined;
     this.index?.close();
     this.index = undefined;
     return Promise.resolve();
@@ -244,6 +315,7 @@ export class MaildirSource {
       throw new SyncError("transient", "A Maildir sync is already in progress for this source");
     }
     this.syncInFlight = true;
+    this.pass = undefined;
     this.pagePermissionDenied = false;
     this.syncStartedAt ??= this.now();
     try {
@@ -257,6 +329,101 @@ export class MaildirSource {
     } finally {
       this.syncInFlight = false;
     }
+  }
+
+  /**
+   * One page of a resync limited to pictures or PDFs, newest first. The index
+   * knows which messages carry one, so only their files are opened. What the
+   * pass adds is noted with the message, whose own documents are not sent
+   * again; the source's cursor and its snapshot are left to the ordinary syncs.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    const page: ContentPassPage = { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    if (!canReadContent(content, this.ctx)) return page;
+    if (this.syncInFlight) {
+      throw new SyncError("transient", "A Maildir sync is already in progress for this source");
+    }
+    this.syncInFlight = true;
+    const { epoch } = this;
+    try {
+      const at = passPosition(cursor);
+      const pass = this.pass;
+      const entries =
+        pass?.content === content && at && comparePass(pass.at, at) === 0
+          ? pass.entries
+          : this.passEntries(content, at);
+      this.pass = undefined;
+      for (const entry of entries.splice(0, PASS_MESSAGES_PER_PAGE)) {
+        signal.throwIfAborted();
+        const read = await this.readForPass(entry, content);
+        if (epoch !== this.epoch) {
+          throw new SyncError(
+            "transient",
+            "The Maildir source was restarted while this page was being built",
+          );
+        }
+        if (read.attachments) this.openIndex().recordAttachments(entry.key, read.attachments);
+        page.documents.push(...read.documents);
+        page.seen += entry.wanted;
+        page.failed = (page.failed ?? 0) + read.failed;
+        page.cursor = { dateMs: entry.dateMs, key: entry.key };
+      }
+      if (entries.length === 0) return { ...page, cursor: {} };
+      this.pass = { content, at: passPosition(page.cursor)!, entries };
+      return { ...page, hasMore: true };
+    } finally {
+      this.syncInFlight = false;
+    }
+  }
+
+  /** The emitted messages that carry a picture, or a PDF, and come after `at`. */
+  private passEntries(content: ResyncContent, at: PassPosition | undefined): PassEntry[] {
+    const index = this.openIndex();
+    const wanted = new Map<string, { attachments: EmittedAttachment[]; count: number }>();
+    for (const { key, attachments } of index.allEmitted().values()) {
+      const count = attachments.filter((a) => isAttachmentOf(a, content)).length;
+      if (count > 0) wanted.set(key, { attachments, count });
+    }
+    if (wanted.size === 0) return [];
+    const mailboxes = mailboxesOf(
+      walkMaildir(this.options.root, this.options.exclude, this.limits),
+    );
+    const files = index
+      .messageFiles()
+      .filter(
+        ({ key, mailboxId }) => wanted.has(key ?? "") && mailboxes.mailboxDirs.has(mailboxId),
+      );
+    const entries: PassEntry[] = [];
+    for (const [key, copies] of byMessage(files)) {
+      const { attachments, count } = wanted.get(key)!;
+      const entry = { ...this.placement(mailboxes, key, copies), attachments, wanted: count };
+      if (this.cutoffMs !== undefined && entry.dateMs < this.cutoffMs) continue;
+      if (at === undefined || comparePass(at, entry) < 0) entries.push(entry);
+    }
+    return entries.sort(comparePass);
+  }
+
+  /** Read one message's pictures or PDFs from the first of its copies that opens and parses. */
+  private async readForPass(
+    entry: PassEntry,
+    content: ResyncContent,
+  ): ReturnType<typeof readAttachmentsOfContent> {
+    for (const path of entry.paths) {
+      let parsed;
+      try {
+        parsed = await parseMessageFile(path);
+      } catch (err) {
+        log.debug(
+          `Cannot read a message file: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        continue;
+      }
+      return readAttachmentsOfContent(parsed, entry, this.ctx, content, entry.attachments);
+    }
+    return { documents: [], failed: entry.wanted };
   }
 
   private async syncPage(
@@ -398,9 +565,7 @@ export class MaildirSource {
       seq: committedSeq,
       builtAt: this.now(),
       walk,
-      mailboxDirs: new Map(walk.mailboxes.map((m) => [m.id, m.dir])),
-      mailboxNames: new Map(walk.mailboxes.map((m) => [m.id, m.name])),
-      sentMailboxes: new Set(walk.mailboxes.filter((m) => m.sent).map((m) => m.id)),
+      ...mailboxesOf(walk),
       unscanned: [],
       unreadableFiles: 0,
       unnamedFiles: 0,
@@ -455,7 +620,7 @@ export class MaildirSource {
     index.applyListing(upserts, removals);
   }
 
-  private filePath(plan: CyclePlan, file: Pick<FileRow, "mailboxId" | "relPath">): string {
+  private filePath(plan: Mailboxes, file: Pick<FileRow, "mailboxId" | "relPath">): string {
     return join(plan.mailboxDirs.get(file.mailboxId)!, file.relPath);
   }
 
@@ -518,15 +683,8 @@ export class MaildirSource {
   private buildPending(plan: CyclePlan, index: MaildirIndex): PlanEntry[] {
     const emitted = index.allEmitted();
     const fingerprint = this.attachmentFingerprint();
-    const byKey = new Map<string, FileRow[]>();
-    for (const file of index.messageFiles()) {
-      if (file.key === null) continue;
-      const list = byKey.get(file.key);
-      if (list) list.push(file);
-      else byKey.set(file.key, [file]);
-    }
     const pending: PlanEntry[] = [];
-    for (const [key, files] of byKey) {
+    for (const [key, files] of byMessage(index.messageFiles())) {
       // A message with a copy under a gap is left as it was: its folder list
       // would be missing the one that could not be read.
       if (
@@ -536,7 +694,12 @@ export class MaildirSource {
       ) {
         continue;
       }
-      const entry = this.placement(plan, key, files, fingerprint);
+      const placement = this.placement(plan, key, files);
+      const entry: PlanEntry = {
+        ...placement,
+        signature: messageSignature(placement, fingerprint),
+        contentFingerprint: fingerprint,
+      };
       if (this.cutoffMs !== undefined && entry.dateMs < this.cutoffMs) continue;
       const prior = emitted.get(key);
       if (prior?.signature === entry.signature) continue;
@@ -549,12 +712,12 @@ export class MaildirSource {
     return pending;
   }
 
+  /** Where a message's copies are and what their folders and flags say of it. */
   private placement(
-    plan: CyclePlan,
+    plan: Mailboxes,
     key: string,
     files: FileRow[],
-    fingerprint: string,
-  ): PlanEntry {
+  ): MessagePlacement & { paths: string[] } {
     const named = files
       .map((file) => ({ file, name: plan.mailboxNames.get(file.mailboxId)! }))
       .sort((a, b) => a.name.localeCompare(b.name) || a.file.uniq.localeCompare(b.file.uniq));
@@ -568,12 +731,6 @@ export class MaildirSource {
     if (flagged) tags.add("STARRED");
     const folders = [...tags].sort();
     const dateMs = Math.min(...files.map((file) => file.dateMs ?? Number.POSITIVE_INFINITY));
-    const signature = createHash("sha256")
-      .update(
-        JSON.stringify([MAILDIR_OUTPUT_REVISION, fingerprint, folders, sent, flagged, answered]),
-      )
-      .digest("hex")
-      .slice(0, 32);
     return {
       key,
       folders,
@@ -582,8 +739,6 @@ export class MaildirSource {
       answered,
       dateMs: Number.isFinite(dateMs) ? dateMs : 0,
       paths: named.map((n) => this.filePath(plan, n.file)),
-      signature,
-      contentFingerprint: fingerprint,
     };
   }
 
