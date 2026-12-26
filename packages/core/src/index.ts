@@ -928,6 +928,7 @@ export {
   fileKindName,
   resolveEffectiveMimeType,
   buildAttachmentDocuments,
+  extractionContentState,
   attachmentDocumentIds,
   buildMediaAttachmentDocument,
   deriveAttachmentStableId,

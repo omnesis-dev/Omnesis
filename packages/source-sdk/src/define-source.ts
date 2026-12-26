@@ -418,8 +418,11 @@ export interface SourceInstance<TCursor extends SyncCursor = SyncCursor> {
    * gateway's resync, which sends the source's cursor back to the start (after
    * wiping what the source ingested, when asked to resync from scratch; with
    * every record still in place otherwise) and then tells the collector to
-   * start it again. Called once the collector no longer tracks
-   * a run of the source, and the fresh sync follows this call. A run that
+   * start it again. A collector that was offline when the owner asked makes
+   * this call at the source's next sync, which finds no cursor; so does the
+   * very first sync, where there is nothing to reset. Called once the
+   * collector no longer tracks a run of the source, and the fresh sync follows
+   * this call. A run that
    * was in progress is aborted first and this waits for it to unwind — except
    * a run the collector gave up on at its wall-clock timeout, whose page loop
    * may still be draining when this is called: a source whose reset cannot

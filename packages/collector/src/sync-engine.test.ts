@@ -2553,6 +2553,8 @@ describe("SyncEngine restart", () => {
     const first = engine.syncSource(source);
     await vi.waitFor(() => expect(runs).toHaveLength(1));
     expect(engine.getStatuses()[0]!.state).toBe("syncing");
+    // The first run found no cursor, so the source was told it starts over.
+    expect(events.splice(0)).toEqual(["onResync"]);
 
     const result = engine.triggerSync("chat-synth:acct", { restart: true });
     expect(result.restarting).toEqual(["chat-synth:acct"]);

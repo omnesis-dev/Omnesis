@@ -113,12 +113,19 @@ export function emittedDocumentIds(
 
 /**
  * The child documents a message's emitted attachments made: every part of each
- * extracted attachment, and each picture described without text.
+ * extracted attachment, each picture described without text, and what an
+ * earlier read made of one that could not be read again.
  */
 function attachmentChildIds(key: string, attachments: readonly EmittedAttachment[]): string[] {
   return attachments
-    .filter((a) => a.info.extracted || a.described)
-    .flatMap((a) => attachmentDocumentIds(key, a.stableId, a.parts ?? 1));
+    .filter((a) => attachmentDocumentCount(a) > 0)
+    .flatMap((a) => attachmentDocumentIds(key, a.stableId, attachmentDocumentCount(a)));
+}
+
+/** How many documents the gateway may hold for an attachment. */
+function attachmentDocumentCount(attachment: EmittedAttachment): number {
+  const made = attachment.info.extracted || attachment.described ? (attachment.parts ?? 1) : 0;
+  return Math.max(made, attachment.earlierDocuments ?? 0);
 }
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -271,12 +278,16 @@ function isRetryableFailure(attachment: EmittedAttachment): boolean {
  * starring or archiving a message does not re-run text extraction or OCR on
  * what is attached to it, and child documents already made are left as they
  * are. An attachment whose extraction failed is tried again.
+ *
+ * `earlier` is what was last emitted for them under any settings. An
+ * attachment read again without result keeps the documents it names.
  */
 export async function normalizeMessage(
   message: ParsedMessage,
   placement: MessagePlacement,
   ctx: NormalizeContext,
   reuse?: readonly EmittedAttachment[],
+  earlier: readonly EmittedAttachment[] = reuse ?? [],
 ): Promise<NormalizedMessage> {
   const title = message.subject || "(no subject)";
   const body = tidyBody(messageBody(message));
@@ -298,6 +309,7 @@ export async function normalizeMessage(
   }> = [];
   const described: Array<{ attachment: ParsedAttachment; mimeType: string }> = [];
   const reused = new Map((reuse ?? []).map((a) => [a.stableId, a]));
+  const earlierDocuments = new Map(earlier.map((a) => [a.stableId, attachmentDocumentCount(a)]));
   if (attachmentsEnabled(ctx)) {
     for (const attachment of message.attachments) {
       // The real type when the sender labelled the part generically.
@@ -329,6 +341,8 @@ export async function normalizeMessage(
       });
       const emitted: EmittedAttachment = { stableId, info };
       recorded.push(emitted);
+      const standing = earlierDocuments.get(stableId) ?? 0;
+      if (!result && standing > 0) emitted.earlierDocuments = standing;
       if (result) {
         extracted.push({ attachment, mimeType, result, emitted });
       } else if (describe || previous?.described) {

@@ -306,6 +306,7 @@ describe("OutlookEmailSource", () => {
       const cursor = result.cursor as any;
       // After bootstrap pass 1 finishes its only folder, transition is to
       // body-backfill (not directly to incremental) so bodies get fetched.
+      expect(result.documents[0]!.metadata.contentState).toBe("pending");
       expect(cursor.phase).toBe("body-backfill");
       expect(cursor.backfillIds).toEqual(["msg-1"]);
       expect(result.hasMore).toBe(true);
@@ -340,6 +341,7 @@ describe("OutlookEmailSource", () => {
       expect(out.phase).toBe("incremental");
       expect(result.documents.map((d) => d.externalId).sort()).toEqual(["msg-1", "msg-2"]);
       expect(result.documents[0].content).toContain("body for");
+      expect(result.documents[0].metadata.contentState).toBeUndefined();
     });
 
     test("body-backfill batches across syncs (resumes via backfillIndex)", async () => {
@@ -933,6 +935,8 @@ describe("OutlookEmailSource", () => {
       const result = await source.sync(cursor);
       expect(result.documents).toHaveLength(1);
       expect(result.documents[0].externalId).toBe("msg-new");
+      // Says the body is still to come, so it replaces no body stored before.
+      expect(result.documents[0].metadata.contentState).toBe("pending");
     });
 
     test("detects new folders and triggers re-bootstrap", async () => {

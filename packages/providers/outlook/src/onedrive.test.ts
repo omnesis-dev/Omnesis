@@ -1123,6 +1123,7 @@ describe("OneDriveSource — content extraction", () => {
       expect(result.documents.map((d) => d.externalId)).toEqual(["img-plan"]);
       expect(result.documents[0]!.content).toContain("garden plan.png");
       expect(result.documents[0]!.metadata.lowSignal).toBe(true);
+      expect(result.documents[0]!.metadata.contentState).toBe("description");
       expect(pictures.considered).toEqual([
         expect.objectContaining({
           externalId: "img-plan",

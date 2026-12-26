@@ -246,7 +246,14 @@ export class TelegramMessagesSource {
     );
     const replies = new Map([...inDay, ...archive.getMessages(day.chatId, replyIds)]);
     const topics = chat.isForum ? archive.getTopics(day.chatId) : undefined;
-    const context = { chat, messages, users, budget, ...(signal ? { signal } : {}) };
+    const context = {
+      chat,
+      messages,
+      ledger: day.ledger,
+      users,
+      budget,
+      ...(signal ? { signal } : {}),
+    };
     await this.media.transcribeVoiceNotes(context);
     const parts = normalizeDayParts({
       chat,

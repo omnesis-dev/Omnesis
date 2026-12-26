@@ -1920,6 +1920,22 @@ export class MessageStore {
     })();
   }
 
+  /** The documents a day's files went out as, and the messages each came from. */
+  attachmentDocuments(chatJid: string, date: string): Map<string, Set<string>> {
+    const rows = this.db
+      .prepare(
+        `SELECT external_id, message_id FROM attachment_documents
+         WHERE chat_jid = ? AND date = ?`,
+      )
+      .all(chatJid, date) as { external_id: string; message_id: string }[];
+    const documents = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const messages = documents.get(row.external_id) ?? new Set();
+      documents.set(row.external_id, messages.add(row.message_id));
+    }
+    return documents;
+  }
+
   /**
    * A day's messages whose file may have a document that was never recorded:
    * those whose text was read, and the deleted ones, whatever became of theirs.

@@ -43,6 +43,7 @@ export type {
   DocumentIngestionContext,
   Document,
   DocumentMetadata,
+  DocumentContentState,
   SelfAuthoredTextSegment,
   NoteCaptureContext,
   DocumentInput,

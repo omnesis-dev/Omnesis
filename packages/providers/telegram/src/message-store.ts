@@ -1542,8 +1542,7 @@ export class TelegramArchive {
         }
         return;
       case "empty":
-        // An extraction kept from an earlier pass no longer says anything true.
-        settle("empty", ", media_extract_json = NULL");
+        settle("empty");
         return;
       case "skipped":
         settle("skipped", ", media_last_error = ?", outcome.reason);

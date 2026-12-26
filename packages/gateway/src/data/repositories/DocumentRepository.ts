@@ -98,6 +98,7 @@ import {
   type ContinuationBase,
   type PreparedDocumentItems,
 } from "../document-items.js";
+import { moveStoredReading, strongerStoredReading } from "../document-content-state.js";
 import {
   continuationDeclaresWhole,
   documentContinuationProblem,
@@ -736,6 +737,14 @@ export function upsertDocuments(
           Date.now(),
           sourceVersion,
         );
+      }
+      // An item whose reading is set aside is still there: it counts as read
+      // for everything below that asks what this page named.
+      const stronger = strongerStoredReading(db, doc, streamId);
+      if (stronger) {
+        moveStoredReading(db, stronger.id, doc.partitionKey ?? "");
+        acceptedDocumentCount += 1;
+        continue;
       }
       const stored = stmt.get({
         id: insertedId,

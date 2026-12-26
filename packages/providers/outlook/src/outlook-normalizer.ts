@@ -363,6 +363,8 @@ export async function normalizeMessage(
       documentType: "email",
       relevanceScore,
       people,
+      // A listing without its body: the headers alone, until it is fetched.
+      ...(msg.body ? {} : { contentState: "pending" as const }),
       extra: {
         threadId: msg.conversationId,
         conversationId: msg.conversationId,

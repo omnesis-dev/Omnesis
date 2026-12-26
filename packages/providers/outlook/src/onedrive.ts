@@ -4,6 +4,7 @@
 import {
   createLogger,
   computeContentHash,
+  extractionContentState,
   extractEmailsFromText,
   extractPhonesFromText,
   resolveAttachmentConfig,
@@ -887,7 +888,9 @@ export class OneDriveSource {
           sourceUrl: item.webUrl ?? undefined,
           tags: [],
           documentType: "file" as const,
-          ...(pictureOnly ? { lowSignal: true } : {}),
+          ...(pictureOnly
+            ? { lowSignal: true, contentState: "description" as const }
+            : extractionContentState(extracted)),
           people: people.length > 0 ? people : undefined,
           extra: {
             // Extractor-emitted extras first (e.g. `ocr`/`ocrPageCount`)

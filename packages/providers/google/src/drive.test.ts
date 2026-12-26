@@ -703,6 +703,7 @@ describe("GoogleDriveSource", () => {
         expect(result.documents.map((d) => d.externalId)).toEqual(["img-garden"]);
         expect(result.documents[0]!.content).toContain("garden plan.png");
         expect(result.documents[0]!.metadata.lowSignal).toBe(true);
+        expect(result.documents[0]!.metadata.contentState).toBe("description");
         expect(pictures.considered).toEqual([
           expect.objectContaining({
             externalId: "img-garden",

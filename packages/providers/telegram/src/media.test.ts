@@ -31,7 +31,7 @@ import {
   syncRig,
   type SyncRig,
 } from "./testing/fixtures.js";
-import type { AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
+import type { AttachmentExtractFn, AudioTranscribeFn, ExtractionResult } from "@omnesis/core";
 import type { TelegramMessagesSourceOptions } from "./messages.js";
 import type { TelegramSyncCursor } from "./types.js";
 import type { SyncResult } from "@omnesis/source-sdk";
@@ -693,5 +693,62 @@ describe("resync", () => {
     const all = again.pages.flatMap((p) => p.deletedExternalIds);
     expect(all).not.toContain(child.externalId);
     expect(latestDocs(again.pages).get(child.externalId)?.content).toBe("Floor plan v2");
+  });
+
+  it("keeps the words of a voice note when it hears none this time", async () => {
+    let heard = "Rehearsal moved to six";
+    const r = await mediaRig(
+      [from(1, T0, voice("v1"))],
+      { v1: "audio" },
+      { transcribeAudio: () => Promise.resolve({ text: heard }) },
+    );
+    const boot = await syncAll(r.source, null);
+    heard = "";
+    r.source.onResync();
+    const again = await syncAll(r.source, boot.cursor);
+    expect(dayDoc(again.pages).content).toContain("Rehearsal moved to six");
+  });
+
+  it("keeps the text of a picture when reading it again finds none or less", async () => {
+    let result: ExtractionResult = { text: "Platform 4", truncated: false };
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "bytes" },
+      { extractAttachment: () => Promise.resolve(result), pictures: fakePictures() },
+    );
+    let { cursor, pages } = await syncAll(r.source, null);
+    const child = [...latestDocs(pages).values()].find(
+      (d) => d.metadata.documentType === "attachment",
+    )!;
+    for (const worse of [
+      { text: "", truncated: false, noText: true as const },
+      { text: "Plat", truncated: false, extra: { ocrIncomplete: true } },
+    ]) {
+      result = worse;
+      r.source.onResync();
+      ({ cursor, pages } = await syncAll(r.source, cursor));
+      expect(pages.flatMap((p) => p.deletedExternalIds)).toEqual([]);
+      expect(latestDocs(pages).get(child.externalId)?.content).toBe("Platform 4");
+    }
+  });
+
+  it("keeps a described picture whose record the host lost", async () => {
+    const options = {
+      extractAttachment: () => Promise.resolve({ text: "", truncated: false, noText: true }),
+    };
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "bytes" },
+      { ...options, pictures: fakePictures() },
+    );
+    const boot = await syncAll(r.source, null);
+    const child = [...latestDocs(boot.pages).values()].find(
+      (d) => d.metadata.documentType === "attachment",
+    )!;
+    r.remake({ ...options, pictures: fakePictures(() => false) });
+    r.sim.pushNew(CHAT.id, { text: "See you there", date: T0 + 60 });
+    const later = await syncAll(r.source, boot.cursor);
+    expect(later.pages.flatMap((p) => p.deletedExternalIds)).toEqual([]);
+    expect(latestDocs(later.pages).get(child.externalId)?.content).toBe(child.content);
   });
 });

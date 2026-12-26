@@ -7,6 +7,7 @@ type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 import {
   createLogger,
   computeContentHash,
+  extractionContentState,
   extractEmailsFromText,
   extractPhonesFromText,
   resolveAttachmentConfig,
@@ -846,7 +847,9 @@ export class GoogleDriveSource {
         sourceUrl: file.webViewLink ?? undefined,
         tags: [],
         documentType: "file" as const,
-        ...(pictureOnly ? { lowSignal: true } : {}),
+        ...(pictureOnly
+          ? { lowSignal: true, contentState: "description" as const }
+          : extractionContentState(extracted)),
         // Mentions come from the share of the text this document carries,
         // never from the heading above it.
         people: peopleOf(content.slice(headerOf(part, parts).length)),

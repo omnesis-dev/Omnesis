@@ -61,6 +61,7 @@ import {
   extractRateLimitDeferral,
 } from "./error-classifier.js";
 import { SourceLifecycle } from "./source-lifecycle.js";
+import { resetSourceOnce, sourcePageWritten } from "./source-reset.js";
 import { ProgressTracker } from "./progress-tracker.js";
 import { FeedProcessSupervisor } from "./feed-process-supervisor.js";
 import { runWithSyncTimeout } from "./source-sync-attempt.js";
@@ -757,6 +758,9 @@ export class SourceSyncRunner {
         throw new Error(
           "Membership inventory unavailable; its durable page remains pending for retry.",
         );
+      if (cursor === null && reread === undefined && !pendingStructuredPage) {
+        resetSourceOnce(source);
+      }
       const usesDurablePages = isStructuredSource || membershipInventory !== undefined;
       const rejectChangedParameters = async (): Promise<never> => {
         if (pendingStructuredPage && !pendingStructuredPage.cursorCommitted) {
@@ -1456,6 +1460,7 @@ export class SourceSyncRunner {
             await new Promise((r) => setTimeout(r, 2000));
           }
         }
+        sourcePageWritten(source);
         // Once the first page is committed, the gateway's cursor owns the
         // rest of the re-read. Otherwise a rate limit or timeout on a later
         // page would start the same import from scratch on every retry.

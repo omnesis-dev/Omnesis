@@ -157,6 +157,41 @@ function attachmentFile(
   return { filename, fileLength, mimeType, stableId };
 }
 
+/**
+ * Tells the files of a day apart when several share a name, a size and a type.
+ * A message whose file already went out as a document keeps that document; any
+ * other takes the first number no other message holds, so what a file is
+ * called never depends on how far the reading of its twins got.
+ */
+function attachmentNumbering(
+  parentExternalId: string,
+  messages: readonly StoredMessage[],
+  published: ReadonlyMap<string, ReadonlySet<string>>,
+): (msg: StoredMessage, file: NonNullable<ReturnType<typeof attachmentFile>>) => number {
+  const present = new Set(messages.map((msg) => msg.id));
+  const taken = new Set<string>();
+  return (msg, { filename, fileLength, mimeType }) => {
+    const idFor = (seq: number): string =>
+      attachmentDocumentIds(
+        parentExternalId,
+        deriveAttachmentStableId(filename, fileLength, mimeType, seq),
+      )[0]!;
+    let free: number | undefined;
+    for (let seq = 0; seq < messages.length; seq++) {
+      const id = idFor(seq);
+      const owners = published.get(id);
+      if (owners?.has(msg.id)) {
+        free = seq;
+        break;
+      }
+      if (!taken.has(id) && ![...(owners ?? [])].some((owner) => present.has(owner))) free ??= seq;
+    }
+    const seq = free ?? messages.length;
+    taken.add(idFor(seq));
+    return seq;
+  };
+}
+
 export class WhatsAppMessagesSource {
   readonly id: SourceIdType;
   readonly providerId: ProviderIdType;
@@ -406,6 +441,7 @@ export class WhatsAppMessagesSource {
             lidPhoneMap,
             contactIndex,
           ),
+        this.store.attachmentDocuments(chatJid, date),
         (msg, docs) =>
           this.store.recordAttachmentDocuments(
             chatJid,
@@ -595,6 +631,7 @@ export class WhatsAppMessagesSource {
    * keeping. It has the id its text would have, so text read on a later retry
    * replaces the line in place.
    *
+   * `published` holds the documents the day's files went out as before, and
    * `record` is told which documents each message's file went out as, so they
    * can be deleted with the message.
    */
@@ -603,6 +640,7 @@ export class WhatsAppMessagesSource {
     messages: StoredMessage[],
     mediaBudget: MediaAttemptBudget,
     describe: (msg: StoredMessage) => string,
+    published: ReadonlyMap<string, ReadonlySet<string>>,
     record: (msg: StoredMessage, documents: DocumentInput[]) => void,
   ): Promise<DocumentInput[]> {
     if (!this.attachmentConfig.enabled || !this.extractAttachment || !this.downloadMedia) {
@@ -613,14 +651,13 @@ export class WhatsAppMessagesSource {
     const attachmentDocs: DocumentInput[] = [];
     const describedDocs: DocumentInput[] = [];
     const now = Math.floor(Date.now() / 1000);
-    // Track seq per (filename, size, mimeType) within this day-doc
-    const seqByBase = new Map<string, number>();
+    const numberOf = attachmentNumbering(parentDoc.externalId, messages, published);
 
     for (const msg of messages) {
       const file = attachmentFile(msg);
       if (!file) continue;
-      const { filename, fileLength, mimeType, stableId: baseId } = file;
-      const seq = seqByBase.get(baseId) ?? 0;
+      const { filename, fileLength, mimeType } = file;
+      const seq = numberOf(msg, file);
       const attachmentId = deriveAttachmentStableId(filename, fileLength, mimeType, seq);
       const externalId = attachmentDocumentIds(parentDoc.externalId, attachmentId)[0]!;
       const childMeta = {
@@ -727,7 +764,6 @@ export class WhatsAppMessagesSource {
           continue;
         }
 
-        seqByBase.set(baseId, seq + 1);
         const read = buildAttachmentDocuments(parentDoc, filename, result, childMeta);
         record(msg, read);
         attachmentDocs.push(...read);
@@ -854,7 +890,9 @@ export class WhatsAppMessagesSource {
           msg.transcription = "transcriber-unavailable";
           continue;
         }
-        const text = result.text.trim();
+        // A transcriber that hears nothing where words were heard before says
+        // nothing about the note: the words it already has stay.
+        const text = result.text.trim() || (msg.transcript ?? "");
         msg.transcript = text;
         msg.mediaState = text === "" ? "empty" : "done";
         msg.transcription = text === "" ? "no-speech" : undefined;

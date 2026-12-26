@@ -3,7 +3,12 @@
 
 import { describe, test, expect, beforeEach, vi } from "vitest";
 import { fakePictures } from "@omnesis/source-sdk/testing";
-import { AudioUnreadableError, resolveAttachmentConfig } from "@omnesis/core";
+import {
+  AudioUnreadableError,
+  attachmentDocumentIds,
+  deriveAttachmentStableId,
+  resolveAttachmentConfig,
+} from "@omnesis/core";
 import { SourceId, ProviderId, SyncError } from "@omnesis/types";
 import { WhatsAppMessagesSource } from "./messages.js";
 import { MessageStore } from "./message-store.js";
@@ -612,7 +617,8 @@ describe("WhatsAppMessagesSource", () => {
           pictures: fakePictures(),
           mediaAttemptsPerPage: 5,
         });
-        // Two copies of one photo share a document; another photo has its own.
+        // Two copies of one photo published under one document keep sharing it;
+        // another photo has its own.
         const chat = "1234@s.whatsapp.net";
         store.addMessages([
           makeMsg({ id: "hello", timestamp: 1709900000 }),
@@ -620,6 +626,13 @@ describe("WhatsAppMessagesSource", () => {
           picture("copy-2", 1709900002),
           picture("other", 1709900003, 120_000),
         ]);
+        const copy = attachmentDocumentIds(
+          `${chat}:2024-03-08`,
+          deriveAttachmentStableId("photo", 90_000, "image/jpeg"),
+        );
+        for (const id of ["copy-1", "copy-2"]) {
+          store.recordAttachmentDocuments(chat, "2024-03-08", id, copy);
+        }
         const first = await attSource.sync(null);
         const [shared, other] = attachmentsOf(first.documents).map((doc) => doc.externalId);
         expect(attachmentsOf(first.documents)).toHaveLength(2);
@@ -640,6 +653,36 @@ describe("WhatsAppMessagesSource", () => {
         expect(later.documents).toHaveLength(1);
         expect(later.deletedExternalIds).toEqual([]);
         expect(other).not.toBe(shared);
+      });
+
+      test("gives each copy of one file its own document, whichever is read again", async () => {
+        let unavailable = "";
+        const attSource = createAttSource({
+          downloadMedia: async (msg) =>
+            msg.id === unavailable
+              ? { kind: "transient" as const, error: "timeout" }
+              : { kind: "ok" as const, data: new TextEncoder().encode(msg.id) },
+          extractAttachment: async (data) => ({
+            text: `Text of ${new TextDecoder().decode(data)}`,
+            truncated: false,
+          }),
+          mediaAttemptsPerPage: 5,
+        });
+        store.addMessages([picture("copy-1", 1709900001), picture("copy-2", 1709900002)]);
+        const first = await attSource.sync(null);
+        const ids = new Map(attachmentsOf(first.documents).map((d) => [d.content, d.externalId]));
+        expect(new Set(ids.values()).size).toBe(2);
+
+        // The first copy cannot be read again: the second does not take its place.
+        unavailable = "copy-1";
+        attSource.onResync();
+        const again = await attSource.sync(first.cursor);
+        expect(attachmentsOf(again.documents)).toEqual([
+          expect.objectContaining({
+            content: "Text of copy-2",
+            externalId: ids.get("Text of copy-2"),
+          }),
+        ]);
       });
 
       test("goes with its message though attachments are no longer read", async () => {
@@ -1000,6 +1043,23 @@ describe("WhatsAppMessagesSource", () => {
         kind: "lid",
         value: "whatsapp:90001",
       });
+    });
+
+    test("keeps the words it has when a resync hears none", async () => {
+      let heard = "Meet at the east gate";
+      const src = makeSource({
+        transcribeAudio: async () => ({ text: heard }),
+        downloadMedia: async () => ({ kind: "ok", data: new Uint8Array([1]) }),
+      });
+      store.addMessages([makeVoiceMsg()]);
+      const first = await src.sync(null);
+      heard = "";
+      src.onResync();
+      const again = await src.sync(first.cursor);
+      expect(again.documents[0].content).toContain("Meet at the east gate");
+      store.addMessages([makeMsg({ id: "later" })]);
+      const later = await src.sync(again.cursor);
+      expect(later.documents[0].content).toContain("Meet at the east gate");
     });
 
     test("transcribes a voice note and injects the transcript inline into the day-chat", async () => {

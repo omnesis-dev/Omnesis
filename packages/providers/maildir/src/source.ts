@@ -132,6 +132,8 @@ interface PlanEntry extends MessagePlacement {
   contentFingerprint: string;
   /** What was last emitted for its attachments, when the settings deciding them are unchanged. */
   reuse?: EmittedAttachment[];
+  /** What was last emitted for its attachments, whatever the settings were then. */
+  earlier?: EmittedAttachment[];
 }
 
 interface CyclePlan {
@@ -539,6 +541,7 @@ export class MaildirSource {
       const prior = emitted.get(key);
       if (prior?.signature === entry.signature) continue;
       if (prior?.contentFingerprint === fingerprint) entry.reuse = prior.attachments;
+      entry.earlier = prior?.attachments;
       pending.push(entry);
     }
     // Oldest first, so an interrupted bootstrap has filled in history in order.
@@ -615,7 +618,13 @@ export class MaildirSource {
         }
         continue;
       }
-      const normalized = await normalizeMessage(parsed, entry, this.ctx, entry.reuse);
+      const normalized = await normalizeMessage(
+        parsed,
+        entry,
+        this.ctx,
+        entry.reuse,
+        entry.earlier,
+      );
       return {
         documents: normalized.documents,
         row: {
@@ -636,7 +645,7 @@ export class MaildirSource {
    * Name every message still on disk, one partition per folder.
    *
    * A message is named when it has a copy in a folder that listed and was
-   * emitted in this generation, the only one the gateway holds.
+   * ever emitted: one that a resync could not read again is still there.
    * Messages the index remembers emitting but that no file holds any more
    * are forgotten here; the snapshot's silence about them is what deletes
    * them.

@@ -51,6 +51,7 @@ function noteUnreadable(providerId: string, credential: ConnectionState): void {
   log.info(`Provider ${providerId} credential unreadable (${credential.because}) — syncing anyway`);
 }
 import { SourceLifecycle } from "./source-lifecycle.js";
+import { resetSource } from "./source-reset.js";
 import type { SourceRegistry } from "./source-registry.js";
 import type { SyncOutcome } from "./source-sync-runner.js";
 import type { RegisteredProvider, RegisteredSource } from "./sync-engine-types.js";
@@ -307,13 +308,7 @@ export class SyncDispatcher {
       }
 
       if (opts.restart) {
-        for (const registered of this.registry.getSourcesById(sourceId)) {
-          try {
-            registered.instance.onResync?.();
-          } catch (error) {
-            log.warn(`onResync() failed for ${sourceId}: ${toErrorMessage(error)}`);
-          }
-        }
+        for (const registered of this.registry.getSourcesById(sourceId)) resetSource(registered);
       }
 
       // Optimistic claim — see doc-comment above.

@@ -22,7 +22,9 @@
  *   failed page is re-emitted rather than forgotten. A row re-emitted by that
  *   page goes back to the version the gateway did commit, which each row keeps
  *   beside its current one; a row the page added is dropped. A cursor from
- *   another generation (a resync, or a different collector) drops all of them.
+ *   another generation (a resync, or a different collector) leaves every row
+ *   to be emitted again, while it still names the documents made before: an
+ *   item that cannot be read this time is not one that is gone.
  *
  * No message text is kept. Keys are hashes; folder and file names are the ones
  * already on disk beside it; the rest is dates, flags and, for each attachment,
@@ -62,6 +64,11 @@ export interface EmittedAttachment {
   parts?: number;
   /** Set for a picture that has a child document though no text was read from it. */
   described?: true;
+  /**
+   * How many documents an earlier read of this attachment made, when the last
+   * one brought none. They stay with the gateway, and named by the snapshot.
+   */
+  earlierDocuments?: number;
 }
 
 /** What was emitted for one message. */
@@ -147,13 +154,17 @@ export class MaildirIndex {
   /**
    * Align the emission record with the cursor the gateway holds.
    *
-   * A different generation clears it; the same generation drops only what
-   * pages after `committedSeq` wrote.
+   * In a different generation nothing is up to date, so no signature matches,
+   * and each row keeps only which documents its message was stored as. The
+   * same generation drops what pages after `committedSeq` wrote.
    */
   alignWithCursor(generation: string, committedSeq: number): void {
     this.transaction(() => {
       if (this.generation !== generation) {
-        this.db.exec("DELETE FROM emitted");
+        this.db.exec(
+          `UPDATE emitted SET seq = 0, prev_seq = NULL, prev_state = NULL,
+             state = json_set(state, '$.signature', '', '$.contentFingerprint', '')`,
+        );
         this.setMeta("generation", generation);
       } else {
         this.db

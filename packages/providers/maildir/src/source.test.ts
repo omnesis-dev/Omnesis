@@ -1057,6 +1057,76 @@ describe("attachments", () => {
   });
 });
 
+describe("a resync that cannot read everything again", () => {
+  const long = "A line of the agenda.\n".repeat(30_000);
+  const withAgenda = () =>
+    message({
+      attachments: [{ filename: "agenda.pdf", mimeType: "application/pdf", content: long }],
+    });
+
+  test.each([
+    ["fails", () => Promise.resolve(null)],
+    ["finds no text", () => Promise.resolve({ text: "", truncated: false, noText: true as const })],
+  ])("keeps naming every document of an attachment whose read %s", async (_name, worse) => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", withAgenda(), { flags: "S" });
+    const gateway = new FakeGateway();
+    let extract: AttachmentExtractFn = fakeExtract;
+    const source = makeSource({ extractAttachment: (...args) => extract(...args) });
+    await gateway.cycle(source);
+    const stored = [...gateway.docs.keys()].sort();
+    expect(stored.length).toBeGreaterThan(2);
+
+    extract = worse;
+    source.onResync();
+    gateway.cursor = null;
+    expect((await gateway.cycle(source)).present?.sort()).toEqual(stored);
+    // The next ordinary cycle, and one that emits the message again, still do.
+    expect((await gateway.cycle(source)).present?.sort()).toEqual(stored);
+    renameSync(
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")),
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "FS")),
+    );
+    const starred = await gateway.cycle(source);
+    expect(starred.emitted).toHaveLength(1);
+    expect(starred.present?.sort()).toEqual(stored);
+  });
+
+  test("keeps naming a message whose file does not open", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", withAgenda(), { flags: "S" });
+    deliverMessage(inbox, "2.a.host", message({ messageId: "other@example.org" }), { flags: "S" });
+    const gateway = new FakeGateway();
+    const source = makeSource({ extractAttachment: fakeExtract });
+    await gateway.cycle(source);
+    const stored = [...gateway.docs.keys()].sort();
+
+    const file = join(inbox, "cur", maildirFileName("1.a.host", "cur", "S"));
+    setFixtureMode(file, 0);
+    source.onResync();
+    gateway.cursor = null;
+    const resynced = await gateway.cycle(source);
+    setFixtureMode(file, 0o600);
+    if (!isRoot) expect(resynced.emitted).toHaveLength(1);
+    expect(resynced.present?.sort()).toEqual(stored);
+
+    // Readable again, it is emitted by the next cycle.
+    if (!isRoot) expect((await gateway.cycle(source)).emitted.length).toBeGreaterThan(1);
+  });
+
+  test("still stops naming a message that is gone", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", withAgenda(), { flags: "S" });
+    const gateway = new FakeGateway();
+    const source = makeSource({ extractAttachment: fakeExtract });
+    await gateway.cycle(source);
+    unlinkSync(join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")));
+    source.onResync();
+    gateway.cursor = null;
+    expect((await gateway.cycle(source)).present).toEqual([]);
+  });
+});
+
 describe("pictures no text was read from", () => {
   const withPicture = (messageId: string, content = "pixels") =>
     message({

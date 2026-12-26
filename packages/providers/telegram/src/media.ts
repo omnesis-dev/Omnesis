@@ -115,6 +115,8 @@ export function spentLane(budget: MediaBudget): boolean {
 interface DayContext {
   chat: StoredChat;
   messages: StoredMessage[];
+  /** Attachment documents the day was published with before. */
+  ledger?: readonly string[];
   users: ReadonlyMap<number, StoredUser>;
   budget: MediaBudget;
   signal?: AbortSignal;
@@ -164,7 +166,9 @@ export class MediaPass {
           m.transcription = "transcriber-unavailable";
           continue;
         }
-        const text = transcript.text.trim();
+        // A transcriber that hears nothing where words were heard before says
+        // nothing about the note: the words it already has stay.
+        const text = transcript.text.trim() || (m.transcript ?? "");
         this.record(m, { kind: "transcribed", text });
         m.transcript = text;
         m.changedAt = this.deps.archive.clock();
@@ -206,6 +210,7 @@ export class MediaPass {
     // Seqs depend only on which attachments the day holds, never on how far
     // their processing got, so an id changes only when an earlier twin is deleted.
     const seqByBase = new Map<string, number>();
+    const published = new Set(day.ledger);
     for (const m of day.messages) {
       const media = m.media;
       if (!media?.fileId || (media.kind !== "photo" && media.kind !== "document")) continue;
@@ -241,7 +246,10 @@ export class MediaPass {
       };
       // No text to show: the picture keeps the document it has without any.
       const withoutText = (reason: AttachmentInfo["reason"]): void => {
-        const keeps = this.deps.pictures?.isDescribed(externalId) === true;
+        // The host's record of pictures can be lost; a document the day was
+        // published with and holds no text for is a described picture too.
+        const keeps =
+          this.deps.pictures?.isDescribed(externalId) === true || published.has(externalId);
         if (keeps) {
           described.push(
             buildMediaAttachmentDocument(parent, filename, {
@@ -301,12 +309,20 @@ export class MediaPass {
           fallback("extraction-failed");
           continue;
         }
+        const complete = extraction.extra?.ocrIncomplete !== true;
+        const kept = m.extraction;
+        if (kept && (extraction.noText || (!complete && kept.extra?.ocrIncomplete !== true))) {
+          // The same file read less well than before: the better reading stays.
+          this.record(m, { kind: "extracted", extraction: JSON.stringify(kept), complete: true });
+          emit(kept);
+          info();
+          continue;
+        }
         if (extraction.noText) {
           this.record(m, { kind: "empty" });
           withoutText("no-text");
           continue;
         }
-        const complete = extraction.extra?.ocrIncomplete !== true;
         this.record(m, { kind: "extracted", extraction: JSON.stringify(extraction), complete });
         emit(extraction);
         info(complete ? undefined : "extraction-failed");
