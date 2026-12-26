@@ -213,6 +213,9 @@ function writeIosTools(bin) {
   ]);
 }
 
+/** What the stand-in for `picture-stage.ts` says it put in place. */
+const PICTURE_STAGE = { controlPort: 18123, recipient: "pictures.example" };
+
 /**
  * Runs the real iOS journey lane from a sandbox checkout, with the real
  * `xcodebuild-ui-tests.mjs` and stand-ins for the simulator tools, the
@@ -238,8 +241,18 @@ function runIosJourneys(outcomes, env = {}) {
   }
   executable(join(scripts, "ci/resolve-ios-packages.sh"), []);
   executable(join(scripts, "ios-resolved-bundle-id.sh"), ["echo dev.example.demo"]);
+  // The picture stage: it writes the cassette's folder, or says what it put in place and stays up.
+  mkdirSync(join(checkout, "node_modules/.bin"), { recursive: true });
+  executable(join(checkout, "node_modules/.bin/tsx"), [
+    'if [[ "$2" == cassette ]]; then echo "{}" >"$3/pictures.json"; exit 0; fi',
+    'echo "stage up" >>"$TEST_CALLS"',
+    `trap 'echo "stage stopped" >>"$TEST_CALLS"; exit 0' TERM`,
+    'echo "$TEST_PICTURE_STAGE" >"$4"',
+    "for ((i = 0; i < 600; i++)); do sleep 0.1; done",
+  ]);
   executable(join(scripts, "synth-gateway.sh"), [
     'if [[ "$1" == start ]]; then',
+    '  echo "gateway $*" >>"$TEST_CALLS"',
     '  mkdir -p "$OMNESIS_CONFIG_DIR/tls"',
     '  echo journey-token >"$OMNESIS_CONFIG_DIR/token"',
     '  echo certificate >"$OMNESIS_CONFIG_DIR/tls/cert.pem"',
@@ -266,6 +279,7 @@ function runIosJourneys(outcomes, env = {}) {
       OMNESIS_JOURNEY_ONLY: "MobileJourneyUITests/testAskingTheAgentShowsItsAnswer",
       TEST_CALLS: calls,
       TEST_XCODEBUILD: outcomes.join(","),
+      TEST_PICTURE_STAGE: JSON.stringify(PICTURE_STAGE),
       ...env,
     },
     // A recorder the lane fails to stop would hold it forever.
@@ -317,7 +331,7 @@ describe.skipIf(process.platform === "win32")(
     it("waits for Xcode to list the simulator, and again when a run loses it", () => {
       const { result, calls } = runIosJourneys(["lost", "passed"]);
       expect(result.status, result.stderr).toBe(0);
-      const steps = calls.filter((call) => !call.startsWith("config "));
+      const steps = calls.filter((call) => /^(discover|xcodebuild) /.test(call));
       expect(steps.map((call) => call.split(" ")[0])).toEqual([
         "discover",
         "xcodebuild",
@@ -358,6 +372,35 @@ describe.skipIf(process.platform === "win32")(
       expect(result.status).toBe(64);
       expect(readFileSync(join(artifacts, "recorder-stable.log"), "utf8")).toContain(
         "Recording completed. Writing to disk.",
+      );
+    });
+
+    it("starts the picture journeys over on a new gateway when one of them fails", () => {
+      const { result, artifacts, outcomes, calls, tests } = runIosJourneys(["failed", "passed"], {
+        OMNESIS_JOURNEY_ONLY: "PictureJourneyUITests",
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(outcomes).toEqual(["failed", "passed"]);
+      // Its tests follow one another, so xcodebuild repeats none of them alone.
+      for (const test of tests) expect(test).not.toContain("-test-iterations");
+      expect(calls.filter((call) => /^(gateway|stage) /.test(call))).toEqual([
+        "gateway start --bare",
+        "stage up",
+        "stage stopped",
+        "gateway start --bare",
+        "stage up",
+        "stage stopped",
+      ]);
+      const configs = calls.filter((call) => call.startsWith("config "));
+      expect(configs).toHaveLength(2);
+      for (const line of configs) {
+        expect(JSON.parse(line.slice("config ".length)).pictures).toEqual(PICTURE_STAGE);
+      }
+      expect(readdirSync(artifacts)).toEqual(
+        expect.arrayContaining([
+          "ios-journeys-pictures-1.xcresult",
+          "ios-journeys-pictures-2.xcresult",
+        ]),
       );
     });
   },

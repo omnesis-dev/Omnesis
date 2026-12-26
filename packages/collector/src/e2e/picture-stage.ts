@@ -12,8 +12,10 @@
  *   picture-stage.ts <gateway url> <token file> <stage file>
  *     Runs until terminated. Writes what the journeys need to <stage file> once
  *     everything is in place.
+ *   picture-stage.ts cassette <folder>
+ *     Writes the answer the replay agent gives to `PICTURE_QUESTION`.
  *
- * A journey directs the models over loopback HTTP, at `controlUrl`:
+ * A journey directs the models over loopback HTTP, at `controlPort`:
  *   POST /describe?answers=N   describe N more pictures, then wait
  *   POST /describe             describe without waiting
  *   POST /embed?held=true      make image search wait before each picture
@@ -30,6 +32,9 @@ import { startPictureComputer } from "./native-live-collectors.js";
 import { startVisionModel } from "./native-live-pictures.js";
 import type { AddressInfo } from "node:net";
 
+/** The picture the replay agent cites, and what it says of it. */
+const CITED = "IMG_3002";
+export const CITATION_NOTE = "May show the bicycle you asked about";
 /** Refused by the describing model until the gateway has given up on it once. */
 const REFUSED = "IMG_3003";
 
@@ -43,7 +48,7 @@ export interface PictureStage {
   scansSourceId: string;
   /** The machine the models of `far-*` run on, as the app names it. */
   recipient: string;
-  controlUrl: string;
+  controlPort: number;
   /** Describe this many more pictures and then wait; without a number, never wait. */
   describe(answers?: number): void;
   /** Whether image search waits before each picture. */
@@ -65,7 +70,7 @@ function outsideAddress(): string {
  * `externalId`. Neither call carries a recorded result, so the gateway runs
  * both tools for real.
  */
-export function writePictureCassette(dir: string, externalId: string, note: string): void {
+export function writePictureCassette(dir: string, externalId = CITED, note = CITATION_NOTE): void {
   const entries = [
     ["agent.message.start", { role: "assistant" }],
     [
@@ -215,7 +220,7 @@ export async function startPictureStage(gateway: {
     albumSourceId: computer.albumSourceId,
     scansSourceId: computer.scansSourceId,
     recipient,
-    controlUrl: `http://127.0.0.1:${(control.address() as AddressInfo).port}`,
+    controlPort: (control.address() as AddressInfo).port,
     describe,
     holdEmbedding,
     async close() {
@@ -234,17 +239,25 @@ export async function startPictureStage(gateway: {
   };
 }
 
-const [url, tokenFile, stageFile] = process.argv.slice(2);
-if (process.argv[1] === import.meta.filename) {
-  if (!url || !tokenFile || !stageFile) {
-    process.stderr.write("usage: picture-stage.ts <gateway url> <token file> <stage file>\n");
+async function main([first, second, third]: string[]): Promise<void> {
+  if (first === "cassette" && second) {
+    writePictureCassette(second);
+    return;
+  }
+  if (!first || !second || !third) {
+    process.stderr.write(
+      "usage: picture-stage.ts <gateway url> <token file> <stage file>\n" +
+        "       picture-stage.ts cassette <folder>\n",
+    );
     process.exit(2);
   }
   const stage = await startPictureStage({
-    url: new URL(url).origin,
-    token: readFileSync(tokenFile, "utf8").trim(),
+    url: new URL(first).origin,
+    token: readFileSync(second, "utf8").trim(),
   });
-  const temporary = `${stageFile}.${randomUUID()}.tmp`;
+  const temporary = `${third}.${randomUUID()}.tmp`;
   writeFileSync(temporary, JSON.stringify(stage), { mode: 0o600 });
-  renameSync(temporary, stageFile);
+  renameSync(temporary, third);
 }
+
+if (process.argv[1] === import.meta.filename) await main(process.argv.slice(2));

@@ -7,7 +7,6 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.ConnectivityManager
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -15,9 +14,6 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
@@ -152,14 +148,6 @@ class PhotoCopiesJourneyTest : JourneyTest() {
             if (enabled) device.executeShellCommand("cmd wifi connect-network AndroidWifi open")
             Thread.sleep(2_000)
         }
-    }
-
-    private fun tapNode(matcher: SemanticsMatcher) {
-        waitFor(matcher, "${matcher.description} never appeared")
-        val node = compose.onAllNodes(matcher).onFirst()
-        // A node outside a scrolling page is already in view.
-        runCatching { node.performScrollTo() }
-        node.performClick()
     }
 
     private fun waitForGateway(

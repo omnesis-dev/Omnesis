@@ -21,6 +21,7 @@ import { settings as germanSettings } from "../packages/gateway/portal/js/i18n/d
 import { sources as germanSources } from "../packages/gateway/portal/js/i18n/de/sources.js";
 import { MultiCollectorHarness } from "../packages/collector/src/e2e/multi-collector-harness.js";
 import {
+  CITATION_NOTE,
   PICTURE_ANSWER,
   PICTURE_QUESTION,
   startPictureStage,
@@ -30,7 +31,6 @@ import {
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
-const NOTE = "May show the bicycle you asked about";
 const IMAGE_SEARCH = "settings/models/image-embedder";
 const DESCRIPTIONS = "settings/models/image-captioner";
 /** The page asks whether a Google sign-in was set up, and reads "not found" as no. */
@@ -104,7 +104,7 @@ test.beforeAll(async () => {
   test.setTimeout(240_000);
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
   cassettes = mkdtempSync(join(tmpdir(), "omnesis-picture-journey-"));
-  writePictureCassette(cassettes, "IMG_3002", NOTE);
+  writePictureCassette(cassettes);
   harness = new MultiCollectorHarness({
     extraGatewayEnv: { OMNESIS_AGENT_FIXTURE: cassettes },
     gatewayConfig: { inference: { assignments: { agent: "replay" } } },
@@ -396,7 +396,7 @@ for (const width of [1280, 420]) {
     await page.getByRole("button", { name: "1 citation" }).click();
     const description = page.getByText("Two spoked wheels lean against a brick wall.");
     await expect(description).toBeVisible();
-    await expect(page.getByText(NOTE)).toBeVisible();
+    await expect(page.getByText(CITATION_NOTE)).toBeVisible();
     await expect
       .poll(() => loaded(page.locator('img[src^="/documents/"][src$="/preview"]').last()))
       .toBe(true);
