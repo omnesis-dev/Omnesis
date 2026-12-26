@@ -79,7 +79,7 @@ describe("a new conversation", () => {
     const landing = ui.get("chat-empty-title");
     expect(landing.kind).toBe("landing");
     expect(landing.props.message).toBeUndefined();
-    expect(ui.get("chat-input").props.focus).toBe(true);
+    expect(ui.get("chat-input").props.focus).toBe(1);
     await eventually(() => expect(ui.text()).toContain("Example · example-1"));
   });
 
@@ -431,7 +431,10 @@ describe("stopping and following up", () => {
   it("can end the answer to ask something else", async () => {
     await begin();
     await ui.act("chat-input", "change", "Never mind");
+    const typing = ui.get("chat-input").props.focus as number;
     await ui.act("chat-interrupt");
+    // The button went with the message, so the keyboard is given back to the composer.
+    expect(ui.get("chat-input").props.focus).toBeGreaterThan(typing);
     expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
       text: "Never mind",
       mode: "interrupt",

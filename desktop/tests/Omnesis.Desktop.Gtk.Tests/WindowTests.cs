@@ -131,6 +131,31 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void AMessagePastedInSeveralLinesShowsWhole()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"stack","parent":0,"slot":"children","index":0,"props":{"align":"fill"}},
+              {"op":"create","node":2,"kind":"composer","parent":1,"slot":"children","index":0,"props":{"value":"","placeholder":"Ask","focus":1}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        Gtk.TextView view = Assert.Single(All(kit.Window).OfType<Gtk.TextView>());
+        Gtk.TextBuffer buffer = view.GetBuffer();
+        string text = string.Join("\n", Enumerable.Range(1, 9).Select(line => $"Bed {line}"));
+        buffer.InsertAtCursor(text, -1);
+        view.ScrollMarkOnscreen(buffer.GetInsert());
+        Run();
+        Gtk.Adjustment down = view.GetVadjustment()!;
+        Assert.Equal(0, down.GetValue());
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void AScreenReaderHasANameForEveryTabAndList()
     {
         (Kit kit, GtkViewFactory factory) = Open();

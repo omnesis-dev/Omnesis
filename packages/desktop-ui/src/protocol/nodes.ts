@@ -743,7 +743,10 @@ export const nodes = {
         "What is written while an answer is under way can be sent too, to wait for its end.",
       ),
       disabled: optional(boolean),
-      focus: optional(boolean),
+      focus: optional(
+        number,
+        "Take the keyboard focus when it appears, and again each time this number changes.",
+      ),
     },
     events: {
       change: string,

@@ -117,7 +117,7 @@ const composer = (app: App, chat: Chat, send: (text: string) => void): UiNode =>
     sending: chat.busy && !chat.stopping,
     followUps: chat.busy && chat.canSend,
     disabled: chat.terminal !== undefined,
-    focus: true,
+    focus: chat.typing,
     onChange: (text) => chat.write(text),
     onSubmit: send,
     onStop: () => app.run(chat.stop()),

@@ -330,8 +330,8 @@ internal sealed class UserMessageView : GtkView<UserMessageProps>
         line.SetHalign(Gtk.Align.End);
         line.Append(more.Widget);
         line.Append(bubble);
-        // The text has its own menu for a selection; this one opens around it.
-        context = new ContextMenu(bubble, events.Menu);
+        // The text has its own menu, which is of use only for a selection.
+        context = new ContextMenu(bubble, events.Menu, yields: () => text.GetSelectionBounds(out _, out _));
         AtEnd(context.Close);
         time.SetHalign(Gtk.Align.End);
         time.AddCssClass("caption");
@@ -668,7 +668,7 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         stop.SetVisible(props.Sending == true);
         send.SetTooltipText(props.Sending == true ? "Send After This Answer" : "Send");
         ShowReady();
-        if (changes.Has(nameof(ComposerProps.Focus)) && props.Focus == true) Focus.WhenShown(view, () => view.GrabFocus());
+        if (changes.Has(nameof(ComposerProps.Focus)) && props.Focus is not null) Focus.WhenShown(view, () => view.GrabFocus());
     }
 
     protected override ISlot Slot(string name) => name == Slots.Options ? options : base.Slot(name);

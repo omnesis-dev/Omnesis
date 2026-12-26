@@ -912,7 +912,7 @@ export class Gallery {
       transcribing: false,
       sending: this.#value("sending", false),
       disabled: false,
-      focus: true,
+      focus: 1,
       onChange: this.#edit("composer"),
       onSubmit: () => this.#edit("sending")(true),
       onStop: () => this.#edit("sending")(false),

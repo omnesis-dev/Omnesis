@@ -279,6 +279,13 @@ internal sealed class TextLayout : LayoutRule
         box.Append(scroller);
         new TextLayout(view, maximumHeight).Attach(box);
         view.GetBuffer().OnChanged += (_, _) => box.QueueResize();
+        // The view glides to the cursor by the height it had before the text grew, past where the text now
+        // ends. Placing it once more gives the scroller the height the view really has.
+        Gtk.Adjustment down = scroller.GetVadjustment();
+        down.OnValueChanged += (_, _) =>
+        {
+            if ((int)down.GetPageSize() != view.GetHeight()) MainLoop.Soon(view.QueueAllocate);
+        };
         return box;
     }
 
