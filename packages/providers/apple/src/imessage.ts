@@ -113,8 +113,7 @@ import type {
   SyncProgress,
   SyncResult,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, FilterListItem, SyncIssue,
-  ResyncContent } from "@omnesis/types";
+import type { DocumentInput, FilterListItem, SyncIssue, ResyncContent } from "@omnesis/types";
 import type { AppleProvider } from "./provider.js";
 import type {
   AppleIMessageSyncCursor,
@@ -1051,8 +1050,6 @@ export class AppleIMessageSource {
 
   /** Record in the index how many documents each day and attachment just rendered takes. */
   private recordRenderedDayParts(index: DayIndex): void {
-    if (this.renderedDayParts.size > 0 && this.hasTranscriptSidecar())
-      this.extractionCache()?.forgetParts([...this.renderedDayParts.keys()]);
     for (const [key, parts] of this.renderedDayParts) index.setParts(key, parts);
     this.renderedDayParts.clear();
   }
@@ -1860,9 +1857,6 @@ export class AppleIMessageSource {
       this.recordRenderedDayParts(index);
       const days = new Set(index.keys());
       const ids = [...days].flatMap((key) => continuationExternalIds(key, index.partsOf(key)));
-      const notedParts = this.hasTranscriptSidecar()
-        ? this.extractionCache()?.notedParts()
-        : undefined;
       await nextTurn();
       let expanded = 0;
       for (const [key, entries] of readInventory()) {
@@ -1873,8 +1867,7 @@ export class AppleIMessageSource {
         if (days.has(key)) {
           // A file whose text took several documents is every one of them.
           for (const id of enumerateAttachmentExternalIdsForDay(key, entries)) {
-            const parts = Math.max(index.partsOf(id), notedParts?.get(id) ?? 1);
-            ids.push(...continuationExternalIds(id, parts));
+            ids.push(...continuationExternalIds(id, index.partsOf(id)));
           }
         }
         expanded += entries.length;
@@ -2710,19 +2703,8 @@ export class AppleIMessageSource {
         outcome.kind === "text"
           ? buildAttachmentDocuments(parent, filename, outcome.result, meta)
           : [described()];
-      const id = children[0]!.externalId;
-      if (children.length > 1) {
-        // The snapshot names every part of a long text, and learns how many
-        // there are from here until the day next renders.
-        const sidecar = this.extractionCache();
-        if (!sidecar) {
-          page.failed = (page.failed ?? 0) + 1;
-          continue;
-        }
-        sidecar.noteParts(id, children.length);
-      }
       page.documents.push(...children);
-      this.notePreviewCandidate(id, parent, att, mimeType, message);
+      this.notePreviewCandidate(children[0]!.externalId, parent, att, mimeType, message);
     }
   }
 

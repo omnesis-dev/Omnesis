@@ -45,11 +45,6 @@
  * whose message carried the file, so a day rendered again drops the entries
  * of files it no longer holds, and a day that no longer exists drops them all:
  * the text of a file deleted from Messages does not outlive it here.
- *
- * Last, it keeps how many documents a file's text took when a resync limited
- * to PDFs wrote it: the source's snapshot must name each of them, and that
- * resync cannot write the cursor the snapshot otherwise reads this from. The
- * day's next render does, and drops the entry.
  */
 
 import { chmodSync, mkdirSync } from "node:fs";
@@ -172,10 +167,6 @@ export class IMessageTranscriptCache {
         mtime_ms REAL
       );
       CREATE INDEX IF NOT EXISTS unreadable_clips_day ON unreadable_clips(day_key);
-      CREATE TABLE IF NOT EXISTS document_parts (
-        external_id TEXT PRIMARY KEY,
-        parts INTEGER NOT NULL
-      );
       CREATE TABLE IF NOT EXISTS extracted_texts (
         attachment_guid TEXT PRIMARY KEY,
         day_key TEXT NOT NULL,
@@ -512,29 +503,6 @@ export class IMessageTranscriptCache {
    */
   retainExtractionsForDay(dayKey: string, attachmentGuids: readonly string[]): void {
     this.retainExtractionDayStmt.run(dayKey, JSON.stringify(attachmentGuids));
-  }
-
-  /** Remember how many documents an attachment's text took, for the snapshot. */
-  noteParts(externalId: string, parts: number): void {
-    this.db
-      .prepare("INSERT OR REPLACE INTO document_parts (external_id, parts) VALUES (?, ?)")
-      .run(externalId, parts);
-  }
-
-  /** The document counts noted since the days they belong to last rendered. */
-  notedParts(): Map<string, number> {
-    const rows = this.db.prepare("SELECT external_id, parts FROM document_parts").all() as {
-      external_id: string;
-      parts: number;
-    }[];
-    return new Map(rows.map((row) => [row.external_id, row.parts]));
-  }
-
-  /** The source's own record now says how many documents these took. */
-  forgetParts(externalIds: readonly string[]): void {
-    this.db
-      .prepare("DELETE FROM document_parts WHERE external_id IN (SELECT value FROM json_each(?))")
-      .run(JSON.stringify(externalIds));
   }
 
   /** Close the underlying database. */

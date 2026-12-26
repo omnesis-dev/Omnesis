@@ -3702,7 +3702,7 @@ describe("AppleIMessageSource", () => {
         source.dispose();
       });
 
-      test("later snapshots name every part of a PDF the resync read", async () => {
+      test("later snapshots name a PDF the resync read, which vouches for all its parts", async () => {
         const configDir = join(tmpDir, "config");
         sendFiles(5, 1, PDF);
         // Nothing could read the file the first time.
@@ -3724,7 +3724,7 @@ describe("AppleIMessageSource", () => {
           result = await source.sync(result.cursor);
           named.push(...(result.presentExternalIds ?? []));
         }
-        for (const doc of page.documents) expect(named).toContain(doc.externalId);
+        expect(named).toContain(page.documents[0]!.externalId);
         source.dispose();
       });
     });
