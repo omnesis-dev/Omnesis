@@ -293,6 +293,18 @@ export class Gallery {
           onLink: this.#log("row link"),
           trailing: ui.button({ title: "Review", onActivate: this.#log("trailing") }),
         }),
+        ui.row({
+          title: "Collected on",
+          subtitle: "Desk and Studio",
+          property: true,
+        }),
+        ui.row({
+          title: "A row that opens in place",
+          status: { kind: "attention", label: "Needs you" },
+          statusLeads: true,
+          expanded: this.#value("rowExpanded", false),
+          onActivate: () => this.#edit("rowExpanded")(!this.#value("rowExpanded", false)),
+        }),
         ui.row({ title: "Opens a browser", external: true, onActivate: this.#log("external") }),
         ui.row({
           title: "Delete everything",
@@ -311,6 +323,8 @@ export class Gallery {
             value: "2",
             expanded: this.#value("expanded", true),
             onToggle: this.#edit("expanded"),
+            checked: this.#value("chosen", true),
+            onCheck: this.#edit("chosen"),
             trailing: ui.badge({ text: "Optional" }),
           },
           ui.row({ title: "Inside" }),
@@ -546,6 +560,7 @@ export class Gallery {
         wrap: true,
         onCopy: this.#log("copy"),
       }),
+      ui.code({ text: "0417 92", compare: true }),
       ui.qr({
         description: "A code to scan",
         modules: Array.from({ length: 21 }, (_, y) =>
@@ -582,6 +597,7 @@ export class Gallery {
             message: "One sentence about it.",
           }),
       ),
+      ui.statusCard({ kind: "info", title: "A card with a sign of its own", symbol: "sparkle" }),
       ui.statusCard(
         {
           name: "gallery-details",
@@ -625,6 +641,7 @@ export class Gallery {
           title: "Ask about your library",
           message: "Answers name the items they come from.",
           caption: ui.text({ text: "Automatic", style: "caption" }),
+          align: "start",
         },
         ui.button({ title: "Start", onActivate: this.#log("landing") }),
       ),
@@ -781,7 +798,12 @@ export class Gallery {
           ui.quotation({ text: "See you there.", author: "You", own: true, spoken: true }),
           ui.quotation({ text: "The race starts at nine.", author: "Race office" }),
         ),
-        ui.timelineItem({ title: "Access changed", time: "08:40", group: "Yesterday" }),
+        ui.timelineItem({
+          title: "Access changed",
+          time: "08:40",
+          group: "Yesterday",
+          inside: true,
+        }),
       ),
       ui.diff({
         label: "Policy changes",
