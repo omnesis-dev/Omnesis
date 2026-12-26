@@ -62,6 +62,54 @@ describe("browser Find stream lifetime", () => {
     expect(response.headers.get("Cache-Control")).toContain("no-store");
     expect(await response.text()).toContain('"type":"find.complete"');
   });
+  test("names the picture of each result's document in one lookup", async () => {
+    const preview = {
+      url: "/documents/doc-a/preview",
+      contentType: "image/webp" as const,
+      width: 640,
+      height: 480,
+      capturedAt: "2026-03-01T09:00:00.000Z",
+    };
+    const asked: (readonly string[])[] = [];
+    const result = { title: "Invented", sourceId: "files:local", chunkText: "" };
+    const transport = new BrowserFindStreamService({
+      authority: { requireActive: () => ({ enabled: true, canonicalizers: [], sourceLabels: {} }) },
+      previews: {
+        refsFor: (ids) => {
+          asked.push(ids);
+          return new Map([["doc-a", preview]]);
+        },
+      },
+      runner: {
+        search: async (_input, { emit }) => {
+          emit({
+            type: "find.results",
+            payload: {
+              results: [
+                { ...result, id: "one", documentId: "doc-a" },
+                { ...result, id: "two", documentId: "doc-b" },
+                { ...result, id: "three" },
+              ],
+              complete: true,
+            },
+          });
+        },
+      },
+    });
+    const body = await transport
+      .stream(auth, { text: "orbit" }, new AbortController().signal)
+      .text();
+    const frame = body.split("\n").find((line) => line.includes("find.results"))!;
+    const event = JSON.parse(frame.slice("data: ".length)) as {
+      payload: { results: { id: string; preview?: unknown }[] };
+    };
+    expect(event.payload.results.map(({ id, preview: found }) => [id, found])).toEqual([
+      ["one", preview],
+      ["two", undefined],
+      ["three", undefined],
+    ]);
+    expect(asked).toEqual([["doc-a", "doc-b"]]);
+  });
   test("consumer cancellation aborts research but retains admission until the runner stops", async () => {
     let execution: FindSearchExecution | undefined;
     let finish = (): void => {};

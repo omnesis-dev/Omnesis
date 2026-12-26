@@ -2686,6 +2686,7 @@ export function createServer(
     browserFind,
     new BrowserFindStreamService({
       authority: browserFind,
+      ...(previewService ? { previews: previewService } : {}),
       runner: new FindSearchService({
         searchPipeline: opts?.searchPipeline,
         getDecision: opts?.getDecision ?? (() => null),

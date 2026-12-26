@@ -970,4 +970,78 @@ describe("Find search history", () => {
       expect(view.runId).toBeUndefined();
     }
   });
+
+  describe("result pictures", () => {
+    const pictured = (id: string, url: string) => ({
+      ...hit(id, `https://example.org/${id}`),
+      preview: { url },
+    });
+    async function withPicture(answer: () => Response) {
+      const h = harness();
+      h.search(async () => h.respond({ results: [pictured("photo", "/documents/photo/preview")] }));
+      const gateway = h.fetch.getMockImplementation()!;
+      const asked: { url: string; init?: RequestInit }[] = [];
+      h.fetch.mockImplementation(async (input, init) => {
+        if (!String(input).endsWith("/preview")) return gateway(input, init);
+        asked.push({ url: String(input), init });
+        return answer();
+      });
+      const view = await h.service.search("invented", null, "run-one");
+      return { h, view, asked };
+    }
+    const jpeg = (bytes = "invented") =>
+      new Response(bytes, { headers: { "content-type": "image/jpeg" } });
+
+    it("fetches a result's picture with the read credential and returns only the image", async () => {
+      const { h, view, asked } = await withPicture(() => jpeg());
+      expect(view.results[0]?.preview).toBe("/documents/photo/preview");
+      expect(asked).toEqual([]);
+      expect(await h.service.thumbnail("photo", "run-one")).toBe(
+        `data:image/jpeg;base64,${btoa("invented")}`,
+      );
+      expect(asked).toHaveLength(1);
+      expect(asked[0]!.url).toBe("https://gateway.example.org/documents/photo/preview");
+      expect(asked[0]!.init).toMatchObject({
+        headers: { authorization: "Bearer read-token" },
+        redirect: "error",
+        credentials: "omit",
+      });
+      expect(JSON.stringify(await h.service.status(false))).not.toContain("read-token");
+    });
+
+    it("answers nothing for a result it does not hold", async () => {
+      const { h, asked } = await withPicture(() => jpeg());
+      expect(await h.service.thumbnail("another")).toBeNull();
+      expect(await h.service.thumbnail("photo", "another-run")).toBeNull();
+      expect(asked).toEqual([]);
+    });
+
+    it.each([
+      [
+        "another type",
+        () => new Response("<svg/>", { headers: { "content-type": "image/svg+xml" } }),
+      ],
+      ["a missing picture", () => new Response("{}", { status: 404 })],
+      ["an oversized picture", () => jpeg("x".repeat(512 * 1024 + 1))],
+    ])("shows nothing for %s", async (_name, answer) => {
+      const { h } = await withPicture(answer);
+      expect(await h.service.thumbnail("photo")).toBeNull();
+    });
+
+    it("drops a preview address that is not a document's picture on the gateway", async () => {
+      const h = harness();
+      h.search(async () =>
+        h.respond({
+          results: [
+            pictured("one", "https://pictures.example.com/documents/one/preview"),
+            pictured("two", "//pictures.example.com/documents/two/preview"),
+            pictured("three", "/documents/../admin/preview"),
+          ],
+        }),
+      );
+      const view = await h.service.search("invented");
+      expect(view.results).toHaveLength(3);
+      expect(view.results.some((result) => result.preview)).toBe(false);
+    });
+  });
 });

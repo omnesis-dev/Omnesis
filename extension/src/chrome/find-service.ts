@@ -15,6 +15,7 @@ export { browserUrl, findSnippet, readCanonicalizers, type FindResult } from "./
 import { FindProgress, type FindToolCard } from "./find-progress.js";
 import { parseFindQuery, type FindMode } from "./find-query.js";
 import { readFindStream } from "./find-stream.js";
+import { isPreviewPath, readThumbnail } from "./find-thumbnail.js";
 import { readBoundedResponseText } from "../push/response-body.js";
 import type { ExtensionConfig } from "./storage.js";
 
@@ -803,6 +804,31 @@ export class FindService {
     } finally {
       if (this.active?.generation === generation) this.active = undefined;
       if (this.searchAbort === controller) this.searchAbort = undefined;
+    }
+  }
+  /**
+   * The picture of a result this view holds, as a data URL, or null while there
+   * is none to show. The read credential stays with the worker.
+   */
+  async thumbnail(resultId: string, runId?: string): Promise<string | null> {
+    const loaded = await this.run(() => this.load());
+    if (!loaded?.state.token) return null;
+    const { config, state } = loaded;
+    const result = this.view(state, runId).results.find((kept) => kept.id === resultId);
+    if (!isPreviewPath(result?.preview)) return null;
+    try {
+      const image = await readThumbnail(
+        await this.deps.fetch(`${config.gatewayUrl}${result.preview}`, {
+          headers: { authorization: `Bearer ${state.token}` },
+          signal: AbortSignal.timeout(15000),
+          redirect: "error",
+          credentials: "omit",
+        }),
+      );
+      const current = await this.deps.config();
+      return current && pairing(current) === pairing(config) ? image : null;
+    } catch {
+      return null;
     }
   }
   flushProgress(toolCallId: string, progressId: string): Promise<FindView> {

@@ -47,13 +47,13 @@ import { getSourceDocumentProfile } from "../../data/repositories/SourceDocument
 import { BadRequestError, NotFoundError } from "../errors.js";
 import { filterListDigestsFor, publishFilterLists } from "../../access/filter-lists.js";
 import { sourceFilterIndexingActive } from "../../access/filter-indexing.js";
+import { withPreviews } from "../../previews/attach.js";
 import { decodePageCursor, encodePageCursor } from "../pagination-cursor.js";
 import { documentsRateLimiter } from "../../rate-limit.js";
 import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js";
 import type { RouteApp } from "./types.js";
 import type { DocumentService } from "../services/DocumentService.js";
 import type { DocumentPreviewService } from "../../previews/service.js";
-import type { DocumentPreviewRef } from "../../previews/store.js";
 import type { InboundRef, OutboundRef } from "../../data/repositories/DocumentLinksRepository.js";
 import type { SourceService } from "../services/SourceService.js";
 import type { WriteGate } from "../../write-gate.js";
@@ -1165,24 +1165,6 @@ export function mountDocumentRefsRoute(
   app.get("/links/stats", scope.read(), (c) => {
     const stats = documentService.getLinkStats();
     return c.json(stats);
-  });
-}
-
-/**
- * Attach to each row the `preview` of the document it names, where that
- * document has one; every other row is unchanged.
- */
-function withPreviews<T extends object>(
-  rows: T[],
-  previews: DocumentPreviewService | undefined,
-  documentId: (row: T) => string | null,
-): Array<T & { preview?: DocumentPreviewRef }> {
-  if (!previews || rows.length === 0) return rows;
-  const refs = previews.refsFor(rows.map(documentId).filter((id) => id !== null));
-  return rows.map((row) => {
-    const id = documentId(row);
-    const preview = id === null ? undefined : refs.get(id);
-    return preview ? { ...row, preview } : row;
   });
 }
 
