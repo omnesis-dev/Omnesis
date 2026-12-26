@@ -306,7 +306,9 @@ running app, which reopens as the new version and finishes once its library is
 ready and encrypted (Finder opens the release instead when the app's folder is not
 writable). An app replaced by hand holds the library until its first launch, when
 Omnesis verifies the replacement and switches automatically. If that step stops,
-choose **Try Again**.
+choose **Try Again**. If Omnesis cannot verify its background service after
+a manual replacement, an earlier helper may still be running. Save your work,
+log out of macOS, then sign back in and open Omnesis.
 Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates

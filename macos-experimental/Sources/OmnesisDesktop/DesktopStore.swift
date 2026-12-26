@@ -475,6 +475,7 @@ final class DesktopStore {
             retired: state.retired,
             retirement: state.retirement
         )
+        stateReported = false
     }
 
     private func recordRuntimeCleanupFailure() {
@@ -778,6 +779,8 @@ final class DesktopStore {
             retired: proposed?.retired ?? state.retired,
             retirement: proposed?.retirement ?? state.retirement
         )
+        // This placeholder revokes reads. It is not a status report from a remote library.
+        stateReported = false
     }
 
     private func receive(_ envelope: BridgeEnvelope) {
