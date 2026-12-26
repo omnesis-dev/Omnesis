@@ -419,6 +419,11 @@ describe("setup", () => {
     expect(ui.get("unlock-library").props.disabled).toBeFalsy();
   });
 
+  it("names the computer it waits for", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "joined", homeName: "Studio" });
+    expect(ui.get("waiting-disconnected-summary").props.title).toBe("Waiting for Studio");
+  });
+
   it("stays stopped on a computer that uses a library elsewhere until it is started", async () => {
     const { ui, lifecycle } = await open({ phase: "waiting", mode: "joined", stopped: true });
     expect(ui.get("waiting-stopped-summary").props.message).toContain("Nothing is collected");

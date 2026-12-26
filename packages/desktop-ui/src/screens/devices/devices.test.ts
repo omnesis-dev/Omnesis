@@ -10,6 +10,7 @@ import {
   HERE,
   joinedState,
   THERE,
+  source,
 } from "../../testing/collecting-library.js";
 import { refusal } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
@@ -446,6 +447,20 @@ describe("collecting on this computer", () => {
     await ui.act("collecting-confirm-stop");
     expect(forgotten()).toEqual([{ forget: "true", data: "keep", impactFingerprint: "v1" }]);
     expect(commands()).toEqual([{ command: "setCollecting", params: { collect: false } }]);
+  });
+
+  it("tells two sources of one kind apart", async () => {
+    const folders = ["garden", "cellar"];
+    library.sources = folders.map((accountId) => source("notes", { accountId }));
+    const sources = folders.map((name) => ({
+      id: `notes:${name}`,
+      type: "notes",
+      otherDeviceCount: 0,
+    }));
+    library.on("GET", IMPACT, { fingerprint: "v1", sources });
+    await collecting();
+    await ui.act("collecting-stop");
+    for (const name of folders) expect(ui.text()).toContain(name);
   });
 
   it("deletes only after asking a second time", async () => {

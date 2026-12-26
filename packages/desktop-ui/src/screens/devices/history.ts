@@ -6,6 +6,7 @@ import { isRefusal } from "../../app/plain-failure.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { pathPart, query } from "../../library/api.js";
 import { ui, type UiNode } from "../../runtime/element.js";
+import { accountLabel } from "../sources/identity.js";
 import type { App } from "../../app/app.js";
 
 const impact = z.looseObject({
@@ -70,11 +71,16 @@ export function historyChoice(
       { title: `Sources ${device} collects` },
       sources.map(({ id, otherDeviceCount }) => {
         const identity = sourceIdentity(app, id);
+        const row = app.library.sources?.find((source) => source.id === id);
+        const parts = [
+          row && accountLabel(app, row),
+          otherDeviceCount > 0 && "Your other computers keep collecting it",
+        ].filter(Boolean);
         return ui.row({
           key: id,
           title: identity.name,
           icon: identity.icon,
-          subtitle: otherDeviceCount > 0 ? "Your other computers keep collecting it" : undefined,
+          subtitle: parts.join(" · ") || undefined,
         });
       }),
     ),

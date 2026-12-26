@@ -791,8 +791,8 @@ class SetupScreen extends Screen {
       body: ui.statusCard({
         name: "waiting-disconnected-summary",
         kind: "working",
-        title: "Waiting for the computer that keeps your library",
-        message: `Make sure it’s on and connected to the same Omnesis account. ${words.ThisComputer} connects by itself as soon as it finds it.`,
+        title: `Waiting for ${state.homeName ?? "the computer that keeps your library"}`,
+        message: `Your library is kept there. Make sure it’s on, awake and connected to the same Omnesis account. ${words.ThisComputer} connects by itself as soon as it finds it.`,
       }),
       buttons:
         state.mode === undefined &&
