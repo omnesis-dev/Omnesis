@@ -34,10 +34,14 @@ function OlderPicturesRow({ pass, busy, onStart, onStop }) {
   const account = sourceAccountOf(sourceId);
   const active = state === "waiting" || state === "running";
   const progress = passText(pass);
-  // What to know before starting; said again only when it can be started again.
-  const notes = active || state === "done" ? [] : [
-    pass.narrow === false || pass.note === "whole-source" ? t("settings.models.older.wholeSource") : null,
-    pass.note === "may-miss-expired" ? t("settings.models.older.mayMiss") : null,
+  // A source read again in full goes on to the end: the gateway refuses to stop it.
+  const wholeSource = pass.narrow === false || (!active && pass.note === "whole-source");
+  // What to know before starting, said again when it can be started again. That
+  // the whole source is read is said while it is, since it cannot be stopped.
+  const notes = state === "done" ? [] : [
+    wholeSource ? t("settings.models.older.wholeSource") : null,
+    !active && pass.note === "may-miss-expired" ? t("settings.models.older.mayMiss") : null,
+    !active && pass.note === "may-miss-inline" ? t("settings.models.older.mayMissInline") : null,
   ].filter(Boolean);
   return html`<li>
     <span class="image-search-source-icon">${sourceIcon(sourceId)}</span>
@@ -47,7 +51,7 @@ function OlderPicturesRow({ pass, busy, onStart, onStop }) {
       ${progress ? html`<span class="older-pictures-progress" role="status">${progress}</span>` : null}
       ${notes.map((note) => html`<small key=${note}>${note}</small>`)}
     </span>
-    ${active
+    ${active && wholeSource ? null : active
       ? html`<button type="button" class="btn-tiny" disabled=${busy} aria-label=${t("settings.models.older.stopAria", { source: name })} onClick=${onStop}>${t("settings.models.older.stop")}</button>`
       : state === "done"
         ? null

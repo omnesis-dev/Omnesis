@@ -807,6 +807,7 @@ export const settings = {
   "settings.models.older.includeAria": "包含 {source} 中较早的图片",
   "settings.models.older.wholeSource": "会重新读取整个数据源，可能需要较长时间。",
   "settings.models.older.mayMiss": "服务不再保留的图片无法获取。",
+  "settings.models.older.mayMissInline": "放在邮件正文中的图片可能会被遗漏。",
   "settings.models.older.waiting": "等待开始",
   "settings.models.older.running": { other: "已检查 {seen} 张图片，已添加 {added} 张" },
   "settings.models.older.done": { other: "已完成。已添加 {added} 张图片。" },

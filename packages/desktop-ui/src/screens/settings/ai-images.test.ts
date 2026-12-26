@@ -260,6 +260,27 @@ describe("image search", () => {
     expect(ui.get(`older-pictures-start-${PHOTOS}`).props.title).toMatch(/^Try again$/i);
   });
 
+  it("offers no Stop for a whole source being read again, and says what can be missed", async () => {
+    const MAIL = "mail:maya@example.com";
+    withImages(
+      state({
+        olderPictures: [
+          { sourceId: PHOTOS, state: "running", narrow: false },
+          { sourceId: MAIL, state: "offered", narrow: true, note: "may-miss-inline" },
+        ],
+      }),
+    );
+    const { ui, page } = await open();
+    await page();
+    expect(ui.find(`older-pictures-stop-${PHOTOS}`)).toBeUndefined();
+    expect(ui.get(`older-pictures-${PHOTOS}`).props.subtitle).toContain(
+      "The whole source is read again.",
+    );
+    expect(ui.get(`older-pictures-${MAIL}`).props.subtitle).toBe(
+      "Pictures placed inside the text of a message can be missed.",
+    );
+  });
+
   it("says when older pictures could not be started", async () => {
     withImages(state({ olderPictures: [{ sourceId: PHOTOS, state: "offered" }] }));
     tests.library.on("POST", `/admin/sources/${PHOTOS}/resync`, () => {

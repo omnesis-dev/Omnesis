@@ -296,6 +296,19 @@ describe.each([ROLE, "image-embedder"])("Older pictures on the page of %s", (rol
     expect(api.resyncSource).toHaveBeenCalledExactlyOnceWith("example-mail:maya@example.com", { mode: "in-place", content: "pictures" });
   });
 
+  it("says that pictures inside a message can be missed", async () => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ note: "may-miss-inline" })] }));
+    await open(role);
+    expect(section().textContent).toContain("Pictures placed inside the text of a message can be missed.");
+  });
+
+  it.each(["waiting", "running"])("offers no Stop for a whole source being read again (%s)", async (state) => {
+    api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ state, narrow: false })] }));
+    await open(role);
+    expect(section().querySelector("li button")).toBeNull();
+    expect(section().textContent).toContain("The whole source is read again");
+  });
+
   it("follows a started one and stops it", async () => {
     api.getImageSearch.mockResolvedValue(search({ olderPictures: [older({ state: "running", seen: 1200, added: 34 })] }));
     await open(role);

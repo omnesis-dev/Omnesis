@@ -824,6 +824,7 @@ export const settings = {
   "settings.models.older.includeAria": "Include older pictures from {source}",
   "settings.models.older.wholeSource": "The whole source is read again. This can take long.",
   "settings.models.older.mayMiss": "Pictures the service no longer keeps cannot be fetched.",
+  "settings.models.older.mayMissInline": "Pictures placed inside the text of a message can be missed.",
   "settings.models.older.waiting": "Waiting to start",
   "settings.models.older.running": { one: "{seen} picture checked, {added} added", other: "{seen} pictures checked, {added} added" },
   "settings.models.older.done": { one: "Done. {added} picture added.", other: "Done. {added} pictures added." },

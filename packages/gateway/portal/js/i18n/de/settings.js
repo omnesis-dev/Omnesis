@@ -815,6 +815,7 @@ export const settings = {
   "settings.models.older.includeAria": "Ältere Bilder aus {source} einbeziehen",
   "settings.models.older.wholeSource": "Die gesamte Quelle wird erneut gelesen. Das kann lange dauern.",
   "settings.models.older.mayMiss": "Bilder, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.",
+  "settings.models.older.mayMissInline": "Bilder, die im Text einer Nachricht stehen, können fehlen.",
   "settings.models.older.waiting": "Wartet auf den Start",
   "settings.models.older.running": { one: "{seen} Bild geprüft, {added} hinzugefügt", other: "{seen} Bilder geprüft, {added} hinzugefügt" },
   "settings.models.older.done": { one: "Fertig. {added} Bild hinzugefügt.", other: "Fertig. {added} Bilder hinzugefügt." },

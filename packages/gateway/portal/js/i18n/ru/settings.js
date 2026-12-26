@@ -831,6 +831,7 @@ export const settings = {
   "settings.models.older.includeAria": "Добавить прежние изображения из источника «{source}»",
   "settings.models.older.wholeSource": "Весь источник читается заново. Это может занять много времени.",
   "settings.models.older.mayMiss": "Изображения, которые сервис больше не хранит, получить нельзя.",
+  "settings.models.older.mayMissInline": "Изображения, вставленные в текст сообщения, могут быть пропущены.",
   "settings.models.older.waiting": "Ожидает запуска",
   "settings.models.older.running": { one: "Проверено изображений: {seen}, добавлено: {added}", few: "Проверено изображений: {seen}, добавлено: {added}", many: "Проверено изображений: {seen}, добавлено: {added}", other: "Проверено изображений: {seen}, добавлено: {added}" },
   "settings.models.older.done": { one: "Готово. Добавлено изображений: {added}.", few: "Готово. Добавлено изображений: {added}.", many: "Готово. Добавлено изображений: {added}.", other: "Готово. Добавлено изображений: {added}." },

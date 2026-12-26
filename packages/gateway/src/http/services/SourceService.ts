@@ -1997,7 +1997,8 @@ export class SourceService {
       return [
         {
           sourceId: source.id,
-          narrow: support.narrow,
+          narrow:
+            pass.state === "waiting" || pass.state === "running" ? !pass.whole : support.narrow,
           state: pass.state,
           seen: pass.seen,
           added: pass.added,
@@ -2027,13 +2028,23 @@ export class SourceService {
     return this.modeFor(source) === "partitioned" ? this.membersOf(source) : [""];
   }
 
-  /** Stop a source's content pass, or set an offer aside. What it brought stays. */
+  /**
+   * Stop a source's content pass, or set an offer aside. What it brought stays.
+   * Refused while a re-read of the whole source carries the pass: that goes on.
+   */
   async cancelContentPass(id: SourceId, content: ResyncContent): Promise<boolean> {
     if (!getSource(this.deps.db, id))
       throw new HttpError(404, "SOURCE_NOT_FOUND", `source ${id} not found`);
-    const cancelled = await this.deps.writeGate.cancelContentPass(id, content);
-    if (cancelled) log.info(`${id}: its ${content} pass was stopped`);
-    return cancelled;
+    const outcome = await this.deps.writeGate.cancelContentPass(id, content);
+    if (outcome === "whole-source") {
+      throw new HttpError(
+        409,
+        "CONTENT_PASS_NOT_STOPPABLE",
+        `${id} is being read again in full, which cannot be stopped part way`,
+      );
+    }
+    if (outcome === "cancelled") log.info(`${id}: its ${content} pass was stopped`);
+    return outcome === "cancelled";
   }
 
   /**

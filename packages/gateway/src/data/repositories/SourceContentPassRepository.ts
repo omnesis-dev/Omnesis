@@ -40,7 +40,7 @@ interface PassRow {
   failed: number;
 }
 
-export interface StoredContentPass extends ContentPassStatus {
+export interface StoredContentPass extends Omit<ContentPassStatus, "whole"> {
   sourceId: string;
   streamId: string;
   whole: boolean;
@@ -312,16 +312,42 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
   );
 }
 
+/** What asking to stop a pass came to; `whole-source` when it is one that cannot be. */
+export type ContentPassCancel = "cancelled" | "none" | "whole-source";
+
 /**
  * Stop a source's pass, or set an offer or a finished pass aside. What it
- * already stored stays. Returns whether there was one.
+ * already stored stays.
+ *
+ * One carried by a re-read of the whole source is not stopped. That read is the
+ * source's own sync: its cursor was reset when it was asked for, and nothing
+ * short of finishing brings the source back to where it only reads what is new.
  */
-export function cancelContentPass(db: Db, sourceId: string, content: ResyncContent): boolean {
-  return (
-    db
+export function cancelContentPass(
+  db: Db,
+  sourceId: string,
+  content: ResyncContent,
+): ContentPassCancel {
+  return db.transaction((): ContentPassCancel => {
+    const reading = listContentPasses(db, sourceId).some(
+      (pass) => pass.content === content && isWholeRead(pass),
+    );
+    if (reading) return "whole-source";
+    const { changes } = db
       .prepare("DELETE FROM source_content_passes WHERE source_id = ? AND content = ?")
-      .run(sourceId, content).changes > 0
-  );
+      .run(sourceId, content);
+    return changes > 0 ? "cancelled" : "none";
+  })();
+}
+
+/** Whether a re-read of the whole source is carrying the pass out now. */
+export function isWholeRead(pass: StoredContentPass): boolean {
+  return pass.whole && isUnderWay(pass);
+}
+
+/** Whether a pass was asked for and has not ended. */
+export function isUnderWay({ state }: Pick<StoredContentPass, "state">): boolean {
+  return state === "waiting" || state === "running";
 }
 
 /** Forget the passes of a wiped source, or of one of its streams. */

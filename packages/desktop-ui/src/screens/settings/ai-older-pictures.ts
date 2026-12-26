@@ -78,18 +78,22 @@ export class OlderPictures extends Model {
     const { sourceId, state } = pass;
     const { name, icon } = sourceIdentity(this.#app, sourceId);
     const active = ACTIVE.has(state);
+    // A source read again in full goes on to the end: the library refuses to stop it.
+    const wholeSource = pass.narrow === false || (!active && pass.note === "whole-source");
     const lines = [
       accountOf(this.#app, sourceId),
       this.#progress(pass),
-      // What to know before starting, said again only when it can be started again.
-      !active &&
-        state !== "done" &&
-        (pass.narrow === false || pass.note === "whole-source") &&
-        WHOLE_SOURCE,
+      // What to know before starting, said again when it can be started again. That the whole
+      // source is read is said while it is, since it cannot be stopped.
+      state !== "done" && wholeSource && WHOLE_SOURCE,
       !active &&
         state !== "done" &&
         pass.note === "may-miss-expired" &&
         "Pictures the service no longer keeps cannot be fetched.",
+      !active &&
+        state !== "done" &&
+        pass.note === "may-miss-inline" &&
+        "Pictures placed inside the text of a message can be missed.",
     ].filter(Boolean);
     const busy = this.#work.is(sourceId);
     return ui.row({
@@ -98,7 +102,8 @@ export class OlderPictures extends Model {
       ...(lines.length > 0 ? { subtitle: lines.join("\n") } : {}),
       icon,
       trailing: active
-        ? ui.button({
+        ? !wholeSource &&
+          ui.button({
             name: `older-pictures-stop-${sourceId}`,
             title: "Stop",
             tooltip: `Stop including older pictures from ${name}`,
