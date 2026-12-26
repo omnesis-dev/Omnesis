@@ -50,6 +50,8 @@ internal fun OlderPicturesSection(
     catalog: SourceCatalog,
     onInclude: (String) -> Unit,
     onStop: (String) -> Unit,
+    /** A model is there to search or describe what is fetched. */
+    modelChosen: Boolean = true,
 ) {
     if (older == null) return
     val rows = older.filter { it.passState != null }
@@ -67,7 +69,10 @@ internal fun OlderPicturesSection(
             val said = if (rows.isEmpty()) {
                 listOf(phones)
             } else {
-                listOf(stringResource(R.string.older_pictures_intro), stringResource(R.string.older_pictures_nothing_deleted))
+                listOf(
+                    stringResource(if (modelChosen) R.string.older_pictures_intro else R.string.older_pictures_intro_no_model),
+                    stringResource(R.string.older_pictures_nothing_deleted),
+                )
             }
             said.forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textSecondary) }
         }
@@ -75,7 +80,7 @@ internal fun OlderPicturesSection(
     }
     readingWhole?.let { row ->
         Confirm(
-            title = stringResource(R.string.older_whole_title, catalog.familyLabel(row.sourceId)),
+            title = stringResource(R.string.older_whole_title, catalog.fullLabel(row.sourceId)),
             text = stringResource(R.string.older_whole_body),
             action = stringResource(R.string.older_whole_confirm),
             danger = false,
@@ -99,7 +104,7 @@ private fun OlderPicturesRow(
     val enabled = asking == null
     GroupedRow(
         title = catalog.familyLabel(row.sourceId),
-        caption = row.sourceId.substringAfter(':', "").takeIf { it.isNotBlank() && it != "local" },
+        caption = catalog.account(row.sourceId),
         leading = { SourceIcon(catalog.iconModel(row.sourceId), size = RowIconSize) },
         iconOnTop = true,
         modifier = Modifier.testTag("models.olderPictures.${row.sourceId}"),

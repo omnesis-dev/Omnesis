@@ -1943,7 +1943,8 @@
     <string name="image_captions_existing_hint">Sem esta opção, só as novas imagens são descritas.</string>
     <string name="image_captions_use">Usar este modelo</string>
     <string name="older_pictures_title">Imagens mais antigas</string>
-    <string name="older_pictures_intro">As novas imagens já estão incluídas. As anteriores precisam ser buscadas de novo em cada fonte.</string>
+    <string name="older_pictures_intro">As novas imagens são incluídas automaticamente. As anteriores precisam ser buscadas de novo em cada fonte.</string>
+    <string name="older_pictures_intro_no_model">Ao buscar imagens anteriores, cada uma ganha uma cópia pequena. Elas passam a ser pesquisáveis ou descritas quando você escolher um modelo.</string>
     <string name="older_pictures_include">Incluir imagens mais antigas</string>
     <string name="older_pictures_whole_source">A fonte inteira é lida de novo. Isso pode demorar bastante.</string>
     <string name="older_pictures_may_miss">As imagens que o serviço não guarda mais não podem ser buscadas.</string>
@@ -1967,7 +1968,7 @@
     <string name="resync_content_pdfs_body">Lê de novo os PDFs de %1$s e adiciona o texto que falta.</string>
     <string name="image_captions_paid">Um serviço pago cobra por imagem.</string>
     <string name="image_captions_retry_failed">Tentar estas de novo</string>
-    <string name="image_captions_clear_note">As novas imagens ficam sem descrição. As descrições já escritas permanecem.</string>
+    <string name="image_captions_clear_note">Se desativar, as novas imagens não receberão descrição. As descrições já escritas permanecem.</string>
     <string name="older_pictures_one_go">Esta fonte é lida de uma só vez e não pode ser interrompida.</string>
     <string name="resync_read_again">O que ler de novo</string>
     <string name="resync_everything">Tudo</string>

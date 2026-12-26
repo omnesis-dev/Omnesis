@@ -212,6 +212,38 @@ class PictureModelsUiTest {
         assertEquals(listOf("include notes:local", "stop chat:local"), done)
     }
 
+    @Test fun the_question_names_which_of_two_accounts_is_read_whole() {
+        val accounts = listOf("owner@example.com", "studio@example.org")
+        show(null, PictureModelsUi(older = accounts.map { OlderPictures("imap:$it", narrow = false, state = "offered") }), configured = true)
+        accounts.forEachIndexed { index, account ->
+            compose.onAllNodesWithText("Include older pictures")[index].performScrollTo().performClick()
+            compose.onNodeWithText("Read all of imap ($account) again?").assertIsDisplayed()
+            compose.onNodeWithText("Read again").performClick()
+            compose.waitForIdle()
+        }
+        assertEquals(accounts.map { "include imap:$it" }, done)
+    }
+
+    @Test fun new_pictures_are_said_to_be_included_once_a_model_is_chosen() {
+        show(null, PictureModelsUi(older = sources), configured = true)
+        compose.onNodeWithText("New pictures are included automatically. Pictures from before need to be fetched again from each source.").assertExists()
+    }
+
+    @Test fun without_a_model_older_pictures_say_what_fetching_them_brings() {
+        val embedder = capability.copy(role = "image-embedder", title = "Image search")
+        val off = "Fetching older pictures gives them a small copy. They become searchable or described once you choose a model."
+        var ui by mutableStateOf(PictureModelsUi(ImageCaptionsStatus("off"), older = sources))
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) { ModelPickerContent(embedder, overview, currentlyConfigured = false, pictures = ui) }
+        }
+        compose.onNodeWithText(off).assertExists()
+        // Descriptions alone read them too.
+        ui = ui.copy(captions = ImageCaptionsStatus("ready"))
+        compose.waitForIdle()
+        compose.onNodeWithText(off).assertDoesNotExist()
+        compose.onNodeWithText("New pictures are included automatically.", substring = true).assertExists()
+    }
+
     @Test fun a_source_read_whole_says_so_and_cannot_be_stopped() {
         show(null, PictureModelsUi(older = listOf(OlderPictures("notes:local", narrow = false, state = "running", seen = 40))), configured = true)
         compose.onNodeWithText("40 pictures checked, 0 added").assertExists()
@@ -358,7 +390,7 @@ class PictureModelsUiTest {
 
     @Test fun clearing_the_model_says_what_becomes_of_the_descriptions() {
         show(null, PictureModelsUi(), configured = true)
-        compose.onNodeWithText("New pictures get no description. Descriptions already written stay.").assertExists()
+        compose.onNodeWithText("If you turn this off, new pictures get no description. Descriptions already written stay.").assertExists()
     }
 
     @Test fun a_source_looked_through_for_pictures_alone_starts_on_one_press() {

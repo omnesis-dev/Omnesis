@@ -46,6 +46,10 @@ data class PictureModelsUi(
 ) {
     data class OlderError(val sourceId: String, val text: String)
 
+    /** A model is chosen for the descriptions, whether or not it can be reached. */
+    val describes: Boolean
+        get() = captions != null && captions.phase != ImageCaptionsStatus.Phase.OFF
+
     /** Something here changes by itself, soon. */
     val underWay: Boolean
         get() = older.orEmpty().any { it.passState?.underWay == true } || captions?.phase == ImageCaptionsStatus.Phase.DESCRIBING

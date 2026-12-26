@@ -147,6 +147,7 @@ fun ModelPickerContent(
                     OlderPicturesSection(
                         pictures.older, pictures.asking, pictures.olderError,
                         pictureActions.catalog, pictureActions.includeOlder, pictureActions.stopOlder,
+                        modelChosen = currentlyConfigured || pictures.describes,
                     )
                 }
                 RecentlyUsed(cap.role, overview, recent, busy, pickAndReturn)

@@ -1943,7 +1943,8 @@
     <string name="image_captions_existing_hint">Ohne diese Option werden nur neue Bilder beschrieben.</string>
     <string name="image_captions_use">Dieses Modell verwenden</string>
     <string name="older_pictures_title">Ältere Bilder</string>
-    <string name="older_pictures_intro">Neue Bilder sind abgedeckt. Frühere Bilder müssen aus jeder Quelle erneut abgerufen werden.</string>
+    <string name="older_pictures_intro">Neue Bilder werden automatisch einbezogen. Frühere Bilder müssen aus jeder Quelle erneut abgerufen werden.</string>
+    <string name="older_pictures_intro_no_model">Beim Abrufen erhalten ältere Bilder eine kleine Kopie. Durchsuchbar oder beschrieben werden sie, sobald Sie ein Modell wählen.</string>
     <string name="older_pictures_include">Ältere Bilder einbeziehen</string>
     <string name="older_pictures_whole_source">Die gesamte Quelle wird erneut gelesen. Das kann lange dauern.</string>
     <string name="older_pictures_may_miss">Bilder, die der Dienst nicht mehr aufbewahrt, können nicht abgerufen werden.</string>
@@ -1967,7 +1968,7 @@
     <string name="resync_content_pdfs_body">Liest PDFs in %1$s erneut und ergänzt fehlenden Text.</string>
     <string name="image_captions_paid">Ein kostenpflichtiger Dienst berechnet jedes Bild.</string>
     <string name="image_captions_retry_failed">Erneut versuchen</string>
-    <string name="image_captions_clear_note">Neue Bilder erhalten keine Beschreibung. Bereits geschriebene Beschreibungen bleiben erhalten.</string>
+    <string name="image_captions_clear_note">Wenn Sie dies ausschalten, erhalten neue Bilder keine Beschreibung. Bereits geschriebene Beschreibungen bleiben erhalten.</string>
     <string name="older_pictures_one_go">Diese Quelle wird in einem Durchgang gelesen und kann nicht gestoppt werden.</string>
     <string name="resync_read_again">Was erneut gelesen wird</string>
     <string name="resync_everything">Alles</string>

@@ -1926,7 +1926,8 @@
     <string name="image_captions_existing_hint">オフの場合は、新しい画像だけに説明が書かれます。</string>
     <string name="image_captions_use">このモデルを使う</string>
     <string name="older_pictures_title">以前の画像</string>
-    <string name="older_pictures_intro">新しい画像は対象になっています。以前の画像は、ソースごとに取得し直す必要があります。</string>
+    <string name="older_pictures_intro">新しい画像は自動的に対象になります。以前の画像は、ソースごとに取得し直す必要があります。</string>
+    <string name="older_pictures_intro_no_model">以前の画像を取得すると、小さなコピーが作られます。モデルを選ぶと、検索や説明の対象になります。</string>
     <string name="older_pictures_include">以前の画像を含める</string>
     <string name="older_pictures_whole_source">ソース全体を読み直します。時間がかかることがあります。</string>
     <string name="older_pictures_may_miss">サービス側にもう残っていない画像は取得できません。</string>
@@ -1950,7 +1951,7 @@
     <string name="resync_content_pdfs_body">%1$sのPDFを読み直し、足りないテキストを追加します。</string>
     <string name="image_captions_paid">有料サービスでは画像ごとに料金がかかります。</string>
     <string name="image_captions_retry_failed">これらを再試行</string>
-    <string name="image_captions_clear_note">新しい画像には説明が付きません。すでに書かれた説明は残ります。</string>
+    <string name="image_captions_clear_note">オフにすると、新しい画像には説明が付きません。すでに書かれた説明は残ります。</string>
     <string name="older_pictures_one_go">このソースは一度にまとめて読み取られるため、停止できません。</string>
     <string name="resync_read_again">もう一度読み取るもの</string>
     <string name="resync_everything">すべて</string>
