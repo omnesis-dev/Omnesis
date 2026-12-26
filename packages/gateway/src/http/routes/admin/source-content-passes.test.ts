@@ -34,6 +34,7 @@ import {
 } from "../../../data/repositories/SourceRepository.js";
 import {
   cancelContentPass,
+  commitContentPass,
   listContentPasses,
   offerContentPass,
   requestContentPass,
@@ -686,6 +687,41 @@ describe("sources with several hosts", () => {
       await f.resync(id, { mode: "in-place", content: "pictures", deviceId: f.alpha.id }),
     ).toMatchObject({ status: 400, body: { code: "RESYNC_NOT_PER_DEVICE" } });
   });
+
+  test.each([
+    ["pictures", { seen: 3, added: 2, failed: 0 }],
+    // Those the first one wrote are found stored by the second, which adds no more of them.
+    ["pdfs", { seen: 3, added: 6, failed: 0 }],
+  ] as const)(
+    "replicated: a member that takes over a %s pass counts what it reads itself",
+    (content, counts) => {
+      const f = fixture();
+      const id = f.seed(NOTES);
+      requestContentPass(db, id, [""], content);
+      const { requested_at: requestedAt } = db
+        .prepare("SELECT requested_at FROM source_content_passes")
+        .get() as { requested_at: string };
+      const commit = (deviceId: string, at: number, page: Json) =>
+        commitContentPass(db, {
+          sourceId: id,
+          streamId: "",
+          content,
+          requestedAt,
+          deviceId,
+          cursorRow: deviceId,
+          outcome: "running",
+          cursor: { at },
+          seen: 0,
+          added: 0,
+          failed: 0,
+          ...page,
+        });
+      expect(commit(f.alpha.id, 5, { seen: 5, added: 4, failed: 1 })).toBe(true);
+      expect(commit(f.beta.id, 1, { seen: 1, added: 1 })).toBe(true);
+      expect(commit(f.beta.id, 3, { seen: 2, added: 1 })).toBe(true);
+      expect(listContentPasses(db, id)).toMatchObject([{ state: "running", ...counts }]);
+    },
+  );
 
   test("partitioned: each member has its own pass, one member's can be asked for alone", async () => {
     const f = fixture();

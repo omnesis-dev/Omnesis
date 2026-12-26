@@ -272,7 +272,11 @@ export interface ContentPassCommit {
  * Move a pass past a page that is stored. False when the pass is no longer the
  * one that was read. A page always leads to another position while there is
  * more to read, so one that leads to where the pass stands is a page whose
- * answer was lost, sent again: it is counted already.
+ * answer was lost, sent again: it is counted already. A member that takes over
+ * a pass in a replica of its own reads it from the start, so the counts start
+ * anew with its first page. A copy sent since the pass was asked for counts as
+ * added whoever sent it. A document counts only for the member that wrote it,
+ * so the PDFs added before stay in the count.
  */
 export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
   const fence = db
@@ -300,6 +304,7 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
         position,
         commit.deviceId,
       ) !== undefined;
+  const ownReplica = commit.cursorRow !== commit.streamId;
   return (
     db
       .prepare(
@@ -307,7 +312,11 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
            state = $state,
            cursor = CASE WHEN $keep THEN cursor ELSE $cursor END,
            cursor_device_id = CASE WHEN $keep THEN cursor_device_id ELSE $device END,
-           updated_at = $now, seen = seen + $seen, added = added + $added, failed = failed + $failed,
+           updated_at = $now,
+           seen = $seen + CASE WHEN $takesOver AND cursor_device_id != $device THEN 0 ELSE seen END,
+           added = $added + CASE WHEN $takesOver AND cursor_device_id != $device
+                                  AND content = 'pictures' THEN 0 ELSE added END,
+           failed = $failed + CASE WHEN $takesOver AND cursor_device_id != $device THEN 0 ELSE failed END,
            reason = $reason
          WHERE source_id = $source AND device_id = $stream AND content = $content
            AND requested_at = $requested AND whole = 0 AND state IN ('waiting', 'running')`,
@@ -315,6 +324,7 @@ export function commitContentPass(db: Db, commit: ContentPassCommit): boolean {
       .run({
         state: commit.outcome,
         keep: commit.cursor === undefined ? 1 : 0,
+        takesOver: ownReplica && commit.cursor !== undefined ? 1 : 0,
         cursor: position,
         device: commit.deviceId,
         now: new Date().toISOString(),
