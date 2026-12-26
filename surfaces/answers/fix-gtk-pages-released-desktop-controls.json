@@ -1,0 +1,6 @@
+{
+  "journeys": ["desktop-controls"],
+  "notNeeded": {
+    "winui": "The change frees pages the GTK binding kept alive after they closed. The Windows app does not keep them: opening forty pages in the installed app moved its memory from 95 to 97 MB."
+  }
+}

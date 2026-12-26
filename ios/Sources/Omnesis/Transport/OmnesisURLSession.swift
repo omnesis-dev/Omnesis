@@ -7,7 +7,7 @@ import Foundation
 /// `AdminClient`, `SearchClient`, `DeviceSocket`).
 ///
 /// The persisted pairing trust mode is authoritative: system trust uses
-/// `URLSession.shared`, pinned-leaf trust requires a valid fingerprint, and
+/// ``systemTrust``, pinned-leaf trust requires a valid fingerprint, and
 /// malformed pinned state gets a session that rejects every TLS challenge.
 /// Pairings written before the explicit mode key infer pinned trust when a
 /// fingerprint exists and legacy trust otherwise.
@@ -30,6 +30,11 @@ public enum OmnesisURLSession {
     public static let fingerprintKeychainKey = "gateway.fingerprint"
     public static let tlsModeKeychainKey = "gateway.tlsMode"
     public static let urlKeychainKey = "gateway.url"
+
+    /// The session for anything the platform's own trust evaluation covers. It is
+    /// `URLSession.shared` without the HTTP cache; see
+    /// ``Foundation/URLSessionConfiguration/withoutResponseCache()``.
+    static let systemTrust = URLSession(configuration: .default.withoutResponseCache())
 
     /// Lowercase-hex SHA-256 of the leaf cert. 64 hex chars exactly.
     private static let fingerprintPattern = "^[0-9a-fA-F]{64}$"
@@ -170,7 +175,7 @@ public enum OmnesisURLSession {
             (fingerprint == nil ? .legacy : .pinnedLeaf)
         switch mode {
         case .system, .legacy:
-            return URLSession.shared
+            return Self.systemTrust
         case .pinnedKeyStrict:
             guard let host, !host.isEmpty, let spkiFingerprint,
                   spkiFingerprint.range(of: fingerprintPattern, options: .regularExpression) != nil else {

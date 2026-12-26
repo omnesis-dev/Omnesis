@@ -1,7 +1,0 @@
-{
-  "journeys": ["ask"],
-  "notNeeded": {
-    "phones": "Both AgentCoordinator implementations already show the first question before creating a session and restore the draft after a failed send.",
-    "linux-windows": "screens/ask/chat.ts calls transcript.ask before creating the session. The shared Ask screen already draws the confidential shield in green."
-  }
-}
