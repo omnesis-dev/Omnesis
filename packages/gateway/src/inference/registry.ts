@@ -84,6 +84,8 @@ import {
   assemblyAiRequestBody,
 } from "../transcribe/assemblyai-transcriber.js";
 import { detectDialect, isBackendFault } from "../image-search/dialects.js";
+import { probeVision } from "../image-captions/vision-probe.js";
+import { HttpCompleter } from "./http-completer.js";
 import { InferenceHealth } from "./model-health.js";
 import type { OmnesisConfig } from "@omnesis/config";
 
@@ -99,6 +101,9 @@ const PROBE_TIMEOUT_MS = 10_000;
  * slow would refuse a backend that works.
  */
 const TRANSCRIBE_PROBE_TIMEOUT_MS = 60_000;
+
+/** A vision model may load its picture encoder on the first request. */
+const VISION_PROBE_TIMEOUT_MS = 60_000;
 
 /** One second of a quiet 440 Hz tone at 16 kHz, the audio the transcription probe sends. */
 function probePcm(): Float32Array {
@@ -219,6 +224,7 @@ type ChatBackendConfig = ResolvedHttpBackendConfig & { url: string };
 const ROLE_TO_CATALOG_ROLE = {
   embedder: "embed",
   "image-embedder": undefined,
+  "image-captioner": undefined,
   agent: undefined,
   "privacy-reviewer": undefined,
   transcriber: undefined,
@@ -346,11 +352,22 @@ const NATIVE_RUNTIMES: Partial<Record<CapabilityRole, readonly NativeRuntime[]>>
 export const IMAGE_EMBEDDER_BACKEND_REASON =
   "Image search needs a model served by a connected model server that embeds both pictures and text.";
 
+/** Why a value of another kind cannot describe pictures. */
+export const IMAGE_CAPTIONER_BACKEND_REASON =
+  "Image descriptions need a chat model that reads pictures, from a connected model server or AI account.";
+
 /** What a cloud account backend lacks for a role it cannot serve. */
 const MISSING_CAPABILITY: Partial<Record<CapabilityRole, string>> = {
   embedder: "embedding vectors",
   "image-embedder": "picture embedding",
 };
+
+/** Roles whose assignment is refused when the model answers that it cannot do the work. */
+const VETTED_ROLES: ReadonlySet<CapabilityRole> = new Set([
+  "transcriber",
+  "image-embedder",
+  "image-captioner",
+]);
 
 const CLOUD_CAPABLE_ROLES = new Set<CapabilityRole>([
   "agent",
@@ -359,6 +376,7 @@ const CLOUD_CAPABLE_ROLES = new Set<CapabilityRole>([
   "watch-compiler",
   "watch-judge",
   "entailment-verifier",
+  "image-captioner",
 ]);
 
 function asNativeRuntime(role: CapabilityRole, value: string): NativeRuntime | undefined {
@@ -1171,12 +1189,15 @@ export class InferenceRegistry {
         this.backendFetchPolicy(entry.config),
       );
 
-    const verdict = await this.runCapabilityProbe(
-      role,
-      model,
-      send,
-      backendTranscriptionProtocol(entry.config),
-    );
+    const verdict =
+      role === "image-captioner"
+        ? await this.probeCaptioner(key, model)
+        : await this.runCapabilityProbe(
+            role,
+            model,
+            send,
+            backendTranscriptionProtocol(entry.config),
+          );
     // A verdict reached without an answer from the backend is not knowledge
     // about it; it is reported but not kept, so the next verification asks
     // again instead of repeating a timeout from boot for the gateway's life.
@@ -1192,7 +1213,9 @@ export class InferenceRegistry {
   /**
    * Whether an assignment may be written. The image model is asked to embed a
    * picture, and one that cannot is refused, as is anything but an HTTP
-   * backend. For the transcriber, an HTTP backend is asked to transcribe one
+   * backend. A model for image descriptions is asked what two pictures show;
+   * a cloud account's model is asked by the caller, which owns those runtimes.
+   * For the transcriber, an HTTP backend is asked to transcribe one
    * second of audio, and a
    * backend that answers it cannot (no transcription endpoint, an unknown
    * model, a rejected key) is refused with that answer, so the operator learns
@@ -1206,12 +1229,16 @@ export class InferenceRegistry {
     role: CapabilityRole,
     value: AssignmentValue,
   ): Promise<{ ok: true } | { ok: false; reason: string }> {
-    if ((role !== "transcriber" && role !== "image-embedder") || value === null) {
-      return { ok: true };
-    }
+    if (!VETTED_ROLES.has(role) || value === null) return { ok: true };
     const resolved = this.resolveValue(role, value);
     if (role === "image-embedder" && resolved.kind !== "http" && resolved.kind !== "unresolved") {
       return { ok: false, reason: IMAGE_EMBEDDER_BACKEND_REASON };
+    }
+    if (
+      role === "image-captioner" &&
+      !["http", "anthropic", "codex", "claude-code", "unresolved"].includes(resolved.kind)
+    ) {
+      return { ok: false, reason: IMAGE_CAPTIONER_BACKEND_REASON };
     }
     if (resolved.kind !== "http" || !resolved.model) return { ok: true };
     const verdict = await this.verifyModel(resolved.backendKey, resolved.model, role, {
@@ -1223,8 +1250,41 @@ export class InferenceRegistry {
       reason:
         role === "transcriber"
           ? `Backend "${resolved.backendKey}" cannot transcribe with ${resolved.model}: ${verdict.detail}`
-          : `Backend "${resolved.backendKey}" cannot search images with ${resolved.model}: ${verdict.detail}`,
+          : role === "image-captioner"
+            ? `Backend "${resolved.backendKey}" cannot describe pictures with ${resolved.model}: ${verdict.detail}`
+            : `Backend "${resolved.backendKey}" cannot search images with ${resolved.model}: ${verdict.detail}`,
     };
+  }
+
+  /** Show the model two pictures, through the same client that will describe the rest. */
+  private async probeCaptioner(key: string, model: string): Promise<CapabilityVerdict> {
+    const role = "image-captioner";
+    const resolved = this.resolveValue(role, `${key}/${model}`);
+    if (resolved.kind !== "http") {
+      return { role, model, supported: false, detail: IMAGE_CAPTIONER_BACKEND_REASON };
+    }
+    try {
+      const verdict = await probeVision(
+        new HttpCompleter({
+          baseUrl: resolved.url,
+          apiPathPrefix: resolved.apiPathPrefix,
+          model,
+          apiKey: this.getBackendApiKey(key),
+          allowRemoteInference: resolved.allowRemoteInference,
+          confidential: resolved.confidential,
+          protocol: resolved.protocol,
+          modelControls: resolved.modelControls,
+          modelBehavior: resolved.modelBehavior,
+          timeoutMs: VISION_PROBE_TIMEOUT_MS,
+        }),
+      );
+      return verdict.sees
+        ? { role, model, supported: true, detail: "the model named the colours of test pictures" }
+        : { role, model, supported: false, detail: verdict.detail };
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      return { role, model, supported: false, detail, inconclusive: true };
+    }
   }
 
   /**
@@ -1650,6 +1710,7 @@ export class InferenceRegistry {
         if (role === "transcriber") return input.has("audio") && output.has("text");
         if (role === "ocr") return (input.has("image") || input.has("pdf")) && output.has("text");
         if (role === "embedder") return input.has("text") && output.has("text");
+        if (role === "image-captioner") return input.has("image") && output.has("text");
         if (role === "image-embedder") return input.has("image") && input.has("text");
         if (!input.has("text") || !output.has("text")) return false;
         if (

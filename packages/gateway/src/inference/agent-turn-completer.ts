@@ -2,19 +2,16 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { randomUUID } from "node:crypto";
-import { classifyAgentTurn, type ChatBackend, type TurnInput } from "@omnesis/agent";
-import type { AgentMessageEndEvent, CompleteCapability } from "@omnesis/core";
-import type { HttpCompletion } from "./http-completer.js";
+import { classifyAgentTurn, type ChatBackend } from "@omnesis/agent";
+import { imageDataUrl, type HttpCompletion } from "./http-completer.js";
+import type { AgentMessageEndEvent, CompleteCapability, CompletionOptions } from "@omnesis/core";
 
-interface AgentTurnCompletionOptions {
-  /** Agent runtimes expose no hard output-token cap or temperature control. */
-  maxTokens?: number;
-  temperature?: number;
-  /** Applied to the completed text; does not reduce upstream token usage. */
-  stop?: readonly string[];
-  images?: TurnInput["images"];
-  signal?: AbortSignal;
-}
+/**
+ * Agent runtimes expose no hard output-token cap or temperature control, so
+ * both are ignored, and `stop` applies to the completed text without reducing
+ * upstream token usage.
+ */
+type AgentTurnCompletionOptions = CompletionOptions;
 
 /**
  * A fresh, tool-free agent turn for single-shot inference, over a subscription
@@ -100,7 +97,9 @@ export class AgentTurnCompleter implements CompleteCapability {
         tools: [],
         systemPrompt: "Complete the user's request directly. Return only the requested output.",
         userMessage: prompt,
-        ...(opts?.images ? { images: opts.images } : {}),
+        ...(opts?.images?.length
+          ? { images: opts.images.map((image) => ({ url: imageDataUrl(image) })) }
+          : {}),
       },
       signal,
     )) {

@@ -49,6 +49,25 @@ export class ImageUnreadableError extends Error {
   }
 }
 
+/** A picture sent beside a prompt. */
+export interface CompletionImage {
+  bytes: Uint8Array;
+  mimeType: string;
+}
+
+export interface CompletionOptions {
+  maxTokens?: number;
+  temperature?: number;
+  stop?: readonly string[];
+  /**
+   * Pictures the prompt is about, placed before it. Only a backend whose model
+   * reads pictures can answer; a local GGUF provider rejects the call.
+   */
+  images?: readonly CompletionImage[];
+  /** Stops the call, and the request behind it where the backend can. */
+  signal?: AbortSignal;
+}
+
 /**
  * Single-shot text completion — prompt in, text out. The generic contract for
  * the non-conversational model calls Omnesis makes internally: the entailment
@@ -61,14 +80,7 @@ export class ImageUnreadableError extends Error {
 export interface CompleteCapability {
   readonly name: string;
   readonly modelId: string;
-  complete(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-    },
-  ): Promise<string>;
+  complete(prompt: string, opts?: CompletionOptions): Promise<string>;
   /**
    * Like `complete`, but also returns the token usage the backend reported
    * (null when it reports none). Optional — HTTP-backed implementations
@@ -77,11 +89,7 @@ export interface CompleteCapability {
    */
   completeWithUsage?(
     prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-    },
+    opts?: CompletionOptions,
   ): Promise<{ text: string; usage: { promptTokens: number; completionTokens: number } | null }>;
   dispose(): Promise<void>;
 }
@@ -262,6 +270,7 @@ export interface EntailCapability {
 export type CapabilityRole =
   | "embedder"
   | "image-embedder"
+  | "image-captioner"
   | "agent"
   | "privacy-reviewer"
   | "transcriber"
@@ -276,6 +285,7 @@ export type CapabilityRole =
 export const CAPABILITY_ROLES = [
   "embedder",
   "image-embedder",
+  "image-captioner",
   "agent",
   "privacy-reviewer",
   "transcriber",
@@ -297,6 +307,7 @@ export const CODEX_SUPPORTED_ROLES: readonly CapabilityRole[] = [
   "watch-judge",
   "entailment-verifier",
   "ocr",
+  "image-captioner",
 ];
 
 /** Roles served by Claude Code turns: the same chat, judgement and vision roles. */
@@ -382,6 +393,14 @@ export const CAPABILITY_METADATA: Readonly<Record<CapabilityRole, CapabilityMeta
     description:
       "Finds photos and picture attachments by what they show. Reads the small copies your gateway keeps, with a model that understands both pictures and words. Text search works the same with or without it.",
     icon: "image",
+    section: "core",
+  },
+  "image-captioner": {
+    role: "image-captioner",
+    title: "Image descriptions",
+    description:
+      "Writes a short description of each photo and picture attachment, so text search and the assistant can use what it shows. Reads the small copies your gateway keeps, with a chat model that understands pictures.",
+    icon: "captions",
     section: "core",
   },
   // Interactive cognition: reasoning over the corpus in response to a person,

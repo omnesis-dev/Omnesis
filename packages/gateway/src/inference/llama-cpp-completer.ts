@@ -12,7 +12,7 @@
  * backend to the role instead, which keeps generation off this process.
  */
 
-import { createLogger, type CompleteCapability } from "@omnesis/core";
+import { createLogger, type CompleteCapability, type CompletionOptions } from "@omnesis/core";
 import { getLlamaModule } from "../llama-instance.js";
 import { loadLlamaModel, releaseLlamaModel } from "../llama-models.js";
 import type { LlamaCompletion, LlamaContext, LlamaModel } from "node-llama-cpp";
@@ -40,14 +40,8 @@ export class LlamaCppCompleter implements CompleteCapability {
     this.unloadTimeoutMs = opts?.unloadTimeoutMs ?? 60_000;
   }
 
-  async complete(
-    prompt: string,
-    opts?: {
-      maxTokens?: number;
-      temperature?: number;
-      stop?: readonly string[];
-    },
-  ): Promise<string> {
+  async complete(prompt: string, opts?: CompletionOptions): Promise<string> {
+    if (opts?.images?.length) throw new Error("A local GGUF completion model takes no pictures");
     await this.ensureLoaded();
     this.resetUnloadTimer();
     if (!this.completion) throw new Error("completion model not loaded");
