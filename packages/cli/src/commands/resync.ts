@@ -43,6 +43,13 @@ const CONTENT_NAMES: Readonly<Record<ResyncContent, string>> = {
   pdfs: "PDFs",
 };
 
+/** What a resync limited to a content can miss, after the sentence that says it was limited. */
+const MISSING: Readonly<Record<ResyncContentNote, string>> = {
+  "whole-source": "",
+  "may-miss-expired": " Files the service no longer keeps cannot be read again.",
+  "may-miss-inline": " Pictures placed inside the text of a message can be missed.",
+};
+
 /**
  * The slice the gateway sent back to the start before it sent the sync: the
  * whole source, one device's stream (a partitioned source), or one device's
@@ -191,9 +198,7 @@ function resyncSummary(
     const files = CONTENT_NAMES[body.content];
     if (!body.narrow)
       return `Its ${files} cannot be read alone, so everything is read again in place. Nothing was deleted.`;
-    const missing =
-      note === "may-miss-expired" ? " Files the service no longer keeps cannot be read again." : "";
-    return `Only its ${files} are read; nothing was deleted.${missing}`;
+    return `Only its ${files} are read; nothing was deleted.${note ? MISSING[note] : ""}`;
   }
   if (appliedMode(body) === "from-scratch") {
     return body.scope === "source"
