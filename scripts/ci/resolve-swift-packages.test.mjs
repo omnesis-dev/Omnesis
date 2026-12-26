@@ -25,6 +25,12 @@ error: Failed to clone repository https://github.com/apple/swift-asn1.git:
     fatal: unable to access 'https://github.com/apple/swift-asn1.git/': The requested URL returned error: ${code}
 `;
 
+/** What SwiftPM prints when a clone in its shared cache is gone by the time it reads it. */
+const MISSING_CLONE = `Fetching https://github.com/apple/swift-asn1.git
+Fetching https://github.com/swhitty/SwiftDraw.git
+error: Git command 'git -C /Users/runner/Library/Caches/org.swift.swiftpm/repositories/SwiftDraw-418747c2 config --get remote.origin.url' failed: fatal: cannot change to '/Users/runner/Library/Caches/org.swift.swiftpm/repositories/SwiftDraw-418747c2': No such file or directory
+`;
+
 const RESOLVED = `Computed https://github.com/apple/swift-asn1.git at 1.7.4 (0.41s)
 Working copy of https://github.com/apple/swift-asn1.git resolved at 1.7.4
 `;
@@ -93,6 +99,18 @@ describe("scripts/ci/resolve-swift-packages.sh", () => {
     });
   }
 
+  test("retries when a clone is missing from SwiftPM's cache", () => {
+    const result = run([
+      { status: 1, output: MISSING_CLONE },
+      { status: 0, output: RESOLVED },
+    ]);
+    expect(result.status).toBe(0);
+    expect(result.calls).toHaveLength(2);
+    expect(result.stdout).toContain(
+      "::warning::A clone was missing from SwiftPM's cache while SwiftPM resolved ios (attempt 1 of 3)",
+    );
+  });
+
   test("retries once for each configured delay, then fails with SwiftPM's status", () => {
     const result = run(
       [403, 429, 502].map((code) => ({ status: 1, output: refused(code) })),
@@ -101,11 +119,12 @@ describe("scripts/ci/resolve-swift-packages.sh", () => {
     expect(result.calls).toHaveLength(3);
     expect(result.status).toBe(1);
     expect(result.stdout).toContain(
-      "::error::The git host still answered HTTP 502 after 3 attempts to resolve the packages in ios.",
+      "::error::The git host answered HTTP 502 on the last of 3 attempts to resolve the packages in ios.",
     );
   });
 
   for (const [name, output] of [
+    ["a missing package directory", "error: cannot change to 'ios': No such file or directory\n"],
     ["a missing repository", refused(404)],
     ["an authentication error", refused(401)],
     [

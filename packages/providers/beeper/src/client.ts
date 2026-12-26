@@ -3,17 +3,17 @@
 
 /**
  * A thin, read-only client for the Beeper Client API: the local HTTP API that
- * Beeper Desktop and Beeper Server serve, by default on port 23373 of the
- * machine they run on.
+ * Beeper Desktop and Beeper Server serve on the machine they run on, Desktop by
+ * default on port 23373.
  *
  * The API can also send, edit and delete messages, react, archive chats and
  * log bridges in and out. This client cannot: {@link BeeperClient.get} is its
  * only way to the network, it issues `GET` and nothing else, and it refuses a
  * path outside {@link READ_PATHS} whatever the caller asks. That is the whole
- * guarantee. Sign-in asks Beeper for the `read` scope alone, but Beeper's
+ * guarantee. Beeper Desktop is asked for the `read` scope alone, but its
  * approval page lets the user allow sensitive actions as well (which grants
- * `read write`), so nothing here
- * relies on the token being unable to write.
+ * `read write`), and Beeper Server's only token always reads and writes, so
+ * nothing here relies on the token being unable to write.
  */
 
 import { SyncError } from "@omnesis/types";
@@ -54,9 +54,21 @@ export const READ_PATHS: readonly RegExp[] = [
   /^\/v1\/messages\/search$/,
 ];
 
+/** A token and the server it belongs to. */
+export interface BeeperCredential {
+  token: string;
+  /** Where that server answers; the client's own address when left out. */
+  baseUrl?: string;
+}
+
 /** Where the bearer token comes from: a stored grant, or one held in memory during sign-in. */
 export interface TokenSource {
-  accessToken(): Promise<string>;
+  /**
+   * Read on every request. The address comes with the token because a new
+   * sign-in can move an account from one Beeper to another, and a token must
+   * never go to a server it was not issued by.
+   */
+  credential(): Promise<BeeperCredential>;
   /**
    * Called when Beeper answered 401 to this token. Beeper issues no refresh
    * token, so there is nothing to renew: the source records the refusal so the
@@ -72,19 +84,20 @@ export interface BeeperClientOptions {
 }
 
 export const OPEN_BEEPER_REMEDIATION: SyncRemediation = {
-  summary: "Open Beeper Desktop",
+  summary: "Open Beeper Desktop, or start Beeper Server",
   steps: [
-    "Beeper answers only while Beeper Desktop (or Beeper Server) is running on the collector's machine. Open it and leave it running.",
-    "In Beeper Desktop, check that the API is on under Settings, Integrations.",
+    "Beeper answers only while Beeper Desktop or Beeper Server is running on the collector's machine. Start it and leave it running.",
+    "In Beeper Desktop, check that the API is on under Settings, Integrations. For Beeper Server, `beeper targets status` says whether it is reachable.",
     "The next sync continues where this one stopped.",
   ],
   restartRequired: false,
 };
 
 export const REAUTH_REMEDIATION: SyncRemediation = {
-  summary: "Approve Omnesis in Beeper again",
+  summary: "Sign in to Beeper again",
   steps: [
-    "Run `omnesis sources reauth beeper:<account>` on the collector, or choose Reconnect on the Sources page, and approve the request in Beeper Desktop.",
+    "Run `omnesis sources reauth beeper:<account>` on the collector, or choose Reconnect on the Sources page.",
+    "With Beeper Desktop, approve the request in the app. With Beeper Server, paste the token it uses now.",
   ],
   restartRequired: false,
 };
@@ -93,7 +106,7 @@ export const REAUTH_REMEDIATION: SyncRemediation = {
 export function beeperNotRunningError(baseUrl: string, cause?: unknown): SyncError {
   return new SyncError(
     "transient",
-    `Beeper is not answering at ${baseUrl}. Open Beeper Desktop on this machine.`,
+    `Beeper is not answering at ${baseUrl}. Check that Beeper Desktop or Beeper Server is running.`,
     { remediation: OPEN_BEEPER_REMEDIATION, cause },
   );
 }
@@ -264,7 +277,13 @@ export class BeeperClient {
     signal: AbortSignal | undefined,
     opts: { anonymous?: boolean; missingIsUndefined?: boolean } = {},
   ): Promise<unknown> {
-    const url = new URL(this.baseUrl + path);
+    let credential: BeeperCredential | undefined;
+    if (!opts.anonymous) {
+      if (!this.tokens) throw new Error("This Beeper client holds no token");
+      credential = await this.tokens.credential();
+    }
+    const baseUrl = credential?.baseUrl ?? this.baseUrl;
+    const url = new URL(baseUrl + path);
     // Checked on the path the request will really go to: URL parsing resolves
     // a `.` or `..` segment, and a chat id comes from the server.
     if (path !== url.pathname || !READ_PATHS.some((allowed) => allowed.test(url.pathname))) {
@@ -273,12 +292,7 @@ export class BeeperClient {
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
 
     const headers: Record<string, string> = { Accept: "application/json" };
-    let token: string | undefined;
-    if (!opts.anonymous) {
-      if (!this.tokens) throw new Error("This Beeper client holds no token");
-      token = await this.tokens.accessToken();
-      headers.Authorization = `Bearer ${token}`;
-    }
+    if (credential) headers.Authorization = `Bearer ${credential.token}`;
     const timeout = AbortSignal.timeout(this.requestTimeoutMs);
     const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
@@ -293,7 +307,7 @@ export class BeeperClient {
       });
     } catch (err) {
       if (signal?.aborted) throw err;
-      throw beeperNotRunningError(this.baseUrl, err);
+      throw beeperNotRunningError(baseUrl, err);
     }
 
     if (res.status === 404 && opts.missingIsUndefined) {
@@ -302,8 +316,8 @@ export class BeeperClient {
       return undefined;
     }
     if (!res.ok) {
-      if (res.status === 401 && token !== undefined) {
-        await this.tokens?.rejected(token).catch(() => undefined);
+      if (res.status === 401 && credential) {
+        await this.tokens?.rejected(credential.token).catch(() => undefined);
       }
       throw await httpFailure(res);
     }

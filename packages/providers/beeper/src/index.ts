@@ -12,7 +12,7 @@ import { DEFAULT_HISTORY_DAYS } from "./types.js";
 import type { DocumentEventProfile } from "@omnesis/source-sdk";
 
 export { BeeperClient, DEFAULT_BASE_URL, READ_PATHS } from "./client.js";
-export type { TokenSource } from "./client.js";
+export type { BeeperCredential, TokenSource } from "./client.js";
 export { BeeperSource } from "./source.js";
 export { normalizeChat, networkTag } from "./normalizer.js";
 export { accountKey, sourcesFor } from "./provider.js";
@@ -198,11 +198,8 @@ export default defineProvider<BeeperContext>({
   async createContext({ accountId, host }) {
     const id = String(accountId);
     const configDir = host?.configDir;
-    // The address Beeper answered at when the account signed in.
     const grant = await readGrant(id, configDir).catch(() => null);
-    const client = new BeeperClient(new StoredTokens(id, configDir), {
-      ...(grant?.base_url ? { baseUrl: grant.base_url } : {}),
-    });
+    const client = new BeeperClient(new StoredTokens(id, configDir));
     return {
       accountId: id,
       configDir,
@@ -225,7 +222,7 @@ export default defineProvider<BeeperContext>({
       id: "beeper",
       name: "Chats via Beeper",
       description:
-        "A chat network connected in Beeper (LinkedIn, Instagram, Messenger, WhatsApp and more), read from the Beeper app's local API. Each network is a source of its own; each chat's day is one searchable conversation",
+        "A chat network connected in Beeper (LinkedIn, Instagram, Messenger, WhatsApp and more), read from Beeper Desktop or Beeper Server's local API. Each network is a source of its own; each chat's day is one searchable conversation",
       unitName: "conversations",
       icon: beeperIcon,
       defaultSyncInterval: "15m",

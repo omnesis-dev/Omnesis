@@ -7,11 +7,11 @@
  * which account it belongs to.
  *
  * Beeper issues no refresh token, so there is nothing to renew. The user picks
- * how long an approval lasts on Beeper's approval page. A grant ends
+ * how long an approval lasts on Beeper Desktop's approval page. A grant ends
  * in one of two ways, and both are recorded here so the account's state can be
  * read without a request: the server named an expiry at sign-in and it passed,
  * or Beeper answered 401 to the token (the user removed Omnesis from Beeper's
- * approved connections, or signed out of Beeper).
+ * approved connections, signed out of Beeper, or set Beeper Server up again).
  */
 
 import {
@@ -23,18 +23,23 @@ import {
 import { SyncError } from "@omnesis/types";
 import { REAUTH_REMEDIATION } from "./client.js";
 import type { ConnectionState } from "@omnesis/source-sdk";
-import type { TokenSource } from "./client.js";
+import type { BeeperCredential, TokenSource } from "./client.js";
 import type { TokenSet } from "./oauth.js";
 
 const log = createLogger("provider:beeper");
 
 export const BEEPER_FILE_KEY = "beeper";
 
+/** Which Beeper an account signed in to, and so how: an approval in the app, or a pasted token. */
+export type BeeperKind = "desktop" | "server";
+
 /** What one account keeps on disk. Every value is a string for the shared secret-file helpers. */
 export interface StoredGrant {
   /** Where this account's Beeper answers, as it was at sign-in. */
   base_url: string;
   access_token: string;
+  /** Which Beeper issued the token; absent means Desktop. */
+  beeper_kind?: string;
   client_id?: string;
   expires_at?: string;
   scope?: string;
@@ -54,6 +59,7 @@ export function grantFromTokens(
   tokens: TokenSet,
   base: {
     base_url: string;
+    beeper_kind?: BeeperKind;
     client_id?: string;
     label?: string;
     beeper_account?: string;
@@ -64,6 +70,7 @@ export function grantFromTokens(
   return {
     base_url: base.base_url,
     access_token: tokens.accessToken,
+    ...(base.beeper_kind ? { beeper_kind: base.beeper_kind } : {}),
     ...(base.client_id ? { client_id: base.client_id } : {}),
     ...(tokens.expiresAt !== undefined
       ? { expires_at: new Date(tokens.expiresAt).toISOString() }
@@ -142,14 +149,14 @@ export class StoredTokens implements TokenSource {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async accessToken(): Promise<string> {
+  async credential(): Promise<BeeperCredential> {
     const grant = await readGrant(this.accountId, this.configDir);
     if (!grant) throw reauthError("No Beeper sign-in is stored for this account.");
     if (grant.rejected_at) throw reauthError("Beeper refused this account's token.");
     if (grant.expires_at && Date.parse(grant.expires_at) <= this.now()) {
       throw reauthError("Beeper's token for this account has expired.");
     }
-    return grant.access_token;
+    return { token: grant.access_token, baseUrl: grant.base_url };
   }
 
   async rejected(token: string): Promise<void> {
@@ -169,8 +176,8 @@ export class StoredTokens implements TokenSource {
 export class MemoryTokens implements TokenSource {
   constructor(public readonly tokens: TokenSet) {}
 
-  accessToken(): Promise<string> {
-    return Promise.resolve(this.tokens.accessToken);
+  credential(): Promise<BeeperCredential> {
+    return Promise.resolve({ token: this.tokens.accessToken });
   }
 
   rejected(): Promise<void> {

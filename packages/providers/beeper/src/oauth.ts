@@ -3,7 +3,9 @@
 
 /**
  * OAuth 2 Authorization Code with PKCE against the authorization server
- * Beeper serves beside its API. A public client registers itself for exactly
+ * Beeper Desktop serves beside its API. Beeper Server serves the same endpoints
+ * and registers a client, but has no screen to approve a request on, so its
+ * sign-in never comes here. A public client registers itself for exactly
  * the redirect one sign-in uses, the user approves it in Beeper, and the code
  * is exchanged for a bearer token.
  *
