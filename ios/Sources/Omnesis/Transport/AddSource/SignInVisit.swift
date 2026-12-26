@@ -28,13 +28,7 @@ final class SignInVisit {
         case back
     }
 
-    private(set) var phase: Phase {
-        didSet { Self.isPageOpen = phase == .open }
-    }
-
-    /// Whether a provider's page is over the app now, for what would open
-    /// itself on top of it. Only one can be.
-    private(set) static var isPageOpen = false
+    private(set) var phase: Phase
 
     /// Called once, with a code or a refusal.
     @ObservationIgnored var onReturn: (SignInReturn) -> Void = { _ in }

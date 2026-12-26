@@ -238,7 +238,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     private func waitForAccount() {
         XCTAssertTrue(
             element(containing: "Example Files (\(Self.account)) added.").waitForExistence(timeout: 60),
-            "the app does not say that the account was added"
+            "the app does not say that the account was added:\n\(app.debugDescription)"
         )
     }
 

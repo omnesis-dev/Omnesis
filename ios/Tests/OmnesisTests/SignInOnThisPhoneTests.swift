@@ -118,10 +118,8 @@ final class SignInOnThisPhoneTests: XCTestCase {
     func testClosingThePageKeepsTheSignInGoing() async throws {
         let (signIn, run) = await started(record(state: "s-1"))
         await open(signIn)
-        XCTAssertTrue(SignInVisit.isPageOpen)
         browser.end()
         await wait("the page to be closed") { signIn.visit.phase == .closed }
-        XCTAssertFalse(SignInVisit.isPageOpen)
         XCTAssertFalse(gateway.calls.contains { $0.hasPrefix("cancel") })
         await open(signIn)
         XCTAssertEqual(browser.opened.count, 2)

@@ -126,7 +126,7 @@ extension HomeView {
                 pushPending: router.pendingTarget != nil,
                 pushRoutedMeanwhile: router.consumedSince(lookupStartedAt),
                 capturePending: privacyApprovalCapturePending,
-                signInPageOpen: SignInVisit.isPageOpen
+                settingUpSource: SetupInProgress.isAny
             )
         )
     }

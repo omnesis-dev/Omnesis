@@ -17,7 +17,7 @@ final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
         pushPending: Bool = false,
         pushRoutedMeanwhile: Bool = false,
         capturePending: Bool = false,
-        signInPageOpen: Bool = false
+        settingUpSource: Bool = false
     )
         -> Bool {
         PrivacyApprovalAutoOpenPolicy.shouldPresent(
@@ -28,7 +28,7 @@ final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
                 pushPending: pushPending,
                 pushRoutedMeanwhile: pushRoutedMeanwhile,
                 capturePending: capturePending,
-                signInPageOpen: signInPageOpen
+                settingUpSource: settingUpSource
             )
         )
     }
@@ -62,10 +62,10 @@ final class PrivacyApprovalAutoOpenPolicyTests: XCTestCase {
         XCTAssertFalse(shouldPresent(capturePending: true))
     }
 
-    /// Coming back from another app with a code must find the provider's page
-    /// still there, not a review in its place.
-    func testAnOpenSignInPageStays() {
-        XCTAssertFalse(shouldPresent(signInPageOpen: true))
+    /// Coming back from another app with a code must find the sign-in still
+    /// there, not a review in its place.
+    func testASourceBeingSetUpStays() {
+        XCTAssertFalse(shouldPresent(settingUpSource: true))
     }
 
     func testNothingIsOpenedOverSomethingAlreadyPresented() {

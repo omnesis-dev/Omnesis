@@ -238,8 +238,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ios-live-gateway-logs-${{ github.run_attempt }}
-          # Upload only synthetic process logs, never tokens, config or databases.
-          path: ${{ env.OMNESIS_CONFIG_DIR }}/logs/*.log
+          # Upload only synthetic process logs and the app's screens on that
+          # data, never tokens, config or databases.
+          path: |
+            ${{ env.OMNESIS_CONFIG_DIR }}/logs/*.log
+            /tmp/omnesis-snapshots/live-*.png
           if-no-files-found: ignore
           retention-days: 7
 

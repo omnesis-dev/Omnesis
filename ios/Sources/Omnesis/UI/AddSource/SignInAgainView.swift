@@ -324,7 +324,7 @@ private struct SignInAgainSheet: ViewModifier {
     @Environment(AppStore.self) private var store
 
     func body(content: Content) -> some View {
-        content.sheet(item: $group) { group in
+        content.sheet(item: $group, onDismiss: { store.notificationRouter.approvalAvailable() }) { group in
             if let gateway = store.admin {
                 SignInAgainView(
                     flow: SignInAgainFlow(group: group, deviceName: store.hostName(group.deviceId), gateway: gateway) {
