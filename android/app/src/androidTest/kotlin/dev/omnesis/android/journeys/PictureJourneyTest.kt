@@ -8,9 +8,11 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onFirst
@@ -55,13 +57,14 @@ class PictureJourneyTest : JourneyTest() {
         shows("3 small copies kept. Choose a model to search them.")
 
         tapNode(hasText("far-pictures"))
-        tap(FAR_PICTURES)
+        // Its name does not say that it reads pictures, so the page does not list it.
+        typeModel("scripted-pictures")
         shows("Send small copies of your pictures to ${stage.recipient}?")
         inDialog("Cancel")
         goes("Send small copies of your pictures to")
         assertFalse("a cancelled model is in use", onScreen(hasText("0 of 3 pictures searchable", substring = true)))
 
-        tap(FAR_PICTURES)
+        tapNode(useTyped)
         inDialog("Send copies and use")
         shows("0 of 3 pictures searchable")
         stage.holdEmbedding(false)
@@ -204,6 +207,16 @@ class PictureJourneyTest : JourneyTest() {
         compose.onAllNodes(hasTestTag(tag)).onFirst().performTextInput(text)
     }
 
+    /** Names a model of the open provider by hand, and uses it. */
+    private fun typeModel(id: String) {
+        val field = hasContentDescription("Model id") and hasSetTextAction()
+        tapNode(field)
+        compose.onAllNodes(field).onFirst().performTextInput(id)
+        tapNode(useTyped)
+    }
+
+    private val useTyped = hasText("Use this model") and hasClickAction() and isEnabled()
+
     private fun shows(text: String, timeoutMs: Long = STEP_TIMEOUT_MS) =
         waitFor(hasText(text, substring = true), "“$text” never appeared", timeoutMs)
 
@@ -218,7 +231,6 @@ class PictureJourneyTest : JourneyTest() {
         hasText(text, substring = true) or hasAnyDescendant(hasText(text, substring = true))
 
     private companion object {
-        const val FAR_PICTURES = "model-option-far-pictures/scripted-pictures"
         const val ALBUM_ROW = "models.olderPictures.example-album:local"
         const val SCANS_ROW = "models.olderPictures.example-scans:local"
     }

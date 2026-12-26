@@ -31,15 +31,18 @@ final class PictureJourneyUITests: JourneyUITestCase {
         expect("3 small copies kept. Choose a model to search them.")
 
         open(provider: "far-pictures")
-        let model = app.buttons["scripted-pictures"].firstMatch
-        press(model, "the picture model")
+        // Its name does not say that it reads pictures, so the page does not list it.
+        let named = app.textFields["Model id"]
+        press(named, "the field for a model's id")
+        named.typeText("scripted-pictures")
+        press(useThisModel, "Use this model")
         let question = app.alerts["Send small copies of your pictures to \(stage.recipient)?"]
         XCTAssertTrue(question.waitForExistence(timeout: 30), "nothing was asked before pictures leave")
         question.buttons["Cancel"].tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 10), "Cancel left the question up")
-        XCTAssertFalse(model.isSelected, "a cancelled model is in use")
+        XCTAssertEqual(named.value as? String, "scripted-pictures", "Cancel left the provider's page")
 
-        press(model, "the picture model")
+        press(useThisModel, "Use this model")
         XCTAssertTrue(question.waitForExistence(timeout: 30), "the second press asked nothing")
         question.buttons["Send copies and use"].tap()
         expect("0 of 3 pictures searchable")
@@ -56,7 +59,7 @@ final class PictureJourneyUITests: JourneyUITestCase {
         let existing = app.switches["Describe the 3 existing pictures too"]
         XCTAssertTrue(existing.waitForExistence(timeout: 10), "the pictures already kept are not offered")
         XCTAssertEqual(existing.value as? String, "1", "they are left out unless asked for")
-        app.buttons["Use this model"].firstMatch.tap()
+        useThisModel.tap()
 
         expect("1 of 3 pictures described")
         try stage.describe()
@@ -186,6 +189,12 @@ final class PictureJourneyUITests: JourneyUITestCase {
         let row = app.buttons["models.\(role)"]
         press(row, "the \(role) row")
         XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 30), "the \(role) row opened nothing")
+    }
+
+    /// The one that can be pressed: a provider's page keeps its own, off until an
+    /// id is typed, under the question about a listed model.
+    private var useThisModel: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == 'Use this model' AND enabled == true")).firstMatch
     }
 
     private func open(provider: String) {
