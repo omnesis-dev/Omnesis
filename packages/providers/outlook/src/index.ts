@@ -198,6 +198,7 @@ export default defineProvider<MicrosoftContext>({
       catalogRank: 100,
       readsAttachments: true,
       documentPreviews: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [
         { regex: "outlook\\.live\\.com/mail/\\d+/id/([^/]+)" },
         { regex: "outlook\\.office365\\.com/mail/.*?/id/([^/]+)" },
@@ -245,7 +246,10 @@ export default defineProvider<MicrosoftContext>({
           },
         );
         return withFilterLists(
-          { sync: (cursor) => source.sync(validateOutlookEmailCursor(cursor)) },
+          {
+            sync: (cursor) => source.sync(validateOutlookEmailCursor(cursor)),
+            syncContent: (cursor, options) => source.syncContent(cursor, options),
+          },
           { [OUTLOOK_EMAIL_FOLDER_FIELD]: () => source.listFolderItems() },
         );
       },
@@ -257,6 +261,7 @@ export default defineProvider<MicrosoftContext>({
       unitName: "files",
       readsAttachments: true,
       documentPreviews: true,
+      contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [
         // OneDrive personal web links, e.g.
         // https://onedrive.live.com/?id=<itemId>&cid=<driveId> and the
@@ -317,7 +322,10 @@ export default defineProvider<MicrosoftContext>({
             pictures: host?.pictures,
           },
         );
-        return { sync: (cursor) => source.sync(validateOneDriveCursor(cursor)) };
+        return {
+          sync: (cursor) => source.sync(validateOneDriveCursor(cursor)),
+          syncContent: (cursor, options) => source.syncContent(cursor, options),
+        };
       },
     },
     {

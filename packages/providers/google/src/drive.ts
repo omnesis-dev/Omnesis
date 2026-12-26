@@ -7,10 +7,12 @@ type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 import {
   createLogger,
   computeContentHash,
+  extractionContentState,
   extractEmailsFromText,
   extractPhonesFromText,
   resolveAttachmentConfig,
   shouldExtractAttachment,
+  isFileOfContent,
   resolveEffectiveMimeType,
   fileKindName,
 } from "@omnesis/core";
@@ -25,6 +27,7 @@ import {
   settleMultipartOutcomes,
   tooLargeFileCount,
   readAttachmentWithPicture,
+  canReadContent,
 } from "@omnesis/source-sdk";
 import { SourceId, ProviderId, isTransientSyncError, renderTextParts } from "@omnesis/types";
 import {
@@ -57,8 +60,15 @@ import type {
   SyncResult,
   SyncOptions,
   SourcePictures,
+  ContentPassPage,
 } from "@omnesis/source-sdk";
-import type { DocumentInput, FilterListItem, PersonMention, SyncIssue } from "@omnesis/types";
+import type {
+  DocumentInput,
+  FilterListItem,
+  PersonMention,
+  ResyncContent,
+  SyncIssue,
+} from "@omnesis/types";
 
 const log = createLogger("source:google-drive");
 
@@ -118,6 +128,12 @@ export function isDriveSyncCursor(v: unknown): v is DriveSyncCursor {
   const c = v as Record<string, unknown>;
   return c.phase === "bootstrap" || c.phase === "incremental";
 }
+
+/** What a resync limited to some content adds to the listing query. */
+const CONTENT_QUERY: Record<ResyncContent, string> = {
+  pictures: "mimeType contains 'image/'",
+  pdfs: "mimeType = 'application/pdf'",
+};
 
 const validateDriveSyncCursor = makeCursorValidator(isDriveSyncCursor);
 
@@ -251,6 +267,11 @@ const DRIVE_FILE_KINDS: Record<string, string> = {
   "application/vnd.google-apps.spreadsheet": "Google Sheet",
   "application/vnd.google-apps.presentation": "Google Slides",
 };
+
+function isDriveFileOf(file: drive_v3.Schema$File, content: ResyncContent): boolean {
+  if (!file.name || !file.mimeType) return false;
+  return isFileOfContent(resolveEffectiveMimeType(file.name, file.mimeType), content);
+}
 
 function friendlyTypeName(mimeType: string): string {
   return fileKindName(mimeType, DRIVE_FILE_KINDS);
@@ -419,6 +440,66 @@ export class GoogleDriveSource {
     }
   }
 
+  /**
+   * One page of a resync limited to pictures or PDFs: only files of that type
+   * are listed, and downloaded. The walk keeps a position of its own, of the
+   * shape the first sync's has, and leaves the source's cursor alone.
+   */
+  async syncContent(
+    cursor: SyncCursor | null,
+    { content, signal }: { content: ResyncContent; signal: AbortSignal },
+  ): Promise<ContentPassPage> {
+    const readable = canReadContent(content, {
+      attachmentConfig: this.attachmentConfig,
+      extractAttachment: this.extractAttachment,
+      pictures: this.pictures,
+    });
+    if (!readable) return { documents: [], cursor: {}, hasMore: false, seen: 0, failed: 0 };
+    try {
+      const state = validateDriveSyncCursor(cursor) ?? { phase: "bootstrap" };
+      const { res, q, pageToken, relisted } = await this.listFilesPage(
+        state,
+        CONTENT_QUERY[content],
+      );
+      const done = relisted ? new Set<string>() : readPageDone(state.pageDone);
+      const files = (res.data.files ?? []).filter(
+        (file) => !!file.id && !done.has(file.id) && isDriveFileOf(file, content),
+      );
+      const { outcomes, taken } = await readWithinBudget(
+        files,
+        (file) => {
+          signal.throwIfAborted();
+          return this.fetchAndNormalize(file, content);
+        },
+        multipartOutcomeBytes,
+        { maxBytes: this.pageDocumentBytes, concurrency: GOOGLE_FETCH_CONCURRENCY },
+      );
+      const read = files.slice(0, taken);
+      const pageFinished = taken === files.length;
+      const hasMore = !pageFinished || !!res.data.nextPageToken;
+      const documents = outcomes.flatMap((o) => (o.kind === "documents" ? o.documents : []));
+      return {
+        documents: applyDataCutoff(documents, this.dataCutoff, log, "files"),
+        cursor: hasMore
+          ? ({
+              phase: "bootstrap",
+              ...(pageFinished
+                ? { pageToken: res.data.nextPageToken ?? undefined }
+                : { pageToken, pageDone: [...done, ...read.map((file) => file.id!)] }),
+              listQuery: q,
+              ...advanceMark(state, read),
+            } satisfies DriveSyncCursor)
+          : {},
+        hasMore,
+        seen: taken,
+        failed: outcomes.filter((o) => o.kind === "too-large" || (o.kind === "none" && o.failed))
+          .length,
+      };
+    } catch (error: unknown) {
+      throw mapGoogleApiError(error);
+    }
+  }
+
   /** The most bytes a file read as text, or exported to it, may weigh. */
   private textByteCeiling(): number {
     return Math.max(DRIVE_MAX_CONTENT_SIZE, this.attachmentConfig.maxSizeBytes);
@@ -582,8 +663,9 @@ export class GoogleDriveSource {
    * `modifiedSince` starts a listing again where a refused walk had reached.
    * Drive's query language wants RFC 3339 with single-quoted dates.
    */
-  private listQuery(modifiedSince?: string): string {
+  private listQuery(modifiedSince?: string, only?: string): string {
     const terms = ["trashed=false"];
+    if (only) terms.push(only);
     if (this.dataCutoff) terms.push(`createdTime >= '${this.dataCutoff.toISOString()}'`);
     if (modifiedSince) terms.push(`modifiedTime >= '${wholeSecond(Date.parse(modifiedSince))}'`);
     return terms.join(" and ");
@@ -613,7 +695,7 @@ export class GoogleDriveSource {
    * committed page is resumed with, and whether the page was listed afresh
    * after a refusal.
    */
-  private async listFilesPage(state: DriveSyncCursor) {
+  private async listFilesPage(state: DriveSyncCursor, only?: string) {
     const list = (q: string, pageToken: string | undefined) =>
       this.drive.files.list({
         q,
@@ -628,10 +710,12 @@ export class GoogleDriveSource {
     if (!state.pageToken) {
       // The first page of a listing, or a page listed afresh, that is partly
       // committed is listed again under the query it was listed under.
-      const q = (state.pageDone !== undefined ? state.listQuery : undefined) ?? this.listQuery();
+      const q =
+        (state.pageDone !== undefined ? state.listQuery : undefined) ??
+        this.listQuery(undefined, only);
       return { res: await list(q, undefined), q, pageToken: undefined, relisted: false };
     }
-    const resumeQuery = state.listQuery ?? this.listQuery();
+    const resumeQuery = state.listQuery ?? this.listQuery(undefined, only);
     try {
       return {
         res: await list(resumeQuery, state.pageToken),
@@ -641,7 +725,7 @@ export class GoogleDriveSource {
       };
     } catch (error: unknown) {
       if (!isRejectedPageTokenError(error)) throw error;
-      const q = this.listQuery(state.listedThrough);
+      const q = this.listQuery(state.listedThrough, only);
       log.warn(
         `Drive refused the saved page token for ${this.id}; listing again from ${state.listedThrough ? `files modified since ${state.listedThrough}` : "the first file"}`,
       );
@@ -727,7 +811,11 @@ export class GoogleDriveSource {
     }
   }
 
-  private async fetchAndNormalize(file: drive_v3.Schema$File): Promise<MultipartFileOutcome> {
+  /** With `only` pictures, a picture is described without its text being read. */
+  private async fetchAndNormalize(
+    file: drive_v3.Schema$File,
+    only?: ResyncContent,
+  ): Promise<MultipartFileOutcome> {
     if (!file.id || !file.name || !file.mimeType) return { kind: "none" };
     const fileId = file.id;
     const fileName = file.name;
@@ -747,13 +835,19 @@ export class GoogleDriveSource {
       : this.textByteCeiling();
     if (file.size && parseInt(file.size, 10) > sizeCap) return { kind: "too-large", fileId };
 
-    // `extractContent` returns null for a permanent no-content outcome
-    // (unsupported type, corrupt/empty binary) and the file is dropped from
-    // this page; `"too-large"` for a file past the download or export
+    // `extractContent` returns null or `"failed"` for a permanent no-content
+    // outcome (unsupported type, corrupt/empty binary) and the file is dropped
+    // from this page; `"too-large"` for a file past the download or export
     // ceiling. A *transient* extraction-backend failure throws out of here
     // instead (it does not collapse to null) so the page fails and retries
     // rather than silently dropping the file forever.
-    const extracted = await this.extractContent(fileId, mimeType, file.size ?? null);
+    const extracted = await this.extractContent(
+      fileId,
+      mimeType,
+      file.size ?? null,
+      only === "pictures",
+    );
+    if (extracted === "failed") return { kind: "none", fileId, failed: true };
     if (extracted === "too-large") return { kind: "too-large", fileId };
     // A picture worth keeping is a document of its heading alone.
     const pictureOnly = extracted === "picture";
@@ -846,7 +940,9 @@ export class GoogleDriveSource {
         sourceUrl: file.webViewLink ?? undefined,
         tags: [],
         documentType: "file" as const,
-        ...(pictureOnly ? { lowSignal: true } : {}),
+        ...(pictureOnly
+          ? { lowSignal: true, contentState: "description" as const }
+          : extractionContentState(extracted)),
         // Mentions come from the share of the text this document carries,
         // never from the heading above it.
         people: peopleOf(content.slice(headerOf(part, parts).length)),
@@ -904,7 +1000,8 @@ export class GoogleDriveSource {
     fileId: string,
     mimeType: string,
     fileSize: string | null,
-  ): Promise<ExtractionResult | "too-large" | "picture" | null> {
+    copyOnly: boolean,
+  ): Promise<ExtractionResult | "too-large" | "picture" | "failed" | null> {
     try {
       const exportMimeType = DRIVE_EXPORT_MAP[mimeType];
       if (exportMimeType) {
@@ -949,7 +1046,7 @@ export class GoogleDriveSource {
           log.debug(
             `Drive file ${fileId} (${mimeType}, advertised ${sizeNumber} bytes) returned empty bytes — treating as failed extraction`,
           );
-          return null;
+          return "failed";
         }
         const { result, describe } = await readAttachmentWithPicture(
           { extractAttachment: this.extractAttachment, pictures: this.pictures },
@@ -958,9 +1055,11 @@ export class GoogleDriveSource {
             data: bytes,
             mimeType,
             maxTextLength: this.attachmentConfig.maxTextLength,
+            copyOnly,
           },
         );
-        return describe ? "picture" : result;
+        if (describe) return "picture";
+        return result ?? (copyOnly ? null : "failed");
       }
 
       return null;
@@ -985,7 +1084,7 @@ export class GoogleDriveSource {
         throw mapped;
       const msg = error instanceof Error ? error.message : String(error);
       log.warn(`Failed to extract content from file ${fileId} (${mimeType}): ${msg}`);
-      return null;
+      return "failed";
     }
   }
 

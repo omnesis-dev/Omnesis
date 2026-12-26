@@ -215,6 +215,14 @@ export const syncStateCursorCodec = makeCodec({
 });
 export type SyncStateCursor = z.infer<typeof cursorSchema>;
 
+/** source_content_passes.cursor — where a content pass got to, opaque like a sync cursor. */
+export const sourceContentPassCursorCodec = makeCodec({
+  table: "source_content_passes",
+  column: "cursor",
+  schema: cursorSchema,
+  fallback: () => ({}),
+});
+
 /** sync_state.reset_cursor — one opaque pre-reset seed, never a resume position. */
 export const retainedSyncCursorCodec = makeCodec({
   table: "sync_state",

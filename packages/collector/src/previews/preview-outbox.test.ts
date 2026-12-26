@@ -98,6 +98,40 @@ describe("PreviewOutbox", () => {
     expect(uploads.map((u) => u.externalId)).toEqual(["b"]);
   });
 
+  test("settling a page sends it, waits for its uploads and says what became of each", async () => {
+    const { uploader } = scriptedUploader(({ externalId }) =>
+      externalId === "busy"
+        ? { outcome: "transient", reason: "busy" }
+        : externalId === "gone"
+          ? { outcome: "not-found" }
+          : { outcome: "stored" },
+    );
+    const outbox = new PreviewOutbox({ uploader, retries: 0 });
+    const render = async () => image;
+    for (const externalId of ["kept", "busy", "gone"]) {
+      void outbox.sinkFor(SOURCE).offer({ externalId, render });
+    }
+    void outbox.sinkFor(OTHER).offer({ externalId: "elsewhere", render });
+    const signal = new AbortController().signal;
+    expect(await outbox.settlePage(SOURCE.sourceId, signal)).toEqual({
+      stored: ["kept"],
+      deferred: ["busy"],
+    });
+    expect(await outbox.settlePage(SOURCE.sourceId, signal)).toEqual({ stored: [], deferred: [] });
+    expect(outbox.pending).toBe(1);
+  });
+
+  test("an aborted wait counts what is still on its way as deferred", async () => {
+    const outbox = new PreviewOutbox({
+      uploader: { putDocumentPreview: () => new Promise(() => {}) },
+    });
+    void outbox.sinkFor(SOURCE).offer({ externalId: "slow", render: async () => image });
+    const controller = new AbortController();
+    const settled = outbox.settlePage(SOURCE.sourceId, controller.signal);
+    controller.abort();
+    expect(await settled).toEqual({ stored: [], deferred: ["slow"] });
+  });
+
   test("at most two jobs render or upload at once across every source", async () => {
     const gates: Array<ReturnType<typeof deferred<DocumentPreviewUploadResult>>> = [];
     let inFlight = 0;

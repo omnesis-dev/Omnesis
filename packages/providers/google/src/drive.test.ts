@@ -686,6 +686,84 @@ describe("GoogleDriveSource", () => {
       expect(extractAttachment).toHaveBeenCalledOnce();
     });
 
+    describe("a resync limited to pictures or PDFs", () => {
+      const signal = new AbortController().signal;
+      const picture = (id: string) =>
+        makeDriveFile({ id, name: `${id}.jpg`, mimeType: "image/jpeg", size: "50000" });
+      const pdf = (id: string) =>
+        makeDriveFile({ id, name: `${id}.pdf`, mimeType: "application/pdf", size: "50000" });
+      const downloads = () =>
+        drive.files.get.mock.calls.map(([params]: [{ fileId: string }]) => params.fileId);
+
+      beforeEach(() => {
+        drive.files.get = vi.fn(() => Promise.resolve({ data: Buffer.from("file bytes") }));
+      });
+
+      test("asks Drive for pictures alone, and copies them without reading their text", async () => {
+        // Drive answers more than was asked: nothing else is downloaded.
+        mockDriveFilesList(drive, [picture("p1"), pdf("d1"), makeDriveFile({ id: "g1" })]);
+        const extract = vi.fn();
+        const pictures = fakePictures();
+        const source = createSourceWithExtractor(extract, pictures);
+        const page = await source.syncContent(null, { content: "pictures", signal });
+        expect(drive.files.list.mock.calls[0][0].q).toBe(
+          "trashed=false and mimeType contains 'image/'",
+        );
+        expect(downloads()).toEqual(["p1"]);
+        expect(extract).not.toHaveBeenCalled();
+        expect(pictures.considered.map((p) => [p.externalId, p.read])).toEqual([["p1", "failed"]]);
+        expect(page.documents.map((d) => [d.externalId, d.metadata.contentState])).toEqual([
+          ["p1", "description"],
+        ]);
+        expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0 });
+        expect(drive.changes.getStartPageToken).not.toHaveBeenCalled();
+      });
+
+      test("asks for PDFs alone and reads them; one that cannot be fetched is counted", async () => {
+        mockDriveFilesList(drive, [pdf("d1"), pdf("d2")]);
+        drive.files.get = vi.fn((params: { fileId: string }) =>
+          params.fileId === "d2"
+            ? Promise.reject(Object.assign(new Error("File not found"), { code: 404 }))
+            : Promise.resolve({ data: Buffer.from("file bytes") }),
+        );
+        const extract = vi.fn(async () => ({ text: "Invented lease", truncated: false }));
+        const source = createSourceWithExtractor(extract, fakePictures());
+        const page = await source.syncContent(null, { content: "pdfs", signal });
+        expect(drive.files.list.mock.calls[0][0].q).toBe(
+          "trashed=false and mimeType = 'application/pdf'",
+        );
+        expect(page.documents.map((d) => d.externalId)).toEqual(["d1"]);
+        expect(page).toMatchObject({ seen: 2, failed: 1, hasMore: false });
+        expect(Object.keys(page)).not.toContain("deletedExternalIds");
+      });
+
+      test("a new process goes on from the saved position", async () => {
+        mockDriveFilesList(drive, [picture("p1")], { nextPageToken: "next" });
+        const first = await createSourceWithExtractor(vi.fn(), fakePictures()).syncContent(null, {
+          content: "pictures",
+          signal,
+        });
+        expect(first.hasMore).toBe(true);
+        mockDriveFilesList(drive, [picture("p2")]);
+        const second = await createSourceWithExtractor(vi.fn(), fakePictures()).syncContent(
+          JSON.parse(JSON.stringify(first.cursor)),
+          { content: "pictures", signal },
+        );
+        const asked = drive.files.list.mock.calls.at(-1)[0];
+        expect(asked.pageToken).toBe("next");
+        expect(asked.q).toContain("mimeType contains 'image/'");
+        expect(second.documents.map((d) => d.externalId)).toEqual(["p2"]);
+        expect(second.hasMore).toBe(false);
+      });
+
+      test("with copies switched off, pictures are not even listed", async () => {
+        const source = createSourceWithExtractor(vi.fn());
+        const page = await source.syncContent(null, { content: "pictures", signal });
+        expect(page).toMatchObject({ documents: [], hasMore: false, seen: 0 });
+        expect(drive.files.list).not.toHaveBeenCalled();
+      });
+    });
+
     test("a picture without text is indexed by name when the host keeps small copies", async () => {
       const img = makeDriveFile({
         id: "img-garden",
@@ -703,6 +781,7 @@ describe("GoogleDriveSource", () => {
         expect(result.documents.map((d) => d.externalId)).toEqual(["img-garden"]);
         expect(result.documents[0]!.content).toContain("garden plan.png");
         expect(result.documents[0]!.metadata.lowSignal).toBe(true);
+        expect(result.documents[0]!.metadata.contentState).toBe("description");
         expect(pictures.considered).toEqual([
           expect.objectContaining({
             externalId: "img-garden",

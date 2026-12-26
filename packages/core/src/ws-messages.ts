@@ -110,6 +110,22 @@ const deviceCapabilitySchema = z
     deviceCaptions: z
       .record(sourceTypeSchema, z.object({ linePrefix: z.string().refine(isDeviceCaptionPrefix) }))
       .optional(),
+    // Lenient on purpose: a content or a note a newer collector names must
+    // not fail its hello; the gateway reads the ones it knows.
+    resyncContents: z
+      .record(
+        sourceTypeSchema,
+        z.array(
+          z
+            .object({
+              content: z.string().max(32),
+              narrow: z.boolean(),
+              note: z.string().max(64).optional(),
+            })
+            .passthrough(),
+        ),
+      )
+      .optional(),
     replicaVersionPolicies: z.record(sourceTypeSchema, z.literal("source-updated-at")).optional(),
     memberScopedParams: z.record(sourceTypeSchema, z.array(z.string().min(1).max(128))).optional(),
     syncLease: z.boolean().optional(),

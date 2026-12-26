@@ -168,6 +168,10 @@ export function buildTelegramProvider(
         unitName: "messages",
         readsAttachments: true,
         documentPreviews: true,
+        contentPasses: [
+          { content: "pictures", note: "may-miss-expired" },
+          { content: "pdfs", note: "may-miss-expired" },
+        ],
         conversational: true,
         contentRetention: "complete",
         defaultSyncInterval: "15m",
@@ -252,6 +256,7 @@ export function buildTelegramProvider(
           const instance: SourceInstance = {
             icon: telegramIcon,
             sync: (cursor, opts) => source.sync(cursor as TelegramSyncCursor | null, opts),
+            syncContent: (cursor, options) => source.syncContent(cursor, options),
             onPushEvent: (callback) => source.onPushEvent(callback),
             onResync: () => source.onResync(),
             onSourceError: (callback) => provider.onSourceError(callback),

@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { isPictureMimeType, type AttachmentExtractFn, type ExtractionResult } from "@omnesis/core";
-import type { DocumentInput } from "@omnesis/types";
+import {
+  isPictureMimeType,
+  type AttachmentExtractFn,
+  type AttachmentExtractionConfig,
+  type ExtractionResult,
+} from "@omnesis/core";
+import type { DocumentInput, ResyncContent } from "@omnesis/types";
 import type { SourcePictures } from "./source-host.js";
 
 export interface AttachmentRead {
@@ -24,6 +29,10 @@ export interface AttachmentRead {
  * `pictures` this is the extraction alone. An extractor that throws throws
  * from here, before the picture is considered, so a page that will be read
  * again leaves nothing behind.
+ *
+ * With `copyOnly`, as a resync limited to pictures asks, the text is not read:
+ * the picture is handed over as one whose reading failed, so it is described
+ * only where no document holds more.
  */
 export async function readAttachmentWithPicture(
   host: { extractAttachment: AttachmentExtractFn; pictures?: SourcePictures },
@@ -34,9 +43,17 @@ export async function readAttachmentWithPicture(
     mimeType: string;
     maxTextLength: number;
     inline?: boolean;
+    copyOnly?: boolean;
   },
 ): Promise<AttachmentRead> {
-  const { data, mimeType, maxTextLength } = attachment;
+  const { externalId, data, mimeType, maxTextLength } = attachment;
+  const inline = attachment.inline ? { inline: true } : {};
+  if (attachment.copyOnly) {
+    const describe =
+      (await host.pictures?.consider({ externalId, data, mimeType, ...inline, read: "failed" })) ??
+      false;
+    return { result: null, describe };
+  }
   if (!host.pictures || !isPictureMimeType(mimeType)) {
     return {
       result: await host.extractAttachment(data, mimeType, { maxTextLength }),
@@ -48,10 +65,10 @@ export async function readAttachmentWithPicture(
     reportUnconfigured: true,
   });
   const describe = await host.pictures.consider({
-    externalId: attachment.externalId,
+    externalId,
     data,
     mimeType,
-    ...(attachment.inline ? { inline: true } : {}),
+    ...inline,
     // With nothing configured to read it, whether it holds text is not known.
     read: result === null || result.noExtractor ? "failed" : result.noText ? "no-text" : "text",
   });
@@ -79,4 +96,21 @@ export function withDescribedPictures(
     documents.push(doc);
   }
   return documents;
+}
+
+/**
+ * Whether a resync limited to `content` can bring this source anything. With
+ * attachments not read, or no copies kept, it ends at once instead of walking
+ * the whole history for nothing.
+ */
+export function canReadContent(
+  content: ResyncContent,
+  host: {
+    attachmentConfig: AttachmentExtractionConfig;
+    extractAttachment?: AttachmentExtractFn;
+    pictures?: SourcePictures;
+  },
+): boolean {
+  if (!host.attachmentConfig.enabled || !host.extractAttachment) return false;
+  return content !== "pictures" || host.pictures !== undefined;
 }

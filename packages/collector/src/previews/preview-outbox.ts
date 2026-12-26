@@ -80,7 +80,21 @@ export interface PreviewPageGate {
   begin?(sourceId: string, sync: { fromStart: boolean }): void;
   release(sourceId: string): void;
   drop(sourceId: string): void;
+  /**
+   * Release the page and wait until none of the source's previews is on its
+   * way any more. Names the documents whose preview the gateway stored, and
+   * those it could not take now.
+   */
+  settlePage?(sourceId: string, signal: AbortSignal): Promise<SettledPreviews>;
 }
+
+export interface SettledPreviews {
+  stored: string[];
+  deferred: string[];
+}
+
+/** The longest a page's previews are waited for; what is left then is deferred. */
+const MAX_SETTLE_MS = 60_000;
 
 interface Job {
   sourceId: string;
@@ -92,6 +106,8 @@ interface Job {
 export class PreviewOutbox implements PreviewPageGate {
   private readonly staged = new Map<string, Job[]>();
   private readonly queue: Job[] = [];
+  /** The jobs of each source that are staged, queued or running, by the promise of their outcome. */
+  private readonly unsettled = new Map<string, Map<string, Promise<DocumentPreviewOutcome>>>();
   private readonly paused = new Set<string>();
   private readonly desks = new Map<string, PictureDesk>();
   private readonly renderer: Pick<PictureRenderer, "render">;
@@ -119,8 +135,8 @@ export class PreviewOutbox implements PreviewPageGate {
   /** The sink one source is lent: its offers wait on that source's pages. */
   sinkFor(source: { sourceId: string; providerId: string }): SourcePreviewSink {
     return {
-      offer: (offer) =>
-        new Promise<DocumentPreviewOutcome>((settle) => {
+      offer: (offer) => {
+        const outcome = new Promise<DocumentPreviewOutcome>((settle) => {
           if (this.paused.has(source.sourceId)) {
             settle("deferred");
             return;
@@ -128,7 +144,56 @@ export class PreviewOutbox implements PreviewPageGate {
           const jobs = this.staged.get(source.sourceId) ?? [];
           jobs.push({ ...source, offer, settle });
           this.staged.set(source.sourceId, jobs);
-        }),
+        });
+        this.track(source.sourceId, offer.externalId, outcome);
+        return outcome;
+      },
+    };
+  }
+
+  private track(
+    sourceId: string,
+    externalId: string,
+    outcome: Promise<DocumentPreviewOutcome>,
+  ): void {
+    const jobs = this.unsettled.get(sourceId) ?? new Map<string, Promise<DocumentPreviewOutcome>>();
+    jobs.set(externalId, outcome);
+    this.unsettled.set(sourceId, jobs);
+    void outcome.then(() => {
+      if (jobs.get(externalId) === outcome) jobs.delete(externalId);
+      if (jobs.size === 0 && this.unsettled.get(sourceId) === jobs) this.unsettled.delete(sourceId);
+    });
+  }
+
+  async settlePage(sourceId: string, signal: AbortSignal): Promise<SettledPreviews> {
+    const outcomes = new Map<string, DocumentPreviewOutcome>();
+    const waiting = [...(this.unsettled.get(sourceId) ?? [])].map(async ([externalId, outcome]) => {
+      outcomes.set(externalId, await outcome);
+    });
+    const waitedFor = [...(this.unsettled.get(sourceId)?.keys() ?? [])];
+    this.release(sourceId);
+    let stop: () => void = () => {};
+    const enough = new Promise<void>((resolve) => {
+      stop = resolve;
+    });
+    const timer = setTimeout(stop, MAX_SETTLE_MS);
+    signal.addEventListener("abort", stop, { once: true });
+    try {
+      if (!signal.aborted) await Promise.race([Promise.all(waiting), enough]);
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+    }
+    // A copy whose last offer failed before this page waits with its desk.
+    const late = this.desks.get(sourceId)?.unsent() ?? [];
+    return {
+      stored: waitedFor.filter((id) => outcomes.get(id) === "stored"),
+      deferred: [
+        ...new Set([
+          ...waitedFor.filter((id) => (outcomes.get(id) ?? "deferred") === "deferred"),
+          ...late,
+        ]),
+      ],
     };
   }
 

@@ -3,17 +3,27 @@
 
 /**
  * Image search for the owner: how far along it is, what the kept small copies
- * take per source, and embedding them all again.
+ * take per source, the sources whose older pictures can be read again, and
+ * embedding every copy again.
  */
 
 import { ConflictError } from "../../errors.js";
 import { scope } from "../../scope.js";
 import type { ImageSearchService } from "../../../image-search/service.js";
+import type { OlderPictures } from "../../services/source-content-passes.js";
 import type { RouteApp } from "../types.js";
 
-export function mountImageSearchRoutes(app: RouteApp, imageSearch: ImageSearchService): void {
+export function mountImageSearchRoutes(
+  app: RouteApp,
+  imageSearch: ImageSearchService,
+  olderPictures: () => OlderPictures[],
+): void {
   app.get("/admin/image-search", scope.admin(), (c) =>
-    c.json({ ...imageSearch.status(), sources: imageSearch.usageBySource() }),
+    c.json({
+      ...imageSearch.status(),
+      sources: imageSearch.usageBySource(),
+      olderPictures: olderPictures(),
+    }),
   );
 
   app.post("/admin/image-search/reembed", scope.admin(), (c) => {

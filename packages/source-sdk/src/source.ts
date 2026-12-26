@@ -123,6 +123,34 @@ export interface SyncProgress {
 }
 
 /**
+ * One page of a content pass: `SourceInstance.syncContent`.
+ *
+ * It names no deletions, no snapshot and no cursor of the source's ordinary
+ * syncs, because a pass changes nothing a source already stored: it only adds
+ * the files of one kind that were left out, and their small copies.
+ */
+export interface ContentPassPage {
+  /**
+   * The documents of the files this page read, under the ids an ordinary sync
+   * gives them. The gateway stores one only where it holds none, or one that
+   * says less, and an attachment only while its item is stored.
+   */
+  documents: DocumentInput[];
+  /** Where the next page starts. It must move for as long as `hasMore`, unless `wait`. */
+  cursor: SyncCursor;
+  hasMore: boolean;
+  /** How many files of the content this page looked at. */
+  seen: number;
+  /** How many of them could not be read, and are not tried again by this pass. */
+  failed?: number;
+  /**
+   * The service asked to wait: with `hasMore`, the rest is read in a later
+   * sync. The page's documents count, and `cursor` may stay where it was.
+   */
+  wait?: boolean;
+}
+
+/**
  * Result of a sync operation.
  * Generic on cursor type for type-safe cursor handling in providers.
  * Defaults to `SyncCursor` (opaque record) for backward compatibility.

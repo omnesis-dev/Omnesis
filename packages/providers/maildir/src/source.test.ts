@@ -1057,6 +1057,76 @@ describe("attachments", () => {
   });
 });
 
+describe("a resync that cannot read everything again", () => {
+  const long = "A line of the agenda.\n".repeat(30_000);
+  const withAgenda = () =>
+    message({
+      attachments: [{ filename: "agenda.pdf", mimeType: "application/pdf", content: long }],
+    });
+
+  test.each([
+    ["fails", () => Promise.resolve(null)],
+    ["finds no text", () => Promise.resolve({ text: "", truncated: false, noText: true as const })],
+  ])("keeps naming every document of an attachment whose read %s", async (_name, worse) => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", withAgenda(), { flags: "S" });
+    const gateway = new FakeGateway();
+    let extract: AttachmentExtractFn = fakeExtract;
+    const source = makeSource({ extractAttachment: (...args) => extract(...args) });
+    await gateway.cycle(source);
+    const stored = [...gateway.docs.keys()].sort();
+    expect(stored.length).toBeGreaterThan(2);
+
+    extract = worse;
+    source.onResync();
+    gateway.cursor = null;
+    expect((await gateway.cycle(source)).present?.sort()).toEqual(stored);
+    // The next ordinary cycle, and one that emits the message again, still do.
+    expect((await gateway.cycle(source)).present?.sort()).toEqual(stored);
+    renameSync(
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")),
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "FS")),
+    );
+    const starred = await gateway.cycle(source);
+    expect(starred.emitted).toHaveLength(1);
+    expect(starred.present?.sort()).toEqual(stored);
+  });
+
+  test("keeps naming a message whose file does not open", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", withAgenda(), { flags: "S" });
+    deliverMessage(inbox, "2.a.host", message({ messageId: "other@example.org" }), { flags: "S" });
+    const gateway = new FakeGateway();
+    const source = makeSource({ extractAttachment: fakeExtract });
+    await gateway.cycle(source);
+    const stored = [...gateway.docs.keys()].sort();
+
+    const file = join(inbox, "cur", maildirFileName("1.a.host", "cur", "S"));
+    setFixtureMode(file, 0);
+    source.onResync();
+    gateway.cursor = null;
+    const resynced = await gateway.cycle(source);
+    setFixtureMode(file, 0o600);
+    if (!isRoot) expect(resynced.emitted).toHaveLength(1);
+    expect(resynced.present?.sort()).toEqual(stored);
+
+    // Readable again, it is emitted by the next cycle.
+    if (!isRoot) expect((await gateway.cycle(source)).emitted.length).toBeGreaterThan(1);
+  });
+
+  test("still stops naming a message that is gone", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", withAgenda(), { flags: "S" });
+    const gateway = new FakeGateway();
+    const source = makeSource({ extractAttachment: fakeExtract });
+    await gateway.cycle(source);
+    unlinkSync(join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")));
+    source.onResync();
+    gateway.cursor = null;
+    expect((await gateway.cycle(source)).present).toEqual([]);
+  });
+});
+
 describe("pictures no text was read from", () => {
   const withPicture = (messageId: string, content = "pixels") =>
     message({
@@ -1138,6 +1208,149 @@ describe("pictures no text was read from", () => {
       expect(marker).toMatchObject({ extracted: false, reason: "no-text" });
       expect(marker!.attachmentId).toBeUndefined();
     }
+  });
+});
+
+describe("a resync limited to pictures or PDFs", () => {
+  const signal = new AbortController().signal;
+  const noText: AttachmentExtractFn = () =>
+    Promise.resolve({ text: "", truncated: false, noText: true });
+  const picture = { filename: "plan.png", mimeType: "image/png", content: "pixels" };
+  const lease = { filename: "lease.pdf", mimeType: "application/pdf", content: "Invented lease" };
+  const mail = (id: string, attachments: FixtureMessage["attachments"], day = 1) =>
+    message({
+      messageId: `${id}@example.org`,
+      subject: `Message ${id}`,
+      date: `2026-03-0${day}T09:30:00Z`,
+      attachments,
+    });
+  const children = (docs: Iterable<DocumentInput>) =>
+    [...docs].filter((d) => d.metadata.documentType === "attachment");
+
+  test("adds copies to pictures already indexed, and nothing later takes them away", async () => {
+    const inbox = folder("INBOX");
+    const archive = folder("Archive");
+    deliverMessage(inbox, "1.a.host", mail("one", [picture, lease]), { flags: "S" });
+    deliverMessage(inbox, "2.a.host", mail("two", undefined, 2));
+    const gateway = new FakeGateway();
+    // Copies were not kept when the mail was first synced.
+    await gateway.cycle(makeSource({ extractAttachment: noText }));
+    expect(children(gateway.docs.values())).toEqual([]);
+    const { cursor } = gateway;
+
+    const extract = vi.fn();
+    const pictures = fakePictures();
+    const source = makeSource({ extractAttachment: extract, pictures });
+    const page = await source.syncContent(null, { content: "pictures", signal });
+    expect(extract).not.toHaveBeenCalled();
+    expect(pictures.considered.map((p) => [p.mimeType, p.read])).toEqual([["image/png", "failed"]]);
+    expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0 });
+    expect(page.documents.map((d) => d.metadata.contentState)).toEqual(["description"]);
+    const [child] = page.documents;
+    gateway.docs.set(child!.externalId, child!);
+    expect(gateway.cursor).toBe(cursor);
+
+    // The next snapshot names it, nothing is emitted again, a move keeps it.
+    const unchanged = await gateway.cycle(source);
+    expect(unchanged.emitted).toEqual([]);
+    expect(unchanged.present).toContain(child!.externalId);
+    renameSync(
+      join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")),
+      join(archive, "cur", maildirFileName("1.a.host", "cur", "S")),
+    );
+    const moved = await gateway.cycle(source);
+    expect(moved.present).toContain(child!.externalId);
+    expect(moved.emitted[0]!.metadata.extra?.attachments).toContainEqual(
+      expect.objectContaining({ filename: "plan.png", attachmentId: expect.any(String) }),
+    );
+
+    // Deleting the message deletes it, and a later pass does not bring it back.
+    unlinkSync(join(archive, "cur", maildirFileName("1.a.host", "cur", "S")));
+    await gateway.cycle(source);
+    expect(gateway.docs.has(child!.externalId)).toBe(false);
+    const after = await source.syncContent(null, { content: "pictures", signal });
+    expect(after).toMatchObject({ documents: [], seen: 0 });
+  });
+
+  test("gives a picture the document an ordinary sync would", async () => {
+    deliverMessage(folder("INBOX"), "1.a.host", mail("one", [picture]));
+    const narrow = makeSource({ extractAttachment: noText, indexPath: join(scratch, "a.sqlite") });
+    await new FakeGateway().cycle(narrow);
+    await narrow.dispose();
+    const { documents } = await makeSource({
+      extractAttachment: noText,
+      pictures: fakePictures(),
+      indexPath: join(scratch, "a.sqlite"),
+    }).syncContent(null, { content: "pictures", signal });
+    const ordinary = await new FakeGateway().cycle(
+      makeSource({
+        extractAttachment: noText,
+        pictures: fakePictures(),
+        indexPath: join(scratch, "b.sqlite"),
+      }),
+    );
+    expect(documents).toHaveLength(1);
+    expect(documents).toEqual(children(ordinary.emitted));
+  });
+
+  test("reads a PDF an earlier sync could not, and the snapshot names it", async () => {
+    deliverMessage(folder("INBOX"), "1.a.host", mail("one", [picture, lease]));
+    const gateway = new FakeGateway();
+    await gateway.cycle(makeSource({ extractAttachment: noText }));
+    const extract = vi.fn(fakeExtract);
+    const source = makeSource({ extractAttachment: extract });
+    const page = await source.syncContent(null, { content: "pdfs", signal });
+    expect(extract).toHaveBeenCalledTimes(1);
+    expect(page.documents.map((d) => [d.title, d.content])).toEqual([
+      ["lease.pdf", expect.stringContaining("Invented lease")],
+    ]);
+    const next = await gateway.cycle(source);
+    expect(next.emitted).toEqual([]);
+    expect(next.present).toContain(page.documents[0]!.externalId);
+  });
+
+  test("a PDF that reads worse, or a file that is gone, changes nothing recorded", async () => {
+    const inbox = folder("INBOX");
+    deliverMessage(inbox, "1.a.host", mail("one", [lease]), { flags: "S" });
+    const gateway = new FakeGateway();
+    await gateway.cycle(makeSource({ extractAttachment: fakeExtract }));
+    const present = [...gateway.docs.keys()];
+    const failing = makeSource({ extractAttachment: () => Promise.resolve(null) });
+    const page = await failing.syncContent(null, { content: "pdfs", signal });
+    expect(page).toMatchObject({ documents: [], seen: 1, failed: 1 });
+    expect((await gateway.cycle(failing)).present!.sort()).toEqual(present.sort());
+
+    unlinkSync(join(inbox, "cur", maildirFileName("1.a.host", "cur", "S")));
+    const gone = await failing.syncContent(null, { content: "pdfs", signal });
+    expect(gone).toMatchObject({ documents: [], hasMore: false, seen: 1, failed: 1 });
+  });
+
+  test("goes on from the saved position after a restart, newest first", async () => {
+    const inbox = folder("INBOX");
+    const ids = Array.from({ length: 25 }, (_, i) => `m${String(i).padStart(2, "0")}`);
+    for (const [i, id] of ids.entries()) {
+      deliverMessage(inbox, `${i}.a.host`, mail(id, [picture], 1 + Math.floor(i / 5)));
+    }
+    await new FakeGateway().cycle(makeSource({ extractAttachment: noText }));
+    const make = () => makeSource({ extractAttachment: noText, pictures: fakePictures() });
+    const first = await make().syncContent(null, { content: "pictures", signal });
+    expect(first).toMatchObject({ hasMore: true, seen: 20 });
+    expect(first.documents[0]!.sourceCreatedAt).toContain("2026-03-05");
+    const second = await make().syncContent(JSON.parse(JSON.stringify(first.cursor)), {
+      content: "pictures",
+      signal,
+    });
+    expect(second).toMatchObject({ hasMore: false, seen: 5 });
+    const read = [...first.documents, ...second.documents].map((d) => d.externalId);
+    expect(new Set(read).size).toBe(25);
+  });
+
+  test("opens nothing when copies are switched off", async () => {
+    deliverMessage(folder("INBOX"), "1.a.host", mail("one", [picture]));
+    const source = makeSource({ extractAttachment: noText });
+    await new FakeGateway().cycle(source);
+    const page = await source.syncContent(null, { content: "pictures", signal });
+    expect(page).toMatchObject({ documents: [], hasMore: false, seen: 0 });
   });
 });
 

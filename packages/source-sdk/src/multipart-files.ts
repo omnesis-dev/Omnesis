@@ -23,8 +23,12 @@ export type MultipartFileOutcome =
   | { kind: "documents"; fileId: string; documents: DocumentInput[] }
   /** Larger than the source reads; nothing was read. */
   | { kind: "too-large"; fileId: string }
-  /** Not a file the source indexes, or one with no text to index. */
-  | { kind: "none"; fileId?: string };
+  /**
+   * Not a file the source indexes, or one with no text to index. `failed`
+   * when it could not be downloaded or read, so whether it holds any is not
+   * known.
+   */
+  | { kind: "none"; fileId?: string; failed?: boolean };
 
 /**
  * A cursor's record as a working copy, keeping only the entries that read

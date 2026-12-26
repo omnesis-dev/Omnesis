@@ -35,6 +35,10 @@ export default defineSource<WhatsAppSyncCursor>({
   catalogRank: 30,
   readsAttachments: true,
   documentPreviews: true,
+  contentPasses: [
+    { content: "pictures", note: "may-miss-expired" },
+    { content: "pdfs", note: "may-miss-expired" },
+  ],
   contentRetention: "best-effort",
   // Voice notes are transcribed inline into the conversation rather than
   // emitted as separate attachment child-docs.
@@ -298,6 +302,7 @@ export default defineSource<WhatsAppSyncCursor>({
           },
           sync: (cursor, opts) =>
             source.sync(cursor, opts) as Promise<SyncResult<WhatsAppSyncCursor>>,
+          syncContent: (cursor, options) => source.syncContent(cursor, options),
           credentialState: () => provider.credentialState(),
           probeLocalStores: async ({ signal }: { signal: AbortSignal }) => [
             await inspectMessageStore(

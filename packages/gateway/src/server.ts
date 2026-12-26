@@ -17,6 +17,7 @@ import {
   ownedProcessCleanupReceipt,
   type HostNetwork,
   type WsRequestPayload,
+  resolveSourceSettings,
 } from "@omnesis/core";
 import {
   missingHostedWriteScopes,
@@ -1642,8 +1643,21 @@ export function createServer(
       : undefined,
     syncLease,
     listDevices: () => deviceService.listDevices(),
+    lastReportedDescriptors: (deviceId) => collectorDescriptors.lastReported(deviceId),
     notifySourceChange,
     syncSourceSettingsToConfig,
+  });
+
+  // What a source synced while it kept no small copies has none, so a source
+  // that keeps them again is offered its pictures again.
+  opts?.configStore?.onChange((before, after) => {
+    const keepsNone = (config: OmnesisConfig, id: string) =>
+      resolveSourceSettings(config, id).documentPreviews === false;
+    return sourceService.offerPicturesAgain(
+      statusCache.listSources
+        .map((source) => String(source.id))
+        .filter((id) => keepsNone(before, id) && !keepsNone(after, id)),
+    );
   });
 
   const mobilePermissionHealthService = new MobilePermissionHealthService({
@@ -2259,7 +2273,9 @@ export function createServer(
 
   // Before the document core, whose `/documents/:id` would take `/documents/previews`.
   mountDocumentPreviewRoutes(app, previewService);
-  if (opts?.imageSearch) mountImageSearchRoutes(app, opts.imageSearch);
+  if (opts?.imageSearch) {
+    mountImageSearchRoutes(app, opts.imageSearch, () => sourceService.olderPictures());
+  }
   if (opts?.imageCaptions) mountImageCaptionRoutes(app, opts.imageCaptions);
 
   // Documents core (CRUD, count/stats/recent, list/ids/exists).

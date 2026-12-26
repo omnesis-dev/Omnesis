@@ -5,11 +5,11 @@ import {
   continuationExternalIds,
   DOCUMENT_CONTINUATION_MAX_PARTS,
   renderTextParts,
-  type DocumentContinuation,
 } from "@omnesis/types";
 import { computeContentHash } from "./utils.js";
 import { extractEmailsAndPhonesFromText } from "./people-utils.js";
 import { personIdentifiers } from "./document.js";
+import type { ResyncContent, DocumentContentState, DocumentContinuation } from "@omnesis/types";
 import type { DocumentInput, PersonMention } from "./document.js";
 
 /**
@@ -400,6 +400,16 @@ export interface PictureFacts {
 export function isPictureMimeType(mimeType: string): boolean {
   const base = baseMimeType(mimeType);
   return base.startsWith("image/") && base !== "image/svg+xml";
+}
+
+/**
+ * Whether a file is one a resync limited to `content` reads again: a picture
+ * made of pixels, or a PDF.
+ */
+export function isFileOfContent(mimeType: string, content: ResyncContent): boolean {
+  return content === "pictures"
+    ? isPictureMimeType(mimeType)
+    : baseMimeType(mimeType) === "application/pdf";
 }
 
 /**
@@ -821,6 +831,7 @@ export function buildAttachmentDocuments(
       // Omitted rather than `false` when the extraction has content, matching
       // the marker's contract.
       lowSignal: isTrivialExtraction(content),
+      ...extractionContentState(extractionResult),
       // Extractor-emitted extras (e.g. iCalUIDs from the ICS extractor) go
       // first; the standard keys override on collision so an extractor can't
       // accidentally clobber parentExternalId etc.
@@ -831,6 +842,13 @@ export function buildAttachmentDocuments(
       },
     });
   });
+}
+
+/** The document metadata that says an extraction missed part of the file; empty when it did not. */
+export function extractionContentState(extraction: Pick<ExtractionResult, "extra">): {
+  contentState?: DocumentContentState;
+} {
+  return extraction.extra?.ocrIncomplete === true ? { contentState: "partial" } : {};
 }
 
 /** The first `maxChars` UTF-16 units of `text`, one fewer when that would end on half a character. */
@@ -876,6 +894,7 @@ export function buildMediaAttachmentDocument(
     contentHash: computeContentHash(description),
     people: describedFilePeople(parentDoc),
     lowSignal: true,
+    contentState: "description",
   });
 }
 
@@ -893,6 +912,7 @@ function buildAttachmentChild(
     continuation?: DocumentContinuation;
     people: PersonMention[] | undefined;
     lowSignal: boolean;
+    contentState?: DocumentContentState;
     extraBefore?: Record<string, unknown>;
     extraAfter?: Record<string, unknown>;
   },
@@ -919,6 +939,7 @@ function buildAttachmentChild(
       documentType: "attachment",
       people: body.people,
       ...(body.lowSignal ? { lowSignal: true } : {}),
+      ...(body.contentState ? { contentState: body.contentState } : {}),
       extra: {
         ...body.extraBefore,
         parentExternalId: parentDoc.externalId,

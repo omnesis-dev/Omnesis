@@ -202,6 +202,11 @@ export class PictureDesk implements SourcePictures {
     this.onThisPage.clear();
   }
 
+  /** The documents whose copy the gateway could not take, waiting for the next sync. */
+  unsent(): string[] {
+    return [...this.held.values()].filter((held) => !held.offered).map((held) => held.externalId);
+  }
+
   close(): void {
     if (this.closed) return;
     // A decode cut short by an orderly stop says nothing about the picture.

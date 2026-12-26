@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import {
+  incomingState,
+  readStoredReading,
+  readingExternalId,
+  readingIsWeaker,
+} from "./document-content-state.js";
+import type { DocumentInput } from "@omnesis/types";
+import type { Db } from "./types.js";
+
+/**
+ * What a content pass may write.
+ *
+ * A pass adds what the source's ordinary syncs left out; it never rewrites
+ * what they stored. So a document of a pass is written when the store holds
+ * none under its id, or holds one that says less of the same file, and a file
+ * attached to another item only while that item is stored. An item the owner
+ * deleted is refused by the writer like any other write.
+ */
+
+/**
+ * The documents of a pass's page that may be written, judged on the reader
+ * handle. The parts of a split text go or stay with their first part. A part
+ * whose first part came in an earlier request completes the text that request
+ * stored.
+ */
+export function admitContentPassDocuments(
+  db: Db,
+  documents: readonly DocumentInput[],
+  streamId: string,
+): DocumentInput[] {
+  const wholes = new Map<string, boolean>();
+  const inPage = new Set(documents.map((document) => document.externalId));
+  return documents.filter((document) => {
+    const whole = readingExternalId(document);
+    if (whole !== document.externalId && !inPage.has(whole)) {
+      return completesStoredWhole(db, document, whole, streamId);
+    }
+    let admitted = wholes.get(whole);
+    if (admitted === undefined) {
+      const stored = readStoredReading(db, document, whole, streamId);
+      admitted = stored === null || readingIsWeaker(stored.state, incomingState(document));
+      wholes.set(whole, admitted);
+    }
+    return admitted;
+  });
+}
+
+function completesStoredWhole(
+  db: Db,
+  document: DocumentInput,
+  whole: string,
+  streamId: string,
+): boolean {
+  const stored = db
+    .prepare<[string, string, string], { parts: number }>(
+      `SELECT parts FROM document_continuations
+        WHERE source_id = ? AND stream_id = ? AND base_external_id = ? AND part = 1`,
+    )
+    .get(document.sourceId, streamId, whole);
+  return (
+    stored?.parts === document.continuation?.parts &&
+    readStoredReading(db, document, document.externalId, streamId) === null
+  );
+}
+
+/** Split a page into the documents whose parent item is stored, or that have none, and the others. */
+export function splitByStoredParent<T extends DocumentInput>(
+  db: Db,
+  documents: readonly T[],
+  streams: Readonly<Record<string, string>> | undefined,
+): { kept: T[]; orphaned: Array<{ sourceId: string; externalId: string }> } {
+  const parentStored = db.prepare(
+    `SELECT 1 FROM documents
+      WHERE provider_id = ? AND source_id = ? AND external_id = ? AND stream_id = ?`,
+  );
+  const known = new Map<string, boolean>();
+  const kept: T[] = [];
+  const orphaned: Array<{ sourceId: string; externalId: string }> = [];
+  for (const document of documents) {
+    const parent = document.metadata.extra?.parentExternalId;
+    if (typeof parent !== "string" || parent === document.externalId) {
+      kept.push(document);
+      continue;
+    }
+    const key = `${document.sourceId}\u0000${parent}`;
+    let stored = known.get(key);
+    if (stored === undefined) {
+      stored =
+        parentStored.get(
+          document.providerId,
+          document.sourceId,
+          parent,
+          streams?.[document.sourceId] ?? "",
+        ) !== undefined;
+      known.set(key, stored);
+    }
+    if (stored) kept.push(document);
+    else orphaned.push({ sourceId: document.sourceId, externalId: document.externalId });
+  }
+  return { kept, orphaned };
+}

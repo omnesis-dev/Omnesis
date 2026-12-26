@@ -147,6 +147,12 @@ export interface UpsertDocumentsOptions {
    * Only a member's own sync page sets it; push ingest never does.
    */
   replicaClaimant?: { deviceId: string };
+  /**
+   * Write a document attached to another item only while that item is stored;
+   * the others are reported as ignored. Set for the pages of a content pass,
+   * which add files to items an ordinary sync stored.
+   */
+  requireStoredParents?: true;
   /** The cursor row each source's `writeEpochs` entry was claimed on (`""` = shared). */
   cursorRows?: Readonly<Record<string, string>>;
   /** The stream each source's documents belong to (`""` = the source's one stream). */
