@@ -158,16 +158,16 @@ struct DesktopSourceStatus: Equatable {
     }
 }
 
-    /// A source named inside a sentence, with whose it is: two of one kind can be meant.
-    func sourceFullName(_ sourceId: String) -> String {
-        let name = sourceIdentity(sourceId).name
-        return sources.first { $0.id == sourceId }.flatMap { sourceAccount($0) }.map { "\(name) (\($0))" } ?? name
-    }
-
 extension DesktopStore {
     func sourceAccount(_ source: DesktopSource) -> String? {
         let name = sourceIdentity(source.id, sourceType: source.type).name
         return DesktopSourceText.account(source, among: sources, sourceName: name)
+    }
+
+    /// A source named inside a sentence, with whose it is: two of one kind can be meant.
+    func sourceFullName(_ sourceId: String) -> String {
+        let name = sourceIdentity(sourceId).name
+        return sources.first { $0.id == sourceId }.flatMap { sourceAccount($0) }.map { "\(name) (\($0))" } ?? name
     }
 }
 
