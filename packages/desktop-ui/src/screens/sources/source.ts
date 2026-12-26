@@ -182,7 +182,8 @@ export class SourceScreen extends Screen {
         name: "source-settings-history-only",
         kind: "off",
         title: `No computer collects ${name} any more`,
-        message: "What it collected stays searchable.",
+        message:
+          "What it collected stays searchable. To go on collecting, add it again on a computer that has it.",
       });
     }
     if (!source.enabled) {

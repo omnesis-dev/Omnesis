@@ -748,7 +748,10 @@ export class SetupFlow extends Model {
     });
   }
 
-  /** The account is in the library already: resume it, collect it here too, or move it here. */
+  /**
+   * The account is in the library already: resume it, collect it here too, or move it here. One that
+   * no computer collects any more has nowhere to move from, so adding it here just continues it.
+   */
   async #reuse(
     descriptor: SourceDescriptor,
     source: SourceRow,
@@ -762,6 +765,7 @@ export class SetupFlow extends Model {
       else if (this.#signedIn) await this.#loadSignIn(descriptor, source.accountId, signal);
       return false;
     }
+    const { historical } = sourcePolicy(source, this.#library.devices ?? []);
     const names = memberParamNames(descriptor);
     const own = Object.entries(this.#params).filter(([name, value]) => names.has(name) && value);
     const memberConfig = own.length > 0 ? { params: Object.fromEntries(own) } : undefined;
@@ -770,21 +774,26 @@ export class SetupFlow extends Model {
         signal,
         body: { deviceId: this.#deviceId, ...(memberConfig ? { memberConfig } : {}) },
       });
-      return !source.enabled;
+      if (!historical) return !source.enabled;
+      if (!source.enabled) await api.send("PATCH", path, { signal, body: { enabled: true } });
+      return false;
     }
-    if (this.target?.purpose !== "move") {
-      await this.#ask<"move">({ kind: "move", source }, signal);
+    if (!historical) {
+      if (this.target?.purpose !== "move") {
+        await this.#ask<"move">({ kind: "move", source }, signal);
+      }
+      this.#show({ kind: "working", label: "Moving it…" });
     }
-    this.#show({ kind: "working", label: "Moving it…" });
     const current = await api.json("GET", path, held, { signal });
     await api.send("PATCH", path, {
       signal,
       body: {
         deviceId: this.#deviceId,
         expectedRevision: current.revision,
+        ...(historical ? { enabled: true } : {}),
         ...(memberConfig ? { memberConfig } : {}),
       },
     });
-    return !current.source.enabled;
+    return !historical && !current.source.enabled;
   }
 }
