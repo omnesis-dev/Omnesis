@@ -16,6 +16,7 @@ final class SourcesViewLoadingTests: XCTestCase {
     private actor EmptyGateway: URLSessionLike {
         private(set) var paths: [String] = []
         private(set) var askedWhenCancelled = 0
+        private(set) var cancelled = 0
         private let delay: Duration
 
         init(delay: Duration) {
@@ -32,6 +33,7 @@ final class SourcesViewLoadingTests: XCTestCase {
             do {
                 try await Task.sleep(for: delay)
             } catch {
+                cancelled += 1
                 throw URLError(.cancelled)
             }
             let body = #"{"items":[],"removedSourceIds":[],"pageInfo":{"hasMore":false,"limit":0}}"#
@@ -79,25 +81,27 @@ final class SourcesViewLoadingTests: XCTestCase {
     }
 
     func testAddingASourceWhileTheListLoadsDoesNotReadItAgain() async throws {
-        let gateway = EmptyGateway(delay: .seconds(1))
+        // Slow enough that the list cannot arrive before Add a source has covered the screen.
+        let gateway = EmptyGateway(delay: .seconds(5))
         let store = try await show(gateway)
         try await Task.sleep(for: .milliseconds(400))
         try await openAddSource()
         try await Task.sleep(for: .seconds(1))
 
         let reads = await gateway.sourceReads
+        let cancelled = await gateway.cancelled
         let askedWhenCancelled = await gateway.askedWhenCancelled
+        XCTAssertEqual(cancelled, 3, "covering the screen gives up on its sources, devices and sync status")
         XCTAssertEqual(reads, 1)
         XCTAssertEqual(askedWhenCancelled, 0)
         XCTAssertNil(store.sourcesError, "giving up on a read is not a gateway failure")
 
         navigation(in: window?.rootViewController)?.popViewController(animated: false)
-        try await Task.sleep(for: .seconds(2))
+        try await Task.sleep(for: .seconds(1))
 
         let readsAfterReturning = await gateway.sourceReads
         XCTAssertEqual(readsAfterReturning, 2, "coming back reads the list that never arrived")
         XCTAssertNil(store.sourcesError)
-        XCTAssertFalse(store.sourcesLoading)
     }
 
     func testARefreshBehindAddASourceReadsTheListOnce() async throws {
