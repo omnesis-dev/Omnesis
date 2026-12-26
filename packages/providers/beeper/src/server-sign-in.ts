@@ -28,7 +28,8 @@ import type { BeeperAccount } from "./types.js";
 /** Where the Beeper CLI keeps the address and token of the Server it set up. */
 const TARGET_FILE = "~/.beeper/targets/server.json";
 
-const DEFAULT_SERVER_ADDRESS = "http://127.0.0.1:23373";
+/** The Beeper CLI gives the first Server it sets up the port after Beeper Desktop's 23373. */
+const DEFAULT_SERVER_ADDRESS = "http://127.0.0.1:23374";
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 

@@ -447,6 +447,7 @@ describe("signing in to a headless server", () => {
     const form = { beeper: "server", address: SERVER, token };
     const first = scriptedSession({ configDir: dir, answer: refuseRedirect, form });
     await authenticateWith(first.session, { fetchImpl: fake.fetch });
+    expect(first.forms[1].prefill).toEqual({ address: "http://127.0.0.1:23374" });
 
     fake.revokeAll();
     const again = scriptedSession({

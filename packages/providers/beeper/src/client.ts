@@ -3,8 +3,8 @@
 
 /**
  * A thin, read-only client for the Beeper Client API: the local HTTP API that
- * Beeper Desktop and Beeper Server serve, by default on port 23373 of the
- * machine they run on.
+ * Beeper Desktop and Beeper Server serve on the machine they run on, Desktop by
+ * default on port 23373.
  *
  * The API can also send, edit and delete messages, react, archive chats and
  * log bridges in and out. This client cannot: {@link BeeperClient.get} is its

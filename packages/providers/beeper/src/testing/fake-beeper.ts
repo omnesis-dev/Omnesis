@@ -157,6 +157,12 @@ export class FakeBeeper {
    * timestamp"; a real Beeper Desktop was seen to send newest first.
    */
   messageOrder: "ascending" | "descending" = "descending";
+  /**
+   * When set, only the newest `messages` of a chat are at hand. A request for
+   * older ones is answered `emptyAnswers` times with an empty page that says
+   * there is more, as Beeper Server does while it loads them, then normally.
+   */
+  loading: { messages: number; emptyAnswers: number } | undefined;
   /** Where this Beeper answers; a request to any other origin finds nothing. */
   origin = BASE_URL;
   /** When set, every request fails the way a closed Beeper does. */
@@ -459,7 +465,16 @@ export class FakeBeeper {
       (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
     );
     const offset = query.cursor ? Number(query.cursor.replace("messages:", "")) : 0;
-    const slice = ordered.slice(offset, offset + this.messagePageSize);
+    let limit = offset + this.messagePageSize;
+    if (this.loading) {
+      if (offset < this.loading.messages) {
+        limit = Math.min(limit, this.loading.messages);
+      } else if (offset < ordered.length && this.loading.emptyAnswers > 0) {
+        this.loading.emptyAnswers--;
+        return json(200, { items: [], hasMore: true, oldestCursor: null, newestCursor: null });
+      }
+    }
+    const slice = ordered.slice(offset, limit);
     const end = offset + slice.length;
     return json(200, {
       items: slice
