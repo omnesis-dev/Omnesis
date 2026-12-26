@@ -47,7 +47,8 @@ export async function vetCloudCaptioner(
   }
 }
 
-function allowsRemoteModels(body: unknown): boolean {
+/** Whether a config write gives consent to remote models. */
+export function allowsRemoteModels(body: unknown): boolean {
   const inference = (body as { inference?: { allowRemoteInference?: unknown } } | null)?.inference;
   return inference?.allowRemoteInference === true;
 }

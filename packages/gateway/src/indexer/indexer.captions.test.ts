@@ -14,7 +14,7 @@ import {
 } from "../data/repositories/DocumentRepository.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { DocumentChunker } from "./chunker.js";
-import { createIndexDatabase, EMBEDDING_DIM } from "./db.js";
+import { LOW_SIGNAL_RELEVANCE, createIndexDatabase, EMBEDDING_DIM } from "./db.js";
 import { DirectDocumentSource } from "./direct-document-source.js";
 import { Indexer } from "./indexer.js";
 import type { DocumentInput } from "@omnesis/types";
@@ -59,7 +59,7 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 
-function put(content: string): string {
+function put(content: string, lowSignal?: true): string {
   upsertDocuments(
     writer,
     prepareDocumentsForWrite([
@@ -70,7 +70,11 @@ function put(content: string): string {
         title: "kite.png",
         content,
         contentHash: `hash:${content}`,
-        metadata: { documentType: "file", extra: { mimeType: "image/png" } },
+        metadata: {
+          documentType: "file",
+          extra: { mimeType: "image/png" },
+          ...(lowSignal ? { lowSignal } : {}),
+        },
         sourceCreatedAt: "2026-03-04T09:00:00.000Z",
         sourceUpdatedAt: "2026-03-04T09:00:00.000Z",
       },
@@ -137,4 +141,31 @@ test("indexing the document again keeps the description in", async () => {
   await indexer.indexUpdated();
   expect(chunks().join("\n")).toContain("holiday folder");
   expect(chunks().at(-1)).toContain("red kite");
+});
+
+test("a description written again replaces the one in the index", async () => {
+  const id = put("kite.png");
+  describePicture(id, "A red kite over a beach.");
+  await indexer.indexUpdated();
+  describePicture(id, "A crimson kite above sand.");
+  await indexer.indexUpdated();
+  expect(chunks().at(-1)).toBe(`${CAPTION_LABEL} A crimson kite above sand.`);
+  expect(chunks().join("\n")).not.toContain("red kite");
+});
+
+test("a picture its source had nothing to say about counts in full while it is described", async () => {
+  const marked = () =>
+    indexDb
+      .prepare<[], { relevance_score: number | null }>("SELECT relevance_score FROM chunks")
+      .all()
+      .every((row) => row.relevance_score === LOW_SIGNAL_RELEVANCE);
+  const id = put("kite.png", true);
+  await indexer.indexUpdated();
+  expect(marked()).toBe(true);
+  describePicture(id, "A red kite over a beach.");
+  await indexer.indexUpdated();
+  expect(marked()).toBe(false);
+  hideReplacedCaptions(writer, [{ documentId: id, etag: '"b"' }]);
+  await indexer.indexUpdated();
+  expect(marked()).toBe(true);
 });
