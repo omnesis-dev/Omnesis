@@ -218,6 +218,7 @@ describe.skipIf(!PORT)("IMAP against a real server", { timeout: 120_000 }, () =>
     const [, inline] = mails;
     await mailbox.mailboxClose();
     await mailbox.mailboxDelete(folder);
+    // stability-ok: the server numbers a new folder by the second, so the next one must come later
     await new Promise((resolve) => setTimeout(resolve, 1100));
     await mailbox.mailboxCreate(folder);
     await mailbox.append(folder, inline!.raw);
