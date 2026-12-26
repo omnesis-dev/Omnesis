@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { Screen } from "../../app/navigator.js";
-import { KEEPS_EVERYTHING, MAY_MISS, WHOLE_SOURCE } from "../older-content.js";
+import { KEEPS_EVERYTHING, LONG_READ, MAY_MISS, WHOLE_SOURCE } from "../older-content.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
 import type { SourceRow } from "../../library/library.js";
@@ -21,7 +21,7 @@ const contentWords = {
     detail: (name: string) => `Reads PDFs in ${name} again and adds the text that is missing.`,
   },
 } as const;
-type Content = keyof typeof contentWords;
+export type Content = keyof typeof contentWords;
 
 interface Offer {
   readonly content: Content;
@@ -118,7 +118,7 @@ class ReadAgainDialog extends Screen {
             detail: [
               contentWords[content].detail(name),
               KEEPS_EVERYTHING,
-              ...(narrow ? [] : [WHOLE_SOURCE]),
+              ...(narrow ? [] : [WHOLE_SOURCE, LONG_READ]),
               ...(narrow && mayMiss ? [MAY_MISS] : []),
             ].join(" "),
           })),

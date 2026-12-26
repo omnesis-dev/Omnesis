@@ -531,7 +531,9 @@ describe("the commands of a source", () => {
     expect(options[1]!.detail).toBe(
       "Reads pictures in Notes again and adds the ones that are missing. Nothing is deleted. What can no longer be fetched keeps what Omnesis already read from it. Files the service no longer keeps cannot be fetched.",
     );
-    expect(options[2]!.detail).toContain("The whole source is read again. This can take long.");
+    expect(options[2]!.detail).toContain(
+      "The whole source is read again. This can take long and cannot be stopped, only paused in Sources.",
+    );
     await ui.act("source-read-again-cancel");
     expect(library.to("POST", path)).toEqual([]);
     await choose("notes:local", "read-again");

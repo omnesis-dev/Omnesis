@@ -3,9 +3,10 @@
 
 import { z } from "zod";
 import { Screen } from "../../app/navigator.js";
-import { isAbort, LibraryRefusal } from "../../library/api.js";
+import { isAbort, LibraryRefusal, query } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { CHARGES } from "./ai-images.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 
@@ -32,11 +33,13 @@ const imageCaptions = z.looseObject({
   /** Who receives the small copies, when the model runs outside the library's computer. */
   recipient: z.string().nullish(),
   describeExisting: z.boolean().nullish(),
+  /** The library can describe again only the pictures the model could not. */
+  retriesFailed: z.boolean().nullish(),
 });
 type State = z.infer<typeof imageCaptions>;
 
-const pictures = (app: App, count: number, one: string): string =>
-  `${app.formats.number(count)} ${count === 1 ? one : `${one}s`}`;
+const pictures = (app: App, count: number): string =>
+  `${app.formats.number(count)} ${count === 1 ? "picture" : "pictures"}`;
 
 /**
  * How far describing is. Every picture the model answered or failed on is done, so this ends also
@@ -54,12 +57,10 @@ export function descriptionProgress(app: App, state: State | undefined): string 
     if (state.again > 0) {
       return `Describing again: ${app.formats.number(done)} of ${app.formats.number(total)} done`;
     }
-    return `${app.formats.number(state.described)} of ${pictures(app, total, "image")} described`;
+    return `${app.formats.number(state.described)} of ${pictures(app, total)} described`;
   }
   if (state?.state !== "ready") return undefined;
-  return state.images === 0
-    ? "No small copies yet"
-    : `${pictures(app, state.described, "image")} described`;
+  return state.images === 0 ? "No small copies yet" : `${pictures(app, state.described)} described`;
 }
 
 /** The descriptions a model writes of pictures: how far it is, and doing them again. */
@@ -130,19 +131,30 @@ export class ImageDescriptions extends Model {
         ui.text({
           key: "existing",
           name: "image-descriptions-existing",
-          text: `${keptPictures(this.#app, images)} You choose whether they are described too when you choose a model.`,
+          text: `Your library already keeps ${pictures(this.#app, images)}. You choose whether they are described too when you choose a model.`,
         }),
     );
   }
 
   #progress(state: State): UiNode {
     if (state.state === "unavailable") {
-      return ui.statusCard({
-        name: "image-descriptions-state",
-        kind: "attention",
-        title: "Pictures can’t be described right now",
-        message: state.reason ?? "The chosen model isn’t responding.",
-      });
+      return ui.statusCard(
+        {
+          name: "image-descriptions-state",
+          kind: "attention",
+          title: "Pictures can’t be described right now",
+          message: `Your library will try again by itself.${
+            state.described > 0 ? ` ${pictures(this.#app, state.described)} described.` : ""
+          }`,
+        },
+        ui.text({
+          key: "reason",
+          name: "image-descriptions-reason",
+          style: "caption",
+          tone: "secondary",
+          text: state.reason ?? "The chosen model isn’t responding.",
+        }),
+      );
     }
     const describing = state.state === "describing";
     const { done, total } = progressOf(state);
@@ -152,9 +164,8 @@ export class ImageDescriptions extends Model {
       state.images === 0 && "New pictures get one as they sync.",
       newOnly && "Only pictures that arrived after you chose a model are described.",
       state.nothing > 0 &&
-        `The model had nothing to say about ${pictures(this.#app, state.nothing, "image")}.`,
-      state.failed > 0 &&
-        `The model could not describe ${pictures(this.#app, state.failed, "image")}.`,
+        `The model had nothing to say about ${pictures(this.#app, state.nothing)}.`,
+      state.failed > 0 && `The model could not describe ${pictures(this.#app, state.failed)}.`,
       state.recipient &&
         state.model &&
         `Your library sends the small copies to ${state.recipient}, which runs ${state.model}.`,
@@ -175,7 +186,19 @@ export class ImageDescriptions extends Model {
               disabled: this.#work.busy && !this.#work.is("existing"),
               onActivate: () => void this.#describeExisting(),
             }),
-          state.images > 0 &&
+          !describing &&
+            state.failed > 0 &&
+            state.retriesFailed === true &&
+            ui.button({
+              name: "image-descriptions-retry-failed",
+              title: "Try These Again",
+              tooltip: "Try the pictures the model could not describe again",
+              busy: this.#work.is("failed"),
+              disabled: this.#work.busy && !this.#work.is("failed"),
+              onActivate: () => void this.#retryFailed(),
+            }),
+          !describing &&
+            state.images > 0 &&
             ui.button({
               name: "image-descriptions-again",
               title: "Describe All Again",
@@ -198,6 +221,14 @@ export class ImageDescriptions extends Model {
     });
   }
 
+  async #retryFailed(): Promise<void> {
+    await this.#work.run("failed", "Omnesis couldn’t start this. Try again.", async () => {
+      const path = `/admin/image-captions/redescribe${query({ only: "failed" })}`;
+      await this.#app.library.api.send("POST", path);
+      await this.load();
+    });
+  }
+
   async #again(): Promise<void> {
     const agreed = await this.#app.nav.confirm({
       name: "image-descriptions-again-confirm",
@@ -213,9 +244,6 @@ export class ImageDescriptions extends Model {
     });
   }
 }
-
-const keptPictures = (app: App, images: number): string =>
-  `Your library already keeps ${pictures(app, images, "picture")}.`;
 
 export interface DescriptionsAnswer {
   /** Whether pictures the library already has are described too. Absent when it has none. */
@@ -299,10 +327,10 @@ class DescribeDialog extends Screen {
       }),
       images > 0 &&
         ui.group(
-          { key: "existing", description: keptPictures(this.#app, images) },
+          { key: "existing" },
           ui.checkRow({
             name: "image-descriptions-describe-existing",
-            title: "Describe existing pictures too",
+            title: `Describe the ${this.#app.formats.number(images)} existing ${images === 1 ? "picture" : "pictures"} too`,
             subtitle: "Without this, only new pictures are described.",
             value: this.#existing,
             onChange: (value) => {
@@ -311,6 +339,7 @@ class DescribeDialog extends Screen {
             },
           }),
         ),
+      recipient && ui.text({ key: "charges", text: CHARGES }),
     );
   }
 }
