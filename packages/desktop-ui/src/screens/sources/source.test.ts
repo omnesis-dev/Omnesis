@@ -232,6 +232,8 @@ describe("the page of a source", () => {
     await ui.act("source-move-confirm");
     expect(ui.get("source-auth-attention").props.message).toContain("the same path as before");
     expect(library.to("PATCH", PATH)).toEqual([]);
+    await ui.act("source-setup-form");
+    expect(ui.get("source-param-folder").props.value).toBe("/srv/notes");
   });
 
   it("says that a paused source stays paused before it moves", async () => {

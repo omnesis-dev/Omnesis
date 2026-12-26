@@ -17,6 +17,8 @@ internal sealed class PageStackView : WinView<PageStackProps>
     private readonly Grid stack = new();
     private readonly ListSlot pages;
     private readonly HashSet<WinView> left = [];
+    // Where the keyboard was on each page that another one covers.
+    private readonly Dictionary<WinView, Control> places = [];
     private WinView[] shown = [];
 
     public PageStackView(PageStackEvents events, Kit kit)
@@ -56,7 +58,15 @@ internal sealed class PageStackView : WinView<PageStackProps>
         if (wanted.SequenceEqual(shown)) return;
         WinView[] before = shown;
         shown = wanted;
-        foreach (WinView gone in before.Except(wanted)) stack.Children.Remove(gone.Element);
+        Control? focused = stack.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
+        bool held = before.Length > 0 && (focused is null || focused.IsInside(before[^1].Element));
+        if (held && focused is not null) places[before[^1]] = focused;
+        foreach (WinView gone in before.Except(wanted))
+        {
+            places.Remove(gone);
+            stack.Children.Remove(gone.Element);
+        }
+
         for (int index = 0; index < wanted.Length; index++)
         {
             FrameworkElement page = wanted[index].Element;
@@ -70,15 +80,23 @@ internal sealed class PageStackView : WinView<PageStackProps>
         bool deeper = before.Length > 0 && wanted.Length > before.Length;
         bool back = before.Contains(wanted[^1]);
         if (before.Length > 0) Motion.Enter(front, x: deeper ? 40 : back ? -40 : 0, y: deeper || back ? 0 : 16);
-        front.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => TakeFocus(front));
+        Control? place = places.GetValueOrDefault(wanted[^1]);
+        front.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => TakeFocus(front, place, held));
     }
 
-    /// <summary>Moves the keyboard into the new page when the one it was in is gone.</summary>
-    private static void TakeFocus(FrameworkElement page)
+    /// <summary>
+    /// Moves the keyboard into the page in view when it was on the page before, or nowhere: to where it was on
+    /// this page, else to the start. Left alone, Windows gives it to the first button of the title bar.
+    /// </summary>
+    private static void TakeFocus(FrameworkElement page, Control? place, bool held)
     {
         if (page.XamlRoot is not { } root || !page.IsLoaded || page.Visibility != Visibility.Visible) return;
-        if (FocusManager.GetFocusedElement(root) is Control { IsLoaded: true } focused && focused is not ScrollViewer && focused.ActualWidth > 0 && focused.IsInside(root.Content)) return;
-        if (FocusManager.FindFirstFocusableElement(page) is Control first) first.Focus(FocusState.Programmatic);
+        if (FocusManager.GetFocusedElement(root) is Control { IsLoaded: true } focused && focused is not ScrollViewer && focused.ActualWidth > 0
+            && focused.IsInside(held ? page : root.Content)) return;
+        if (place is { IsLoaded: true } && place.IsInside(page) && place.Focus(FocusState.Programmatic)) return;
+        // One further down would scroll the page away from its start.
+        if (FocusManager.FindFirstFocusableElement(page) is Control first
+            && first.TransformToVisual(page).TransformPoint(default).Y < page.ActualHeight) first.Focus(FocusState.Programmatic);
     }
 }
 
