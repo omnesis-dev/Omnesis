@@ -11,10 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
@@ -23,6 +22,7 @@ import dev.omnesis.android.share.DraftItem
 import dev.omnesis.android.share.ShareComposer
 import dev.omnesis.android.share.ShareDraft
 import dev.omnesis.android.transport.dto.ShareItem
+import dev.omnesis.android.share.preparePrivateCopy
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -65,14 +65,13 @@ class ShareImageScreenshotTest {
         compose.setContent {
             OmnesisTheme(darkTheme = dark) { ShareComposer(draft, {}, { draft = it }, {}) }
         }
-        compose.waitUntil(5000) { compose.onAllNodesWithText("Read QR code").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(5000) { compose.onAllNodesWithTag("share.preview").fetchSemanticsNodes().isNotEmpty() }
         val mode = if (dark) "dark" else "light"
         compose.onRoot().captureRoboImage("src/test/roborazzi/share_image_$mode.png")
-        compose.onNodeWithText("Rotate 90°").performClick()
-        assertEquals(1, draft.items.single().quarterTurns)
-        compose.onNodeWithText("Read QR code").performClick()
-        compose.waitUntil(5000) { draft.items.size == 2 }
-        assertEquals(ShareItem.Quote(url), draft.items.last().payload)
+        compose.onNodeWithText("Rotate 90°").assertDoesNotExist()
+        compose.onNodeWithText("Read QR code").assertDoesNotExist()
+        val upload = preparePrivateCopy(draft.items.single()).payload as ShareItem.Attachment
+        assertEquals(listOf(url), upload.qrText)
     }
 
     @Test fun imageLight() = capture(false)

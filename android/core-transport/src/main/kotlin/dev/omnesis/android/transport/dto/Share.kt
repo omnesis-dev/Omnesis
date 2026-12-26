@@ -37,6 +37,7 @@ sealed interface ShareItem {
         val mimeType: String,
         val keepOriginal: Boolean = false,
         val transcribe: Boolean = false,
+        val qrText: List<String>? = null,
     ) : ShareItem
 }
 
@@ -70,4 +71,9 @@ data class ShareResult(
     val pages: Int? = null,
     val fetchedAt: String? = null,
     val offsetSeconds: Int? = null,
+    val documentId: String? = null,
+    val title: String? = null,
+    val enrich: LinkDepth? = null,
+    val size: Long? = null,
+    val refreshState: String? = null,
 )

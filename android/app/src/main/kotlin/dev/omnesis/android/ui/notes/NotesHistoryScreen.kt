@@ -51,7 +51,10 @@ import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.notes.PendingNote
 import dev.omnesis.android.R
-import dev.omnesis.android.share.ShareReceiptPanel
+import dev.omnesis.android.share.ReceiptUi
+import dev.omnesis.android.share.ShareReceiptContent
+import dev.omnesis.android.share.rememberShareReceipt
+import dev.omnesis.android.share.heading
 import dev.omnesis.android.share.isShare
 import dev.omnesis.android.transport.dto.NoteEntryDto
 import dev.omnesis.android.ui.common.GatewayErrorView
@@ -158,7 +161,7 @@ fun NotesHistoryContent(
         // the gateway did or did not return, most of all when it could not be reached.
         val waiting = pendingNotes.isNotEmpty()
         when {
-            selected != null -> NoteDetail(state, selected, onEdit, onDelete, onUndo, onOpenTask, onOpenConversation, Modifier.padding(padding))
+            selected != null -> NoteDetail(state, selected, onEdit, onDelete, onUndo, onOpenTask, onOpenConversation, onOpenDocument, Modifier.padding(padding))
             state.entries.isEmpty() -> Column(Modifier.padding(padding).fillMaxSize()) {
                 if (waiting) {
                     PendingNotesBanner(pendingNotes, onOpenPendingNotes,
@@ -188,7 +191,8 @@ fun NotesHistoryContent(
                             NoteDayHeader(day, LocalDate.now(), state.references[day.day]?.documentId, onOpenDocument)
                         }
                         items(day.notes, key = { it.id }) { note ->
-                            NoteHistoryRow(note, onClick = { onSelect(note.id) })
+                            val share = if (isShare(note.surface)) rememberShareReceipt(note.id) else null
+                            NoteHistoryRow(note, onClick = { onSelect(note.id) }, share, onOpenDocument)
                         }
                         state.references[day.day]?.takeIf { it.rows(state.showsBrain).isNotEmpty() }?.let { references ->
                             item(key = "references:${day.day}") {
@@ -261,25 +265,32 @@ private fun PendingNotesBanner(notes: List<PendingNote>, onOpen: () -> Unit, mod
     }
 }
 
-/** The document accent and content hierarchy mirror the source's Recent documents. */
+private val generatedTitle = Regex("Shared (item|[0-9]+ items)")
+private fun NoteEntryDto.hasGeneratedTitle() = text.isBlank() || generatedTitle.matches(text)
+
 @Composable
-private fun NoteHistoryRow(note: NoteEntryDto, onClick: () -> Unit) {
+internal fun NoteHistoryRow(note: NoteEntryDto, onClick: () -> Unit, share: ReceiptUi?, onOpenDocument: (String) -> Unit) {
     val c = OmTheme.colors
     val shape = RoundedCornerShape(12.dp)
     Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(shape).background(c.bgSecondary)
-            .border(1.dp, c.borderLight, shape).clickable(onClick = onClick),
+        Modifier.fillMaxWidth().then(if (share == null) Modifier.height(IntrinsicSize.Min) else Modifier)
+            .clip(shape).background(c.bgSecondary).border(1.dp, c.borderLight, shape).clickable(onClick = onClick),
     ) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(c.accent.copy(alpha = 0.65f)))
+        if (share == null) Box(Modifier.width(3.dp).fillMaxHeight().background(c.accent.copy(alpha = 0.65f)))
         Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
-                Text(note.text.ifBlank { "Voice note" }, fontSize = 16.sp, lineHeight = 23.sp,
+                val title = if (share != null && note.hasGeneratedTitle()) {
+                    share.receipt?.items?.firstOrNull()?.heading()?.takeIf { it.isNotBlank() }
+                        ?: stringResource(R.string.share_shared)
+                } else note.text.ifBlank { "Voice note" }
+                Text(title, fontSize = 16.sp, lineHeight = 23.sp,
                     fontWeight = FontWeight.Medium, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     color = c.textPrimary, modifier = Modifier.weight(1f))
                 Icon(Icons.Outlined.ChevronRight, null, Modifier.size(17.dp).padding(top = 3.dp), tint = c.textMuted)
             }
             Text(listOfNotNull(noteTime(note.capturedAt), noteSurface(note.surface)).joinToString(" · "),
                 fontSize = 11.sp, lineHeight = 16.sp, color = c.textSecondary)
+            if (share != null) ShareReceiptContent(share, onOpenDocument)
             noteStatus(note)?.let { status ->
                 val completed = note.agent?.state == "done" && note.transcription != "pending"
                 val failed = note.agent?.state == "failed" && note.transcription != "pending"
@@ -309,9 +320,12 @@ private fun NoteDetail(
     onUndo: (Long) -> Unit,
     onOpenTask: (String) -> Unit,
     onOpenConversation: (String) -> Unit,
+    onOpenDocument: (String) -> Unit,
     modifier: Modifier,
 ) {
     val c = OmTheme.colors
+    val share = if (isShare(note.surface)) rememberShareReceipt(note.id) else null
+    val annotation = if (share != null && note.hasGeneratedTitle()) "" else note.text
     var editing by rememberSaveable(note.id) { mutableStateOf(false) }
     var draft by rememberSaveable(note.id) { mutableStateOf(note.text) }
     var confirming by remember(note.id) { mutableStateOf(false) }
@@ -325,7 +339,9 @@ private fun NoteDetail(
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(24.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (editing) "Edit your note" else "Your note", fontSize = 22.sp,
+            Text(if (editing) "Edit your note" else if (annotation.isBlank() && share != null)
+                share.receipt?.items?.firstOrNull()?.heading()?.take(150) ?: stringResource(R.string.share_shared)
+            else "Your note", fontSize = 22.sp,
                 fontWeight = FontWeight.Bold, color = c.textPrimary)
             Text(noteTime(note.capturedAt), fontSize = 12.sp, color = c.textSecondary)
             val metadata = listOfNotNull(noteSurface(note.surface), note.placeName).joinToString(" · ")
@@ -353,11 +369,12 @@ private fun NoteDetail(
                     }
                 }
             } else {
-                SelectionContainer {
-                    Text(note.text.ifBlank { "Voice note" }, fontSize = 17.sp, lineHeight = 26.sp, color = c.textPrimary)
+                if (share == null || annotation.isNotBlank()) SelectionContainer {
+                    Text(annotation.ifBlank { "Voice note" }, fontSize = 17.sp, lineHeight = 26.sp, color = c.textPrimary)
                 }
+                if (share != null) ShareReceiptContent(share, onOpenDocument)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { draft = note.text; editing = true }, enabled = !state.busy,
+                    OutlinedButton(onClick = { draft = annotation; editing = true }, enabled = !state.busy,
                         shape = RoundedCornerShape(9.dp), border = androidx.compose.foundation.BorderStroke(1.dp, c.border)) {
                         Icon(Icons.Outlined.Edit, null, Modifier.size(15.dp)); Spacer(Modifier.width(6.dp)); Text("Edit", fontSize = 13.sp)
                     }
@@ -375,7 +392,6 @@ private fun NoteDetail(
                 }
             }
         }
-        if (isShare(note.surface)) ShareReceiptPanel(note.id)
         NoteAgentPanel(state, note, onUndo, onOpenTask, onOpenConversation)
         Spacer(Modifier.height(16.dp))
     }

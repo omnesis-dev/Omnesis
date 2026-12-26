@@ -8,31 +8,20 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
-import dev.omnesis.android.R
-import dev.omnesis.android.designsystem.theme.OmTheme
+import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Apply the same orientation to the bounded preview, QR reader and metadata-free OCR copy. */
@@ -57,43 +46,34 @@ internal fun decodeShareImage(data: DraftItem, maxEdge: Int): Bitmap {
             7 -> { setRotate(-90f); postScale(-1f, 1f) }
             8 -> setRotate(-90f)
         }
-        postRotate(90f * data.quarterTurns)
     }
     return Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
 }
 
-internal fun readShareCode(source: Bitmap): String {
-    val pixels = IntArray(source.width * source.height)
-    source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
-    val image = RGBLuminanceSource(source.width, source.height, pixels)
-    return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(image))).text
+/** A scanned address stays literal text attached to the image. Never make it a Link. */
+internal fun imageCodes(source: Bitmap): List<String> {
+    val scale = minOf(1f, 1500f / maxOf(source.width, source.height))
+    val bitmap = Bitmap.createScaledBitmap(source, maxOf(1, (source.width * scale).toInt()),
+        maxOf(1, (source.height * scale).toInt()), false)
+    return try {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val image = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
+        val codes = QRCodeMultiReader().decodeMultiple(BinaryBitmap(HybridBinarizer(image)))
+        codes.mapNotNull { it.text?.trim()?.takeIf { value -> value.length in 1..2048 } }.distinct().take(8)
+    } catch (_: Exception) {
+        emptyList()
+    } finally {
+        if (bitmap !== source) bitmap.recycle()
+    }
 }
 
 @Composable
-internal fun ImageReview(data: DraftItem, enabled: Boolean, canAdd: Boolean, replace: (DraftItem) -> Unit, addQuote: (String) -> Unit) {
-    val currentAddQuote by rememberUpdatedState(addQuote)
-    val preview by produceState<Bitmap?>(null, data.file, data.quarterTurns) {
+internal fun ImageReview(data: DraftItem) {
+    val preview by produceState<Bitmap?>(null, data.file) {
         value = withContext(Dispatchers.IO) { runCatching { decodeShareImage(data, 720) }.getOrNull() }
     }
-    var error by remember { mutableStateOf<Int?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
     preview?.let {
-        Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().height(150.dp))
-        Row {
-            TextButton(onClick = {
-                replace(data.copy(quarterTurns = (data.quarterTurns + 1) % 4))
-            }, enabled = enabled && !busy) { Text(stringResource(R.string.share_rotate)) }
-            TextButton(onClick = {
-                busy = true
-                scope.launch {
-                    val text = withContext(Dispatchers.IO) { runCatching { readShareCode(decodeShareImage(data, 1500)) }.getOrNull() }
-                    if (text.isNullOrBlank()) error = R.string.share_no_qr
-                    else { error = null; currentAddQuote(text) } // Inert text only. Never visit a scanned destination.
-                    busy = false
-                }
-            }, enabled = enabled && !busy && canAdd) { Text(stringResource(R.string.share_qr)) }
-        }
+        Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().height(150.dp).testTag("share.preview"))
     }
-    error?.let { Text(stringResource(it), color = OmTheme.colors.warning) }
 }

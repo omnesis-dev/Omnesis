@@ -39,13 +39,12 @@ class SharePrivacyTest {
         val source = Bitmap.createBitmap(220, 100, Bitmap.Config.ARGB_8888)
         source.eraseColor(android.graphics.Color.GREEN)
         file.outputStream().use { assertTrue(source.compress(Bitmap.CompressFormat.JPEG, 95, it)) }
-        ExifInterface(file.path).apply { setAttribute(ExifInterface.TAG_MAKE, "Example"); saveAttributes() }
+        ExifInterface(file.path).apply { setAttribute(ExifInterface.TAG_MAKE, "Example"); setAttribute(ExifInterface.TAG_ORIENTATION, "6"); saveAttributes() }
         val item = DraftItem(ShareItem.Attachment("image.jpg", "image/jpeg"), file, file.length())
-        val rotated = item.copy(quarterTurns = 1)
-        val preview = decodeShareImage(rotated, 360)
+        val preview = decodeShareImage(item, 360)
         assertEquals(100, preview.width)
         assertEquals(220, preview.height)
-        val washed = preparePrivateCopy(rotated)
+        val washed = preparePrivateCopy(item)
         val uploaded = decodeShareImage(washed, 3200)
         assertEquals(preview.width, uploaded.width)
         assertEquals(preview.height, uploaded.height)
@@ -61,6 +60,6 @@ class SharePrivacyTest {
         val text = "https://example.org/venue"
         val matrix = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 192, 192)
         val pixels = IntArray(192 * 192) { if (matrix[it % 192, it / 192]) android.graphics.Color.BLACK else android.graphics.Color.WHITE }
-        assertEquals(text, readShareCode(Bitmap.createBitmap(pixels, 192, 192, Bitmap.Config.ARGB_8888)))
+        assertEquals(listOf(text), imageCodes(Bitmap.createBitmap(pixels, 192, 192, Bitmap.Config.ARGB_8888)))
     }
 }

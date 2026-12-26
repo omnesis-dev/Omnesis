@@ -180,17 +180,17 @@ it would not.
 
 On a phone paired as an administrator, use **Share → Omnesis** in another app.
 Review the items, optionally add a note, and tap **Save**. One note can carry up to
-16 items and 32 MiB of files. A link can include a title and time marker. Choosing
-enrichment lets the gateway contact external sites. The first lookup asks for
-confirmation. **Settings → Sharing to Omnesis** controls future defaults,
-per-site exclusions and queued shares.
+16 items and 32 MiB of files. Choose **Full content** (the default), **Metadata**
+or **Link only** for each link. The first two contact the site. Saving remembers
+an explicit choice for that site. **Settings → Sharing to Omnesis** controls the
+default, resets site choices and shows queued shares.
 
 Android copies granted content into private, no-backup storage. Saving queues a
 WorkManager upload tied to the original gateway and device. A successful receipt
-removes the queued bytes. To view extracted text, retry a lookup or download a
-retained original, open the note in Notes. Screenshots and standard images are always
+removes the queued bytes. Tap an attachment in Notes to read its document. Its menu
+offers original downloads when retained and refresh for fully enriched links. Screenshots and standard images are always
 sent for OCR as still images without camera metadata. The gateway discards the
-pixels after processing. Rotation applies to the preview and the copy sent for OCR.
+pixels after processing. QR codes are included as text without opening their links.
 Camera RAW and general archives are skipped. Other supported documents and
 audio can be retained explicitly, including any embedded metadata.
 Contact cards include only selected fields.

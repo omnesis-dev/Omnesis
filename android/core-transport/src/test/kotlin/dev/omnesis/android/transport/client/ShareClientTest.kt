@@ -65,6 +65,12 @@ class ShareClientTest {
             val read = server.takeRequest()
             assertEquals("/notes/share/a%2Fb", read.path)
             assertEquals("no-store", read.getHeader("Cache-Control"))
+            server.enqueue(MockResponse().setBody("""{"id":"a/b","status":"ready","items":[
+               {"kind":"url","name":"Example","status":"ready","documentId":"doc","enrich":"full"}]}"""))
+            assertEquals("doc", client.shareReceipt("a/b", summary = true).items.single().documentId)
+            val summary = server.takeRequest()
+            assertEquals("/notes/share/a%2Fb?summary=1", summary.path)
+            assertEquals("no-store", summary.getHeader("Cache-Control"))
             server.enqueue(MockResponse().setResponseCode(202).setBody("""{"id":"a/b","status":"pending"}"""))
             client.enrichShare("a/b", EnrichShare(0, LinkDepth.FULL))
             val retry = server.takeRequest()

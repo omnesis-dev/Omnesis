@@ -5,19 +5,24 @@ package dev.omnesis.android.share
 
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ArrowDropDown
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +49,7 @@ import dev.omnesis.android.designsystem.components.OmnesisCard
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.dto.LinkDepth
+import dev.omnesis.android.transport.dto.ShareItem
 import dev.omnesis.android.ui.notes.noteTime
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -51,53 +57,84 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-internal enum class LinkMode(val label: Int) {
-    ALWAYS(R.string.share_auto),
-    ASK(R.string.share_ask),
-    NEVER(R.string.share_never),
+internal data class ShareOptions(
+    val initial: LinkDepth = LinkDepth.FULL,
+    val sites: Map<String, LinkDepth> = emptyMap(),
+) {
+    fun forLink(link: ShareItem.Link): LinkDepth =
+        if (sensitiveContent(link.url)) LinkDepth.OFF else sites[siteKey(link.host())] ?: initial
 }
 
-internal data class ShareOptions(
-    val mode: LinkMode = LinkMode.ALWAYS,
-    val full: Boolean = true,
-    val disclosed: Boolean = false,
-    val excluded: Set<String> = emptySet(),
-) {
-    val depth get() = if (full) LinkDepth.FULL else LinkDepth.METADATA
-    val initial get() = if (mode == LinkMode.ALWAYS) depth else LinkDepth.OFF
-}
+// Avoid keeping a list of visited domains or any URL path in preferences.
+private fun siteKey(host: String): String = android.util.Base64.encodeToString(
+    java.security.MessageDigest.getInstance("SHA-256").digest(host.toByteArray()), android.util.Base64.NO_WRAP,
+)
 
 @Singleton
 internal class SharePreferences @Inject constructor(@ApplicationContext context: Context) {
     private val prefs = context.getSharedPreferences("share-settings", Context.MODE_PRIVATE)
-    private val state = MutableStateFlow(ShareOptions(
-        LinkMode.entries.firstOrNull { it.name == prefs.getString("mode", null) } ?: LinkMode.ALWAYS,
-        prefs.getBoolean("full", true),
-        prefs.getBoolean("disclosed", false),
-        prefs.getStringSet("excluded", emptySet()).orEmpty().toSet(),
-    ))
+    private val state = MutableStateFlow(readOptions())
     val settings = state.asStateFlow()
 
-    /** A timestamp is enough to identify the previous share without retaining its contents. */
-    @Synchronized
-    fun remember(owner: String, id: String, timestamp: String) {
-        val last = recent(owner)
-        if (last == null || java.time.Instant.parse(last.timestamp) < java.time.Instant.parse(timestamp)) {
-            prefs.edit().putString("owner", owner).putString("id", id).putString("timestamp", timestamp).apply()
+    private fun readOptions(): ShareOptions {
+        val depth = when (prefs.getString("mode", null)) {
+            "NEVER", "ASK" -> LinkDepth.OFF
+            else -> if (prefs.getBoolean("full", true)) LinkDepth.FULL else LinkDepth.METADATA
         }
+        val sites = mutableMapOf<String, LinkDepth>()
+        prefs.getStringSet("excluded", null)?.forEach { sites[siteKey(it)] = LinkDepth.OFF }
+        LinkDepth.entries.forEach { level ->
+            prefs.getStringSet(level.name, null)?.forEach { sites[it] = level }
+        }
+        return ShareOptions(depth, sites)
     }
 
     @Synchronized
-    fun recent(owner: String): RecentShare? {
-        if (prefs.getString("owner", null) != owner) return null
-        return RecentShare(prefs.getString("id", null) ?: return null, prefs.getString("timestamp", null) ?: return null)
+    fun remember(items: List<DraftItem>) {
+        val choices = items.filter { it.pickedDepth }.mapNotNull { it.payload as? ShareItem.Link }
+        if (choices.isEmpty()) return
+        val current = state.value
+        set(current.copy(sites = current.sites + choices.associate { siteKey(it.host()) to it.enrich }))
     }
 
+    @Synchronized
     fun set(options: ShareOptions) {
-        prefs.edit().putString("mode", options.mode.name)
-            .putBoolean("full", options.full)
-            .putBoolean("disclosed", options.disclosed).putStringSet("excluded", options.excluded).apply()
+        val edit = prefs.edit().remove("excluded").remove("disclosed").remove("owner").remove("id").remove("timestamp")
+            .putString("mode", if (options.initial == LinkDepth.OFF) "NEVER" else "ALWAYS")
+            .putBoolean("full", options.initial == LinkDepth.FULL)
+        LinkDepth.entries.forEach { level ->
+            edit.putStringSet(level.name, options.sites.filterValues { it == level }.keys.toSet())
+        }
+        edit.apply()
         state.value = options
+    }
+}
+
+private val LinkDepth.label: Int get() = when (this) {
+    LinkDepth.FULL -> R.string.share_full
+    LinkDepth.METADATA -> R.string.share_metadata
+    LinkDepth.OFF -> R.string.share_link_only
+}
+
+@Composable
+internal fun LinkChoice(value: LinkDepth, enabled: Boolean, onSelect: (LinkDepth) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(R.string.share_preferences), modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium)
+        Box {
+            TextButton(enabled = enabled, onClick = { expanded = true }) {
+                Text(stringResource(value.label))
+                Icon(Icons.Outlined.ArrowDropDown, null)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                LinkDepth.entries.reversed().forEach { depth ->
+                    DropdownMenuItem(text = { Text(stringResource(depth.label)) },
+                        trailingIcon = { if (depth == value) Icon(Icons.Outlined.Check, null) },
+                        onClick = { expanded = false; onSelect(depth) })
+                }
+            }
+        }
     }
 }
 
@@ -147,26 +184,12 @@ internal fun ShareSettingsContent(
         modifier = Modifier.padding(top = OmSpacing.sm, bottom = OmSpacing.xs),
     )
     OmnesisCard(Modifier.fillMaxWidth(), padding = 16.dp) {
-        Text(stringResource(R.string.share_preferences), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(6.dp))
+        LinkChoice(options.initial, true) { onChange(ShareOptions(it)) }
         Text(stringResource(R.string.share_defaults), style = MaterialTheme.typography.bodySmall,
             color = OmTheme.colors.textSecondary)
-        LinkMode.entries.forEach { mode ->
-            val selected = options.mode == mode
-            Row(Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton,
-                onClick = { onChange(options.copy(mode = mode)) }),
-                verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected, onClick = null, modifier = Modifier.height(48.dp).padding(end = 12.dp))
-                Text(stringResource(mode.label), style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-        HorizontalDivider(color = OmTheme.colors.border)
-        ShareCheck(stringResource(R.string.share_full), options.full) { onChange(options.copy(full = it)) }
-        Text(stringResource(R.string.share_disclosure), style = MaterialTheme.typography.bodySmall,
-            color = OmTheme.colors.textSecondary)
-        options.excluded.sorted().forEach { host ->
-            TextButton(onClick = { onChange(options.copy(excluded = options.excluded - host)) }) {
-                Text(stringResource(R.string.share_unexclude, host))
+        if (options.sites.isNotEmpty()) {
+            TextButton(onClick = { onChange(options.copy(sites = emptyMap())) }) {
+                Text(stringResource(R.string.share_reset_sites))
             }
         }
         if (waiting.isNotEmpty()) {

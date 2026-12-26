@@ -55,13 +55,14 @@ internal fun preparePrivateCopy(draft: DraftItem): DraftItem {
         }
         item.mimeType.startsWith("image/") -> {
             val image = decodeShareImage(draft, 3200)
-            try {
+            val codes = try {
                 target.outputStream().use {
                     check(image.compress(Bitmap.CompressFormat.JPEG, 96, it))
                     it.fd.sync()
                 }
+                imageCodes(image).ifEmpty { null }
             } finally { image.recycle() }
-            item.copy(keepOriginal = false, name = item.name.substringBeforeLast('.').take(245) + ".jpg", mimeType = "image/jpeg")
+            item.copy(keepOriginal = false, qrText = codes, name = item.name.substringBeforeLast('.').take(245) + ".jpg", mimeType = "image/jpeg")
         }
         else -> return draft
     }

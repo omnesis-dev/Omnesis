@@ -210,8 +210,7 @@ class MobileJourneyTest {
         waitFor(hasText("Guide.pdf"), "the temporary PDF grant was not readable")
         waitFor(hasText("Schedule.png"), "the temporary image grant was not readable")
         waitFor(hasText("Skipped 1 ", substring = true), "the archive was not skipped")
-        waitFor(hasText("Rotate 90°"), "the image preview never decoded")
-        compose.onNodeWithText("Rotate 90°").performScrollTo().performClick()
+        waitForTag("share.preview")
         compose.onNodeWithText("Keep original on gateway").performScrollTo().performClick()
         compose.onNodeWithText("Add a note (optional)").performScrollTo().performTextInput(annotation)
         compose.onNodeWithText("Save").performClick()
@@ -222,6 +221,7 @@ class MobileJourneyTest {
         val (id, items) = awaitShare(annotation)
         assertEquals(listOf("application/pdf", "image/jpeg"), items.map { it.getValue("mimeType").jsonPrimitive.content })
         assertTrue(items.first().getValue("text").jsonPrimitive.content.contains("Willowglassworkshop"))
+        assertEquals(2, items.map { it.getValue("documentId").jsonPrimitive.content }.distinct().size)
         assertEquals(200, gateway.originalStatus(id, 0))
         assertEquals("false", items.last().getValue("hasOriginal").jsonPrimitive.content)
         assertEquals(404, gateway.originalStatus(id, 1))
@@ -230,8 +230,10 @@ class MobileJourneyTest {
         tap("menu.notes")
         waitFor(hasText(annotation), "the saved share never appeared in Notes")
         compose.onNodeWithText(annotation).performClick()
-        waitFor(hasText("Willowglassworkshop", substring = true), "the receipt omitted extracted PDF text")
-        waitFor(hasText("Schedule.jpg"), "the receipt omitted the image")
+        waitFor(hasText("Schedule.jpg", substring = true), "the receipt omitted the image")
+        waitForTag("share.item.0")
+        compose.onNodeWithTag("share.item.0").performScrollTo().performClick()
+        waitFor(hasText("Willowglassworkshop", substring = true), "the PDF document omitted extracted text")
     }
 
     /** Drive the platform chooser. Android may open the sole matching target directly. */
@@ -278,7 +280,8 @@ class MobileJourneyTest {
                     .putExtra(Intent.EXTRA_TEXT, url))
             }
             waitFor(hasText(url), "the link never reached the share composer")
-            compose.onNodeWithText("Enrich this link").performScrollTo().performClick()
+            compose.onNodeWithText("Full content").performScrollTo().performClick()
+            compose.onNodeWithText("Link only").performClick()
             compose.onNodeWithText("Add a note (optional)").performScrollTo().performTextInput(annotation)
             compose.onNodeWithText("Save").performClick()
             compose.waitUntil(STEP_TIMEOUT_MS) { shareFiles("pending").size == 1 }

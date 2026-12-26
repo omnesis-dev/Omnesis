@@ -81,13 +81,16 @@ class ShareActivityTest {
         assertTrue(sent.isEmpty())
         val queue = EntryPoints.get(context, ShareUploadWorker.Deps::class.java).sharedNotes().outbox
         vm.edit(vm.state.value.copy(note = "Read the appendix"))
-        vm.save(false)
-        vm.save(false)
+        val link = vm.state.value.items.single().payload as ShareItem.Link
+        vm.edit(vm.state.value.replace(0, DraftItem(link.copy(enrich = LinkDepth.OFF), pickedDepth = true)))
+        vm.save()
+        vm.save()
         await { vm.state.value.saved }
-        // Declining this one lookup must not change future preferences or bypass disclosure.
+        // Only the chosen domain remembers this choice, including after process death.
         val options = SharePreferences(context).settings.value
-        assertEquals(LinkMode.ALWAYS, options.mode)
-        assertFalse(options.disclosed)
+        assertEquals(LinkDepth.OFF, options.forLink(link.copy(url = "https://EXAMPLE.com/other")))
+        assertEquals(LinkDepth.FULL, options.forLink(link.copy(url = "https://other.example.com/one")))
+        assertEquals(LinkDepth.FULL, options.initial)
         val row = queue.waiting.value.single()
         runBlocking { assertFalse(queue.deliver(row.id)) }
         assertTrue(queue.waiting.value.isEmpty())

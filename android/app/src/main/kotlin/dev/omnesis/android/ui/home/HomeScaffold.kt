@@ -1472,6 +1472,7 @@ fun HomeScaffold(
                 ),
             ) {
                 CaptureScreen(
+                    onOpenDocument = { nav.navigate(documentRoute(it)) },
                     noteProcessingNotice = noteAgent?.notice,
                     onOpenAgentSettings = openModels,
                     onClose = { nav.popBackStack() },

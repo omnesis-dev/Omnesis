@@ -30,28 +30,26 @@ class ShareComposerTest {
     @get:Rule val compose = createComposeRule()
     private val link = ShareItem.Link("https://example.com/watch?t=83", LinkDepth.FULL)
     private var draft by mutableStateOf(ShareDraft("Studio", false, listOf(DraftItem(link))))
-    private var saved: Boolean? = null
+    private var saved = 0
 
     private fun launch() {
-        compose.setContent { OmnesisTheme { ShareComposer(draft, {}, { draft = it }, { saved = it }) } }
+        compose.setContent { OmnesisTheme { ShareComposer(draft, {}, { draft = it }, { saved++ }) } }
     }
 
-    @Test fun firstSaveDisclosesNetworkAccessAndOffersOfflineSave() {
+    @Test fun firstSaveExplainsChoiceInlineWithoutInterrupting() {
         launch()
         compose.onNodeWithText("Add a note (optional)").performTextInput("Remember the lights")
         compose.onNodeWithText("Save").performClick()
-        compose.onNodeWithText("Fetch public details?").assertExists()
+        compose.onNodeWithText("Fetch public details?").assertDoesNotExist()
+        compose.onNodeWithText("available page text or captions from example.com.", substring = true).assertExists()
         assertEquals("Remember the lights", draft.note)
-        assertNull(saved)
-        compose.onNodeWithText("Save without enrichment").performClick()
-        assertEquals(false, saved)
-        assertEquals(LinkDepth.OFF, (draft.withoutEnrichment().single().payload as ShareItem.Link).enrich)
+        assertEquals(1, saved)
     }
 
     @Test fun quotedExcerptRemainsSeparateFromOwnerNoteAndImageRequiresATap() {
         var requested = false
         compose.setContent {
-            OmnesisTheme { ShareComposer(draft, {}, { draft = it }, { saved = it }, { requested = true }) }
+            OmnesisTheme { ShareComposer(draft, {}, { draft = it }, { saved++ }, { requested = true }) }
         }
         compose.onNodeWithText("Add context").performClick()
         assertFalse(requested)
@@ -64,20 +62,23 @@ class ShareComposerTest {
         assertEquals("", draft.note)
     }
 
-    @Test fun optOutDoesNotMutateFutureDefault() {
+    @Test fun explicitChoiceAffectsOnlyThisItemInTheDraft() {
+        draft = draft.copy(items = draft.items + DraftItem(link.copy(enrich = LinkDepth.METADATA)))
         launch()
-        compose.onNodeWithText("Enrich this link").performClick()
-        compose.onNodeWithText("Save").performClick()
-        assertEquals(LinkDepth.OFF, (draft.items.single().payload as ShareItem.Link).enrich)
-        assertFalse(draft.needsConfirmation)
-        assertEquals(LinkDepth.FULL, draft.options.initial)
+        compose.onNodeWithText("Full content").performClick()
+        compose.onNodeWithText("Link only").performClick()
+        compose.onNodeWithText("Save the link without contacting example.com.").assertExists()
+        assertEquals(LinkDepth.OFF, (draft.items.first().payload as ShareItem.Link).enrich)
+        assertTrue(draft.items.first().pickedDepth)
+        assertFalse(draft.items.last().pickedDepth)
+        assertEquals(LinkDepth.METADATA, (draft.items.last().payload as ShareItem.Link).enrich)
     }
 
     @Test fun imagesDoNotOfferOriginalRetention() {
         draft = draft.copy(items = listOf(DraftItem(ShareItem.Attachment("demo.png", "image/png"))))
         launch()
         compose.onNodeWithText("Keep original on gateway").assertDoesNotExist()
-        compose.onNodeWithText("OCR only.", substring = true).assertExists()
+        compose.onNodeWithText("discards the image.", substring = true).assertExists()
     }
 
     @Test fun audioMustHaveAProcessingOrRetentionChoice() {
@@ -87,13 +88,10 @@ class ShareComposerTest {
         compose.onNodeWithText("Transcribe audio with gateway dictation").performClick()
         compose.onNodeWithText("Save").performClick()
         assertTrue((draft.items.single().payload as ShareItem.Attachment).transcribe)
-        assertNotNull(saved)
+        assertEquals(1, saved)
     }
 
-    @Test fun timestampsReorderingAndAnnotationLimit() {
-        assertEquals(83, offsetSeconds("1:23"))
-        assertEquals(604800, offsetSeconds("10080:00"))
-        listOf("1:60", "-1:30", "10080:01", "42").forEach { assertNull(offsetSeconds(it)) }
+    @Test fun reorderingAndAnnotationLimit() {
         val quote = DraftItem(ShareItem.Quote("A passage"))
         val mixed = draft.copy(items = draft.items + quote)
         assertEquals(quote, mixed.moveUp(1).items.first())
@@ -101,7 +99,5 @@ class ShareComposerTest {
         assertTrue(draft.copy(note = "x".repeat(8192)).valid)
         assertFalse(draft.copy(note = "x".repeat(8193)).valid)
         assertFalse(draft.remove(0).valid)
-        assertFalse(draft.copy(options = ShareOptions(disclosed = true)).needsConfirmation)
-        assertTrue(draft.copy(options = ShareOptions(mode = LinkMode.ASK, disclosed = true)).needsConfirmation)
     }
 }

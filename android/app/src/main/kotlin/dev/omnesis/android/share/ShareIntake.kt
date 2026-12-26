@@ -32,19 +32,10 @@ internal data class DraftItem(
     val payload: ShareItem,
     val file: File? = null,
     val size: Long = 0,
-    val offset: String = "",
     val details: Boolean = false,
     val contacts: List<ContactField> = emptyList(),
-    val quarterTurns: Int = 0,
+    val pickedDepth: Boolean = false,
 )
-
-internal fun offsetSeconds(value: String): Int? {
-    val parts = value.split(':')
-    if (parts.size != 2) return null
-    val minutes = parts[0].toIntOrNull()?.takeIf { it in 0..10080 } ?: return null
-    val seconds = parts[1].toIntOrNull()?.takeIf { it in 0..59 } ?: return null
-    return (minutes * 60 + seconds).takeIf { it <= 604800 }
-}
 
 private val sensitive = Regex("""(?i)(?:password|token|secret|signature|access[_-]?key|api[_-]?key|auth|code)\s*[:=]|PRIVATE KEY|/reset[-/]""")
 internal fun sensitiveContent(value: String): Boolean = sensitive.containsMatchIn(value)

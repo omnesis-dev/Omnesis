@@ -86,8 +86,8 @@ class NotesClient(private val http: GatewayHttp) {
         return http.postBody("notes/share", body.build(), VOICE_UPLOAD_TIMEOUT)
     }
 
-    suspend fun shareReceipt(id: String): ShareReceipt =
-        http.getPrivateJson(listOf("notes", "share", id))
+    suspend fun shareReceipt(id: String, summary: Boolean = false): ShareReceipt =
+        http.getPrivateJson(listOf("notes", "share", id), if (summary) mapOf("summary" to "1") else emptyMap())
 
     suspend fun enrichShare(id: String, request: EnrichShare): ShareReceipt =
         http.postJsonSegments(listOf("notes", "share", id, "enrich"), request)

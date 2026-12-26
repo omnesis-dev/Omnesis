@@ -21,7 +21,10 @@ import dev.omnesis.android.share.Hold
 import dev.omnesis.android.share.ShareComposer
 import dev.omnesis.android.share.ShareDraft
 import dev.omnesis.android.share.ShareOptions
-import dev.omnesis.android.share.ShareReceiptContent
+import dev.omnesis.android.share.ReceiptUi
+import dev.omnesis.android.ui.notes.NoteHistoryRow
+import dev.omnesis.android.transport.dto.NoteEntryDto
+import androidx.compose.foundation.layout.Arrangement
 import dev.omnesis.android.share.ShareSettingsContent
 import dev.omnesis.android.share.WaitingShare
 import dev.omnesis.android.transport.dto.LinkDepth
@@ -74,18 +77,25 @@ class ShareScreenshotTest {
         }
     }
     private fun receipt(dark: Boolean) = capture("receipt", dark) {
-        Column(Modifier.padding(20.dp)) {
-            ShareReceiptContent(ShareReceipt("note", "partial", listOf(
-                ShareResult("url", "Working with natural light", "ready",
-                    "1:23 · Place a reflector opposite the window to soften the shadows.", url = link.url),
-                ShareResult("file", guide.name, "ready", "Sunday · Studio 2 · Portrait lighting at 10 am.",
-                    hasOriginal = true, mimeType = guide.mimeType),
-                ShareResult("file", "Gallery photo.png", "no-text"),
-            )), false, false, {}, {}, { _, _ -> })
+        val time = "2026-03-01T11:00:00Z"
+        val note = NoteEntryDto("note", "2026-03-01", time, time, "Bring a reflector for the afternoon session.", "android-share")
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            NoteHistoryRow(note, {}, ReceiptUi(ShareReceipt("note", "ready", listOf(
+                ShareResult("url", "Working with natural light", "ready", url = link.url,
+                    documentId = "light", enrich = LinkDepth.FULL, refreshState = "unchanged"),
+                ShareResult("file", guide.name, "ready", hasOriginal = true, mimeType = guide.mimeType,
+                    documentId = "guide", pages = 6, size = 784000),
+                ShareResult("file", "Gallery photo.jpg", "no-text", mimeType = "image/jpeg", size = 216000),
+            ))), {})
+            NoteHistoryRow(note.copy(id = "other", text = "Save the route for Sunday."), {}, ReceiptUi(ShareReceipt("other", "pending", listOf(
+                ShareResult("url", "Directions to the studio", "ready", url = "https://example.org/studio",
+                    documentId = "map", enrich = LinkDepth.METADATA),
+                ShareResult("file", "Studio map.pdf", "pending", mimeType = "application/pdf", size = 174000),
+            ))), {})
         }
     }
     private fun details(dark: Boolean) = compose("context", dark, ShareDraft("Studio", false, listOf(
-        DraftItem(link.copy(offsetSeconds = 83), details = true, offset = "1:23"),
+        DraftItem(link.copy(enrich = LinkDepth.METADATA), details = true),
     )))
     private fun audio(dark: Boolean) = compose("audio", dark, ShareDraft("Studio", false, listOf(
         DraftItem(ShareItem.Attachment("Workshop.m4a", "audio/x-m4a", transcribe = true), size = 6_250_000),

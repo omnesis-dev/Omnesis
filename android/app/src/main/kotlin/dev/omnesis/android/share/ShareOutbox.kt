@@ -55,7 +55,6 @@ internal class ShareOutbox(
     private val root: File,
     private val destination: () -> Destination?,
     private val schedule: (String) -> Unit,
-    private val remember: (String, String, String) -> Unit = { _, _, _ -> },
 ) {
     private val mutex = Mutex()
     private val draftRoot = File(root, "draft")
@@ -253,7 +252,6 @@ internal class ShareOutbox(
             if (!folder.exists()) return@withLock false
             if (!target.current()) return@withLock true
             if (failure == null) {
-                remember(stored.owner, stored.note.appendTo ?: id, stored.note.capturedAt)
                 remove(folder)
             } else File(folder, "hold").writeText(failure.name)
             refresh()
@@ -266,10 +264,9 @@ internal class ShareOutbox(
 internal class SharedNotes @Inject constructor(
     @ApplicationContext context: Context,
     private val session: SessionManager,
-    preferences: SharePreferences,
 ) {
     val outbox = ShareOutbox(File(context.noBackupFilesDir, "shared-notes"), ::destination,
-        { id -> ShareUploadWorker.schedule(context, id) }, preferences::remember)
+        { id -> ShareUploadWorker.schedule(context, id) })
 
     fun destination(): Destination? {
         val captured = session.session ?: return null

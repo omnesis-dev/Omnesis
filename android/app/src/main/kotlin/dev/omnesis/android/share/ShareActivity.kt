@@ -86,17 +86,12 @@ class ShareActivity : ComponentActivity() {
 
 internal fun ShareItem.Attachment.isAudio() = mimeType.startsWith("audio/")
 
-internal data class RecentShare(val id: String, val timestamp: String)
-
 internal data class ShareDraft(
     val gateway: String = "",
     val loading: Boolean = true,
     val items: List<DraftItem> = emptyList(),
     val skipped: Int = 0,
     val note: String = "",
-    val options: ShareOptions = ShareOptions(),
-    val recent: RecentShare? = null,
-    val append: Boolean = false,
     val saving: Boolean = false,
     val saved: Boolean = false,
     val error: Int? = null,
@@ -104,24 +99,14 @@ internal data class ShareDraft(
     val valid: Boolean get() = !loading && !saving && !saved && items.size in 1..MAX_ITEMS &&
         note.length <= 8192 && items.sumOf { it.size } <= MAX_BYTES && items.none {
             if (it.contacts.isNotEmpty() && it.contacts.none { field -> field.selected }) return@none true
-            if (it.offset.isNotBlank() && offsetSeconds(it.offset) == null) return@none true
             if (it.payload is ShareItem.Quote && it.payload.text.isBlank()) return@none true
             val file = it.payload as? ShareItem.Attachment
             file != null && file.isAudio() && !file.keepOriginal && !file.transcribe
         }
 
-    val needsConfirmation: Boolean get() =
-        items.any { it.payload is ShareItem.Link && it.payload.enrich != LinkDepth.OFF } &&
-            (!options.disclosed || options.mode == LinkMode.ASK)
-
     fun replace(index: Int, item: DraftItem) = copy(items = items.toMutableList().apply { set(index, item) })
     fun remove(index: Int) = copy(items = items.toMutableList().apply { removeAt(index) })
     fun moveUp(index: Int) = copy(items = items.toMutableList().apply { add(index - 1, removeAt(index)) })
-
-    fun withoutEnrichment() = items.map {
-        val url = it.payload as? ShareItem.Link
-        if (url == null) it else it.copy(payload = url.copy(enrich = LinkDepth.OFF))
-    }
 }
 
 @HiltViewModel
@@ -153,12 +138,12 @@ internal class ShareViewModel @Inject constructor(
                 val dir = shares.outbox.newDraft()
                 folder = dir
                 val result = withContext(Dispatchers.IO) { importShare(context, intent, dir, options.initial) }
-                val items = result.items.map {
-                    val link = it.payload as? ShareItem.Link
-                    if (link != null && link.host() in options.excluded) it.copy(payload = link.copy(enrich = LinkDepth.OFF)) else it
+                val items = result.items.map { entry ->
+                    val link = entry.payload as? ShareItem.Link
+                    if (link == null) entry else entry.copy(payload = link.copy(enrich = options.forLink(link)))
                 }
-                mutable.value = ShareDraft(target.label, false, items, result.skipped, recent = preferences.recent(target.key),
-                    options = options, error = if (result.items.isEmpty()) R.string.share_empty else null)
+                mutable.value = ShareDraft(target.label, false, items, result.skipped,
+                    error = if (items.isEmpty()) R.string.share_empty else null)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutable.value = ShareDraft(loading = false, error = R.string.share_empty) }
         }
@@ -188,7 +173,7 @@ internal class ShareViewModel @Inject constructor(
         }
     }
 
-    fun save(enrich: Boolean) {
+    fun save() {
         val draft = state.value
         if (!draft.valid) return
         val key = owner ?: return
@@ -201,19 +186,11 @@ internal class ShareViewModel @Inject constructor(
         lastOperation = viewModelScope.launch {
             try {
                 val upload = withContext(Dispatchers.IO) {
-                    (if (enrich) draft.items else draft.withoutEnrichment()).map(::preparePrivateCopy)
+                    draft.items.map(::preparePrivateCopy)
                 }
-                shares.outbox.save(dir, key, upload, draft.note,
-                    appendTo = draft.recent?.id?.takeIf { draft.append })
-                val deltas = draft.options.excluded - preferences.settings.value.excluded
-                if (deltas.isNotEmpty()) {
-                    val current = preferences.settings.value
-                    preferences.set(current.copy(excluded = current.excluded + deltas))
-                }
-                if (draft.needsConfirmation && enrich) {
-                    val current = preferences.settings.value
-                    preferences.set(current.copy(disclosed = true))
-                }
+                shares.outbox.save(dir, key, upload, draft.note)
+                // Preference errors cannot invalidate an already published upload.
+                runCatching { preferences.remember(draft.items) }
                 mutable.value = draft.copy(saved = true)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { mutable.value = draft.copy(error = R.string.share_error) }
