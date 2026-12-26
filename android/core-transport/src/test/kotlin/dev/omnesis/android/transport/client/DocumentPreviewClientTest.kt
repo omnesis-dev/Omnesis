@@ -77,19 +77,29 @@ class DocumentPreviewClientTest {
     fun pictures_are_looked_up_a_hundred_ids_at_a_time() = runTest {
         server.enqueue(
             MockResponse().setBody(
-                """{"docs":{"d0":{"id":"d0","title":"Harbour","preview":{"url":"/documents/d0/preview"}},"d1":{"id":"d1"},"d2":{"id":"d2","preview":5},"d3":{"id":"d3","caption":{"text":"A boat at dusk.","model":"local/vision"}}}}""",
+                """{"docs":{"d0":{"id":"d0","title":"Harbour","preview":{"url":"/documents/d0/preview"}},"d1":{"id":"d1"},"d2":{"id":"d2","preview":5},"d3":{"id":"d3","preview":{"url":"/documents/d3/preview"}}}}""",
             ),
         )
         server.enqueue(MockResponse().setBody("""{"docs":{"d100":{"id":"d100","preview":{"url":"/documents/d100/preview"}}}}"""))
         val found = SearchClient(http()).documentPictures((0..100).map { "d$it" } + "d0")
         assertEquals(setOf("d0", "d3", "d100"), found.keys)
-        assertEquals("A boat at dusk.", found["d3"]!!.caption!!.text)
         val first = server.takeRequest()
         assertEquals("/documents/bulk", first.path)
         val body = OmnesisJson.parseToJsonElement(first.body.readUtf8()).jsonObject
         assertEquals(100, body["ids"]!!.jsonArray.size)
         assertEquals("true", body["summary"]!!.jsonPrimitive.content)
         assertEquals(1, OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject["ids"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun descriptions_are_asked_for_with_the_text_they_come_with() = runTest {
+        server.enqueue(
+            MockResponse().setBody("""{"docs":{"d3":{"id":"d3","content":"dusk.jpg","caption":{"text":"A boat at dusk.","model":"local/vision"}}}}"""),
+        )
+        val found = SearchClient(http()).documentPictures(listOf("d3"), withDescriptions = true)
+        assertEquals("A boat at dusk.", found["d3"]!!.caption!!.text)
+        val body = OmnesisJson.parseToJsonElement(server.takeRequest().body.readUtf8()).jsonObject
+        assertEquals("false", body["summary"]!!.jsonPrimitive.content)
     }
 
     @Test

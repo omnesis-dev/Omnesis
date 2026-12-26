@@ -46,8 +46,8 @@ class DrawnPictures(
 ) : DocumentPictures {
     override suspend fun imageData(preview: DocumentPreview): ByteArray = DrawnPicture.entries.first { it.url == preview.url }.png()
 
-    override suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentSummary> =
-        cited.filterKeys(ids::contains).mapValues { (id, picture) -> DocumentSummary(id, picture.preview, captions[id]) }
+    override suspend fun forDocuments(ids: Collection<String>, withDescriptions: Boolean): Map<String, DocumentSummary> =
+        cited.filterKeys(ids::contains).mapValues { (id, picture) -> DocumentSummary(id, picture.preview, captions[id].takeIf { withDescriptions }) }
 }
 
 private fun paint(color: Int, width: Float = 0f) = Paint(Paint.ANTI_ALIAS_FLAG).apply {

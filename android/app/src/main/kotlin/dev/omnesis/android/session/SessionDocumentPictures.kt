@@ -12,6 +12,6 @@ class SessionDocumentPictures(private val sessions: SessionManager) : DocumentPi
     override suspend fun imageData(preview: DocumentPreview): ByteArray =
         checkNotNull(sessions.session) { "Not paired" }.pictures.imageData(preview)
 
-    override suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentSummary> =
-        sessions.session?.search?.documentPictures(ids).orEmpty()
+    override suspend fun forDocuments(ids: Collection<String>, withDescriptions: Boolean): Map<String, DocumentSummary> =
+        sessions.session?.search?.documentPictures(ids, withDescriptions).orEmpty()
 }

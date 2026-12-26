@@ -25,7 +25,6 @@ import dev.omnesis.android.transport.dto.DocumentDetail
 import dev.omnesis.android.transport.dto.DocumentNearDupes
 import dev.omnesis.android.transport.dto.DocumentPreview
 import dev.omnesis.android.transport.dto.DocumentRefs
-import dev.omnesis.android.transport.dto.DocumentSummary
 import dev.omnesis.android.transport.dto.InboundRef
 import dev.omnesis.android.transport.dto.NearDupEdge
 import dev.omnesis.android.transport.dto.OutboundRef
@@ -107,7 +106,7 @@ class DocumentRowPicturesScreenshotTest {
     /** Every picture is known of and none has arrived. */
     private val arriving = object : DocumentPictures {
         override suspend fun imageData(preview: DocumentPreview): ByteArray = awaitCancellation()
-        override suspend fun forDocuments(ids: Collection<String>): Map<String, DocumentSummary> = drawn.forDocuments(ids)
+        override suspend fun forDocuments(ids: Collection<String>, withDescriptions: Boolean) = drawn.forDocuments(ids, withDescriptions)
     }
 
     private fun capture(
