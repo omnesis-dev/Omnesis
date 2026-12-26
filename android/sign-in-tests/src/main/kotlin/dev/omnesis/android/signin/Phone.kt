@@ -207,19 +207,19 @@ class Phone(private val gateway: JourneyGateway) {
     /**
      * Waits for the whole of the provider's page, past whatever Chrome asks the first time it is
      * opened. Chrome can describe a page to other apps as it stood while its tab was opening, its
-     * title alone or without what comes last on it, for as long as the page is open; such a page is
-     * closed and opened again. "Decline" is the last thing on the page, so the page is whole with it.
+     * title alone or without one of its buttons, for as long as the page is open; such a page is
+     * closed and opened again. The page is whole once both "Approve" and "Decline" are on it.
      */
     fun seeConsent() {
         val approve = By.pkg(CHROME).text("Approve")
         val decline = By.pkg(CHROME).text("Decline")
         val deadline = System.currentTimeMillis() + LONG_MS
         while (System.currentTimeMillis() < deadline) {
-            if (look(decline, 8_000) != null && device.hasObject(approve)) return
+            if (look(decline, 8_000) != null && look(approve, 2_000) != null) return
             for (text in listOf("Use without an account", "Accept & continue", "No thanks", "Got it")) {
                 device.findObject(By.pkg(CHROME).text(text))?.let { runCatching { it.click() } }
             }
-            if (device.hasObject(By.pkg(CHROME).text(PAGE_TITLE)) && !device.hasObject(decline)) {
+            if (device.hasObject(By.pkg(CHROME).text(PAGE_TITLE)) && !(device.hasObject(approve) && device.hasObject(decline))) {
                 Log.i("SignInReturnTest", "Chrome describes a part of the page alone; opening it again: ${texts()}")
                 leavePage()
                 tap(OPEN)
