@@ -303,6 +303,10 @@ extension PreviewSnapshotTests {
         }
     }
 
+    func testSourceContentPasses() {
+        snapshot(SourceContentPassPreview.page, name: "picture-source-content-passes", size: CGSize(width: 393, height: 700))
+    }
+
     func testPictureModelPages() throws {
         let overview = ModelsPreviewData.overview()
         snapshot(

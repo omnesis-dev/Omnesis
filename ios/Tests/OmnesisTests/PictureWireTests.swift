@@ -373,4 +373,47 @@ final class PictureWireTests: XCTestCase {
         XCTAssertEqual(Array(pictures.previews.keys), ["photo-1"])
         XCTAssertTrue(pictures.captions.isEmpty)
     }
+
+    private func passes(_ json: String) throws -> [SourceContentPass] {
+        let row = #"{"id":"drive:maya","type":"drive","accountId":"maya","deviceId":"dev_mac","contentPasses":\#(json)}"#
+        return try JSONDecoder().decode(SourceRecord.self, from: Data(row.utf8)).contentPasses
+    }
+
+    func testASourceSaysHowReadingItsPicturesOrPDFsGoes() throws {
+        XCTAssertEqual(try passes("null"), [])
+        let read = try passes("""
+        [{"content":"pdfs","state":"running","seen":1240,"added":12},{"content":"pictures","state":"done","seen":3},
+         {"content":"sounds","state":"running"},{"content":"pictures","state":"unheard-of"}]
+        """)
+        XCTAssertEqual(read.map(\.content), [.pdfs, .pictures])
+        XCTAssertEqual(read.map(\.isOpen), [true, false])
+        let pdfs = try XCTUnwrap(read.first)
+        XCTAssertEqual(pdfs.title, "Only PDFs")
+        XCTAssertEqual(pdfs.lines(paused: false), ["\(1240.formatted()) checked, 12 added"])
+        XCTAssertEqual(pdfs.lines(paused: true), ["The source is paused. This continues when you resume it."])
+        XCTAssertEqual(pdfs.buttonTitle, "Stop")
+        XCTAssertEqual(pdfs.buttonLabel(source: "Drive"), "Stop “Only PDFs” for Drive")
+    }
+
+    func testAReadingThatStoppedEarlySaysWhyAndCanBeTriedAgain() throws {
+        let failed = try XCTUnwrap(passes(
+            #"[{"content":"pdfs","state":"failed","seen":3,"added":1,"failed":2,"reason":"The service is offline."}]"#
+        ).first)
+        XCTAssertEqual(failed.lines(paused: false), [
+            "It stopped before the end: The service is offline.",
+            "The PDFs already fetched are kept.",
+            "2 PDFs could not be fetched.",
+        ])
+        XCTAssertEqual(failed.buttonTitle, "Try again")
+        XCTAssertEqual(failed.buttonLabel(source: "Drive"), "Try “Only PDFs” again for Drive")
+        let unexplained = SourceContentPass(content: .pictures, state: .failed)
+        XCTAssertEqual(unexplained.lines(paused: false), ["It stopped before the end. What it brought stays."])
+    }
+
+    func testAReadingCarriedByOneOfEverythingHasNoStop() throws {
+        let whole = try XCTUnwrap(passes(#"[{"content":"pictures","state":"waiting","whole":true}]"#).first)
+        XCTAssertEqual(whole.title, "Reading everything again for pictures")
+        XCTAssertEqual(whole.lines(paused: false), ["Waiting to start", "This source is read in one go and can't be stopped."])
+        XCTAssertNil(whole.buttonTitle)
+    }
 }

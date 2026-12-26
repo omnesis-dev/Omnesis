@@ -30,7 +30,9 @@ struct ImageSearchProgressRows: View {
                     Text(String(localized: "Searches still use the previous model until this finishes."))
                 }
                 if status.failed > 0 {
-                    Text(String(localized: "The model could not read \(status.failed.formatted()) pictures."))
+                    Text(status.failed == 1
+                        ? String(localized: "The model could not read 1 picture.")
+                        : String(localized: "The model could not read \(status.failed.formatted()) pictures."))
                 }
                 if let line = status.recipientLine { RecipientLine(line: line, addresses: [status.recipient, status.model]) }
                 if status.bytes > 0 {
@@ -51,6 +53,7 @@ struct ImageSearchProgressRows: View {
                 : String(localized: "No small copies yet. New pictures get one as they sync; resync a source to include older ones.")
         }
         if status.state == .off {
+            guard status.images != 1 else { return String(localized: "1 small copy kept. Choose a model to search it.") }
             return String(localized: "\(status.images.formatted()) small copies kept. Choose a model to search them.")
         }
         return status.summary

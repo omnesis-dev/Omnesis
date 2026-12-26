@@ -125,6 +125,62 @@ public struct OlderPictures: Decodable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// One entry of a source listing's `contentPasses`: how far reading that
+/// content again has got, over all the devices that read the source.
+public struct SourceContentPass: Decodable, Hashable, Sendable {
+    public let content: ResyncContent
+    public let state: ContentPassState
+    public let seen: Int
+    public let added: Int
+    public let failed: Int
+    /// Why a pass that failed stopped, from a gateway that says so.
+    public let reason: String?
+    /// A re-read of the whole source carries it, which goes on to its end.
+    public let whole: Bool
+
+    public init(
+        content: ResyncContent,
+        state: ContentPassState,
+        seen: Int = 0,
+        added: Int = 0,
+        failed: Int = 0,
+        reason: String? = nil,
+        whole: Bool = false
+    ) {
+        self.content = content
+        self.state = state
+        self.seen = seen
+        self.added = added
+        self.failed = failed
+        self.reason = reason
+        self.whole = whole
+    }
+
+    private enum CodingKeys: String, CodingKey { case content, state, seen, added, failed, reason, whole }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        content = try values.decodeKnown(ResyncContent.self, forKey: .content)
+        state = try values.decodeKnown(ContentPassState.self, forKey: .state)
+        seen = values.lenient(Int.self, forKey: .seen) ?? 0
+        added = values.lenient(Int.self, forKey: .added) ?? 0
+        failed = values.lenient(Int.self, forKey: .failed) ?? 0
+        reason = values.lenient(String.self, forKey: .reason).flatMap { $0.isEmpty ? nil : $0 }
+        whole = values.lenient(Bool.self, forKey: .whole) ?? false
+    }
+
+    /// Whether the owner sees it on the source's page: under way, or stopped
+    /// before its end.
+    public var isOpen: Bool {
+        state.underway || state == .failed
+    }
+
+    /// Whether the gateway takes a stop.
+    public var canStop: Bool {
+        state.underway && !whole
+    }
+}
+
 extension KeyedDecodingContainer {
     fileprivate func decodeKnown<T: RawRepresentable>(_: T.Type, forKey key: Key) throws -> T where T.RawValue == String {
         guard let value = try T(rawValue: decode(String.self, forKey: key)) else {

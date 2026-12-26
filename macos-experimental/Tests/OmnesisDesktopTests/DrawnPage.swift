@@ -26,9 +26,24 @@ enum DrawnPage {
         }
     }
 
-    /// Presses a button that asks first, checks what the question says, and dismisses it.
+    /// Presses a button of a page and waits until that has had its effect.
+    static func press(
+        _ page: some View, _ store: DesktopStore, _ button: String, until settled: @MainActor () throws -> Bool
+    ) async throws {
+        let window = open(page, store, .aqua, CGSize(width: 860, height: 820))
+        defer { close(window) }
+        let view = try XCTUnwrap(window.contentView)
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait(button) { (try? DesktopAccessibilityDriver.element(button, in: view)) != nil }
+        try DesktopAccessibilityDriver.press(button, in: view)
+        try await wait(button + " effect", settled)
+    }
+
+    /// Presses a button that asks first, checks what the question says, and answers it with the button titled
+    /// `answer`. `settled` says when that answer has had its effect.
     static func confirm(
-        _ page: some View, _ store: DesktopStore, _ name: String, press button: String, says text: String
+        _ page: some View, _ store: DesktopStore, _ name: String, press button: String, says text: String,
+        answer: String = "Cancel", settled: @MainActor () throws -> Bool = { true }
     ) async throws {
         for appearance in [NSAppearance.Name.aqua, .darkAqua] {
             let window = open(page, store, appearance, CGSize(width: 860, height: 820))
@@ -43,12 +58,18 @@ enum DrawnPage {
             try await wait(name + " text") { words(question).contains(text) }
             try await Task.sleep(for: .milliseconds(300))
             try write(question, name, appearance)
-            window.endSheet(sheet, returnCode: .cancel)
+            let choice = try XCTUnwrap(buttons(question).first { $0.title == answer }, "\(name) has no \(answer) button")
+            choice.performClick(nil)
+            try await wait(name + " answer") { try window.attachedSheet == nil && settled() }
         }
     }
 
     private static func words(_ view: NSView) -> String {
         (((view as? NSTextField).map { [$0.stringValue] } ?? []) + view.subviews.map(words)).joined(separator: " ")
+    }
+
+    private static func buttons(_ view: NSView) -> [NSButton] {
+        ((view as? NSButton).map { [$0] } ?? []) + view.subviews.flatMap(buttons)
     }
 
     private static func open(_ page: some View, _ store: DesktopStore, _ appearance: NSAppearance.Name, _ size: CGSize) -> NSWindow {
