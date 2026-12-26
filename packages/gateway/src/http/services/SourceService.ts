@@ -2013,7 +2013,8 @@ export class SourceService {
 
   /**
    * Offer every source a pictures pass whose settings keep small copies again
-   * after they did not: what it synced in between has none.
+   * after they did not: what it synced in between has none, nor what a pass
+   * under way read then.
    */
   async offerPicturesAgain(sourceIds: readonly string[]): Promise<void> {
     const streams = sourceIds.flatMap((sourceId) => {
@@ -2039,7 +2040,6 @@ export class SourceService {
     await this.deps.writeGate.offerContentPass(
       streams.map((stream) => ({ sourceId, streamId: stream })),
       "pictures",
-      "withdraw",
     );
   }
 

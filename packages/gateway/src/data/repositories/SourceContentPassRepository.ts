@@ -160,17 +160,15 @@ export function requestContentPass(
 }
 
 /**
- * Offer a pass on sources that hold documents, one stream each time. A pass
- * that is waiting or running already does what the offer would, unless it
- * passed over files that lost their copies since: with `underWay: "withdraw"`
- * it is offered from the start instead. One carried by a re-read of the whole
- * source goes on either way, since that read cannot be stopped.
+ * Offer a pass on sources that hold documents, one stream each time. One that
+ * is waiting or running may have passed over files that now lack what it
+ * brings, so it is offered from the start too. One carried by a re-read of the
+ * whole source goes on, since that read cannot be stopped.
  */
 export function offerContentPass(
   db: Db,
   streams: readonly { sourceId: string; streamId: string }[],
   content: ResyncContent,
-  underWay: "keep" | "withdraw" = "keep",
 ): void {
   const now = new Date().toISOString();
   const offer = db.prepare(
@@ -182,7 +180,7 @@ export function offerContentPass(
        requested_at = NULL, updated_at = excluded.updated_at,
        seen = 0, added = 0, failed = 0, reason = NULL
      WHERE source_content_passes.state NOT IN ('waiting', 'running')
-        OR ($withdraw = 1 AND source_content_passes.whole = 0)`,
+        OR source_content_passes.whole = 0`,
   );
   db.transaction(() => {
     for (const { sourceId, streamId } of streams)
@@ -191,7 +189,6 @@ export function offerContentPass(
         stream: streamId,
         content,
         now,
-        withdraw: underWay === "withdraw" ? 1 : 0,
       });
   })();
 }

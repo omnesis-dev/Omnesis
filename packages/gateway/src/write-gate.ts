@@ -1108,7 +1108,6 @@ export interface WriteGate extends KnowledgeWriteGate {
   offerContentPass(
     streams: readonly { sourceId: string; streamId: string }[],
     content: ResyncContent,
-    underWay?: "keep" | "withdraw",
   ): Promise<void>;
   commitContentPass(commit: ContentPassCommit): Promise<boolean>;
   cancelContentPass(sourceId: string, content: ResyncContent): Promise<ContentPassCancel>;
@@ -3008,8 +3007,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("db.resetSourceCursors", [sourceId, memberRows, asked]),
     requestContentPass: (sourceId, streamIds, content) =>
       call("db.requestContentPass", [sourceId, streamIds, content]),
-    offerContentPass: (streams, content, underWay) =>
-      call("db.offerContentPass", [streams, content, underWay]),
+    offerContentPass: (streams, content) => call("db.offerContentPass", [streams, content]),
     commitContentPass: (commit) => call("db.commitContentPass", [commit]),
     cancelContentPass: (sourceId, content) => call("db.cancelContentPass", [sourceId, content]),
 
@@ -3727,8 +3725,7 @@ export function directWriteGate(db: Db): WriteGate {
     },
     requestContentPass: async (sourceId, streamIds, content) =>
       requestContentPass(db, sourceId, streamIds, content),
-    offerContentPass: async (streams, content, underWay) =>
-      offerContentPass(db, streams, content, underWay),
+    offerContentPass: async (streams, content) => offerContentPass(db, streams, content),
     commitContentPass: async (commit) => commitContentPass(db, commit),
     cancelContentPass: async (sourceId, content) => cancelContentPass(db, sourceId, content),
 

@@ -795,6 +795,17 @@ test("a source that keeps small copies again is offered its pictures again", asy
       { content: "pictures", state: "offered" },
     ]);
     expect((await f.listed(other)).contentPasses).toBeUndefined();
+
+    // What a pass read while no copies were kept brought none, so it is offered again.
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    const [pass] = await f.passesOf(f.asAlpha, id);
+    await store.patch({ sources: { [id]: { documentPreviews: false } } });
+    expect(await f.commit(f.asAlpha, id, pass!, { cursor: { at: 7 }, wipeEpoch: 1 })).toBe(true);
+    await store.patch({ sources: { [id]: { documentPreviews: null } } });
+    await store.settled();
+    expect((await f.listed(id)).contentPasses).toMatchObject([
+      { content: "pictures", state: "offered", seen: 0 },
+    ]);
   } finally {
     store.stop();
     rmSync(configDir, { recursive: true, force: true });
