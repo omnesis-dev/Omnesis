@@ -597,7 +597,7 @@ internal sealed class ComposerView : WinView<ComposerProps>
 
         holder.IsEnabled = props.Disabled != true;
         stop.Show(props.Sending == true);
-        send.Show(props.Sending != true);
+        Describe(send, props.Sending == true ? "Send After This Answer" : "Send");
         ShowReady();
         if (changes.Has(nameof(ComposerProps.Focus)) && props.Focus == true) box.FocusWhenShown();
     }
@@ -691,10 +691,15 @@ internal sealed class ComposerView : WinView<ComposerProps>
     }
 
     private bool CanSubmit() =>
-        shown is { Sending: not true, Disabled: not true, Recording: not true, Transcribing: not true }
+        shown is { Disabled: not true, Recording: not true, Transcribing: not true }
+        && (shown.Sending != true || shown.FollowUps == true)
         && (Text.Trim().Length > 0 || shown.Attachments is { Count: > 0 });
 
-    private void ShowReady() => send.IsEnabled = CanSubmit();
+    private void ShowReady()
+    {
+        send.IsEnabled = CanSubmit();
+        send.Show(shown?.Sending != true || CanSubmit());
+    }
 
     private void ShowLevel(double loudness) => level.Value = Math.Clamp(loudness, 0, 1);
 

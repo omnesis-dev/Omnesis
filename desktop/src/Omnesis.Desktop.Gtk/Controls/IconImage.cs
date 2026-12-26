@@ -88,7 +88,10 @@ internal sealed class IconImage : IDisposable
 
         colorClasses.Clear();
         frame.SetVisible(icon is not null);
-        frame.SetClass("omn-avatar", icon?.Monogram is not null);
+        bool numbered = icon is { Monogram: not null, Tint: not null };
+        frame.SetClass("omn-avatar", icon?.Monogram is not null && !numbered);
+        frame.SetClass("omn-number", numbered);
+        frame.SetTint(numbered ? icon!.Tint : null);
         monogram.SetVisible(icon?.Monogram is not null);
         image.SetVisible(icon?.Monogram is null);
         LeaveNoGap();
@@ -101,7 +104,7 @@ internal sealed class IconImage : IDisposable
         frame.SetOverflow(icon.Tile == true ? Gtk.Overflow.Hidden : Gtk.Overflow.Visible);
         frame.SetClass("omn-icon-badge-large", (badge || icon.Tile == true) && imageSize >= 40 && icon.Monogram is null);
         // A logo without a square takes the same room as one with, so the titles beside them line up.
-        int side = badge || icon.Asset is not null ? imageSize : -1;
+        int side = badge || numbered || icon.Asset is not null ? imageSize : -1;
         frame.SetSizeRequest(side, side);
         if (icon.Tile != true && (appearance.Dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) Paint(frame, "background-color", background);
 

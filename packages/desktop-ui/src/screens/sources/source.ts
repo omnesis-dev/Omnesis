@@ -424,7 +424,7 @@ export class SourceScreen extends Screen {
     return ui.group(
       { title: "Manage" },
       ui.stack(
-        { direction: "horizontal", gap: "normal", wrap: true, justify: "fill" },
+        { direction: "horizontal", gap: "tight", wrap: true, justify: "fill" },
         policy.canSync && this.#button(source, "sync", "Collect Now", "refresh"),
         enabled && !policy.historical && this.#button(source, "pause", "Pause", "pause"),
         policy.canReadAgain &&

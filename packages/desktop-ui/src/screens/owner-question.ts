@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { friendlyDate } from "../app/friendly-date.js";
+import { friendlyDate, midSentence } from "../app/friendly-date.js";
 import { Screen } from "../app/navigator.js";
 import { plainFailure } from "../app/plain-failure.js";
 import { isAbort, query } from "../library/api.js";
@@ -193,7 +193,7 @@ export class OwnerChooserScreen extends Screen {
         title: candidate.canonicalName,
         subtitle: [
           count === 1 ? "1 document" : `${formats.number(count)} documents`,
-          seen && `last seen ${seen}`,
+          seen && `last seen ${midSentence(seen)}`,
         ]
           .filter(Boolean)
           .join(" · "),

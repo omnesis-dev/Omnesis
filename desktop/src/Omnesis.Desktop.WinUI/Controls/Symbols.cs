@@ -10,8 +10,8 @@ internal static class Symbols
     public const string Down = "\uE74B";
     public const string ChevronUp = "\uE70E";
     public const string Circle = "\uEA3A";
-    public const string CircleCheck = "\uE930";
-    public const string CircleError = "\uEA39";
+    public const string CircleCheck = "\uEC61";
+    public const string CircleError = "\uEB90";
 
     public static string GlyphOf(SymbolName symbol) => symbol switch
     {
@@ -149,7 +149,7 @@ internal static class Symbols
     {
         StatusKind.Ready => CircleCheck,
         StatusKind.Working => null,
-        StatusKind.Attention => "\uE7BA",
+        StatusKind.Attention => "\uE814",
         StatusKind.Failed => CircleError,
         StatusKind.Paused => GlyphOf(SymbolName.Pause),
         StatusKind.Off => GlyphOf(SymbolName.Off),

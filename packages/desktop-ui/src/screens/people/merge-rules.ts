@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { friendlyDate } from "../../app/friendly-date.js";
+import { friendlyDate, midSentence } from "../../app/friendly-date.js";
 import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
@@ -10,7 +10,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { avatar } from "./avatar.js";
 import { technicalDetails, judgement } from "./judgement.js";
 import { PagedSearch, parameters } from "./paged-search.js";
-import { listEnd, listFailure, lower, nextOf, pageInfo, sourceIcons } from "./person-row.js";
+import { listEnd, listFailure, nextOf, pageInfo, sourceIcons } from "./person-row.js";
 import type { App } from "../../app/app.js";
 
 const PAGE = 25;
@@ -205,7 +205,7 @@ export class MergeRules extends Screen {
         subtitle: [
           merged.canonicalEmail !== name && merged.canonicalEmail,
           sources.length === 1 ? "1 merge" : `${formats.number(sources.length)} merges`,
-          when && lower(when),
+          when && midSentence(when),
         ]
           .filter(Boolean)
           .join(" · "),

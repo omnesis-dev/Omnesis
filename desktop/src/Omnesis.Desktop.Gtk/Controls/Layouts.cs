@@ -15,7 +15,7 @@ internal sealed class WrapLayout(int gap, int lineGap) : LayoutRule
     /// <summary>Where a line sits when it does not fill the width: 0 at the start, 1 at the end.</summary>
     public double Justify { get; set; }
 
-    /// <summary>Puts the last child at the end of its line, and the room that is left before it.</summary>
+    /// <summary>Puts the last child at the end of the line it shares, and the room that is left before it.</summary>
     public bool LastAtEnd { get; set; }
 
     protected override (int Minimum, int Natural) Width(IReadOnlyList<nint> children)
@@ -46,7 +46,7 @@ internal sealed class WrapLayout(int gap, int lineGap) : LayoutRule
             int x = (int)Math.Max(0, (width - line.Width) * Justify);
             foreach ((nint child, int childWidth, int childHeight) in line.Items)
             {
-                if (LastAtEnd && child == children[^1]) x = Math.Max(x, width - childWidth);
+                if (LastAtEnd && line.Items.Count > 1 && child == children[^1]) x = Math.Max(x, width - childWidth);
                 place(child, x, y + ((line.Height - childHeight) / 2), childWidth, childHeight);
                 x += childWidth + Gap;
             }

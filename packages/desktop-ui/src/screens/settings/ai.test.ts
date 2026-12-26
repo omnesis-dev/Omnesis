@@ -398,12 +398,12 @@ describe("choosing a model", () => {
       withModels(reviewing(null));
       const { ui } = await tests.open("ai");
       expect(ui.get("model-capability-privacy-reviewer").props).toMatchObject({
-        subtitle: "Uses the Agent model",
+        subtitle: "Uses the model for answers",
         value: "acme-large · Acme AI",
       });
       await ui.act("model-capability-privacy-reviewer");
       expect(ui.get("model-current-privacy-reviewer").props.subtitle).toBe(
-        "Acme AI · Uses the Agent model",
+        "Acme AI · Uses the model for answers",
       );
       const follow = ui.get("model-choice-privacy-reviewer-none").props;
       expect(follow.title).toContain("Agent model");

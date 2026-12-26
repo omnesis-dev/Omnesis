@@ -107,7 +107,7 @@ internal sealed class TableView : GtkView<TableProps>
 #if AUTOMATION
     protected override IEnumerable<AutomationPart> Parts() =>
     [
-        .. headings.SelectMany(heading => Automation.Geometry.Part(heading.Widget, $"sort:{heading.Column.Id}", heading.Column.Title, false)),
+        .. headings.Where(heading => heading.Column.Sortable == true).SelectMany(heading => Automation.Geometry.Part(heading.Widget, $"sort:{heading.Column.Id}", heading.Column.Title, false)),
         .. rows.SelectMany(row => row.Parts()),
     ];
 #endif

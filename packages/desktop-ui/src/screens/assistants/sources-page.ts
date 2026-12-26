@@ -59,16 +59,21 @@ export class SourcesScreen extends Screen {
     const shown = sources.filter(({ name, account }) =>
       `${name} ${account}`.toLowerCase().includes(query),
     );
-    const all = (allowed: boolean): void => {
-      let next = form.rules[capability]!;
-      for (const { source } of shown) {
+    /** The accounts in view that can still be turned on, or off. */
+    const changeable = (allowed: boolean): LevelSource[] =>
+      shown
+        .map(({ source }) => source)
+        .filter((source) => rule !== undefined && isAllowed(rule, source.id) !== allowed)
         // A filter that cannot be edited would be lost with its account.
-        if (!allowed && this.#locked(source.id)) continue;
-        if (allowed && !source.available) continue;
-        next = allow(next, source.id, allowed);
-      }
-      form.setRule(capability, next);
-    };
+        .filter((source) => (allowed ? source.available : !this.#locked(source.id)));
+    const all = (allowed: boolean): void =>
+      form.setRule(
+        capability,
+        changeable(allowed).reduce(
+          (next, { id }) => allow(next, id, allowed),
+          form.rules[capability]!,
+        ),
+      );
     return ui.page(
       {
         name: "level-sources",
@@ -81,11 +86,13 @@ export class SourcesScreen extends Screen {
           ui.button({
             name: `${prefix}-allow-all`,
             title: "Allow All",
+            disabled: changeable(true).length === 0,
             onActivate: () => all(true),
           }),
           ui.button({
             name: `${prefix}-block-all`,
             title: "Block All",
+            disabled: changeable(false).length === 0,
             onActivate: () => all(false),
           }),
         ],

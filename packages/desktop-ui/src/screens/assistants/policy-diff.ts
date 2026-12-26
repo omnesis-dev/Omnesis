@@ -11,7 +11,7 @@ interface Change<T> {
 
 /** A whole policy that changed everywhere still compares in bounded time. */
 const MAX_LINE_CELLS = 250_000;
-const MAX_CHARACTER_CELLS = 40_000;
+const MAX_WORD_CELLS = 40_000;
 /** Unchanged lines kept around each change. */
 const CONTEXT = 2;
 const PAGE = 1_000;
@@ -68,12 +68,12 @@ function compare<T>(before: readonly T[], after: readonly T[], maxCells: number)
   ];
 }
 
-const characters = new Intl.Segmenter("en", { granularity: "grapheme" });
-/** The characters as a reader sees them, so that an accent or an emoji is never cut in two. */
-const charactersOf = (text: string): string[] =>
-  Array.from(characters.segment(text), ({ segment }) => segment);
+const words = new Intl.Segmenter("en", { granularity: "word" });
+/** The words, spaces and signs, so that two different words never share a stray letter. */
+const wordsOf = (text: string): string[] =>
+  Array.from(words.segment(text), ({ segment }) => segment);
 
-/** One side of a replaced line, with the characters that differ marked. */
+/** One side of a replaced line, with the words that differ marked. */
 function spansOf(changes: readonly Change<string>[], kind: Kind): Span[] {
   const spans: { text: string; highlight?: boolean }[] = [];
   for (const change of changes) {
@@ -105,11 +105,7 @@ function lines(before: string, after: string): DiffLine[] {
     }
     const paired = Math.min(removed.length, added.length);
     for (let pair = 0; pair < paired; pair++) {
-      const changed = compare(
-        charactersOf(removed[pair]!),
-        charactersOf(added[pair]!),
-        MAX_CHARACTER_CELLS,
-      );
+      const changed = compare(wordsOf(removed[pair]!), wordsOf(added[pair]!), MAX_WORD_CELLS);
       for (const kind of ["removed", "added"] as const) {
         result.push({ kind, spans: spansOf(changed, kind) });
       }

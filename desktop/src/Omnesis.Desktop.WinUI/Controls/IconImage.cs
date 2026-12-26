@@ -16,7 +16,7 @@ internal sealed class IconImage
     private readonly Border frame = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly FontIcon symbol = new();
     private readonly Image image = new() { Stretch = Stretch.Uniform };
-    private readonly TextBlock monogram = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White) };
+    private readonly TextBlock monogram = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
     private Icon? icon;
     private int size;
     private int imageSize;
@@ -99,6 +99,17 @@ internal sealed class IconImage
         {
             monogram.Text = letters;
             monogram.FontSize = Math.Max(10, imageSize * 0.38);
+            if (icon.Tint is not null)
+            {
+                monogram.ClearValue(TextBlock.ForegroundProperty);
+                monogram.Wear(null, ("Foreground", Brushes.Ink));
+            }
+            else
+            {
+                monogram.ClearValue(FrameworkElement.StyleProperty);
+                monogram.Foreground = new SolidColorBrush(Microsoft.UI.Colors.White);
+            }
+
             frame.Child = monogram;
             return;
         }

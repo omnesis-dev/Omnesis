@@ -448,6 +448,21 @@ describe("setup", () => {
     expect(ui.find("library-sign-in-failure")).toBeUndefined();
   });
 
+  it("reconnects a joined computer whose access to the library ended", async () => {
+    const { ui, lifecycle } = await open({
+      phase: "error",
+      mode: "joined",
+      pairingRepairRequired: true,
+    });
+    expect(ui.page.props.title).toBe("Reconnect this computer");
+    expect(ui.get("pairing-repair-explanation").props.kind).toBe("attention");
+    await ui.act("pairing-repair-sign-in");
+    expect(lifecycle.requests.at(-1)).toMatchObject({
+      command: "connect",
+      params: { intent: "existing" },
+    });
+  });
+
   it("joins in two approvals and opens each sign-in page once", async () => {
     const { ui, lifecycle } = await open({ phase: "welcome" });
     await ui.act("find-library");

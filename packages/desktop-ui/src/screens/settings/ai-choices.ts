@@ -132,7 +132,7 @@ export const wordsForRole = (capability: Capability): RoleWords =>
 export const roleTitle = (role: string): string =>
   roleWords[role]?.title ?? `Model for ${role.replaceAll("-", " ")}`;
 
-export const USES_AGENT = "Uses the Agent model";
+export const USES_AGENT = "Uses the model for answers";
 
 /** Whether the model for answers does this work until the owner chooses one for it. */
 export const defaultsToAgent = ({ role, fallbackRole }: Capability): boolean =>

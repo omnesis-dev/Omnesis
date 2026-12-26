@@ -153,7 +153,10 @@ export const icon = shape("Icon", {
     "The image is a filled square of its own: draw it at the full size of a badge, with the badge's rounded corners, and nothing behind it.",
   ),
   tint: optional(iconTint, "Draw the symbol alone in this colour of the palette."),
-  monogram: optional(string, "Initials of a person, in white on a disc of the background colour."),
+  monogram: optional(
+    string,
+    "Initials of a person, in white on a disc of the background colour. With a tint, the number of a step, in that colour on a pale disc of it.",
+  ),
 });
 export type Icon = ShapeOf<(typeof icon)["fields"]>;
 

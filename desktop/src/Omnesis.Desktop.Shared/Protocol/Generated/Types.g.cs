@@ -310,7 +310,7 @@ public sealed record Icon
     public bool? Tile { get; init; }
     /// <summary>Draw the symbol alone in this colour of the palette.</summary>
     public IconTint? Tint { get; init; }
-    /// <summary>Initials of a person, in white on a disc of the background colour.</summary>
+    /// <summary>Initials of a person, in white on a disc of the background colour. With a tint, the number of a step, in that colour on a pale disc of it.</summary>
     public string? Monogram { get; init; }
 }
 

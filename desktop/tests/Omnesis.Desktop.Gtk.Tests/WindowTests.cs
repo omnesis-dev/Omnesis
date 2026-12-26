@@ -99,6 +99,38 @@ public sealed class WindowTests
     }
 
     [Fact]
+    public void AGrowingAnswerStaysInViewToItsLastLine()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Window.SetContent(((GtkView?)view)?.Widget);
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"transcript","parent":0,"slot":"children","index":0,"props":{"conversation":"a"}},
+              {"op":"create","node":2,"kind":"userMessage","parent":1,"slot":"children","index":0,"props":{"text":"What grows where?"}},
+              {"op":"create","node":3,"kind":"answer","parent":1,"slot":"children","index":1,"props":{"blocks":[],"streaming":true}}
+            ]
+            """)!.AsArray(), 0);
+        Run();
+        JsonArray blocks = [];
+        for (int count = 1; count <= 60; count++)
+        {
+            blocks.Add(new JsonObject { ["kind"] = "paragraph", ["spans"] = new JsonArray(new JsonObject { ["text"] = $"Bed {count}" }) });
+            tree.Apply([new JsonObject { ["op"] = "update", ["node"] = 3, ["props"] = new JsonObject { ["blocks"] = blocks.DeepClone() } }], count);
+            GLib.MainContext.Default().Iteration(false);
+        }
+
+        Run();
+        Gtk.Widget messages = Assert.Single(All(kit.Window), widget => widget.HasCssClass("omn-transcript"));
+        Gtk.Viewport viewport = All(kit.Window).OfType<Gtk.Viewport>().First(messages.IsAncestor);
+        messages.ComputeBounds(viewport, out Graphene.Rect drawn);
+        Assert.True(drawn.GetHeight() > viewport.GetHeight());
+        Assert.Equal(viewport.GetHeight(), drawn.GetY() + drawn.GetHeight());
+        kit.Window.Destroy();
+    }
+
+    [Fact]
     public void AScreenReaderHasANameForEveryTabAndList()
     {
         (Kit kit, GtkViewFactory factory) = Open();

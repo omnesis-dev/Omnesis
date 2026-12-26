@@ -23,6 +23,12 @@
   color: @palette_tertiary;
 }
 
+/* Some desktops' own style sheets give the links in a text their colour rather than the toolkit's. */
+link,
+button.link {
+  color: @palette_accent;
+}
+
 .omn-link {
   background: none;
   box-shadow: none;
@@ -373,6 +379,15 @@ row.omn-destructive .omn-icon-badge {
   font-weight: 600;
 }
 
+.omn-number {
+  background: alpha(currentColor, 0.12);
+  border-radius: 99px;
+}
+
+.omn-number .omn-monogram {
+  color: inherit;
+}
+
 .omn-monogram-large {
   font-size: 1.35em;
 }
@@ -469,10 +484,6 @@ row.omn-destructive .omn-icon-badge {
 .omn-status-card.omn-strip > .omn-status-tile {
   background: none;
   min-width: 18px;
-}
-
-.omn-status-card.omn-tone-success {
-  background: mix(@palette_elevated, @palette_success, 0.06);
 }
 
 .omn-status-card.omn-tone-warning {
@@ -596,11 +607,7 @@ row.omn-text-row.error .suffixes button {
 }
 
 /* The row around it already keeps the distance to the edge. */
-.omn-paragraph-row .omn-field-example {
-  color: @palette_tertiary;
-}
-
-.omn-field-note {
+.omn-paragraph-row .omn-field-note {
   padding: 0;
 }
 

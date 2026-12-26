@@ -738,6 +738,10 @@ export const nodes = {
       recording: optional(boolean),
       transcribing: optional(boolean),
       sending: optional(boolean, "An answer is under way and can be stopped."),
+      followUps: optional(
+        boolean,
+        "What is written while an answer is under way can be sent too, to wait for its end.",
+      ),
       disabled: optional(boolean),
       focus: optional(boolean),
     },

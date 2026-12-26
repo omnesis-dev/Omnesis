@@ -92,7 +92,8 @@ describe("the list of people", () => {
         .map((icon) => icon.props.description),
     ).toEqual(["Chat", "Mail"]);
     expect(ui.get("person-p2").props.subtitle).toContain("1,200 documents");
-    expect(ui.get("person-p3").props.subtitle).toMatch(/^You · /);
+    expect(ui.get("person-p1").props.badge).toBeUndefined();
+    expect(ui.get("person-p3").props.badge).toBe("You");
   });
 
   it("searches once the owner stops typing and shows only what matches", async () => {

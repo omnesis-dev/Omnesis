@@ -162,8 +162,8 @@ internal sealed partial class StackingPanel : Panel
         double x = growing > 0 ? 0 : Offset(left);
         foreach (UIElement child in line)
         {
-            // The room that is left lies before the last child.
-            if (Justify == Alignment.Fill && growing == 0 && line.Length > 1 && child == line[^1]) x += left;
+            // The room that is left lies before the last child, which starts a line of its own like any other.
+            if (Justify == Alignment.Fill && growing == 0 && line.Length > 1 && child == line[^1] && child == Shown().Last()) x += left;
             double share = child.DesiredSize.Width + (growing > 0 && Grows(child) ? left / growing : 0);
             Place(child, x, y, share, height);
             x += share + Gap;

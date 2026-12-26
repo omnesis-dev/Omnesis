@@ -27,6 +27,15 @@ describe("the comparison of two policy texts", () => {
     expect([marked(removed!), marked(added!)]).toEqual([["3"], ["7"]]);
   });
 
+  it("marks whole words, even where two different ones share a letter", () => {
+    const [removed, added] = rows(
+      textChanges("| Health | Approval required |", "| Health | Deny |"),
+    );
+    expect(text(removed!)).toBe("| Health | Approval required |");
+    expect(marked(removed!)).toEqual(["Approval required"]);
+    expect(marked(added!)).toEqual(["Deny"]);
+  });
+
   it("numbers each line by its place in the texts that hold it", () => {
     const shown = rows(textChanges("a\nb\nc\nd\ne\nf\nold", "a\nb\nc\nd\ne\nf\nnew\nmore"));
     expect(shown.map(({ kind, before, after }) => [kind, before, after])).toEqual([
@@ -43,8 +52,8 @@ describe("the comparison of two policy texts", () => {
 
   it("never cuts an accent or an emoji in two", () => {
     const [removed, added] = rows(textChanges("cafe 👩\u200d💻", "cafe\u0301 👩\u200d🔬"));
-    expect(marked(removed!)).toEqual(["e", "👩\u200d💻"]);
-    expect(marked(added!)).toEqual(["e\u0301", "👩\u200d🔬"]);
+    expect(marked(removed!)).toEqual(["cafe", "👩\u200d💻"]);
+    expect(marked(added!)).toEqual(["cafe\u0301", "👩\u200d🔬"]);
   });
 
   it("leaves out long unchanged stretches, but not the lines around a change", () => {

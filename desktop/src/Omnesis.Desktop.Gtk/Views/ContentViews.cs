@@ -826,6 +826,7 @@ internal sealed class CodeCard
         label.SetClass("omn-code-compare", compares);
         label.SetXalign(compares ? 0.5f : 0);
         label.SetJustify(compares ? Gtk.Justification.Center : Gtk.Justification.Left);
+        Copy.Widget.SetValign(compares ? Gtk.Align.Center : Gtk.Align.Start);
     }
 
     public void Show(string text, string? language, bool copyable, bool wrap)

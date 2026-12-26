@@ -402,7 +402,7 @@ describe("performance", () => {
     const { ui, commands } = await tests.open("memory");
     expect(ui.get("memory-usage").props.value).toBe("2 GB");
     expect(ui.get("memory-library").props.title).toBe("Library");
-    expect(ui.text()).toContain("AI models on this computer use memory separately.");
+    expect(ui.text()).toContain("Omnesis sets what suits this computer");
     await ui.act("memory-library-size", "change", "100");
     expect(ui.get("memory-save").props.disabled).toBe(true);
     await ui.act("memory-library-size", "change", "1024");

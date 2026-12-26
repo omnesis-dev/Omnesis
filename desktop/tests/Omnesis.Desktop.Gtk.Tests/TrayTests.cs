@@ -49,6 +49,8 @@ public sealed class TrayTests
             [{"op":"update","node":2,"props":{"items":[
               {"id":"status","title":"Needs you"},{"id":"sync","title":"Sync"},{"id":"quit","title":"Quit","sectionStart":true}]}}]
             """)!.AsArray(), 0);
+        // A panel only learns that an item works again from being told so.
+        Assert.Contains("'enabled': <true>", Ask(bus, "GetGroupProperties", "([2], @as [])"), StringComparison.Ordinal);
         Click(bus, 1);
         Assert.Equal(["sync"], chosen);
         Click(bus, 2);
@@ -56,15 +58,17 @@ public sealed class TrayTests
         window.Destroy();
     }
 
-    private static void Click(Gio.DBusConnection bus, int number)
+    private static void Click(Gio.DBusConnection bus, int number) =>
+        Ask(bus, "Event", $"({number}, 'clicked', <0>, uint32 0)");
+
+    private static string Ask(Gio.DBusConnection bus, string method, string parameters)
     {
-        Task<GLib.Variant> answer = bus.CallAsync(
-            bus.GetUniqueName()!, "/MenuBar", "com.canonical.dbusmenu", "Event", Bus.Value($"({number}, 'clicked', <0>, uint32 0)"));
+        Task<GLib.Variant> answer = bus.CallAsync(bus.GetUniqueName()!, "/MenuBar", "com.canonical.dbusmenu", method, Bus.Value(parameters));
         for (DateTime end = DateTime.UtcNow.AddSeconds(10); !answer.IsCompleted && DateTime.UtcNow < end;)
         {
             if (!GLib.MainContext.Default().Iteration(false)) Thread.Sleep(5);
         }
 
-        answer.GetAwaiter().GetResult();
+        return answer.GetAwaiter().GetResult().Print(false);
     }
 }

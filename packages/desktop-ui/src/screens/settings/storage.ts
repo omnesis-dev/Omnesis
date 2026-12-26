@@ -491,7 +491,10 @@ export class StoragePanel extends Panel {
     return [
       ui.text({
         name: "storage-retention-summary",
-        text: `This removes history before ${formats.date(preview.cutoff)}, about ${formats.bytes(preview.removable)}.`,
+        text:
+          preview.removable === 0
+            ? `Nothing here is known to be from before ${formats.date(preview.cutoff)}. History is removed as it gets that old.`
+            : `This removes history before ${formats.date(preview.cutoff)}, about ${formats.bytes(preview.removable)}.`,
       }),
       bars.length > 1 &&
         ui.histogram({

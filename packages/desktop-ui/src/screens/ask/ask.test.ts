@@ -414,6 +414,7 @@ describe("stopping and following up", () => {
       ...library.controls,
       queuedMessages: [{ id: "q1", text: "And where?", status: "queued" }],
     };
+    expect(ui.get("chat-input").props).toMatchObject({ sending: true, followUps: true });
     await ask("And where?");
     expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
       text: "And where?",

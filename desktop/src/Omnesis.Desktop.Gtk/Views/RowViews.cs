@@ -37,7 +37,7 @@ internal sealed class RowSuffix
         this.row = row;
         this.kit = kit;
         value.AddCssClass("dim-label");
-        value.SetMaxWidthChars(32);
+        value.SetMaxWidthChars(48);
         arrow.SetAccessibleHidden();
         new WrapLayout(10, 6).Attach(below);
         below.SetMarginTop(4);
@@ -76,7 +76,7 @@ internal sealed class RowSuffix
         statusLength = state is null ? 0 : (state.Label?.Length ?? 0) + 2;
         value.SetVisible(valueText is not null);
         value.SetText(valueText ?? "");
-        value.SetTooltipText(valueText is { Length: > 32 } ? valueText : null);
+        value.SetTooltipText(valueText is { Length: > 48 } ? valueText : null);
         valueLength = valueText?.Length ?? 0;
         busy.Show(working);
         arrow.SetVisible(arrowName is not null && !working);
@@ -466,7 +466,7 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         icon = IconImage.ForRow(kit);
         AtEnd(icon.Dispose);
         value.SetEllipsize(Pango.EllipsizeMode.End);
-        value.SetMaxWidthChars(28);
+        value.SetMaxWidthChars(44);
         value.SetXalign(1);
         row.AddPrefix(icon.Widget);
         row.AddSuffix(value);
