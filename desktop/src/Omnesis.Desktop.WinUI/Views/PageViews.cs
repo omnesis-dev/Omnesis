@@ -230,9 +230,13 @@ internal sealed class PageView : WinView<PageProps>
         title.FontSize = scrolling ? 24 : 18;
         AutomationProperties.SetName(frame, props.Title);
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
-        shortSubtitle.Show(scrolling ? null : props.Subtitle);
+        // Beside an icon the two lines belong together. Otherwise what introduces the page moves with it.
+        bool beside = !scrolling || props.Icon is not null;
+        shortSubtitle.Show(beside ? props.Subtitle : null);
+        shortSubtitle.Type(scrolling ? "BodyTextBlockStyle" : "CaptionTextBlockStyle");
+        shortSubtitle.TextWrapping = scrolling ? TextWrapping.Wrap : TextWrapping.NoWrap;
         subtitle.Show(props.Subtitle);
-        introduction.Show(scrolling && props.Subtitle is not null);
+        introduction.Show(!beside && props.Subtitle is not null);
         header.Margin = scrolling ? new Thickness(0, 24, 0, 16) : new Thickness(0, 8, 0, 8);
         header.MinHeight = scrolling ? 0 : 40;
         if (changes.Has(nameof(PageProps.Icon)))
