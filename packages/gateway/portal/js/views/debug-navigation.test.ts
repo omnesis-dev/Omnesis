@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const routing = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock("../lib/router.js", () => routing);
 // @ts-expect-error — portal modules are plain JavaScript.
-import { debugNavigation, DebugNavigation } from "./debug-navigation.js";
+import { debugNavigation, DebugNavigation, followDebugLink } from "./debug-navigation.js";
 
 it("keeps stable timeline and system tools available without exposing Brain", () => {
   const { groups, active } = debugNavigation(false, "calendar");
@@ -232,4 +232,26 @@ it("returns to the overview through the parent breadcrumb", async () => {
     await act(() => render(null, root));
     vi.unstubAllGlobals();
   }
+});
+
+it("routes nested Debug links without reloading the application", () => {
+  const { document } = parseHTML('<html><body><a href="/portal/debug/brain/runs/run-1"><strong>Details</strong></a></body></html>');
+  const anchor = document.querySelector("a")!;
+  const click = { target: document.querySelector("strong"), preventDefault: vi.fn() };
+  routing.navigate.mockClear();
+  followDebugLink({ ...click, ctrlKey: true });
+  followDebugLink({ ...click, defaultPrevented: true });
+  anchor.target = "_blank";
+  followDebugLink(click);
+  anchor.target = "_self";
+  anchor.setAttribute("download", "");
+  followDebugLink(click);
+  anchor.removeAttribute("download");
+  anchor.href = "/portal/settings";
+  followDebugLink(click);
+  expect(click.preventDefault).not.toHaveBeenCalled();
+  anchor.href = "/portal/debug/brain/runs/run-1";
+  followDebugLink(click);
+  expect(click.preventDefault).toHaveBeenCalledOnce();
+  expect(routing.navigate).toHaveBeenCalledExactlyOnceWith(anchor.href);
 });

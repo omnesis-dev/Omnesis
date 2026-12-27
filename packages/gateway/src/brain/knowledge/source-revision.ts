@@ -7,6 +7,15 @@ import type Database from "better-sqlite3";
 export function knowledgeSourceRevisionSql(alias = "d"): string {
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(alias)) throw new Error("Invalid document SQL alias");
   const generation = `COALESCE((SELECT generation FROM knowledge_source_revisions WHERE document_id=${alias}.id),0)`;
+  return sourceRevisionExpression(alias, generation);
+}
+
+/** For scans that already joined knowledge_source_revisions r on d.id. */
+export function joinedKnowledgeSourceRevisionSql(): string {
+  return sourceRevisionExpression("d", "r.generation");
+}
+
+function sourceRevisionExpression(alias: string, generation: string): string {
   return `(${alias}.content_hash || CASE WHEN ${generation}>0 THEN ':knowledge:' || ${generation} ELSE '' END)`;
 }
 

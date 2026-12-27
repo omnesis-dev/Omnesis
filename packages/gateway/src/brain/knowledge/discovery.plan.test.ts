@@ -15,6 +15,8 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { knowledgeDiscoveryByMonth } from "./discovery-timeline.js";
+import { readKnowledgeInventoryStatus } from "./inventory-status.js";
 import { listKnowledgeDiscoveryBacklog } from "./discovery.js";
 import type Database from "better-sqlite3";
 
@@ -31,13 +33,13 @@ afterEach(() => {
     if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
 });
 
-/** The backlog statement and its parameters, as the function runs it. */
-function backlogStatement(): { sql: string; params: unknown[] } {
+/** The document statement and its parameters, as the function runs it. */
+function documentStatement(read: () => void): { sql: string; params: unknown[] } {
   let captured: { sql: string; params: unknown[] } | undefined;
   const prepare = db.prepare.bind(db);
   db.prepare = ((sql: string) => {
     const statement = prepare(sql);
-    if (!/FROM documents d\b/.test(sql)) return statement;
+    if (!/(?:FROM|JOIN) documents d\b/.test(sql)) return statement;
     return new Proxy(statement, {
       get(target, key) {
         const value = Reflect.get(target, key, target) as unknown;
@@ -50,22 +52,53 @@ function backlogStatement(): { sql: string; params: unknown[] } {
     });
   }) as typeof db.prepare;
   try {
+    read();
+  } finally {
+    db.prepare = prepare;
+  }
+  if (!captured) throw new Error("the document statement did not run");
+  return captured;
+}
+
+it("reads discovery months and inventory through covering indexes without fetching document bodies", () => {
+  const plan = (read: () => void) => {
+    const { sql, params } = documentStatement(read);
+    return db
+      .prepare<unknown[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
+      .all(...params)
+      .map((row) => row.detail)
+      .join("\n");
+  };
+  const timeline = plan(() => knowledgeDiscoveryByMonth(db, "2026-01-01"));
+  expect(timeline).toContain("COVERING INDEX idx_documents_id_document_type");
+  const inventoryPlan = () =>
+    plan(() => readKnowledgeInventoryStatus(db, 86_400_000, "2026-01-01"));
+  expect(inventoryPlan()).toContain("SEARCH d USING INDEX sqlite_autoindex_documents_1 (id=?)");
+  db.exec(`INSERT INTO source_inventories(id,source_id,cursor_row,started_at,first_received_at,observed_at)
+             VALUES ('import','fixture','','2026-01-01',1,1);
+           WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<150)
+           INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,source_created_at,source_updated_at,ingested_at,updated_at)
+           SELECT n,'fixture','fixture',n,'Title','Notes','v1','2026-01-01','2026-01-01','2026-01-01','2026-01-01' FROM ids;
+           INSERT INTO source_inventory_documents SELECT id,'import',content_hash,1 FROM documents`);
+  const inventory = inventoryPlan();
+  expect(
+    readKnowledgeInventoryStatus(db, 86_400_000, "2026-01-01").map((row) => row.observed),
+  ).toEqual([150, 150]);
+  for (const scan of [timeline, inventory]) {
+    expect(scan).toContain("SCAN d USING COVERING INDEX idx_documents_source_created_revision");
+  }
+});
+
+it("walks one source's documents through the date index that carries their revision", () => {
+  const { sql, params } = documentStatement(() =>
     listKnowledgeDiscoveryBacklog(db, {
       phase: "interpretation",
       limit: 20,
       now: Date.parse("2027-04-06T09:00:00Z"),
       sourceId: "fixture-mail",
       notBefore: "2026-10-01T00:00:00.000Z",
-    });
-  } finally {
-    db.prepare = prepare;
-  }
-  if (!captured) throw new Error("the backlog statement did not run");
-  return captured;
-}
-
-it("walks one source's documents through the date index that carries their revision", () => {
-  const { sql, params } = backlogStatement();
+    }),
+  );
   const plan = db
     .prepare<unknown[], { detail: string }>(`EXPLAIN QUERY PLAN ${sql}`)
     .all(...params)

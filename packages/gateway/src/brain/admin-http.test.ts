@@ -503,6 +503,11 @@ describe("GET /admin/brain/pulse", () => {
     expect(body.counts.queuedRuns).toBe(1);
     expect(body.counts.upcomingRuns).toBe(1);
     expect(body.counts.totalRuns).toBe(4);
+    const live = await (await get("/admin/brain/pulse?view=activity")).json();
+    expect(live).toEqual({
+      ...body,
+      counts: { queuedRuns: 1, upcomingRuns: 1, failedRuns24h: 0, bufferedWakes: 0 },
+    });
     expect(body.counts.openLoops).toBe(1);
     expect(body.counts.totalLoops).toBe(2);
     expect(body.runningRuns.map((run) => run.id)).toEqual(["run_due_running"]);
@@ -2592,6 +2597,20 @@ describe("GET /admin/brain/budget", () => {
   });
 });
 
+test("knowledge bootstrap keeps the full response by default and serves summary and inventory independently", async () => {
+  bootstrapSettings = { ...bootstrapSettings, knowledge: true };
+  const path = "/admin/brain/bootstrap";
+  const summary = await (await get(path + "?view=summary")).json();
+  expect(summary).toMatchObject({ mode: "knowledge", admission: { pending: 0 } });
+  expect(summary).not.toHaveProperty("inventory");
+  expect(summary).not.toHaveProperty("batches");
+  const state = await (await get(path + "?view=state")).json();
+  expect(Object.keys(state).sort()).toEqual(["reason", "state"]);
+  expect(summary).toMatchObject(state);
+  expect(await (await get(path + "?view=inventory")).json()).toEqual({ inventory: [] });
+  expect(await (await get(path)).json()).toMatchObject({ mode: "knowledge", inventory: [] });
+});
+
 test("knowledge timeline serves cached IO phase counts with dated snapshot without legacy milestones", async () => {
   bootstrapSettings = { ...bootstrapSettings, knowledge: true };
   const pending = await get("/admin/brain/bootstrap/timeline?cached=1");
@@ -2617,6 +2636,11 @@ test("knowledge timeline serves cached IO phase counts with dated snapshot witho
   expect(timelineFloors).toHaveLength(1);
   expect(Number.isFinite(Date.parse(timelineFloors[0]!))).toBe(true);
   expect(await (await get("/admin/brain/bootstrap/timeline?cached=1")).json()).toEqual(result);
+  bootstrapSettings = { ...bootstrapSettings, excludedSources: ["fixture"] };
+  expect(await (await get("/admin/brain/bootstrap/timeline?cached=1")).json()).toEqual({
+    mode: "knowledge",
+    pending: true,
+  });
 });
 
 test("Library exposes canonical owner pages and validates status filters", async () => {

@@ -27,7 +27,7 @@ export function mountCognitionRunAdminRoutes(ctx: CognitionAdminRouteContext): v
 
   app.get("/admin/brain/pulse", scope.admin(), async (c) => {
     requireVisible();
-    const pulse = await query.pulse(ctx.now());
+    const pulse = await query.pulse(ctx.now(), c.req.query("view") === "activity");
     const activity = query.activityReader();
     return c.json({
       counts: pulse.counts,

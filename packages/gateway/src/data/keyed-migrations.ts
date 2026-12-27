@@ -411,6 +411,15 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     invalidatesSourceCursors: false,
     up: addSignInAnywhereLabFeature,
   },
+  {
+    key: "2026-12-27-knowledge-decision-batch",
+    description: "look up decisions by maintenance batch without scanning the decision ledger",
+    invalidatesSourceCursors: false,
+    up(db) {
+      db.exec(`CREATE INDEX IF NOT EXISTS knowledge_decision_batch
+        ON knowledge_decisions(batch_id) WHERE batch_id IS NOT NULL`);
+    },
+  },
 ];
 
 /**
