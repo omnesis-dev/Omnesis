@@ -59,6 +59,20 @@ describe("opening at sign-in", () => {
     expect(switched(await start(library))).toEqual([true]);
   });
 
+  it("is turned on again when it is set up again without closing the application", async () => {
+    const { ui, lifecycle, ...opened } = await openTestApp(library, {}, options);
+    app = opened.app;
+    await forgetOpenAtLogin(app);
+    lifecycle.state = { ...library, retired: true, stopped: true };
+    await app.session.retry("status");
+    await ui.settle();
+    expect(switched(ui)).toEqual([true, false]);
+    lifecycle.state = library;
+    await app.session.retry("status");
+    await ui.settle();
+    expect(switched(ui)).toEqual([true, false, true]);
+  });
+
   it("tries again at the next start when the system refused, without a word", async () => {
     const refused: unknown[] = [];
     options = { ...options, onError: (error) => void refused.push(error) };
