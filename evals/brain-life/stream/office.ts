@@ -480,7 +480,7 @@ export const officeQuestions: StreamQuestion[] = [
     question:
       "What made the pinned searches look like they had books they didn’t, and what did QA check?",
     answer:
-      "A location filter from the previous building made another branch’s stock appear local. The fix drops that filter on opening a saved view. QA passed in both catalogue languages.",
+      "A previous building’s location filter made another branch’s stock appear local. Opening a saved view now clears that filter. QA checked reopening across branches, changing the sort order and using successive badges on a shared terminal. The checks passed in both catalogue languages.",
     evidence: [
       { id: "bdcc4687b94f09", anchor: "previous building's location filter" },
       { id: "35bc4b5284221d", anchor: "discard the old building filter" },
@@ -494,6 +494,10 @@ export const officeQuestions: StreamQuestion[] = [
     answer:
       "None confirmed back on yet. The partner switch was turned off. Reopening for the east branch is agreed for Monday morning, still in the future.",
     evidence: [
+      {
+        id: "21575ff248953b",
+        anchor: "Working name for the feature is bookmarks. In customer copy use saved views",
+      },
       { id: "26edf5af42e197", anchor: "disabled saved views" },
       { id: "fb1b74aa0f78c6", anchor: "east branch on Monday morning" },
     ],

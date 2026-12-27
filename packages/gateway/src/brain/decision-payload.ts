@@ -69,16 +69,17 @@ function subjectsReadable(
 ): boolean {
   return subjects.every((subject) => subjectReadable(db, tables, subject, ancestry));
 }
+/** Prepare once per operation, always reading the live generation across awaits. */
+export function prepareDecisionPayloadErasureReader(db: Database.Database): () => number {
+  if (!table(db, "knowledge_decision_privacy")) return () => -1;
+  const read = db.prepare<[], { generation: number }>(
+    "SELECT generation FROM knowledge_decision_privacy WHERE id=1",
+  );
+  return () => read.get()?.generation ?? -1;
+}
 /** Capture this generation before reading any content that the request will contain. */
 export function decisionPayloadErasureGeneration(db: Database.Database): number {
-  if (!table(db, "knowledge_decision_privacy")) return -1;
-  return (
-    db
-      .prepare<[], { generation: number }>(
-        "SELECT generation FROM knowledge_decision_privacy WHERE id=1",
-      )
-      .get()?.generation ?? -1
-  );
+  return prepareDecisionPayloadErasureReader(db)();
 }
 
 /** Trusted producer subjects, including retained privacy ancestry; never model-supplied IDs. */

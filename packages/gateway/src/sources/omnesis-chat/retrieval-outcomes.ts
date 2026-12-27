@@ -17,14 +17,14 @@ export function recentRetrievalOutcomes(
   const rows = db
     .prepare<[string, string], { id: string; content: string; at: string; providerId: string }>(
       `WITH sample AS MATERIALIZED (
-       SELECT id FROM documents INDEXED BY idx_documents_source_id_updated_at
+       SELECT rowid AS rid FROM documents INDEXED BY idx_documents_source_id_updated_at
        WHERE source_id=? AND updated_at>=? ORDER BY updated_at DESC LIMIT 8
      )
      SELECT d.id,d.content,d.source_updated_at AS at,d.provider_id AS providerId
-     FROM sample s CROSS JOIN documents d ON d.id=s.id
+     FROM sample s CROSS JOIN documents d ON d.rowid=s.rid
      WHERE length(CAST(d.content AS BLOB)) <= 65536
        AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)
-       AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=s.id AND deleted=1)`,
+       AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND deleted=1)`,
     )
     .all(OMNESIS_CHAT_SOURCE_ID, new Date(since).toISOString());
   return rows.flatMap((row) => {

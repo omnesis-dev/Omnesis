@@ -26,6 +26,7 @@ export function startOrganizationBatch(
     intervalMs: number;
     retryMs: number;
     subjectIntervalMs?: number;
+    excludedSources?: readonly string[];
     regionNodeIds: string[];
     frontier: KnowledgeFrontierInput[];
   },
@@ -120,6 +121,15 @@ export function completeOrganizationBatch(
         "claim_invalid",
         "Complete the offered source and synthesis work before recording the joint organization outcome",
       );
+    if (
+      db
+        .prepare(
+          "SELECT 1 FROM knowledge_organization_cohorts WHERE id=? AND subject_loop_id IS NOT NULL",
+        )
+        .get(input.id) &&
+      !labFeatureEnabled(db, "tasks")
+    )
+      throw new KnowledgeStorageError("revision_conflict", "Organization subject unavailable");
     const result = completeOrganizationCohortResult(db, input, now);
     if (!result.accepted) {
       if (result.reason === "grounding")

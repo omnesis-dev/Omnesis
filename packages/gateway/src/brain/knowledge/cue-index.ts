@@ -14,7 +14,11 @@ export function createKnowledgeCueIndex(db: Db): void {
     CREATE TABLE IF NOT EXISTS knowledge_routing_hints (
       source_id TEXT NOT NULL,source_revision TEXT NOT NULL,node_id TEXT NOT NULL,
       node_revision INTEGER NOT NULL,claim_id TEXT NOT NULL,reason TEXT NOT NULL,
-      PRIMARY KEY(source_id,source_revision,node_id),
+      ordinal INTEGER NOT NULL DEFAULT 0,
+      disposition TEXT CHECK(disposition IN ('revise','preserve','retire','conflict','defer')),
+      basis TEXT,
+      result_revision INTEGER,
+      PRIMARY KEY(source_id,source_revision,node_id,claim_id),
       FOREIGN KEY(source_id,source_revision,node_id)
         REFERENCES knowledge_discovery_targets(source_id,source_revision,node_id) ON DELETE CASCADE
     ) WITHOUT ROWID;
@@ -43,6 +47,26 @@ export function createKnowledgeCueIndex(db: Db): void {
       DELETE FROM knowledge_cues WHERE node_id=OLD.id;
     END;
   `);
+}
+
+/** The first form of the derived index kept one match per page. Upgrade
+ * existing installations without losing pending reviews. This table has
+ * outgoing foreign keys only, so it can be replaced within the migration. */
+export function migrateRoutingPairs(db: Db): void {
+  const columns = db
+    .prepare<[], { name: string }>("PRAGMA table_info(knowledge_routing_hints)")
+    .all();
+  if (!columns.length) {
+    createKnowledgeCueIndex(db);
+    return;
+  }
+  if (columns.some((row) => row.name === "ordinal")) return;
+  db.exec(`DROP INDEX IF EXISTS knowledge_routing_node;
+    ALTER TABLE knowledge_routing_hints RENAME TO previous_routing_hints;`);
+  createKnowledgeCueIndex(db);
+  db.exec(`INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+     SELECT source_id,source_revision,node_id,node_revision,claim_id,reason FROM previous_routing_hints;
+     DROP TABLE previous_routing_hints;`);
 }
 
 export function migrateKnowledgeCues(db: Db): void {

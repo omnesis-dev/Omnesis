@@ -4,6 +4,7 @@
 import { describe, test, expect } from "vitest";
 
 import { conversationEvidenceStart, renderConversation, stripDialogueMarkup } from "./render.js";
+import type { ToolResult } from "@omnesis/core";
 import type { ConversationRecord } from "../../agent/conversation-store.js";
 
 function makeRecord(overrides: Partial<ConversationRecord> = {}): ConversationRecord {
@@ -427,6 +428,121 @@ describe("stripDialogueMarkup", () => {
 });
 
 describe("owner retrieval outcomes", () => {
+  const document = {
+    kind: "document",
+    ref: { documentId: "record", sourceId: "fixture", sourceType: "fixture" },
+    document: { id: "record", content: "Private result text" },
+  } as const;
+  const empty: ToolResult = { kind: "document.batch", items: [] };
+  function recall(result: ToolResult = empty, tool = "knowledge_recall") {
+    return makeRecord({
+      messages: [
+        { role: "user", parts: [{ kind: "text", text: "Where are the charts?" }] },
+        {
+          role: "assistant",
+          parts: [{ kind: "tool_use", toolCallId: "r", tool, args: { question: "Private query" } }],
+        },
+        { role: "user", parts: [{ kind: "tool_result", toolCallId: "r", result }] },
+        { role: "assistant", parts: [{ kind: "text", text: "I checked." }] },
+      ],
+    });
+  }
+
+  test("matches owner recall by call id, including parallel reads, without copying text", () => {
+    const read = recall({ kind: "document.batch", items: [document] });
+    const rendered = renderConversation(read);
+    expect(rendered.lastRetrieval).toBe("found");
+    expect(JSON.stringify(rendered)).not.toContain("Private");
+    expect(renderConversation(recall()).lastRetrieval).toBe("empty");
+    expect(renderConversation(recall(empty, "fetch_many")).lastRetrieval).toBeUndefined();
+    read.messages[1] = {
+      role: "assistant",
+      parts: [
+        { kind: "tool_use", toolCallId: "r", tool: "knowledge_recall", args: {} },
+        { kind: "tool_use", toolCallId: "f", tool: "fetch_many", args: {} },
+      ],
+    };
+    read.messages[2] = {
+      role: "user",
+      parts: [
+        {
+          kind: "tool_result",
+          toolCallId: "f",
+          result: { kind: "document.batch", items: [document] },
+        },
+        { kind: "tool_result", toolCallId: "r", result: empty },
+      ],
+    };
+    expect(renderConversation(read).lastRetrieval).toBe("empty");
+  });
+
+  test("ignores incomplete, malformed, orphaned and duplicate recall batches", () => {
+    const failed = { kind: "error", code: "missing", message: "Unavailable" } as const;
+    for (const result of [
+      { kind: "document.batch", items: [document, failed] },
+      { kind: "document.batch", items: [{ ...document, document: { id: "other" } }] },
+      { kind: "document.batch", items: "missing" },
+      { kind: "search.results", results: [] },
+      failed,
+    ])
+      expect(renderConversation(recall(result as ToolResult)).lastRetrieval).toBeUndefined();
+    const [question, call, result, answer] = recall().messages;
+    for (const messages of [
+      [question!, call!, answer!],
+      [question!, result!, answer!],
+      [question!, call!, call!, result!, answer!],
+      [question!, call!, result!, result!, answer!],
+      [question!, call!, result!, answer!, question!, result!, answer!],
+      [question!, call!, result!, answer!, question!, answer!],
+    ])
+      expect(renderConversation(makeRecord({ messages })).lastRetrieval).toBeUndefined();
+  });
+
+  test("does not treat seeded, unsupported or interrupted conversations as owner misses", () => {
+    const record = recall();
+    const overrides: Partial<ConversationRecord>[] = [
+      { origin: { kind: "task", taskId: "l", runId: "l", seedMessageCount: 0 } },
+      {
+        origin: {
+          kind: "watch_firing",
+          firingId: "f",
+          runId: "f",
+          watchId: "w",
+          seedMessageCount: 1,
+        },
+      },
+      { origin: { kind: "daily_brief", runId: "d", briefs: [] } },
+      { origin: { kind: "note", runId: "n", noteId: "n", revision: 1 } },
+      { originUnrecognized: true },
+      {
+        lastTurnFailure: {
+          code: "busy",
+          message: "Unavailable",
+          retryable: true,
+          backend: "replay",
+          model: "test",
+        },
+      },
+      {
+        terminalFailure: {
+          code: "limit",
+          message: "Limit",
+          retryable: false,
+          backend: "replay",
+          model: "test",
+          failedAt: record.updatedAt,
+        },
+      },
+    ];
+    for (const extra of overrides)
+      expect(renderConversation({ ...record, ...extra }).lastRetrieval).toBeUndefined();
+    record.messages[3] = {
+      role: "assistant",
+      parts: [{ kind: "text", text: "Checking.\n\nModel request failed: interrupted" }],
+    };
+    expect(renderConversation(record).lastRetrieval).toBeUndefined();
+  });
+
   test.each([
     ["empty", [{ kind: "search.results", results: [] }]],
     ["found", [{ kind: "search.results", results: [{}] }]],

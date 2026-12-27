@@ -11,6 +11,8 @@ import {
 } from "../../inference/contextual-entailment.js";
 import { AnnotationAssessmentError } from "../../inference/annotation-entailment.js";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
+import { createDecisionPayloadTables } from "../decision-payload.js";
+import { createBrainSourceFence } from "../source-exclusion.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import { createOpenLoop } from "../storage/open-loops.js";
 import { resolveBrainSettings } from "../config.js";
@@ -1416,8 +1418,11 @@ it("reports the revision a full reference read reports, or refuses the same refe
   );
 });
 
-it("lets the event loop run between the claims of a page saved without a model call", async () => {
-  const brain = await citedPage(12);
+it("yields between retained claims without repeating scope queries for each claim", async () => {
+  const brain = await citedPage(32);
+  createDecisionPayloadTables(db);
+  const scope = vi.spyOn(brain, "tasksEnabled");
+  const prepare = vi.spyOn(db, "prepare");
   const node = getKnowledgeNode(db, "market")!;
   let turns = 0;
   let saving = true;
@@ -1426,15 +1431,101 @@ it("lets the event loop run between the claims of a page saved without a model c
     if (saving) setImmediate(count);
   };
   setImmediate(count);
-  await brain.save({
-    ...proposal("market"),
-    title: node.title,
-    markdown: node.markdown,
-    expectedRevision: node.revision,
-    inputVersions: Object.fromEntries(
-      getKnowledgeDependencies(db, "market").map((dep) => [dep.ref, dep.inputVersion]),
-    ),
-  });
-  saving = false;
-  expect(turns).toBeGreaterThanOrEqual(11);
+  try {
+    await brain.save({
+      ...proposal("market"),
+      sourceFence: createBrainSourceFence(db, () => []),
+      title: node.title,
+      markdown: node.markdown,
+      expectedRevision: node.revision,
+      inputVersions: Object.fromEntries(
+        getKnowledgeDependencies(db, "market").map((dep) => [dep.ref, dep.inputVersion]),
+      ),
+    });
+  } finally {
+    saving = false;
+  }
+  expect(turns).toBeGreaterThanOrEqual(31);
+  // Initial snapshot, verifier resolution, write dispatch and projection.
+  expect(scope).toHaveBeenCalledTimes(4);
+  expect(
+    prepare.mock.calls.filter(([sql]) => String(sql).includes("FROM knowledge_decision_privacy")),
+  ).toHaveLength(1);
 });
+
+it.each(["entailment", "contradiction", "unavailable"] as const)(
+  "stops a multi-claim assessment when access changes during a %s verdict",
+  async (outcome) => {
+    db.exec(
+      "ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'studio'; INSERT INTO documents VALUES ('second','Balance paid.','v2','studio')",
+    );
+    let excluded: string[] = [];
+    const requests: string[] = [];
+    const brain = service({
+      dispose() {},
+      async verify(input) {
+        requests.push(input.claim);
+        excluded = ["studio"];
+        if (outcome === "unavailable") throw Error("provider unavailable");
+        return { label: outcome, probability: 1 };
+      },
+    });
+    await expect(
+      brain.save({
+        ...proposal("access-change"),
+        sourceFence: createBrainSourceFence(db, () => excluded),
+        markdown:
+          '<claim id="first" refs="source:evidence">Workshop Friday.</claim>\n<claim id="second" refs="source:second">Balance paid.</claim>',
+        inputVersions: { "source:evidence": "v1", "source:second": "v2" },
+      }),
+    ).rejects.toMatchObject({
+      code: "revision_conflict",
+      message: expect.stringMatching(/access changed/i),
+    });
+    expect(requests).toEqual(["Workshop Friday."]);
+    expect(getKnowledgeNode(db, "access-change")).toBeNull();
+  },
+);
+
+it.each(["resolution", "retained", "before-verification", "projection"] as const)(
+  "suppresses a result after an erasure during %s",
+  async (phase) => {
+    const brain = await citedPage(3);
+    createDecisionPayloadTables(db);
+    const before = getKnowledgeNode(db, "market")!;
+    const erase = () => db.exec("DELETE FROM documents WHERE id='evidence'");
+    const verify = vi.fn(verifier.verify);
+    brain.deps.getEntailmentVerifier = async () => {
+      if (phase === "resolution") erase();
+      if (phase === "retained" || phase === "before-verification") setImmediate(erase);
+      return { ...verifier, verify };
+    };
+    brain.deps.mirror = {
+      refresh: async () => {
+        if (phase === "projection") erase();
+      },
+    };
+    await expect(
+      brain.save({
+        ...proposal("market"),
+        title: before.title,
+        markdown:
+          phase === "before-verification"
+            ? before.markdown.replace("Stall 1.", "Stall one.")
+            : before.markdown,
+        expectedRevision: before.revision,
+        inputVersions: Object.fromEntries(
+          getKnowledgeDependencies(db, "market").map((dep) => [dep.ref, dep.inputVersion]),
+        ),
+        sourceFence: createBrainSourceFence(db, () => []),
+      }),
+    ).rejects.toMatchObject({
+      code: "revision_conflict",
+      message: expect.stringMatching(/access changed/i),
+    });
+    expect(verify).not.toHaveBeenCalled();
+    expect(getKnowledgeNode(db, "market")?.revision).toBe(
+      before.revision + Number(phase === "projection"),
+    );
+  },
+);

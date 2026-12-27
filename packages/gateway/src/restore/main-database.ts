@@ -313,14 +313,14 @@ function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): 
   if (JSON.stringify(tables) !== JSON.stringify(expected)) {
     // An immediately preceding backup at the same keyed schema version lacks
     // exactly these three tables. No rows from them are ever read. Refuse any
-    // partial set or a backup that says it has already installed the index.
+    // partial set or a backup that claims either stage of the index.
     const cues = new Set(["knowledge_cues", "knowledge_cue_pending", "knowledge_routing_hints"]);
     if (
       side !== "source" ||
       JSON.stringify(tables) !== JSON.stringify(expected.filter((name) => !cues.has(name))) ||
       db
         .prepare(
-          "SELECT 1 FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues'",
+          "SELECT 1 FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes')",
         )
         .get()
     )

@@ -28,18 +28,84 @@ export function knowledgeFrontierPreflight(
 
 type Item = KnowledgeFrontierView["items"][number];
 
+/** Stable presentation only. Routes cannot add a claim to the writer's
+ * pending set. Give each matched claim one lead before repeating a claim. */
+function prioritizePending(item: Item): Item {
+  if (!item.reconciliation?.length) return item;
+  const rest = new Set(item.pendingClaimIds);
+  const priority = new Set<string>();
+  const first: typeof item.reconciliation = [];
+  const more: typeof item.reconciliation = [];
+  for (const hint of item.reconciliation) {
+    if (rest.delete(hint.claimId)) {
+      priority.add(hint.claimId);
+      first.push(hint);
+    } else if (priority.has(hint.claimId)) more.push(hint);
+  }
+  const result = { ...item, pendingClaimIds: [...priority, ...rest] };
+  if (first.length) result.reconciliation = [...first, ...more];
+  else delete result.reconciliation;
+  return result;
+}
+
+/** Keep a lead together with its pending claim. Try at most the bounded
+ * route list on a small prefix, then fill spare space with pending ids in
+ * one pass rather than serializing a large page once per omitted claim. */
+function fitPending(compact: Item, remaining: number): Item | null {
+  if (JSON.stringify(compact).length <= remaining) return compact;
+  const ids = compact.pendingClaimIds;
+  if (!ids.length) return null;
+  const total = compact.pendingClaimCount ?? ids.length;
+  const show = (count: number) => {
+    compact.pendingClaimIds = ids.slice(0, count);
+    if (count < total) {
+      compact.pendingClaimIdsOmitted = true;
+      compact.pendingClaimCount = total;
+    } else {
+      delete compact.pendingClaimIdsOmitted;
+      delete compact.pendingClaimCount;
+    }
+  };
+  const canFitAllIds =
+    compact.reconciliation?.length &&
+    JSON.stringify({ ...compact, reconciliation: undefined }).length <= remaining;
+  while (compact.reconciliation?.length) {
+    show(new Set(compact.reconciliation.map((h) => h.claimId)).size);
+    if (JSON.stringify(compact).length <= remaining) break;
+    compact.reconciliation.pop();
+    if (!compact.reconciliation.length) delete compact.reconciliation;
+    // For a short list, the entire tail can cost less than the omission flag.
+    if (canFitAllIds) {
+      show(ids.length);
+      if (JSON.stringify(compact).length <= remaining) return compact;
+    }
+  }
+  show(1);
+  let spare = remaining - JSON.stringify(compact).length;
+  if (spare < 0) return null;
+  for (const id of ids.slice(1)) {
+    spare -= JSON.stringify(id).length + 1;
+    if (spare < 0) break;
+    compact.pendingClaimIds.push(id);
+  }
+  return compact;
+}
+
 /** Never return incomplete claim markup as if it were a complete editable node. */
 export function fitKnowledgeFrontierItem(
-  item: Item,
+  input: Item,
   remaining: number,
   first: boolean,
 ): Item | null {
+  const item = prioritizePending(input);
   if (JSON.stringify(item).length <= remaining) return item;
   if (!first) return null;
   const compact: Item = {
     id: item.id,
     inputFingerprint: item.inputFingerprint,
-    pendingClaimIds: [...item.pendingClaimIds],
+    pendingClaimIds: item.pendingClaimIds,
+    pendingClaimIdsOmitted: item.pendingClaimIdsOmitted,
+    pendingClaimCount: item.pendingClaimCount,
     inputVersions: {},
     inputVersionsOmitted: true,
     depth: item.depth,
@@ -47,7 +113,7 @@ export function fitKnowledgeFrontierItem(
     maintenanceGoal: item.maintenanceGoal,
     maintenanceTask: item.maintenanceTask,
     completionRequirements: item.completionRequirements,
-    ...(item.reconciliation?.length ? { reconciliation: item.reconciliation } : {}),
+    ...(item.reconciliation?.length ? { reconciliation: [...item.reconciliation] } : {}),
     ...(item.possibleReplies?.length ? { possibleReplies: item.possibleReplies } : {}),
     ...(item.recoverableNavigation
       ? {
@@ -57,7 +123,7 @@ export function fitKnowledgeFrontierItem(
           },
         }
       : {}),
-    fetchRequired: {
+    fetchRequired: item.fetchRequired ?? {
       id: item.node?.id ?? item.source?.id ?? item.id,
       kind: item.node?.kind ?? "source",
       title: (item.node?.title ?? item.source?.title ?? "").slice(0, 200),
@@ -79,8 +145,6 @@ export function fitKnowledgeFrontierItem(
   // even these leads, the source and pending claim ids take precedence.
   if (compact.possibleReplies && JSON.stringify(compact).length > remaining)
     delete compact.possibleReplies;
-  if (compact.reconciliation && JSON.stringify(compact).length > remaining)
-    delete compact.reconciliation;
   while (
     compact.recoverableNavigation?.candidates.length &&
     JSON.stringify(compact).length > remaining
@@ -88,11 +152,7 @@ export function fitKnowledgeFrontierItem(
     compact.recoverableNavigation.candidates.pop();
     compact.recoverableNavigation.incomplete = true;
   }
-  while (compact.pendingClaimIds.length > 1 && JSON.stringify(compact).length > remaining) {
-    compact.pendingClaimIds.pop();
-    compact.pendingClaimIdsOmitted = true;
-  }
-  return JSON.stringify(compact).length <= remaining ? compact : null;
+  return fitPending(compact, remaining);
 }
 
 /** Decision debt stays durable when only a bounded prefix can be presented. */

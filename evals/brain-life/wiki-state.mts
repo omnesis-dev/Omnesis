@@ -56,6 +56,55 @@ const visible = (d: StreamDocument, time: number) =>
 const add = z.strictObject({ page: z.string(), text: z.string(), sources: z.array(z.string()) });
 const schema = z.strictObject({ remove: z.array(z.string()), write: z.array(add) });
 export const changeSchema = z.toJSONSchema(schema);
+/** Account for newly visible documents without giving the writer the
+ * scoring topics. Each decision is an intent. The ledger does not grant
+ * credit for covering a fact or ground it in a source. */
+export function reviewSchema(view: Snapshot, selected: Set<string>, distill = false) {
+  if (
+    !selected.size ||
+    [...selected].some((id) => !view.records.has(id)) ||
+    [...view.incoming].some((id) => !selected.has(id))
+  )
+    throw Error("Unusable writer scope");
+  const retire = view.claims.map((c) => c.id);
+  const op = z.enum(["use", "unchanged", "wait", "unrelated"]);
+  return z.toJSONSchema(
+    z.strictObject({
+      review: z.strictObject(Object.fromEntries([...view.incoming].map((id) => [id, op]))),
+      remove: retire.length ? z.array(z.enum(retire)) : z.array(z.string()).max(0),
+      write: z.array(
+        add.extend({
+          ...(distill
+            ? {
+                page: z.string().min(1).max(90),
+                text: z.string().min(1).max(220),
+              }
+            : {}),
+          sources: z
+            .array(z.enum([...selected]))
+            .min(1)
+            .max(6),
+        }),
+      ),
+    }),
+  );
+}
+
+export function separateReview(view: Snapshot, raw: unknown) {
+  const { review, ...changes } = z
+    .strictObject({
+      review: z.record(z.string(), z.enum(["use", "unchanged", "wait", "unrelated"])),
+      ...schema.shape,
+    })
+    .parse(raw);
+  if (
+    Object.keys(review).length !== view.incoming.size ||
+    [...view.incoming].some((id) => !Object.hasOwn(review, id))
+  )
+    throw Error("Incomplete arrival review");
+  return { review, changes };
+}
+
 export type Change = z.infer<typeof schema>;
 export type Claim = Change["write"][number] & { id: string };
 export type Library = { asOf: string; counter: number; claims: Claim[] };
@@ -131,6 +180,38 @@ function store(
     publishKnowledgeCues(db, batch);
   }
   return titles;
+}
+
+/** Use the latest available library only. The receiver is an isolated
+ * replay database. Never read a later revision and filter its facts by date.
+ * Only original IDs return to search, never the generated page prose. */
+export function timelineLibrary(db: ReturnType<typeof database>, history: Library[]) {
+  if (!db.memory || history.length > dates.length || history.some((v, i) => v.asOf !== dates[i]))
+    throw Error("Invalid replay history");
+  let index = -1;
+  const byLabel = new Map(corpus.map((d) => [label(d), d]));
+  const reset = db.transaction((now: number) => {
+    const next = history.findLastIndex((h) => Date.parse(h.asOf) <= now);
+    if (next < index) throw Error("Cannot rewind library");
+    if (next === index) return;
+    const library = history[next]!;
+    const records = new Map<string, StreamDocument>();
+    const claims = library.claims.flatMap((c) => {
+      const docs = c.sources.map((s) => byLabel.get(s));
+      if (!docs.length || !docs.every((d) => d && visible(d, Date.parse(library.asOf))))
+        throw Error("Unseen support in snapshot");
+      if (!docs.every((d) => visible(d!, now))) return [];
+      const ids = docs.map((d) => {
+        records.set(d!.id, d!);
+        return d!.id;
+      });
+      return [{ ...c, sources: ids }];
+    });
+    db.prepare("DELETE FROM knowledge_nodes WHERE kind='wiki'").run();
+    store(db, claims, Date.parse(library.asOf), records);
+    index = next;
+  });
+  return (now: number) => reset(now);
 }
 
 function materialize(
@@ -249,11 +330,24 @@ export function author(input: ReturnType<typeof packet>, variant = "full") {
         : WIKI_SYNTHESIS + "\n" + WIKI_COVERAGE,
     "This offline adapter accepts only edits. Ignore mentions of other tools. Original records are [id,source time,arrival time,channel,title,body,thread,replyTo]. Arrivals are newly visible. Leads are optional routing guesses. Existing memory is [page,[[claim id,text,source ids],...]]. A claim is not an independent source.",
     "Decide which reusable pages are warranted. Return remove (claim ids to retire or replace) and write (new short standalone claims with the exact existing page name or a distinct new subject). Omitted claims survive unchanged. Do not echo unchanged claims. For a replacement remove the predecessor and write a supported successor. Do not number headings or insert markup.",
-    "Each new claim must cite one to six distinct original ids actually present in originals, such as r1. Use all and only the necessary records. At most 360 characters per claim and 90 per title. Keep the library compact. Avoid repeating background. Preserve numbers, dates, identities, scope, uncertainty and reasons where material.",
-    ...(variant === "delta"
+    "Each new claim must cite one to six distinct original ids actually present in originals, such as r1. Use all and only the necessary records. At most " +
+      (variant === "distill" ? "220" : "360") +
+      " characters per claim and 90 per title. Keep the library compact. Avoid repeating background. Preserve numbers, dates, identities, scope, uncertainty and reasons where material.",
+    ...(variant === "delta" || variant === "review" || variant === "distill"
       ? [
           COMPARE_EVIDENCE,
           "Earlier records outside this selection are unavailable in this pass. Leave an assertion alone unless the visible records support its replacement.",
+        ]
+      : []),
+    ...(variant === "review" || variant === "distill"
+      ? [
+          "Review all arrivals first. For each original choose use if it contributes an independently useful fact, unchanged for redundant evidence, wait if more context is needed, unrelated for low-value noise. A correction, distinguishing detail, restriction, outcome or unfulfilled condition can change just one clause. Do not drop it because another subject is more prominent.",
+          "Now account for every use in a new or replacement claim. Group by subject. Give each independently changing fact its own SHORT claim, usually one sentence. Aim below 240 characters. Keep separate what was requested, what was agreed, and what actually happened. Keep original values and reasons that explain a revision alongside the new state. Replace an outdated claim only when its other useful details survive in the revision. Check separately what each cited record supports. Keep identifiers in the structured sources only.",
+        ]
+      : []),
+    ...(variant === "distill"
+      ? [
+          "Final edit for concision. Limit each claim to 220 characters. Do not repeat a page title or an unchanged sibling claim. Prefer concrete language. Preserve a previous value only when it explains a change or a limiting condition. Reuse the exact existing title. Attribute a proposal, refusal or exception to its speaker. Split independently changing facts with different evidence. Keep a change and its reason together when they depend on the same records.",
         ]
       : []),
     JSON.stringify(input),

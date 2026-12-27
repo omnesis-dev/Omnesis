@@ -2,15 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import {
-  MAX_RELATED,
-  type RelatedOriginals,
-} from "../../packages/gateway/src/brain/knowledge/related-originals.js";
+import { streamGraph } from "./stream-graph.mjs";
 import { inventory } from "./history.js";
 import { database, populate } from "./replay.mjs";
 import { retrieve, lexical, type ColdPacket, type Plan } from "./recall.mjs";
 import { streamDocuments, streamQuestions, type StreamDocument } from "./stream/index.js";
 import { probes, type Probe } from "./queries/index.js";
+import type { Library } from "./wiki-state.mjs";
 
 export function questions(split: string): Probe[] {
   if (!["dev", "holdout", "stream-dev", "stream-holdout"].includes(split))
@@ -37,6 +35,8 @@ export async function replayTimeline(
   limit: number,
   follow: Plan = {},
   structural = true,
+  vectors?: { cacheRoot: string; documentLimit?: number },
+  history?: Library[],
 ) {
   const db = database();
   try {
@@ -50,7 +50,14 @@ export async function replayTimeline(
     const deleted = streamDocuments
       .filter((d) => d.deleted)
       .sort((a, b) => Date.parse(a.deleted!) - Date.parse(b.deleted!));
-    const docs = db.prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?)");
+    const graph = structural ? streamGraph(db) : undefined;
+    const wiki = history
+      ? (await import("./wiki-state.mjs")).timelineLibrary(db, history)
+      : undefined;
+    const streamIds = new Set(streamDocuments.map((d) => d.id));
+    const docs = db.prepare(
+      "INSERT INTO documents(id,source_id,content_hash,content,title,source_created_at,source_updated_at) VALUES(?,?,?,?,?,?,?)",
+    );
     const insert = db.prepare("INSERT INTO shelf (rowid,id,title,content) VALUES(?,?,?,?)");
     const remove = db.prepare(
       "DELETE FROM shelf WHERE rowid=(SELECT rowid FROM documents WHERE id=?)",
@@ -74,6 +81,7 @@ export async function replayTimeline(
           d.arrived ?? d.at,
         );
         insert.run(lastInsertRowid, d.id, d.title, d.body);
+        if (streamIds.has(d.id)) graph?.add(d);
       }
       while (removed < deleted.length && Date.parse(deleted[removed]!.deleted!) <= now) {
         const d = deleted[removed++]!;
@@ -82,47 +90,18 @@ export async function replayTimeline(
       }
     });
     const packets: ColdPacket[] = [];
-    const port = lexical(db);
+    const arm = vectors
+      ? (await import("./semantic.mjs")).semantic(db, vectors.cacheRoot, vectors.documentLimit)
+      : undefined;
+    const port = arm?.port ?? lexical(db);
     const sensitive = new Map(streamDocuments.map((d) => [d.id, d]));
     const visible = (id: string) => {
       const d = sensitive.get(id);
       return !d || (observedAt(d) <= until && (!d.deleted || until < Date.parse(d.deleted)));
     };
-    // Respect the same arrival/deletion boundary as ranking, including
-    // resolution of parent ids. A shared thread is scoped to a channel.
-    const related: RelatedOriginals = async (seeds) =>
-      seeds.flatMap((from) => {
-        const seed = sensitive.get(from);
-        if (!seed || !visible(from)) return [];
-        return streamDocuments
-          .filter((d) => d.id !== from && visible(d.id))
-          .flatMap((d) => {
-            const reply = d.replyTo === from || seed.replyTo === d.id;
-            if (!reply && !(seed.thread && seed.thread === d.thread && seed.channel === d.channel))
-              return [];
-            return [
-              {
-                from,
-                edge: reply ? ("replies-to" as const) : ("part-of-thread" as const),
-                ref: {
-                  documentId: d.id,
-                  title: d.title,
-                  ts: Date.parse(d.at),
-                  sourceId: d.channel,
-                  sourceType: "synthetic",
-                },
-              },
-            ];
-          })
-          .sort(
-            (a, b) =>
-              Number(b.edge === "replies-to") - Number(a.edge === "replies-to") ||
-              b.ref.ts - a.ref.ts,
-          )
-          .slice(0, MAX_RELATED);
-      });
     for (const p of selected) {
       tick(Date.parse(p.asOf ?? ""));
+      wiki?.(until);
       const [packet] = await retrieve(
         db,
         replay,
@@ -132,7 +111,7 @@ export async function replayTimeline(
         limit,
         port,
         follow,
-        structural ? related : undefined,
+        graph?.read,
       );
       if (
         !packet ||
@@ -146,7 +125,14 @@ export async function replayTimeline(
         throw Error("Snapshot visibility failed for " + p.id);
       packets.push(packet);
     }
-    return { corpus: hash(JSON.stringify(sequence)), added, removed, packets };
+    return {
+      corpus: hash(JSON.stringify(sequence)),
+      added,
+      removed,
+      packets,
+      ...(history ? { libraryHash: hash(JSON.stringify(history)) } : {}),
+      ...(arm ? { semantic: arm.stats() } : {}),
+    };
   } finally {
     db.close();
   }

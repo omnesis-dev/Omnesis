@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { UnsupportedSearchFilterError } from "@omnesis/agent";
+import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { relatedOriginals } from "../brain/knowledge/related-originals.js";
 import { setLabFlag } from "../lab/store.js";
 import { LEDGER_PROFILE, publishProfile } from "../access/filter-test-utils.js";
@@ -204,6 +205,55 @@ describe("structural pointers for owner recall", () => {
       documentType: "file",
     });
     expect(relatedOriginals(db, ["derived"])).toEqual([]);
+  });
+  function citedTogether() {
+    for (const id of ["request", "confirmation", "condition", "elsewhere", "follow"])
+      insertDocument({ id, sourceId: "files:" + id, title: id, content: "some original" });
+    saveKnowledgeNode(
+      db,
+      {
+        id: "plan",
+        kind: "wiki",
+        title: "Private summary",
+        expectedRevision: 0,
+        markdown:
+          '<claim id="main" refs="source:request source:confirmation source:condition">Synthesized clause.</claim>\n<claim id="side" refs="source:elsewhere">Another clause.</claim>',
+        inputVersions: {
+          "source:request": "hash-request",
+          "source:confirmation": "hash-confirmation",
+          "source:condition": "hash-condition",
+          "source:elsewhere": "hash-elsewhere",
+        },
+      },
+      42,
+    );
+  }
+  test("uses one current clause to find originals across sources without returning page text, sibling claims or deeper hops", () => {
+    citedTogether();
+    seedLink("confirmation", "replies-to", "follow");
+    const links = relatedOriginals(db, ["request"]);
+    expect(links.map((l) => [l.edge, l.ref.documentId])).toEqual([
+      ["co-support", "condition"],
+      ["co-support", "confirmation"],
+    ]);
+    expect(JSON.stringify(links)).not.toMatch(
+      /Private summary|Synthesized|some original|elsewhere|follow/,
+    );
+    expect(relatedOriginals(db, ["confirmation"])[0]?.ref.documentId).toBe("follow");
+  });
+  test.each([
+    "UPDATE knowledge_nodes SET validity='stale'",
+    "UPDATE knowledge_nodes SET fields_json='{\"withdrawn\":true}'",
+    "UPDATE knowledge_claims SET verification='rejected'",
+    "UPDATE knowledge_claims SET verification='stale'",
+    "UPDATE documents SET content_hash='changed' WHERE id='condition'",
+    "INSERT INTO removed_sources(id,removed_at) VALUES('files:confirmation',1)",
+    "UPDATE documents SET metadata='{\"documentType\":\"knowledge\"}',source_id='brain-knowledge' WHERE id='confirmation'",
+  ])("suppresses the entire co-support path on %s", (statement) => {
+    citedTogether();
+    expect(relatedOriginals(db, ["request"])).toHaveLength(2);
+    db.exec(statement);
+    expect(relatedOriginals(db, ["request"])).toEqual([]);
   });
   test("bounds popular threads by edge window, seed count and remaining space", () => {
     const add = (id: string) =>

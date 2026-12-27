@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { excludedDocumentIds } from "../source-exclusion.js";
 import {
   getOrganizationCohortForBatch,
   isOrganizationCohortCurrent,
@@ -96,6 +97,14 @@ export class KnowledgeOrganization {
     if (subjectIntervalMs !== undefined && !deps.service.tasksEnabled()) return "dropped";
     if (tally.evaluated && !selection?.subjectLoopId) this.reportSubjects(tally, now, cfg);
     if (!selection) return 0;
+    if (
+      excludedDocumentIds(
+        deps.db,
+        deps.getSettings().excludedSources,
+        Object.keys(selection.sourceVersions),
+      ).size
+    )
+      return "dropped";
     const screened = await this.screenWorth(selection, now);
     if (!screened || (subjectIntervalMs !== undefined && !deps.service.tasksEnabled()))
       return "dropped";
@@ -106,6 +115,7 @@ export class KnowledgeOrganization {
       await deps.writeGate["knowledge.startOrganization"](
         {
           ...chosen,
+          excludedSources: deps.getSettings().excludedSources,
           id: this.context.id("ko"),
           batchId: this.context.id("kb"),
           runId: this.context.id("cog"),
@@ -152,7 +162,15 @@ export class KnowledgeOrganization {
       selection.sourceVersions,
       this.context.source,
     );
-    if (selection.subjectLoopId && !deps.service.tasksEnabled()) return null;
+    if (
+      (selection.subjectLoopId && !deps.service.tasksEnabled()) ||
+      excludedDocumentIds(
+        deps.db,
+        deps.getSettings().excludedSources,
+        Object.keys(selection.sourceVersions),
+      ).size
+    )
+      return null;
     const withdrawn = Object.keys(low).length;
     if (!withdrawn) return selection;
     await deps.writeGate["knowledge.gateOrganizationSources"]({ sourceVersions: low }, now);
@@ -312,7 +330,7 @@ export class KnowledgeOrganization {
       (!cohort ||
         cohort.status !== "pending" ||
         ((!cohort.subjectLoopId || deps.service.tasksEnabled()) &&
-          isOrganizationCohortCurrent(deps.db, cohort)))
+          isOrganizationCohortCurrent(deps.db, cohort, deps.getSettings().excludedSources)))
     )
       return true;
     await deps.writeGate["knowledge.abandonBatch"](
@@ -324,14 +342,20 @@ export class KnowledgeOrganization {
   view(batchId: string) {
     const { deps } = this.context;
     const cohort = getOrganizationCohortForBatch(deps.db, batchId);
-    if (!cohort || cohort.status !== "pending") return undefined;
+    if (
+      !cohort ||
+      cohort.status !== "pending" ||
+      (cohort.subjectLoopId && !deps.service.tasksEnabled())
+    )
+      return undefined;
+    const sourceIds = Object.keys(cohort.sourceVersions);
+    if (excludedDocumentIds(deps.db, deps.getSettings().excludedSources, sourceIds).size)
+      return undefined;
     return {
       id: cohort.id,
       inputFingerprint: cohort.inputFingerprint,
-      sourceIds: Object.keys(cohort.sourceVersions),
-      ...(cohort.subjectLoopId && deps.service.tasksEnabled()
-        ? { subject: { loopRef: `loop:${cohort.subjectLoopId}` } }
-        : {}),
+      sourceIds,
+      ...(cohort.subjectLoopId ? { subject: { loopRef: `loop:${cohort.subjectLoopId}` } } : {}),
       readyToComplete: !deps.db
         .prepare(
           "SELECT 1 FROM knowledge_frontier WHERE batch_id=? AND status IN ('pending','offered','deferred') LIMIT 1",

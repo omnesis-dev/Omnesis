@@ -4,6 +4,8 @@
 /** Model-facing synthesis boundary. Verification attestations never come from tool arguments. */
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { labFeatureEnabled } from "../../lab/store.js";
+import { prepareDecisionPayloadErasureReader } from "../decision-payload.js";
+import { excludedDocumentIds } from "../source-exclusion.js";
 import { taskDocumentHidden } from "../../lab/document-policy.js";
 import {
   annotationEntailmentFailures,
@@ -241,6 +243,29 @@ export class KnowledgeService {
         "claim_invalid",
         "Candidate publication must create a new wiki",
       );
+    // A verifier can yield between any two claims or alternative witnesses.
+    // Do not send another record, reuse its verdict or echo its diagnostic
+    // after a revocation. This is an access conflict, not a verifier outage.
+    const readGeneration =
+      input.sourceFence || input.maintenance || runFence
+        ? prepareDecisionPayloadErasureReader(this.deps.db)
+        : undefined;
+    const liveScope = () =>
+      readGeneration &&
+      JSON.stringify([
+        this.deps.getSettings().excludedSources,
+        input.sourceFence?.entries(),
+        this.tasksEnabled(),
+        readGeneration(),
+      ]);
+    const scope = liveScope();
+    const checkAccess = () => {
+      if (scope !== undefined && liveScope() !== scope)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Evidence access changed during review. Read the current frontier again.",
+        );
+    };
     // Runtime callers are untrusted even though the TypeScript proposal omits attestations.
     const preflightInput = {
       ...input,
@@ -331,6 +356,7 @@ export class KnowledgeService {
     } catch {
       this.deps.log.warn("Knowledge verifier unavailable; retaining unverified claims");
     }
+    checkAccess();
     const allRefs = () => parsed.claims.flatMap((claim) => claim.refs.map((ref) => ref.raw));
     const excludedDocuments =
       input.sourceFence?.excludedDocuments(
@@ -342,25 +368,32 @@ export class KnowledgeService {
     for (const [index, claim] of parsed.claims.entries()) {
       // A page's retained claims are re-proved without a model call, so nothing
       // else in this loop is sure to give the event loop a turn.
+      // A retained proof stays local. Check access before sending evidence,
+      // returning a diagnostic or writing, without a scope query per retained claim.
       if (index > 0) await yieldToEventLoop();
       const previous = previousClaims.get(claim.id);
       const state = effectiveStates.get(claim.id)!;
       const support: VerificationReferenceView[] = [];
       let unreadableSupport = false;
       const versions = new KnowledgeDependencyVersions(input.inputVersions);
-      versions.run(
-        () => {
-          for (const ref of claim.refs) {
-            const view = this.verificationReference(ref.raw);
-            versions.check(ref.raw, view.revision);
-            if ((state.relations?.[ref.raw] ?? "supports") !== "supports") continue;
-            support.push(view);
-            if (ref.kind === "source" && excludedDocuments.has(ref.id)) unreadableSupport = true;
-          }
-        },
-        allRefs,
-        currentRevision,
-      );
+      try {
+        versions.run(
+          () => {
+            for (const ref of claim.refs) {
+              const view = this.verificationReference(ref.raw);
+              versions.check(ref.raw, view.revision);
+              if ((state.relations?.[ref.raw] ?? "supports") !== "supports") continue;
+              support.push(view);
+              if (ref.kind === "source" && excludedDocuments.has(ref.id)) unreadableSupport = true;
+            }
+          },
+          allRefs,
+          currentRevision,
+        );
+      } catch (error) {
+        checkAccess();
+        throw error;
+      }
       if ((state.epistemicStatus ?? "asserted") !== "asserted") {
         states.push(state);
         continue;
@@ -432,6 +465,7 @@ export class KnowledgeService {
           | ReturnType<typeof annotationEntailmentFailures>[number]
         > = [];
         for (const [evidenceIndex, evidence] of pieces.entries()) {
+          checkAccess();
           if (Buffer.byteLength(evidence.text) > 262144)
             throw new KnowledgeStorageError(
               "claim_invalid",
@@ -464,6 +498,7 @@ export class KnowledgeService {
                   check,
                 )
               : { ...(await check()), reused: false };
+            checkAccess();
             if (verdict.reused && verdict.label !== "entailment") repeatedRefusal = true;
             if (
               verdict.label !== "entailment" &&
@@ -481,6 +516,7 @@ export class KnowledgeService {
               break;
             }
           } catch (error) {
+            checkAccess();
             const category =
               error instanceof ContextualAssessmentError ? error.category : "verifier_unavailable";
             const annotationFailure = annotationAssessmentFailure(error);
@@ -573,6 +609,20 @@ export class KnowledgeService {
       metadata.lastVerifiedAt = this.deps.clock();
     // The proposal as it stands now, not a copy from before verification; the
     // fence is host-only and never crosses to the writer.
+    // A retained claim may not cite the routed document. Check these
+    // read receipts independently after the last verification await.
+    checkAccess();
+    const leads = input.maintenance?.routeReads?.map((r) => r.sourceId) ?? [];
+    if (
+      leads.length &&
+      (excludedDocumentIds(this.deps.db, this.deps.getSettings().excludedSources, leads).size ||
+        input.sourceFence?.excludedDocuments(leads).size ||
+        (!this.tasksEnabled() && leads.some((id) => taskDocumentHidden(this.deps.db, id))))
+    )
+      throw new KnowledgeStorageError(
+        "reference_invalid",
+        "Routed evidence is no longer available",
+      );
     const { sourceFence: _fence, ...proposal } = input;
     const node = {
       ...proposal,
@@ -599,6 +649,7 @@ export class KnowledgeService {
           )
         : await this.deps.writeGate["knowledge.save"](node, this.deps.clock());
     await this.deps.mirror?.refresh(result.node.id);
+    checkAccess();
     // Projection writes can yield to a purge or another synthesis. Never return
     // the captured pre-await prose after its authoritative state has changed.
     const current = getKnowledgeNode(this.deps.db, result.node.id);

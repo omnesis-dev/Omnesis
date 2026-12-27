@@ -193,10 +193,12 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
     >(`SELECT kind,title,revision,owner_id AS ownerId FROM knowledge_nodes WHERE id=? AND kind!='root'
       AND COALESCE(json_extract(fields_json,'$.withdrawn'),0)!=1`);
     const claims = db.prepare<
-      [string],
+      [string, string],
       ClaimRow
     >(`SELECT id,substr(text,1,768) text,modality,epistemic_status,valid_from,valid_until
-      FROM knowledge_claims WHERE node_id=? ORDER BY (modality='question' OR epistemic_status!='asserted') DESC,span_start LIMIT 64`);
+      FROM knowledge_claims WHERE node_id=?
+      ORDER BY id IN (SELECT value FROM json_each(?)) DESC,
+      (modality='question' OR epistemic_status!='asserted') DESC,span_start LIMIT 64`);
     const support = db.prepare<
       [string, string],
       { target_id: string; source_id: string | null }
@@ -225,8 +227,9 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       const subject = shared(anchors, terms).length;
       const anchorCodes = anchors.filter(isRoutingReference);
       const scope = periods(n.title);
-      let best: RankedMatch | undefined;
-      for (const c of claims.all(id)) {
+      // A reply may target a fact deep in a page with many open questions.
+      // Give its structural matches first refusal inside the bounded scan.
+      for (const c of claims.all(id, JSON.stringify([...(linked.get(id) ?? [])]))) {
         const direct = !!linked.get(id)?.has(c.id);
         const open =
           c.modality === "question" || c.epistemic_status !== "asserted" || signals.test(c.text);
@@ -321,21 +324,37 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
                   : "subject_update",
           },
         };
-        if (!best || byRelevance(candidate, best) < 0) best = candidate;
+        matches.push(candidate);
       }
-      if (best) matches.push(best);
     }
     matches.sort(byRelevance);
-    // Tied suggestions on indistinguishable subjects would hand the
-    // model an arbitrary ticket. Keep only an unambiguous best hint.
-    const hints = matches.filter((m) => m.match.reason === "possible_reply");
-    return matches
-      .filter(
-        (m) =>
-          (!m.reliesOn || witnesses.get(m.reliesOn)?.size === 1) &&
-          (m.match.reason !== "possible_reply" || (m === hints[0] && m.score !== hints[1]?.score)),
-      )
-      .slice(0, 4)
-      .map(({ match }) => match);
+    // Preserve the original breadth cap, then admit a few other affected
+    // claims on each chosen page. Multiple related claims cost one review.
+    // Never let several weak suggestions on one page crowd out a stronger
+    // owner, and never select an ambiguous ticket by lexical tie-break.
+    const owners = new Map<string, ReconciliationMatch[]>();
+    const hints = new Map<string, RankedMatch>();
+    const priority = new Map<string, number>();
+    for (const candidate of matches) {
+      const { match, reliesOn } = candidate;
+      if (reliesOn && witnesses.get(reliesOn)?.size !== 1) continue;
+      const page = owners.get(match.nodeId);
+      if (match.reason === "possible_reply") {
+        if (!page && !hints.has(match.nodeId)) hints.set(match.nodeId, candidate);
+        continue;
+      }
+      if (page) {
+        // An explicit ticket on one claim outranks a reference inherited
+        // from the page heading. Keep peers at the strongest tier only.
+        if (page.length < 4 && priority.get(match.nodeId) === candidate.priority) page.push(match);
+      } else if (owners.size < 4) {
+        owners.set(match.nodeId, [match]);
+        priority.set(match.nodeId, candidate.priority);
+      }
+    }
+    const [first, second] = hints.values();
+    if (owners.size < 4 && first && first.score !== second?.score)
+      owners.set(first.match.nodeId, [first.match]);
+    return [...owners.values()].flat();
   })();
 }

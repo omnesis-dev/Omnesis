@@ -3,7 +3,7 @@
 
 import { CitationReads } from "@omnesis/agent";
 import { expect, it, vi } from "vitest";
-import { coldScore } from "../../../brain-life/cold-score.mts";
+import { coldGradeInputs, coldScore } from "../../../brain-life/cold-score.mts";
 import { counts, retrieve } from "../../../brain-life/recall.mts";
 import { database, populate } from "../../../brain-life/replay.mts";
 
@@ -226,6 +226,71 @@ it("uses the production receipt check for structured quotations even if the judg
   expect(aligned("Enter at the North gate.")).toMatchObject({ strict: 1, acceptedProof: 0 });
   expect(aligned("Enter")).toMatchObject({ strict: 1, acceptedProof: 0, citedPartial: 1 });
   expect(aligned("A:Enter at the north gate.")).toMatchObject({ strict: 0, acceptedProof: 0 });
+});
+
+it("gives the judge only verified quotes with the title and time the reader actually saw", () => {
+  const { packet, reading } = scoreCase("shift");
+  packet.probe = {
+    ...packet.probe,
+    asOf: "2026-01-24T10:00:00.000Z",
+    question: "Who has the first shift?",
+    answer: "The first shift is covered by Miro.",
+    evidence: [{ key: "private-id", anchor: "unquoted reference words" }],
+  };
+  packet.input.packet = [
+    ["A", at, "Miro", "I'll take the first shift. Leave the ladders in storage."],
+    ["B", "2026-01-23T14:30:00.000Z", "Later reminder", "Bring a key."],
+  ];
+  const submission = {
+    ...reading,
+    answer: "Miro.",
+    quotes: [
+      { label: "A", quote: "I'll take the first shift.", title: "Forged", sourceAt: "tomorrow" },
+      { label: "B", quote: "bring a key." },
+      "B:I'll take the first shift.",
+      "C:Something else.",
+    ],
+  };
+  expect(coldGradeInputs([packet], [submission])).toEqual([
+    {
+      id: "shift",
+      question: packet.probe.question,
+      asOf: packet.probe.asOf,
+      reference: packet.probe.answer,
+      submission: {
+        decision: "answer",
+        answer: "Miro.",
+        quotes: [{ label: "A", sourceAt: at, title: "Miro", quote: "I'll take the first shift." }],
+        rejectedQuotes: 3,
+      },
+    },
+  ]);
+});
+
+it("isolates repeated labels across questions and omits duplicate or missing submissions", () => {
+  const first = scoreCase("route");
+  const later = scoreCase("later");
+  const missing = scoreCase("missing");
+  const duplicate = scoreCase("duplicate");
+  later.packet.input.packet[0][2] = "New map";
+  const inputs = coldGradeInputs(
+    [first.packet, later.packet, missing.packet, duplicate.packet],
+    [
+      { ...later.reading, quotes: ["A:Enter at the north   gate."] },
+      duplicate.reading,
+      duplicate.reading,
+      { ...first.reading, quotes: ["A:Enter at the north gate."] },
+    ],
+  );
+  expect(inputs.map((item) => [item.id, item.submission.quotes[0].title])).toEqual([
+    ["route", "Route"],
+    ["later", "New map"],
+  ]);
+  expect(inputs[0]).not.toHaveProperty("asOf");
+  first.packet.input.packet[0][0] = "B";
+  expect(
+    coldGradeInputs([first.packet], [{ ...first.reading, quotes: ["A:Enter"] }])[0].submission,
+  ).toMatchObject({ quotes: [], rejectedQuotes: 1 });
 });
 
 it("never chooses among duplicates or fills in a missing answer or grade", () => {

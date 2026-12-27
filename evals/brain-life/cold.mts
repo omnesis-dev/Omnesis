@@ -9,14 +9,43 @@ import { counts, retrieve, type ColdPacket, type Plan } from "./recall.mjs";
 import { questions, replayTimeline } from "./stream-replay.mjs";
 import type { SearchPort } from "@omnesis/agent";
 
-const [root, split = "dev", planFile, engine = "fts", budget = "6", followFile, links = "on"] =
-  process.argv.slice(2);
+const [
+  root,
+  split = "dev",
+  planFile,
+  engine = "fts",
+  budget = "6",
+  followFile,
+  links = "on",
+  cacheRoot,
+  vectorLimit = "all",
+  wiki,
+] = process.argv.slice(2);
 if (!root || !isAbsolute(root))
   throw Error("Pass absolute private scratch path, question set and optional plan");
-if (!["fts", "records", "gateway", "hybrid"].includes(engine) || !/^[1-8]$/.test(budget))
-  throw Error("Pass fts|records|gateway|hybrid and a read limit of 1–8");
+if (!["fts", "records", "gateway", "hybrid", "vectors"].includes(engine) || !/^[1-8]$/.test(budget))
+  throw Error("Pass fts|records|gateway|hybrid|vectors and a read limit of 1–8");
 if (!["on", "off"].includes(links) || (!split.startsWith("stream-") && links !== "on"))
   throw Error("Link ablation is only valid on stream runs");
+if (
+  engine === "vectors" &&
+  (!split.startsWith("stream-") ||
+    !cacheRoot ||
+    !isAbsolute(cacheRoot) ||
+    !/^([1-9]\d*|all)$/.test(vectorLimit))
+)
+  throw Error("Vectors require a stream set, an absolute private cache and a size or all");
+const vectors =
+  engine === "vectors" && cacheRoot
+    ? { cacheRoot, ...(vectorLimit === "all" ? {} : { documentLimit: Number(vectorLimit) }) }
+    : undefined;
+if (wiki && (split !== "stream-dev" || links !== "on" || !isAbsolute(wiki)))
+  throw Error("A saved wiki needs stream-dev, links and an absolute writer path");
+const history = wiki
+  ? (await import("./wiki-state.mjs")).dates.map(
+      (_, i) => JSON.parse(readFileSync(join(wiki, String(i + 1), "result.json"), "utf8")).library,
+    )
+  : undefined;
 const selected = questions(split);
 const load = (file: string | undefined): Plan =>
   file && file !== "-" ? JSON.parse(readFileSync(file, "utf8")) : {};
@@ -46,11 +75,21 @@ const save = (
   );
 };
 if (split.startsWith("stream-")) {
-  if (engine !== "records") throw Error("Incremental replay requires the records engine");
+  if (engine !== "records" && !vectors)
+    throw Error("Incremental replay requires the records or vectors engine");
   for (const strategy of strategies)
     save(
       strategy,
-      await replayTimeline(selected, strategy, plan, Number(budget), follow, links === "on"),
+      await replayTimeline(
+        selected,
+        strategy,
+        plan,
+        Number(budget),
+        follow,
+        links === "on",
+        vectors,
+        history,
+      ),
     );
 } else {
   const db = database();

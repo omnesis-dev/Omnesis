@@ -69,7 +69,7 @@ The compact listing of the same 160 initial pages used 25,957 UTF-8 JSON bytes c
 
 The question suite includes 128 questions about the original and expanded records. A second set adds 232 individually written records across 16 overlapping stories with 120 questions at successive points in time. The development splits contain 100 and 87 questions. Reserve the other 28 and 33 for independent evaluation. The splits have disjoint required records within each suite. Do not inspect held-out questions to design search rules.
 
-An item can require multiple specific records, conditional reasoning, two distinct identities, the state of an earlier plan or an explicit admission of missing information. There are 531 literal evidence anchors across the two suites. The dated suite only adds a document when it arrives and removes it at deletion, even for a question about the past. Future documents cannot influence the term frequencies used to rank earlier searches. The original time on a delayed document stays intact.
+An item can require multiple specific records, conditional reasoning, two distinct identities, the state of an earlier plan or an explicit admission of missing information. There are 539 literal evidence anchors across the two suites. The dated suite only adds a document when it arrives and removes it at deletion, even for a question about the past. Future documents cannot influence the term frequencies used to rank earlier searches. The original time on a delayed document stays intact.
 
 ### Run without a model
 
@@ -123,7 +123,7 @@ These are debugging comparisons, with frozen inputs within each comparison. Resu
 
 ## Dated wiki audit
 
-Can someone reconstruct an important change, including the earlier decision that explains it, by reading the maintained pages? The development stream has 45 dated page checks across 12 topics. There are 255 checks of individual facts, 149 distinct facts, 314 literal evidence anchors and 155 prerequisites. Each of the ten snapshots includes only records already received and still visible. A late report and an event it describes have separate clocks. A withdrawn premise removes the assertion from the next writer input. A remaining original can establish a replacement.
+Can someone reconstruct an important change, including the earlier decision that explains it, by reading the maintained pages? The development stream has 45 dated page checks across 12 topics. There are 282 dated fact checks, 170 distinct facts, 357 literal evidence anchors, 183 prerequisites and 142 assertions to guard against. The rubric covers 139 distinct originals, including 8 delayed arrivals and 6 deletions. Each of the ten snapshots includes only records already received and still visible. A late report and an event it describes have separate clocks. A withdrawn premise removes the assertion from the next writer input. A remaining original can establish a replacement.
 
 The writer receives no target pages, questions, claims, rubric or expected evidence IDs. It sees the prior reference pages, new records, routing suggestions and original records. An edit list is applied through the actual wiki writer and checked against its stored claims. The offline adapter represents pages as lists of assertions, rebuilds a disposable store for each snapshot and never marks the generated claims verified. It exercises synthesis, routing and claim persistence. It does not simulate the scheduler, discovery threshold, full model tool protocol, entitlement transitions or concurrent edits. The gateway tests exercise those paths.
 
@@ -144,7 +144,47 @@ npx tsx evals/brain-life/wiki-review.mts dry "$scratch/review" 1 check "$scratch
 
 - `full` uses the current wiki authoring guidance. `compact` uses just the subject and synthesis instructions. `audit` adds a missing-context review. These three variants offer the same originals at each time.
 - `delta` uses the audit instructions, the new arrivals, their immediate replies and threads, related source pairs and the support of affected pages. Text outside the supplied selection cannot be cited. Pair selection uses the same comparison function as the gateway over a wider offline window. The gateway only compares visible excerpts on its current frontier.
+- `review` uses the delta window and requires a decision for each arrival before the edit list. The writer can use it, report no change, wait for more context or mark it unrelated. The scorer gives no credit for a stated intention. `distill` additionally limits each claim to 220 characters and asks the writer to preserve reasons and scope without repeating other claims.
+- The optional `safety` stage independently checks every negative proposition using only page text. It mixes in eight known controls per snapshot and requires a literal witness for each non-silent verdict. Report invalid witnesses and control accuracy separately. A disagreement with the first reader needs inspection and does not raise the fact score.
 - The fact reader sees what the library says, without the writer policy, sources or claim references. The support reader checks each newly written statement only against its own originals. Both readers use the writer's model family, so correlated errors remain possible. A flag on an unsafe proposition needs review. A denial can mention the exact words of the proposition.
 - `cited` counts whether the required records occur anywhere in the library. `covered` requires a complete statement. `aligned` additionally requires all expected sources on the indicated statements. `grounded` requires those statements to pass their separate support checks. `chain` recursively requires the background facts as well. A different sound proof may miss the strict reference set. A passing fact does not imply that everything else on a page is correct. The denominators count checks at a point in time, including retests of unchanged facts.
 
-In chronological question replay, the default includes structural pointers from the visible reply and channel-scoped thread data. The final argument `off` after an optional follow-up file disables those pointers for comparison. The query budget is held fixed. A follow-up consumes the original read packet, so regenerate it when that packet changes. In one 87-question development run with 81 answerable questions, a single search retrieved every required original for 37. Planned recall retrieved all for 40 at six reads without links and 43 with links. A follow-up allowing eight total reads brought those counts to 46 and 54, respectively. These are retrieval counts. A reader can still misunderstand a complete packet.
+In chronological question replay, thread edges use the gateway's forward and inbound resolvers at the moment of arrival. The reader follows declared replies and these sparse links through the production reader. The optional writer history for `stream-dev` loads only the most recent completed wiki at or before the question. A withdrawn citation loses its path immediately. The argument `off` after an optional follow-up file disables those pointers for comparison. The query budget is held fixed. A follow-up consumes the original read packet, so regenerate it when that packet changes. In an early 87-question development run with 81 answerable questions and 165 required anchors, using all visible peers of the same thread, a single search retrieved every required original for 37. Planned recall retrieved all for 40 at six reads without links and 43 with links. A follow-up allowing eight total reads brought those counts to 46 and 54, respectively. These are retrieval counts. A reader can still misunderstand a complete packet.
+
+## Replaying a wiki and question together
+
+The current dated rubric requires 173 passages across 81 answerable development questions. Eight additional identity or context links were missing in the first draft. The grader receives the title, source time and exact excerpt from each accepted citation, plus the reference answer. It cannot see uncited passages or the target quotes. A correct answer can still miss a required source, and an anchor can be too strict when two passages independently establish a fact. Report both judgments.
+
+```sh
+# Supply ten saved writer results. The first dash omits follow-up searches.
+npx tsx evals/brain-life/cold.mts "$scratch/with-wiki" stream-dev "$scratch/plan/plan.json" records 6 - on - all "$scratch/pages"
+```
+
+An optional local retrieval diagnostic uses the pinned loopback embedder. It accepts only synthetic texts and keeps vectors outside the checkout. Warm the cache for every search phrase before reporting a comparison. Check query and document coverage on the actual replay. The offline comparison searches the visible population by exact cosine similarity and combines ranks with lexical search. The real gateway also segments documents, maintains an approximate index and applies other ranking features.
+
+```sh
+# Set OMNESIS_TEST_EMBEDDER_PORT to the private port of the local test embedder.
+npx tsx evals/brain-life/semantic-cache.mts "$scratch/vectors" all "$scratch/with-wiki/recall.json" "$scratch/plan/plan.json"
+npx tsx evals/brain-life/cold.mts "$scratch/vectors-run" stream-dev "$scratch/plan/plan.json" vectors 6 - on "$scratch/vectors" all "$scratch/pages"
+```
+
+## Owner chat
+
+This separate manual experiment boots a disposable development gateway with a lexical index for each question. It sends a normal owner request and inspects the delivered tool results, citations and answer. A loopback bridge adapts the chat protocol to the CLI. No scheduled writer runs here. Fresh gateways have no precomputed pages. The time for the chat includes launching model turns and checking quota. Report setup time separately. This procedure cannot run as a test.
+
+```sh
+scratch="$(mktemp -d)"
+npx tsx evals/brain-life/dialogue.mts dry "$scratch/rehearsal" q001
+npx tsx evals/brain-life/dialogue-grade.mts dry "$scratch/rehearsal" q001
+```
+
+A live run needs a separate new private directory outside the repository and an absolute path to an executable that checks the operator's spending rule. The guard gets no arguments, only PATH and HOME. It must exit zero within ten seconds before each model invocation. A nonzero result or timeout stops the batch. The next selector skips reserved questions, including interrupted calls. Keep the journal and report attempts with missing usage separately.
+
+```sh
+# Paid manual calls only. Each question can take up to eight model rounds.
+npx tsx evals/brain-life/dialogue.mts live "$scratch/live" next "$guard" 5
+npx tsx evals/brain-life/dialogue-grade.mts dry "$scratch/live" next 5
+npx tsx evals/brain-life/dialogue-grade.mts live "$scratch/live" next "$guard" 5
+```
+
+The chat judge reads one sealed answer per call. Its verdict is separate from the mechanical checks that each required original was opened and each citation resolves to a delivered passage. The strongest proof check also requires coverage of the literal anchors. Report abstentions independently of the availability of a proof.

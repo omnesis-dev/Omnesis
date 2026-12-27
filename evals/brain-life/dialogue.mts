@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/** Explicit, manual owner-chat evaluation. No test or CI entry point. */
+import { withModel } from "./dialogue-bridge.mjs";
+import { runConversation } from "./dialogue-gateway.mjs";
+import { dialogue } from "./dialogue-protocol.mjs";
+import { journal, settings, snapshot, type Result } from "./dialogue-run.mjs";
+import { score } from "./dialogue-trace.mjs";
+
+async function main() {
+  const { mode, root, selector, guard, cap } = settings(process.argv.slice(2), process.env);
+  const { rows, probes } = snapshot();
+  const log = journal(root, mode, rows, probes);
+  const ids = log.select(selector, cap);
+  if (ids.length)
+    await withModel(guard, async (run, check, signal) => {
+      for (const id of ids) {
+        signal.throwIfAborted();
+        const { question, kind, gold } = probes.find((p) => p.id === id)!;
+        const start = performance.now();
+        const session = dialogue(question, run, check, (round) => log.reserve(id, round));
+        const record: Result = { id, mode, kind, question, rounds: session.rounds, elapsedMs: 0 };
+        process.stderr.write("Starting " + mode + " dialogue " + id + "\n");
+        let phase = "initialization";
+        try {
+          const { trace, chatMs } = await runConversation(
+            rows,
+            question,
+            session,
+            signal,
+            (name) => {
+              phase = name;
+            },
+          );
+          phase = "scoring";
+          if (!session.done) throw Error("Unfinished exchange");
+          record.trace = trace;
+          record.chatMs = chatMs;
+          record.score = score(trace, gold);
+        } catch {
+          record.failure = session.failure ?? phase;
+          process.exitCode = 1;
+        }
+        record.elapsedMs = Math.round(performance.now() - start);
+        // A preflight failure or first guard denial did not start a CLI turn.
+        // Leave this id available. Once reserved it is never replayed here.
+        if (record.rounds.some((r) => r.started)) log.finish(record);
+        process.stderr.write(
+          JSON.stringify({
+            id,
+            elapsedMs: record.elapsedMs,
+            chatMs: record.chatMs,
+            failure: record.failure,
+            guardExit: record.rounds.at(-1)?.guardExit,
+            rounds: session.rounds.length,
+          }) + "\n",
+        );
+        if (record.failure) break;
+      }
+    });
+  process.stdout.write(JSON.stringify(log.report(), null, 2) + "\n");
+}
+
+await main();

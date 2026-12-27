@@ -9,10 +9,11 @@ import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { withoutCutInstantAtEnd, type SearchPort, type SearchPortResult } from "@omnesis/agent";
+import type { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth-harness.js";
 import type { Database } from "better-sqlite3";
 
 const SOURCE = "synthetic:brain-life";
-const MODEL = "Qwen/Qwen3-Embedding-0.6B";
+export const MODEL = "Qwen/Qwen3-Embedding-0.6B";
 const REFERENCE = "2026-10-03T11:00:00.000Z";
 const POOL_SIZE = 3000;
 const progress = (message: string) => process.stderr.write(`[brain-life] ${message}\n`);
@@ -32,7 +33,7 @@ interface Stats {
 // denote repeating templates. Draw the remainder by stable row-key hash,
 // independently of the queries and evidence. Quarter-hour wearable readings
 // belong to the aggregate controls and never enter the document sample.
-function selectPool(db: Database) {
+export function selectPool(db: Database) {
   if (!db.memory || db.name !== ":memory:") throw Error("Expected an in-memory fictional replay");
   const { last } = db.prepare<[], { last: string }>("SELECT max(date) last FROM days").get()!;
   if (last !== "2026-10-02") throw Error("Unexpected fictional calendar");
@@ -66,7 +67,7 @@ function selectPool(db: Database) {
   return rows;
 }
 
-async function localEmbedder() {
+export async function localEmbedder() {
   const port = process.env.OMNESIS_TEST_EMBEDDER_PORT;
   if (
     !port ||
@@ -90,7 +91,7 @@ async function localEmbedder() {
 // The harness reads its environment at import and changes the worker's TLS
 // policy when constructed. This adapter runs in one standalone CLI process
 // and restores the previous settings even on a failed boot or teardown.
-function isolate() {
+export function isolate() {
   const managed = (k: string) =>
     (k.startsWith("OMNESIS_") &&
       k !== "OMNESIS_CHECK_PRIORITY" &&
@@ -164,37 +165,7 @@ async function runGateway<T>(
     progress(`starting isolated ${baseUrl ? "hybrid" : "lexical"} gateway`);
     await h.start();
     if ((await h.stopSyncLoopsAndDrain()).timedOut) throw Error("Collectors did not drain");
-    const byUrl = new Map<string, string>();
-    for (let first = 0; first < rows.length; first += 200) {
-      const docs = rows
-        .slice(first, first + 200)
-        .map(({ id, title, content, created, updated }) => {
-          const sourceUrl = "brain-life://row/" + hash(id);
-          byUrl.set(sourceUrl, id);
-          return {
-            externalId: id,
-            title,
-            content,
-            providerId: SOURCE,
-            sourceId: SOURCE,
-            metadata: { sourceUrl },
-            sourceCreatedAt: created || REFERENCE,
-            sourceUpdatedAt: updated || REFERENCE,
-          };
-        });
-      const cancel = new AbortController();
-      try {
-        await Promise.race([
-          h.pushDocuments(docs),
-          delay(90_000, undefined, { signal: cancel.signal }).then(() => {
-            throw Error("Synthetic ingestion timed out");
-          }),
-        ]);
-      } finally {
-        cancel.abort();
-      }
-      if (byUrl.size % 1000 === 0) progress(`pushed ${byUrl.size}/${rows.length}`);
-    }
+    const byUrl = await pushRows(h, rows);
     // CPU-only embedding can make steady progress for more than an hour.
     // Distinguish a stalled index from a slow one, while bounding both.
     const limit = AbortSignal.timeout((baseUrl ? 120 : 10) * 60_000);
@@ -378,4 +349,37 @@ async function fromIndex<T>(
     indexDb.close();
     await embedder?.dispose();
   }
+}
+
+export async function pushRows(h: SyntheticE2EHarness, rows: Row[]) {
+  const byUrl = new Map<string, string>();
+  for (let first = 0; first < rows.length; first += 200) {
+    const docs = rows.slice(first, first + 200).map(({ id, title, content, created, updated }) => {
+      const sourceUrl = "brain-life://row/" + hash(id);
+      byUrl.set(sourceUrl, id);
+      return {
+        externalId: id,
+        title,
+        content,
+        providerId: SOURCE,
+        sourceId: SOURCE,
+        metadata: { sourceUrl },
+        sourceCreatedAt: created || REFERENCE,
+        sourceUpdatedAt: updated || REFERENCE,
+      };
+    });
+    const cancel = new AbortController();
+    try {
+      await Promise.race([
+        h.pushDocuments(docs),
+        delay(90_000, undefined, { signal: cancel.signal }).then(() => {
+          throw Error("Synthetic ingestion timed out");
+        }),
+      ]);
+    } finally {
+      cancel.abort();
+    }
+    if (byUrl.size % 1000 === 0) progress(`pushed ${byUrl.size}/${rows.length}`);
+  }
+  return byUrl;
 }

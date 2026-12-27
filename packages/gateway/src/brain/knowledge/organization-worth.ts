@@ -3,6 +3,7 @@
 
 import { cognitionBudgetVerdict } from "../cognition/budget.js";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
+import { excludedDocumentIds } from "../source-exclusion.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
 import { discoveryDecisionState, judgeKnowledge, knowledgeRubricVersion } from "./decision.js";
 import { knowledgeHash } from "./storage-validation.js";
@@ -66,14 +67,19 @@ export async function lowWorthOrganizationSources(
     if (score === undefined) {
       if (!deps.decisions.getDecision?.()) continue;
       if (cognitionBudgetVerdict(deps.db, deps.getSettings().budget, deps.clock()).exhausted) break;
+      const payloadCapture = await knowledgeSelectionReads(deps).knowledgeDecisionPayloadSubjects(
+        { sourceIds: [id], nodeIds: [] },
+        erasureGeneration,
+      );
+      if (
+        erasureGeneration !== decisionPayloadErasureGeneration(deps.db) ||
+        excludedDocumentIds(deps.db, deps.getSettings().excludedSources, [id]).size
+      )
+        continue;
       score = await judgeKnowledge(deps.decisions, "discovery", discoveryDecisionState(current), {
         nodeId: `source:${id}`,
         threshold,
-        payloadCapture:
-          (await knowledgeSelectionReads(deps).knowledgeDecisionPayloadSubjects(
-            { sourceIds: [id], nodeIds: [] },
-            erasureGeneration,
-          )) ?? undefined,
+        payloadCapture: payloadCapture ?? undefined,
       });
     }
     if (

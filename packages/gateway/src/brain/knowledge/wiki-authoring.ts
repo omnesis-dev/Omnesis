@@ -56,6 +56,13 @@ export const WIKI_AUTHORING_GUIDANCE = [
   "For each root selection write a short grounded summary with a meaningful link to that actual page and retain the factual claim refs that support the summary. Anchor time-sensitive context to evidence-backed dates. Within budget select useful context, do not enumerate every page, force a new topic or pad the root. Complete the offered claim review and report only claims actually reviewed.",
 ].join("\n\n");
 
+/** Shared by maintenance with and without Tasks. Choices guide attention only. */
+export const MAINTENANCE_EVIDENCE_REVIEW = [
+  "Before choosing targets or writing, review each fully read offered source separately. Set review on its knowledge_discovery_complete call to use for an independently useful fact, unchanged for redundant evidence, wait for missing context or unrelated for noise. Account for each use in grounded work or name the existing page needing repair in targets. Check quieter sources for a correction, restriction or unmet prerequisite even when the headline stands. The label proves nothing and never replaces required work or requests a retry.",
+  "Treat routed evidence as a lead. possibleReplies identifies open questions with a similar subject but no matching code. Compare participants and scope before selecting a target. If a necessary premise is missing keep the question open. Check that it concerns the same person, period and decision. Re-read the source and compare with open questions and unsupported negatives. Keep unrelated claims, replace disproved ones, or state what remains unresolved as modality=question with a source for the uncertainty. Distinguish when a fact held from when it was reported. A later message can describe an earlier state.",
+  "For each reviewed reconciliation pair whose claim stays unchanged and undisputed without this source as support, first read source:<sourceId> with knowledge_reference. On knowledge_save or knowledge_edit, include the claim in reviewedClaimIds and one top-level reconciliationReasons entry {sourceId,claimId,reason} per such pair. Copy both offered IDs exactly. Choose different_scope, earlier_state, already_reflected or insufficient_evidence separately for each pair.",
+].join("\n");
+
 /** Per-run joint disposition. Only tracked cohorts refer to task tools. */
 export function organizationInstructions(tasks: boolean) {
   return [

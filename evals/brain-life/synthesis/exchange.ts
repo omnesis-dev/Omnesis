@@ -143,6 +143,16 @@ export const exchange = [
   bus(
     "01-31",
     [
+      facet(
+        "two-audiences",
+        "The listening party is on 7 March. A separate half-hour FM slot is planned for 15 March.",
+        [
+          [
+            "fc3cf9737647c9",
+            "a listening party on 7 March at the old exchange and a half-hour FM slot on 15 March",
+          ],
+        ],
+      ),
       credit,
       withdrawal,
       facet("no-player", "Tomás also asked to stay off the web player.", [
@@ -275,8 +285,23 @@ export const exchange = [
         [["b3e37fd1bef45d", "Eighty seats if we leave a clear aisle."]],
         ["blue-booking"],
       ),
+      facet(
+        "provisional-hall",
+        "The goods lift is due to be unavailable 2–9 March. Lin has a provisional hold on the downstairs sorting hall.",
+        [
+          [
+            "1c1d79808b358d",
+            "The exchange goods lift will be out of use from 2 to 9 March. I have a provisional hold on the downstairs sorting hall.",
+          ],
+        ],
+        ["party-date"],
+      ),
     ],
-    ["The main entrance is step-free.", "The estimate of sixty rolls sets the room capacity."],
+    [
+      "The main entrance is step-free.",
+      "The estimate of sixty rolls sets the room capacity.",
+      "The downstairs move has already been confirmed.",
+    ],
   ),
   hall(
     "02-06",
@@ -401,10 +426,28 @@ export const exchange = [
         [["1238ef722f5d23", "Lion on captions throughout"]],
         ["two-leos"],
       ),
+      facet(
+        "caption-acceptance",
+        "Léo asked to swap because of class. Sacha agreed on 30 January to take captions instead of phones.",
+        [
+          [
+            "3d5599117b3a83",
+            "Tu peux prendre les sous-titres à la place du téléphone le 7 mars ? J'ai un cours qui finit à six heures.",
+          ],
+          ["ab9cecb8221700", "Oui pour les sous-titres."],
+        ],
+        ["sacha-phones", "lion-captions"],
+      ),
+      facet(
+        "ask-lin",
+        "Sacha proposed asking Lin to cover the first calls. Lin's agreement was still pending.",
+        [["ab9cecb8221700", "je demanderai à Lin de prendre les premiers appels."]],
+        ["caption-acceptance"],
+      ),
     ],
     [
       "The same volunteer is assigned both sound mixing and transcription.",
-      "Sacha has the caption shift.",
+      "Lin has already confirmed the first telephone shift.",
     ],
   ),
   duty(

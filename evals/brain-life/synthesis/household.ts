@@ -4,6 +4,20 @@
 import { facet, page } from "./types.js";
 
 const laundry = page("laundry", "Laundry credit and the shared quilt wash");
+const tokenWindow = facet(
+  "token-window",
+  "Through the end of February the office accepts unused tokens at £1.50 each for card credit. It cannot pay cash.",
+  [
+    [
+      "05da19101efbf6",
+      "Unused tokens can be returned there at £1.50 each until the end of February.",
+    ],
+    [
+      "da150360e96962",
+      "we loaded £12 to your new swipe card for the eight tokens you brought in. We don't have a facility to pay cash over the counter.",
+    ],
+  ],
+);
 const shares = facet(
   "token-shares",
   "Of the eight tokens Maya brought up, six belonged to the household and two to Rafi.",
@@ -64,13 +78,18 @@ const markings = facet("laundry-cat", "The foster was black and white with white
 ]);
 // After the original post disappears, the description survives in two
 // independent records. The failed ownership guess in the listing still fails.
-const remainingMarkings = facet(markings.id, markings.fact, [
-  ["4af424b5f9562b", "Black and white male, brass sun tag"],
+const remainingMarkings = facet(
+  markings.id,
+  markings.fact,
   [
-    "11159d0a92465f",
-    "She sent pictures of the white chin and the registry confirmed the chip transfer last summer.",
+    ["4af424b5f9562b", "Black and white male, brass sun tag"],
+    [
+      "11159d0a92465f",
+      "She sent pictures of the white chin and the registry confirmed the chip transfer last summer.",
+    ],
   ],
-]);
+  ["kitchen-name", "registry"],
+);
 const crumb = facet(
   "kitchen-name",
   "Sacha's household calls the foster Crumb. The red collar has a brass sun tag engraved Bean.",
@@ -175,7 +194,7 @@ const invoice = facet(
 );
 const separate = facet(
   "dryer-separate",
-  "Dryer three has a separate service ticket outside the drain invoice.",
+  "Alix says the dryer service will be handled separately from the drain invoice.",
   [["ada4950f2b40f5", "The dryer gets its own service ticket and isn't part of this invoice."]],
 );
 
@@ -192,12 +211,12 @@ const cameras = facet(
 );
 const corrected = facet(
   "corrected",
-  "The January 30 review excluded ten droplet frames on Apricot. The corrected clear share is 36 of 50 valid frames, or 72%.",
+  "The 12 February correction excludes ten droplet frames from Apricot's 30 January run. Of 50 valid frames, 36 were clear and 14 cloudy, giving 72% clear.",
   [
     ["ba6a0ffbdff828", "Apricot, 60 images before sunset. Clear 36, cloudy 24."],
     [
       "6dff1f0f8be973",
-      "las diez fotos con gotas del 30 de enero ya no cuentan como nubes. Quedan 36 despejadas y 14 nubladas. Para el porcentaje solo se usan imágenes válidas.",
+      "En la cámara de la terraza, las diez fotos con gotas del 30 de enero ya no cuentan como nubes. Quedan 36 despejadas y 14 nubladas. Para el porcentaje solo se usan imágenes válidas.",
     ],
   ],
   ["cameras"],
@@ -248,6 +267,7 @@ export const household = [
   laundry(
     "01-31",
     [
+      tokenWindow,
       shares,
       credit,
       agreement,
@@ -278,10 +298,17 @@ export const household = [
   laundry(
     "02-06",
     [
+      tokenWindow,
       shares,
       credit,
       agreement,
       failure,
+      facet(
+        "refund-approved",
+        "The £1.80 failed-cycle refund was approved on 3 February.",
+        [["79142a49edef47", "Refund of £1.80 approved for your failed cycle."]],
+        ["failed-dry"],
+      ),
       facet(
         "wrong-card",
         "Alix sent the dryer refund to another Sacha. A fix is promised but the last card reading is still £7.20.",
@@ -292,11 +319,11 @@ export const household = [
           ],
           ["e0b49b3098f253", "Balance £7.20. Pending loads £0.00."],
         ],
-        ["failed-dry"],
+        ["refund-approved"],
       ),
     ],
     [
-      "The credit is already available on this card.",
+      "The £1.80 dryer refund had posted to Sacha's own card by 6 February.",
       "The £3 wash charge is the disputed debit.",
       "The quilt was dried by machine.",
     ],
@@ -304,6 +331,7 @@ export const household = [
   laundry(
     "02-23",
     [
+      tokenWindow,
       failure,
       refund,
       settled,
@@ -321,6 +349,7 @@ export const household = [
     ],
     [
       "Rafi still needs to receive £3.",
+      "The office stopped accepting unused tokens on 1 February.",
       "The refund was paid twice to Sacha.",
       "A paid or repaired drain means the dryer has been fixed too.",
     ],
@@ -373,8 +402,20 @@ export const household = [
       crumb,
       alias,
       noMatch,
+      facet(
+        "chip-search",
+        "The foster desk found a chip but the keeper's number was disconnected. It asked Sacha to keep the stray indoors for now.",
+        [
+          [
+            "6bbaff97f9b8f4",
+            "The scanner found a chip but the number we have for the keeper is disconnected. The collar may belong to a previous pet. Keep him indoors for the moment.",
+          ],
+        ],
+        ["laundry-cat"],
+      ),
     ],
     [
+      "The scanner found no chip.",
       "The household has found Rafi's missing Button.",
       "The tag establishes the garden-flat owner's claim.",
       "The bookshop tabby is living in Sacha's kitchen.",
@@ -434,6 +475,7 @@ export const household = [
       "Sacha is definitely still holding the carrier.",
       "The carrier loan has been confirmed closed.",
       "No description of the foster's markings survives.",
+      "The surviving notice establishes that Pinto belongs to the garden-flat owner.",
     ],
   ),
   foster(
@@ -475,6 +517,18 @@ export const household = [
     "02-06",
     [
       facet(
+        "restricted-access",
+        "Water trickled behind the laundry sockets. The 3 February notice reported power off to the dryer bank. The 4 February report allowed only the washers nearest the garden.",
+        [
+          ["3e8646e3bb0264", "There's a little trickle down the wall behind the sockets."],
+          ["9ecba588d6eaeb", "Power to the dryer bank is off."],
+          [
+            "9755e91b72b062",
+            "You can use the washers closest to the garden, the rest are taped off.",
+          ],
+        ],
+      ),
+      facet(
         "inspection",
         "The bath test in Jo's flat and the overnight pressure test gave no evidence of a leak there.",
         [
@@ -505,6 +559,7 @@ export const household = [
     ],
     [
       "The full dryer tray establishes the cause of the water behind the hatch.",
+      "The temporary seal cleared all machines for immediate use.",
       "The new collar is installed.",
       "The school camera had to come down too.",
     ],
@@ -514,6 +569,15 @@ export const household = [
     [
       origin,
       communal,
+      facet(
+        "provisional-charge",
+        "The 3 February request, received on 11 February, made a resident charge conditional. The 12 February message assigns the £72 to the building fund.",
+        [
+          ["4fd0a13eee3dc3", "Initial attendance £72, resident may be charged subject to report."],
+          ["ada4950f2b40f5", "The building fund will cover the £72 call-out and the new collar."],
+        ],
+        ["communal"],
+      ),
       facet(
         "door-swap",
         "Jo took Sacha's 08:00 access duty for the 20 February repair. The later recurring reminder was last edited in January.",
@@ -528,11 +592,23 @@ export const household = [
       ),
       fitted,
       invoice,
+      facet(
+        "payment-window",
+        "The 21 February invoice listed £200 outstanding on the communal account, due within fourteen days.",
+        [
+          [
+            "660b38dbacd36c",
+            "Amount outstanding on communal repairs account £200 including the initial visit. Payment due within fourteen days.",
+          ],
+        ],
+        ["breakdown"],
+      ),
       separate,
       facet(
         "waiting-rail",
-        "The railing inspection still blocks returning the camera despite drain sign-off.",
+        "Rafi reported a wobbly rail. Alix said the camera must wait for the railing inspection despite drain sign-off.",
         [
+          ["660b889e03bb7b", "Rafi: sky camera back up now? rail's still wobbly"],
           [
             "ad5149ad5e2500",
             "Wait for the railing inspection please. The drain job is signed off. That's a separate thing. Anyone looking for Apricot, it's safe in the plant room.",
@@ -543,6 +619,7 @@ export const household = [
     ],
     [
       "Jo must pay because she handled access.",
+      "The late repair request established Jo's liability for £72.",
       "The communal account has already paid the contractor.",
       "The repair sign-off also authorizes the weather club to resume.",
     ],
@@ -612,6 +689,18 @@ export const household = [
     [
       cameras,
       corrected,
+      facet(
+        "stale-school-sheet",
+        "The 15 February school notice repeats the superseded 60% rate (36 of 60) for the terrace.",
+        [
+          [
+            "88dce6281fe54e",
+            "Compare this with the terrace group's 36 out of sixty, or 60 percent.",
+          ],
+          ["6dff1f0f8be973", "Quedan 36 despejadas y 14 nubladas."],
+        ],
+        ["corrected"],
+      ),
       facet(
         "unaffected",
         "Peach keeps its 40 clear frames out of 60. The droplet correction was for the terrace camera.",

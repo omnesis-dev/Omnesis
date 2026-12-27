@@ -19,6 +19,7 @@ import { referenceProofFeedback, savedProofFeedback } from "./proof-feedback.js"
 import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { WikiToolReconciliation } from "./wiki-tool-reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
+import { evidencePairs } from "./evidence-pairs.js";
 import { fitKnowledgeFrontierItem } from "./engine-frontier.js";
 import { ORGANIZATION_REASON_CODES } from "./organization-cohorts.js";
 import {
@@ -32,6 +33,7 @@ import {
   getKnowledgeCandidate,
   listKnowledgeCandidates,
 } from "./discovery.js";
+import { routeReasons } from "./route-outcomes.js";
 import { KnowledgeStorageError } from "./types.js";
 import { listKnowledgeLinks } from "./links.js";
 import { checkKnowledgeOutcome, KnowledgeOutcomeRejected } from "./outcome-check.js";
@@ -183,6 +185,13 @@ const knowledgeSaveArgs = z
       .optional()
       .describe(
         "Optional after this run actually receives the current frontier offer and then fully reads the same node with editing:true at node.expectedRevision. Otherwise copy the offered inputFingerprint verbatim here. Explicit wrong or blank values are never repaired. Source/privacy/owner changes require a fresh frontier and editing read; final atomic freshness checks always apply.",
+      ),
+    reconciliationReasons: z
+      .array(z.strictObject({ sourceId: id, claimId: id, reason: z.enum(routeReasons) }))
+      .max(16)
+      .optional()
+      .describe(
+        "For a retained claim in reviewedClaimIds that does not cite the lead, explain each unchanged reconciliation pair from this offer. First read source:<sourceId> with knowledge_reference. Use insufficient_evidence to defer a conclusion. Omit for a disputed, removed or newly supported claim. A reason grants no proof or edit permission.",
       ),
     reviewedClaimIds: z
       .array(id)
@@ -539,6 +548,12 @@ export function buildKnowledgeTools(
         ? frontierEditing.resolve(node, input.inputFingerprint)
         : input.inputFingerprint;
 
+    const routeReads = frontierEditing.routeReads(
+      node.id,
+      inputFingerprint,
+      input.reconciliationReasons ?? [],
+      (ref) => dependencyReceipts.readRevision(ref),
+    );
     if (input.curationDeferral)
       assertCurationDeferral(service.deps.db, {
         ...node,
@@ -682,6 +697,7 @@ export function buildKnowledgeTools(
             outcomeFence,
             input.curationDeferral,
             verificationMemo,
+            routeReads,
           )
         : await service.save(
             context.sourceFence ? { ...node, sourceFence: context.sourceFence } : node,
@@ -1173,6 +1189,7 @@ export function buildKnowledgeTools(
   if (context.engine && context.batchId) {
     const engine = context.engine;
     const batchId = context.batchId;
+    const sourceReviews = service.deps.log.child("source-review");
     const temporalContext = async (documentId: string, present = true) => {
       service.reference(`source:${documentId}`);
       const excluded = context.sourceFence?.entries();
@@ -1231,6 +1248,13 @@ export function buildKnowledgeTools(
         z.object({}).strict(),
         true,
         async () => {
+          const scope = () =>
+            JSON.stringify([
+              context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources,
+              service.tasksEnabled(),
+              decisionPayloadErasureGeneration(service.deps.db),
+            ]);
+          const requestedScope = scope();
           const frontier = await engine.next(batchId, context.runId);
           const items: Array<
             KnowledgeFrontierView["items"][number] & {
@@ -1238,11 +1262,11 @@ export function buildKnowledgeTools(
             }
           > = [];
           const limit = service.deps.getSettings().knowledge.maxFrontierChars;
-          const responseSize = (nextItems: unknown[]) =>
+          const responseSize = (nextItems: unknown[], compareSources?: string[][]) =>
             JSON.stringify({
               kind: "structured",
               resultType: "knowledge_next_frontier",
-              data: { ...frontier, items: nextItems },
+              data: { ...frontier, items: nextItems, compareSources },
             }).length;
           const fits = (item: unknown) => responseSize([...items, item]) <= limit;
           for (const item of frontier.items) {
@@ -1289,11 +1313,24 @@ export function buildKnowledgeTools(
               throw new Error("Knowledge frontier descriptor exceeds context budget");
             items.push(compact);
           }
+          // Temporal decoration yields after the engine reads the sources.
+          // Do not disclose a superseded view or issue editing receipts for it.
+          if (requestedScope !== scope())
+            throw new KnowledgeStorageError(
+              "revision_conflict",
+              "Maintenance scope changed. Fetch the current frontier.",
+            );
           frontierEditing.offered(items);
-          return {
-            ...frontier,
-            items,
-          };
+          // Temporal context may shorten the last excerpt or displace an
+          // entire item. Only compare text in this response. Hints never
+          // take space away from the original evidence.
+          const data = { ...frontier, items };
+          const records = items.flatMap((item) => (item.source ? [item.source] : []));
+          if (records.length < 2) return data;
+          const compareSources = evidencePairs(records);
+          return compareSources.length && responseSize(items, compareSources) <= limit
+            ? { ...data, compareSources }
+            : data;
         },
       ),
     );
@@ -1318,6 +1355,7 @@ export function buildKnowledgeTools(
               ...input,
               batchId,
               runId: context.runId,
+              excludedSources: service.deps.getSettings().excludedSources,
               retrievalBoundary: context.incompleteRetrievalBoundary?.(),
               retryAt:
                 service.deps.clock() +
@@ -1335,6 +1373,12 @@ export function buildKnowledgeTools(
         `Source frontier items only: sourceRead reports this run’s current-generation read progress. complete needs no reread; partial.nextOffset identifies the first unread UTF-16 offset for fetch_many; required needs a full read; unavailable requires refreshing the frontier. Deferred batch references are unread. Finish the presented source chunk before requesting more work. Read the complete source before recording considered coverage in any phase. Untruncated source offers count; truncated offers require a complete fetch_many read, whose pages combine, or a whole-source knowledge_reference at the same generation. A source_read_required refusal names the needed read; perform it and retry, rather than dropping the source. After interpreting an offered source, reconcile existing ${service.tasksEnabled() ? "loops, annotations" : "annotations"} and pages; optionally propose a reusable page. A synthesis node is settled by knowledge_save, then knowledge_next_frontier; never complete a node or pair its fingerprint with a cited source ID. Copy the offered id including source: and the entire inputFingerprint verbatim. Include canonical owners needing grounded prose as targets; fresh owners are materialized before repair. Resolve unavailable target errors rather than dropping intended repairs. On revision conflict, fetch the frontier again. Known dependents are then inspected by the engine.`,
         z
           .object({
+            review: z
+              .enum(["use", "unchanged", "wait", "unrelated"])
+              .optional()
+              .describe(
+                "Your judgement of this source after a complete read. It grants no support, changes no targets and schedules no retry.",
+              ),
             id,
             inputFingerprint: z.string().min(1),
             targets: z.array(id).max(32).optional(),
@@ -1347,7 +1391,7 @@ export function buildKnowledgeTools(
           })
           .strict(),
         true,
-        (input) => {
+        async (input) => {
           if (
             context.markTemporalPresented &&
             listTemporalAnnotationsAwaitingRefile(
@@ -1362,7 +1406,7 @@ export function buildKnowledgeTools(
               "claim_invalid",
               "Read and account for remaining temporal casualties with knowledge_temporal_context before completing this source",
             );
-          return engine.completeSource(
+          await engine.completeSource(
             batchId,
             context.runId,
             input.id,
@@ -1371,6 +1415,11 @@ export function buildKnowledgeTools(
             input.phases,
             input.targets,
             context.incompleteRetrievalBoundary?.(),
+          );
+          // Measure adoption per call, including older clients that omit the
+          // choice. Only the normal evidence and completion checks decide work.
+          sourceReviews.info(
+            `Source review label=${input.review ?? "omitted"} targets=${input.targets?.length ?? 0}`,
           );
         },
       ),

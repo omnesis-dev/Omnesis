@@ -24,45 +24,85 @@ function unique<T extends { id: string }>(list: T[], id: string) {
   return hits.length === 1 ? hits[0] : undefined;
 }
 
+function checkQuotes({ probe, ids, input }: ColdPacket, reading?: Reading) {
+  const ctx = { sessionId: "judge", messageId: probe.id };
+  const receipts = new CitationReads();
+  return (reading?.quotes ?? []).map((raw) => {
+    const parsed = typeof raw === "string" ? /^([A-H]):\s*(.+)$/su.exec(raw) : undefined;
+    const label = typeof raw === "string" ? parsed?.[1] : raw.label;
+    const quote = typeof raw === "string" ? parsed?.[2] : raw.quote;
+    const i = label && /^[A-H]$/.test(label) ? label.charCodeAt(0) - 65 : -1;
+    const excerpt = normalize(quote ?? "");
+    const row = input.packet[i];
+    const text = row?.[3];
+    const documentId = ids[i];
+    const supported =
+      row?.[0] === label && !!text && !!excerpt && normalize(text).includes(excerpt);
+    let accepted = false;
+    if (
+      supported &&
+      documentId &&
+      quote &&
+      annotateArgsSchema.safeParse({ documentId, quote }).success
+    ) {
+      // The retrieval harness proved that the returned packet is the
+      // receipted span. Reapply the real exact/whitespace quote rule
+      // within that span alone. No case folding or forgiving punctuation.
+      const result = {
+        ref: { documentId, sourceId: "synthetic", sourceType: "synthetic" },
+        document: { content: text },
+        readSnapshot: { documentId, version: "packet" },
+      };
+      receipts.record(ctx, result, true);
+      accepted = receipts.resolveDetailed(ctx, result, quote).ok;
+    }
+    return {
+      excerpt,
+      supported,
+      accepted,
+      id: supported ? documentId : undefined,
+      citation: accepted && row ? { label, sourceAt: row[1], title: row[2], quote } : undefined,
+    };
+  });
+}
+
+/** A reply can identify its speaker only in the title. The source date may
+ * resolve a reversal. Supply both from the cited row after validating its
+ * quote, without showing unquoted text, document ids or the answer's anchors. */
+export function coldGradeInputs(packets: ColdPacket[], readings: Reading[]) {
+  return packets.flatMap((packet) => {
+    const { probe } = packet;
+    const reading = unique(readings, probe.id);
+    if (!reading) return [];
+    const checked = checkQuotes(packet, reading);
+    const quotes = checked.flatMap(({ citation }) => (citation ? [citation] : []));
+    return [
+      {
+        id: probe.id,
+        question: probe.question,
+        ...(probe.asOf ? { asOf: probe.asOf } : {}),
+        reference: probe.answer,
+        submission: {
+          decision: reading.decision,
+          answer: reading.answer,
+          quotes,
+          rejectedQuotes: checked.length - quotes.length,
+        },
+      },
+    ];
+  });
+}
+
 /** A model grade cannot pardon invented quotes, missing sources or a missing
  * response. Report the individual signals too, especially for native records
  * where a second source can confirm the right answer independently. */
 export function coldScore(packets: ColdPacket[], readings: Reading[], grades: Grade[]) {
-  const rows = packets.map(({ probe, ids, input, gold, ranks, lookups }) => {
+  const rows = packets.map((packet) => {
+    const { probe, ids, gold, ranks, lookups } = packet;
     const { id, kind } = probe;
     const reading = unique(readings, id);
     const grade = unique(grades, id);
-    const ctx = { sessionId: "judge", messageId: id };
-    const receipts = new CitationReads();
-    const quotes = (reading?.quotes ?? []).map((raw) => {
-      const parsed = typeof raw === "string" ? /^([A-H]):\s*(.+)$/su.exec(raw) : undefined;
-      const label = typeof raw === "string" ? parsed?.[1] : raw.label;
-      const quote = typeof raw === "string" ? parsed?.[2] : raw.quote;
-      const i = label && /^[A-H]$/.test(label) ? label.charCodeAt(0) - 65 : -1;
-      const excerpt = normalize(quote ?? "");
-      const text = input.packet[i]?.[3],
-        documentId = ids[i];
-      const supported = !!text && !!excerpt && normalize(text).includes(excerpt);
-      let accepted = false;
-      if (
-        supported &&
-        documentId &&
-        quote &&
-        annotateArgsSchema.safeParse({ documentId, quote }).success
-      ) {
-        // The retrieval harness proved that the returned packet is the
-        // receipted span. Reapply the real exact/whitespace quote rule
-        // within that span alone. No case folding or forgiving punctuation.
-        const result = {
-          ref: { documentId, sourceId: "synthetic", sourceType: "synthetic" },
-          document: { content: text },
-          readSnapshot: { documentId, version: "packet" },
-        };
-        receipts.record(ctx, result, true);
-        accepted = receipts.resolveDetailed(ctx, result, quote).ok;
-      }
-      return { excerpt, supported, accepted, id: supported ? documentId : undefined };
-    });
+    const quotes = checkQuotes(packet, reading);
     const missing = !reading?.answer.trim();
     const ungrounded = quotes.filter((q) => !q.supported).length;
     const anchored = gold.filter((e) =>

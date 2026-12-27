@@ -60,6 +60,122 @@ function originals(rows: readonly DocRef[]) {
   return rows.filter((ref) => !isCognitionAuthoredDocument(ref.sourceId, ref.documentType));
 }
 
+// A sparse reply or translated record can rank high without repeating the
+// question. Give each independent search one vote per document. Restrict
+// the last read to a top-five result and keep exact reference pairs intact.
+function fuseRanks(groups: readonly DocRef[][]) {
+  const votes = new Map<string, { weight: number; best: number; count: number }>();
+  for (const group of groups) {
+    const counted = new Set<string>();
+    for (const [index, { documentId }] of group.entries()) {
+      if (counted.has(documentId)) continue;
+      counted.add(documentId);
+      const vote = votes.get(documentId) ?? { best: Infinity, weight: 0, count: 0 };
+      vote.count++;
+      vote.best = Math.min(vote.best, index + 1);
+      vote.weight += 1 / (4 + index);
+      votes.set(documentId, vote);
+    }
+  }
+  return votes;
+}
+
+function chooseOriginals(
+  groups: DocRef[][],
+  pool: Candidate[],
+  seen: Map<string, Candidate>,
+  limit: number,
+  preserve: ReadonlySet<string> | undefined,
+  alreadyRead?: readonly string[],
+) {
+  const selected: string[] = [];
+  const prior = new Set(alreadyRead);
+  const bodies = new Set<string>();
+  function signature(ref: DocRef) {
+    const passage = ref.snippet?.trim().replace(/\s+/g, " ").slice(0, 300);
+    return passage && passage.length >= 48
+      ? [ref.sourceId, ref.title, passage, ref.ts].join("\n")
+      : "";
+  }
+  function available({ ref }: Candidate) {
+    return !prior.has(ref.documentId) && !bodies.has(signature(ref));
+  }
+  function take(candidate: Candidate, slot = selected.length) {
+    if (slot >= limit || !available(candidate)) return false;
+    const { ref } = candidate;
+    const key = signature(ref);
+    if (key) bodies.add(key);
+    prior.add(ref.documentId);
+    selected[slot] = ref.documentId;
+    return true;
+  }
+  // Follow-ups should pay only for unseen, strongly ranked documents
+  // and explicit dependencies. Never fill the budget with a weak tail.
+  if (alreadyRead?.length && preserve) {
+    const candidates = fuseRanks(groups);
+    const preferred = new Set(
+      groups.slice(1).map((g) => g.find((x) => !prior.has(x.documentId))?.documentId),
+    );
+    const cap = Math.max(4, limit);
+    for (const hit of pool) {
+      const id = hit.ref.documentId;
+      if (preserve.has(id) || (preferred.has(id) && candidates.get(id)!.best <= cap)) take(hit);
+    }
+    for (const [id, vote] of [...candidates].sort((a, b) => b[1].weight - a[1].weight))
+      if (vote.best <= cap || (vote.count > 1 && vote.best <= 8)) take(seen.get(id)!);
+    // If the first few hits were all seen, still surface a new result.
+    if (!selected.length) pool.some((hit) => take(hit));
+    return selected;
+  }
+  for (const group of groups.slice(1)) {
+    // Reserve a witness for each side of a comparison.
+    for (const ref of group) if (take(seen.get(ref.documentId)!)) break;
+  }
+  const votes = groups.length > 1 && limit >= 3 ? fuseRanks(groups) : undefined;
+  for (const row of pool) {
+    if (selected.length >= limit) break;
+    if (votes && selected.length === limit - 1) {
+      if (!available(row)) continue;
+      const sameReference =
+        row.codes.size === 1 && selected.some((id) => overlap(seen.get(id)!.codes, row.codes) > 0);
+      if (
+        !sameReference &&
+        [...votes]
+          .filter(([, vote]) => vote.best <= 5)
+          .sort((a, b) => b[1].weight - a[1].weight)
+          .some(([id]) => take(seen.get(id)!))
+      )
+        break;
+    }
+    take(row);
+  }
+  if (votes && preserve && selected.length === limit && limit >= 5) {
+    // Multiple keyword searches can crowd out the strongest results for
+    // the whole question. Protect every subject, structural lead and the
+    // strongest half. Trade only the least corroborated tail, once per missing result.
+    const first = groups[0]!.slice(0, 2).map((x) => x.documentId);
+    const locked = new Set([
+      ...selected.slice(0, Math.ceil(limit / 2)),
+      ...groups.flatMap((g) => g.slice(0, 1).map((x) => x.documentId)),
+      ...preserve,
+      ...first,
+    ]);
+    const weight = (id: string) => votes.get(id)?.weight ?? 0;
+    const free = selected
+      .filter((id) => !locked.has(id))
+      .reverse()
+      .sort((a, b) => weight(a) - weight(b));
+    for (const id of first) {
+      const candidate = seen.get(id)!;
+      if (!available(candidate)) continue;
+      const drop = free.shift();
+      if (!drop) break;
+      take(candidate, selected.indexOf(drop));
+    }
+  }
+  return selected;
+}
+
 /** Collect evidence without granting authority to a search snippet.
  * One independent search per subject. A second hop can follow a distinctive
  * title identifier into terse replies that repeat none of the question. */
@@ -137,7 +253,8 @@ export async function recallDocuments(
       const codes = routingReferences(raw);
       if (codes.size !== 1) return;
       for (const [code, query] of codes) {
-        if (query.length > 48 || queries.includes(query)) continue;
+        if (query.length > 48 || queries.includes(query) || (!queryTerms.has(code) && common < 2))
+          continue;
         const priority = score + (index ? 2 : 0);
         if (priority > (pivots.get(code)?.score ?? 0))
           pivots.set(code, { code, query, score: priority, group: index });
@@ -185,6 +302,7 @@ export async function recallDocuments(
   const bestFirst = (a: Candidate, b: Candidate) =>
     b.score - a.score || a.ref.documentId.localeCompare(b.ref.documentId);
   const ranked = [...seen.values()].sort(bestFirst);
+  const protectedIds = new Set<string>();
   if (related && enabled() && ranked.length && limit > 1) {
     const seeds = ranked.slice(0, MAX_ORIGINAL_SEEDS);
     const weights = new Map(seeds.map((hit) => [hit.ref.documentId, hit.score]));
@@ -194,7 +312,9 @@ export async function recallDocuments(
     for (const { from, edge, ref } of suggestions.slice(0, MAX_ORIGINAL_SEEDS * MAX_RELATED)) {
       const origin = weights.get(from);
       if (!origin || isCognitionAuthoredDocument(ref.sourceId, ref.documentType)) continue;
-      const weight = edge === "replies-to" || edge === "succeeds" ? 0.92 : 0.55;
+      if (edge !== "co-support") protectedIds.add(ref.documentId);
+      const weight =
+        edge === "replies-to" || edge === "succeeds" ? 0.92 : edge === "co-support" ? 0.6 : 0.55;
       // A structural pointer adds no independent text evidence. Repeated
       // links must not stack a second search-hit bonus.
       const known = seen.get(ref.documentId);
@@ -203,31 +323,14 @@ export async function recallDocuments(
     }
   }
   const pool = related ? [...seen.values()].sort(bestFirst) : ranked;
-  const selected: string[] = [];
-  const prior = new Set(request.alreadyRead);
-  const bodies = new Set<string>();
-  function take(ref: DocRef | undefined) {
-    if (
-      !ref ||
-      selected.length >= limit ||
-      selected.includes(ref.documentId) ||
-      prior.has(ref.documentId)
-    )
-      return;
-    const signature = ref.snippet?.trim().replace(/\s+/g, " ").slice(0, 300);
-    if (signature && signature.length >= 48) {
-      const key = [ref.sourceId, ref.title, signature, ref.ts].join("\n");
-      if (bodies.has(key)) return;
-      bodies.add(key);
-    }
-    selected.push(ref.documentId);
-    return true;
-  }
-  // A comparison needs a witness from each distinct subquery.
-  for (const group of groups.slice(1)) {
-    for (const ref of group) if (take(ref)) break;
-  }
-  for (const row of pool) take(row.ref);
+  const selected = chooseOriginals(
+    groups,
+    pool,
+    seen,
+    limit,
+    leads.length ? undefined : protectedIds,
+    request.alreadyRead,
+  );
   const snippets = new Map<string, string>();
   for (const id of selected) {
     const text = seen.get(id)?.ref.snippet;

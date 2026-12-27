@@ -156,6 +156,86 @@ function releaseForRetry() {
   now += 60_000;
 }
 
+describe("source opt-out during organization", () => {
+  it.each(["selection", "payload"])(
+    "reselects after a settings change during %s without judging the excluded member",
+    async (phase) => {
+      outcome("club", 0.95, ["a", "b", "c"]);
+      const exclude = () => {
+        deps.getSettings = () => ({ ...settings, excludedSources: ["source-a"] });
+      };
+      const reads = deps.selectionReads!;
+      if (phase === "selection") {
+        const select = reads.knowledgeOrganizationCohort;
+        vi.spyOn(reads, "knowledgeOrganizationCohort").mockImplementationOnce(async (options) => {
+          const result = await select(options);
+          expect(result.selection?.sourceVersions).toHaveProperty("a");
+          exclude();
+          return result;
+        });
+      } else {
+        const capture = reads.knowledgeDecisionPayloadSubjects;
+        vi.spyOn(reads, "knowledgeDecisionPayloadSubjects").mockImplementation(async (...args) => {
+          const result = await capture(...args);
+          if (args[0].sourceIds?.includes("a")) exclude();
+          return result;
+        });
+      }
+      expect(await organization.plan()).toBe(1);
+      expect(cohorts()).toEqual([{ subject: "club", members: ["b", "c"] }]);
+      expect(
+        db.prepare("SELECT 1 FROM knowledge_decisions WHERE node_id='source:a'").get(),
+      ).toBeUndefined();
+    },
+  );
+
+  it("withholds a mixed pending cohort and leaves the other accounts eligible", async () => {
+    outcome("club", 0.95, ["a", "b"]);
+    expect(await organization.plan()).toBe(1);
+    const { batchId, id, inputFingerprint } = db
+      .prepare<[], { batchId: string; id: string; inputFingerprint: string }>(
+        "SELECT id,batch_id AS batchId,input_fingerprint AS inputFingerprint FROM knowledge_organization_cohorts",
+      )
+      .get()!;
+    const { runId } = db
+      .prepare<[string], { runId: string }>(
+        "SELECT run_id AS runId FROM knowledge_batches WHERE id=?",
+      )
+      .get(batchId)!;
+    db.exec("UPDATE knowledge_frontier SET status='unchanged'");
+    deps.getSettings = () => ({ ...settings, excludedSources: ["source-a"] });
+    expect(organization.view(batchId)).toBeUndefined();
+    await expect(
+      deps.writeGate["knowledge.completeOrganization"](
+        {
+          id,
+          batchId,
+          runId,
+          inputFingerprint,
+          outcome: "no_page",
+          reasonCode: "insufficient_shared_context",
+          retryAt: now + DAY,
+          excludedSources: deps.getSettings().excludedSources,
+        },
+        now,
+      ),
+    ).rejects.toThrow("snapshot");
+    expect(await organization.current(batchId)).toBe(false);
+    expect(db.prepare("SELECT status FROM knowledge_organization_cohorts").get()).toEqual({
+      status: "abandoned",
+    });
+    now += DAY;
+    expect(await organization.plan()).toBe(0);
+    outcome("second", 0.3, ["c"]);
+    now += DAY;
+    expect(await organization.plan()).toBe(1);
+    expect(cohorts()).toEqual([
+      { subject: "club", members: ["a", "b"] },
+      { subject: null, members: ["b", "c"] },
+    ]);
+  });
+});
+
 describe("Tasks opt-out during organization", () => {
   it("keeps chronological review available without selecting a disabled subject", async () => {
     outcome("old-matter", 0.95, ["a", "b"]);

@@ -5,15 +5,20 @@ import { randomUUID } from "node:crypto";
 import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { beforeEach, afterEach, expect, test } from "vitest";
+import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { upsertDocuments } from "../../db.js";
+import {
+  recordSourceInventoryDocument,
+  recordSourceInventoryPage,
+} from "../../data/repositories/SourceInventoryRepository.js";
 import { upsertConversationDocument } from "../../sources/omnesis-chat/document-writer.js";
 import { buildDocumentInput } from "../../sources/omnesis-chat/upsert.js";
 import { renderConversation } from "../../sources/omnesis-chat/render.js";
 import { conversationEvidenceProjection } from "../../sources/omnesis-chat/evidence-projection.js";
 import { resolveBrainSettings } from "../config.js";
+import { ledgerScans, recordStatements } from "../knowledge/test-utils.js";
 import { createObservation } from "../storage/observations.js";
 import { insertInterestSignal } from "../storage/interest.js";
 import { planReflection } from "./plan.js";
@@ -28,14 +33,22 @@ let path: string;
 beforeEach(() => {
   path = join(tmpdir(), `omnesis-test-${randomUUID()}.db`);
   db = createFreshTestDatabase(path);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
 });
 afterEach(() => {
+  vi.useRealTimers();
   db.close();
   for (const suffix of ["", "-wal", "-shm", "-journal"])
     if (existsSync(path + suffix)) unlinkSync(path + suffix);
 });
-function doc(title: string, age: number, source: string, hash = title) {
-  const externalId = randomUUID();
+function doc(
+  title: string,
+  age: number,
+  source: string,
+  hash = title,
+  externalId: string = randomUUID(),
+) {
   const at = new Date(now - day * age).toISOString();
   upsertDocuments(db, [
     {
@@ -113,10 +126,30 @@ test("reversible owner feedback steers independent subjects, silence and the age
   db.prepare("UPDATE observations SET user_action=NULL").run();
   expect(plan().compact).toBe(false);
 });
-test("only a sealed owner request with empty retrieval enables a revisit, never the assistant or tool query", () => {
-  const at = new Date(now - 2 * day).toISOString();
+test("a disabled task's vote cannot suppress a lead, but independent owner feedback still applies", () => {
+  const a = doc("Ceramic glider showcase", 1, "studio");
+  const b = doc("Ceramic glider shipping", 2, "freight");
+  const signal = {
+    createdAt: now - 1,
+    subjectText: "Ceramic glider",
+    polarity: -1,
+  } as const;
+  insertInterestSignal(db, {
+    ...signal,
+    id: "ignored",
+    source: "task_ignored",
+    kind: "task",
+    loopId: "old",
+  });
+  expect(planReflection(db, now, cfg, true).leads).toEqual([]);
+  expect(planReflection(db, now, cfg, false).leads).toEqual([{ mode: "compare", ids: [a, b] }]);
+  insertInterestSignal(db, { ...signal, id: "statement", source: "statement", kind: "statement" });
+  expect(planReflection(db, now, cfg, false).leads).toEqual([]);
+});
+function request(mode: "search" | "recall" | "mixed", topic = "Quartz telescope?", age = 2) {
+  const at = new Date(now - age * day).toISOString();
   const record: ConversationRecord = {
-    id: "fixture",
+    id: randomUUID(),
     callerId: "test",
     title: "Glacier tickets",
     createdAt: at,
@@ -125,7 +158,18 @@ test("only a sealed owner request with empty retrieval enables a revisit, never 
     model: "test",
     backend: "replay",
     messages: [
-      { role: "user", parts: [{ kind: "text", text: "Quartz telescope?" }] },
+      { role: "user", parts: [{ kind: "text", text: topic }] },
+      {
+        role: "assistant",
+        parts: [
+          {
+            kind: "tool_use",
+            toolCallId: "s",
+            tool: "search_documents",
+            args: { query: "Glacier tickets" },
+          },
+        ],
+      },
       {
         role: "user",
         parts: [
@@ -144,13 +188,141 @@ test("only a sealed owner request with empty retrieval enables a revisit, never 
       { role: "assistant", parts: [{ kind: "text", text: "**You**: Glacier tickets." }] },
     ],
   };
+  if (mode === "recall") record.messages.splice(1, 2);
+  if (mode !== "search") {
+    record.messages.splice(
+      -1,
+      0,
+      {
+        role: "assistant",
+        parts: [
+          {
+            kind: "tool_use",
+            toolCallId: "r",
+            tool: "knowledge_recall",
+            args: { question: "Glacier tickets" },
+          },
+        ],
+      },
+      {
+        role: "user",
+        parts: [
+          {
+            kind: "tool_result",
+            toolCallId: "r",
+            result: {
+              kind: "document.batch",
+              items:
+                mode === "mixed"
+                  ? [
+                      {
+                        kind: "document",
+                        ref: { documentId: "read", sourceId: "fixture", sourceType: "fixture" },
+                        document: { id: "read" },
+                      },
+                    ]
+                  : [],
+            },
+          },
+        ],
+      },
+    );
+  }
   const projection = conversationEvidenceProjection(renderConversation(record));
-  expect(projection.lastRetrieval).toBe("empty");
+  expect(projection.lastRetrieval).toBe(mode === "mixed" ? "mixed" : "empty");
   upsertConversationDocument(db, buildDocumentInput(record), projection, []);
-  const id = doc("Quartz telescope maintenance", 1, "workshop");
-  doc("Glacier tickets available", 1, "rail");
-  expect(plan().leads).toEqual([{ mode: "revisit", ids: [id] }]);
-  expect(planReflection(db, now, { ...cfg, excludedSources: ["omnesis-chat"] }).leads).toEqual([]);
-  db.prepare("UPDATE conversation_evidence_projections SET digest='changed'").run();
+}
+test.each(["search", "recall", "mixed"] as const)(
+  "only a sealed owner request with empty retrieval enables a revisit, never the assistant or tool query (%s)",
+  (mode) => {
+    request(mode);
+    const id = doc("Quartz telescope maintenance", 1, "workshop");
+    doc("Glacier tickets available", 1, "rail");
+    expect(plan().leads).toEqual(mode === "mixed" ? [] : [{ mode: "revisit", ids: [id] }]);
+    expect(planReflection(db, now, { ...cfg, excludedSources: ["omnesis-chat"] }).leads).toEqual(
+      [],
+    );
+    db.prepare("UPDATE conversation_evidence_projections SET digest='changed'").run();
+    expect(plan().leads).toEqual([]);
+  },
+);
+test("an older event arriving after a miss is a private lead, never new chronological evidence", () => {
+  request("recall");
+  const id = doc("Quartz telescope maintenance", 90, "workshop:one");
+  doc("Quartet lantern recording", 90, "tapes");
+  doc("Quartet lantern arrangement", 95, "studio");
+  const before = db.prepare("SELECT total_changes()").pluck().get();
+  const trace = recordStatements(db);
+  const result = plan();
+  trace.stop();
+  expect(result.leads).toEqual([{ mode: "revisit", ids: [id] }]);
+  expect(db.prepare("SELECT total_changes()").pluck().get()).toEqual(before);
+  expect(JSON.stringify([result, ...trace.statements])).not.toMatch(/quartz|telescope|glacier/i);
+  expect(ledgerScans(db, trace.statements)).toEqual([]);
+  for (const excludedSources of [["workshop"], ["omnesis-chat"]])
+    expect(planReflection(db, now, { ...cfg, excludedSources }).leads).toEqual([]);
+  expect(
+    planReflection(db, now, { ...cfg, interest: { ...cfg.interest, enabled: false } }).leads,
+  ).toEqual([]);
+  db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES('workshop:one',?)").run(now);
   expect(plan().leads).toEqual([]);
+});
+test("matches a single precise reference across spellings and honors a newer mixed result", () => {
+  request("search", "Quartz telescope CGL-0715");
+  const id = doc("CGL_0715", 120, "dispatch");
+  doc("Quartz telescope CGL-715", 90, "dispatch");
+  doc("Quartz telescope CGL/0715 CGL/0716", 120, "dispatch");
+  expect(plan().leads).toEqual([{ mode: "revisit", ids: [id] }]);
+  insertInterestSignal(db, {
+    id: "skip",
+    source: "statement",
+    kind: "statement",
+    createdAt: now - 1,
+    subjectText: "CGL/0715",
+    polarity: -1,
+  });
+  expect(plan().leads).toEqual([]);
+  db.prepare("UPDATE interest_signals SET superseded_at=? WHERE id='skip'").run(now);
+  expect(plan().leads).toEqual([{ mode: "revisit", ids: [id] }]);
+  request("mixed", "CGL0715?", 1);
+  expect(plan().leads).toEqual([]);
+});
+test("a provider date or resync after a miss does not make an earlier arrival new", () => {
+  vi.setSystemTime(now - 4 * day);
+  const title = "Quartz telescope delivery";
+  const id = doc(title, 1, "studio", title, "stable");
+  vi.setSystemTime(now);
+  request("recall");
+  expect(doc(title, 1, "studio", title, "stable")).toBe(id);
+  expect(plan().leads).toEqual([]);
+});
+test("neither initial inventory nor its subsequent rewrite can masquerade as a late arrival", () => {
+  request("recall");
+  const title = "Quartz telescope report";
+  const id = doc(title, 90, "archive", title, "existing");
+  const inventory = { id: "enumeration", startedAt: new Date(now).toISOString() };
+  recordSourceInventoryPage(db, "archive", "cursor", inventory, true, now);
+  recordSourceInventoryDocument(db, {
+    documentId: id,
+    revision: title,
+    inventoryId: inventory.id,
+    now,
+  });
+  expect(plan().leads).toEqual([]);
+  expect(doc(title, 90, "archive", "another revision", "existing")).toBe(id);
+  expect(db.prepare("SELECT * FROM source_inventory_documents").all()).toEqual([]);
+  expect(plan().leads).toEqual([]);
+});
+test("a dense or excluded insert tail never extends the bound, and no usable miss means no extra sample", () => {
+  doc("Quartz telescope parts", 90, "workshop");
+  request("search", "Quartz?");
+  request("search", "Quartz telescope CGL-0715 or CGL-0716?");
+  const trace = recordStatements(db);
+  expect(plan().leads).toEqual([]);
+  trace.stop();
+  expect([...trace.statements.keys()].join(" ")).not.toContain("ORDER BY rowid DESC");
+  request("search");
+  expect(plan().leads).toHaveLength(1);
+  for (let i = 0; i < 48; i++) doc("Other archive", 90, "bulk", String(i));
+  expect(planReflection(db, now, { ...cfg, excludedSources: ["bulk"] }).leads).toEqual([]);
 });

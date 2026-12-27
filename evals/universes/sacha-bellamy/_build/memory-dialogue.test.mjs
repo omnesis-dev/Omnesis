@@ -1,0 +1,588 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { createServer } from "node:http";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, vi, onTestFinished } from "vitest";
+import { convertHistoryToOpenAI, convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
+import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.js";
+import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
+import { createSearchManyTool } from "@omnesis/agent/src/tools/search-many.js";
+import { recallTool } from "@omnesis/gateway/src/agent/knowledge-recall.js";
+import { openBridge, quotaGuard } from "../../../brain-life/dialogue-bridge.mts";
+import { dialogue, MAX_ROUNDS, MODEL, puppet } from "../../../brain-life/dialogue-protocol.mts";
+import { journal, settings, readPrivate } from "../../../brain-life/dialogue-run.mts";
+import {
+  assignment,
+  dryGrade,
+  evaluate,
+  gradeOnce,
+  gradeReport,
+} from "../../../brain-life/dialogue-judge.mts";
+import { traceDialogue, score } from "../../../brain-life/dialogue-trace.mts";
+
+// Contract tests only. No CLI, gateway, subprocess, network, or real guard.
+const { bind, launch } = vi.hoisted(() => ({ bind: vi.fn(), launch: vi.fn() }));
+vi.mock("node:http", async (load) => ({ ...(await load()), createServer: bind }));
+vi.mock("node:child_process", async (load) => ({ ...(await load()), spawn: launch }));
+const question = "Who has the costumes?";
+const signal = new AbortController().signal;
+const reply = (result) => ({
+  text: JSON.stringify(result),
+  inputTokens: 7,
+  cachedTokens: 4,
+  outputTokens: 2,
+});
+const recall = { tool: "knowledge_recall", arguments: { question } };
+const ref = { documentId: "opaque", sourceType: "synthetic", sourceId: "stage" };
+const passage = "Félix kept the costumes.";
+const doc = { kind: "document", ref, document: { id: "opaque", content: passage } };
+const annotation = { documentId: "opaque", quote: passage };
+const read = { kind: "document.batch", items: [doc] };
+const annotated = {
+  kind: "annotate.batch",
+  items: [{ kind: "annotate.recorded", ref, ...annotation }],
+};
+const deps = { port: { requiresCitationRead: true } };
+const fetchMany = createFetchManyTool(deps);
+const tools = convertToolsToOpenAI([
+  recallTool({}, fetchMany, () => true),
+  createAnnotateManyTool(deps),
+]);
+const tool = (name, parameters = { type: "object" }) => ({
+  type: "function",
+  function: { name, description: name, parameters },
+});
+const initial = () => ({
+  model: MODEL,
+  messages: convertHistoryToOpenAI([], question, "Synthetic instructions"),
+  tools: [...tools, tool("knowledge_fetch"), tool("write_note"), tool("run_sql")],
+});
+function follow(req, response, result = read) {
+  const { message } = response.choices[0];
+  const receipt = {
+    role: "tool",
+    tool_call_id: message.tool_calls[0].id,
+    content: JSON.stringify(result),
+  };
+  return { ...req, messages: [...req.messages, message, receipt] };
+}
+
+it("replays a read and an annotation without passing evaluation metadata, unrelated tools or headers", async () => {
+  const model = vi.fn(puppet);
+  const session = dialogue(question, model);
+  const hidden = "unrelated answer key";
+  const start = { ...initial(), gold: hidden, headers: { Authorization: hidden } };
+  const first = await session.complete(start, signal);
+  const afterRead = follow(start, first);
+  const second = await session.complete(afterRead, signal);
+  expect(JSON.parse(second.choices[0].message.tool_calls[0].function.arguments)).toEqual({
+    annotations: [annotation],
+  });
+  const end = await session.complete(follow(afterRead, second, annotated), signal);
+  expect(end.choices[0].finish_reason).toBe("stop");
+  expect(session.rounds.map((r) => r.outcome)).toEqual([
+    "knowledge_recall",
+    "annotate_many",
+    "answer",
+  ]);
+  expect(session.done).toBe(true);
+  for (const [system, input] of model.mock.calls) {
+    expect(system).toContain("Synthetic instructions");
+    expect(system).toContain("knowledge_recall");
+    expect(input).toContain(question);
+    // The real citation description mentions SQL as a warning.
+    const names = JSON.parse(system.split("\n").at(-1)).map((t) => t.function.name);
+    expect(names).toEqual(["knowledge_recall", "annotate_many", "knowledge_fetch"]);
+    expect(system + input).not.toContain(hidden);
+  }
+  await expect(session.complete(start, signal)).rejects.toThrow();
+  expect(model).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  { tool: "run_sql", arguments: {} },
+  { tool: "knowledge_fetch", arguments: { editing: true, id: "page" } },
+  { tool: "fetch_many", arguments: {} },
+  { tool: "knowledge_recall", arguments: { question, limit: 9 } },
+  { tool: "knowledge_recall", arguments: { question, extra: "secret" } },
+  { ...recall, answer: "ambiguous" },
+  { answer: " " },
+  { answer: "valid", tool_calls: [] },
+])("refuses unavailable tools and malformed responses, retaining billed usage", async (result) => {
+  const model = vi.fn(async () => reply(result));
+  const session = dialogue(question, model);
+  await expect(session.complete(initial(), signal)).rejects.toThrow("translation");
+  await expect(session.complete(initial(), signal)).rejects.toThrow();
+  expect(model).toHaveBeenCalledOnce();
+  expect(session.rounds[0].usage).toEqual({ inputTokens: 7, cachedTokens: 4, outputTokens: 2 });
+});
+
+it("rejects other prompts, missing owner tools and a mismatched continuation before spending", async () => {
+  const model = vi.fn(async () => reply(recall));
+  const req = initial();
+  await expect(dialogue("Other", model).complete(req, signal)).rejects.toThrow();
+  await expect(
+    dialogue(question, model).complete({ ...req, tools: req.tools.slice(1) }, signal),
+  ).rejects.toThrow();
+  expect(model).not.toHaveBeenCalled();
+  const current = dialogue(question, model);
+  const next = follow(req, await current.complete(req, signal));
+  next.messages.at(-1).tool_call_id = "unknown";
+  await expect(current.complete(next, signal)).rejects.toThrow();
+  expect(model).toHaveBeenCalledOnce();
+});
+
+it("rechecks the guard before every call and preserves its status without disclosing output", async () => {
+  const guard = vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(80);
+  const reserve = vi.fn();
+  const model = vi.fn(async () => reply(recall));
+  const session = dialogue(question, model, guard, reserve);
+  const first = await session.complete(initial(), signal);
+  expect(first.usage).toMatchObject({
+    prompt_tokens: 11,
+    prompt_tokens_details: { cached_tokens: 4 },
+    completion_tokens: 2,
+  });
+  await expect(session.complete(follow(initial(), first), signal)).rejects.toThrow("guard");
+  expect(session.rounds[1]).toMatchObject({ number: 2, started: false, guardExit: 80 });
+  expect(guard).toHaveBeenCalledTimes(2);
+  expect(reserve).toHaveBeenCalledOnce();
+  expect(model).toHaveBeenCalledOnce();
+});
+
+it("stops before launch on interrupted guard, missing exit status, concurrent request or collision", async () => {
+  const model = vi.fn(async () => reply({ answer: "Done" }));
+  const c = new AbortController();
+  const cancel = async () => {
+    c.abort();
+    return 0;
+  };
+  await expect(dialogue(question, model, cancel).complete(initial(), c.signal)).rejects.toThrow(
+    "aborted",
+  );
+  await expect(
+    dialogue(question, model, async () => null).complete(initial(), signal),
+  ).rejects.toThrow("guard");
+  const reserve = () => {
+    throw Error("private path");
+  };
+  await expect(
+    dialogue(question, model, async () => 0, reserve).complete(initial(), signal),
+  ).rejects.toThrow("reservation");
+  expect(model).not.toHaveBeenCalled();
+  const session = dialogue(question, model);
+  const pending = session.complete(initial(), signal);
+  await expect(session.complete(initial(), signal)).rejects.toThrow();
+  await pending;
+  expect(model).toHaveBeenCalledOnce();
+});
+
+it("caps an endless function loop", async () => {
+  const model = vi.fn(async () => reply(recall));
+  const session = dialogue(question, model);
+  let req = initial();
+  for (let n = 0; n < MAX_ROUNDS; n++) req = follow(req, await session.complete(req, signal));
+  await expect(session.complete(req, signal)).rejects.toThrow("round-limit");
+  expect(model).toHaveBeenCalledTimes(MAX_ROUNDS);
+});
+
+it("requires an explicit live guard, correct mode, bounded subset and a manual environment", () => {
+  const ok = ["live", "/private/run", "next", "/safe/guard"];
+  expect(settings(ok, {})).toMatchObject({ mode: "live", cap: 1, guard: "/safe/guard" });
+  for (const marker of [{ CI: "1" }, { NODE_ENV: "test" }, { VITEST: "true" }])
+    expect(() => settings(ok, marker)).toThrow();
+  for (const args of [
+    ok.slice(0, 3),
+    [...ok.slice(0, 3), "relative"],
+    [...ok, "101"],
+    [...ok, "0"],
+    [...ok, "2", "extra"],
+    ["dry", "/private/run", "../answer"],
+  ])
+    expect(() => settings(args, {})).toThrow();
+});
+
+it("resumes without re-billing completed or interrupted questions or mixing manifests", () => {
+  const root = mkdtempSync(join(tmpdir(), "dialogue-contract-"));
+  const probes = ["one", "two", "three"].map((id) => ({ id, question }));
+  const open = (mode = "dry", rows = []) => journal(root, mode, rows, probes);
+  try {
+    const log = open();
+    expect(log.select("next", 1)).toEqual(["one"]);
+    log.reserve("one", 1);
+    log.reserve("one", 2);
+    expect(() => open().reserve("one", 1)).toThrow();
+    log.reserve("two", 1);
+    log.finish({
+      id: "two",
+      mode: "dry",
+      question,
+      rounds: [],
+      score: { required: 0 },
+      chatMs: 25,
+    });
+    expect(open().select("next", 10)).toEqual(["three"]);
+    expect(open().report()).toMatchObject({
+      finished: 1,
+      interrupted: ["one"],
+      interruptedReservations: 2,
+      unknownUsage: 2,
+      p50ChatMs: 25,
+      withEvidence: 0,
+    });
+    expect(statSync(join(root, "two.result.json")).mode & 0o077).toBe(0);
+    expect(() => open("live")).toThrow();
+    expect(() => open("dry", ["changed"])).toThrow();
+    expect(() => open().select("not-a-dev-question", 1)).toThrow();
+    chmodSync(root, 0o755);
+    expect(() => open()).toThrow();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const event = (name, payload) => ({
+  type: "agent." + name,
+  payload: { sessionId: "s", messageId: "m", ...payload },
+});
+const toolEvents = (tool, result) => [
+  event("tool.start", { tool, toolCallId: tool, args: {} }),
+  event("tool.result", { toolCallId: tool, durationMs: 2, result }),
+];
+const hits = toolEvents("search_many", {
+  kind: "search.batch",
+  items: [{ kind: "search.results", durationMs: 2, query: "costumes", results: [ref] }],
+});
+const reads = toolEvents("knowledge_recall", read);
+const citations = [
+  event("citation", { toolCallId: "annotate_many", ref, ...annotation }),
+  ...toolEvents("annotate_many", annotated),
+  event("citations.update", { added: [ref], removed: [] }),
+];
+const end = [
+  event("text.delta", { delta: "Check completed." }),
+  event("message.end", { stopReason: "end_turn" }),
+];
+function transcript(events) {
+  const encoded = new TextEncoder().encode(
+    events.map((e) => "id: 1\ndata: " + JSON.stringify(e) + "\n\n").join(""),
+  );
+  const stream = new ReadableStream({
+    start(controller) {
+      for (let i = 0; i < encoded.length; i += 19) controller.enqueue(encoded.slice(i, i + 19));
+      controller.close();
+    },
+  });
+  return traceDialogue(
+    stream.getReader(),
+    "s",
+    "m",
+    new Map([["opaque", { id: "doc", content: passage + " Later message." }]]),
+  );
+}
+
+it("separates search hits from delivered reads, accepted citations and literal coverage", async () => {
+  const anchor = [{ id: "doc", anchor: "Félix" }];
+  const other = event("text.delta", { sessionId: "other", delta: "Wrong session" });
+  const trace = await transcript([other, ...hits, ...reads, ...citations, ...end]);
+  expect(trace.answer).toBe("Check completed.");
+  expect(trace.steps[0].hits).toEqual(["doc"]);
+  expect(score(trace, anchor)).toMatchObject({
+    tools: 3,
+    toolMs: 6,
+    reads: 1,
+    found: 1,
+    quoted: 1,
+    completeQuotes: true,
+    answerGrade: null,
+  });
+  expect(score(trace, [{ id: "doc", anchor: "Later message." }])).toMatchObject({
+    found: 0,
+    quoted: 0,
+  });
+  expect(score(trace, [{ id: "other", anchor: "Félix" }])).toMatchObject({ found: 0, quoted: 0 });
+  expect(score(await transcript([...hits, ...end]), anchor)).toMatchObject({ reads: 0, cited: 0 });
+  expect(score(trace, [])).toMatchObject({ completeRead: null, completeQuotes: null });
+});
+
+it("refuses a citation without a read, a missing panel receipt, an unobserved quote and a broken stream", async () => {
+  await expect(transcript([...hits, ...citations, ...end])).rejects.toThrow();
+  await expect(transcript([...reads, ...citations.slice(0, -1), ...end])).rejects.toThrow();
+  await expect(
+    transcript([
+      ...reads,
+      event("citation", { toolCallId: "annotate_many", ref, ...annotation, quote: "kept" }),
+      ...citations.slice(1),
+      ...end,
+    ]),
+  ).rejects.toThrow();
+  await expect(
+    transcript([
+      ...reads,
+      event("citation", { toolCallId: "fake", ref, ...annotation, quote: "Later message." }),
+      ...end,
+    ]),
+  ).rejects.toThrow();
+  await expect(transcript([...reads])).rejects.toThrow();
+});
+
+it("translates the host's search and paging schemas only when offered", async () => {
+  const req = initial();
+  req.tools.push(...convertToolsToOpenAI([createSearchManyTool(deps), fetchMany]));
+  for (const call of [
+    { tool: "search_many", arguments: { queries: [{ query: "costumes" }] } },
+    { tool: "fetch_many", arguments: { documents: [{ documentId: "opaque", contentOffset: 8 }] } },
+  ]) {
+    const session = dialogue(question, async () => reply(call));
+    const response = await session.complete(req, signal);
+    const fn = response.choices[0].message.tool_calls[0].function;
+    expect(fn.name).toBe(call.tool);
+    expect(JSON.parse(fn.arguments)).toEqual(call.arguments);
+  }
+});
+
+it("runs the absolute guard without shell, arguments, output or ambient credentials", async () => {
+  expect(spawn).toBe(launch);
+  const child = new EventEmitter();
+  launch.mockReturnValueOnce(child);
+  expect(() => quotaGuard("relative", "/sandbox")).toThrow();
+  const checking = quotaGuard("/guard", "/sandbox")(signal);
+  const [command, args, opts] = launch.mock.calls.at(-1);
+  expect(command).toBe("/guard");
+  expect(args).toEqual([]);
+  expect(opts.shell).toBeFalsy();
+  expect(Object.keys(opts.env).sort()).toEqual(["HOME", "PATH"]);
+  expect(opts.stdio).toBe("ignore");
+  expect(opts.timeout).toBeGreaterThan(0);
+  child.emit("exit", 80);
+  expect(await checking).toBe(80);
+});
+
+it("admits a single authenticated conversation, keeping discovery, probes and retries free", async () => {
+  expect(createServer).toBe(bind);
+  const server = Object.assign(new EventEmitter(), {
+    listen: vi.fn((_port, _host, ready) => ready()),
+    address: () => ({ port: 17701 }),
+    close: (done) => done(),
+    closeAllConnections: vi.fn(),
+  });
+  bind.mockReturnValueOnce(server);
+  const model = vi.fn(async () => reply({ answer: "Checked." }));
+  const bridge = await openBridge(dialogue(question, model));
+  try {
+    expect(server.listen).toHaveBeenCalledWith(0, "127.0.0.1", expect.any(Function));
+    const [dispatch] = bind.mock.calls.at(-1);
+    const auth = { authorization: "Bearer " + bridge.backend.apiKey };
+    const post = (body, headers = auth) =>
+      new Promise((resolve) => {
+        const request = {
+          headers,
+          method: body ? "POST" : "GET",
+          url: body ? "/v1/chat/completions" : "/v1/models",
+          async *[Symbol.asyncIterator]() {
+            yield Buffer.from(JSON.stringify(body));
+          },
+        };
+        let status;
+        dispatch(
+          request,
+          Object.assign(new EventEmitter(), {
+            writeHead: (code) => {
+              status = code;
+            },
+            end: () => resolve(status),
+          }),
+        );
+      });
+    expect(await post()).toBe(200);
+    expect(await post(initial())).toBe(409);
+    bridge.arm(signal);
+    expect(await post(initial(), {})).toBe(403);
+    expect(await post(initial(), { ...auth, origin: "https://example.org" })).toBe(403);
+    expect(await post({ ...initial(), stream: true })).toBe(400);
+    expect(await post({ model: MODEL, messages: [{ content: "ping" }], max_tokens: 1 })).toBe(200);
+    expect(model).not.toHaveBeenCalled();
+    expect(await post(initial())).toBe(200);
+    expect(await post(initial())).toBe(409);
+    expect(model).toHaveBeenCalledOnce();
+  } finally {
+    await bridge.close();
+  }
+});
+
+const verdict = {
+  id: "case",
+  verdict: "correct",
+  action: "answer",
+  namesAlternatives: false,
+  asksWhich: false,
+  supported: true,
+  reason: "Matches the statement.",
+};
+
+async function sealed(mode = "live") {
+  const root = mkdtempSync(join(tmpdir(), "dialogue-judge-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const probe = { id: "case", kind: "history", question, gold: [{ id: "doc", anchor: "Félix" }] };
+  const log = journal(root, mode, [], [probe]);
+  const trace = await transcript([...reads, ...citations, ...end]);
+  trace.steps[0].args = { unrelated: "Unrelated tool instructions" };
+  trace.steps[0].reads.push({ id: "other", body: "Unrelated evidence" });
+  trace.answer = "Félix.\nThe handoff is still open.";
+  const rounds = [...trace.steps.map((s) => s.tool), "answer"].map((outcome, index) => ({
+    number: index + 1,
+    started: true,
+    outcome,
+  }));
+  for (const round of rounds) log.reserve(probe.id, round.number);
+  log.finish({
+    ...probe,
+    mode,
+    rounds,
+    trace,
+    score: score(trace, probe.gold),
+    chatMs: 354,
+    elapsedMs: 25_000,
+  });
+  const resumed = journal(root, "existing", [], [probe]);
+  const packet = assignment(resumed, probe, "Félix kept them. No handoff confirmed.");
+  return { log: resumed, packet, probe };
+}
+
+it("grades a sealed submission once with only the visible answer, accepted quote and same-case key", async () => {
+  const { log, packet } = await sealed();
+  const check = vi.fn(async () => 0);
+  const run = vi.fn(async () => reply(verdict));
+  await expect(gradeOnce(log, packet, run, check, signal)).rejects.toThrow();
+  dryGrade(log, packet);
+  await expect(
+    gradeOnce(log, { ...packet, input: "changed" }, run, check, signal),
+  ).rejects.toThrow();
+  expect(check).not.toHaveBeenCalled();
+  await expect(gradeOnce(log, packet, run, async () => 80, signal)).rejects.toThrow("80");
+  expect(run).not.toHaveBeenCalled();
+  await gradeOnce(log, packet, run, check, signal);
+  await expect(gradeOnce(log, packet, run, check, signal)).rejects.toThrow();
+  expect(check).toHaveBeenCalledOnce();
+  expect(run).toHaveBeenCalledOnce();
+  expect(JSON.parse(run.mock.calls[0][1])).toEqual({
+    id: "case",
+    question,
+    reference: "Félix kept them. No handoff confirmed.",
+    anchors: [{ source: "S1", anchor: "Félix" }],
+    reply: "Félix.\nThe handoff is still open.",
+    citations: [{ source: "S1", quote: passage }],
+  });
+  expect(gradeReport(log, [packet])).toMatchObject({
+    graded: 1,
+    correct: 1,
+    acceptedProof: 1,
+    input: 7,
+    cached: 4,
+    output: 2,
+  });
+  expect(log.report()).toMatchObject({
+    p50ChatMs: 354,
+    p95ChatMs: 354,
+    toolCalls: 2,
+    citations: 1,
+    toolCallsWithoutErrors: 2,
+  });
+});
+
+it("keeps answer disposition separate from grounding, including documented open states", async () => {
+  const { packet } = await sealed();
+  expect(evaluate(packet, verdict).correct).toBe(true);
+  expect(evaluate(packet, { ...verdict, action: "insufficient" }).correct).toBe(false);
+  expect(evaluate(packet, { ...verdict, supported: false })).toMatchObject({
+    correct: true,
+    strict: false,
+    acceptedProof: false,
+  });
+  expect(evaluate({ ...packet, allSourcesQuoted: false }, verdict)).toMatchObject({
+    grounded: true,
+    strict: false,
+    acceptedProof: false,
+  });
+  const clarify = { ...verdict, action: "clarify", asksWhich: true, namesAlternatives: true };
+  const ambiguous = { ...packet, kind: "ambiguous" };
+  expect(evaluate(ambiguous, clarify).correct).toBe(true);
+  for (const absent of ["asksWhich", "namesAlternatives"])
+    expect(evaluate(ambiguous, { ...clarify, [absent]: false }).correct).toBe(false);
+  const missing = { ...packet, kind: "absent", quoted: false };
+  const abstention = { ...verdict, action: "insufficient" };
+  expect(evaluate(missing, verdict).correct).toBe(false);
+  expect(evaluate(missing, abstention)).toMatchObject({
+    correct: true,
+    strict: true,
+    acceptedProof: null,
+  });
+  expect(evaluate({ ...missing, searched: false }, abstention)).toMatchObject({
+    correct: true,
+    strict: false,
+  });
+  for (const malformed of [
+    { ...verdict, id: "other" },
+    [verdict, verdict],
+    { ...verdict, extra: 1 },
+    { ...verdict, verdict: "unknown" },
+  ])
+    expect(() => evaluate(packet, malformed)).toThrow();
+});
+
+it("refuses paid judgment of a puppet run or a modified result", async () => {
+  const { packet, log } = await sealed("dry");
+  const run = vi.fn();
+  dryGrade(log, packet);
+  await expect(gradeOnce(log, packet, run, async () => 0, signal)).rejects.toThrow();
+  const path = log.file("case", "result");
+  const edited = readPrivate(path);
+  edited.trace.answer = "Changed";
+  writeFileSync(path, JSON.stringify(edited));
+  expect(() => log.captured("case")).toThrow();
+  expect(run).not.toHaveBeenCalled();
+});
+
+it("keeps an interrupted judgment visible and never retries its reservation", async () => {
+  const { log, packet } = await sealed();
+  dryGrade(log, packet);
+  writeFileSync(log.file(packet.key.id, "grade-attempt"), JSON.stringify(packet.key), {
+    mode: 0o600,
+    flag: "wx",
+  });
+  const run = vi.fn();
+  await expect(gradeOnce(log, packet, run, async () => 0, signal)).rejects.toThrow();
+  expect(run).not.toHaveBeenCalled();
+  expect(gradeReport(log, [packet])).toMatchObject({
+    calls: 1,
+    ungraded: 1,
+    interrupted: 1,
+    unknownUsage: 1,
+  });
+});
+
+it.each(["model", "invalid-grade"])("accounts for %s failures without retry", async (failure) => {
+  const { log, packet } = await sealed();
+  const run = vi.fn(async () => {
+    if (failure === "model") throw Error("private diagnostic");
+    return reply({ ...verdict, id: "wrong" });
+  });
+  dryGrade(log, packet);
+  expect(await gradeOnce(log, packet, run, async () => 0, signal)).toBe(failure);
+  await expect(gradeOnce(log, packet, run, async () => 0, signal)).rejects.toThrow();
+  expect(run).toHaveBeenCalledOnce();
+  expect(gradeReport(log, [packet])).toMatchObject({
+    graded: 0,
+    ungraded: 1,
+    failures: 1,
+    unknownUsage: failure === "model" ? 1 : 0,
+  });
+  expect(JSON.stringify(readPrivate(log.file("case", "grade-result")))).not.toMatch(
+    /private diagnostic|wrong/,
+  );
+});

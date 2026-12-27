@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { recordRouteOutcomes } from "./route-outcomes.js";
 import { KnowledgeStorageError, type SaveKnowledgeNodeInput } from "./types.js";
 import type Database from "better-sqlite3";
 
@@ -136,6 +137,7 @@ export function recordAcceptedClaimMaintenance(
         `INSERT INTO knowledge_claim_outcomes(batch_id,node_id,input_fingerprint,claim_id,input_claim_revision,result_claim_revision,status)
       VALUES(?,?,?,?,0,?,'changed')`,
       ).run(identity.batchId, identity.nodeId, identity.inputFingerprint, id, revision);
+  recordRouteOutcomes(db, input, acceptedRevision);
   // A page write cannot silently refresh an untouched eligible assertion merely
   // because the caller supplied a new document-wide input-version map: a claim
   // still pending whose recorded versions this write moved is stale until it

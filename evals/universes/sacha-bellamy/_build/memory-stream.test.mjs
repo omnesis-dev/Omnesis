@@ -23,7 +23,7 @@ it("keeps the static and dated question banks complete with no shared evidence a
   const sources = [new Set(), new Set()];
   for (const [prefix, bank, sizes, anchors] of [
     ["", probes, [100, 28], 301],
-    ["stream-", stream.streamQuestions, [87, 33], 230],
+    ["stream-", stream.streamQuestions, [87, 33], 238],
   ]) {
     let total = 0;
     const byQuestion = new Map();
@@ -51,6 +51,28 @@ it("keeps the static and dated question banks complete with no shared evidence a
   }
   expect(sources[0].intersection(sources[1]).size).toBe(0);
   expect(() => questions("stream")).toThrow(/Unknown/);
+});
+
+it("requires the visible records that connect names, locations and changes in the development stream", () => {
+  const dev = questions("stream-dev");
+  expect(dev.flatMap((p) => p.evidence)).toHaveLength(173);
+  const docs = new Map(stream.streamDocuments.map((d) => [d.id, d]));
+  for (const p of dev) {
+    expect(new Set(p.evidence.map((e) => e.key)).size, p.id).toBe(p.evidence.length);
+    for (const e of p.evidence) {
+      const body = docs.get(e.key).body;
+      expect(body.split(e.anchor).length, p.id).toBe(2);
+    }
+  }
+  const titles = (id) =>
+    dev.find((p) => p.id === id).evidence.map(({ key }) => docs.get(key).title);
+  for (const id of ["068ed01dd996a3", "b45d284900960f", "a6eb2222da8485"])
+    expect(titles(id)).toContain("A stop past the depot");
+  expect(titles("4bbad784123f33").filter((title) => title === "Building group")).toHaveLength(2);
+  expect(titles("6ceeec24e15f98")).toContain("Rafi");
+  expect(titles("a6f56ba2f7082c")).toContain("Hose test");
+  expect(titles("4cd44920bffe68")).toContain("Changement de salle de cours");
+  expect(titles("2f85f7ff60e4d1")).toContain("Spec review");
 });
 
 it("resolves every static anchor to its actual episode body or native source row", () => {

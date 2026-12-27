@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  readdirSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { episodes } from "./cases.js";
+import { database, populate } from "./replay.mjs";
+import { selectPool } from "./gateway.mjs";
+import { questions } from "./stream-replay.mjs";
+import { expected } from "./recall.mjs";
+import { MAX_ROUNDS, MODEL, type Round } from "./dialogue-protocol.mjs";
+import type { Trace, score } from "./dialogue-trace.mjs";
+
+export function snapshot() {
+  const db = database();
+  try {
+    const replay = populate(db, episodes, true);
+    const rows = selectPool(db);
+    const probes = questions("dev").map((p) => ({
+      id: p.id,
+      question: p.question,
+      kind: p.kind,
+      gold: expected(replay, p),
+    }));
+    const records = new Map(rows.map((row) => [row.id, row.content]));
+    if (probes.some((probe) => probe.gold.some((g) => !records.get(g.id)?.includes(g.anchor))))
+      throw Error("Development evidence missing from the static pool");
+    return { rows, probes };
+  } finally {
+    db.close();
+  }
+}
+
+export function settings(argv: string[], env: NodeJS.ProcessEnv) {
+  const [mode, root, selector, ...args] = argv;
+  if (
+    (mode !== "dry" && mode !== "live") ||
+    !root ||
+    !isAbsolute(root) ||
+    !selector ||
+    !/^[a-zA-Z0-9_-]+$/.test(selector) ||
+    env.CI ||
+    env.VITEST ||
+    env.NODE_ENV === "test"
+  )
+    throw Error(
+      "Expected manual dry|live /private/directory id|next [absolute-guard-for-live] [case-limit]",
+    );
+  const guard = mode === "live" ? args.shift() : undefined;
+  if (mode === "live" && (!guard || !isAbsolute(guard)))
+    throw Error("Live runs require an absolute quota guard");
+  const [cap = "1"] = args;
+  if (args.length > 1 || !/^(?:[1-9]\d?|100)$/.test(cap) || (selector !== "next" && cap !== "1"))
+    throw Error("Expected one id or next with an explicit limit of 1–100");
+  return { mode, root, selector, guard, cap: Number(cap) } as const;
+}
+
+type Mode = ReturnType<typeof settings>["mode"];
+export interface Result {
+  id: string;
+  mode: Mode;
+  kind: string;
+  question: string;
+  rounds: Round[];
+  elapsedMs: number;
+  failure?: string;
+  chatMs?: number;
+  trace?: Trace;
+  score?: ReturnType<typeof score>;
+}
+export const digest = (data: unknown) =>
+  createHash("sha256").update(JSON.stringify(data)).digest("hex");
+export const write = (path: string, value: unknown) =>
+  writeFileSync(path, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+export function readPrivate(path: string): unknown {
+  const stat = lstatSync(path);
+  if (
+    !stat.isFile() ||
+    stat.nlink !== 1 ||
+    stat.uid !== process.getuid?.() ||
+    stat.mode & 0o077 ||
+    stat.size > 8 * 1024 * 1024
+  )
+    throw Error("Invalid private dialogue artifact");
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw Error("Unreadable private dialogue artifact");
+  }
+}
+
+// Reserve BEFORE the first CLI turn. An interrupted paid case cannot become
+// an invisible retry. Resume skips it and reports it separately from results.
+export function journal(
+  root: string,
+  requested: Mode | "existing",
+  rows: unknown,
+  questions: Array<{ id: string; question: string }>,
+) {
+  root = resolve(root);
+  const repo = resolve(import.meta.dirname, "../..");
+  if (root === repo || root.startsWith(repo + sep))
+    throw Error("Use private scratch outside the checkout");
+  if (!existsSync(root)) {
+    if (requested === "existing") throw Error("No captured dialogue");
+    if (realpathSync(dirname(root)) !== dirname(root))
+      throw Error("Expected a canonical scratch path");
+    mkdirSync(root, { mode: 0o700 });
+  }
+  const stat = lstatSync(root);
+  if (
+    !stat.isDirectory() ||
+    stat.uid !== process.getuid?.() ||
+    stat.mode & 0o077 ||
+    realpathSync(root) !== root
+  )
+    throw Error("Use a private directory owned by the caller");
+  const ids = questions.map((q) => q.id);
+  if (
+    !ids.length ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !/^[a-zA-Z0-9_-]+$/.test(id))
+  )
+    throw Error("Invalid question ids");
+  const path = join(root, "dialogue.json");
+  const mode = requested === "existing" ? (readPrivate(path) as { mode: unknown }).mode : requested;
+  if (mode !== "dry" && mode !== "live") throw Error("Bad run mode");
+  const manifest = {
+    format: 2,
+    mode,
+    model: MODEL,
+    maxRounds: MAX_ROUNDS,
+    split: "dev",
+    pool: digest(rows),
+    questions: digest(questions),
+    ids,
+  };
+  if (!existsSync(path)) {
+    if (readdirSync(root).length) throw Error("Expected new scratch or an existing dialogue run");
+    write(path, manifest);
+  }
+  if (digest(readPrivate(path)) !== digest(manifest)) throw Error("Incompatible dialogue run");
+  const file = (id: string, suffix: string) => {
+    if (!ids.includes(id) || !/^[a-z0-9-]+$/.test(suffix))
+      throw Error("Unknown development question");
+    return join(root, id + "." + suffix + ".json");
+  };
+  // Detect drift between capture, dry judging and paid judging. The
+  // scratch directory is trusted, owner-private storage, not an identity.
+  const seal = (result: Result) => digest([manifest, result]);
+  const captured = (id: string) => {
+    const { hash, ...result } = readPrivate(file(id, "result")) as Result & { hash: string };
+    if (
+      !existsSync(file(id, "attempt")) ||
+      result.id !== id ||
+      result.mode !== mode ||
+      result.question !== questions.find((q) => q.id === id)?.question ||
+      hash !== seal(result)
+    )
+      throw Error("Changed or foreign dialogue");
+    return result;
+  };
+  return {
+    mode,
+    file,
+    captured,
+    select(selector: string, cap: number) {
+      if (selector !== "next" && !ids.includes(selector))
+        throw Error("Unknown development question");
+      return ids
+        .filter(
+          (id) =>
+            (selector === "next" || id === selector) &&
+            !existsSync(file(id, "attempt")) &&
+            !existsSync(file(id, "result")),
+        )
+        .slice(0, cap);
+    },
+    reserve(id: string, round: number) {
+      write(file(id, round === 1 ? "attempt" : "round-" + round), {
+        id,
+        round,
+        at: new Date().toISOString(),
+      });
+    },
+    finish(result: Result) {
+      write(file(result.id, "result"), { ...result, hash: seal(result) });
+    },
+    report() {
+      const finished: Result[] = [];
+      const interrupted: string[] = [];
+      let reserved = 0;
+      for (const id of ids) {
+        if (existsSync(file(id, "result"))) {
+          finished.push(captured(id));
+        } else if (existsSync(file(id, "attempt"))) {
+          interrupted.push(id);
+          reserved++;
+          for (let i = 2; i <= MAX_ROUNDS; i++) if (existsSync(file(id, "round-" + i))) reserved++;
+        }
+      }
+      const rounds = finished.flatMap((r) => r.rounds).filter((r) => r.started);
+      const scored = finished.flatMap((r) => (r.score ? [r.score] : []));
+      const steps = finished.flatMap((r) => r.trace?.steps ?? []);
+      const sorted = finished
+        .flatMap((r) => (r.chatMs === undefined ? [] : [r.chatMs]))
+        .sort((a, b) => a - b);
+      const quantile = (p: number) => sorted[Math.ceil(sorted.length * p) - 1] ?? null;
+      return {
+        mode,
+        available: ids.length,
+        attempted: finished.length + interrupted.length,
+        finished: scored.length,
+        toolCalls: steps.length,
+        toolCallsWithoutErrors: steps.filter((s) => !s.errors.length).length,
+        toolErrors: steps.flatMap((s) => s.errors).length,
+        toolMs: steps.reduce((n, s) => n + s.ms, 0),
+        reads: steps.reduce((n, s) => n + s.reads.length, 0),
+        citations: finished.reduce((n, r) => n + (r.trace?.citations.length ?? 0), 0),
+        failures: finished.filter((r) => r.failure).map((r) => r.id),
+        interrupted,
+        calls: rounds.length,
+        modelMs: rounds.reduce((sum, r) => sum + (r.ms ?? 0), 0),
+        guardMs: finished.flatMap((r) => r.rounds).reduce((sum, r) => sum + (r.guardMs ?? 0), 0),
+        interruptedReservations: reserved,
+        unknownUsage: reserved + rounds.filter((r) => !r.usage).length,
+        input: rounds.reduce((n, r) => n + (r.usage?.inputTokens ?? 0), 0),
+        cached: rounds.reduce((n, r) => n + (r.usage?.cachedTokens ?? 0), 0),
+        output: rounds.reduce((n, r) => n + (r.usage?.outputTokens ?? 0), 0),
+        p50ChatMs: quantile(0.5),
+        p95ChatMs: quantile(0.95),
+        timedChats: sorted.length,
+        withEvidence: scored.filter((s) => s.required).length,
+        completeRead: scored.filter((s) => s.completeRead).length,
+        completeQuotes: scored.filter((s) => s.completeQuotes).length,
+      };
+    },
+  };
+}

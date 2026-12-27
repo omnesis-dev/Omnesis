@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { brainSourceInclusionSql } from "../source-exclusion.js";
+import { brainSourceInclusionSql, excludedDocumentIds } from "../source-exclusion.js";
 import { OPEN_LOOP_SOURCE_ID, OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-source/source-meta.js";
 import { getKnowledgeNode, knowledgeNodeFence } from "./storage.js";
 import { assertCandidateGrounded } from "./discovery.js";
@@ -642,6 +642,7 @@ export function createOrganizationCohort(
     intervalMs: number;
     retryMs: number;
     subjectIntervalMs?: number;
+    excludedSources?: readonly string[];
   },
   now: number,
 ): boolean {
@@ -661,6 +662,8 @@ export function createOrganizationCohort(
     if (
       entries.length < 2 ||
       entries.length > 8 ||
+      excludedDocumentIds(db, input.excludedSources ?? [], Object.keys(input.sourceVersions)).size >
+        0 ||
       input.inputFingerprint !== fingerprint(input.sourceVersions) ||
       (input.publicationRetry && (!retry || subject !== retry.subjectLoopId)) ||
       hasActiveCohort(db) ||
@@ -779,6 +782,7 @@ export function completeOrganizationCohortResult(
     retryAt: number;
     /** Trusted run search observation; never a model-supplied completion field. */
     retrievalBoundary?: string;
+    excludedSources?: readonly string[];
   },
   now: number,
 ): OrganizationCompletionResult {
@@ -796,7 +800,7 @@ export function completeOrganizationCohortResult(
       (input.outcome !== "organized" &&
         ((input.targetIds?.length ?? 0) > 0 ||
           Object.keys(input.targetVersions ?? {}).length > 0)) ||
-      !isOrganizationCohortCurrent(db, cohort) ||
+      !isOrganizationCohortCurrent(db, cohort, input.excludedSources) ||
       (input.outcome === "organized" && !input.targetIds?.length)
     )
       return { accepted: false, reason: "snapshot" };
@@ -893,8 +897,10 @@ export function getOrganizationCohortForBatch(
 export function isOrganizationCohortCurrent(
   db: Database.Database,
   cohort: OrganizationCohort,
+  excludedSources: readonly string[] = [],
 ): boolean {
   return (
+    !excludedDocumentIds(db, excludedSources, Object.keys(cohort.sourceVersions)).size &&
     cohort.inputFingerprint === fingerprint(cohort.sourceVersions) &&
     Object.entries(cohort.sourceVersions).every(([id, revision]) => current(db, id, revision))
   );

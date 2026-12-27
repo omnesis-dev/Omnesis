@@ -521,12 +521,12 @@ test.each(["current", "pre-cue"])(
     UPDATE knowledge_cue_pending SET ticket=9000;
     INSERT INTO knowledge_cues VALUES('foreign-hash','archive');
     INSERT INTO knowledge_discovery_targets VALUES('doc-invented','fixture','archive',100);
-    INSERT INTO knowledge_routing_hints VALUES('doc-invented','fixture','archive',1,'contents','foreign-hint');
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('doc-invented','fixture','archive',1,'contents','foreign-hint');
   `);
     if (schema === "pre-cue") {
       source.exec(removeCueTables);
       source.exec(
-        "DELETE FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues'",
+        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes')",
       );
     }
     const options = closeFixtureInputs();
@@ -555,18 +555,27 @@ test.each(["current", "pre-cue"])(
   },
 );
 
-test.each(["partial", "marked complete"])("refuses a damaged cue schema (%s)", (condition) => {
-  if (condition === "partial") {
-    source.exec("DROP TABLE knowledge_routing_hints");
-    source.exec(
-      "DELETE FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues'",
-    );
-  } else source.exec(removeCueTables);
-  const options = closeFixtureInputs();
-  expect(() => inspectRestoredMainDatabase(options)).toThrow("schema is incomplete");
-  expect(() => reconcileRestoredMainDatabase(options)).toThrow("could not be reconciled");
-  expect(existsSync(options.destinationPath)).toBe(false);
-});
+test.each(["partial", "marked complete", "pair upgrade only"])(
+  "refuses a damaged cue schema (%s)",
+  (condition) => {
+    if (condition === "partial") {
+      source.exec("DROP TABLE knowledge_routing_hints");
+      source.exec(
+        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes')",
+      );
+    } else {
+      source.exec(removeCueTables);
+      if (condition === "pair upgrade only")
+        source.exec(
+          "DELETE FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues'",
+        );
+    }
+    const options = closeFixtureInputs();
+    expect(() => inspectRestoredMainDatabase(options)).toThrow("schema is incomplete");
+    expect(() => reconcileRestoredMainDatabase(options)).toThrow("could not be reconciled");
+    expect(existsSync(options.destinationPath)).toBe(false);
+  },
+);
 
 test("real source-owned conversation seals and temporal epochs are rebuilt with fresh local authority", () => {
   const record: ConversationRecord = {

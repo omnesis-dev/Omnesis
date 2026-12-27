@@ -862,6 +862,7 @@ export function finishKnowledgeBatch(
   batchId: string,
   now: number,
   runId?: string,
+  excludedSources: readonly string[] = [],
 ): boolean {
   return db.transaction(() => {
     const pending = db
@@ -869,7 +870,9 @@ export function finishKnowledgeBatch(
         "SELECT 1 FROM knowledge_frontier WHERE batch_id=? AND status IN ('pending','offered','deferred') LIMIT 1",
       )
       .get(batchId);
-    if (pending || pendingCandidateDecisions(db, batchId).length) return false;
+    // Do not settle or delete hidden candidates. Their existing retry deadline
+    // becomes eligible again when all supporting sources are readable.
+    if (pending || pendingCandidateDecisions(db, batchId, excludedSources).length) return false;
     // Cohort metadata may have been erased by privacy cleanup while a frontier
     // call awaited another writer slice. A missing decision must never settle it.
     const required = db

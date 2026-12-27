@@ -1,0 +1,366 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import "./synth-env.js";
+import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  BrainBench,
+  call,
+  compressCognitionCadences,
+  email,
+  note,
+  preserveCurrentOwner,
+  ref,
+} from "./brain-bench/index.js";
+import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
+
+compressCognitionCadences();
+
+const page = "canoe-freight";
+const title = "Canoe freight handover";
+const dispatch = "synthetic:dispatch";
+const excluded = "synthetic:practice";
+const request = email({
+  externalId: "canoe-request",
+  title: "FRT629 dispatch request",
+  content: "The canoe trailer is booked provisionally for the east dock, pending assignment.",
+  sourceId: dispatch,
+  providerId: dispatch,
+});
+const checklist = note({
+  externalId: "canoe-kit",
+  title: "FRT629 equipment list",
+  content: "At handover the paddles travel separately in the mesh bag.",
+});
+const rehearsal = note({
+  externalId: "practice-message",
+  title: "FRT629 dispatch rehearsal",
+  content: "Cancelled for the dry run. Leave the trailer in the gravel yard.",
+  sourceId: excluded,
+  providerId: excluded,
+});
+const changed = "Dispatch confirmed the west dock instead of the provisional east dock for FRT629.";
+const placementAssessment = {
+  status: "standalone",
+  reason: "No other freight page in the library.",
+};
+const route = z.array(
+  z.object({
+    sourceId: z.string(),
+    claimId: z.literal("dock"),
+    reason: z.literal("open_question"),
+  }),
+);
+let bench: BrainBench;
+const originals = new Map<string, { id: string; version: string }>();
+const packing = (id: string) =>
+  `<claim id="packing" refs="source:${id}">The paddles travel separately in the mesh bag.</claim>`;
+
+// No source plan names a target. Only the engine can bring the page back
+// with a claim-level reason and the new original needed to revise it.
+const maintain = knowledgePuppet({
+  maxRevisionConflictRetries: 1,
+  plan(item, ctx, steps) {
+    if (item.source) {
+      originals.set(item.source.title, {
+        id: item.source.id,
+        version: item.source.sourceRevision ?? item.source.contentHash,
+      });
+      return { calls: [] };
+    }
+    if (item.id !== page || !item.node) return preserveCurrentOwner(item, ctx, steps);
+    const list = call("knowledge_list", { kind: "wiki" });
+    const review = { inputFingerprint: item.inputFingerprint, placementAssessment };
+    const reply = route.safeParse(item.reconciliation).data?.[0];
+    if (!reply || item.node.markdown.includes(changed)) {
+      return {
+        calls: [
+          list,
+          call("knowledge_save", {
+            ...review,
+            node: {
+              id: page,
+              kind: "wiki",
+              title,
+              expectedRevision: item.node.revision,
+              markdown: item.node.markdown,
+              inputVersions: item.inputVersions,
+            },
+          }),
+        ],
+      };
+    }
+    const prior = originals.get(request.title)!.id;
+    const retried = steps.some((step) => step.name === "knowledge_edit");
+    return {
+      calls: [
+        list,
+        call("knowledge_reference", { ref: "source:" + prior }),
+        call("knowledge_reference", { ref: "source:" + reply.sourceId }),
+        call("knowledge_edit", {
+          ...review,
+          node: {
+            id: page,
+            // A conflicting explicit version must fail. Only after reacquiring
+            // the frontier may the puppet rely on its fresh editing receipt.
+            ...(retried ? {} : { expectedRevision: item.node.revision + 1 }),
+            edits: [
+              {
+                op: "replace_claim",
+                claimId: "dock",
+                markdown: `<claim id="dock" refs="source:${prior} source:${reply.sourceId}">${changed}</claim>`,
+              },
+            ],
+          },
+        }),
+      ],
+    };
+  },
+  organize(cohort) {
+    const booking = originals.get(request.title)!;
+    const kit = originals.get(checklist.title)!;
+    if (![booking, kit].every((doc) => cohort.sourceIds.includes(doc.id))) return { calls: [] };
+    return {
+      calls: [
+        call("fetch_many", { documents: cohort.sourceIds.map((documentId) => ({ documentId })) }),
+        call("knowledge_list", { kind: "wiki" }),
+        call("knowledge_candidates", {}),
+        call("knowledge_propose_page", {
+          title,
+          identityKey: page,
+          scope: "Trailer assignment and gear packing for canoe freight.",
+          evidenceVersions: { [booking.id]: booking.version, [kit.id]: kit.version },
+        }),
+        call("knowledge_save", {
+          candidateId: ref("knowledge_propose_page", "id"),
+          creationAssessment: {
+            reason: "The dispatch request and kit list describe one handover.",
+            relatedPageIds: [],
+          },
+          node: {
+            id: page,
+            kind: "wiki",
+            title,
+            expectedRevision: 0,
+            markdown: [
+              `<claim id="dock" refs="source:${booking.id}">The east dock is provisional for FRT629, pending assignment.</claim>`,
+              packing(kit.id),
+            ].join("\n\n"),
+            inputVersions: {
+              ["source:" + booking.id]: booking.version,
+              ["source:" + kit.id]: kit.version,
+            },
+          },
+        }),
+      ],
+    };
+  },
+  organizationOutcome(cohort) {
+    if (!cohort.sourceIds.includes(originals.get(request.title)!.id))
+      return { outcome: "no_page", reasonCode: "insufficient_shared_context" };
+    return {
+      outcome: "organized",
+      reasonCode: "new_context_published",
+      targetIds: [page],
+      targetVersions: { [page]: 1 },
+    };
+  },
+});
+
+function pageState() {
+  return bench.sql
+    .prepare<[string], { revision: number; markdown: string }>(
+      "SELECT revision,markdown FROM knowledge_nodes WHERE id=?",
+    )
+    .get(page)!;
+}
+
+beforeAll(async () => {
+  bench = await BrainBench.start({
+    experimental: true,
+    labFeatures: { brain: true, tasks: false, watches: false },
+    syncSources: false,
+    entailment: "accept-all",
+    decision: {
+      policy: (request) =>
+        Object.fromEntries(
+          Object.entries(request.questions).map(([key, question]) => {
+            if (question.type !== "score") throw new Error(`Unexpected decision ${key}`);
+            const source = (request.state as { source?: { title?: string } }).source;
+            const low = key === "discovery" && source?.title?.startsWith("Notice");
+            return [
+              key,
+              {
+                type: "score" as const,
+                score: low ? 0 : question.criteria.length - 1,
+                confidence: 1,
+              },
+            ];
+          }),
+        ),
+    },
+    brain: {
+      excludedSources: [excluded],
+      bootstrap: { enabled: false },
+      workerConcurrency: 1,
+      derivationBarrier: "0s",
+      knowledge: { soonDelay: "1s", routineDelay: "5s" },
+    },
+    behaviors: {
+      dynamic(ctx, steps) {
+        const turn = maintain(ctx, steps);
+        if (turn?.kind !== "tool" || turn.name !== "knowledge_discovery_complete") return turn;
+        // A mistaken judgement cannot suppress a routed correction.
+        const reply = originals.get("Notice FRT629");
+        const review = reply && turn.args.id === "source:" + reply.id ? "unchanged" : "use";
+        return { ...turn, args: { ...turn.args, review } };
+      },
+    },
+  });
+  await bench.pushAll([request, rehearsal, checklist]);
+  await expect
+    .poll(
+      () =>
+        bench.sql
+          .prepare("SELECT 1 FROM knowledge_organization_cohorts WHERE status='completed' LIMIT 1")
+          .get(),
+      { timeout: 120_000 },
+    )
+    .toBeDefined();
+  await bench.drainUntilQuiet();
+}, 300_000);
+
+afterAll(async () => {
+  await bench?.destroy();
+}, 60_000);
+
+it("publishes a chronological comparison with Tasks off and an excluded lookalike", async () => {
+  const expected = [
+    await bench.docId(request.externalId),
+    await bench.docId(checklist.externalId),
+  ].sort();
+  const hidden = await bench.docId(rehearsal.externalId);
+  const cohort = bench.sql
+    .prepare<[], { runId: string; subject: string | null }>(
+      `SELECT b.run_id AS runId, c.subject_loop_id AS subject FROM knowledge_organization_cohorts c
+     JOIN knowledge_batches b ON b.id=c.batch_id WHERE c.status='completed'`,
+    )
+    .get()!;
+  expect(cohort.subject).toBeNull();
+  const steps = await bench.obs.executedTools(cohort.runId);
+  const offer = steps.find((step) => step.tool === "knowledge_next_frontier")!.result?.data;
+  const view = z
+    .object({
+      items: z.array(z.object({ source: z.object({ id: z.string() }) })),
+      compareSources: z.array(z.array(z.string())),
+      organization: z.object({ sourceIds: z.array(z.string()), subject: z.undefined().optional() }),
+    })
+    .parse(offer);
+  expect(view.organization.sourceIds.sort()).toEqual(expected);
+  expect(view.items.map((item) => item.source.id).sort()).toEqual(expected);
+  expect(view.compareSources.map((ids) => ids.sort())).toEqual([expected]);
+  for (const id of expected)
+    expect(
+      steps.find(
+        (step) => step.tool === "knowledge_discovery_complete" && step.args.id === "source:" + id,
+      )?.args.review,
+    ).toBe("use");
+  expect(JSON.stringify(steps)).not.toContain(hidden);
+  expect(JSON.stringify(steps)).not.toContain("gravel yard");
+  expect(await bench.obs.runsForSource(hidden)).toEqual([]);
+  expect(steps.find((step) => step.tool === "knowledge_organization_complete")?.args).toMatchObject(
+    { outcome: "organized", targetIds: [page] },
+  );
+  expect(pageState().markdown).toContain("pending assignment");
+}, 90_000);
+
+it("reopens the right claim before filtering, retries a conflict and stops routing after exclusion", async () => {
+  const before = pageState();
+  async function notice(code: string, key: string, body: string) {
+    const doc = email({ externalId: key, title: "Notice " + code, content: body });
+    await bench.push(doc);
+    const id = await bench.docId(key);
+    await expect
+      .poll(
+        () =>
+          bench.sql
+            .prepare(
+              "SELECT 1 FROM knowledge_discovery_coverage WHERE subject_id=? AND phase='interpretation'",
+            )
+            .get(id),
+        { timeout: 90_000 },
+      )
+      .toBeDefined();
+    await bench.drainUntilQuiet();
+    return id;
+  }
+  const verdict = bench.sql.prepare<[string], { score: number }>(
+    "SELECT score FROM knowledge_decisions WHERE purpose='discovery' AND node_id=?",
+  );
+  const targets = bench.sql.prepare<[string], { node_id: string }>(
+    "SELECT node_id FROM knowledge_discovery_targets WHERE source_id=?",
+  );
+  const unrelated = await notice("FRT630", "other-trailer", "Confirmed for the west dock.");
+  expect(verdict.get("source:" + unrelated)).toEqual({ score: 0 });
+  expect(targets.all(unrelated)).toEqual([]);
+  expect(pageState()).toEqual(before);
+
+  const answer = await notice("FRT629", "trailer-assigned", "Confirmed for the west dock.");
+  expect(verdict.get("source:" + answer)).toBeUndefined();
+  const run = await bench.obs.interpretationForSource(answer);
+  const steps = await bench.obs.executedTools(run.id);
+  expect(
+    steps.find(
+      (step) => step.tool === "knowledge_discovery_complete" && step.args.id === "source:" + answer,
+    )?.args,
+  ).toMatchObject({ targets: [], review: "unchanged" });
+  expect(readFileSync(bench.harness.getGatewayLogPath(), "utf8")).toContain(
+    "Source review label=unchanged targets=0",
+  );
+  const edits = steps.filter((step) => step.tool === "knowledge_edit");
+  expect(edits.map((step) => step.result?.code ?? step.result?.kind)).toEqual([
+    "revision_conflict",
+    "structured",
+  ]);
+  const retry = steps.slice(steps.indexOf(edits[0]!) + 1, steps.indexOf(edits[1]!));
+  expect(
+    retry.find((step) => step.tool === "knowledge_next_frontier")?.result?.data?.items,
+  ).toContainEqual(
+    expect.objectContaining({
+      id: page,
+      reconciliation: [{ sourceId: answer, claimId: "dock", reason: "open_question" }],
+    }),
+  );
+  expect(retry.find((step) => step.tool === "knowledge_fetch")?.args).toMatchObject({
+    id: page,
+    editing: true,
+  });
+  const revised = pageState();
+  expect(revised.markdown).toContain(changed);
+  expect(revised.markdown).toContain(packing(await bench.docId(checklist.externalId)));
+  expect(revised.markdown).not.toContain("pending assignment");
+  expect(
+    bench.sql
+      .prepare<[string], { id: string }>(
+        "SELECT target_id AS id FROM knowledge_dependencies WHERE node_id=? AND claim_id='dock' AND target_kind='source' ORDER BY target_id",
+      )
+      .all(page)
+      .map((row) => row.id),
+  ).toEqual([answer, await bench.docId(request.externalId)].sort());
+  expect(
+    bench.sql
+      .prepare("SELECT markdown FROM knowledge_revisions WHERE node_id=? AND revision=?")
+      .get(page, before.revision),
+  ).toEqual({ markdown: before.markdown });
+
+  // Excluding one of two supporting accounts leaves history intact. A
+  // subsequent permitted original still goes through normal discovery.
+  await bench.patchConfig({ brain: { excludedSources: [excluded, dispatch] } });
+  const blocked = await notice("FRT629", "trailer-withdrawn", "Cancelled.");
+  expect(verdict.get("source:" + blocked)).toEqual({ score: 0 });
+  expect(targets.all(blocked)).toEqual([]);
+  expect(await bench.obs.runsForSource(blocked)).toEqual([]);
+  expect(pageState()).toEqual(revised);
+}, 360_000);

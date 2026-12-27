@@ -13,7 +13,9 @@ import {
   packet,
   deltaContext,
   author,
-  changeSchema,
+  changeSchema as originalSchema,
+  reviewSchema,
+  separateReview,
   type Library,
 } from "./wiki-state.mjs";
 
@@ -26,10 +28,12 @@ if (
   !isAbsolute(root) ||
   !Number.isInteger(i) ||
   !dates[i] ||
-  !["full", "compact", "audit", "delta"].includes(variant)
+  !["full", "compact", "audit", "delta", "review", "distill"].includes(variant)
 )
   throw Error(
-    "Use dry|live|rescore /absolute/output 1.." + dates.length + " full|compact|audit|delta",
+    "Use dry|live|rescore /absolute/output 1.." +
+      dates.length +
+      " full|compact|audit|delta|review|distill",
   );
 const dir = join(root, String(i + 1));
 mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -44,7 +48,11 @@ if (i && (previous?.library?.asOf !== dates[i - 1] || previous.variant !== varia
   throw Error("Missing predecessor");
 const prior: Library = previous?.library ?? start;
 const view = snapshot(prior, dates[i]!);
-const delta = variant === "delta" ? deltaContext(view) : undefined;
+const reviewed = variant === "review" || variant === "distill";
+const delta = variant === "delta" || reviewed ? deltaContext(view) : undefined;
+const changeSchema = reviewed
+  ? reviewSchema(view, delta!.selected, variant === "distill")
+  : originalSchema;
 const input = {
   ...packet(view, delta?.selected),
   ...(delta ? { compareSources: delta.compareSources } : {}),
@@ -80,13 +88,16 @@ if (mode === "dry") {
   }
   if (read("attempt").fingerprint !== fingerprint) throw Error("Mismatched attempt");
   const output = read("answer");
-  const { library, stats } = apply(view, output, delta?.selected);
+  const { review, changes } = reviewed
+    ? separateReview(view, output)
+    : { review: undefined, changes: output };
+  const { library, stats } = apply(view, changes, delta?.selected);
   const events = readFileSync(join(dir, "events.jsonl"), "utf8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
   const usage = events.filter((e) => e.type === "turn.completed").map((e) => e.usage);
   if (mode === "live" || !existsSync(join(dir, "result.json")))
-    save("result", { ...meta, stats, library, usage });
+    save("result", { ...meta, stats, library, usage, review });
   process.stdout.write(JSON.stringify({ stats, usage }) + "\n");
 }

@@ -112,6 +112,7 @@ export interface SaveKnowledgeNodeInput {
     runId: string;
     inputFingerprint: string;
     reviewedClaimIds?: readonly string[];
+    routeReads?: readonly import("./route-outcomes.js").RouteRead[];
     placementAssessment?: import("./placement-assessment.js").KnowledgePlacementAssessment;
     placementRetryDelayMs?: number;
     curationDeferral?: {

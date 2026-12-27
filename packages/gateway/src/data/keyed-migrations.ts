@@ -23,7 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { migrateKnowledgeCues } from "../brain/knowledge/cue-index.js";
+import { migrateKnowledgeCues, migrateRoutingPairs } from "../brain/knowledge/cue-index.js";
 import { createShareTables } from "../shares/storage.js";
 import {
   addRealtimeCallingLabFeature,
@@ -424,6 +424,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Index active memory subjects for later evidence and unresolved questions",
     invalidatesSourceCursors: false,
     up: migrateKnowledgeCues,
+  },
+  {
+    key: "2026-12-27-knowledge-claim-routes",
+    description: "Keep separate outcomes for related evidence on the same synthesis page",
+    invalidatesSourceCursors: false,
+    up: migrateRoutingPairs,
   },
 ];
 

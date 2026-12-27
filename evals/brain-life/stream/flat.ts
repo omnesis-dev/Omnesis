@@ -629,6 +629,7 @@ export const flatQuestions: StreamQuestion[] = [
       "No. The drain repair finished, but the railing still needs inspection. Apricot is in the plant room.",
     evidence: [
       { id: "76b2275ec8227b", anchor: "new collar on the terrace drain" },
+      { id: "660b889e03bb7b", anchor: "sky camera back up now? rail's still wobbly" },
       { id: "ad5149ad5e2500", anchor: "Wait for the railing inspection" },
     ],
   },
@@ -700,7 +701,10 @@ export const flatQuestions: StreamQuestion[] = [
     question:
       "What fraction of samples were clear on the terrace camera’s first complete run after repairs?",
     answer: "45 of 60, or 75%, on 27 February.",
-    evidence: [{ id: "ea82628822d6e2", anchor: "forty-five clear, fifteen overcast" }],
+    evidence: [
+      { id: "0a80cf0a366501", anchor: "camera over the terrace Apricot" },
+      { id: "ea82628822d6e2", anchor: "forty-five clear, fifteen overcast" },
+    ],
   },
   {
     id: "618d64a5bfb55b",
@@ -725,6 +729,7 @@ export const flatQuestions: StreamQuestion[] = [
       "Which collar? The laundry cat’s collar was secondhand and labelled Bean. The damaged drain joint above the laundry got a new collar.",
     evidence: [
       { id: "11159d0a92465f", anchor: "name on a secondhand collar" },
+      { id: "ca5328ebc9992e", anchor: "appeared behind the laundry hatch within ninety seconds" },
       { id: "76b2275ec8227b", anchor: "new collar on the terrace drain" },
     ],
   },

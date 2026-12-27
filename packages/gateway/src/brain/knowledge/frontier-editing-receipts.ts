@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { KnowledgeStorageError } from "./types.js";
+import type { RouteExplanation, RouteRead } from "./route-outcomes.js";
 import type { KnowledgeFrontierView } from "./engine.js";
 import type { KnowledgeEditingSnapshot, KnowledgeReceiptProposal } from "./dependency-receipts.js";
 
@@ -17,6 +18,7 @@ export class FrontierReceiptMissing extends KnowledgeStorageError {
 
 /** Run-local observations, never reconstructed from the database's current frontier. */
 export class FrontierEditingReceipts {
+  private readonly routes = new Map<string, ReadonlySet<string>>();
   private readonly offers = new Map<string, string>();
   private readonly reads = new Map<
     string,
@@ -35,6 +37,7 @@ export class FrontierEditingReceipts {
     const generation = this.privacyGeneration();
     if (generation !== this.generation) {
       this.offers.clear();
+      this.routes.clear();
       this.reads.clear();
       this.generation = generation;
     }
@@ -47,12 +50,44 @@ export class FrontierEditingReceipts {
       if (this.offers.get(item.id) !== item.inputFingerprint) this.reads.delete(item.id);
       this.offers.delete(item.id);
       this.offers.set(item.id, item.inputFingerprint);
+      this.routes.delete(item.id);
+      if (item.reconciliation?.length)
+        this.routes.set(
+          item.id,
+          new Set(item.reconciliation.map((r) => JSON.stringify([r.sourceId, r.claimId]))),
+        );
       while (this.offers.size > 64) {
         const oldest = this.offers.keys().next().value!;
         this.offers.delete(oldest);
+        this.routes.delete(oldest);
         this.reads.delete(oldest);
       }
     }
+  }
+
+  /** An explicit fingerprint alone does not prove this run saw the pair.
+   * A fresh source read is required to explain retaining an unchanged fact. */
+  routeReads(
+    id: string,
+    fingerprint: string | undefined,
+    notes: readonly RouteExplanation[],
+    read: (ref: string) => string | number | undefined,
+  ): RouteRead[] {
+    this.refreshPrivacy();
+    return notes.map((note) => {
+      const sourceRevision = read("source:" + note.sourceId);
+      if (
+        !fingerprint ||
+        fingerprint !== this.offers.get(id) ||
+        !this.routes.get(id)?.has(JSON.stringify([note.sourceId, note.claimId])) ||
+        typeof sourceRevision !== "string"
+      )
+        throw new KnowledgeStorageError(
+          "claim_invalid",
+          "Use an offered reconciliation pair and first read its source with knowledge_reference",
+        );
+      return { ...note, sourceRevision };
+    });
   }
 
   editing(snapshot: KnowledgeEditingSnapshot, assertCurrent: (fingerprint: string) => void): void {

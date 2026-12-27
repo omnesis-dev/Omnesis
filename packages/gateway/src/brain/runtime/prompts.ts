@@ -54,7 +54,11 @@ import { temporalDispositionInstruction } from "../reconcile/temporal-dispositio
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { COMPARE_EVIDENCE } from "../knowledge/evidence-pairs.js";
-import { WIKI_AUTHORING_GUIDANCE, organizationInstructions } from "../knowledge/wiki-authoring.js";
+import {
+  MAINTENANCE_EVIDENCE_REVIEW,
+  WIKI_AUTHORING_GUIDANCE,
+  organizationInstructions,
+} from "../knowledge/wiki-authoring.js";
 import {
   parseCognitionMayDayRunPayload,
   parseCognitionDataRunPayload,
@@ -1188,7 +1192,7 @@ function buildFeedbackRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunProm
 /** Trusted code-authored rules shared by every knowledge-maintenance run. */
 const KNOWLEDGE_MAINTENANCE_RULES = [
   "Maintain the evidence-backed synthesis graph for this batch. Choose the task from the current offered frontier:",
-  "Treat routed evidence as a lead. possibleReplies identifies open questions with a similar subject but no matching code. Compare participants and scope before selecting a target. If a necessary premise is missing keep the question open. Check that it concerns the same person, period and decision. Re-read the source and compare with open questions and unsupported negatives. Keep unrelated claims, replace disproved ones, or state what remains unresolved as modality=question with a source for the uncertainty. Distinguish when a fact held from when it was reported. A later message can describe an earlier state.",
+  MAINTENANCE_EVIDENCE_REVIEW,
   "Claim repair: for non-root nodes without review=true, reconcile the affected claims and their current evidence, preserving unrelated supported context. Page curation: a wiki with review=true has maintenanceGoal=wiki_curation; follow its node-specific maintenanceTask even inside organization work. It needs a useful reference page about its subject, including consequential supported later developments and historical context, not just revalidation of surviving claims. Root orientation: a root frontier has maintenanceGoal=root_orientation regardless of review. Reassess its usefulness as current orientation across selected active knowledge, not just the truth of its existing claims. Inspect a bounded current wiki library with knowledge_list and investigate relevant orientation nodes before saving; select useful grounded context and navigation within its budget. An unchanged root is valid after that investigation; no rewrite or link to every page is required. Organization: reconcile coherent evidence into reusable existing or new context when warranted; no page change is a valid outcome. These goals do not change the frontier's permissions or completion rules.",
   WIKI_AUTHORING_GUIDANCE,
   COMPARE_EVIDENCE,
@@ -1388,7 +1392,8 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
 
   // focus: noticing
   const now = deps.clock();
-  const plan = planReflection(deps.db, now, deps.cfg);
+  const tasksEnabled = deps.tasksEnabled !== false;
+  const plan = planReflection(deps.db, now, deps.cfg, tasksEnabled);
   const divisor = plan.compact ? 4 : 2;
   const cap = (max: number) => Math.ceil(max / divisor);
   const lookbackDays = Math.max(1, Math.round(deps.cfg.synthesisLookbackMs / 86_400_000));
@@ -1396,8 +1401,11 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
   parts.push(
     "",
     `Synthesis pass ("Noticing") for ${date}. Range over the user's recent life across ALL sources — roughly the last ${lookbackDays} days.`,
-    "This run does NOT track obligations — the reactive lane already does. Its sole job is to ORIGINATE at most ONE piece of awareness the user would value seeing: a non-obvious connection between things, a trend or pattern over time, a gap or something conspicuously missing, a cross-source synthesis, or a timely opportunity.",
-    AWARENESS_AXIS_RULE,
+    ...(tasksEnabled
+      ? ["This run does NOT track obligations — the reactive lane already does."]
+      : []),
+    "This run's sole job is to ORIGINATE at most ONE piece of awareness the user would value seeing: a non-obvious connection between things, a trend or pattern over time, a gap or something conspicuously missing, a cross-source synthesis, or a timely opportunity.",
+    ...(tasksEnabled ? [AWARENESS_AXIS_RULE] : []),
     "Procedure: explore recent data across sources with search_many / run_sql / trace_connections / lookup_people — batch the independent searches into one search_many call; when a candidate insight emerges, RE-GROUND it by reading the actual source documents before asserting anything; then, only if it clears the bar, note AT MOST ONE observation citing its sources (observation_list first). Creating nothing is a fine and common outcome — a forced or banal 'insight' is worse than none.",
     "Treat these leads as hypotheses. Compare separate sources, test a change against its earlier baseline, or revisit a gap using newly arrived material. Search for a later reversal or counterexample and check whether apparent corroboration is a copy. Distinguish a plan from an outcome. A missing record never proves absence. A prior answer, a search result count and your own notes cannot establish facts.",
     "Only observation_note is writable. Read each complete source via fetch_many before citing it. Include a verbatim claim quote per original citation. Never cite agent transcripts, supersede existing observations or turn a hypothesis into a preference. Skip a covered subject. A refusal is a reason to stop unless new evidence resolves it.",
@@ -1417,17 +1425,21 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
           "A recent observation was disputed. Seek independent confirmation of each decisive fact and abstain if the disagreement remains.",
         ]
       : []),
-    buildSynthesisDeltaPrime(deps.db, {
-      now,
-      cfg: {
-        ...deps.cfg,
-        primeMaxLoops: cap(deps.cfg.primeMaxLoops),
-        primeMaxAnnotations: cap(deps.cfg.primeMaxAnnotations),
-        primeMaxDecisions: cap(deps.cfg.primeMaxDecisions),
-      },
-      ...(deps.onAnnotationsInlined ? { onAnnotationsInlined: deps.onAnnotationsInlined } : {}),
-    }),
   );
+  // This prime contains both loop details and prior decisions about them.
+  if (tasksEnabled)
+    parts.push(
+      buildSynthesisDeltaPrime(deps.db, {
+        now,
+        cfg: {
+          ...deps.cfg,
+          primeMaxLoops: cap(deps.cfg.primeMaxLoops),
+          primeMaxAnnotations: cap(deps.cfg.primeMaxAnnotations),
+          primeMaxDecisions: cap(deps.cfg.primeMaxDecisions),
+        },
+        ...(deps.onAnnotationsInlined ? { onAnnotationsInlined: deps.onAnnotationsInlined } : {}),
+      }),
+    );
   return parts.join("\n");
 }
 
@@ -1805,7 +1817,9 @@ export function buildCognitionRunPrompt(
   run: ClaimedCognitionRun,
   deps: CognitionRunPromptDeps,
 ): string {
-  if (deps.tasksEnabled === false) {
+  const synthesisPayload =
+    run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : undefined;
+  if (deps.tasksEnabled === false && synthesisPayload?.focus !== "noticing") {
     if (run.kind === "verification")
       return buildVerificationRunPrompt(run, deps).replace(
         "This run maintains the annotation memory only — do not create loops or observations from it.",
@@ -1817,12 +1831,8 @@ export function buildCognitionRunPrompt(
         "This run only records its adjudication verdict.",
       );
     if (
-      run.kind === "synthesis" &&
-      ((payload) =>
-        payload?.focus === "annotation-contradiction" ||
-        (payload?.focus === "collision" && payload.temporalAnnotationIds?.length))(
-        parseCognitionSynthesisRunPayload(run.payload),
-      )
+      synthesisPayload?.focus === "annotation-contradiction" ||
+      (synthesisPayload?.focus === "collision" && synthesisPayload.temporalAnnotationIds?.length)
     )
       return buildSynthesisRunPrompt(run, deps);
     const body = buildBrainMemoryRunPrompt(run, deps, {
@@ -1843,8 +1853,6 @@ export function buildCognitionRunPrompt(
       ? [OBSERVATION_CRAFT_RULE, OBSERVATION_VERIFICATION_RULE]
       : []),
   ];
-  const synthesisPayload =
-    run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : undefined;
   if (synthesisPayload?.focus === "knowledge-maintenance") {
     return [
       ...(deps.maintenanceRulesInSystem ? [] : [buildCognitionWorkflowInstructions(run)]),

@@ -429,7 +429,10 @@ export const radioQuestions: StreamQuestion[] = [
     kind: "paraphrase",
     question: "Can the conductor’s voice go out on FM, and what about the web player?",
     answer: "Tomás allows one FM broadcast, but no web playback.",
-    evidence: [{ id: "adc28137e095df", anchor: "in the room at the exchange and on FM once" }],
+    evidence: [
+      { id: "0dcc1728bc8556", anchor: "Tomás, retired conductor" },
+      { id: "adc28137e095df", anchor: "in the room at the exchange and on FM once" },
+    ],
   },
   {
     id: "fa4a60c309498f",
@@ -456,6 +459,7 @@ export const radioQuestions: StreamQuestion[] = [
     answer:
       "No to both. The original offline restriction still applies and Tomás withdrew broadcast consent after the signed sheet was dated.",
     evidence: [
+      { id: "0dcc1728bc8556", anchor: "Tomás, retired conductor" },
       { id: "529171844500da", anchor: "Conductor approved for room and one broadcast" },
       { id: "f7c5923a80c126", anchor: "Retiro el permiso para emitirla por radio" },
     ],
@@ -496,6 +500,7 @@ export const radioQuestions: StreamQuestion[] = [
     answer:
       "Only the ticket machine sound can go on air. Tomás reserves his spoken interview for the in-person listening session.",
     evidence: [
+      { id: "0dcc1728bc8556", anchor: "Tomás, retired conductor" },
       { id: "89a901c8b8483a", anchor: "ruido de mi máquina de billetes, también en la emisión" },
     ],
   },
@@ -605,6 +610,7 @@ export const radioQuestions: StreamQuestion[] = [
       "Is anyone confirmed for the whole gap on the party phones while Lion gets across the river?",
     answer: "Yes, Lin confirmed Tess for 18:45 to 19:15. She offered precisely that interval.",
     evidence: [
+      { id: "eeab2e31bc1447", anchor: "Impossible de rejoindre le standard avant 19 h 15" },
       { id: "17e2727961c079", anchor: "quarter to seven until quarter past" },
       { id: "cc72ada7691dbb", anchor: "put you down for that half hour on phones" },
     ],

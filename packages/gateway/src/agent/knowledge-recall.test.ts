@@ -319,3 +319,79 @@ it.each([null, "v2"])(
     expect(commit).not.toHaveBeenCalled();
   },
 );
+
+it("preserves a high-ranked sparse hit and counts duplicate chunks only once per search", async () => {
+  const heading = "Copper workshop south induction";
+  const port = fixture((q) =>
+    q === "south induction"
+      ? [ref("lead", heading), ref("other", "Revised"), ref("bridge", "Changement")]
+      : [
+          ref("lead", heading),
+          ref("other-strong", heading),
+          ref("bridge", "Changement"),
+          ref("noisy", "Various"),
+          ref("noisy", "Various"),
+          ref("noisy", "Various"),
+          ref("extra", heading),
+        ],
+  );
+  const { ids } = await recallDocuments(
+    port,
+    { question: heading, subjects: ["south induction"], limit: 3 },
+    ctx,
+  );
+  expect(ids).toEqual(["lead", "other-strong", "bridge"]);
+});
+
+it("does not spend a code search on one generic matching term unless a reference is explicit", async () => {
+  const port = fixture(() => [ref("noise", "Workshop AB-480")]);
+  await recallDocuments(port, { question: "Workshop registration" }, ctx);
+  expect(port.search).toHaveBeenCalledTimes(1);
+  await recallDocuments(port, { question: "AB480" }, ctx);
+  expect(port.search).toHaveBeenCalledTimes(3);
+});
+
+it("keeps an exact identifier chain ahead of a repeated weak hit for the final read", async () => {
+  const heading = "Workshop registration";
+  const port = fixture((q) =>
+    q === "AB-480"
+      ? [ref("receipt", "AB480")]
+      : [
+          ref("lead", heading + " AB-480"),
+          ref("loose", "Space"),
+          ref("strong", heading + " final notice deadline"),
+        ],
+  );
+  const { ids } = await recallDocuments(
+    port,
+    { question: heading + " final notice deadline", subjects: ["workshop"], limit: 3 },
+    ctx,
+  );
+  expect(ids).toEqual(["lead", "strong", "receipt"]);
+});
+
+it("keeps the two leading whole-question hits when many literal title matches compete for the tail", async () => {
+  const q = "What became of the lantern show at the harbour?";
+  const labels = ["lantern", "harbour"];
+  const port = fixture((query) =>
+    query === q
+      ? [ref("decision", "Moved indoors"), ref("terms", "With a permit"), ref("noise", "Old note")]
+      : Array.from({ length: 6 }, (_, i) => ref(query + i, "Harbour lantern show")),
+  );
+  const { ids } = await recallDocuments(port, { question: q, subjects: labels }, ctx);
+  expect(ids).toHaveLength(6);
+  expect(ids).toEqual(expect.arrayContaining(["decision", "terms", "lantern0", "harbour0"]));
+  expect(new Set(ids).size).toBe(6);
+});
+
+it("limits weak follow-up reads but can still reach the first new item after four seen results", async () => {
+  const question = "Rope and canvas";
+  const port = fixture(() =>
+    ["a", "b", "c", "d", "e", "f"].map((id) => ref(id, "Rope and canvas")),
+  );
+  const follow = (alreadyRead: string[]) =>
+    recallDocuments(port, { question, alreadyRead, limit: 2 }, ctx);
+  expect((await follow(["a", "b", "c"])).ids).toEqual(["d"]);
+  expect((await follow(["a", "b", "c", "d"])).ids).toEqual(["e"]);
+  expect((await follow(["a", "b", "c", "d", "e", "f"])).ids).toEqual([]);
+});

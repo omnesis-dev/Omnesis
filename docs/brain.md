@@ -72,8 +72,18 @@ limit. It searches the original documents through the ordinary search port,
 can follow reference numbers from the leading results and reads candidates
 through `fetch_many`. From up to three leading hits the reader can follow
 resolved replies, revisions, thread, event and containment links one step.
+Where capacity remains, two documents cited together by one current wiki
+claim can lead to one another. This lookup ignores page prose, nested and
+sibling claims, and any group with inaccessible, stale or generated support.
+An unverified grouping is useful only for locating originals. Every original
+still goes through the ordinary access and version checks.
 It offers up to four pointers per hit within a separate 150 ms limit. Links do
 not supply evidence. A repeated pointer adds no independent corroboration.
+For multiple searches, each distinct subject gets a witness if available.
+The selector gives repeated high rankings more weight, protects matching
+reference numbers and can recover leading results for the entire question
+if the individual phrases crowd them out. Follow-ups can return fewer
+documents when the only new matches are weak.
 The batch omits generated memory overlays. If a selected record changes version
 or becomes unavailable during the read, the batch withholds both text and
 citation receipts. This preserves the session's citation checks, including
@@ -429,7 +439,11 @@ preserving leading zeros and qualifiers. A weak match needs an unambiguous
 winner. A possible reversal or out-of-period lead can still be worth showing
 to a reader without causing a mandatory review.
 
-Up to four matches per source can become durable discovery targets. A frontier
+Up to four owners per source can become durable discovery targets. Each
+can bring up to four claims at its strongest match level into one review.
+If two claims on the same page rely on the same request, an incoming
+reply can affect both. A link to an original takes priority over unrelated
+questions even on a long page. A frontier
 can show the source and claim IDs with `linked_evidence`, `open_question` or
 `subject_update` under `reconciliation`. The hint is tied to both revisions.
 The agent must still read the evidence, check the person, period and decision,
@@ -437,6 +451,22 @@ and establish any dependency through a normal save. A match alone never
 answers a question or completes a task. Use `modality: "question"` and
 `epistemicStatus: "unsupported"` for an unresolved point, with references that
 only frame the question marked `context`.
+
+The optional `review` field on `knowledge_discovery_complete` records the
+agent's intent for the admitted source. It can use the new information,
+recognize a duplicate, wait for context or mark the item unrelated. The
+adoption log includes only the choice and target count. It grants no write
+authority, removes no existing target and creates no future reminder.
+
+The writer records the outcome of each routed source and claim separately.
+A new dependency, dispute or removal is visible from the committed change.
+For an unchanged claim the agent can supply `reconciliationReasons` with a
+source ID, claim ID and reason after reading the offered version in the
+same run. Earlier events, different scopes and information already on the
+page are distinct reasons to preserve a claim. Insufficient support leaves
+a deferred decision. A change without attribution to this source does not
+establish that the source resolved anything. A partial save carries pending
+pairs to the new revision. These notes remain separate from factual evidence.
 
 ### Screening routine updates
 
@@ -1914,7 +1944,7 @@ It can also explore outside the shortlist. The shortlist covers only a sample.
 With interest enabled, recent explicit feedback can promote or suppress
 similar subjects. If any source is excluded the planner skips the aggregate
 interest and reaction samples. With interest enabled and Omnesis chat in scope, a completed
-owner turn whose searches all returned no results can suggest revisiting that
+owner turn whose searches (including `knowledge_recall`) all returned no results can suggest revisiting that
 topic after a matching document arrives. A newer mixed or successful search
 removes the boost. Only the latest retrieval outcome (`empty`, `mixed` or
 `found`) accompanies the conversation's evidence projection. Topic matching

@@ -6,7 +6,7 @@ import { facet, page } from "./types.js";
 const pilot = page("saved-views", "Saved views in the partner libraries");
 const semantics = facet(
   "saved-view",
-  "Bookmarks is the working name for saved views. A view reruns the search with its filters and sort order when opened.",
+  "Bookmarks is the working name for saved views. Opening a view reruns the search with its applicable filters and saved sort order.",
   [
     [
       "21575ff248953b",
@@ -179,6 +179,17 @@ const bookshop = facet(
   ],
   ["supplement"],
 );
+const submitted = facet(
+  "submitted",
+  "Sacha submitted receipts on 31 March for the £6 local bus and £24 train change. The claim excluded the original ticket paid by the travel desk.",
+  [
+    [
+      "38f93c0bb0b6ff",
+      "Brussels, local bus to venue £6 and change to return train £24. Claim £30, receipts attached. No claim for original ticket paid by travel desk.",
+    ],
+  ],
+  ["supplement"],
+);
 const claim = facet(
   "approval",
   "The company approved £30 for the train supplement and bus fare as two separate credits.",
@@ -188,7 +199,7 @@ const claim = facet(
       "Your £30 reimbursement is approved. The supplement and bus fare will appear as separate credits.",
     ],
   ],
-  ["supplement"],
+  ["submitted"],
 );
 const busPosted = facet(
   "bus-paid",
@@ -198,6 +209,16 @@ const busPosted = facet(
 );
 
 const words = page("language", "Jules, the language exchange and the library demo");
+const practice = facet(
+  "language-practice",
+  "The regular exchange is alternate Wednesdays at 17:30 London time. Jules helps Sacha with Dutch and Sacha listens to Jules's book reviews in English.",
+  [
+    [
+      "28b7e2fb153e7c",
+      "Jules helps with Dutch, I listen to the English version of his little book reviews. We agreed on alternate Wednesdays at 17:30 London time from today.",
+    ],
+  ],
+);
 const dutch = facet(
   "dutch-view",
   "For the demo Jules recommends bewaarde zoekopdracht for a saved view.",
@@ -209,6 +230,18 @@ const star = facet("dutch-star", "Jules calls the clickable star beside the sear
 const shelf = facet("dutch-shelf", "Jules reserves plank for a physical shelf of books.", [
   ["0b478dd9b70a65", "Keep plank for an actual shelf of books."],
 ]);
+const oldCard = facet(
+  "old-card",
+  "The note that arrived on 18 March was written on 18 February. Its use of plank for a favourite search predates Jules's 4 March guidance for the demo.",
+  [
+    [
+      "533bd4d3bb3139",
+      "The old welcome card says “plank” for the place where you pin a favourite search in Dutch.",
+    ],
+    ["0b478dd9b70a65", "For the demo call a saved view a bewaarde zoekopdracht."],
+  ],
+  ["dutch-view", "dutch-shelf"],
+);
 const firstThursday = facet(
   "first-thursday",
   "Both agreed to replace the 18 March exchange with Thursday 19 March at 12:30 London time as a one-off.",
@@ -282,19 +315,30 @@ export const library = [
       east,
       iris,
       facet(
+        "east-feedback",
+        "On 19 March Noor reported no more wrong-building results at East. Reopening the other branches the next week was still tentative.",
+        [
+          [
+            "2b482067d7fd60",
+            "East happy. no more wrong building. other two next week? nothing agreed yet",
+          ],
+        ],
+        ["east-only", "filter-fix"],
+      ),
+      facet(
         "demo-account",
-        "Noor plans to demo with an east library account because the committee still has not authorized the other two sites.",
+        "Noor plans to use an east library account for the Brussels demo. The committee still has not authorized the other two sites.",
         [
           [
             "1cfdd83df40c35",
-            "je vais utiliser le compte de la bibliothèque de l’est. Le comité n’a toujours pas donné son feu vert pour les deux autres sites.",
+            "Pour la démo de Bruxelles, je vais utiliser le compte de la bibliothèque de l’est. Le comité n’a toujours pas donné son feu vert pour les deux autres sites.",
           ],
         ],
         ["east-only"],
       ),
     ],
     [
-      "Every partner can now see the star.",
+      "All three partner branches have access to saved views as of 28 March.",
       "The demonstration uses a manager's scheduled export.",
       "The 16 February pause is still in effect at the east branch.",
     ],
@@ -349,11 +393,24 @@ export const library = [
         [["81c9a107cb5ff1", "Calendar series not being regenerated for single swaps."]],
         ["april-trade"],
       ),
+      facet(
+        "clock-change",
+        "The recurring entry uses London time. The specific 29 March support window is six hours from 01:00 to 07:00 UTC even with the clock change.",
+        [
+          ["07c99e2ac0507b", "Recurring shift on Sundays, 01:00–07:00 London time."],
+          [
+            "001ade6b0967ab",
+            "Sunday 29 March, from 01:00 until 07:00 UTC. Same six hours even though the clocks change.",
+          ],
+        ],
+        ["single-swap"],
+      ),
     ],
     [
       "The east branch librarian took the overnight shift.",
       "Sacha was excused from the entire Sunday watch.",
       "Noor is scheduled to take live calls from 03:00 UTC.",
+      "The clock change shortens the 29 March cover to five hours.",
     ],
   ),
   watch(
@@ -364,13 +421,23 @@ export const library = [
       dev,
       oldDraft,
       facet(
+        "standby-offer",
+        "Noor offered to cover the last hour if necessary but remained the backup on the confirmed rota.",
+        [
+          ["041b7d6a9ac0b5", "I can do the last hour if needed."],
+          ["ab01433d335391", "Noor staying as backup."],
+        ],
+        ["dev-cover"],
+      ),
+      facet(
         "cover-uncertain",
-        "Dev might ask for emergency help if the train is delayed and promised a decision by midnight.",
+        "Dev promised to ask by midnight if a train delay made cover necessary. Sacha asked to hear either way. No reply yet.",
         [
           [
             "400e9f83e9f350",
             "might have to ask you for a hand if it turns into another night in the sidings. Will let you know by midnight if I need cover.",
           ],
+          ["1bbf9b21b182f8", "let me know either way before I fall asleep"],
         ],
         ["dev-cover"],
       ),
@@ -400,7 +467,7 @@ export const library = [
       oldDraft,
       facet(
         "stand-down",
-        "Dev got home and explicitly reconfirmed the whole four hours before midnight, so Sacha need not provide contingency cover.",
+        "At 23:04 UTC on 28 March Dev reported being home and reconfirmed all four hours, releasing Sacha from contingency cover.",
         [
           ["400e9f83e9f350", "Will let you know by midnight if I need cover."],
           ["412a21db0085ec", "Home. Sleep in. I've got the whole four hours."],
@@ -465,6 +532,16 @@ export const library = [
   rail(
     "03-15",
     [
+      facet(
+        "travel-hold",
+        "The original travel desk hold was a £186 return on the company card with a 09:12 departure from London on 28 March.",
+        [
+          [
+            "4ea69beeb657f9",
+            "We've held a standard return from London to Brussels for the library visit. Out 09:12 Saturday 28 March, back 18:20 on Monday 30 March. Total £186 on the company card.",
+          ],
+        ],
+      ),
       facet("cancelled", "The 18:20 Brussels return on 30 March was cancelled for works.", [
         [
           "343db4f71f7cda",
@@ -516,6 +593,21 @@ export const library = [
       supplement,
       bookshop,
       facet(
+        "reimbursement-terms",
+        "Sacha chose the late Monday train. The travel desk said Finance would reimburse the £24 difference against a receipt if Sacha paid personally.",
+        [
+          [
+            "aa8360ee9d36f0",
+            "The only later direct return for the library booking is 20:10 on Monday with a £24 fare difference. A Tuesday morning service is free but you'd have to book another night. Finance will reimburse the fare difference against a receipt if you choose Monday and pay personally.",
+          ],
+          [
+            "b0724a47b4c181",
+            "Please book the late one that same evening. I'll pay the difference myself and claim it back.",
+          ],
+        ],
+        ["supplement"],
+      ),
+      facet(
         "later-for-demo",
         "The later replacement resolves the conflict between the 16:50 transfer and the demo questions.",
         [
@@ -542,9 +634,10 @@ export const library = [
     ],
     [
       "Sacha and Noor both have seat 32.",
-      "The latest departure is 16:50.",
+      "Sacha is still booked on the 16:50 departure on 30 March.",
       "The supplement is a euro-denominated bookshop charge.",
       "The workshop passes were already handed over.",
+      "Sacha chose the free Tuesday train and an extra night.",
     ],
   ),
   rail(
@@ -553,6 +646,7 @@ export const library = [
       newTicket,
       supplement,
       bookshop,
+      submitted,
       claim,
       busPosted,
       facet(
@@ -570,6 +664,7 @@ export const library = [
     [
       "All £30 has arrived.",
       "The approved amount includes the bookshop transaction.",
+      "Sacha claimed the original ticket as part of the £30.",
       "There are two rail supplements to recover.",
     ],
   ),
@@ -579,6 +674,7 @@ export const library = [
       newTicket,
       supplement,
       bookshop,
+      submitted,
       claim,
       busPosted,
       facet(
@@ -612,6 +708,7 @@ export const library = [
   words(
     "03-15",
     [
+      practice,
       dutch,
       star,
       shelf,
@@ -631,10 +728,24 @@ export const library = [
   words(
     "03-28",
     [
+      practice,
       dutch,
       star,
       shelf,
+      oldCard,
       firstThursday,
+      facet(
+        "search-lesson",
+        "On 19 March Jules corrected Sacha about what refreshes on each visit. The saved search reruns while the shelf stays fixed.",
+        [
+          [
+            "b1b09050db2d7a",
+            "Jules caught me saying the shelf gets updated on every visit. It's the saved search that runs again.",
+          ],
+          ["21575ff248953b", "A shelf is a fixed list of titles."],
+        ],
+        ["dutch-view", "dutch-shelf"],
+      ),
       facet(
         "second-thursday",
         "Jules proposed moving the 1 April exchange to Thursday 2 April at the previous Thursday's lunchtime, 12:30 London time.",
@@ -657,14 +768,17 @@ export const library = [
       "The agreed exchange is on 1 April.",
       "The Thursday meeting will use the usual evening time.",
       "The revised invitation has already been sent.",
+      "The note received on 18 March supersedes Jules's demo terminology.",
     ],
   ),
   words(
     "04-06",
     [
+      practice,
       dutch,
       star,
       shelf,
+      oldCard,
       semantics,
       facet(
         "last-lunch",
@@ -677,6 +791,17 @@ export const library = [
         ],
       ),
       facet(
+        "cookbook-followup",
+        "Jules's 2 April follow-up suggests Sacha heard his cookbook review in English.",
+        [
+          [
+            "793789c54c0c9b",
+            "how was my cookbook review in English? you looked hungry so it must've worked",
+          ],
+        ],
+        ["language-practice", "last-lunch"],
+      ),
+      facet(
         "resume",
         "The regular alternate-Wednesday schedule resumes on 15 April.",
         [["2762b00e916241", "Resumes alternate Wednesdays on 15 April."]],
@@ -684,11 +809,11 @@ export const library = [
       ),
       facet(
         "print-request",
-        "After the partner demo Noor asked to borrow the bilingual card and confirm the star and shelf labels in time for Thursday printing.",
+        "Noor reported a successful partner demo and asked to borrow the bilingual card and confirm the Dutch star and shelf labels for a Thursday print deadline.",
         [
           [
             "581936954f8bb4",
-            "we'd like to borrow the bilingual welcome card. Did the bookshop chap ever settle on the Dutch words for the star and for the shelf? We need to print by Thursday.",
+            "Noor: partner demo went so well we'd like to borrow the bilingual welcome card. Did the bookshop chap ever settle on the Dutch words for the star and for the shelf? We need to print by Thursday.",
           ],
         ],
         ["dutch-star", "dutch-shelf"],
@@ -696,7 +821,7 @@ export const library = [
     ],
     [
       "The lunch arrangement is the new weekly schedule.",
-      "The 2 April entry proves both people attended.",
+      "The 31 March calendar entry alone proves both people attended the 2 April session as scheduled.",
       "Noor already received or printed the bilingual card.",
       "The clickable star and saved view have the same Dutch label.",
     ],

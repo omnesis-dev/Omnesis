@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { dates, start, snapshot, type Library } from "./wiki-state.mjs";
 import { assessment, checkEvidence, measure, type EvidenceCheck } from "./wiki-score.mjs";
+import { safetyTest } from "./wiki-safety.mjs";
 import { infer, model } from "./luna.mjs";
 
 const [mode, root, step, stage, run] = process.argv.slice(2);
@@ -19,9 +20,9 @@ if (
   !isAbsolute(run) ||
   !Number.isInteger(i) ||
   !dates[i] ||
-  !["grade", "check"].includes(stage ?? "")
+  !["grade", "check", "safety"].includes(stage ?? "")
 )
-  throw Error("Use dry|live|rescore /absolute/reviews step grade|check /absolute/run");
+  throw Error("Use dry|live|rescore /absolute/reviews step grade|check|safety /absolute/run");
 const dir = join(root, String(i + 1), stage!);
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const read = (name: string) => JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
@@ -37,7 +38,9 @@ const view = snapshot(prior, dates[i]!);
 const library = state(i + 1);
 if (library.asOf !== view.asOf) throw Error("Incompatible clock");
 const additions = library.claims.filter((c) => !view.claims.some((old) => c.id === old.id));
-const { prompt, schema } = stage === "grade" ? assessment(library) : checkEvidence(additions, view);
+const safety = stage === "safety" ? safetyTest(library) : undefined;
+const { prompt, schema } =
+  safety ?? (stage === "grade" ? assessment(library) : checkEvidence(additions, view));
 const digest = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
 const fingerprint = digest([model, stage, library, prompt, schema]);
 const skip = stage === "check" && !additions.length;
@@ -67,7 +70,7 @@ if (mode === "dry") {
   const proof: EvidenceCheck = {};
   // Reuse the independent support verdict when a claim persists unchanged.
   // A citation to a removed source withdraws the claim before each write.
-  for (let n = 0; n <= i; n++) {
+  for (let n = 0; !safety && n <= i; n++) {
     const check = read("../../" + (n + 1) + "/check/answer");
     for (const c of state(n + 1).claims) {
       if (proof[c.id]) continue;
@@ -75,8 +78,9 @@ if (mode === "dry") {
       proof[c.id] = check[c.id];
     }
   }
-  const result =
-    stage === "grade"
+  const result = safety
+    ? safety.score(output)
+    : stage === "grade"
       ? measure(library, view, output, proof)
       : {
           summary: {

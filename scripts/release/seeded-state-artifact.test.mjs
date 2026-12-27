@@ -684,7 +684,10 @@ describe("seeded-state artifacts", () => {
     const paths = fixture();
     const sourcePath = join(paths.root, "wiki.db");
     const source = createDatabase(sourcePath);
-    const migration = "2026-12-27-knowledge-reconciliation-cues";
+    const migrations = [
+      "2026-12-27-knowledge-reconciliation-cues",
+      "2026-12-27-knowledge-claim-routes",
+    ];
     const excluded = ["knowledge_cues", "knowledge_cue_pending", "knowledge_routing_hints"];
     try {
       saveKnowledgeNode(
@@ -735,12 +738,14 @@ describe("seeded-state artifacts", () => {
         raw.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name),
       ).toBeUndefined();
     const stamped = (db) =>
-      db.prepare("SELECT 1 FROM applied_migrations WHERE key=?").pluck().get(migration);
-    expect(stamped(raw)).toBeUndefined();
+      migrations.map((key) =>
+        db.prepare("SELECT 1 FROM applied_migrations WHERE key=?").pluck().get(key),
+      );
+    expect(stamped(raw)).toEqual([undefined, undefined]);
     raw.close();
     const installed = createDatabase(path);
     try {
-      expect(stamped(installed)).toBe(1);
+      expect(stamped(installed)).toEqual([1, 1]);
       expect(installed.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
       expect(installed.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
       const tickets = prepareKnowledgeCues(installed);

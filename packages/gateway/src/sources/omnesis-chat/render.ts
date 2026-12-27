@@ -128,27 +128,70 @@ export function renderConversation(record: ConversationRecord): RenderedConversa
  * No query, result text or agent-authored topic crosses this boundary.
  */
 function latestRetrieval(record: ConversationRecord): RenderedConversation["lastRetrieval"] {
-  if (record.origin || record.originUnrecognized || record.lastTurnFailure) return;
+  if (
+    record.origin ||
+    record.originUnrecognized ||
+    record.lastTurnFailure ||
+    record.terminalFailure
+  )
+    return;
   const last = record.messages.at(-1);
-  if (last?.role !== "assistant" || !joinAssistantTextParts(last)) return;
+  if (
+    last?.role !== "assistant" ||
+    !joinAssistantTextParts(last) ||
+    last.parts.some(
+      (p) =>
+        p.kind === "tool_use" || (p.kind === "text" && withoutTerminalMarker(p.text) !== p.text),
+    )
+  )
+    return;
+  const start = record.messages.findLastIndex((m) => m.role === "user" && !!joinUserTextParts(m));
+  if (start < 0) return;
+  // knowledge_recall and fetch_many share a result shape. Only a completed
+  // recall issued during this owner turn can turn a document batch into a
+  // retrieval signal. Neither tool arguments nor document text are needed.
+  const pending = new Map<string, string>();
+  const completed = new Set<string>();
   let empty = false;
   let found = false;
-  for (let i = record.messages.length - 2; i >= 0; i--) {
+  for (let i = start + 1; i < record.messages.length - 1; i++) {
     const message = record.messages[i]!;
-    if (message.role !== "user") continue;
-    if (joinUserTextParts(message)) {
-      if (found) return empty ? "mixed" : "found";
-      return empty ? "empty" : undefined;
+    if (message.role === "assistant") {
+      for (const part of message.parts) {
+        if (part.kind !== "tool_use") continue;
+        if (!part.toolCallId || pending.has(part.toolCallId) || completed.has(part.toolCallId))
+          return;
+        pending.set(part.toolCallId, part.tool);
+      }
+      continue;
     }
     for (const part of message.parts) {
       if (part.kind !== "tool_result") continue;
+      if (!part.toolCallId || completed.has(part.toolCallId)) return;
+      const tool = pending.get(part.toolCallId);
+      pending.delete(part.toolCallId);
+      completed.add(part.toolCallId);
       const result = part.result;
-      if (!result || typeof result !== "object" || !("kind" in result)) continue;
+      if (!result || typeof result !== "object" || !("kind" in result)) return;
       if (result.kind === "error") return;
-      const items: unknown[] =
-        result.kind === "search.batch" && "items" in result && Array.isArray(result.items)
-          ? result.items
-          : [result];
+      if (tool === "knowledge_recall" || result.kind === "document.batch") {
+        if (!tool || result.kind !== "document.batch" || !Array.isArray(result.items)) return;
+        for (const item of result.items) {
+          if (
+            item?.kind !== "document" ||
+            typeof item.ref?.documentId !== "string" ||
+            !item.ref.documentId ||
+            item.ref.documentId !== item.document?.id
+          )
+            return;
+        }
+        if (tool !== "knowledge_recall") continue;
+        if (result.items.length > 0) found = true;
+        else empty = true;
+        continue;
+      }
+      if (result.kind === "search.batch" && !Array.isArray(result.items)) return;
+      const items: unknown[] = result.kind === "search.batch" ? result.items : [result];
       for (const item of items) {
         if (!item || typeof item !== "object" || !("kind" in item) || item.kind === "error") return;
         if (item.kind !== "search.results") continue;
@@ -158,7 +201,9 @@ function latestRetrieval(record: ConversationRecord): RenderedConversation["last
       }
     }
   }
-  return undefined;
+  if (pending.size) return;
+  if (found) return empty ? "mixed" : "found";
+  return empty ? "empty" : undefined;
 }
 
 /**

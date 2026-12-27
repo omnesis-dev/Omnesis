@@ -14,6 +14,7 @@ import {
   prepareKnowledgeCues,
   publishKnowledgeCues,
   migrateKnowledgeCues,
+  migrateRoutingPairs,
   cueTerms,
 } from "./cue-index.js";
 import { matchWorldChanges } from "./world-routing.js";
@@ -335,6 +336,9 @@ it("uses the live reply graph for a terse response, but never to force a conflic
      VALUES (?,?,'origin','origin','origin','2025-10-02','2025-10-02')`);
     link.run("response", "replies-to");
     link.run("sibling", "part-of-thread");
+    // A real reply must find its target even when dozens of unrelated
+    // questions precede it on the same page.
+    const earlier = Array.from({ length: 70 }, (_, i) => "slot-" + i);
     saveKnowledgeNode(
       store,
       {
@@ -343,8 +347,18 @@ it("uses the live reply graph for a terse response, but never to force a conflic
         title: "Workshop approval",
         expectedRevision: 0,
         inputVersions: { "source:origin": readKnowledgeSourceRevision(store, "origin")! },
-        markdown: '<claim id="ask" refs="source:origin">Waiting for approval of CAX376.</claim>',
-        claims: [{ id: "ask", modality: "question" }],
+        markdown: [
+          ...earlier.map((id) => '<claim id="' + id + '" refs="">Who has the next shift?</claim>'),
+          '<claim id="ask" refs="source:origin">Waiting for approval of CAX376.</claim>',
+        ].join("\n"),
+        claims: [
+          ...earlier.map((id) => ({
+            id,
+            modality: "question" as const,
+            epistemicStatus: "unsupported" as const,
+          })),
+          { id: "ask", modality: "question" },
+        ],
       },
       1,
     );
@@ -356,7 +370,9 @@ it("uses the live reply graph for a terse response, but never to force a conflic
         tasks: true,
       });
     }
-    expect(check("response")).toMatchObject([{ nodeId: "cax", reason: "linked_evidence" }]);
+    expect(check("response")).toMatchObject([
+      { nodeId: "cax", claimId: "ask", reason: "linked_evidence" },
+    ]);
     expect(check("response", ["material:one"])).toEqual([]);
     expect(check("sibling")).toEqual([]);
   } finally {
@@ -503,4 +519,80 @@ it("indexes a newly included reference when only the boundary of a claim moves",
   publish(true);
   expect(index()).toBe(1);
   expect(receive("MK-640", "Approved.").map((m) => m.nodeId)).toEqual(["card"]);
+});
+
+it("keeps each equally specific claim once under one target, with a strict cap on fan-out", () => {
+  for (let k = 0; k < 6; k++) {
+    saveKnowledgeNode(
+      db,
+      {
+        id: "page-" + k,
+        kind: "wiki",
+        title: "Cobalt glasshouse",
+        inputVersions: { "source:first": "old" },
+        expectedRevision: 0,
+        markdown: Array.from(
+          { length: 7 },
+          (_, i) =>
+            '<claim id="ask' +
+            i +
+            '" refs="source:first">Panel ' +
+            i +
+            " for GH723 is pending.</claim>",
+        ).join("\n"),
+      },
+      1,
+    );
+  }
+  index();
+  const routes = matchWorldChanges(db, input);
+  expect(routes.length).toBe(16);
+  const nodeIds = [...new Set(routes.map((r) => r.nodeId))];
+  expect(nodeIds).toHaveLength(4);
+  const save = () =>
+    recordKnowledgeDiscoveryTargets(
+      db,
+      { sourceId: input.id, sourceRevision: input.revision, nodeIds, routes },
+      4,
+    );
+  save();
+  save();
+  expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toHaveLength(4);
+  expect(
+    db.prepare("SELECT count(*) n FROM knowledge_routing_hints GROUP BY node_id").all(),
+  ).toEqual(nodeIds.map(() => ({ n: 4 })));
+});
+
+it("upgrades a pending single claim without resetting a later decision on a second startup", () => {
+  seed();
+  index();
+  db.exec(`DROP TABLE knowledge_routing_hints;
+    CREATE TABLE knowledge_routing_hints(source_id TEXT,source_revision TEXT,node_id TEXT,node_revision INTEGER,claim_id TEXT,reason TEXT,PRIMARY KEY(source_id,source_revision,node_id)) WITHOUT ROWID;
+    INSERT INTO knowledge_discovery_targets VALUES('mail','new','case',1);
+    INSERT INTO knowledge_routing_hints VALUES('mail','new','case',1,'ask','open_question')`);
+  migrateRoutingPairs(db);
+  db.exec(
+    "UPDATE knowledge_routing_hints SET disposition='defer', basis='insufficient_evidence',result_revision=2",
+  );
+  migrateRoutingPairs(db);
+  recordKnowledgeDiscoveryTargets(
+    db,
+    {
+      sourceId: "mail",
+      sourceRevision: "new",
+      nodeIds: ["case"],
+      routes: matchWorldChanges(db, input),
+    },
+    2,
+  );
+  expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toMatchObject([
+    {
+      source_id: "mail",
+      claim_id: "ask",
+      disposition: "defer",
+      basis: "insufficient_evidence",
+      result_revision: 2,
+    },
+  ]);
+  expect(db.pragma("foreign_key_check(knowledge_routing_hints)")).toEqual([]);
 });

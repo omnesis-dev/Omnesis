@@ -15,6 +15,7 @@ import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { createOpenLoop, updateOpenLoop, appendOpenLoopLedger } from "../storage/open-loops.js";
 import { retireLoop } from "../storage/retired-loops.js";
 import { createObservation } from "../storage/observations.js";
+import { insertInterestSignal } from "../storage/interest.js";
 import { replaceMorningBriefItems } from "../storage/morning-brief-items.js";
 import { resolveBrainSettings } from "../config.js";
 import { cognitionSpendDay } from "../storage/spend.js";
@@ -391,6 +392,7 @@ describe("Brain run prompts", () => {
       sourceId?: string;
       title?: string;
       content?: string;
+      contentHash?: string;
       metadata?: Record<string, unknown>;
     } = {},
   ): string {
@@ -401,7 +403,7 @@ describe("Brain run prompts", () => {
         externalId,
         title: opts.title ?? "t",
         content: opts.content ?? "c",
-        contentHash: "h",
+        contentHash: opts.contentHash ?? "h",
         sourceCreatedAt: "2026-07-01T09:00:00.000Z",
         sourceUpdatedAt: "2026-07-01T09:00:00.000Z",
         metadata: { documentType: "email", ...opts.metadata },
@@ -1242,6 +1244,53 @@ describe("Brain run prompts", () => {
     expect(prompt).toContain("All tracked loops"); // the synthesis delta-prime
   });
 
+  test("Noticing preserves independent comparisons and grounding with Tasks off", () => {
+    const ids = ["dispatch", "studio"].map((sourceId) =>
+      insertDoc(sourceId, {
+        sourceId,
+        title: `Ceramic glider ${sourceId}`,
+        content: sourceId,
+        contentHash: sourceId,
+      }),
+    );
+    createOpenLoop(
+      db,
+      {
+        id: "old-matter",
+        createdByRun: "prior",
+        title: "Hidden reminder",
+        confidence: 0.8,
+        importance: 0.9,
+        docs: [ids[0]!],
+      },
+      NOW - 1000,
+    );
+    insertInterestSignal(db, {
+      id: "old-reaction",
+      kind: "task",
+      source: "task_ignored",
+      loopId: "old-matter",
+      subjectText: "Ceramic glider",
+      createdAt: NOW - 1,
+      polarity: -1,
+    });
+    const run = claimed({ kind: "synthesis", payload: { focus: "noticing", date: "2026-07-02" } });
+    const prompt = buildCognitionRunPrompt(run, { ...deps(), tasksEnabled: false });
+    expect(prompt).toContain('Synthesis pass ("Noticing")');
+    expect(prompt).toContain("Suggested comparisons");
+    for (const id of ids) expect(prompt).toContain(id);
+    expect(prompt).toContain("note AT MOST ONE observation");
+    expect(prompt).toContain("verbatim claim quote per original citation");
+    expect(prompt.match(/chain-of-verification hop/g)).toHaveLength(1);
+    // The protocol envelope always opens with "Loop agent run".
+    expect(prompt.replace(/^Loop agent run /m, "")).not.toMatch(
+      /old-matter|Hidden reminder|Ceramic glider|\b(?:loops?|tasks?)\b|open_loop/i,
+    );
+    const withTasks = buildCognitionRunPrompt(run, { ...deps(), tasksEnabled: true });
+    expect(withTasks).toContain("Hidden reminder");
+    expect(withTasks).not.toContain("Suggested comparisons");
+  });
+
   test("a synthesis collision prompt names the loops + shared key and demands re-grounding", () => {
     const prompt = buildCognitionRunPrompt(
       claimed({
@@ -1416,6 +1465,31 @@ describe("Brain run prompts", () => {
       "do not reject a fact merely for having one source or being time-bound",
     );
   });
+
+  test.each([true, false])(
+    "requests individual source and claim judgements with Tasks %s",
+    (tasksEnabled) => {
+      const prompt = buildCognitionRunPrompt(
+        claimed({
+          kind: "synthesis",
+          payload: { focus: "knowledge-maintenance", batchId: "batch" },
+        }),
+        { ...deps(), tasksEnabled },
+      );
+      expect(prompt.match(/Treat routed evidence as a lead/g)).toHaveLength(1);
+      expect(prompt).toContain("Set review on its knowledge_discovery_complete call");
+      expect(prompt).toContain(
+        "use for an independently useful fact, unchanged for redundant evidence, wait for missing context or unrelated for noise",
+      );
+      expect(prompt).toContain("unmet prerequisite");
+      expect(prompt).toContain("source:<sourceId> with knowledge_reference");
+      expect(prompt).toContain("reviewedClaimIds");
+      expect(prompt).toContain("top-level reconciliationReasons entry {sourceId,claimId,reason}");
+      expect(prompt).toContain(
+        "different_scope, earlier_state, already_reflected or insufficient_evidence",
+      );
+    },
+  );
 
   test("common maintenance instructions are stable across variants and volatile run context", () => {
     const first = claimed({
@@ -1752,6 +1826,7 @@ describe("Brain run prompts", () => {
       });
       const all = system + "\n" + prompt;
       expect(all.match(/including quieter subjects/g)).toHaveLength(1);
+      expect(all.match(/Set review on its knowledge_discovery_complete call/g)).toHaveLength(1);
       expect(all).toContain("knowledge_organization_complete");
       expect(all).toContain("awaiting_more_evidence");
       expect(all).toContain("organization.readyToComplete=true");

@@ -226,7 +226,7 @@ describe("knowledge coordinator", () => {
         "INSERT INTO knowledge_discovery_targets VALUES('HAL482-workshop',?,'halcyon-workshop',0)",
       ).run(stale);
       db.prepare(
-        "INSERT INTO knowledge_routing_hints VALUES('HAL482-workshop',?,'halcyon-workshop',1,'fact','subject_update')",
+        "INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('HAL482-workshop',?,'halcyon-workshop',1,'fact','subject_update')",
       ).run(stale);
     }
     await engine.completeSource(batch.id, batch.runId, offered!.id, offered!.inputFingerprint);
@@ -237,6 +237,185 @@ describe("knowledge coordinator", () => {
       { sourceId: "HAL482-workshop", claimId: "fact", reason: "open_question" },
     ]);
   });
+  it("carries unanswered leads across a partial edit and binds a preservation reason to an offered current read", async () => {
+    const id = "theatre";
+    source("request", "old", "Two possible changes to the stage setup.");
+    const one = '<claim id="stand" refs="source:request">A stand for RTS871 is pending.</claim>';
+    const two =
+      '<claim id="wiring" refs="source:request">Wiring permission for RTS871 is still pending.</claim>';
+    const markdown = one + "\n" + two;
+    await service.save({
+      id,
+      kind: "wiki",
+      title: "Stage setup",
+      markdown,
+      expectedRevision: 0,
+      inputVersions: { "source:request": "old" },
+    });
+    db.exec("DELETE FROM knowledge_changes");
+    now++;
+    source("RTS871", "latest", "The stand is confirmed. This answer only concerns the stand.");
+    await engine.tick();
+    const batch = batchFor("RTS871");
+    const offered = (await engine.next(batch.id, batch.runId)).items.find(
+      (i) => i.source?.id === "RTS871",
+    )!;
+    await engine.completeSource(batch.id, batch.runId, offered.id, offered.inputFingerprint);
+    const current = (await engine.next(batch.id, batch.runId)).items.find((i) => i.id === id)!;
+    expect(current.reconciliation?.map((r) => r.claimId).sort()).toEqual(["stand", "wiring"]);
+    const status = () =>
+      db
+        .prepare(
+          "SELECT node_revision n,claim_id c,disposition d,basis,result_revision r FROM knowledge_routing_hints WHERE node_id=? ORDER BY c",
+        )
+        .all(id);
+    const edit = {
+      id,
+      title: "Stage setup",
+      kind: "wiki" as const,
+      expectedRevision: 1,
+      inputVersions: current.inputVersions,
+      markdown: markdown.replace(
+        one,
+        '<claim id="stand" refs="source:RTS871">The stand for RTS871 is confirmed.</claim>',
+      ),
+    };
+    await engine.saveNode(batch.id, batch.runId, id, current.inputFingerprint, edit, ["stand"]);
+    expect(status()).toEqual([
+      { n: 1, c: "stand", d: "revise", basis: "source_cited", r: 2 },
+      { n: 2, c: "wiring", d: null, basis: null, r: null },
+    ]);
+    const tools = buildKnowledgeTools(service, { runId: batch.runId, batchId: batch.id, engine });
+    const call = (name: string, value: unknown = {}) =>
+      tools.find((t) => t.name === name)!.invoke(value, { sessionId: "test", messageId: "test" });
+    const reply = { sourceId: "RTS871", claimId: "wiring", reason: "different_scope" };
+    const retain = (reconciliationReasons = [reply]) =>
+      call("knowledge_edit", {
+        node: { id, edits: [] },
+        reviewedClaimIds: ["wiring"],
+        reconciliationReasons,
+      });
+    const frontier = await call("knowledge_next_frontier");
+    expect(frontier).toMatchObject({
+      data: {
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            id,
+            reconciliation: [{ sourceId: "RTS871", claimId: "wiring", reason: "open_question" }],
+          }),
+        ]),
+      },
+    });
+    await call("knowledge_fetch", { id, editing: true });
+    expect(await retain()).toMatchObject({
+      kind: "error",
+      message: expect.stringContaining("knowledge_reference"),
+    });
+    expect(await call("knowledge_reference", { ref: "source:RTS871" })).toMatchObject({
+      kind: "structured",
+    });
+    expect(await retain([{ ...reply, claimId: "stand" }])).toMatchObject({ kind: "error" });
+    expect(await retain([reply, reply])).toMatchObject({ kind: "error" });
+    expect(service.fetch(id)?.revision).toBe(2);
+    expect(status()[1]).toMatchObject({ d: null });
+    expect(await retain()).toMatchObject({ kind: "structured" });
+    expect(status()[1]).toEqual({
+      n: 2,
+      c: "wiring",
+      d: "preserve",
+      basis: "different_scope",
+      r: 3,
+    });
+    expect(service.fetch(id)?.claims.find((c) => c.id === "wiring")?.text).toContain(
+      "still pending",
+    );
+    db.exec("DELETE FROM knowledge_discovery_targets WHERE source_id='RTS871'");
+    expect(status()).toEqual([]);
+  });
+
+  it("delivers the matching claim on a long page and preserves every other obligation after a partial save", async () => {
+    settings.knowledge.maxFrontierChars = 4096;
+    source("original", "old", "Assignment for BRT837 is pending.");
+    const id = "equipment";
+    const title = "Equipment reservations";
+    const other = Array.from(
+      { length: 80 },
+      (_, index) => "a" + String(index).padStart(3, "0").padEnd(55, "x"),
+    );
+    const markdown = [
+      '<claim id="z-booking" refs="source:original">Assignment for BRT837 is pending.</claim>',
+      ...other.map(
+        (claim, i) =>
+          `<claim id="${claim}" refs="source:original">Locker ${i} needs a key.</claim>`,
+      ),
+    ].join("\n");
+    await service.save({
+      id,
+      title,
+      kind: "wiki",
+      expectedRevision: 0,
+      markdown,
+      inputVersions: { "source:original": "old" },
+    });
+    db.exec("DELETE FROM knowledge_changes");
+    now++;
+    source("BRT837", "reply", "Confirmed.");
+    await engine.tick();
+    const batch = batchFor("BRT837");
+    const next = () => engine.next(batch.id, batch.runId);
+    const input = (await next()).items.find((item) => item.id === "source:BRT837")!;
+    await engine.completeSource(batch.id, batch.runId, input.id, input.inputFingerprint);
+    const repair = (await next()).items.find((item) => item.id === id)!;
+    expect(repair.pendingClaimIds[0]).toBe("z-booking");
+    expect(repair).toMatchObject({
+      pendingClaimCount: 81,
+      pendingClaimIdsOmitted: true,
+      inputVersionsOmitted: true,
+      fetchRequired: { kind: "wiki", revision: 1 },
+      reconciliation: [{ sourceId: "BRT837", claimId: "z-booking", reason: "open_question" }],
+    });
+    expect(repair.node).toBeUndefined();
+    const versions: Record<string, string | number> = {};
+    let after: string | undefined;
+    do {
+      const result = engine.maintenanceInputs(batch.id, batch.runId, id, after, 1);
+      expect(result.inputFingerprint).toBe(repair.inputFingerprint);
+      expect(Object.keys(result.inputVersions)).toHaveLength(1);
+      Object.assign(versions, result.inputVersions);
+      after = result.nextAfter;
+    } while (after);
+    expect(versions).toMatchObject({ "source:BRT837": "reply", "source:original": "old" });
+    await engine.saveNode(
+      batch.id,
+      batch.runId,
+      id,
+      repair.inputFingerprint,
+      {
+        id,
+        title,
+        kind: "wiki",
+        expectedRevision: 1,
+        inputVersions: versions,
+        markdown: markdown.replace(
+          'refs="source:original">Assignment for BRT837 is pending.',
+          'refs="source:BRT837">Assignment for BRT837 is confirmed.',
+        ),
+      },
+      ["z-booking"],
+    );
+    const remainder = (await next()).items.find((item) => item.id === id)!;
+    expect(remainder).toMatchObject({ pendingClaimCount: 80, pendingClaimIdsOmitted: true });
+    expect(remainder.pendingClaimIds).toEqual(other.slice(0, remainder.pendingClaimIds.length));
+    expect(remainder.reconciliation).toBeUndefined();
+    expect(
+      db
+        .prepare(
+          "SELECT COUNT(*) n FROM knowledge_claim_outcomes WHERE input_fingerprint=? AND status='pending'",
+        )
+        .get(remainder.inputFingerprint),
+    ).toEqual({ n: 80 });
+  });
+
   it("settles a completed batch before backend resolution or new-source adoption", async () => {
     source();
     await engine.tick();
@@ -1493,7 +1672,7 @@ describe("knowledge coordinator", () => {
 
   it("jointly organizes considered disjoint sources and requires a versioned final disposition", async () => {
     for (const id of ["cohort-a", "cohort-b"]) {
-      source(id, "v1", "The workshop begins Friday. Reference BK-074.");
+      source(id);
       recordKnowledgeCoverage(
         db,
         {
@@ -1512,7 +1691,6 @@ describe("knowledge coordinator", () => {
     expect(batchFor("cohort-b").id).toBe(batch.id);
     const view = await engine.next(batch.id, batch.runId);
     expect(view.organization?.sourceIds).toEqual(["cohort-a", "cohort-b"]);
-    expect(view.compareSources).toEqual([["cohort-a", "cohort-b"]]);
     const completion = {
       id: view.organization!.id,
       batchId: batch.id,
@@ -2242,6 +2420,62 @@ describe("knowledge coordinator", () => {
         )
         .get(),
     ).toBeUndefined();
+  });
+
+  it("keeps an uncited reply through a later partial review in a replacement batch", async () => {
+    source("proposal", "v1", "The stage is booked. A lighting decision is pending for LUX468.");
+    const markdown = [
+      '<claim id="booking" refs="source:proposal">The stage is booked.</claim>',
+      '<claim id="lights" refs="source:proposal">Lighting for LUX468 is pending.</claim>',
+    ].join("\n");
+    await service.save({
+      id: "stage",
+      kind: "wiki",
+      title: "Stage plan",
+      markdown,
+      expectedRevision: 0,
+      inputVersions: { "source:proposal": "v1" },
+    });
+    db.exec("DELETE FROM knowledge_changes");
+    now++;
+    source("LUX468", "answer", "Approved.");
+    await engine.tick();
+    const batch = batchFor("LUX468");
+    const first = (await engine.next(batch.id, batch.runId)).items.find(
+      (item) => item.id === "source:LUX468",
+    )!;
+    await engine.completeSource(batch.id, batch.runId, first.id, first.inputFingerprint);
+    await writeGate["knowledge.abandonBatch"]({ batchId: batch.id, notBefore: now }, now);
+    now += 1000;
+    await engine.tick();
+    const carried = batchFor("stage");
+    expect(carried.id).not.toBe(batch.id);
+    const review = async () =>
+      (await engine.next(carried.id, carried.runId)).items.find((item) => item.id === "stage")!;
+    const repair = await review();
+    expect(repair.reconciliation).toEqual([
+      { sourceId: "LUX468", claimId: "lights", reason: "open_question" },
+    ]);
+    await engine.saveNode(
+      carried.id,
+      carried.runId,
+      repair.id,
+      repair.inputFingerprint,
+      {
+        id: "stage",
+        kind: "wiki",
+        title: "Stage plan",
+        markdown,
+        expectedRevision: 1,
+        inputVersions: { "source:proposal": "v1" },
+      },
+      ["booking"],
+    );
+    score = 0;
+    const pending = await review();
+    expect(pending.pendingClaimIds).toEqual(["lights"]);
+    expect(pending.inputVersions["source:LUX468"]).toBe("answer");
+    expect(pending.reconciliation).toEqual(repair.reconciliation);
   });
 
   it("materializes fresh owner targets and reviews their claims before completing discovery", async () => {
@@ -3368,13 +3602,15 @@ it("never offers an observation for repair when its evidence changes, and leaves
 });
 
 describe("durable discovery input context", () => {
-  it.each(["changed", "withdrawn"] as const)(
+  it.each(["changed", "withdrawn", "excluded"] as const)(
     "rejects uncited discovery context %s while the verifier is paused",
     async (change) => {
       source("original");
       await wiki("project", "source:original");
       db.prepare("DELETE FROM knowledge_changes").run();
       source("selected");
+      if (change === "excluded")
+        db.exec("UPDATE documents SET source_id='secondary:archive' WHERE id='selected'");
       await engine.tick();
       const batch = batchFor("selected");
       const first = (await engine.next(batch.id, batch.runId)).items.find(
@@ -3426,7 +3662,8 @@ describe("durable discovery input context", () => {
         offered.pendingClaimIds,
       );
       await entered;
-      if (change === "changed")
+      if (change === "excluded") settings = { ...settings, excludedSources: ["secondary"] };
+      else if (change === "changed")
         db.exec("UPDATE documents SET content_hash='v2' WHERE id='selected'");
       else db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='selected'");
       const rejected = expect(saving).rejects.toMatchObject({ code: "revision_conflict" });
@@ -3441,13 +3678,15 @@ describe("durable discovery input context", () => {
     },
   );
 
-  it.each(["changed", "deleted", "removed"] as const)(
+  it.each(["changed", "deleted", "removed", "excluded"] as const)(
     "refuses an offered snapshot after a selected source is %s",
     async (change) => {
       source("original");
       await wiki("project", "source:original");
       db.prepare("DELETE FROM knowledge_changes").run();
       source("selected");
+      if (change === "excluded")
+        db.exec("UPDATE documents SET source_id='secondary:archive' WHERE id='selected'");
       await engine.tick();
       const batch = batchFor("selected");
       const first = (await engine.next(batch.id, batch.runId)).items.find(
@@ -3466,7 +3705,8 @@ describe("durable discovery input context", () => {
         (item) => item.id === "project",
       )!;
       expect(offered.inputVersions["source:selected"]).toBe("v1");
-      if (change === "changed")
+      if (change === "excluded") settings = { ...settings, excludedSources: ["secondary"] };
+      else if (change === "changed")
         db.prepare("UPDATE documents SET content_hash='v2' WHERE id='selected'").run();
       else if (change === "deleted")
         db.prepare(
@@ -3482,9 +3722,29 @@ describe("durable discovery input context", () => {
     },
   );
 
-  it("does not offer dormant discovery selections outside the current batch", async () => {
+  it("omits dormant and newly excluded selections from the offer and paged inputs", async () => {
     source("original");
     await wiki("project", "source:original");
+    // An earlier run settled discovery but abandoned the page repair.
+    source("hidden", "private-revision");
+    db.prepare(
+      "INSERT INTO knowledge_discovery_targets VALUES('hidden','private-revision','project',?)",
+    ).run(now);
+    db.exec(`UPDATE documents SET source_id='secondary:archive' WHERE id='hidden';
+      INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES('hidden','private-revision','project',1,'fact','subject_update')`);
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: "hidden",
+        inputRevision: "private-revision",
+        phase: "interpretation",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "considered",
+      },
+      now,
+    );
+    settings = { ...settings, excludedSources: ["secondary"] };
     source("dormant");
     db.prepare("INSERT INTO knowledge_discovery_targets VALUES('dormant','v1','project',?)").run(
       now,
@@ -3510,6 +3770,11 @@ describe("durable discovery input context", () => {
     )!;
     expect(repair.inputVersions["source:selected"]).toBe("v1");
     expect(repair.inputVersions["source:dormant"]).toBeUndefined();
+    expect(repair.inputVersions["source:original"]).toBe("v1");
+    expect(repair.inputVersions["source:hidden"]).toBeUndefined();
+    expect(repair.reconciliation).toBeUndefined();
+    const page = engine.maintenanceInputs(batch.id, batch.runId, "project");
+    expect(page.inputVersions).toEqual(repair.inputVersions);
     expect(service.fetch("project", true)!.markdown).not.toContain("selected");
   });
 });

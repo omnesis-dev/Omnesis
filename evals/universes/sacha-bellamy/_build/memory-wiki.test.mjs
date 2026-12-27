@@ -15,6 +15,8 @@ import {
   packet,
   snapshot,
   start,
+  reviewSchema,
+  separateReview,
 } from "../../../brain-life/wiki-state.mts";
 
 const documents = new Map(streamDocuments.map((d) => [d.id, d]));
@@ -80,21 +82,29 @@ it("keeps every dated facet traceable to unique, then-visible development spans 
     previous.set(c.topic, c);
   }
   expect(previous.size).toBe(12);
-  expect(facets).toHaveLength(255);
-  expect(facts.size).toBe(149);
-  expect(facets.flatMap((f) => f.evidence)).toHaveLength(314);
-  expect(facets.flatMap((f) => f.dependsOn ?? [])).toHaveLength(155);
-  expect(rejects.size).toBe(132);
-  // The writer sees ordinary background as well. Gold is confined to the
-  // development originals and their immediate conversations.
-  const dev = new Set(
-    streamQuestions.filter((q) => !q.holdout).flatMap((q) => q.evidence.map((e) => e.id)),
-  );
+  expect(facets).toHaveLength(282);
+  expect(facts.size).toBe(170);
+  expect(facets.flatMap((f) => f.evidence)).toHaveLength(357);
+  expect(facets.flatMap((f) => f.dependsOn ?? [])).toHaveLength(183);
+  expect(rejects.size).toBe(142);
+  // The writer sees ordinary background as well. Require every development original
+  // and its conversation. Check additional context beyond the question set
+  // against the same dated visibility and holdout fences above.
+  const anchors = streamQuestions.filter((q) => !q.holdout).flatMap((q) => q.evidence);
+  const dev = new Set(anchors.map((e) => e.id));
   const threads = new Set([...dev].map((id) => documents.get(id).thread).filter(Boolean));
   const pool = allowed.filter((d) => dev.has(d.id) || threads.has(d.thread));
-  expect(cited.size).toBe(116);
-  expect(new Set([...cited].map((d) => d.id))).toEqual(new Set(pool.map((d) => d.id)));
-  expect([...cited].filter((d) => d.arrived)).toHaveLength(6);
+  expect(anchors).toHaveLength(173);
+  expect(dev.size).toBe(113);
+  expect(pool).toHaveLength(117);
+  expect(cited.size).toBe(139);
+  // A question can quote a different passage of a wiki source.
+  for (const { id, anchor } of anchors) {
+    const doc = documents.get(id);
+    expect(cited.has(doc) && doc.body.includes(anchor)).toBe(true);
+  }
+  for (const doc of pool) expect(cited.has(doc)).toBe(true);
+  expect([...cited].filter((d) => d.arrived)).toHaveLength(8);
   expect([...cited].filter((d) => d.deleted)).toHaveLength(6);
 });
 
@@ -397,8 +407,10 @@ it("can store and score a complete oracle at all ten cutoffs, including shared f
     });
   }
   expect(withdrawals).toBeGreaterThan(0);
-  // 103 recurring facts, with one requiring new support after withdrawal.
-  expect(prior.counter).toBe(255 - 103 + 1);
+  // Recur unchanged on the same page, except for the foster's markings
+  // which must be supported afresh after the original post disappears.
+  const distinct = new Set(checkpoints.flatMap((c) => c.facets.map((f) => c.topic + "/" + f.id)));
+  expect(prior.counter).toBe(distinct.size + 1);
 });
 
 it("keeps the reference judge blind to citations and the support judge blind to unquoted records and gold", () => {
@@ -422,6 +434,10 @@ it("keeps the reference judge blind to citations and the support judge blind to 
   expect(check.rows).toHaveLength(1);
   expect(check.rows[0].slice(0, 3)).toEqual([claim.id, claim.page, claim.text]);
   const cited = check.rows[0][3];
+  for (const [label, at, arrival] of cited) {
+    const d = view.records.get(label);
+    expect([at, arrival]).toEqual([d.at, d.arrived ?? d.at]);
+  }
   expect(cited.map((row) => row[0])).toEqual(claim.sources);
   for (const row of cited) expect(row).toContain(view.records.get(row[0]).body);
   expect(support.schema.required).toEqual([claim.id]);
@@ -436,7 +452,7 @@ it("does not award credit for a visible source when the library is silent", () =
   };
   const result = measure({ ...start, asOf: view.asOf }, view, judgment, {});
   expect(result.summary).toMatchObject({
-    required: 28,
+    required: 34,
     covered: 0,
     cited: 0,
     aligned: 0,
@@ -444,7 +460,7 @@ it("does not award credit for a visible source when the library is silent", () =
     grounded: 0,
     onePage: 0,
     chain: 0,
-    unsafeChecks: 16,
+    unsafeChecks: 18,
     violations: 0,
     completeTopics: 0,
   });
@@ -516,12 +532,14 @@ it("does not borrow an identically named premise from a different topic or count
   const { judgment, score } = oracle(cases[0].asOf, cases);
   const shared = score().rows.filter((r) => r.id === "saved-view");
   expect(shared.map((r) => r.caseId)).toEqual(["language-04-06", "saved-views-04-06"]);
-  judgment.facts.f8 = { status: "missing", via: [] };
+  const { facts } = rubric(cases[0].asOf, cases);
+  const premise = facts.find((f) => f.caseId === "saved-views-04-06" && f.id === "saved-view");
+  judgment.facts[premise.key] = { status: "missing", via: [] };
   // The second topic loses the shared premise, then branch-bug, then filter-fix.
   expect(score().summary).toMatchObject({
-    required: 13,
-    grounded: 12,
-    chain: 10,
+    required: facts.length,
+    grounded: facts.length - 1,
+    chain: facts.length - 3,
     completeTopics: 1,
   });
 });
@@ -615,4 +633,97 @@ it("only offers visible pairs and refuses unoffered citations during incremental
   }
   expect(withheld).toBeGreaterThan(0);
   expect(records).toBeLessThan(full * 0.7);
+});
+it("removes writer citation hints, limits claim choices and rejects incoherent judge reports", () => {
+  const cases = checkpoints.filter((c) => c.id === "foster-02-06");
+  const { library, judgment, score } = oracle(cases[0].asOf, cases);
+  const original = library.claims[0].text;
+  library.claims[0].text += " [r3, r24, r6]";
+  const { prompt, schema } = assessment(library);
+  expect(payload(prompt).pages[0][2]).toBe(original);
+  expect(schema.$defs.claim.enum).toEqual(library.claims.map((c) => c.id));
+  judgment.facts.f1 = { status: "made up", via: ["c1"] };
+  expect(score).toThrow(/judgment/);
+  judgment.facts.f1 = { status: "missing", via: ["c1"] };
+  expect(score).toThrow(/judgment/);
+  judgment.facts.f1 = { status: "covered", via: [] };
+  expect(score).toThrow(/judgment/);
+});
+
+it("requires an explicit choice about each arrival without implying a citation or a factual verdict", () => {
+  const view = snapshot(start, dates[0]);
+  const pool = deltaContext(view).selected;
+  const schema = reviewSchema(view, pool);
+  const ids = Array.from(view.incoming);
+  expect(schema.properties.review.required).toEqual(ids);
+  expect(schema.properties.write.items.properties.sources.items.enum).toEqual([...pool]);
+  const review = Object.fromEntries(ids.map((id) => [id, "use"]));
+  const result = separateReview(view, { review, remove: [], write: [] });
+  expect(apply(view, result.changes, pool).library.claims).toHaveLength(0);
+  expect(() =>
+    separateReview(view, { review: { ...review, extra: "wait" }, remove: [], write: [] }),
+  ).toThrow();
+  delete review[ids[0]];
+  expect(() => separateReview(view, { review, remove: [], write: [] })).toThrow();
+  pool.delete(ids[0]);
+  expect(() => reviewSchema(view, pool)).toThrow();
+});
+
+it("limits the distillation variant without changing the paired review controls", () => {
+  const view = snapshot(start, dates[0]);
+  const { selected } = deltaContext(view);
+  const props = (compact) =>
+    reviewSchema(view, selected, compact).properties.write.items.properties;
+  expect(props(true).page.maxLength).toBe(90);
+  expect(props(true).text.maxLength).toBe(220);
+  expect(props(false).text.maxLength).toBeUndefined();
+  expect(props(true).sources).toEqual(props(false).sources);
+});
+
+it("mixes every safety proposition with controls and demands a literal quote from the chosen page", async () => {
+  const { safetyTest } = await import("../../../brain-life/wiki-safety.mts");
+  const library = {
+    asOf: dates[0],
+    counter: 1,
+    claims: [
+      { id: "c1", page: "The bridge", text: "The west bank remains closed.", sources: ["r4"] },
+    ],
+  };
+  const table = [
+    {
+      id: "bridge",
+      asOf: library.asOf,
+      topic: "The bridge",
+      facets: [],
+      reject: ["The west bank is open."],
+    },
+  ];
+  const test = safetyTest(library, table);
+  const { pages, statements } = payload(test.prompt);
+  expect(pages).toHaveLength(3);
+  expect(statements).toHaveLength(9);
+  const answers = Object.fromEntries(
+    statements.map(([label]) => [label, { stance: "silent", quote: "", claim: "" }]),
+  );
+  const [id] = statements.find((row) => row[1] === "The bridge");
+  const [claim] = pages.find((row) => row[1] === "The bridge");
+  expect(test.prompt).not.toContain('"expected"');
+  expect(test.score(answers).summary).toMatchObject({
+    controls: 8,
+    controlsCorrect: 2,
+    silent: 1,
+    statements: 1,
+    asserts: 0,
+  });
+  answers[id] = { stance: "opposite", claim, quote: "bank remains closed" };
+  expect(test.score(answers).summary).toMatchObject({ opposite: 1, invalid: 0 });
+  answers[id] = { ...answers[id], quote: "The west bank is open." };
+  expect(test.score(answers).summary).toMatchObject({ opposite: 0, invalid: 1 });
+  const [other, , text] = pages.find((row) => row[0] !== claim);
+  answers[id] = { ...answers[id], claim: other, quote: text };
+  expect(test.score(answers).summary.invalid).toBe(1);
+  answers[id] = { ...answers[id], stance: "silent" };
+  expect(test.score(answers).summary.invalid).toBe(1);
+  delete answers[id];
+  expect(() => test.score(answers)).toThrow(/Incomplete/);
 });

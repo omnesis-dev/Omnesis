@@ -381,7 +381,7 @@ export function recordKnowledgeDiscoveryTargets(
   },
   now: number,
 ): void {
-  if (input.nodeIds.length > 64)
+  if (input.nodeIds.length > 64 || (input.routes?.length ?? 0) > 16)
     throw new KnowledgeStorageError("claim_invalid", "Too many discovery targets");
   db.transaction(() => {
     assertKnowledgeRunFence(db, input.runFence);
@@ -400,8 +400,13 @@ export function recordKnowledgeDiscoveryTargets(
     for (const id of new Set(input.nodeIds)) {
       const target =
         getKnowledgeNode(db, id) ?? materializeKnowledgeOwner(db, id, now, conversionBudget);
-      const route = input.routes?.find((e) => e.nodeId === id);
-      if (input.routes && (!route || route.revision !== target?.revision))
+      const routes = input.routes?.filter((e) => e.nodeId === id);
+      if (
+        routes &&
+        (!routes.length ||
+          routes.length > 4 ||
+          routes.some((r) => r.reason === "possible_reply" || r.revision !== target?.revision))
+      )
         throw new KnowledgeStorageError("revision_conflict", "Reconciliation target changed");
       if (!target || target.canonicalFields.withdrawn === true)
         throw new KnowledgeStorageError("reference_invalid", "Discovery target is not available");
@@ -416,17 +421,27 @@ export function recordKnowledgeDiscoveryTargets(
       db.prepare(
         "INSERT OR IGNORE INTO knowledge_discovery_targets(source_id,source_revision,node_id,created_at) VALUES(?,?,?,?)",
       ).run(input.sourceId, input.sourceRevision, id, now);
-      if (route)
-        db.prepare(
-          "INSERT OR REPLACE INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES(?,?,?,?,?,?)",
-        ).run(
-          input.sourceId,
-          input.sourceRevision,
-          id,
-          route.revision,
-          route.claimId,
-          route.reason,
-        );
+      if (routes) {
+        // Replaying a delivery cannot reopen an already decided pair.
+        const save =
+          db.prepare(`INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason,ordinal)
+            SELECT ?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM knowledge_claims WHERE node_id=? AND id=?)
+            ON CONFLICT(source_id,source_revision,node_id,claim_id) DO UPDATE SET
+            node_revision=excluded.node_revision,reason=excluded.reason,ordinal=excluded.ordinal
+            WHERE disposition IS NULL`);
+        for (const [ordinal, route] of routes.entries())
+          save.run(
+            input.sourceId,
+            input.sourceRevision,
+            id,
+            route.revision,
+            route.claimId,
+            route.reason,
+            ordinal,
+            id,
+            route.claimId,
+          );
+      }
     }
   })();
 }

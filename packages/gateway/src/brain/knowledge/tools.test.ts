@@ -411,6 +411,61 @@ it("returns terminal frontier for abandoned maintenance while refusing page muta
   });
 });
 
+it("logs only a source judgement and count without changing discovery authority", async () => {
+  createKnowledgeWorkTables(db);
+  db.exec(
+    "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('batch','run','fingerprint','routine','running',1,1)",
+  );
+  const log = createLogger("knowledge-source-review-test");
+  const engine = new KnowledgeEngine({
+    db,
+    service,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => resolveBrainSettings(),
+    clock: () => 10,
+    log,
+    decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+  });
+  const info = vi.spyOn(log, "info").mockImplementation(() => {});
+  vi.spyOn(service.deps.log, "child").mockReturnValue(log);
+  const complete = buildKnowledgeTools(service, { runId: "run", batchId: "batch", engine }).find(
+    (tool) => tool.name === "knowledge_discovery_complete",
+  )!;
+  const args = {
+    id: "source:evidence",
+    inputFingerprint: "private-token",
+    targets: ["private-page"],
+  };
+  expect(await complete.invoke({ ...args, review: "private-note" }, context)).toMatchObject({
+    kind: "error",
+    code: "invalid_arguments",
+  });
+  // A label cannot complete a source the engine never offered.
+  expect(await complete.invoke({ ...args, review: "use" }, context)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+  });
+  expect(info).not.toHaveBeenCalled();
+  const settle = vi.spyOn(engine, "completeSource").mockResolvedValue(undefined);
+  for (const review of ["use", "unchanged", "wait", "unrelated", undefined]) {
+    const response = await complete.invoke(review ? { ...args, review } : args, context);
+    expect(response.kind).toBe("structured");
+    expect(settle).toHaveBeenLastCalledWith(
+      "batch",
+      "run",
+      args.id,
+      args.inputFingerprint,
+      false,
+      undefined,
+      args.targets,
+      undefined,
+    );
+    expect(info).toHaveBeenLastCalledWith(`Source review label=${review ?? "omitted"} targets=1`);
+  }
+  expect(settle).toHaveBeenCalledTimes(5);
+  expect(info).toHaveBeenCalledTimes(5);
+});
+
 it("bounds decorated frontier responses without acknowledging omitted temporal casualties", async () => {
   createKnowledgeWorkTables(db);
   createTemporalAnnotationTables(db);
@@ -422,6 +477,9 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
   ).run("Fictional workshop context. ".repeat(400));
   db.exec(
     "INSERT INTO temporal_annotation_documents(annotation_id,document_id) VALUES('casualty','evidence')",
+  );
+  db.exec(
+    "INSERT INTO documents VALUES('followup','Friday remains confirmed. Reference BK-074.','v1')",
   );
   const settings = resolveBrainSettings();
   settings.knowledge.maxFrontierChars = 3000;
@@ -439,24 +497,22 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
   vi.spyOn(engine, "next").mockResolvedValue({
     batchId: "batch",
     done: false,
-    items: [
-      {
-        id: "source:evidence",
-        pendingClaimIds: [],
-        depth: 0,
-        inputFingerprint: "fingerprint",
-        inputVersions: { "source:evidence": "v1" },
-        source: {
-          id: "evidence",
-          title: "Workshop",
-          content: "Workshop Friday.",
-          contentHash: "v1",
-          sourceRevision: "v1",
-          sourceCreatedAt: null,
-          sourceUpdatedAt: null,
-        },
+    items: ["evidence", "followup"].map((id) => ({
+      id: "source:" + id,
+      pendingClaimIds: [],
+      depth: 0,
+      inputFingerprint: "fingerprint",
+      inputVersions: { ["source:" + id]: "v1" },
+      source: {
+        id,
+        title: "Workshop",
+        content: "Workshop Friday. Reference BK-074.",
+        contentHash: "v1",
+        sourceRevision: "v1",
+        sourceCreatedAt: null,
+        sourceUpdatedAt: null,
       },
-    ],
+    })),
   });
   const mark = vi.fn(async (ids: readonly string[], runId: string) =>
     markTemporalAnnotationsRefilePresented(db, ids, runId),
@@ -470,11 +526,30 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
   const response = await tools
     .find((entry) => entry.name === "knowledge_next_frontier")!
     .invoke({}, context);
+  expect(response.kind, JSON.stringify(response)).toBe("structured");
   expect(JSON.stringify(response).length).toBeLessThanOrEqual(settings.knowledge.maxFrontierChars);
   expect(response).toMatchObject({
     kind: "structured",
-    data: { items: [{ temporal: { contextOmitted: true, hasMoreInvalidated: true } }] },
+    data: {
+      compareSources: [["evidence", "followup"]],
+      items: [
+        { temporal: { contextOmitted: true, hasMoreInvalidated: true } },
+        { source: { id: "followup" } },
+      ],
+    },
   });
+  const next = tools.find((entry) => entry.name === "knowledge_next_frontier")!;
+  settings.knowledge.maxFrontierChars = JSON.stringify(response).length - 1;
+  const noRoom = await next.invoke({}, context);
+  expect(noRoom).toMatchObject({
+    data: { items: [{ source: { id: "evidence" } }, { source: { id: "followup" } }] },
+  });
+  expect(noRoom).not.toHaveProperty("data.compareSources");
+  settings.knowledge.maxFrontierChars = JSON.stringify(noRoom).length - 50;
+  const dropped = await next.invoke({}, context);
+  expect(dropped).toMatchObject({ data: { items: [{ source: { id: "evidence" } }] } });
+  expect(JSON.stringify(dropped)).not.toContain("followup");
+  settings.knowledge.maxFrontierChars = 3000;
   expect(mark).not.toHaveBeenCalled();
   expect(
     db
@@ -485,6 +560,37 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
     .find((entry) => entry.name === "knowledge_temporal_context")!
     .invoke({ documentId: "evidence" }, context);
   expect(mark).toHaveBeenCalledWith(["casualty"], "run");
+});
+
+it("withholds a frontier if a source is excluded while the reader is preparing it", async () => {
+  createKnowledgeWorkTables(db);
+  const settings = resolveBrainSettings();
+  service.deps.getSettings = () => settings;
+  const log = createLogger("knowledge-frontier-test");
+  const engine = new KnowledgeEngine({
+    db,
+    service,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => settings,
+    clock: () => 10,
+    log,
+    decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+  });
+  vi.spyOn(engine, "next").mockImplementationOnce(async () => {
+    settings.excludedSources = ["records:restricted"];
+    return {
+      batchId: "batch",
+      done: false,
+      items: [],
+      candidateDecisions: [{ id: "hidden-candidate", revision: 2 }],
+    };
+  });
+  const tool = buildKnowledgeTools(service, { runId: "run", batchId: "batch", engine }).find(
+    (entry) => entry.name === "knowledge_next_frontier",
+  )!;
+  const result = await tool.invoke({}, context);
+  expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+  expect(JSON.stringify(result)).not.toContain("hidden-candidate");
 });
 
 it("returns actionable reference syntax errors without leaking existence and accepts a corrected source ref", async () => {
