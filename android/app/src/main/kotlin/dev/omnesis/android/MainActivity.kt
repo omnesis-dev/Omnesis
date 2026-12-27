@@ -28,6 +28,7 @@ import dev.omnesis.android.notes.NotesRepository
 import dev.omnesis.android.notifications.NotificationApprovalKind
 import dev.omnesis.android.notifications.NotificationLaunchBus
 import dev.omnesis.android.notifications.validNotificationId
+import dev.omnesis.android.session.PhoneSignInBrowser
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.session.StepUpBrowser
 import dev.omnesis.android.transport.SourceMembership
@@ -38,6 +39,7 @@ import dev.omnesis.android.ui.root.RootScreen
 import dev.omnesis.android.ui.search.SearchLaunchBus
 import dev.omnesis.android.ui.settings.AppearanceMode
 import dev.omnesis.android.ui.settings.AppearanceStore
+import dev.omnesis.android.ui.sources.add.SetupKeeper
 import dev.omnesis.android.ui.tasks.TaskFocusBus
 import dev.omnesis.android.widgets.TaskWidgetDeepLink
 import dev.omnesis.android.widgets.TaskWidgetUpdates
@@ -73,6 +75,12 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var stepUpBrowser: StepUpBrowser
+
+    @Inject
+    lateinit var signInBrowser: PhoneSignInBrowser
+
+    @Inject
+    lateinit var setupKeeper: SetupKeeper
 
     /** Which launch intents were already acted on; kept across recreations. */
     private lateinit var launches: OneShotLaunches
@@ -144,8 +152,19 @@ class MainActivity : ComponentActivity() {
         launches.save(outState)
     }
 
+    override fun onStop() {
+        super.onStop()
+        setupKeeper.isScreenAway = !isFinishing && !isChangingConfigurations
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) setupKeeper.abandon()
+    }
+
     override fun onStart() {
         super.onStart()
+        setupKeeper.isScreenAway = false
         // Push any offline-queued quick-capture notes on every app start /
         // return to foreground. No-op while unpaired or with an empty queue.
         lifecycleScope.launch { runCatching { notesRepository.drain() } }
@@ -184,6 +203,7 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW ->
                 handleTaskWidgetDeepLink(launchIntent, delivery) ||
                     handleStepUpReturn(launchIntent, delivery) ||
+                    handleSignInReturn(launchIntent, delivery) ||
                     handleAccessAuthorizationDeepLink(launchIntent)
             else -> false
         }
@@ -267,6 +287,14 @@ class MainActivity : ComponentActivity() {
         val address = launchIntent.dataString ?: return false
         if (GatewayStepUp.ceremony(address) == null) return false
         if (launches.accept(KIND_STEP_UP, launchIntent, stamp = 0L, delivery)) stepUpBrowser.returned(address)
+        return true
+    }
+
+    /** The sign-in page sending a provider's answer back. A replayed one is dropped: its sign-in is over. */
+    private fun handleSignInReturn(launchIntent: Intent, delivery: LaunchDelivery): Boolean {
+        val address = launchIntent.dataString ?: return false
+        if (!PhoneSignInBrowser.isAppAddress(address)) return false
+        if (launches.accept(KIND_SIGN_IN, launchIntent, stamp = 0L, delivery)) signInBrowser.returned(address)
         return true
     }
 
@@ -413,6 +441,7 @@ class MainActivity : ComponentActivity() {
         private const val KIND_DEVICES = "devices"
         private const val KIND_TAILSCALE_JOIN = "tailscale_join"
         private const val KIND_STEP_UP = "step_up"
+        private const val KIND_SIGN_IN = "sign_in"
 
         /** [intent] with the request it carried removed: no action, no link, no extras. */
         internal fun consumedLaunchIntent(intent: Intent): Intent = Intent(intent).apply {

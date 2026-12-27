@@ -18,4 +18,6 @@ export {
   expandGatewayOriginToken,
   publicBaseUrlFromAdminConfig,
   expandSpecTokens,
+  stepBody,
+  stepChoice,
 } from "../credentials-tokens.js";

@@ -38,6 +38,7 @@ import dev.omnesis.android.ui.privacy.privacyApprovalIsTerminal
 import dev.omnesis.android.ui.privacy.PrivacyResolutionBus
 import dev.omnesis.android.ui.privacy.PrivacySubscriptionResolutionBus
 import dev.omnesis.android.ui.search.SearchLaunchBus
+import dev.omnesis.android.ui.sources.add.SetupKeeper
 import dev.omnesis.android.ui.tasks.TaskCountsStore
 import dev.omnesis.android.ui.tasks.TaskFocusBus
 import dev.omnesis.android.ui.watches.WatchSignalBus
@@ -91,6 +92,7 @@ class HomeViewModel @Inject constructor(
     private val privacyResolutionBus: PrivacyResolutionBus,
     privacySubscriptionResolutionBus: PrivacySubscriptionResolutionBus,
     private val watchSignals: WatchSignalBus,
+    private val setupKeeper: SetupKeeper,
 ) : ViewModel() {
 
     private var backgroundedFreshInThisProcess = false
@@ -465,6 +467,9 @@ class HomeViewModel @Inject constructor(
         if (reviewingKey != null) return null
         return offer?.takeIf { pendingApprovalPresentation.present(it.key, explicitLaunchPending, pendingApprovalOfferRevision) }
     }
+
+    /** Whether a source is being added or signed in to again, as snapshot state. */
+    val isSettingUpSource: Boolean get() = setupKeeper.isSettingUp
 
     /** Pending "open the capture screen" launch from the QS tile / app shortcut, if any. */
     val captureRequest: StateFlow<CaptureLaunchBus.Request?> = captureLaunchBus.request

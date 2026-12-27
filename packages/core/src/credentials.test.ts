@@ -169,6 +169,24 @@ describe("credentials file IO", () => {
 });
 
 describe("validateCredentialFields", () => {
+  test("keeps the return addresses only for a provider that takes them", () => {
+    const fields = [{ name: "client_id", label: "Client ID" }];
+    const sent = { client_id: "fictional", return_addresses: " http://localhost:3000/cb " };
+    expect(
+      validateCredentialFields(sent, {
+        fields,
+        returnAddresses: { localhost: "http://localhost:3000/cb", takes: "list" },
+      }),
+    ).toEqual({
+      ok: true,
+      cleaned: { client_id: "fictional", return_addresses: "http://localhost:3000/cb" },
+    });
+    expect(validateCredentialFields(sent, { fields })).toEqual({
+      ok: true,
+      cleaned: { client_id: "fictional" },
+    });
+  });
+
   test("optional fields may be omitted while undeclared requiredness remains required", () => {
     const fields = [
       { name: "token", label: "Token" },

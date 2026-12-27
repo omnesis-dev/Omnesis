@@ -466,4 +466,17 @@ export const ru: ExtensionCatalog = {
     "Не удалось проверить неотправленные заметки. Попробуйте разорвать сопряжение ещё раз.",
   "chrome.notes.unpairConfirm":
     "При разрыве сопряжения удалятся черновики, несохранённые правки и неотправленные заметки этого браузера. Сохранённые заметки останутся в Omnesis. Разорвать сопряжение?",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "Завершаем вход…",
+  "chrome.signIn.finishingDetail": "Omnesis подключает ваш аккаунт.",
+  "chrome.signIn.slow": "Вернитесь в Omnesis",
+  "chrome.signIn.slowDetail": "Вход передан. Результат показан на вкладке Omnesis.",
+  "chrome.signIn.done": "Вход выполнен",
+  "chrome.signIn.closeTab": "Эту вкладку можно закрыть.",
+  "chrome.signIn.refused": "Вход отклонён",
+  "chrome.signIn.failed": "Вход не завершён",
+  "chrome.signIn.retryDetail":
+    "Вернитесь на вкладку Omnesis и попробуйте снова. Эту вкладку можно закрыть.",
+  "chrome.signIn.over": "Этот вход уже завершён",
 };

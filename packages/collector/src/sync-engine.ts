@@ -205,6 +205,11 @@ export class SyncEngine {
     return this.registry.unhostedEntries();
   }
 
+  /** The sources of {@link unhostedEntries} that `pattern` names. */
+  unhostedMatching(pattern: string): Array<{ sourceId: string; error: string }> {
+    return this.dispatcher.resolveUnhostedPattern(pattern);
+  }
+
   async disableSource(sourceId: string): Promise<void> {
     await this.registry.disableSource(sourceId);
     void this.runner.releaseLease(SourceId(sourceId));

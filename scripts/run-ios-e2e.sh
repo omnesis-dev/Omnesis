@@ -3,7 +3,8 @@
 # Copyright (c) 2026 Adrien Conrath
 
 # Boot a synth gateway against the e2e-minimal universe and run the iOS
-# live-gateway E2E test class against it. Tears the gateway down on exit.
+# live-gateway E2E suites against it: the transport suites, then the app's own
+# screens for what only a person tapping can do. Tears the gateway down on exit.
 #
 # Why this exists: the iOS XCTest target ships unit tests that mock the
 # HTTP layer (`SearchClientTests`, `GatewayClientTests`, etc.), which
@@ -154,6 +155,9 @@ LIVE_SUITES=(
   GatewayLiveE2EAddSourceTests
   GatewayLiveE2ESourceAdminTests
 )
+# The same gateway, driven through the app's screens. Screenshots stay in
+# /tmp/omnesis-snapshots.
+LIVE_UI_SUITE=UITests/OmnesisLiveUITests/SignInOnThisPhoneUITests.swift
 echo "→ Running the live suites against the gateway…"
 # Hand the URL + token to the simulator's test process via a file at a
 # host-readable path. xcodebuild doesn't propagate env vars into the
@@ -163,8 +167,11 @@ echo "→ Running the live suites against the gateway…"
 # XCTSkip if it's missing — so running xcodebuild test directly without
 # this wrapper script skips the suite cleanly.
 CONFIG_FILE=/tmp/omnesis-ios-e2e-config.json
+# The app pins the gateway's certificate, as it does after a scanned code.
+TLS_FINGERPRINT="$(openssl x509 -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" -noout -fingerprint -sha256 |
+  cut -d= -f2 | tr -d ':' | tr '[:upper:]' '[:lower:]')"
 # Pair a real owner phone; the helper writes its short-lived config owner-only.
-node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "$OMNESIS_CONFIG_DIR/tls/cert.pem" ios "$CONFIG_FILE"
+node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "$OMNESIS_CONFIG_DIR/tls/cert.pem" ios "$CONFIG_FILE" "$TLS_FINGERPRINT"
 "$ROOT/scripts/ci/native-live-fixture.sh" seed "$URL" "$CONFIG_FILE"
 RESULT_DIR="$(mktemp -d)"
 trap 'cleanup; rm -f "$CONFIG_FILE"; rm -rf "$RESULT_DIR"' EXIT
@@ -206,7 +213,18 @@ xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live.xcresult" \
   >"$RESULT_DIR/tests.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" \
   "$RESULT_DIR/tests.json" \
-  Tests/OmnesisTests/RealtimeAudioCaptureDeviceTests.swift \
+  --capture Tests/OmnesisTests/RealtimeAudioCaptureDeviceTests.swift \
   /tmp/omnesis-ios-audio-capture-test.json \
   "${LIVE_SOURCES[@]/%/.swift}"
+
+echo "→ Running the app's screens against the gateway…"
+node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui.log" -- test \
+  -project Omnesis.xcodeproj \
+  -scheme OmnesisLiveUITests \
+  -destination "$DEST" \
+  "${PACKAGE_FLAGS[@]}" \
+  -resultBundlePath "$RESULT_DIR/live-ui.xcresult"
+xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live-ui.xcresult" \
+  >"$RESULT_DIR/ui-tests.json"
+node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/ui-tests.json" "$LIVE_UI_SUITE"
 echo "✓ iOS live-gateway E2E complete."

@@ -88,6 +88,7 @@ export const sources = {
   "sources.settings.savedResyncRefused": "Enregistré. La source n’a pas été relue : {reason}",
   "sources.settings.changedElsewhere": "Ces réglages ont changé depuis leur ouverture. Les valeurs actuelles sont affichées ; enregistrez à nouveau pour appliquer vos modifications.",
   "sources.creds.required": "{label} est obligatoire",
+  "sources.creds.optional": "{label} (facultatif)",
   "sources.creds.invalidFormat": "Le format de {label} n’est pas valide",
   "sources.creds.estMinutes": {
     "one": "Durée estimée : environ {count} minute.",

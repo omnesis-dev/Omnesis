@@ -1615,8 +1615,9 @@
           the approval page alone shows only a code.
         </p>
         <p>
-          The public address is also where the Notion, Outlook and Strava sources send their sign-in
-          back once <code>gateway.publicBaseUrl</code> is set:
+          The public address is also where the Notion and Strava sources, and Outlook when you use
+          an app you registered yourself, send their sign-in back once
+          <code>gateway.publicBaseUrl</code> is set:
           <code>https://studio.tail-example.ts.net/oauth/callback</code>. Add that redirect address
           to the app you registered with the provider before you next sign one of them in. A Strava
           app takes a callback domain rather than an address: set it to the host name alone,

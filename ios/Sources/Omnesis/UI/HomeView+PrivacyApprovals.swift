@@ -125,7 +125,8 @@ extension HomeView {
                 alreadyPresenting: privacyApprovalHasBlockingPresentation,
                 pushPending: router.pendingTarget != nil,
                 pushRoutedMeanwhile: router.consumedSince(lookupStartedAt),
-                capturePending: privacyApprovalCapturePending
+                capturePending: privacyApprovalCapturePending,
+                settingUpSource: SetupInProgress.isAny
             )
         )
     }

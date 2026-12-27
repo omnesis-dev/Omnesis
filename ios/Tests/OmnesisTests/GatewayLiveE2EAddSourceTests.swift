@@ -121,9 +121,9 @@ final class GatewayLiveE2EAddSourceTests: GatewayLiveE2ECase {
             fields: ["clientId": "fictional", "clientSecret": "fictional"]
         )
         let saved = try await admin.credentialsEntries(deviceId: study)
-        XCTAssertEqual(saved.map(\.configured), [true])
+        XCTAssertEqual(saved.first { $0.fileKey == missing.fileKey }?.configured, true)
         let elsewhere = try await admin.credentialsEntries(deviceId: hall)
-        XCTAssertEqual(elsewhere.map(\.configured), [false])
+        XCTAssertEqual(elsewhere.first { $0.fileKey == missing.fileKey }?.configured, false)
     }
 
     func testAPageThatReturnsToTheComputerSaysSo() async throws {
@@ -133,7 +133,7 @@ final class GatewayLiveE2EAddSourceTests: GatewayLiveE2ECase {
         XCTAssertTrue(page.url.hasPrefix("https://example.com/authorize"))
         XCTAssertTrue(page.finishesOnCollector)
         XCTAssertTrue(page.acceptsPaste)
-        try await admin.sendSignInCode(flowId: flow, code: "fictional-code")
+        try await admin.sendSignInCode(flowId: flow, code: "fictional-code", scope: nil)
         try await assertFinished(flow)
     }
 
@@ -158,7 +158,7 @@ final class GatewayLiveE2EAddSourceTests: GatewayLiveE2ECase {
 
     func testACancelledSignInEnds() async throws {
         let flow = try await signIn(to: "example-mail").flow
-        try await admin.cancelSignIn(flowId: flow)
+        try await admin.cancelSignIn(flowId: flow, reason: nil)
         let record = try await admin.signIn(flowId: flow)
         XCTAssertEqual(record.state, "error")
         XCTAssertEqual(record.errorDetail?.code, "user-cancelled")

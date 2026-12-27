@@ -724,7 +724,7 @@ export function AddSourceFlow({
   // the `snapshot` state setter in `applyDeviceSelection`.
   const snapshotRef = useRef({ configured: {} });
 
-  const { authState, start: startAuthRun, cancel: cancelAuthRun, reset: resetAuthState } =
+  const { authState, start: startAuthRun, startAnotherWay, cancel: cancelAuthRun, reset: resetAuthState } =
     useAuthFlow({
       deviceId,
       onAccount: (accountId, accountIds) => {
@@ -1531,6 +1531,7 @@ export function AddSourceFlow({
       descriptor=${descriptor}
       state=${authState}
       collectorName=${collectorName}
+      onOtherWay=${startAnotherWay}
       onCancel=${cancelAuth}
     />`,
     adding: () => html`<div class="add-source-loading">Registering source…</div>`,

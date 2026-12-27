@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.session.SignInBrowser
 import dev.omnesis.android.transport.sourcesetup.SourceOffer
 import dev.omnesis.android.transport.sourcesetup.SourceSetupGateway
 import dev.omnesis.android.ui.common.Loadable
@@ -44,12 +45,20 @@ internal fun SessionManager.widgetHost(): WidgetHost? = session?.deviceHttp?.let
 
 /** The catalogue of sources, and the one being added from it; opened on a single type, that type's setup alone. */
 @HiltViewModel
-class AddSourceViewModel @Inject constructor(private val session: SessionManager, savedState: SavedStateHandle) : ViewModel() {
+class AddSourceViewModel @Inject constructor(
+    private val session: SessionManager,
+    private val browser: SignInBrowser,
+    private val keeper: SetupKeeper,
+    savedState: SavedStateHandle,
+) : ViewModel() {
+    private val setup = keeper.open<AddSourceFlow>(savedState)
+    val flow: AddSourceFlow? get() = setup.flow
+
     /** The type whose setup is opened as soon as the catalogue is there. */
-    private var pendingType: String? = savedState[ADD_SOURCE_TYPE]
+    private var pendingType: String? = savedState.get<String>(ADD_SOURCE_TYPE)?.takeIf { flow == null }
 
     /** Whether the setup of one type is all that was asked for, so that leaving it leaves the page. */
-    var isSingleSetup by mutableStateOf(pendingType != null)
+    var isSingleSetup by mutableStateOf(savedState.contains(ADD_SOURCE_TYPE))
         private set
 
     /** Whether that setup is still to be opened. */
@@ -58,16 +67,13 @@ class AddSourceViewModel @Inject constructor(private val session: SessionManager
     var catalogue by mutableStateOf<Loadable<SetupCatalogue>>(Loadable.Loading)
         private set
     var filter by mutableStateOf("")
-    var flow by mutableStateOf<AddSourceFlow?>(null)
-        private set
 
     /** The type whose sources are listed, for one that has several. */
     var listed by mutableStateOf<SourceOffer?>(null)
         private set
 
     /** Whether the list of sources is out of date because of what was done here. */
-    var hasChanged by mutableStateOf(false)
-        private set
+    val hasChanged: Boolean get() = setup.hasChanged
 
     val widgetHost: WidgetHost? get() = session.widgetHost()
 
@@ -108,7 +114,8 @@ class AddSourceViewModel @Inject constructor(private val session: SessionManager
 
     fun open(offer: SourceOffer) {
         val known = (catalogue as? Loadable.Content)?.value ?: return
-        flow = AddSourceFlow(offer, known, session.sourceSetup(), viewModelScope, session.afterScreen()) { hasChanged = true }
+        val setup = setup
+        setup.flow = AddSourceFlow(offer, known, session.sourceSetup(), setup.scope, session.afterScreen(), browser) { setup.hasChanged = true }
             .also { it.start() }
     }
 
@@ -121,11 +128,9 @@ class AddSourceViewModel @Inject constructor(private val session: SessionManager
     /** Back to where the setup was opened from, which may offer something else now. */
     fun close() {
         flow?.leave()
-        flow = null
+        setup.flow = null
         load()
     }
 
-    override fun onCleared() {
-        flow?.leave()
-    }
+    override fun onCleared() = keeper.release(setup, AddSourceFlow::leave)
 }

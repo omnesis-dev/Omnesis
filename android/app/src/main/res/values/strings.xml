@@ -1894,6 +1894,13 @@
     <string name="add_source_reconnecting">Omnesis can’t be reached right now. This screen keeps trying.</string>
     <string name="add_source_open_sign_in">Open the sign-in page</string>
     <string name="add_source_return_here">Come back here afterwards. This screen continues by itself.</string>
+    <string name="add_source_comes_back">When you finish signing in, this phone brings you back here.</string>
+    <string name="add_source_declined">You declined the sign-in, so nothing was connected.</string>
+    <string name="add_source_refused_by_provider">The provider ended the sign-in without giving access.</string>
+    <string name="sign_in_page_done_title">Back to Omnesis</string>
+    <string name="sign_in_page_done">Omnesis has the sign-in and is finishing it. You can close this page.</string>
+    <string name="sign_in_page_refused_title">Not signed in</string>
+    <string name="sign_in_page_refused">Nothing was connected. You can close this page and go back to Omnesis.</string>
     <string name="add_source_loopback_screen_waits">The last page of this sign-in only loads on %1$s. Open this link in any browser there. This screen keeps waiting and continues by itself.</string>
     <string name="add_source_loopback_waiting">Waiting for the sign-in on %1$s…</string>
     <string name="add_source_share_link">Share link</string>
@@ -1920,6 +1927,8 @@
     <string name="add_source_more_sources">More sources</string>
     <string name="add_source_move_instead">Move it to another computer</string>
     <string name="add_source_not_back">Didn’t come back by itself?</string>
+    <string name="add_source_other_way">Sign in another way</string>
+    <string name="add_source_other_way_body">If the page does not open, or the provider refuses the sign-in, try another way.</string>
     <string name="add_source_now_shared">Another computer can now read %1$s.</string>
     <string name="source_detail_sync_now">Sync now</string>
     <string name="source_detail_recent_items">Recent items</string>

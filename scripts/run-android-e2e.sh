@@ -5,6 +5,13 @@
 # Boot a synthetic Omnesis gateway and run the Android live-gateway E2E on the host
 # JVM. Mirrors scripts/run-ios-e2e.sh. The gateway serves HTTPS with a self-signed
 # cert, so this exercises the real LeafCertPinner (pinned to the leaf fingerprint).
+#
+# The host JVM cannot show a browser, so signing in to a source is also done in the
+# app and Chrome on an emulator (scripts/ci/android-sign-in-e2e.sh).
+# OMNESIS_ANDROID_E2E_EMULATOR says whether:
+#   auto (default)  when this machine has an emulator, and says so when it does not
+#   only            that alone, failing without an emulator
+#   off             never
 set -euo pipefail
 
 export OMNESIS_RUNTIME_MODE=test
@@ -33,9 +40,18 @@ CONFIG_FILE="/tmp/omnesis-android-e2e-config.json"
 # build that prints nothing for too long with every Gradle thread's stack.
 GRADLEW="$ROOT/scripts/ci/gradlew.sh"
 
+EMULATOR="${OMNESIS_ANDROID_E2E_EMULATOR:-auto}"
+case "$EMULATOR" in auto | only | off) ;; *) echo "OMNESIS_ANDROID_E2E_EMULATOR must be auto, only or off." >&2; exit 2 ;; esac
+if [[ "$EMULATOR" != off ]] && ! "$ROOT/scripts/ci/android-sign-in-e2e.sh" available; then
+  if [[ "$EMULATOR" == only ]]; then echo "This machine has no Android emulator." >&2; exit 1; fi
+  echo "⚠ No Android emulator here: signing in through a browser will NOT be tested."
+  EMULATOR=off
+fi
+
 # Compile the test classes before the gateway boots, so the build does not
 # compete with the gateway's first indexing pass for a small machine's CPU.
-(
+[[ "$EMULATOR" == off ]] || "$ROOT/scripts/ci/android-sign-in-e2e.sh" build
+[[ "$EMULATOR" == only ]] || (
   cd "$ROOT/android"
   # shellcheck disable=SC1091
   source scripts/android-env.sh
@@ -144,6 +160,14 @@ node "$ROOT/scripts/ci/native-e2e-pair.mjs" "$URL" "$OMNESIS_CONFIG_DIR/token" "
 "$ROOT/scripts/ci/native-live-fixture.sh" seed "$URL" "$CONFIG_FILE"
 echo "→ Config written to $CONFIG_FILE (fingerprint=$FINGERPRINT)"
 
+if [[ "$EMULATOR" != off ]]; then
+  "$ROOT/scripts/ci/android-sign-in-e2e.sh" run "$URL" "$TOKEN" "$FINGERPRINT" "$CONFIG_FILE"
+fi
+if [[ "$EMULATOR" == only ]]; then
+  echo "✓ Android sign-in E2E complete."
+  exit 0
+fi
+
 echo "→ Running Android live-gateway E2E (host JVM, real TLS pinning)…"
 cd "$ROOT/android"
 # shellcheck disable=SC1091
@@ -183,3 +207,4 @@ run_suite :core-transport dev.omnesis.android.transport.e2e.SourceAdminLiveE2ETe
 run_suite :core-pairing dev.omnesis.android.pairing.e2e.DeviceEnrollmentLiveE2ETest
 
 echo "✓ Android live-gateway E2E complete."
+[[ "$EMULATOR" != off ]] || echo "  (signing in through a browser was not tested)"

@@ -99,6 +99,7 @@ final class AddSourceFlow: SignInHost {
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
+        SetupInProgress.begin(self)
         if offer.hasSetupGuide {
             stage = .guide(offer.setupGuide)
             return
@@ -123,6 +124,7 @@ final class AddSourceFlow: SignInHost {
     /// Leaves the flow, and stops a sign-in that is still running.
     func leave() {
         hasLeft = true
+        SetupInProgress.end(self)
         signIn?.cancel()
         work?.cancel()
     }
