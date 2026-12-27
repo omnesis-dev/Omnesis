@@ -122,7 +122,10 @@ describe("a command received before the socket closed", () => {
   test("done before the hello is accepted, is answered only after it", async () => {
     const second = await gateway.connection(1);
     finish!();
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    // A frame the client sent before it answers this ping arrives before the pong.
+    const pong = once(second.socket, "pong");
+    second.socket.ping();
+    await pong;
     expect(second.responses).toEqual([]);
     gateway.accept(second);
     await vi.waitFor(() => expect(second.responses).toHaveLength(1));
