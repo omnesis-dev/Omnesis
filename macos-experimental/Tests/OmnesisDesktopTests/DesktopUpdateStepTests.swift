@@ -13,6 +13,38 @@ import XCTest
 final class DesktopUpdateStepTests: XCTestCase {
     private let token = String(repeating: "a", count: 64)
 
+    func testRecoveredStateClearsOnlyItsOwnError() async throws {
+        for other in [nil, "Another failure."] {
+            try await withRuntime { fixture in
+                try fixture.publish(["event": "state", "state": ["phase": "error", "message": "Unlock the keychain."]])
+                XCTAssertEqual(fixture.store.failure, "Unlock the keychain.")
+                if let other { fixture.store.failure = other }
+                try fixture.publish(["event": "state", "state": fixture.heldState])
+                XCTAssertEqual(fixture.store.failure, other)
+            }
+        }
+    }
+
+    func testFailedManualSwitchReadsTheRecoveryActionAndKeepsTheFailure() async throws {
+        try await withRuntime { fixture in
+            XCTAssertTrue(fixture.store.commandAutomatically("status"))
+            try fixture.reply(to: await fixture.request("status"), result: fixture.heldState)
+            try fixture.reply(to: await fixture.request("updateStatus"), result: [
+                "kind": "desktopUpdate", "phase": "verified", "currentVersion": "1.2.2",
+                "targetVersion": "1.2.3", "message": "Verified.", "confirmationId": self.token,
+            ])
+            fixture.store.command("updateApply", params: ["confirmationId": .string(self.token)])
+            try fixture.reply(to: await fixture.request("updateApply"), error: "Switch failed.")
+            try fixture.reply(to: await fixture.request("updateStatus", index: 1), result: [
+                "kind": "desktopUpdate", "phase": "recovery-required", "currentVersion": "1.2.2",
+                "targetVersion": "1.2.3", "message": "Recovery required.", "confirmationId": self.token,
+            ])
+            XCTAssertEqual(fixture.store.update?.phase, .recoveryRequired)
+            XCTAssertEqual(fixture.store.failure, "Switch failed.")
+            XCTAssertFalse(fixture.store.busy)
+        }
+    }
+
     func testALibraryHeldForTheNewAppOffersOneButtonThatFinishesTheUpdate() async throws {
         let store = try store(#"{"phase":"waiting","mode":"home","pending":"update"}"#)
         store.update = try update(#"{"phase":"application-replaced","currentVersion":"1.2.2","targetVersion":"1.2.3","message":"Omnesis was updated."}"#)

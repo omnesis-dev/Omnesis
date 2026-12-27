@@ -27,7 +27,9 @@ struct OmnesisDesktopApp: App {
         ), router: DesktopActionRouter.shared)
         // One window: everything, Settings included, opens inside it.
         Window("Omnesis", id: "main") {
-            DesktopRootView().environment(store).id(store.apiContextEpoch).frame(minWidth: 860, minHeight: 600)
+            DesktopRootView().environment(store).id(store.apiContextEpoch)
+                .frame(minWidth: 860, minHeight: 600)
+                .omnesisTheme(sceneManaged: true)
         }
             .defaultSize(width: 1080, height: 740)
             .commands {

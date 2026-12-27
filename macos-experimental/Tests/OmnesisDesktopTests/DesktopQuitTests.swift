@@ -51,6 +51,24 @@ final class DesktopQuitTests: XCTestCase {
         }
     }
 
+    func testInstallerCleanupFailureStillWaitsForRuntimeAndAllowsQuit() async throws {
+        let shutdown = Shutdown()
+        let (delegate, store) = delegate(shutdown)
+        var attempted = false
+        delegate.cleanUpInstaller = { _ in
+            attempted = true
+            throw DesktopUpdateInstaller.Failure.cleanupPending
+        }
+        XCTAssertEqual(delegate.applicationShouldTerminate(NSApp), .terminateLater)
+        try await settle { shutdown.calls == 1 }
+        XCTAssertTrue(attempted)
+        XCTAssertTrue(shutdown.replies.isEmpty)
+        shutdown.finish(.success(()))
+        try await settle { !shutdown.replies.isEmpty }
+        XCTAssertEqual(shutdown.replies, [true])
+        XCTAssertNil(store.failure)
+    }
+
     func testQuitWaitsForShutdownAndASecondQuitDoesNotStartAnother() async throws {
         let shutdown = Shutdown()
         let (delegate, _) = delegate(shutdown)

@@ -106,6 +106,52 @@ final class BackgroundControlTests: XCTestCase {
         } catch {}
     }
 
+    func testOnlyDisplacedExecutableRequestsLocalShutdownAfterHandshakeFailure() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: root) }
+        let executable = root.appendingPathComponent("helper")
+        let moved = root.appendingPathComponent("moved")
+        try Data("original".utf8).write(to: executable)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let image = try XCTUnwrap(DesktopBackgroundHelperImage(executable))
+        let selected = binding()
+        let shutdowns = ReleaseCount()
+        let server = try DesktopBackgroundControlServer(
+            binding: selected,
+            verify: { _, _ in throw DesktopBackgroundPeerTrust.Failure.untrustedPeer },
+            image: image,
+            displaced: { shutdowns.increment() },
+            released: { XCTFail("An unauthenticated request never commits a release") },
+            handler: { _, _, _ in
+                XCTFail("No request from this peer can reach the handler")
+                throw DesktopBackgroundPeerTrust.Failure.untrustedPeer
+            }
+        )
+        defer { server.stop()
+            try? cleanup(selected)
+        }
+        func refused() throws {
+            let socket = try connected(selected)
+            XCTAssertThrowsError(try DesktopBackgroundSocket.receive(socket, deadline: .now.advanced(by: .seconds(2))))
+        }
+        try refused()
+        XCTAssertEqual(shutdowns.value, 0)
+        try files.moveItem(at: executable, to: moved)
+        try refused()
+        XCTAssertEqual(shutdowns.value, 0, "An ordinary move is handled by the presenter")
+        try files.createSymbolicLink(at: executable, withDestinationURL: moved)
+        try refused()
+        XCTAssertEqual(shutdowns.value, 0, "An alias is not evidence of replacement")
+        try files.removeItem(at: executable)
+        try Data("replacement".utf8).write(to: executable)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        XCTAssertTrue(image.replaced)
+        try refused()
+        XCTAssertEqual(shutdowns.value, 1)
+    }
+
     func testUnavailableEndpointDeadlineIsBoundedAndNeverReportsMismatch() async throws {
         let selected = binding()
         let request = DesktopBackgroundLaunchProtocol.Request(

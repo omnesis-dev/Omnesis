@@ -30,7 +30,8 @@ final class CollectionAccessFlowTests: XCTestCase {
         digest: String = String(repeating: "a", count: 64),
         date: String = "2030-01-01T12:00:00Z",
         publicationGuard: String? = nil,
-        deviceId: String = "fixture-device"
+        deviceId: String = "fixture-device",
+        category: String = "privacy-security"
     ) throws
         -> DesktopPermissionObservation {
         try JSONDecoder().decode(DesktopPermissionObservation.self, from: JSONSerialization.data(withJSONObject: [
@@ -44,7 +45,7 @@ final class CollectionAccessFlowTests: XCTestCase {
                 "scope": "Only the selected notebook",
                 "blocking": true,
                 "actions": [
-                    ["kind": "open-system-settings", "category": "privacy-security"],
+                    ["kind": "open-system-settings", "category": category],
                     ["kind": "retry-access"],
                     ["kind": "restart-collector"],
                 ],
@@ -179,6 +180,104 @@ final class CollectionAccessFlowTests: XCTestCase {
         XCTAssertFalse(flow.allowsCollection)
     }
 
+    func testRecoveryOnlyRequestsAfterGrantAndRequiresExplicitRetryOnFailure() async throws {
+        let api = try api()
+        var status = "readable"
+        let flow = DesktopCollectionAccessFlow { _, _ in try self.evidence(status) }
+        flow.configure(target, api: api)
+        await flow.check(api: api)
+        await flow.requestRecovery(api: api) { _ in XCTFail("Viewing access must leave a healthy source alone") }
+        status = "denied"
+        await flow.check(api: api)
+        await flow.requestRecovery(api: api) { _ in XCTFail("A denial cannot authorize a sync") }
+        status = "readable"
+        await flow.check(api: api)
+        let other = try self.api()
+        await flow.requestRecovery(api: other) { _ in XCTFail("A different library cannot resume this source") }
+        await flow.requestRecovery(api: api) { selected in
+            XCTAssertEqual(selected, self.target)
+            throw URLError(.timedOut)
+        }
+        XCTAssertEqual(flow.recovery, .failed)
+        await flow.check(api: api)
+        await flow.requestRecovery(api: api) { _ in XCTFail("A periodic recheck must not retry a failed request") }
+        var requests = 0
+        await flow.requestRecovery(api: api, retry: true) { _ in
+            requests += 1
+            await flow.requestRecovery(api: api, retry: true) { _ in XCTFail("Overlapping retry") }
+        }
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(flow.recovery, .idle)
+        await flow.requestRecovery(api: api) { _ in XCTFail("Already requested") }
+    }
+
+    func testLateRecoveryCannotReplaceANewDenial() async throws {
+        let api = try api()
+        var status = "denied"
+        let flow = DesktopCollectionAccessFlow { _, _ in try self.evidence(status) }
+        flow.configure(target, api: api)
+        await flow.check(api: api)
+        status = "readable"
+        await flow.check(api: api)
+        await flow.requestRecovery(api: api) { _ in
+            status = "denied"
+            await flow.check(api: api)
+            throw URLError(.timedOut)
+        }
+        XCTAssertEqual(flow.recovery, .waiting)
+        XCTAssertEqual(flow.shownState, .denied)
+    }
+
+    func testRepairCannotSyncThroughAnUnrelatedRemainingMember() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let context = DesktopAPIContext(api: library.api, id: 1)
+        do {
+            try await context.mutateSourceCollection("messages:local", sync: true, repairDeviceId: "former-member")
+            XCTFail("The removed member should not be able to start a sync")
+        } catch DesktopAPIError.message(let message) {
+            XCTAssertEqual(message, "This computer no longer collects this source.")
+        }
+    }
+
+    func testAccessPageReportsOnlyWhatWasVerifiedAndOffersFailedSyncRetry() async throws {
+        let library = try SourceRenderFixtures.library(permission: "readable")
+        defer { library.close() }
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = library.api
+        await store.refresh(reportFailure: false)
+        let selected = DesktopAccessTarget(
+            descriptorId: "messages", deviceId: "local", sourceId: "messages:local", accountId: "local", params: [:]
+        )
+        store.accessFocus = selected
+        store.collectionAccess.configure(targets: [selected], api: library.api, context: store.permissionContext)
+        let flow = try XCTUnwrap(store.collectionAccess.flows[selected.id])
+        await flow.check(api: library.api)
+        XCTAssertTrue(flow.allowsCollection)
+        for failed in [false, true] {
+            if failed {
+                let host = try XCTUnwrap(library.api.connection.url.host)
+                let denied = SourceRenderFixtures.permission("denied")
+                let readable = SourceRenderFixtures.permission("readable")
+                SourceRenderLibrary.register(host) { _ in denied }
+                await flow.check(api: library.api)
+                SourceRenderLibrary.register(host) { _ in readable }
+                await flow.check(api: library.api)
+                await flow.requestRecovery(api: library.api) { _ in throw URLError(.timedOut) }
+                XCTAssertEqual(flow.recovery, .failed)
+            }
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack { DesktopAccessCoach() }.environment(store),
+                name: failed ? "access-failed-sync" : "access-verified",
+                size: CGSize(width: 1000, height: 520)
+            ) { hosting in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Omnesis can read Messages", in: hosting))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("collecting again", in: hosting))
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("Retry sync", in: hosting), failed)
+            }
+        }
+    }
+
     func testFreshScopedLossInvalidatesApprovalButOldLossCannotOverrideFreshRegrant() async throws {
         let readable = try evidence("readable")
         let flow = DesktopCollectionAccessFlow { _, _ in readable }
@@ -288,6 +387,73 @@ final class CollectionAccessFlowTests: XCTestCase {
                 XCTAssertTrue(store.sources.isEmpty)
             }
             XCTAssertEqual(appearances, 2)
+            XCTAssertEqual(navigations.count, local ? 2 : 0)
+        }
+    }
+
+    func testStartupRetriesDoNotGrantAccessOrHideADenial() async throws {
+        let api = try api()
+        var result = try evidence("unavailable")
+        let flow = DesktopCollectionAccessFlow { _, _ in result }
+        flow.configure(target, api: api, startupWindow: DesktopCollectionAccessFlow.startupWindow)
+        await flow.check(api: api)
+        XCTAssertEqual(flow.state, .unavailable)
+        XCTAssertEqual(flow.shownState, .checking)
+        XCTAssertFalse(flow.allowsCollection)
+        result = try evidence("denied")
+        await flow.check(api: api)
+        XCTAssertEqual(flow.shownState, .denied)
+        result = try evidence("readable")
+        await flow.check(api: api)
+        XCTAssertTrue(flow.allowsCollection)
+        result = try evidence("unavailable")
+        await flow.check(api: api)
+        XCTAssertEqual(flow.shownState, .unavailable)
+        XCTAssertFalse(flow.allowsCollection)
+    }
+
+    func testUnavailableCheckSurfacesAfterStartupWindow() async throws {
+        let api = try api()
+        let flow = DesktopCollectionAccessFlow { _, _ in throw URLError(.timedOut) }
+        flow.configure(target, api: api, startupWindow: .nanoseconds(1))
+        await flow.check(api: api)
+        XCTAssertEqual(flow.shownState, .unavailable)
+        XCTAssertFalse(flow.waitingForStartup)
+    }
+
+    func testUnavailableCheckOffersDeclaredSettingsOnlyOnThisMac() async throws {
+        let api = try api()
+        let store = DesktopStore(startRuntime: false)
+        store.api = api
+        defer { store.api = nil }
+        let descriptor = try evidence("unavailable", category: "full-disk-access")
+        for local in [true, false] {
+            let flow = DesktopCollectionAccessFlow { _, _ in throw URLError(.timedOut) }
+            flow.configure(target, api: api)
+            defer { flow.cancel() }
+            await flow.check(api: api)
+            var navigations: [DesktopPermissionSettings.Category] = []
+            try await DesktopSnapshotRenderer.render(
+                DesktopCollectionAccessCard(
+                    flow: flow, requirements: descriptor.requirements, sourceName: "Fictional source",
+                    computer: local ? "This Mac" : "Example computer", local: local,
+                    navigate: { navigations.append($0)
+                        return .requestedCategoryOpened
+                    }
+                ).environment(store).padding(24),
+                name: local ? "access-local-unavailable-component" : "access-remote-unavailable-component",
+                size: CGSize(width: 700, height: 260)
+            ) { hosting in
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Can’t check access to Fictional source", in: hosting))
+                let elements = try DesktopAccessibilityDriver.elements(in: hosting)
+                XCTAssertEqual(elements.contains { $0.accessibilityIdentifier() == "collection-access-settings" }, local)
+                if local {
+                    try DesktopAccessibilityDriver.press("collection-access-settings", in: hosting)
+                    XCTAssertEqual(navigations.last, .fullDiskAccess)
+                }
+                XCTAssertEqual(flow.state, .unavailable)
+                XCTAssertFalse(flow.allowsCollection)
+            }
             XCTAssertEqual(navigations.count, local ? 2 : 0)
         }
     }

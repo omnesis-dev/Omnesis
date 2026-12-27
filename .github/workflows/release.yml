@@ -316,6 +316,11 @@ jobs:
       - name: Remove only this attempt's signing credentials
         if: ${{ always() && steps.sign.outcome != 'skipped' && steps.sign.outcome != '' }}
         run: node scripts/desktop/release-build.mjs --mode cleanup --build "$RUNNER_TEMP/desktop-build"
+      - name: Install and qualify the signed disk image after credential cleanup
+        env:
+          DESKTOP_ARCH: ${{ matrix.arch }}
+          OMNESIS_DESKTOP_TEAM_ID: ${{ vars.OMNESIS_DESKTOP_TEAM_ID }}
+        run: node scripts/desktop/verify-installed-release.mjs
       # Readers of the public repository can download Actions artifacts.
       # Private runs never send the original DMG or manifest to artifact storage.
       - name: Encrypt the installer for private QA

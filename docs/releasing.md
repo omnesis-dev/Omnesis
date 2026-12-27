@@ -1205,6 +1205,16 @@ verification are mandatory for this channel; the manual diagnostic packaging
 mode without notarization cannot satisfy it. A failure on either architecture
 blocks the following package/image jobs and GitHub Release publication.
 
+After signing credentials are removed, each native runner verifies the final
+DMG against its release manifest, signing team, stapled ticket and Gatekeeper.
+It mounts the image read-only, copies the app into a private Applications
+directory and detaches the volume. The installed app must pass signature,
+version, architecture, ticket and Gatekeeper checks. Its bundled runtime
+must open encrypted storage and reach the first-run welcome state using a
+temporary home with telemetry disabled. Any failure stops publication.
+This check does not launch the native window, grant permissions or exercise
+an upgrade of an existing library. Record those checks separately.
+
 The canonical attachments are
 `Omnesis-X.Y.Z-macos-arm64.dmg` and `Omnesis-X.Y.Z-macos-x64.dmg`.
 Each same-run artifact carries its version, source revision, architecture, byte

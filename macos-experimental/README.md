@@ -78,6 +78,16 @@ Running a retained version while a newer app remains installed leaves an explici
 installation prerequisite; login-item enabled status alone does not clear it.
 Actual signed handoff, Finder move/replacement/Trash and next-login behavior need
 packaged qualification; pure metadata and owned-process tests do not prove them.
+
+During startup, Setup retries unavailable checks for up to 15 seconds before
+showing a warning. Confirmed denials appear immediately. Sources needing Full
+Disk Access share a settings button while each source is checked separately.
+If an access check fails, **Setup → Give Access** still offers the settings
+declared by the local source. Return to Omnesis to recheck access.
+After a denied check becomes readable, the access page requests a sync once
+and offers **Retry sync** if the request fails. A readable check only confirms
+access. The **Sources** page reports collection progress.
+
 The source access coach asks only for descriptor-declared scopes. Opening System
 Settings or restarting collection never grants access, and a readable source root
 does not clear a retained error for an unreadable descendant.
@@ -253,10 +263,18 @@ ready and encrypted (Finder opens the release instead when the app's folder is n
 writable). An app replaced by hand holds the library until its first launch, which
 offers one Finish Update step that observes the library offline from the runtime
 that last ran it and its encryption markers, then switches versions.
+A failed mount with no attached image does not block another attempt. If an
+installer volume is busy, Omnesis can still quit and tries to close its own
+volume again during the next update.
 Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates
 with verified recovery copies still support explicit rollback.
+
+If Omnesis cannot verify its background service after a manual replacement,
+an earlier helper may still be running. Save your work, log out of macOS,
+then sign back in and open Omnesis.
+
 Updates offers an explicit preview and confirmation to remove older application code. Cleanup keeps the
 current and active versions, pending recovery/update versions, uncertain launch
 reservations and one previous verified application. Kernel-held usage leases

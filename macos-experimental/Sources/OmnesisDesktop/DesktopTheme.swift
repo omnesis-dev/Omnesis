@@ -33,7 +33,16 @@ enum DesktopTheme {
         }
     }
 
-    static let nativeCanvas = Palette.native(0xFAFAFB, 0x13161B)
+    static let lightCanvas: UInt32 = 0xFAFAFB
+    static let darkCanvas: UInt32 = 0x13161B
+    static let nativeCanvas = Palette.native(lightCanvas, darkCanvas)
+
+    // Window toolbar preferences are resolved outside the content's appearance environment.
+    static func toolbarCanvas(_ scheme: ColorScheme) -> Color {
+        let hex = scheme == .dark ? darkCanvas : lightCanvas
+        return Color(.sRGB, red: Double(hex >> 16) / 255, green: Double((hex >> 8) & 255) / 255, blue: Double(hex & 255) / 255)
+    }
+
     static let canvas = Color(nsColor: nativeCanvas)
     static let sidebar = adaptive(0xF0F1F3, 0x1B1E24)
     static let surface = adaptive(0xF5F6F8, 0x191D23)
@@ -87,6 +96,8 @@ extension EnvironmentValues {
 }
 
 private struct DesktopThemeModifier: ViewModifier {
+    let sceneManaged: Bool
+    @Environment(\.colorScheme) private var systemScheme
     @Environment(\.desktopThemeApplied) private var applied
     @Environment(\.desktopAppearanceOverride) private var appearanceOverride
     @AppStorage(DesktopAppearance.storageKey) private var storedAppearance = DesktopAppearance.system.rawValue
@@ -98,16 +109,30 @@ private struct DesktopThemeModifier: ViewModifier {
     func body(content: Content) -> some View {
         if applied { content }
         else {
-            content
+            let scheme = appearance.colorScheme ?? systemScheme
+            let themed = content
                 .environment(\.desktopThemeApplied, true)
-                .toolbarColorScheme(appearance.colorScheme, for: .windowToolbar)
+                .toolbarColorScheme(sceneManaged ? appearance.colorScheme : scheme, for: .windowToolbar)
+                .toolbarBackground(DesktopTheme.toolbarCanvas(scheme), for: .windowToolbar)
+                .toolbarBackground(.visible, for: .windowToolbar)
                 .tint(DesktopTheme.accent)
                 .foregroundStyle(DesktopTheme.ink)
                 .font(DesktopDesignTokens.Typography.body)
                 .scrollContentBackground(.hidden)
                 .groupBoxStyle(DesktopGroupBoxStyle())
                 .background(DesktopTheme.canvas.ignoresSafeArea())
+                // A scene refresh can clear NSWindow.appearance independently of the
+                // toolbar preference. Keep content and the owning window in sync.
+                .environment(\.colorScheme, scheme)
                 .background(DesktopWindowAppearance(appearance: appearance))
+
+            if sceneManaged {
+                // A nil preference and window override return control to macOS.
+                themed.preferredColorScheme(appearance.colorScheme)
+            } else {
+                // Standalone NSHostingViews have no Window scene to apply the preference.
+                themed
+            }
         }
     }
 }
@@ -119,14 +144,28 @@ private struct DesktopWindowAppearance: NSViewRepresentable {
 
     final class View: NSView {
         var preferredAppearance: NSAppearance.Name?
+        private var observation: NSKeyValueObservation?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            observation?.invalidate()
+            // SwiftUI can keep this view light while the scene clears the window override.
+            // Observe the override itself, even if clearing it leaves the effective color unchanged.
+            observation = window?.observe(\.appearance, options: [.new]) { [weak self] window, _ in
+                Task { @MainActor [weak self, weak window] in
+                    guard let self, let window, self.window === window, self.preferredAppearance != nil else { return }
+                    self.applyAppearance()
+                }
+            }
             applyAppearance()
         }
 
         func applyAppearance() {
-            window?.appearance = preferredAppearance.flatMap { NSAppearance(named: $0) }
-            window?.backgroundColor = DesktopTheme.nativeCanvas
+            guard let window else { return }
+            if window.appearance?.name != preferredAppearance {
+                window.appearance = preferredAppearance.flatMap { NSAppearance(named: $0) }
+            }
+            if window.backgroundColor != DesktopTheme.nativeCanvas { window.backgroundColor = DesktopTheme.nativeCanvas }
         }
     }
 
@@ -163,7 +202,7 @@ struct DesktopOwnedWindowChrome: NSViewRepresentable {
         }
 
         func applyChrome() {
-            guard let window else { return }
+            guard let window, window.backgroundColor != DesktopTheme.nativeCanvas else { return }
             window.backgroundColor = DesktopTheme.nativeCanvas
         }
     }
@@ -186,12 +225,10 @@ extension View {
         background(GeometryReader { geometry in
             DesktopOwnedWindowChrome(swiftUIReportedTop: geometry.safeAreaInsets.top)
         })
-        .toolbarBackground(DesktopTheme.canvas, for: .windowToolbar)
-        .toolbarBackground(.visible, for: .windowToolbar)
     }
 
-    func omnesisTheme() -> some View {
-        modifier(DesktopThemeModifier())
+    func omnesisTheme(sceneManaged: Bool = false) -> some View {
+        modifier(DesktopThemeModifier(sceneManaged: sceneManaged))
     }
 
     func omnesisCard() -> some View {
