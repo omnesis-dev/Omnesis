@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
+import { brainRuns } from "./fr/brain-runs.js";
+import { brainRecords } from "./fr/brain-records.js";
 import { shell } from "./fr/shell.js";
 import { sources } from "./fr/sources.js";
 import { settings } from "./fr/settings.js";
@@ -13,7 +15,19 @@ import { filters } from "./fr/filters.js";
 import { accessFlow } from "./fr/access-flow.js";
 
 export const fr = {
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "Comment fonctionne Brain",
+  "brain.index.evidence": "Brain lit les nouvelles données et peut explorer les archives.",
+  "brain.index.batch": "Un lot regroupe des changements ou des vérifications. Il peut nécessiter plusieurs exécutions.",
+  "brain.index.run": "Une exécution réalise un travail. La synthèse relie les éléments ou révise les connaissances.",
+  "brain.index.library": "Consultez les connaissances enregistrées, les affirmations et leurs sources.",
+  "brain.index.wiki": "Une page rassemble les connaissances sur un sujet.",
+  "brain.index.loop": "Une boucle suit une question ou un résultat en attente jusqu’à sa clôture.",
+  "brain.index.observation": "Une observation peut figurer dans le résumé du matin. Vérifiez son envoi.",
+  "brain.index.outline": "Sur cette page",
+
   ...sources,
   ...settings,
   ...agent,
@@ -171,7 +185,6 @@ export const fr = {
   "brain.activity.intro.observations.title": "Observations",
   "brain.activity.intro.overview.description": "Comprenez ce qui se passe maintenant, puis suivez le travail derrière.",
   "brain.activity.intro.overview.title": "Vue d’ensemble du Brain",
-  "brain.activity.intro.runs.description": "Examinez les décisions, le travail planifié, les transcriptions et les coûts.",
   "brain.activity.intro.runs.title": "Exécutions de l’agent",
   "brain.activity.latestScores": "Derniers scores",
   "brain.activity.loadObservations": "Charger plus d’observations",
@@ -202,7 +215,6 @@ export const fr = {
   "brain.activity.maintenance.batchId": "Lot {id}",
   "brain.activity.maintenance.batchList": "Liste des lots de maintenance",
   "brain.activity.maintenance.batchSection": "Lots de maintenance",
-  "brain.activity.maintenance.batchTitle": "Lot de maintenance",
   "brain.activity.maintenance.batches": "Lots",
   "brain.activity.maintenance.batchesError": "Impossible de charger les lots.",
   "brain.activity.maintenance.cascadeSentence": {
@@ -210,7 +222,6 @@ export const fr = {
     "other": "{number} mises à jour de dépendances à propager"
   },
   "brain.activity.maintenance.createdAt": "Créé le {date}",
-  "brain.activity.maintenance.description": "Suivez les éléments en attente jusqu’aux lots, aux résultats et aux contrôles derrière chaque changement.",
   "brain.activity.maintenance.details": "Détails du lot",
   "brain.activity.maintenance.eligible": "Éligible le {date}",
   "brain.activity.maintenance.filters": "Filtres de maintenance",
@@ -244,7 +255,6 @@ export const fr = {
   "brain.activity.maintenance.pendingHelp": "Entrées en attente de regroupement dans un lot de maintenance.",
   "brain.activity.maintenance.pendingInputs": "Entrées en attente",
   "brain.activity.maintenance.pendingWork": "Travail en attente",
-  "brain.activity.maintenance.priorityReasons": "Priorité et motifs",
   "brain.activity.maintenance.processing": "Document en cours de traitement",
   "brain.activity.maintenance.queueUnavailable": "L’état de la file en direct est indisponible. L’historique des lots reste consultable.",
   "brain.activity.maintenance.readiness": "Disponibilité",
@@ -269,7 +279,6 @@ export const fr = {
   "brain.activity.maintenance.tier.soon": "Bientôt",
   "brain.activity.maintenance.tierFilter": "Niveau de maintenance",
   "brain.activity.maintenance.title": "Maintenance",
-  "brain.activity.maintenance.transcript": "Voir la transcription de l’agent ↗",
   "brain.activity.maintenance.truncated": "D’autres décisions enregistrées ne sont pas affichées dans cette vue limitée du lot.",
   "brain.activity.maintenance.updateCount": {
     "one": "{number} mise à jour de dépendance",
@@ -476,7 +485,6 @@ export const fr = {
   "brain.activity.time.seconds": "{value} s",
   "brain.activity.time.twoUnits": "{first} {second}",
   "brain.activity.tokens": "Tokens",
-  "brain.activity.tokensToday": "Tokens aujourd’hui",
   "brain.activity.transcript.attempt": "essai {number}",
   "brain.activity.transcript.empty": "Cette exécution n’a produit aucun événement de transcription.",
   "brain.activity.transcript.finalAnswer": "Réponse finale",
@@ -492,7 +500,6 @@ export const fr = {
   "brain.diagnostics.confidence.class.verified": "vérifiée",
   "brain.diagnostics.confidence.confidence": "Confiance",
   "brain.diagnostics.confidence.counts": "{labeled} étiquetées / {total} au total",
-  "brain.diagnostics.confidence.description": "Confiance enregistrée comparée aux vérifications et retours ultérieurs.",
   "brain.diagnostics.confidence.documentNotes": "Notes sur les documents",
   "brain.diagnostics.confidence.empty": "Aucune donnée de confiance ni de retour",
   "brain.diagnostics.confidence.emptyHelp": "Les mesures apparaissent quand les annotations reçoivent une vérification ou un retour. Ce rapport ne change pas les décisions du Brain.",
@@ -799,7 +806,6 @@ export const fr = {
   "brain.library.dateUnavailable": "Date indisponible",
   "brain.library.deferred": "reporté",
   "brain.library.dependencyUpdates": "Mises à jour de dépendances",
-  "brain.library.description": "Examinez la compréhension entretenue, les preuves des affirmations et l’historique de chaque entrée.",
   "brain.library.discoveryDescription": "L’admission historique a son propre rythme et ses limites. Ouvrez Découverte pour la couverture et les réglages.",
   "brain.library.disputed": "Contesté",
   "brain.library.documentContent": "Contenu du document",

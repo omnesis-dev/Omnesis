@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
+import { brainRuns } from "./ko/brain-runs.js";
+import { brainRecords } from "./ko/brain-records.js";
 import { shell } from "./ko/shell.js";
 import { sources } from "./ko/sources.js";
 import { settings } from "./ko/settings.js";
@@ -13,7 +15,19 @@ import { filters } from "./ko/filters.js";
 import { accessFlow } from "./ko/access-flow.js";
 
 export const ko = {
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "Brain 작동 방식",
+  "brain.index.evidence": "Brain은 새 근거를 읽고 이전 기록도 탐색할 수 있습니다.",
+  "brain.index.batch": "배치는 변경 사항이나 검토를 묶습니다. 완료하려면 여러 번 실행해야 할 수 있습니다.",
+  "brain.index.run": "한 번에 한 작업을 실행합니다. 종합 작업은 근거를 연결하거나 기존 지식을 검토합니다.",
+  "brain.index.library": "저장한 지식과 주장, 출처를 확인하세요.",
+  "brain.index.wiki": "페이지는 한 주제에 관한 지식을 모아 보여 줍니다.",
+  "brain.index.loop": "루프는 미해결 사안을 해결될 때까지 추적합니다.",
+  "brain.index.observation": "관찰은 아침 요약 후보입니다. 전송 여부를 확인하세요.",
+  "brain.index.outline": "이 페이지의 내용",
+
   ...sources,
   ...settings,
   ...agent,
@@ -171,7 +185,6 @@ export const ko = {
   "brain.activity.intro.observations.title": "관찰",
   "brain.activity.intro.overview.description": "지금 일어나는 일을 파악하고 그 뒤의 작업을 따라가 보세요.",
   "brain.activity.intro.overview.title": "Brain 개요",
-  "brain.activity.intro.runs.description": "판정, 예약 작업, 기록, 비용을 살펴봅니다.",
   "brain.activity.intro.runs.title": "에이전트 실행",
   "brain.activity.latestScores": "최신 점수",
   "brain.activity.loadObservations": "관찰 더 불러오기",
@@ -199,14 +212,12 @@ export const ko = {
   "brain.activity.maintenance.batchId": "배치 {id}",
   "brain.activity.maintenance.batchList": "유지 관리 배치 목록",
   "brain.activity.maintenance.batchSection": "유지 관리 배치",
-  "brain.activity.maintenance.batchTitle": "유지 관리 배치",
   "brain.activity.maintenance.batches": "배치",
   "brain.activity.maintenance.batchesError": "배치를 불러올 수 없습니다.",
   "brain.activity.maintenance.cascadeSentence": {
     "other": "전파를 기다리는 종속성 업데이트 {number}개"
   },
   "brain.activity.maintenance.createdAt": "{date} 생성",
-  "brain.activity.maintenance.description": "대기 중인 근거가 배치, 결과, 각 변경의 검사로 이어지는 과정을 따라갑니다.",
   "brain.activity.maintenance.details": "배치 세부 정보",
   "brain.activity.maintenance.eligible": "{date}부터 실행 가능",
   "brain.activity.maintenance.filters": "유지 관리 필터",
@@ -240,7 +251,6 @@ export const ko = {
   "brain.activity.maintenance.pendingHelp": "유지 관리 배치로 묶이기를 기다리는 입력입니다.",
   "brain.activity.maintenance.pendingInputs": "대기 입력",
   "brain.activity.maintenance.pendingWork": "대기 작업",
-  "brain.activity.maintenance.priorityReasons": "우선순위 및 사유",
   "brain.activity.maintenance.processing": "문서 처리 중",
   "brain.activity.maintenance.queueUnavailable": "실시간 대기열 상태를 알 수 없습니다. 배치 기록은 계속 볼 수 있습니다.",
   "brain.activity.maintenance.readiness": "준비 상태",
@@ -265,7 +275,6 @@ export const ko = {
   "brain.activity.maintenance.tier.soon": "곧",
   "brain.activity.maintenance.tierFilter": "유지 관리 등급",
   "brain.activity.maintenance.title": "유지 관리",
-  "brain.activity.maintenance.transcript": "에이전트 기록 보기 ↗",
   "brain.activity.maintenance.truncated": "이 제한된 배치 보기에는 추가 판정을 표시하지 않습니다.",
   "brain.activity.maintenance.updateCount": {
     "other": "종속성 업데이트 {number}개"
@@ -464,7 +473,6 @@ export const ko = {
   "brain.activity.time.seconds": "{value}초",
   "brain.activity.time.twoUnits": "{first} {second}",
   "brain.activity.tokens": "Token",
-  "brain.activity.tokensToday": "오늘의 token",
   "brain.activity.transcript.attempt": "시도 {number}",
   "brain.activity.transcript.empty": "이 실행에는 기록 이벤트가 없습니다.",
   "brain.activity.transcript.finalAnswer": "최종 답변",
@@ -480,7 +488,6 @@ export const ko = {
   "brain.diagnostics.confidence.class.verified": "검증됨",
   "brain.diagnostics.confidence.confidence": "신뢰도",
   "brain.diagnostics.confidence.counts": "라벨 {labeled} / 전체 {total}",
-  "brain.diagnostics.confidence.description": "기록된 신뢰도를 이후의 검증 및 피드백과 비교합니다.",
   "brain.diagnostics.confidence.documentNotes": "문서 메모",
   "brain.diagnostics.confidence.empty": "아직 신뢰도나 피드백 데이터가 없음",
   "brain.diagnostics.confidence.emptyHelp": "주석에 검증이나 피드백이 생기면 측정값이 표시됩니다. 이 보고서는 Brain의 판정을 바꾸지 않습니다.",
@@ -777,7 +784,6 @@ export const ko = {
   "brain.library.dateUnavailable": "날짜 없음",
   "brain.library.deferred": "연기됨",
   "brain.library.dependencyUpdates": "의존성 업데이트",
-  "brain.library.description": "유지되는 이해, 주장 근거, 각 항목의 이력을 살펴봅니다.",
   "brain.library.discoveryDescription": "과거 허용에는 별도의 속도와 한도가 있습니다. 범위와 제어는 탐색에서 확인하세요.",
   "brain.library.disputed": "이견 있음",
   "brain.library.documentContent": "문서 내용",

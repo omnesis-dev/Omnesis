@@ -61,6 +61,14 @@ export function formatClassCounts(classCounts) {
 
 // ── Panel ────────────────────────────────────────────────────────────
 
+// Keep the exact values alongside a shared 0–1 scale.
+function Measurement({ value }) {
+  return html`<td class="num"><div class="brain-measure">
+    ${Number.isFinite(value) && html`<meter aria-hidden="true" min="0" max="1" value=${value} />`}
+    ${fmt2(value)}
+  </div></td>`;
+}
+
 export function FamilyCard({ family }) {
   const bins = occupiedBins(family);
   return html`
@@ -91,8 +99,8 @@ export function FamilyCard({ family }) {
                       <tr key=${b.lo}>
                         <td>${formatBinRange(b)}</td>
                         <td class="num">${formatNumber(b.n)}</td>
-                        <td class="num">${fmt2(b.meanConfidence)}</td>
-                        <td class="num">${fmt2(b.empiricalCorrectness)}</td>
+                        <${Measurement} value=${b.meanConfidence} />
+                        <${Measurement} value=${b.empiricalCorrectness} />
                         <td class="num">${formatGap(b.gap)}</td>
                       </tr>
                     `,
@@ -147,7 +155,7 @@ export function CalibrationTab() {
   const selected = families.find((family) => family.family === selectedFamily) ?? families[0];
   return html`
     <div class="brain-confidence">
-      <div class="brain-diagnostic-toolbar"><p>${t("brain.diagnostics.confidence.description")}</p><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.diagnostics.confidence.refresh")}</button></div>
+      <div class="brain-diagnostic-toolbar"><p>${t("brain.diagnostics.confidence.guideScope")}</p><button class="kn-button" onClick=${() => setRefresh((value) => value + 1)}>${t("brain.diagnostics.confidence.refresh")}</button></div>
       ${families.length === 0 ? html`<div class="debug-empty"><h3>${t("brain.diagnostics.confidence.empty")}</h3><p>${t("brain.diagnostics.confidence.emptyHelp")}</p></div>` : html`
         <div class="brain-confidence-workspace">
           <nav class="brain-family-list" aria-label=${t("brain.diagnostics.confidence.families")}>
@@ -156,7 +164,6 @@ export function CalibrationTab() {
           <div class="brain-confidence-inspector"><${FamilyCard} family=${selected} /></div>
         </div>`}
       <section class="brain-diagnostic-help" aria-label=${t("brain.diagnostics.confidence.guide")}><h2>${t("brain.diagnostics.confidence.guide")}</h2>
-        <p>${t("brain.diagnostics.confidence.guideScope")}</p>
         <p>${t("brain.diagnostics.confidence.guideMeaning")}</p>
       </section>
     </div>

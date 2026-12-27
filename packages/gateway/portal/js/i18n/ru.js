@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
+import { brainRuns } from "./ru/brain-runs.js";
+import { brainRecords } from "./ru/brain-records.js";
 import { shell } from "./ru/shell.js";
 import { sources } from "./ru/sources.js";
 import { settings } from "./ru/settings.js";
@@ -13,7 +15,19 @@ import { filters } from "./ru/filters.js";
 import { accessFlow } from "./ru/access-flow.js";
 
 export const ru = {
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "Как работает Brain",
+  "brain.index.evidence": "Brain изучает новые данные и может просматривать старые записи.",
+  "brain.index.batch": "Пакет объединяет изменения или проверки. Для него может потребоваться несколько запусков.",
+  "brain.index.run": "Один запуск выполняет одну работу. Синтез связывает сведения или проверяет знания.",
+  "brain.index.library": "Проверьте сохранённые знания, утверждения и их источники.",
+  "brain.index.wiki": "Страница собирает знания по одной теме.",
+  "brain.index.loop": "Дело отслеживает открытый вопрос до его разрешения.",
+  "brain.index.observation": "Наблюдение может попасть в утреннюю сводку. Проверьте, отправлено ли оно.",
+  "brain.index.outline": "На этой странице",
+
   ...sources,
   ...settings,
   ...agent,
@@ -171,7 +185,6 @@ export const ru = {
   "brain.activity.intro.observations.title": "Наблюдения",
   "brain.activity.intro.overview.description": "Поймите, что происходит сейчас, затем проследите стоящую за этим работу.",
   "brain.activity.intro.overview.title": "Обзор Brain",
-  "brain.activity.intro.runs.description": "Изучайте решения, запланированную работу, протоколы и расходы.",
   "brain.activity.intro.runs.title": "Запуски агента",
   "brain.activity.latestScores": "Последние оценки",
   "brain.activity.loadObservations": "Загрузить ещё наблюдения",
@@ -208,7 +221,6 @@ export const ru = {
   "brain.activity.maintenance.batchId": "Пакет {id}",
   "brain.activity.maintenance.batchList": "Список пакетов обслуживания",
   "brain.activity.maintenance.batchSection": "Пакеты обслуживания",
-  "brain.activity.maintenance.batchTitle": "Пакет обслуживания",
   "brain.activity.maintenance.batches": "Пакеты",
   "brain.activity.maintenance.batchesError": "Не удалось загрузить пакеты.",
   "brain.activity.maintenance.cascadeSentence": {
@@ -218,7 +230,6 @@ export const ru = {
     "other": "{number} обновления зависимостей ждут распространения"
   },
   "brain.activity.maintenance.createdAt": "Создан {date}",
-  "brain.activity.maintenance.description": "Проследите ожидающие данные по пакетам, результатам и проверкам каждого изменения.",
   "brain.activity.maintenance.details": "Подробности пакета",
   "brain.activity.maintenance.eligible": "Доступно с {date}",
   "brain.activity.maintenance.filters": "Фильтры обслуживания",
@@ -252,7 +263,6 @@ export const ru = {
   "brain.activity.maintenance.pendingHelp": "Данные, ожидающие объединения в пакет обслуживания.",
   "brain.activity.maintenance.pendingInputs": "Ожидающие данные",
   "brain.activity.maintenance.pendingWork": "Ожидающая работа",
-  "brain.activity.maintenance.priorityReasons": "Приоритет и причины",
   "brain.activity.maintenance.processing": "Обработка документа",
   "brain.activity.maintenance.queueUnavailable": "Текущее состояние очереди недоступно. История пакетов по-прежнему читается.",
   "brain.activity.maintenance.readiness": "Готовность",
@@ -277,7 +287,6 @@ export const ru = {
   "brain.activity.maintenance.tier.soon": "Скоро",
   "brain.activity.maintenance.tierFilter": "Уровень обслуживания",
   "brain.activity.maintenance.title": "Обслуживание",
-  "brain.activity.maintenance.transcript": "Протокол агента ↗",
   "brain.activity.maintenance.truncated": "Остальные записанные решения не показаны в этом ограниченном виде пакета.",
   "brain.activity.maintenance.updateCount": {
     "one": "{number} обновление зависимости",
@@ -500,7 +509,6 @@ export const ru = {
   "brain.activity.time.seconds": "{value} с",
   "brain.activity.time.twoUnits": "{first} {second}",
   "brain.activity.tokens": "Токены",
-  "brain.activity.tokensToday": "Токены сегодня",
   "brain.activity.transcript.attempt": "попытка {number}",
   "brain.activity.transcript.empty": "Этот запуск не создал событий протокола.",
   "brain.activity.transcript.finalAnswer": "Итоговый ответ",
@@ -516,7 +524,6 @@ export const ru = {
   "brain.diagnostics.confidence.class.verified": "проверено",
   "brain.diagnostics.confidence.confidence": "Уверенность",
   "brain.diagnostics.confidence.counts": "с метками: {labeled} / всего: {total}",
-  "brain.diagnostics.confidence.description": "Записанная уверенность в сравнении с последующими проверками и отзывами.",
   "brain.diagnostics.confidence.documentNotes": "Заметки о документах",
   "brain.diagnostics.confidence.empty": "Данных об уверенности и отзывах пока нет",
   "brain.diagnostics.confidence.emptyHelp": "Измерения появятся, когда аннотации получат проверку или отзыв. Этот отчёт не меняет решения Brain.",
@@ -843,7 +850,6 @@ export const ru = {
   "brain.library.dateUnavailable": "Дата недоступна",
   "brain.library.deferred": "отложено",
   "brain.library.dependencyUpdates": "Обновления зависимостей",
-  "brain.library.description": "Изучайте поддерживаемое понимание, подтверждения утверждений и историю каждой записи.",
   "brain.library.discoveryDescription": "У допуска истории свой темп и лимиты. Откройте изучение, чтобы увидеть покрытие и управление.",
   "brain.library.disputed": "Оспаривается",
   "brain.library.documentContent": "Содержимое документа",
