@@ -3,19 +3,27 @@
 
 package dev.omnesis.android.ui.sources.add
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -110,6 +118,7 @@ private fun CollectorHandover(url: String, collector: String) {
 }
 
 /** Opens the page in the phone's browser, and takes the address of its last page, or the code in it. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PasteForm(signIn: SourceSignIn, url: String) {
     val scope = rememberCoroutineScope()
@@ -117,6 +126,15 @@ private fun PasteForm(signIn: SourceSignIn, url: String) {
     // The code is a credential while it lasts, so it is not written to saved state.
     var text by remember { mutableStateOf("") }
     val send = { scope.launch { signIn.submitCode(text) }; Unit }
+    // The keyboard leaves room for the field alone, so what sends the address is brought above it.
+    val submit = remember { BringIntoViewRequester() }
+    val isReady = text.isNotBlank()
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+    LaunchedEffect(isReady, keyboard) {
+        if (!isReady) return@LaunchedEffect
+        withFrameNanos {} // Places the button for the room there is now.
+        submit.bringIntoView()
+    }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
         AccessPrimaryButton(stringResource(R.string.add_source_open_in_browser), enabled = true) { browser.openWebPage(url) }
         RowGroup {
@@ -134,7 +152,8 @@ private fun PasteForm(signIn: SourceSignIn, url: String) {
         }
         GroupedSecondaryButton(
             stringResource(if (signIn.isSending) R.string.add_source_submitting else R.string.add_source_continue),
-            enabled = !signIn.isSending && text.isNotBlank(),
+            Modifier.bringIntoViewRequester(submit),
+            enabled = !signIn.isSending && isReady,
             onClick = send,
         )
     }
