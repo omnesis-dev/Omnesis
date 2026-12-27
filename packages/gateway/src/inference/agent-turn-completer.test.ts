@@ -36,7 +36,7 @@ describe("AgentTurnCompleter", () => {
     expect(
       await completer.completeWithUsage("Classify", {
         stop: [" STOP"],
-        images: [{ url: "data:image/png;base64,AAAA" }],
+        images: [{ bytes: new Uint8Array(3), mimeType: "image/png" }],
       }),
     ).toEqual({ text: "NEUTRAL", usage: { promptTokens: 23, completionTokens: 7 } });
     await completer.complete("Again");

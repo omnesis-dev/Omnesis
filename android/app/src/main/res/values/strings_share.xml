@@ -57,7 +57,7 @@
     <string name="share_secret">This looks like a password, key or private link. Review it before saving.</string>
     <string name="share_contact_hint">Only checked contact fields go to your gateway.</string>
     <string name="share_keep_contact">Keep a copy of the selected fields</string>
-    <string name="share_image_only">The gateway keeps extracted text and QR codes, then discards the image. Your recognition service may process it.</string>
+    <string name="share_image_only">The gateway keeps extracted text, QR codes and a small copy of the image, then discards the original. The models you chose for images may process it.</string>
     <string name="share_excerpt">Quoted text</string>
     <string name="share_append_conflict">Could not add to the previous note. It may be full or deleted.</string>
     <string name="share_new_note">Save as new note</string>

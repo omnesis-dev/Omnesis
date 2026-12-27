@@ -394,6 +394,26 @@ describe("note history", () => {
     expect(getSharedItems).toHaveBeenCalledTimes(2);
     expect(tile.textContent).toContain("No changes");
   });
+  test("a shared picture shows its small copy, and its type icon once that cannot load", async () => {
+    getNotesHistory.mockResolvedValue({ entries: [noteEntry({ id: "n1", surface: "ios-share", text: "Shared item" })], pageInfo: { hasMore: false } });
+    const picture = { name: "whiteboard.png", kind: "file", mimeType: "image/png", status: "ready", documentId: "doc-1" };
+    const preview = { url: "/documents/doc-1/preview", contentType: "image/jpeg", width: 768, height: 576, capturedAt: "2026-05-02T12:30:00.000Z" };
+    getSharedItems.mockResolvedValue({ items: [{ ...picture, preview }, { ...picture, documentId: "doc-2" }] });
+    await act(async () => {
+      render(null, host);
+      render(h(CaptureView, {}), host);
+    });
+    await act(async () => {});
+    await act(async () => { await Promise.resolve(); });
+    const [shown, bare] = Array.from(host.querySelectorAll(".shared-item-icon")) as HTMLElement[];
+    const image = shown!.querySelector("img.shared-item-picture") as HTMLElement;
+    expect(image.getAttribute("src")).toContain("/documents/doc-1/preview");
+    expect(bare!.querySelector("img.shared-item-picture")).toBeNull();
+    expect(bare!.querySelector("svg")).not.toBeNull();
+    await act(async () => { image.dispatchEvent(new parsed.window.Event("error")); });
+    expect(shown!.querySelector("img.shared-item-picture")).toBeNull();
+    expect(shown!.querySelector("svg")).not.toBeNull();
+  });
   test("lists newest first under day headers and loads more without duplicates", async () => {
     getNotesHistory.mockImplementation(async ({ cursor }: { cursor?: string }) => {
       if (!cursor) {

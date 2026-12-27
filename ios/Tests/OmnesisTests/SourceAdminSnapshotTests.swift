@@ -128,7 +128,7 @@ extension PreviewSnapshotTests {
             members: ResyncMembers(devices: options.members, modes: options.memberModes),
             initialMode: .fromScratch,
             initialDeviceId: "dev_travel",
-            onConfirm: { _, _ in }
+            onConfirm: { _ in }
         )
         snapshot(sheet, name: "source-resync-one-device", size: CGSize(width: 393, height: 680))
     }

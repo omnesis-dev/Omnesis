@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.models
 
+import dev.omnesis.android.transport.client.IMAGE_CAPTIONER_ROLE
 import dev.omnesis.android.transport.dto.BackendConfig
 import dev.omnesis.android.transport.dto.BackendStatus
 import dev.omnesis.android.transport.dto.CatalogEntry
@@ -169,6 +170,13 @@ object ModelManagement {
                         ),
                     )
                 }
+        }
+
+        // Every Claude agent model sees pictures and no local one does. The activate route refuses this role.
+        if (capabilityRole == IMAGE_CAPTIONER_ROLE) {
+            overview.catalog.filter { it.kind == "anthropic-api" && "agent" in it.roles }.forEach {
+                out += PickerOption("anthropic/${it.id}", "anthropic", it.name, "Cloud", Apply.Assign(it.id))
+            }
         }
 
         val codex = overview.inference.codex
@@ -391,12 +399,15 @@ object ModelManagement {
     /**
      * Map one `GET /admin/models/recent` entry to a choosable picker option
      * for [capabilityRole] — an `Activate` for catalog models, an `Assign`
-     * for everything else (mirroring how the gateway built the entry).
+     * for everything else (mirroring how the gateway built the entry). Describing
+     * pictures is only ever assigned, and the local models see no pictures.
      * Returns null when the entry's apply payload is incomplete, so the UI
      * skips it instead of offering a dead button.
      */
     fun recentPickerOption(capabilityRole: String, entry: RecentModelEntry): PickerOption? {
         val apply = entry.apply
+        val describesPictures = capabilityRole == IMAGE_CAPTIONER_ROLE
+        if (describesPictures && entry.providerId == "local") return null
         return when (apply.type) {
             "activate" -> {
                 val catalogId = apply.catalogId ?: return null
@@ -406,11 +417,11 @@ object ModelManagement {
                     providerId = entry.providerId,
                     label = entry.modelName.ifBlank { entry.assignment },
                     detail = entry.providerLabel,
-                    apply = Apply.Activate(
-                        catalogId = catalogId,
-                        catalogRole = catalogRole,
-                        capabilityRole = capabilityRole,
-                    ),
+                    apply = if (describesPictures) {
+                        Apply.Assign(catalogId)
+                    } else {
+                        Apply.Activate(catalogId = catalogId, catalogRole = catalogRole, capabilityRole = capabilityRole)
+                    },
                     confidential = entry.confidential,
                 )
             }
@@ -543,23 +554,6 @@ object ModelManagement {
         "entailment-verifier",
     )
 
-    /**
-     * Human-readable display title for a capability role. Mirrors the `title`
-     * field of `CAPABILITY_METADATA` in `@omnesis/core`. Falls back to the raw
-     * role id for any unknown role so a new gateway role still renders.
-     */
-    fun roleLabel(role: String): String = when (role) {
-        "embedder" -> "Embedder"
-        "agent" -> "Agent"
-        "privacy-reviewer" -> "Privacy reviewer"
-        "background-agent" -> "Brain agent"
-        "entailment-verifier" -> "Entailment verifier"
-        "watch-compiler" -> "Watch compiler"
-        "watch-judge" -> "Watch judge"
-        "transcriber" -> "Transcriber"
-        "ocr" -> "OCR"
-        else -> role
-    }
 
     /**
      * One (model, role) pair a backend can be asked to behaviorally verify: a

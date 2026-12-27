@@ -18,6 +18,15 @@ class SourceCatalogTest {
         SerializedDescriptor(typeId = typeId, name = typeId.replaceFirstChar { it.uppercase() })
 
     @Test
+    fun `a source named on its own carries its account when it has one`() = runTest {
+        val catalog = SourceCatalog()
+        catalog.load({ listOf(descriptor("gmail"), descriptor("notes")) }, { emptyMap() })
+        assertEquals("Gmail (owner@example.com)", catalog.fullLabel("gmail:owner@example.com"))
+        assertEquals("Notes", catalog.fullLabel("notes:local"))
+        assertEquals("Notes", catalog.fullLabel("notes"))
+    }
+
+    @Test
     fun `a failed fetch keeps the catalog it already has`() = runTest {
         val catalog = SourceCatalog()
         assertTrue(catalog.load({ listOf(descriptor("gmail")) }, { emptyMap() }))

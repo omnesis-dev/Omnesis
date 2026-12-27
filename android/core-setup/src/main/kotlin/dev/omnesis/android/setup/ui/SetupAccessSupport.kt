@@ -138,3 +138,6 @@ tailrec fun Context.findActivity(): Activity? = when (this) {
  * same page — disclosure, agreement and outcome — as the flow.
  */
 val LocalOpenPhoneSetupStep = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/** Opens the page where the gateway's models are chosen, provided like [LocalOpenPhoneSetupStep]. */
+val LocalOpenModels = staticCompositionLocalOf<() -> Unit> { {} }

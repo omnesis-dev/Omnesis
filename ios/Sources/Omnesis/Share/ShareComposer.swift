@@ -310,7 +310,8 @@ struct ShareComposer: View {
             ))
         } else if part.isImage {
             Text(String(localized: """
-            Saves readable QR codes as text and runs OCR if configured. The gateway then discards the image.
+            Saves readable QR codes as text and runs OCR if configured. The gateway keeps a small copy of the image \
+            and discards the original. The models you chose for images may process it.
             """))
         } else if part.kind == .file, !part.keepOriginal {
             Text(String(localized: "The gateway discards the original after text extraction, even if the file can’t be read."))

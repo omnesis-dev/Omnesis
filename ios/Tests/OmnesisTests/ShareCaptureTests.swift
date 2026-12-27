@@ -76,6 +76,19 @@ final class ShareCaptureTests: XCTestCase {
         XCTAssertNil(file.action)
     }
 
+    func testReceiptCarriesTheSmallCopyOfAPictureAndToleratesOneItCannotRead() throws {
+        let wire = """
+        {"id":"note","status":"ready","items":[
+          {"kind":"file","name":"whiteboard.png","status":"ready","preview":{"url":"/documents/one/preview",
+           "contentType":"image/jpeg","width":768,"height":576,"capturedAt":"2026-05-02T12:30:00.000Z"}},
+          {"kind":"file","name":"plan.png","status":"ready","preview":{"shape":"unknown"}},
+          {"kind":"text","name":"Quote","status":"ready"}]}
+        """
+        let items = try XCTUnwrap(ShareReceipt.verified(Data(wire.utf8), id: "note").items)
+        XCTAssertEqual(items.map { $0.preview?.url }, ["/documents/one/preview", nil, nil])
+        XCTAssertEqual(items[0].preview?.aspectRatio, 768.0 / 576.0)
+    }
+
     func testMultipleRepresentationsKeepProvenanceAndIndependentSelection() throws {
         let text = "See https://example.org/book?t=83 or https://example.org/art and https://example.org/art"
         var parts = try SharePart.fromText(text)

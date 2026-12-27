@@ -1,7 +1,0 @@
-{
-  "journeys": ["shell"],
-  "notNeeded": {
-    "phones": "The title change only names Debug → Brain pages in the portal. The phone and desktop menus have no corresponding Debug destination.",
-    "desktop": "The title change only names Debug → Brain pages in the portal. The phone and desktop menus have no corresponding Debug destination."
-  }
-}

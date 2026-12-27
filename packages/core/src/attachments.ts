@@ -5,11 +5,11 @@ import {
   continuationExternalIds,
   DOCUMENT_CONTINUATION_MAX_PARTS,
   renderTextParts,
-  type DocumentContinuation,
 } from "@omnesis/types";
 import { computeContentHash } from "./utils.js";
 import { extractEmailsAndPhonesFromText } from "./people-utils.js";
 import { personIdentifiers } from "./document.js";
+import type { ResyncContent, DocumentContentState, DocumentContinuation } from "@omnesis/types";
 import type { DocumentInput, PersonMention } from "./document.js";
 
 /**
@@ -372,9 +372,126 @@ export function isInlineDecorationImage(
 ): boolean {
   if (!part.mimeType.toLowerCase().startsWith("image/")) return false;
   if (part.size === null || part.size > INLINE_DECORATION_MAX_BYTES) return false;
-  const id = part.contentId?.trim().replace(/^<|>$/g, "");
+  return isShownInline(part.contentId, html);
+}
+
+/** The smallest picture worth a document or a small copy, by its longer and its shorter side. */
+const PICTURE_MIN_LONGEST_SIDE = 200;
+const PICTURE_MIN_SHORTEST_SIDE = 100;
+/** A picture file smaller than this holds an icon, a spacer or a tracking pixel. */
+const PICTURE_MIN_BYTES = 5 * 1024;
+/** A picture an email shows in its body is a logo or a signature up to this longer side. */
+const INLINE_PICTURE_MIN_LONGEST_SIDE = 400;
+
+/** What is known of a picture when deciding whether it is worth keeping. */
+export interface PictureFacts {
+  /** The size of the file itself. */
+  bytes: number;
+  /** Whole pixels, as displayed. Absent when nothing could decode the file. */
+  width?: number;
+  height?: number;
+  /** Whether it plays: an animated GIF or WebP, the shape stickers and reactions take. */
+  animated?: boolean;
+  /** Whether the message it came with displays it inside its own body. */
+  inline?: boolean;
+}
+
+/** Whether a MIME type is a picture made of pixels. SVG is a drawing in text. */
+export function isPictureMimeType(mimeType: string): boolean {
+  const base = baseMimeType(mimeType);
+  return base.startsWith("image/") && base !== "image/svg+xml";
+}
+
+/**
+ * Whether a file is one a resync limited to `content` reads again: a picture
+ * made of pixels, or a PDF.
+ */
+export function isFileOfContent(mimeType: string, content: ResyncContent): boolean {
+  return content === "pictures"
+    ? isPictureMimeType(mimeType)
+    : baseMimeType(mimeType) === "application/pdf";
+}
+
+/**
+ * Whether a picture is decoration rather than something a person would look
+ * for: an icon, a divider, a tracking pixel, a signature logo, an animated
+ * reaction. A picture nothing could decode is judged on its file size alone.
+ */
+export function isDecorativePicture(picture: PictureFacts): boolean {
+  if (picture.bytes < PICTURE_MIN_BYTES || picture.animated === true) return true;
+  if (picture.inline === true && picture.bytes <= INLINE_DECORATION_MAX_BYTES) return true;
+  if (picture.width === undefined || picture.height === undefined) return false;
+  const longest = Math.max(picture.width, picture.height);
+  const shortest = Math.min(picture.width, picture.height);
+  if (picture.inline === true && longest < INLINE_PICTURE_MIN_LONGEST_SIDE) return true;
+  return longest < PICTURE_MIN_LONGEST_SIDE || shortest < PICTURE_MIN_SHORTEST_SIDE;
+}
+
+/** A picture shown in no message body is a sticker or a reaction up to this size, when it keeps coming back. */
+const REPEATED_PICTURE_MAX_BYTES = 100 * 1024;
+
+/**
+ * Whether seeing the same picture in several items says it is a signature or
+ * a sticker. A larger one is a photo somebody sent, however many times.
+ */
+export function isRepeatableDecoration(picture: Pick<PictureFacts, "bytes" | "inline">): boolean {
+  return picture.inline === true || picture.bytes <= REPEATED_PICTURE_MAX_BYTES;
+}
+
+/** Whether an HTML body displays the part with this `Content-ID`. */
+export function isShownInline(contentId: string | undefined, html: string | undefined): boolean {
+  const id = contentId?.trim().replace(/^<|>$/g, "");
   if (!id || !html) return false;
   return html.toLowerCase().includes(`cid:${id.toLowerCase()}`);
+}
+
+/**
+ * The line that stands for a picture sent in a chat, when no text was read
+ * from it: who sent it, where and when. A picture the owner sent names the
+ * conversation it went to, and one sent to a group names the group.
+ */
+export function describeChatPicture(picture: {
+  chat: string;
+  isGroup: boolean;
+  /** The sender's name; absent for the owner. */
+  sender?: string;
+  /** The day and the time, as the conversation's own document writes them. */
+  date: string;
+  time: string;
+}): string {
+  const { chat, isGroup, sender, date, time } = picture;
+  const when = `on ${date} at ${time}`;
+  if (sender === undefined) return `Photo sent by you to ${chat} ${when}`;
+  return isGroup ? `Photo sent by ${sender} in ${chat} ${when}` : `Photo sent by ${sender} ${when}`;
+}
+
+/** Recipients named in a picture's description; the rest are counted. */
+const DESCRIBED_RECIPIENTS = 3;
+
+/**
+ * The line that stands for a picture attached to a message, when no text was
+ * read from it: which message, who sent it to whom, and the day. Everything
+ * comes from the message's own document, so it reads the same on every sync.
+ */
+export function describeMessagePicture(parentDoc: DocumentInput): string {
+  const people = parentDoc.metadata.people ?? [];
+  const named = (role: PersonMention["role"]): string[] =>
+    people
+      .filter((person) => person.role === role)
+      .flatMap((person) => {
+        const name = person.name ?? personIdentifiers(person)[0]?.value;
+        return name ? [name] : [];
+      });
+  const [sender] = named("sender");
+  const recipients = named("recipient");
+  const shown = recipients.slice(0, DESCRIBED_RECIPIENTS).join(", ");
+  const more = recipients.length - DESCRIBED_RECIPIENTS;
+  return [
+    `Picture attached to "${parentDoc.title}"`,
+    sender ? ` sent by ${sender}` : "",
+    shown ? ` to ${shown}${more > 0 ? ` and ${more} more` : ""}` : "",
+    parentDoc.sourceCreatedAt ? ` on ${parentDoc.sourceCreatedAt.slice(0, 10)}` : "",
+  ].join("");
 }
 
 /**
@@ -710,10 +827,11 @@ export function buildAttachmentDocuments(
       contentHash,
       ...(part === 1 ? { extractedContentHash: wholeTextHash ?? contentHash } : {}),
       ...(continuation ? { continuation } : {}),
-      mentionsFrom: content,
+      people: derivePeopleForAttachment(parentDoc, content),
       // Omitted rather than `false` when the extraction has content, matching
       // the marker's contract.
       lowSignal: isTrivialExtraction(content),
+      ...extractionContentState(extractionResult),
       // Extractor-emitted extras (e.g. iCalUIDs from the ICS extractor) go
       // first; the standard keys override on collision so an extractor can't
       // accidentally clobber parentExternalId etc.
@@ -724,6 +842,13 @@ export function buildAttachmentDocuments(
       },
     });
   });
+}
+
+/** The document metadata that says an extraction missed part of the file; empty when it did not. */
+export function extractionContentState(extraction: Pick<ExtractionResult, "extra">): {
+  contentState?: DocumentContentState;
+} {
+  return extraction.extra?.ocrIncomplete === true ? { contentState: "partial" } : {};
 }
 
 /** The first `maxChars` UTF-16 units of `text`, one fewer when that would end on half a character. */
@@ -749,6 +874,11 @@ function sliceWholeCharacters(text: string, maxChars: number): string {
  * files are the same, so they must not earn a duplicate-content link. It is
  * always `lowSignal` — a description is not content worth a reasoning run or
  * a place in a capped neighbourhood ahead of real documents.
+ *
+ * Whoever sent or wrote the parent keeps that role; everybody else on it is
+ * `mentioned`, a role that counts as no interaction between people. A file
+ * without text is found by who sent it, and an album of ten photos is one
+ * message to its recipients, not eleven.
  */
 export function buildMediaAttachmentDocument(
   parentDoc: DocumentInput,
@@ -762,10 +892,9 @@ export function buildMediaAttachmentDocument(
     title: filename,
     content: description,
     contentHash: computeContentHash(description),
-    // The description restates the parent's people; mentions come only from
-    // a file's own text.
-    mentionsFrom: "",
+    people: describedFilePeople(parentDoc),
     lowSignal: true,
+    contentState: "description",
   });
 }
 
@@ -781,14 +910,13 @@ function buildAttachmentChild(
     contentHash: string;
     extractedContentHash?: string;
     continuation?: DocumentContinuation;
-    mentionsFrom: string;
+    people: PersonMention[] | undefined;
     lowSignal: boolean;
+    contentState?: DocumentContentState;
     extraBefore?: Record<string, unknown>;
     extraAfter?: Record<string, unknown>;
   },
 ): DocumentInput {
-  const people = derivePeopleForAttachment(parentDoc, body.mentionsFrom);
-
   return {
     providerId: parentDoc.providerId,
     sourceId: parentDoc.sourceId,
@@ -809,8 +937,9 @@ function buildAttachmentChild(
       sourceUrl: meta.sourceUrl ?? parentDoc.metadata.sourceUrl,
       appUrl: parentDoc.metadata.appUrl,
       documentType: "attachment",
-      people,
+      people: body.people,
       ...(body.lowSignal ? { lowSignal: true } : {}),
+      ...(body.contentState ? { contentState: body.contentState } : {}),
       extra: {
         ...body.extraBefore,
         parentExternalId: parentDoc.externalId,
@@ -825,8 +954,20 @@ function buildAttachmentChild(
   };
 }
 
+/** The people of a file that holds only a description; see {@link buildMediaAttachmentDocument}. */
+function describedFilePeople(parentDoc: DocumentInput): PersonMention[] | undefined {
+  const people = (parentDoc.metadata.people ?? [])
+    .filter((person) => person.role !== "mentioned")
+    .map((person): PersonMention =>
+      person.role === "sender" || person.role === "author"
+        ? person
+        : { ...person, role: "mentioned" },
+    );
+  return people.length > 0 ? people : undefined;
+}
+
 /**
- * Build the people array for an attachment doc.
+ * Build the people array for an attachment doc that holds extracted text.
  *
  * The default-inherit-everything model was wrong: an email's `mentioned`
  * people are scoped to that email's body — they have nothing to do with

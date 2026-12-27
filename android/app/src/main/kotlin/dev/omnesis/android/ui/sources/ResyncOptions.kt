@@ -3,53 +3,50 @@
 
 package dev.omnesis.android.ui.sources
 
+import androidx.annotation.StringRes
+import dev.omnesis.android.R
 import dev.omnesis.android.transport.dto.LabFlags
 import dev.omnesis.android.transport.dto.ResyncMode
 
-// The words of a source's Resync sheet. The portal and iOS print the same strings.
+// The words of a source's Resync sheet.
 
-/** One mode as the Resync sheet lists it; [note] is a caution shown under the body. */
-data class ResyncOption(val mode: ResyncMode, val title: String, val body: String, val note: String?)
-
-object ResyncCopy {
-    const val FOOTNOTE =
-        "In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that."
-
-    /** The confirmation on a gateway that predates resync modes, where a resync always deletes first. */
-    const val WIPE_ONLY_TITLE = "Resync this source?"
-    const val WIPE_ONLY_BODY =
-        "All ingested documents for this source will be deleted and re-fetched from scratch. Large sources can take a while."
-    const val WIPE_ONLY_CONFIRM = "Resync"
-
-    fun title(sourceName: String): String = "Resync $sourceName"
-
-    fun confirm(mode: ResyncMode): String = if (mode == ResyncMode.FROM_SCRATCH) "Delete and resync" else "Resync"
-
-    /**
-     * The sheet's entry for [mode]. [brainNote] says whether the gateway runs the Brain, so
-     * that from scratch says what it does to what the Brain built.
-     */
-    fun option(mode: ResyncMode, sourceName: String, brainNote: Boolean): ResyncOption = when (mode) {
-        ResyncMode.IN_PLACE -> ResyncOption(
-            mode = mode,
-            title = "In place",
-            body = "Reads $sourceName again and updates what is already here. Your records keep their place, " +
-                "anything you deleted stays deleted, and search keeps working meanwhile.",
-            note = null,
-        )
-        ResyncMode.FROM_SCRATCH -> ResyncOption(
-            mode = mode,
-            title = "From scratch",
-            body = "Deletes everything indexed from $sourceName, then imports it again. Search for this source " +
-                "is empty until it finishes, and items you had deleted one by one come back.",
-            note = if (brainNote) "What the Brain built from $sourceName will point at records that no longer exist." else null,
-        )
+@get:StringRes
+internal val ResyncMode.title: Int
+    get() = when (this) {
+        ResyncMode.IN_PLACE -> R.string.resync_in_place
+        ResyncMode.FROM_SCRATCH -> R.string.resync_from_scratch
     }
 
-    /** The line under the options: shown when both modes are offered, since it tells them apart. */
-    fun footnote(modes: List<ResyncMode>): String? =
-        if (ResyncMode.IN_PLACE in modes && ResyncMode.FROM_SCRATCH in modes) FOOTNOTE else null
-}
+/** What the mode does, in a few words under its name. */
+@get:StringRes
+internal val ResyncMode.summary: Int
+    get() = when (this) {
+        ResyncMode.IN_PLACE -> R.string.source_admin_resync_in_place_summary
+        ResyncMode.FROM_SCRATCH -> R.string.source_admin_resync_from_scratch_summary
+    }
+
+/** What the mode does to the whole source, which it names. */
+@get:StringRes
+internal val ResyncMode.body: Int
+    get() = when (this) {
+        ResyncMode.IN_PLACE -> R.string.resync_in_place_body
+        ResyncMode.FROM_SCRATCH -> R.string.resync_from_scratch_body
+    }
+
+/** What the mode does to what one device sent; it names the device, then the source. */
+@get:StringRes
+internal val ResyncMode.deviceBody: Int
+    get() = when (this) {
+        ResyncMode.IN_PLACE -> R.string.source_admin_member_in_place
+        ResyncMode.FROM_SCRATCH -> R.string.source_admin_member_from_scratch
+    }
+
+@get:StringRes
+internal val ResyncMode.confirm: Int
+    get() = when (this) {
+        ResyncMode.IN_PLACE -> R.string.source_detail_resync
+        ResyncMode.FROM_SCRATCH -> R.string.resync_delete_confirm
+    }
 
 /**
  * Whether a from-scratch resync should say what it does to what the Brain built: only on an

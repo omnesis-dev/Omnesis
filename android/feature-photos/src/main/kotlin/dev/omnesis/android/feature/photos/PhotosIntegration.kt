@@ -9,6 +9,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.location.Geocoder
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.util.Log
@@ -33,6 +34,8 @@ import dev.omnesis.android.transport.PermissionRequirement
 import dev.omnesis.android.transport.LiveSyncPass
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.client.DocumentsClient
+import dev.omnesis.android.transport.dto.ImageSearchStatus
+import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +57,7 @@ import kotlinx.serialization.json.jsonPrimitive
 class PhotosIntegration @Inject constructor(
     @ApplicationContext private val context: Context,
     private val settings: PhotosSettings,
+    private val copyLedger: PhotoCopyLedger = PhotoCopyLedger(File(context.noBackupFilesDir, "photo-copies")),
 ) : PermissionHealthReporter, HostedSourceOptIn {
     override val sourceId: String = PhotosSyncCoordinator.SOURCE_ID
     /** This phone's running pass of the source, which every coordinator it builds reports to. */
@@ -93,6 +97,7 @@ class PhotosIntegration @Inject constructor(
     override fun forget() {
         // Settings first: a failure to cancel the background work must not leave the opt-in behind.
         settings.reset()
+        copyLedger.clear()
         livePass.resetRetryHistory()
         stopCollection()
     }
@@ -130,6 +135,7 @@ class PhotosIntegration @Inject constructor(
         admin: AdminClient,
         sendEvent: (String, JsonObject) -> Unit,
         deviceId: String?,
+        imageSearch: suspend () -> ImageSearchStatus?,
     ): PhotosSyncCoordinator = PhotosSyncCoordinator(
         sourceFactory = { PhotosSource(context.contentResolver, ::analyzeAsset) },
         analytics = analytics,
@@ -143,8 +149,25 @@ class PhotosIntegration @Inject constructor(
         prepareSync = {
             checkNotNull(deviceId) { "Re-pair this phone before syncing Photos" }
             preparePhotosPartition(admin, deviceId)
+            noticeChosenPhotos(access(), settings, PhotosSource(context.contentResolver, ::analyzeAsset))
         },
+        copies = PhotoCopyUploader(
+            settings = settings,
+            ledger = copyLedger,
+            library = { PhotosSource(context.contentResolver, ::analyzeAsset).newestFirst() },
+            encode = { asset -> SmallCopyEncoder.encode(context.contentResolver, Uri.parse(asset.uri)) },
+            documents = documents,
+            imageSearch = imageSearch,
+            hasPermission = ::hasPermission,
+            onUnmeteredNetwork = ::onUnmeteredNetwork,
+            accessGeneration = { settings.accessGeneration },
+            deviceId = deviceId,
+            onWaitingForUnmetered = { PhotosSyncScheduler.runOnUnmeteredNetwork(context) },
+        ),
     )
+
+    fun onUnmeteredNetwork(): Boolean =
+        context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
 
     /** Explicitly adopt this host's legacy stream before any protected read or cursor lookup. */
     private suspend fun preparePhotosPartition(admin: AdminClient, deviceId: String) {
@@ -205,14 +228,16 @@ class PhotosIntegration @Inject constructor(
 
     /**
      * Fire-and-forget first drain after a session (re)build.
-     * No-op unless the user enabled Photos syncing. Failures are logged and
-     * die here — a hiccup must never take the session down.
+     * No-op unless the user enabled Photos syncing, besides a deletion of small
+     * copies still owed from before Photos was turned off. Failures are logged
+     * and die here — a hiccup must never take the session down.
      */
     fun launchInitialSync(coordinator: PhotosSyncCoordinator, scope: CoroutineScope) {
+        if (settings.copiesDeletionPending) scope.launch { coordinator.deletePendingCopies() }
         if (!settings.photosEnabled) return
-        scope.launch {
-            logOutcome(coordinator.syncNow())
-        }
+        // Android forgets the media observer when the phone restarts or the app is force-stopped.
+        PhotosMediaObserverJobService.install(context)
+        scope.launch { syncThenSendCopies(coordinator) }
     }
 
     /**
@@ -223,9 +248,21 @@ class PhotosIntegration @Inject constructor(
         if (type != "source.sync") return false
         val sourceId = payload["sourceId"]?.jsonPrimitive?.contentOrNull ?: return false
         if (!sourceId.startsWith("${PhotosSource.SOURCE_TYPE}:")) return false
-        scope.launch { logOutcome(coordinator.syncNow()) }
+        scope.launch { syncThenSendCopies(coordinator) }
         return true
     }
+
+    private suspend fun syncThenSendCopies(coordinator: PhotosSyncCoordinator) {
+        val result = coordinator.syncNow()
+        logOutcome(result)
+        if (result is PhotosSyncCoordinator.SyncResult.Success) coordinator.sendCopies()
+    }
+
+    /** Start sending small copies without waiting for the next hourly run, screen open or not. */
+    fun sendCopiesSoon() = PhotosSyncScheduler.runSoon(context)
+
+    /** Delete the small copies on the gateway, retrying until it has: Photos may be off and the app closed by then. */
+    fun deleteCopiesSoon() = PhotoCopiesDeletionWorker.enqueue(context)
 
     fun scheduleBackgroundSync() {
         PhotosSyncScheduler.schedule(context)
@@ -269,6 +306,11 @@ class PhotosIntegration @Inject constructor(
     private companion object {
         const val TAG = "Omnesis:photos"
     }
+}
+
+/** Before a pass reads a partial library: has the owner chosen more photos since the last one? */
+internal suspend fun noticeChosenPhotos(access: PhotosAccess, settings: PhotosSettings, source: PhotosSource) {
+    if (access == PhotosAccess.LIMITED) source.fetchAllExternalIds()?.let(settings::observeSelection)
 }
 
 internal fun photosPermissionSnapshot(

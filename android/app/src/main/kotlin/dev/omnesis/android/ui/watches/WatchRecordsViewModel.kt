@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.sources.SourceCatalog
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.client.WatchesClient
 import dev.omnesis.android.transport.dto.PrivacyWatchInstructions
@@ -51,7 +52,13 @@ data class WatchFiringUi(
 class WatchRecordsViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val session: SessionManager,
+    val catalog: SourceCatalog,
 ) : ViewModel() {
+    init {
+        // The icons of what the firings were about. Without the catalog they fall back to a plain one.
+        session.session?.admin?.let { viewModelScope.launch { catalog.ensureLoaded(it) } }
+    }
+
     private val watchId: String = checkNotNull(savedStateHandle["watchId"])
     private val _history = MutableStateFlow(WatchHistoryUi())
     val history = _history.asStateFlow()

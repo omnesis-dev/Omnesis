@@ -36,6 +36,7 @@ import {
   findManifestEntry,
   PROVIDER_PRESETS,
   providerPresetView,
+  providersOfferedFor,
   splitPresetViews,
   CAPABILITY_METADATA,
   experimentalVisible,
@@ -284,6 +285,7 @@ export class ModelManager {
             experimentalDescription && experimentalVisible()
               ? `${capability.description} ${experimentalDescription}`
               : capability.description,
+          providers: providersOfferedFor(capability.role),
         })),
     };
     return {

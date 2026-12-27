@@ -98,7 +98,6 @@ class ModelManagementTest {
         assertEquals("agent", ModelManagement.catalogRole("agent"))
         assertEquals("agent", ModelManagement.catalogRole("privacy-reviewer"))
         assertEquals("agent", ModelManagement.catalogRole("watch-compiler"))
-        assertEquals("Watch compiler", ModelManagement.roleLabel("watch-compiler"))
         assertTrue(ModelManagement.VERIFIABLE_ROLES.contains("watch-compiler"))
         assertEquals("agent", ModelManagement.catalogRole("watch-judge"))
         assertEquals("transcribe", ModelManagement.catalogRole("transcriber"))
@@ -107,8 +106,7 @@ class ModelManagementTest {
     }
 
     @Test
-    fun watchJudgeIsLabelledAndVerifiable() {
-        assertEquals("Watch judge", ModelManagement.roleLabel("watch-judge"))
+    fun watchJudgeIsVerifiable() {
         assertTrue(ModelManagement.VERIFIABLE_ROLES.contains("watch-judge"))
     }
 
@@ -247,8 +245,7 @@ class ModelManagementTest {
                 anthropic.apply,
             )
             assertTrue(role in ModelManagement.VERIFIABLE_ROLES)
-            assertTrue(ModelManagement.roleLabel(role) != role)
-        }
+            }
     }
 
     @Test
@@ -411,6 +408,17 @@ class ModelManagementTest {
         )
     }
 
+    /** The activate route refuses the model that describes pictures, and no local model sees them. */
+    @Test
+    fun aModelThatDescribesPicturesIsOnlyEverAssigned() {
+        fun recent(provider: String, id: String) = ModelManagement.recentPickerOption(
+            "image-captioner",
+            RecentModelEntry(id, provider, provider, id, apply = RecentModelApply("activate", catalogId = id, catalogRole = "agent")),
+        )
+        assertEquals(ModelManagement.Apply.Assign("anthropic/claude-example"), recent("anthropic", "anthropic/claude-example")?.apply)
+        assertNull(recent("local", "northstar-1b"))
+    }
+
     @Test
     fun recentPickerOptionSkipsIncompleteEntries() {
         // Missing apply payload details → null so the UI skips the row.
@@ -539,11 +547,8 @@ class ModelManagementTest {
     }
 
     @Test
-    fun verifiableRolesIncludePrivacyReviewerAndUnknownLabelsFallBackToRawId() {
+    fun verifiableRolesIncludePrivacyReviewer() {
         assertTrue("privacy-reviewer" in ModelManagement.VERIFIABLE_ROLES)
-        assertTrue(ModelManagement.roleLabel("privacy-reviewer").isNotBlank())
-        assertTrue(ModelManagement.roleLabel("privacy-reviewer") != "privacy-reviewer")
-        assertEquals("future-role", ModelManagement.roleLabel("future-role"))
     }
 
     // --- Credential-field validation (mirrors validateCredentialFields) ---

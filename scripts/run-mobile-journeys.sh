@@ -16,8 +16,14 @@
 # `default` universe's recorded scenarios, so no model runs. It listens on a
 # high port with its own config dir and is stopped on exit.
 #
-# iOS runs `MobileJourneyUITests` and then `SourceFilterFolderGestureUITests`
-# on the simulator named by OMNESIS_JOURNEY_IOS_SIMULATOR. Android needs an emulator already
+# The picture journeys come last, on a gateway of their own: it holds nothing
+# but the pictures of `packages/collector/src/e2e/picture-stage.ts`, which also
+# runs the scripted models. Their tests follow one another, so a second try
+# starts over on a new gateway.
+#
+# iOS runs `MobileJourneyUITests`, `SourceFilterFolderGestureUITests` and then
+# `PictureJourneyUITests` on the simulator named by
+# OMNESIS_JOURNEY_IOS_SIMULATOR. Android needs an emulator already
 # booted and visible to adb — the CI lane boots one; locally, start your AVD
 # first — and runs `:app:connectedPlayDebugAndroidTest`, which holds only the
 # journeys.
@@ -64,6 +70,7 @@ WORK="/tmp/omnesis-mobile-journeys"
 export OMNESIS_CONFIG_DIR="${OMNESIS_CONFIG_DIR:-$WORK/gateway}"
 export OMNESIS_GATEWAY_PORT="${OMNESIS_GATEWAY_PORT:-17720}"
 ARTIFACTS="${OMNESIS_JOURNEY_ARTIFACTS:-$WORK/artifacts}"
+PICTURES="$WORK/pictures"
 RETRIES="${OMNESIS_JOURNEY_RETRIES:-1}"
 URL="https://localhost:${OMNESIS_GATEWAY_PORT}"
 
@@ -125,6 +132,10 @@ stop_recording() {
 cleanup() {
   local status=$?
   stop_recording
+  if [[ -d "$PICTURES" ]]; then
+    "$ROOT/scripts/picture-gateway.sh" stop "$PICTURES" || true
+    cp "$PICTURES/stage.log" "$ARTIFACTS/picture-stage.log" 2>/dev/null || true
+  fi
   "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
   mkdir -p "$ARTIFACTS/gateway-logs"
   cp "$OMNESIS_CONFIG_DIR"/logs/*.log "$ARTIFACTS/gateway-logs/" 2>/dev/null || true
@@ -218,9 +229,12 @@ run_ios() {
     DidShowContinuousPathIntroduction -bool true >/dev/null 2>&1 || true
 
   local config
-  config="$(TOKEN="$TOKEN" FINGERPRINT="$FINGERPRINT" python3 -c '
+  config="$(TOKEN="$TOKEN" FINGERPRINT="$FINGERPRINT" STAGE="$STAGE" python3 -c '
 import json, os
-print(json.dumps({"gatewayURL": os.environ["URL"], "token": os.environ["TOKEN"], "fingerprint": os.environ["FINGERPRINT"]}))
+config = {"gatewayURL": os.environ["URL"], "token": os.environ["TOKEN"], "fingerprint": os.environ["FINGERPRINT"]}
+if os.environ["STAGE"]:
+    config["pictures"] = json.loads(os.environ["STAGE"])
+print(json.dumps(config))
 ')"
 
   local tests=()
@@ -402,7 +416,12 @@ prepare_android_device() {
     >/dev/null 2>&1 || true
 }
 
+# Runs the journeys of one phase, `stable` or `pictures`, as Gradle's connected
+# tests, keeping their artifacts under the name in $2.
+PICTURE_JOURNEYS=PictureJourneyTest
 run_android() {
+  local phase="$1" name="$2"
+  local package=dev.omnesis.android.journeys
   command -v adb >/dev/null || { echo "adb is not on PATH." >&2; return 1; }
   bounded 120 adb wait-for-device
   if [[ "$(bounded 30 adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then
@@ -416,7 +435,8 @@ run_android() {
   device_video="/sdcard/omnesis-journeys-video"
   prepare_android_device
 
-  local filter="${OMNESIS_JOURNEY_ONLY:+dev.omnesis.android.journeys.$OMNESIS_JOURNEY_ONLY}"
+  local filter="${OMNESIS_JOURNEY_ONLY:+$package.$OMNESIS_JOURNEY_ONLY}"
+  [[ "$phase" == pictures ]] && filter="${filter:-$package.$PICTURE_JOURNEYS}"
   local attempt=0 status=0
   while :; do
     attempt=$((attempt + 1))
@@ -427,13 +447,23 @@ run_android() {
       status=1
       break
     fi
-    echo "→ Running the Android journeys (attempt $attempt)…"
+    echo "→ Running the Android journeys ($name gateway, attempt $attempt)…"
     local args=(
       -Pandroid.testInstrumentationRunnerArguments.journeyGatewayUrl="$device_url"
       -Pandroid.testInstrumentationRunnerArguments.journeyToken="$TOKEN"
       -Pandroid.testInstrumentationRunnerArguments.journeyFingerprint="$FINGERPRINT"
     )
-    [[ -n "$filter" ]] && args+=(-Pandroid.testInstrumentationRunnerArguments.class="$filter")
+    if [[ -n "$filter" ]]; then
+      args+=(-Pandroid.testInstrumentationRunnerArguments.class="$filter")
+    else
+      args+=(-Pandroid.testInstrumentationRunnerArguments.notClass="$package.$PICTURE_JOURNEYS")
+    fi
+    if [[ -n "$STAGE" ]]; then
+      args+=(
+        -Pandroid.testInstrumentationRunnerArguments.journeyPicturesPort="$(stage_value controlPort)"
+        -Pandroid.testInstrumentationRunnerArguments.journeyPicturesRecipient="$(stage_value recipient)"
+      )
+    fi
     # CI sets this when it restored the exact Gradle cache entry for these
     # build inputs, which holds everything this run resolves (see the Android
     # job in .github/workflows/mobile-journeys.yml).
@@ -442,10 +472,10 @@ run_android() {
     (
       cd "$ROOT/android"
       ./gradlew :app:connectedPlayDebugAndroidTest "${args[@]}" --no-daemon --max-workers=2
-    ) >"$ARTIFACTS/gradle-attempt-$attempt.log" 2>&1 || status=$?
-    mkdir -p "$ARTIFACTS/test-results/attempt-$attempt"
-    cp -R "$results/." "$ARTIFACTS/test-results/attempt-$attempt/" 2>/dev/null || true
-    cp -R "$reports" "$ARTIFACTS/test-report-attempt-$attempt" 2>/dev/null || true
+    ) >"$ARTIFACTS/gradle-$name-attempt-$attempt.log" 2>&1 || status=$?
+    mkdir -p "$ARTIFACTS/test-results/$name/attempt-$attempt"
+    cp -R "$results/." "$ARTIFACTS/test-results/$name/attempt-$attempt/" 2>/dev/null || true
+    cp -R "$reports" "$ARTIFACTS/test-report-$name-attempt-$attempt" 2>/dev/null || true
     if [[ "$status" == 0 ]]; then
       break
     fi
@@ -464,7 +494,7 @@ run_android() {
     failed="$(failed_journeys "$results")"
     if [[ -z "$failed" ]]; then
       echo "The Android run failed before any journey reported a result:" >&2
-      tail -60 "$ARTIFACTS/gradle-attempt-$attempt.log" >&2
+      tail -60 "$ARTIFACTS/gradle-$name-attempt-$attempt.log" >&2
       break
     fi
     echo "  failed: ${failed//,/ }"
@@ -476,25 +506,28 @@ run_android() {
 
   bounded 30 adb shell "touch $device_video/stop; pkill -INT screenrecord" >/dev/null 2>&1 || true
   sleep 2
-  bounded 60 adb logcat -d -v time >"$ARTIFACTS/logcat.txt" 2>/dev/null || true
-  bounded 60 adb pull "$device_shots" "$ARTIFACTS/failure-screenshots" >/dev/null 2>&1 || true
+  bounded 60 adb logcat -d -v time >"$ARTIFACTS/logcat-$name.txt" 2>/dev/null || true
+  bounded 60 adb pull "$device_shots" "$ARTIFACTS/failure-screenshots-$name" >/dev/null 2>&1 || true
   if [[ "$status" != 0 ]]; then
-    bounded 120 adb pull "$device_video" "$ARTIFACTS/screen-recording" >/dev/null 2>&1 || true
-    rm -f "$ARTIFACTS/screen-recording/stop"
+    bounded 120 adb pull "$device_video" "$ARTIFACTS/screen-recording-$name" >/dev/null 2>&1 || true
+    rm -f "$ARTIFACTS/screen-recording-$name/stop"
   fi
 
   if [[ "$status" != 0 ]]; then
-    echo "✗ Android journeys failed. Artifacts: $ARTIFACTS" >&2
+    echo "✗ Android journeys failed on the $name gateway. Artifacts: $ARTIFACTS" >&2
     return "$status"
   fi
   # A skipped test counts as passed in Gradle's verdict. The lane passes only
   # when every journey ran and passed in some attempt.
   if [[ -z "${OMNESIS_JOURNEY_ONLY:-}" ]]; then
-    python3 - "$ARTIFACTS/test-results" "$ROOT/android/app/src/androidTest/kotlin/dev/omnesis/android/journeys/MobileJourneyTest.kt" <<'PY' || return 1
+    python3 - "$ARTIFACTS/test-results/$name" "$ROOT/android/app/src/androidTest/kotlin/dev/omnesis/android/journeys" \
+      "$phase" "$PICTURE_JOURNEYS.kt" <<'PY' || return 1
 import pathlib, re, sys
 import xml.etree.ElementTree as ElementTree
-results, source = pathlib.Path(sys.argv[1]), sys.argv[2]
-declared = set(re.findall(r"@Test\s+fun\s+(\w+)\s*\(", open(source).read()))
+results, sources = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+phase, pictures = sys.argv[3:]
+selected = [source for source in sources.glob("*.kt") if (source.name == pictures) == (phase == "pictures")]
+declared = {name for source in selected for name in re.findall(r"@Test\s+fun\s+(\w+)\s*\(", source.read_text())}
 passed, skipped = set(), set()
 for report in results.rglob("TEST-*.xml"):
     for case in ElementTree.parse(report).getroot().iter("testcase"):
@@ -509,9 +542,9 @@ if not declared or skipped or not declared <= passed:
 PY
   fi
   if (( attempt > 1 )); then
-    echo "✓ Android journeys passed on attempt $attempt."
+    echo "✓ Android journeys passed on the $name gateway, on attempt $attempt."
   else
-    echo "✓ Android journeys passed."
+    echo "✓ Android journeys passed on the $name gateway."
   fi
 }
 
@@ -554,30 +587,33 @@ if [[ ! -f "$HOME/.config/omnesis/models/$MODEL_FILE" ]]; then
   ln -sf "$MODEL_CACHE/$MODEL_FILE" "$OMNESIS_CONFIG_DIR/models/$MODEL_FILE"
 fi
 
-# A blank slate every run; the model link survives.
+# A blank slate; the model link survives.
 if [[ -d "$OMNESIS_CONFIG_DIR" ]]; then
   "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
   find "$OMNESIS_CONFIG_DIR" -mindepth 1 -maxdepth 1 -not -name models -exec rm -rf {} +
 fi
 
-# Boots the gateway and reads the credentials the journeys pair with. Any
-# argument goes to `synth-gateway.sh start`.
+# The credentials the journeys pair with.
 TOKEN=""
 FINGERPRINT=""
+read_credentials() {
+  TOKEN="$(cat "$OMNESIS_CONFIG_DIR/token")"
+  FINGERPRINT="$(openssl x509 -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" -noout -fingerprint -sha256 \
+    | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')"
+}
+
 start_gateway() {
   local log="$ARTIFACTS/gateway-start.log"
-  echo "→ Booting the synthetic gateway on $URL (universe e2e-minimal, replay agent)…"
+  echo "→ Booting the synthetic gateway on $URL (replay agent)…"
   # OAuth-backed synthetic sources sync without waiting on an add-source wizard.
   OMNESIS_SYNTH_UNIVERSE=e2e-minimal \
     OMNESIS_SYNTH_PRE_DISCOVERED=1 \
     OMNESIS_AGENT_FIXTURE="$ROOT/evals/universes/default/agent-demos" \
-    "$ROOT/scripts/synth-gateway.sh" start ${1+"$@"} >>"$log" 2>&1 || {
+    "$ROOT/scripts/synth-gateway.sh" start >"$log" 2>&1 || {
     cat "$log" >&2
     exit 1
   }
-  TOKEN="$(cat "$OMNESIS_CONFIG_DIR/token")"
-  FINGERPRINT="$(openssl x509 -in "$OMNESIS_CONFIG_DIR/tls/cert.pem" -noout -fingerprint -sha256 \
-    | cut -d= -f2 | tr -d ':' | tr 'A-F' 'a-f')"
+  read_credentials
 }
 
 # The search journeys look for this invented document; the index is ready for
@@ -610,11 +646,58 @@ wait_for_corpus() {
   exit 1
 }
 
+# What `picture-stage.ts` says of the pictures and models it runs, as JSON;
+# empty while it does not run.
+STAGE=""
+stage_value() {
+  STAGE="$STAGE" python3 -c 'import json, os, sys; print(json.loads(os.environ["STAGE"])[sys.argv[1]])' "$1"
+}
+
+# A new gateway that holds only what the picture journeys look at.
+start_picture_gateway() {
+  local log="$ARTIFACTS/picture-gateway-start.log"
+  echo "→ Booting the gateway of the picture journeys on $URL…"
+  "$ROOT/scripts/picture-gateway.sh" start "$PICTURES" >>"$log" 2>&1 || {
+    cat "$log" >&2
+    exit 1
+  }
+  read_credentials
+  STAGE="$(cat "$PICTURES/stage.json")"
+}
+
+# Runs the picture journeys with $1, which takes the name to keep artifacts under.
+run_picture_journeys() {
+  local attempt
+  for ((attempt = 1; attempt <= RETRIES + 1; attempt++)); do
+    start_picture_gateway
+    if RETRIES=0 "$1" "pictures-$attempt"; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+only="${OMNESIS_JOURNEY_ONLY:-}"
 export URL
 if [[ "$PLATFORM" == android ]]; then
+  android_pictures() { run_android pictures "$1"; }
+  if [[ "$only" == "$PICTURE_JOURNEYS"* ]]; then
+    run_picture_journeys android_pictures
+    exit
+  fi
+  # A photo missing from the phone's library is deleted after one snapshot
+  # without it, not after a day of them, so a journey can see it go.
+  mkdir -p "$OMNESIS_CONFIG_DIR"
+  cat >"$OMNESIS_CONFIG_DIR/omnesis.json" <<'JSON'
+{
+  "inference": { "assignments": { "agent": "replay", "privacy-reviewer": "replay" } },
+  "gateway": { "snapshotAbsence": { "minObservations": 1, "minAge": "1ms", "deletionGrace": "1ms" } }
+}
+JSON
   start_gateway
   wait_for_corpus
-  run_android
+  run_android stable stable
+  [[ -n "$only" ]] || run_picture_journeys android_pictures
   exit
 fi
 
@@ -629,7 +712,12 @@ sync_filter_lists() {
 }
 
 IOS_FILTER_CLASS=SourceFilterFolderGestureUITests
-only="${OMNESIS_JOURNEY_ONLY:-}"
+IOS_PICTURE_CLASS=PictureJourneyUITests
+ios_pictures() { run_ios "$1" "$IOS_PICTURE_CLASS"; }
+if [[ "$only" == "$IOS_PICTURE_CLASS"* ]]; then
+  run_picture_journeys ios_pictures
+  exit
+fi
 start_gateway
 wait_for_corpus
 if [[ "$only" != "$IOS_FILTER_CLASS"* ]]; then
@@ -638,4 +726,7 @@ fi
 if [[ -z "$only" || "$only" == "$IOS_FILTER_CLASS"* ]]; then
   sync_filter_lists
   run_ios filters "$IOS_FILTER_CLASS"
+fi
+if [[ -z "$only" ]]; then
+  run_picture_journeys ios_pictures
 fi

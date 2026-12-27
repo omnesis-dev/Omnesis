@@ -32,7 +32,7 @@ You can optionally add information from this Android device:
 • On-device text and labels extracted from selected photos and screenshots
 • Physical-activity segments
 
-After pairing, a setup flow walks through each source this phone can add: what it makes searchable, what is sent to your gateway, and what stays on the phone. Each source is off until you choose it there or in Settings and approve the relevant Android permission or special access; everything in setup can be changed later in Settings. The app reads Health Connect data only; it never writes health records. Photo pixels remain on your device—the app sends only extracted text, labels, timestamps, and optional location metadata to your gateway.
+After pairing, a setup flow walks through each source this phone can add: what it makes searchable, what is sent to your gateway, and what stays on the phone. Each source is off until you choose it there or in Settings and approve the relevant Android permission or special access; everything in setup can be changed later in Settings. The app reads Health Connect data only; it never writes health records. Original photos remain on your device: the app sends extracted text, labels, timestamps, and optional location metadata to your gateway. If you turn on "Find photos by what they show", it also sends a small copy of each photo to your gateway; this is off by default.
 
 Omnesis has no advertising, analytics, or tracking SDKs and does not require an Omnesis account. The gateway can run on hardware you operate or be supplied by an organization you trust. If the gateway operator enables a cloud inference provider, the inputs required for that configured role are sent to that provider under its terms.
 

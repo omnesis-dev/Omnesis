@@ -44,7 +44,8 @@ struct DesktopChatSourcesView: View {
                 } else {
                     AskTimeline(
                         events: events, annotations: engine.trailAnnotations, accent: accent, open: open,
-                        openSource: { store.openURL($0) }
+                        openSource: { store.openURL($0) },
+                        context: store.apiContext
                     )
                         .padding(.top, close == nil ? DesktopDesignTokens.Space.regular : 0)
                         .padding(.leading, DesktopDesignTokens.Space.small)
@@ -52,7 +53,9 @@ struct DesktopChatSourcesView: View {
                         .padding(.bottom, DesktopDesignTokens.Space.regular)
                 }
             }
-        }.background(DesktopTheme.canvas)
+        }
+        .background(DesktopTheme.canvas)
+        .documentPictures(for: events.compactMap(\.openedDocumentId), described: true)
     }
 
     private func accent(_ sourceId: String?) -> Color {
@@ -72,6 +75,13 @@ struct DesktopChatSourcesView: View {
     }
 }
 
+extension AgentTrailEvent {
+    /// The document the event opens: its own, or the one its record belongs to.
+    var openedDocumentId: String? {
+        doc?.documentId ?? record?.boundDocumentId
+    }
+}
+
 /// The rows of the citation timeline: a day heading wherever the day changes, then one card per cited
 /// document or record.
 struct AskTimeline: View {
@@ -81,6 +91,8 @@ struct AskTimeline: View {
     let open: (AgentTrailEvent) -> Void
     /// Opens a cited document in the app it came from.
     var openSource: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    @Environment(\.documentPictures) private var pictures
+    var context: DesktopAPIContext?
 
     private enum Row: Identifiable {
         case day(String?, accent: Color, next: Color)
@@ -137,6 +149,9 @@ struct AskTimeline: View {
                         AskTimelineCard(
                             event: event,
                             annotations: event.doc.flatMap { annotations.byDoc[$0.documentId] },
+                            picture: event.openedDocumentId.flatMap { pictures.previews[$0] },
+                            caption: event.openedDocumentId.flatMap { pictures.captions[$0] },
+                            context: context,
                             authorColors: authors,
                             open: { open(event) },
                             openSource: openSource
@@ -201,16 +216,19 @@ private struct AskTimelineRail: View {
 private struct AskTimelineCard: View {
     let event: AgentTrailEvent
     let annotations: AgentDocAnnotations?
+    let picture: DocumentPreview?
+    let caption: DocumentCaption?
+    let context: DesktopAPIContext?
     let authorColors: [String: Color]
     let open: () -> Void
     let openSource: (URL) -> Void
 
     private var opens: Bool {
-        event.doc != nil || event.record?.boundDocumentId != nil
+        event.openedDocumentId != nil
     }
 
     private var identifier: String {
-        "chat-document-" + (event.doc?.documentId ?? event.record?.boundDocumentId ?? event.eventId)
+        "chat-document-" + (event.openedDocumentId ?? event.eventId)
     }
 
     var body: some View {
@@ -237,6 +255,16 @@ private struct AskTimelineCard: View {
             if !meta.isEmpty {
                 Text(meta.joined(separator: " · ")).font(.system(size: 11)).foregroundStyle(DesktopTheme.tertiary)
             }
+            if let picture {
+                let size = Self.pictureSize(picture)
+                DesktopPreview(preview: picture, context: context, size: size) { image in
+                    image.resizable().scaledToFill().frame(width: size.width, height: size.height)
+                } fallback: { EmptyView() }
+                    .clipShape(RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.control))
+                    .accessibilityLabel("Preview of \(titleText)")
+                    .padding(.top, 2)
+            }
+            if let caption { DesktopImageDescription(caption: caption, compact: true).padding(.top, 2) }
             if let fields = event.record?.keyFields, !fields.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(fields.enumerated()), id: \.offset) { _, field in
@@ -264,6 +292,15 @@ private struct AskTimelineCard: View {
         .padding(.horizontal, 8).padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(DesktopTheme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+    }
+
+    /// The picture at its own shape, no larger than a card of the narrowest sources column.
+    private static func pictureSize(_ picture: DocumentPreview) -> CGSize {
+        let bounds = CGSize(width: 200, height: 140)
+        guard picture.width > 0, picture.height > 0 else { return bounds }
+        let width = CGFloat(picture.width), height = CGFloat(picture.height)
+        let scale = min(bounds.width / width, bounds.height / height)
+        return CGSize(width: width * scale, height: height * scale)
     }
 
     private var title: some View {

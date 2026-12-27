@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { readFileSync } from "node:fs";
 import { LibraryApi, LibraryRefusal, type LibraryRequest } from "../library/api.js";
 import { sourceMeta } from "./source-pictures.js";
 import type { LifecycleState } from "../app/lifecycle.js";
@@ -15,7 +16,12 @@ export interface StubRequest {
 
 type Answer = ((request: StubRequest) => unknown) | object | string | number | boolean | null;
 
-const PICTURE = { mime: "image/png", data: Buffer.from("picture"), name: undefined };
+/** A drawn boat, so that a window the tests come to shows a picture when an application draws it. */
+export const PICTURE = {
+  mime: "image/png",
+  data: readFileSync(new URL("picture.png", import.meta.url)),
+  name: undefined,
+};
 
 /** This computer, as the library knows it. */
 export const HERE = "computer-here";
@@ -71,6 +77,21 @@ export class StubLibrary {
   on(method: string, path: string, answer: Answer): this {
     this.#answers.set(`${method} ${path}`, answer);
     return this;
+  }
+
+  /** Gives documents a small picture, and some of them a description that comes with their text. */
+  pictures(documents: Readonly<Record<string, { readonly caption?: object }>>): this {
+    for (const id of Object.keys(documents)) this.on("GET", `/documents/${id}/preview`, null);
+    return this.on("POST", "/documents/bulk", ({ body }) => {
+      const { ids, summary } = body as { ids: string[]; summary?: boolean };
+      const docs = ids.flatMap((id) => {
+        const found = documents[id];
+        if (!found) return [];
+        const preview = { url: `/documents/${id}/preview`, width: 300, height: 200 };
+        return [[id, { preview, ...(summary ? {} : found) }]];
+      });
+      return { docs: Object.fromEntries(docs) as object };
+    });
   }
 
   /** The requests made to one path, oldest first. */

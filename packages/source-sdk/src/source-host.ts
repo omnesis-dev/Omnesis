@@ -193,6 +193,81 @@ export interface SourceHost extends ProviderHost {
    * source that declares `documentPreviews`.
    */
   readonly previews?: SourcePreviewSink;
+
+  /**
+   * Makes the small copy of a picture. Present with {@link previews}, for a
+   * source that offers its own; one that has the bytes in hand while it syncs
+   * uses {@link pictures}, which does this and the rest.
+   */
+  readonly renderPicture?: PictureRenderFn;
+
+  /**
+   * Where a source hands over the pictures attached to its items. Present
+   * only for a source that declares `documentPreviews`; without it a source
+   * makes no small copy and no document for a picture that held no text.
+   * Once the owner switches that setting off it keeps nothing new, and only
+   * the pictures that have such a document already go on having it.
+   */
+  readonly pictures?: SourcePictures;
+}
+
+/** The longest side of a small copy, in pixels. */
+export const SMALL_COPY_MAX_SIDE = 768;
+
+/**
+ * Make the small copy of a picture: a JPEG whose longer side is at most
+ * {@link SMALL_COPY_MAX_SIDE}, upright, without the file's metadata, never
+ * larger than the picture itself. The type is a hint; the bytes decide.
+ *
+ * Null when the file has none to give: not a picture, damaged, or too many
+ * pixels. Throws when that may go differently later: a decoder ran out of
+ * time, or the one it needs is not installed.
+ */
+export type PictureRenderFn = (
+  data: Uint8Array,
+  mimeType: string,
+) => Promise<RenderedDocumentPreview | null>;
+
+/** A picture attached to one of a source's items. */
+export interface AttachedPicture {
+  /** The id its document has, or would have. */
+  externalId: string;
+  data: Uint8Array;
+  mimeType: string;
+  /** Whether the message it came with displays it inside its own body. */
+  inline?: boolean;
+  /**
+   * What reading its text came to: `text` was found, there is `no-text`, or
+   * the read `failed` and may work later, as when nothing here reads pictures.
+   */
+  read: "text" | "no-text" | "failed";
+}
+
+/**
+ * The host's side of the pictures a source finds.
+ *
+ * It decides which are worth keeping, by rules that are the same for every
+ * source: decoration is left out (`isDecorativePicture`), and the same file
+ * sent again and again keeps its first few documents only. It makes the small
+ * copy of the ones it keeps, and sends it once the page carrying the document
+ * is written.
+ */
+export interface SourcePictures {
+  /**
+   * Hand over a picture while its page is being built. True when the picture
+   * should have a document though no text was read from it; false when it
+   * should not, including when it has one already because text was. Never
+   * rejects.
+   *
+   * After a `failed` read it is true only where a description would not
+   * replace text an earlier read stored.
+   */
+  consider(picture: AttachedPicture): Promise<boolean>;
+  /**
+   * Whether the picture under this id was given a document without text, for
+   * a source that renders it again without its bytes.
+   */
+  isDescribed(externalId: string): boolean;
 }
 
 /** A preview image a source rendered for one of its documents. */

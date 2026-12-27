@@ -36,6 +36,34 @@ export const sourceRow = z.looseObject({
   joinCandidates: z.array(z.string()).nullish(),
   pushBased: z.boolean().nullish(),
   resyncModes: z.array(z.string()).nullish(),
+  /** What the library can read again on its own, without the rest of the source. */
+  resyncContents: z
+    .array(
+      z.looseObject({
+        content: z.string(),
+        narrow: z.boolean().nullish(),
+        note: z.string().nullish(),
+      }),
+    )
+    .nullish(),
+  /** Readings of only the pictures or the PDFs, asked for or offered. */
+  contentPasses: z
+    .array(
+      z.looseObject({
+        content: z.string(),
+        /** `offered`, `waiting`, `running`, `done` or `failed`. */
+        state: z.string(),
+        seen: z.number().default(0),
+        added: z.number().default(0),
+        /** Items that could not be fetched. */
+        failed: z.number().default(0),
+        /** Reading the whole source does it, which goes on to the end. */
+        whole: z.boolean().nullish(),
+        /** Why it stopped before the end. */
+        reason: z.string().nullish(),
+      }),
+    )
+    .nullish(),
   hasSettings: z.boolean().nullish(),
   lastSyncedAt: z.string().nullish(),
 });

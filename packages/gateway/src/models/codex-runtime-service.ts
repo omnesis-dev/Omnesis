@@ -766,7 +766,9 @@ function codexModelRoles(models: CodexModelStatus[]): Record<string, CapabilityR
     models.map((model) => [
       model.id,
       CODEX_SUPPORTED_ROLES.filter(
-        (role) => role !== "ocr" || model.inputModalities?.includes("image"),
+        (role) =>
+          (role !== "ocr" && role !== "image-captioner") ||
+          model.inputModalities?.includes("image"),
       ),
     ]),
   );

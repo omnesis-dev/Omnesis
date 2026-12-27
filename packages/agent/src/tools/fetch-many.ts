@@ -17,6 +17,7 @@ import {
   fetchDocumentArgsSchema,
   type FetchDocumentToolDeps,
 } from "./fetch-document.js";
+import { CAPTION_NOTE } from "./caption.js";
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
@@ -45,6 +46,7 @@ export function createFetchManyTool(deps: FetchDocumentToolDeps): ToolHandle {
       (deps.port.supportsKnowledgeAliases
         ? " documentId also accepts wiki:<pageId> links from maintained context. Copy a wiki:<pageId> alias only from an actual wiki link. knowledgeContext separates claim provenance from navigation; its returned documentIds are opaque corpus IDs: copy them exactly, without adding wiki: or any other prefix. Use search when a page is unavailable."
         : "") +
+      CAPTION_NOTE +
       documentPagingNote(deps.defaultMaxContentChars),
     schema,
     summarize(args: unknown): string | undefined {

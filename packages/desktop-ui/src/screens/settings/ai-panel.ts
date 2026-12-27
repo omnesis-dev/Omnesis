@@ -16,6 +16,8 @@ import {
 } from "./ai-choices.js";
 import { CapabilityScreen } from "./ai-capability.js";
 import { AiServicesScreen, chatGptInvitation, openService } from "./ai-services.js";
+import { CAPTION_ROLE, descriptionProgress } from "./ai-descriptions.js";
+import { IMAGE_ROLE, imageProgress } from "./ai-images.js";
 import { BUILT_IN, usesBuiltIn } from "./ai-native.js";
 import { privateMark, serviceIcon } from "./ai-marks.js";
 import { InstructionsScreen } from "./instructions.js";
@@ -161,7 +163,11 @@ export class AiPanel extends Panel {
     return ui.row({
       name: `model-capability-${capability.role}`,
       title: words.title,
-      subtitle: follows ? USES_AGENT : (setup?.text ?? words.detail),
+      subtitle:
+        (capability.role === IMAGE_ROLE && imageProgress(this.#app, this.#ai.images.state)) ||
+        (capability.role === CAPTION_ROLE &&
+          descriptionProgress(this.#app, this.#ai.descriptions.state)) ||
+        (follows ? USES_AGENT : (setup?.text ?? words.detail)),
       icon: display?.configured
         ? this.#ai.icon(display.providerId, words.symbol)
         : { symbol: words.symbol },

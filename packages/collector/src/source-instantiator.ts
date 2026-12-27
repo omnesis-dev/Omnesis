@@ -648,6 +648,7 @@ async function setupSourceDefinition(
         providerId: String(providerId),
         previewOutbox: ctx.engine?.previews,
         declaresPreviews: sourceSavesPreviews(def.documentPreviews, sourceConfig),
+        declaresPictures: def.documentPreviews === true,
       });
       const options: CreateOptions = {
         accountId,
@@ -741,6 +742,7 @@ async function setupSourceDefinition(
             documentTemporalProjections: def.documentTemporalProjections,
             multiDeviceMode: ctx.multiDeviceModes?.get(sourceId) ?? def.multiDevice?.mode,
             sourceVersion: resolveOutputRevision(def.contract),
+            narrowContents: def.contentPasses?.map((pass) => pass.content),
           },
         ],
       };
@@ -1002,6 +1004,7 @@ async function setupProviderDefinition(
                   providerId: String(providerId),
                   previewOutbox: ctx.engine?.previews,
                   declaresPreviews: sourceSavesPreviews(sourceDef.documentPreviews, sourceConfig),
+                  declaresPictures: sourceDef.documentPreviews === true,
                 }),
               },
               context,
@@ -1068,6 +1071,7 @@ async function setupProviderDefinition(
           sourceVersion: resolveOutputRevision(
             mergeContractDeclarations(def.contract, sourceDef.contract),
           ),
+          narrowContents: sourceDef.contentPasses?.map((pass) => pass.content),
         });
       }
 

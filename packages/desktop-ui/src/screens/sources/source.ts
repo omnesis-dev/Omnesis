@@ -25,6 +25,7 @@ import {
 } from "./identity.js";
 import { chooseInMenu, joinSource } from "./menu.js";
 import { collectedBy, problemCard, problemGroups } from "./problems.js";
+import { contentReadings } from "./reading.js";
 import { RecentItems } from "./recent.js";
 import { SettingsEditor } from "./settings.js";
 import { SourceSetupScreen } from "./setup.js";
@@ -174,6 +175,7 @@ export class SourceScreen extends Screen {
       this.#hero(source, policy),
       this.#stats(source, policy, health),
       this.#collection(source, policy, health),
+      !policy.historical && contentReadings(this.#app, this.#actions, source),
       this.#recent.render("Recently collected"),
       source.hasSettings !== false && this.#settings.render(),
       this.#devices(source, policy, health),

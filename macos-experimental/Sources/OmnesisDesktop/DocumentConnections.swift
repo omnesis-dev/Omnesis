@@ -40,7 +40,11 @@ struct DesktopDocumentConnections: View {
             .pickerStyle(.segmented).labelsHidden()
             .accessibilityIdentifier("document-connections-view")
             switch tab {
-            case .kinds: kinds
+            case .kinds:
+                Group { kinds }.environment(
+                    \.documentPictures,
+                    DocumentPictures(outbound: content.outbound, inbound: content.inbound, similar: content.similar)
+                )
             case .timeline:
                 DesktopDocumentTimeline(documentId: content.document.id, context: context)
             }
@@ -131,7 +135,9 @@ struct DesktopDocumentConnections: View {
             navigator?.open(.document(DesktopDocumentSelection(id: id, title: name, originalURL: nil)))
         } label: {
             HStack(alignment: .top, spacing: 8) {
-                DesktopIdentityIcon(art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), size: 16)
+                DesktopDocumentIcon(documentId: id, context: context, size: 16, pictureSize: 28) {
+                    DesktopIdentityIcon(art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), size: 16)
+                }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(name).font(DesktopDesignTokens.Typography.secondary).lineLimit(2)
                     let detail = [source?.name, extra].compactMap { $0 }.joined(separator: " · ")
@@ -260,14 +266,17 @@ struct DesktopDocumentTimeline: View {
                 row(event)
             }
         }
+        .documentPictures(for: events.compactMap(\.openedDocumentId), context: context)
     }
 
     @ViewBuilder private func row(_ event: AgentTrailEvent) -> some View {
         let source = event.eventSourceId.map { store.sourceIdentity($0) }
         let title = event.doc?.title ?? event.record?.title ?? "Untitled"
-        let opens = event.doc?.documentId ?? event.record?.boundDocumentId
+        let opens = event.openedDocumentId
         let label = HStack(alignment: .top, spacing: 8) {
-            DesktopIdentityIcon(art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), size: 16)
+            DesktopDocumentIcon(documentId: event.openedDocumentId, context: context, size: 16, pictureSize: 28) {
+                DesktopIdentityIcon(art: source?.art ?? DesktopIdentityArt(symbol: "doc.text"), size: 16)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(DesktopDesignTokens.Typography.secondary.weight(event.kind == "seed" ? .semibold : .regular))
                     .lineLimit(2)

@@ -130,6 +130,10 @@ export interface SearchQuery {
      */
     referenceTime?: string;
   };
+  /** Per-request override of `SearchConfig.image` (e.g. to compare with and without the lane). */
+  image?: SearchImageConfig;
+  /** Return only documents whose picture shows what the text describes. */
+  imagesOnly?: boolean;
 }
 
 /**
@@ -140,6 +144,15 @@ export interface SearchTemporalConfig {
   /** Read time phrases in the query and fuse the temporal lane beside BM25 and vector. */
   enabled?: boolean;
   /** RRF weight of the temporal lane's list. */
+  weight?: number;
+}
+
+/**
+ * Image-lane configuration. Loaded from `search.image` in `omnesis.json` (see
+ * `search-config.ts` for defaults).
+ */
+export interface SearchImageConfig {
+  /** RRF weight of the image lane's list. */
   weight?: number;
 }
 
@@ -191,6 +204,8 @@ export interface SearchResultItem {
   score: number;
   scoreBreakdown?: ScoreBreakdown;
   relevanceScore?: number;
+  /** The document's picture itself matches the query; absent otherwise. */
+  imageMatch?: true;
   refCount?: number;
   /**
    * The analytics row this document co-describes — present only when the
@@ -205,6 +220,10 @@ export interface ScoreBreakdown {
   vectorRank?: number;
   /** Rank in the temporal lane's document list, when the query named a time. */
   temporalRank?: number;
+  /** Rank among the pictures the query describes, when this document's picture is one. */
+  imageRank?: number;
+  /** How sure that match is, up to 1; it scales the rank's contribution. */
+  imageStrength?: number;
   /** RRF score BEFORE the top-rank bonus is applied (raw fused value). */
   rrfScore?: number;
   /**
@@ -250,6 +269,7 @@ export interface SearchStageReport {
   bm25Weight?: number;
   vectorWeight?: number;
   temporalWeight?: number;
+  imageWeight?: number;
   /** Number of fused rows after the stage. */
   resultCount?: number;
   /** Effective KNN k after applying over-fetch (vector stage only). */
@@ -271,6 +291,8 @@ export interface SearchStageReport {
    * index could answer.
    */
   lexicalVersion?: number;
+  /** Image lane: pictures compared with the query. */
+  compared?: number;
   /** Tokens dropped from BM25 MATCH for exceeding the common-token threshold. */
   droppedTokens?: string[];
   /** Temporal lane: documents the time index placed inside the windows. */
@@ -351,6 +373,11 @@ export interface ResolvedSourcePriorsConfig {
 
 export interface SearchResponse {
   results: SearchResultItem[];
+  /**
+   * Documents whose picture matched, before the results were ranked and cut to
+   * the limit. Present when image search ran; at most 50.
+   */
+  imageMatches?: number;
   /** Per-stage model identifiers for display in the pipeline debug tree. */
   models?: {
     /** Embedding model id used by the vector stage (indexer-side). */
@@ -373,6 +400,8 @@ export interface SearchResponse {
     vectorCandidates?: number;
     temporalMs?: number;
     temporalCandidates?: number;
+    imageMs?: number;
+    imageCandidates?: number;
   };
   /**
    * Structured report for each stage that could have run. On the hybrid
@@ -388,6 +417,8 @@ export interface SearchResponse {
     fusion?: SearchStageReport;
     // The temporal lane; present only when the query named a time and the lane is enabled.
     temporal?: SearchStageReport;
+    // The image lane; present only while image search is on.
+    image?: SearchStageReport;
     boost?: SearchStageReport;
     // Post-fusion per-source diversity / MMR. On by default; present whenever
     // the stage runs (a mechanism is configured — MMR by default), omitted

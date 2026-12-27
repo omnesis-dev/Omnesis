@@ -7,6 +7,7 @@ import { agent, NoLongerWaiting, type WaitingFor } from "../../library/approvals
 import { sourceIdentity } from "../../library/catalog.js";
 import { withPasskey } from "../../library/step-up.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { DocumentPictures } from "../../library/document-pictures.js";
 import { openDocument } from "../links.js";
 import { passkeyPrompt } from "../passkey.js";
 import { iconOf, nameOf } from "./agents.js";
@@ -152,8 +153,16 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
     ),
   );
 
+  readonly #pictures = this.adopt(new DocumentPictures(this.app));
+
   constructor(app: App, item: WaitingFor<"watchRequest">) {
     super(app, item);
+    this.own(
+      this.#detail.subscribe(() => {
+        const samples = this.#detail.value?.firingEstimate?.samples ?? [];
+        void this.#pictures.load(samples.flatMap(({ docId }) => docId ?? []));
+      }),
+    );
     void this.#detail.load();
     void this.#readPasskey();
   }
@@ -300,11 +309,12 @@ export class WatchRequestScreen extends RequestScreen<"watchRequest"> {
             value.firingEstimate.samples.map((sample, index) => {
               const source = sample.sourceId ? sourceIdentity(app, sample.sourceId) : undefined;
               const { docId } = sample;
+              const icon = source?.icon ?? { symbol: "document" };
               return ui.row({
                 name: `watch-example-${index}`,
                 title: sample.title || (docId ? "Untitled" : "Example unavailable"),
                 subtitle: source?.name,
-                icon: source?.icon ?? { symbol: "document" },
+                icon: docId ? this.#pictures.icon(docId, icon) : icon,
                 onActivate: docId ? () => openDocument(app, docId) : undefined,
               });
             }),

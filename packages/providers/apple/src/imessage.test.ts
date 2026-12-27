@@ -3572,6 +3572,163 @@ describe("AppleIMessageSource", () => {
       return legacy;
     }
 
+    describe("a resync limited to pictures or PDFs", () => {
+      const PDF = { ext: "pdf", mimeType: "application/pdf" };
+      const signal = new AbortController().signal;
+
+      test("pictures come back described with a small copy, their text unread and the rest untouched", async () => {
+        sendFiles(5);
+        sendFiles(5, 1, PDF);
+        const off = mediaSource();
+        const first = await off.sync(null);
+        off.dispose();
+        extract.mockClear();
+
+        const sink = fakePreviewSink();
+        const source = mediaSource({ previews: sink });
+        const page = await source.syncContent(null, { content: "pictures", signal });
+        await sink.settled();
+
+        const photo = children(first.documents).find((d) => (d.title ?? "").includes("HEIC"))!;
+        expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0 });
+        expect(page.documents.map((d) => d.externalId)).toEqual([photo.externalId]);
+        expect(page.documents[0]!.metadata.contentState).toBe("description");
+        expect(sink.offers.map((o) => o.externalId)).toEqual([photo.externalId]);
+        expect(extract).not.toHaveBeenCalled();
+        expect(Object.keys(page).sort()).toEqual(
+          ["cursor", "documents", "failed", "hasMore", "seen"].sort(),
+        );
+        source.dispose();
+      });
+
+      test("a copy already made is offered again, since the gateway may have deleted it", async () => {
+        sendFiles(5);
+        const sink = fakePreviewSink();
+        const source = mediaSource({ previews: sink });
+        await source.sync(null);
+        await sink.settled();
+        await new Promise((resolve) => setImmediate(resolve));
+        expect(sink.offers).toHaveLength(1);
+        await source.syncContent(null, { content: "pictures", signal });
+        await sink.settled();
+        expect(sink.offers).toHaveLength(2);
+        source.dispose();
+      });
+
+      test("PDFs are read, pictures are not, and a voice clip is not transcribed", async () => {
+        sendFiles(5);
+        sendFiles(5, 1, PDF);
+        sendFiles(5, 1, { ext: "caf", mimeType: "audio/x-caf" });
+        const transcribe = vi.fn();
+        extract.mockResolvedValue({ text: "Invented itinerary", truncated: false });
+        const source = createSource(provider, {
+          sourceId: "apple-imessage:test@icloud.com",
+          providerId: "apple:test@icloud.com",
+          attachmentConfig: resolveAttachmentConfig({ extractAttachments: true }),
+          extractAttachment: extract,
+          transcribeAudio: transcribe,
+        });
+        const page = await source.syncContent(null, { content: "pdfs", signal });
+        expect(page.documents.map((d) => d.content)).toEqual(["Invented itinerary"]);
+        expect(page.seen).toBe(1);
+        expect(extract).toHaveBeenCalledTimes(1);
+        expect(transcribe).not.toHaveBeenCalled();
+      });
+
+      test("a file no longer on this Mac is counted and nothing is returned for it", async () => {
+        const [photo] = sendFiles(5);
+        const [pdf] = sendFiles(6, 1, PDF);
+        rmSync(photo!);
+        rmSync(pdf!);
+        const sink = fakePreviewSink();
+        const source = mediaSource({ previews: sink });
+        for (const content of ["pictures", "pdfs"] as const) {
+          const page = await source.syncContent(null, { content, signal });
+          expect(page).toMatchObject({ documents: [], seen: 1, failed: 1, hasMore: false });
+        }
+        expect(sink.offers).toEqual([]);
+        source.dispose();
+      });
+
+      test("a long history is walked newest first and resumes from the cursor alone", async () => {
+        const start = Date.UTC(2023, 0, 1, 10);
+        const total = MAX_MEDIA_BACKFILL_DAYS_PER_PASS + 3;
+        for (let i = 0; i < total; i++) {
+          const rowId = nextRowId++;
+          const path = join(mediaDir, `FILE_${rowId}.jpg`);
+          writeFileSync(path, `invented file ${rowId}`);
+          insertMessage(testDb, rowId, 3, {
+            handleId: 3,
+            date: dateToImessageNs(new Date(start + i * 86_400_000)),
+            hasAttachments: true,
+          });
+          insertAttachment(testDb, rowId, rowId, {
+            filename: path,
+            mimeType: "image/jpeg",
+            transferName: `FILE_${rowId}.jpg`,
+            totalBytes: 2048,
+          });
+        }
+        const before = mediaSource({ previews: fakePreviewSink() });
+        const first = await before.syncContent(null, { content: "pictures", signal });
+        before.dispose();
+        expect(first.documents).toHaveLength(MAX_MEDIA_BACKFILL_DAYS_PER_PASS);
+        expect(first.hasMore).toBe(true);
+
+        const after = mediaSource({ previews: fakePreviewSink() });
+        const second = await after.syncContent(JSON.parse(JSON.stringify(first.cursor)), {
+          content: "pictures",
+          signal,
+        });
+        after.dispose();
+        expect(second.documents).toHaveLength(3);
+        expect(second.hasMore).toBe(false);
+        const ids = [...first.documents, ...second.documents].map((d) => d.externalId);
+        expect(new Set(ids).size).toBe(total);
+      });
+
+      test("an aborted page keeps its place", async () => {
+        sendFiles(5);
+        const source = mediaSource({ previews: fakePreviewSink() });
+        const page = await source.syncContent(
+          { before: dayKey(9) },
+          { content: "pictures", signal: AbortSignal.abort() },
+        );
+        expect(page).toMatchObject({
+          documents: [],
+          hasMore: true,
+          cursor: { before: dayKey(9) },
+        });
+        source.dispose();
+      });
+
+      test("later snapshots name a PDF the resync read, which vouches for all its parts", async () => {
+        const configDir = join(tmpDir, "config");
+        sendFiles(5, 1, PDF);
+        // Nothing could read the file the first time.
+        extract.mockResolvedValue({ text: "", truncated: false, noText: true });
+        const source = mediaSource({ configDir });
+        let result = await source.sync(null);
+        extract.mockResolvedValue({ text: "Invented clause. ".repeat(40_000), truncated: false });
+        // The file is replaced by one that reads, which the next pass picks up.
+        const at = new Date(Date.now() + 5000);
+        const pdfPath = join(mediaDir, "FILE_100.pdf");
+        writeFileSync(pdfPath, "invented file with a text layer");
+        utimesSync(pdfPath, at, at);
+        const page = await source.syncContent(null, { content: "pdfs", signal });
+        expect(page.documents.length).toBeGreaterThan(1);
+
+        sendText(9, "Another day");
+        const named: string[] = [];
+        for (let i = 0; i < 4; i++) {
+          result = await source.sync(result.cursor);
+          named.push(...(result.presentExternalIds ?? []));
+        }
+        expect(named).toContain(page.documents[0]!.externalId);
+        source.dispose();
+      });
+    });
+
     describe("attachment text cache", () => {
       test("a re-rendered day reuses what its files gave instead of reading them again", async () => {
         sendFiles(5, 1, { ext: "pdf", mimeType: "application/pdf" });

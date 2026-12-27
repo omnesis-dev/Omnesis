@@ -68,6 +68,7 @@ class PhotosSyncCoordinator(
     private val clock: () -> Instant = Instant::now,
     private val livePass: LiveSyncPass = LiveSyncPass(),
     private val prepareSync: suspend () -> Unit = {},
+    private val copies: PhotoCopyUploader? = null,
 ) : DeliveryReporter {
     /** Terminal state of one [syncNow] call. */
     sealed interface SyncResult {
@@ -141,6 +142,23 @@ class PhotosSyncCoordinator(
         }
     }
 
+    /** Where the last successful pass of this session left the gateway; null until one ran. */
+    @Volatile
+    private var synced: PhotosSynced? = null
+
+    /**
+     * Send small copies of the photos whose documents the gateway has, when
+     * the user turned that on. Call after [syncNow]: it is a separate step so
+     * that no pass, nor anyone waiting for one, waits for pictures. [backlog]
+     * false keeps to photos added since the setting was turned on.
+     */
+    suspend fun sendCopies(backlog: Boolean = true) {
+        copies?.run(synced ?: return, backlog)
+    }
+
+    /** Delete the small copies on the gateway if the user asked for that; false when it is still owed. */
+    suspend fun deletePendingCopies(): Boolean = copies?.deletePending() ?: false
+
     /** Whether a pass already owns the drain. */
     private val syncInFlight: Boolean
         get() = synchronized(inFlightLock) { inFlight != null }
@@ -199,6 +217,7 @@ class PhotosSyncCoordinator(
         try {
             prepareSync()
             val existing = analytics.getSyncState(SOURCE_ID)
+            if (existing == null) copies?.forgetSent()
             val persisted = PhotosCursor.fromJsonElement(existing?.cursor)
             val generation = accessGeneration()
             val loaded = if (persisted.accessGeneration == generation) {
@@ -243,6 +262,7 @@ class PhotosSyncCoordinator(
             // A reset during the pass must not suppress the next snapshot.
             if (reconciledAt != null) settings.lastReconcileAt = reconciledAt
 
+            synced = PhotosSynced(outcome.cursor, existing?.wipeEpoch)
             reporter.completed(processed)
             return SyncResult.Success(processed)
         } catch (e: CancellationException) {

@@ -641,15 +641,13 @@ private fun AttachmentGraphRow(att: DocumentAttachment, onOpenDocument: (String)
         if (att.truncated == true) add("truncated")
     }
     GraphRow(onClick = { onOpenDocument(att.id) }) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FileTypeIcon(mimeType = att.mimeType, filename = att.title, size = 14.dp)
-                Text(att.title.ifBlank { att.attachmentId }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Chevron()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DocumentRowPicture(att.preview, ListRowPicture) { FileTypeIcon(mimeType = att.mimeType, filename = att.title, size = 20.dp) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(att.title.ifBlank { att.attachmentId }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (meta.isNotEmpty()) Text(meta.joinToString(" · "), fontSize = 10.sp, color = c.textMuted)
             }
-            if (meta.isNotEmpty()) {
-                Text(meta.joinToString(" · "), fontSize = 10.sp, color = c.textMuted, modifier = Modifier.padding(start = 22.dp))
-            }
+            Chevron()
         }
     }
 }
@@ -662,14 +660,20 @@ private fun OutboundDocGraphRow(ref: OutboundRef, display: SourceDisplayLookup, 
         if (ref.linkType != "references" && ref.linkType != "url") add(ref.linkType)
     }
     GraphRow(onClick = ref.targetDocId?.let { id -> { onOpenDocument(id) } }) {
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(ref.targetTitle?.takeIf { it.isNotBlank() } ?: "(untitled)", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                Chevron()
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val source = ref.targetSourceId
+            if (source == null) {
+                DocumentRowPicture(ref.preview, ListRowPicture)
+            } else {
+                DocumentRowPicture(ref.preview, ListRowPicture) { SourceIcon(model = display[source].icon, size = 20.dp) }
             }
-            if (parts.isNotEmpty()) {
-                Text(parts.joinToString(" · "), fontSize = 10.sp, color = c.textMuted)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(ref.targetTitle?.takeIf { it.isNotBlank() } ?: "(untitled)", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (parts.isNotEmpty()) {
+                    Text(parts.joinToString(" · "), fontSize = 10.sp, color = c.textMuted)
+                }
             }
+            Chevron()
         }
     }
 }
@@ -679,7 +683,7 @@ private fun InboundDocGraphRow(ref: InboundRef, display: SourceDisplayLookup, on
     val c = OmTheme.colors
     GraphRow(onClick = { onOpenDocument(ref.sourceDocId) }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SourceIcon(model = display[ref.sourceSourceId].icon, size = 20.dp)
+            DocumentRowPicture(ref.preview, ListRowPicture) { SourceIcon(model = display[ref.sourceSourceId].icon, size = 20.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(ref.sourceTitle.ifBlank { "(untitled)" }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(display[ref.sourceSourceId].label, fontSize = 10.sp, color = c.textMuted)
@@ -694,7 +698,7 @@ private fun NearDupGraphRow(edge: NearDupEdge, display: SourceDisplayLookup, onO
     val c = OmTheme.colors
     GraphRow(onClick = { onOpenDocument(edge.otherDocId) }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SourceIcon(model = display[edge.otherSourceId].icon, size = 20.dp)
+            DocumentRowPicture(edge.preview, ListRowPicture) { SourceIcon(model = display[edge.otherSourceId].icon, size = 20.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(edge.otherTitle.ifBlank { "(untitled)" }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(display[edge.otherSourceId].label, fontSize = 10.sp, color = c.textMuted)

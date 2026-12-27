@@ -34,6 +34,11 @@ export default defineSource<WhatsAppSyncCursor>({
   unitName: "messages",
   catalogRank: 30,
   readsAttachments: true,
+  documentPreviews: true,
+  contentPasses: [
+    { content: "pictures", note: "may-miss-expired" },
+    { content: "pdfs", note: "may-miss-expired" },
+  ],
   contentRetention: "best-effort",
   // Voice notes are transcribed inline into the conversation rather than
   // emitted as separate attachment child-docs.
@@ -45,18 +50,20 @@ export default defineSource<WhatsAppSyncCursor>({
   resyncCost:
     "Rebuilds every conversation from the messages already kept on this computer; nothing is downloaded from WhatsApp again, but voice notes and attachments are processed again.",
   contract: {
-    outputRevision: 2,
+    outputRevision: 3,
     // The host resolves the stored cursor against this before `sync` runs,
     // so a value from a build that could not read it never reaches `sync`.
     state: whatsappStateSpec,
   },
 
   // What a condition can address on these documents. One `conversation`
-  // document covers one chat on one calendar day; each extracted file in that
-  // day becomes an `attachment` child document. Everyone in the chat — the
+  // document covers one chat on one calendar day; each file in that day whose
+  // text was read, and each picture without text, becomes an `attachment`
+  // child document. Everyone in the chat — the
   // group roster plus the day's senders, with the account holder as "You" —
   // is a `participant`; email addresses and phone numbers appearing in the
-  // day's text that belong to nobody in the chat become `mentioned`.
+  // day's text that belong to nobody in the chat become `mentioned`, as does
+  // everyone in the chat on a picture without text.
   //
   // Filters read two things every stored conversation already holds, so both
   // declare version 0: the chat's JID, and the participants' phone numbers in
@@ -271,6 +278,7 @@ export default defineSource<WhatsAppSyncCursor>({
         dataCutoff,
         attachmentConfig,
         extractAttachment: host?.extractAttachment,
+        pictures: host?.pictures,
         transcribeAudio: host?.transcribeAudio,
         isTranscriptionVocabularyEnabled: host?.isTranscriptionVocabularyEnabled,
         downloadMedia: provider.getMediaDownloader(),
@@ -294,6 +302,7 @@ export default defineSource<WhatsAppSyncCursor>({
           },
           sync: (cursor, opts) =>
             source.sync(cursor, opts) as Promise<SyncResult<WhatsAppSyncCursor>>,
+          syncContent: (cursor, options) => source.syncContent(cursor, options),
           credentialState: () => provider.credentialState(),
           probeLocalStores: async ({ signal }: { signal: AbortSignal }) => [
             await inspectMessageStore(

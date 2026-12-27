@@ -388,12 +388,49 @@
           ordinary search results; older apps continue to search an upgraded gateway.
         </p>
         <p>
-          In the portal, a result whose document has a preview image — a page screenshot, a
-          thumbnail of a photo, video or PDF — shows it as a thumbnail, as does the source's recent
-          list. A document page shows the files the document carries as a row of tiles above its
-          text, each with its thumbnail or a placeholder for its file type and its filename.
+          In the portal and the apps, a result whose document has a small image — a page screenshot,
+          a copy of a photo or picture attachment, a thumbnail of a video or PDF — shows it in place
+          of its icon, as does every other row that names the document: recent lists, linked and
+          similar documents, the timeline, the sources of an answer and the documents a watch or an
+          agent used. A document page shows the files the document carries as a row of tiles above
+          its text, each with its thumbnail or a placeholder for its file type and its filename.
           Selecting a tile opens the original where the source keeps it; the small button on the
           tile opens the attachment's own document page.
+        </p>
+        <h3 id="image-search">Image search</h3>
+        <p>
+          With an <a href="operating#image-search">image search model</a> assigned, a search also
+          finds pictures by what they show: “red bicycle” finds a photo of one, whether or not any
+          text says so. This covers every kept small image: photos from a phone that
+          <a href="apps#photo-copies">shares small copies</a>, pictures attached to messages and
+          emails, and page screenshots. Picture and text results come back in one list. A result
+          found by its picture is marked <em>Matched by image</em>, and one whose text matches too
+          ranks above either alone.
+        </p>
+        <p>
+          A picture is a result only when it is clearly closer to your words than to ordinary
+          searches, so “invoice from March” seldom brings up photos. Source, type and date filters
+          apply to pictures as they do to text. Words that name a time, such as “last summer”,
+          narrow by date and are not looked for in the picture. When the image model does not answer
+          within three seconds, the search returns its text results. Agents get picture results too,
+          and show a picture by citing its document. They read only text: unless the picture has a
+          description, they can say that it matches, not what is in it.
+        </p>
+        <h3 id="image-descriptions">Image descriptions</h3>
+        <p>
+          With an <a href="operating#image-descriptions">image description model</a> assigned, each
+          picture also gets a short written description, which is searched like any other text of
+          its document: by keyword and by meaning. The agent and connected agents that may read the
+          document receive the description with it and can cite the picture for what it says; such a
+          citation never shows the description as a quote of the document. A result found this way
+          shows the matching passage of the description, labelled
+          <em>Image description (written by AI)</em>.
+        </p>
+        <p>
+          A description can be wrong, so it is kept apart from the document's own text and labelled
+          as written by AI wherever it is read; the document page and the source of an answer also
+          name the model. Document exports in JSONL carry it as a separate
+          <code>caption</code> field.
         </p>
         <h3 id="reading-a-document">Reading a document</h3>
         <p>

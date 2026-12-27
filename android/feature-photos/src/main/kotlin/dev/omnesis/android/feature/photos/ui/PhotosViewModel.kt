@@ -6,6 +6,7 @@ package dev.omnesis.android.feature.photos.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.omnesis.android.feature.photos.PhotoCopyProgress
 import dev.omnesis.android.feature.photos.PhotosAccess
 import dev.omnesis.android.feature.photos.PhotosIntegration
 import dev.omnesis.android.feature.photos.PhotosSessionProvider
@@ -15,7 +16,9 @@ import dev.omnesis.android.transport.SyncPassProgress
 import dev.omnesis.android.transport.PermissionHealthCoordinator
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.SourceSyncStatusReader
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.SourceSyncStatus
+import java.time.Instant
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,9 +61,32 @@ class PhotosViewModel @Inject constructor(
          */
         val membershipRefusal: String? = null,
         val membershipPending: String? = null,
-    )
+        /** Small copies of the photos are kept on the gateway, to find them by what they show. */
+        val copiesEnabled: Boolean = false,
+        /** The gateway's side of that; null when it takes no copies. */
+        val imageSearch: ImageSearchStatus? = null,
+        /** The gateway can write descriptions of pictures, which stay when the copies are deleted. */
+        val describesImages: Boolean = false,
+        /** How far this phone has got with sending them; null before the first run. */
+        val copyProgress: PhotoCopyProgress? = null,
+        /** The user asked for the copies to be deleted and the gateway has not confirmed it. */
+        val copiesDeletionPending: Boolean = false,
+        /** A deletion is being tried right now. */
+        val deletingCopies: Boolean = false,
+        /** Copies sent earlier may still be on the gateway. */
+        val copiesMayExist: Boolean = false,
+        /** Whether the gateway answered when last asked; null before the first answer. */
+        val gatewayReachable: Boolean? = null,
+        val onUnmeteredNetwork: Boolean = false,
+    ) {
+        /** The setting has something to say: the gateway takes small copies, or it is on already. */
+        val copiesOffered: Boolean get() = enabled && (imageSearch != null || copiesEnabled)
 
-    private val _state = MutableStateFlow(UiState(enabled = settings.photosEnabled))
+        /** Copies sent earlier can be deleted, or are about to be, with the setting off. */
+        val copiesLeftBehind: Boolean get() = !copiesEnabled && (copiesMayExist || copiesDeletionPending)
+    }
+
+    private val _state = MutableStateFlow(UiState(enabled = settings.photosEnabled).withCopies())
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     init {
@@ -70,7 +96,64 @@ class PhotosViewModel @Inject constructor(
         observeMembershipRefusals()
         observeSyncPass()
         observeAuthoritativeStatus()
+        observeImageSearch()
         refresh()
+    }
+
+    private fun observeImageSearch() {
+        viewModelScope.launch {
+            sessions.imageSearch.collect { status -> _state.update { it.copy(imageSearch = status) } }
+        }
+        viewModelScope.launch {
+            sessions.describesImages.collect { can -> _state.update { it.copy(describesImages = can) } }
+        }
+        viewModelScope.launch {
+            settings.copyProgress.collect { progress -> _state.update { it.copy(copyProgress = progress).withCopies() } }
+        }
+    }
+
+    private fun UiState.withCopies() = copy(
+        copiesEnabled = settings.copiesEnabled,
+        copiesDeletionPending = settings.copiesDeletionPending,
+        copiesMayExist = settings.copiesMayExist,
+        onUnmeteredNetwork = integration.onUnmeteredNetwork(),
+    )
+
+    /** Reads again how the small copies stand, here and on the gateway. */
+    fun refreshCopies() {
+        _state.update { it.withCopies() }
+        viewModelScope.launch {
+            val reachable = sessions.refreshImageSearch()
+            _state.update { it.copy(gatewayReachable = reachable) }
+        }
+    }
+
+    /** Opt in to small copies. The background run sends them, so it goes on after this screen closes. */
+    fun turnOnCopies() {
+        settings.turnOnCopies(Instant.now())
+        _state.update { it.withCopies() }
+        integration.sendCopiesSoon()
+    }
+
+    /** Opt out. The setting goes off at once; with [delete] the copies on the gateway follow as soon as it can be reached. */
+    fun turnOffCopies(delete: Boolean) {
+        settings.turnOffCopies(delete)
+        _state.update { it.withCopies() }
+        if (delete) deletePendingCopies()
+    }
+
+    private fun deletePendingCopies() {
+        // Enqueued before trying here, so that leaving the screen or losing the network cannot drop the request.
+        integration.deleteCopiesSoon()
+        if (_state.value.deletingCopies) return
+        _state.update { it.copy(deletingCopies = true) }
+        viewModelScope.launch {
+            try {
+                if (sessions.coordinator()?.deletePendingCopies() == true) sessions.refreshImageSearch()
+            } finally {
+                _state.update { it.copy(deletingCopies = false).withCopies() }
+            }
+        }
     }
 
     private fun observeSyncPass() {
@@ -122,7 +205,7 @@ class PhotosViewModel @Inject constructor(
                     if (refused == null) {
                         it.copy(membershipRefusal = null)
                     } else {
-                        it.copy(enabled = if (refused.code == "SOURCE_REMOVED") settings.photosEnabled else false, lastResult = null, membershipRefusal = refused.explain())
+                        it.copy(enabled = if (refused.code == "SOURCE_REMOVED") settings.photosEnabled else false, lastResult = null, membershipRefusal = refused.explain()).withCopies()
                     }
                 }
             }
@@ -132,6 +215,8 @@ class PhotosViewModel @Inject constructor(
     /** Re-reads settings and the current permission grant. */
     fun refresh() {
         refreshAuthoritativeStatus()
+        refreshCopies()
+        if (settings.copiesDeletionPending) deletePendingCopies()
         _state.update {
             val access = integration.access()
             settings.observePermission(access != PhotosAccess.DENIED)
@@ -160,15 +245,16 @@ class PhotosViewModel @Inject constructor(
     }
 
     /**
-     * Opt out: flip the setting off, cancel both background mechanisms, and
-     * take this device off the source's host list on the gateway.
+     * Opt out: flip the setting off, small copies with it, cancel both
+     * background mechanisms, and take this device off the source's host list on
+     * the gateway.
      */
     fun disable() {
         settings.photosEnabled = false
         integration.cancelBackgroundSync()
         membership.clearRefusal(integration.sourceId)
         membership.stopContributing(integration.sourceId)
-        _state.update { it.copy(enabled = false, lastResult = null) }
+        _state.update { it.copy(enabled = false, lastResult = null).withCopies() }
         viewModelScope.launch { permissionHealth.refreshSource(integration.sourceId) }
     }
 
@@ -193,8 +279,9 @@ class PhotosViewModel @Inject constructor(
             _state.update { it.copy(syncing = false, lastResult = result) }
             if (result is PhotosSyncCoordinator.SyncResult.SourceRemoved) {
                 integration.cancelBackgroundSync()
-                _state.update { it.copy(enabled = false) }
+                _state.update { it.copy(enabled = false).withCopies() }
             }
+            if (result is PhotosSyncCoordinator.SyncResult.Success) coordinator.sendCopies()
         }
     }
 }

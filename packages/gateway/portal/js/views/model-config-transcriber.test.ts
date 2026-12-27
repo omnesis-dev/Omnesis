@@ -81,7 +81,7 @@ it("offers no Use button for a model the backend has already refused to transcri
     ),
   );
   await act(async () => click("ollama"));
-  expect(host.textContent).toContain("This backend cannot serve transcriber");
+  expect(host.textContent).toContain("This backend cannot be used for Transcriber");
   expect(host.textContent).toContain("no transcription endpoint");
   const cannot = [...host.querySelectorAll("button")].find((b) => b.textContent.trim() === "Cannot use");
   expect(cannot).toBeTruthy();
@@ -111,7 +111,7 @@ it("keeps offering a model whose verdict was inconclusive or for another role", 
     ),
   );
   await act(async () => click("gpu"));
-  expect(host.textContent).not.toContain("cannot serve transcriber");
+  expect(host.textContent).not.toContain("cannot be used for");
   expect([...host.querySelectorAll("button")].some((b) => b.textContent.trim() === "Use")).toBe(true);
 });
 

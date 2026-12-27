@@ -10,16 +10,19 @@ something on screen.
 
 ## What they cover
 
-| Journey                | What the test does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pairing                | Starts unpaired, taps _Pair with your gateway_, gets past the camera (no camera on a simulator; the Android test declines the permission), pastes the QR payload the gateway minted, checks the confirmation names the gateway, confirms. It passes when phone setup shows _Connection verified_ and the gateway lists the new device, then skips setup and lands on the Ask screen.                                                                                                              |
-| Search                 | Opens the menu, picks Search, types `Acme Q3 Planning` and waits for that document in the results. On iOS a second run cancels the first tap on the Search row and passes only if the journey notices and taps it again.                                                                                                                                                                                                                                                                          |
-| Open a document        | The search above, then a tap on the result; passes when the document's text (`Draft the migration plan by Friday`) is on screen.                                                                                                                                                                                                                                                                                                                                                                  |
-| Ask the agent          | Deletes the gateway's conversations so the app opens on an empty Ask screen, types `Where was I on September 2?` as soon as the composer takes the keyboard, while the app may still be opening its session, and sends it; passes when the answer names `Studio Northstar` (on iOS, also when the conversation shows exactly that question). On iOS a second run cancels the first tap on Send, the way the system can take a touch away, and passes only if the journey notices and sends again. |
-| Phone sources (iOS)    | Menu, Sources, Add a source, then _Sources this phone collects_; passes when the page that turns them on opens, closes and opens again.                                                                                                                                                                                                                                                                                                                                                           |
-| Folder filtering (iOS) | Uses real swipes to load a second folder page, selects a folder, reopens at the retained visible region, types another query and checks its first result, then saves and verifies the exact selected reference through the paired owner API.                                                                                                                                                                                                                                                      |
-| Lose the network       | Opens Settings and takes the network away, then brings it back. Android toggles airplane mode, so the system's network callback fires; a simulator shares its host's network, so iOS stops a local forwarder between app and gateway and returns to the app instead. Passes when the row reads as a temporary state without asking to pair again, then reads _Connected_ on the same pairing.                                                                                                     |
-| Choose a language      | Android only. Opens Settings, taps _Language_, picks French, then goes back to the phone's own language. It passes when Settings redraws in French with French shown as the choice, and then in the first language again.                                                                                                                                                                                                                                                                         |
+| Journey                 | What the test does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pairing                 | Starts unpaired, taps _Pair with your gateway_, gets past the camera (no camera on a simulator; the Android test declines the permission), pastes the QR payload the gateway minted, checks the confirmation names the gateway, confirms. It passes when phone setup shows _Connection verified_ and the gateway lists the new device, then skips setup and lands on the Ask screen.                                                                                                                                                                                                                |
+| Search                  | Opens the menu, picks Search, types `Acme Q3 Planning` and waits for that document in the results. On iOS a second run cancels the first tap on the Search row and passes only if the journey notices and taps it again.                                                                                                                                                                                                                                                                                                                                                                            |
+| Open a document         | The search above, then a tap on the result; passes when the document's text (`Draft the migration plan by Friday`) is on screen.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Ask the agent           | Deletes the gateway's conversations so the app opens on an empty Ask screen, types `Where was I on September 2?` as soon as the composer takes the keyboard, while the app may still be opening its session, and sends it; passes when the answer names `Studio Northstar` (on iOS, also when the conversation shows exactly that question). On iOS a second run cancels the first tap on Send, the way the system can take a touch away, and passes only if the journey notices and sends again.                                                                                                   |
+| Phone sources (iOS)     | Menu, Sources, Add a source, then _Sources this phone collects_; passes when the page that turns them on opens, closes and opens again.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Folder filtering (iOS)  | Uses real swipes to load a second folder page, selects a folder, reopens at the retained visible region, types another query and checks its first result, then saves and verifies the exact selected reference through the paired owner API.                                                                                                                                                                                                                                                                                                                                                        |
+| Lose the network        | Opens Settings and takes the network away, then brings it back. Android toggles airplane mode, so the system's network callback fires; a simulator shares its host's network, so iOS stops a local forwarder between app and gateway and returns to the app instead. Passes when the row reads as a temporary state without asking to pair again, then reads _Connected_ on the same pairing.                                                                                                                                                                                                       |
+| Photo copies (Android)  | Puts invented photos in the phone's library (a small JPEG, a JPEG taken with the phone turned and carrying a location, a HEIC as an iPhone saves it), turns Photos on in phone setup on mobile data, allows every photo in Android's own dialog and turns on _Find photos by what they show_. Passes when no copy is sent before Wi-Fi is back, then the gateway serves an upright JPEG of each, at most 768 pixels a side and without EXIF, a photo taken later gets one by itself, a deleted photo goes from the gateway, and _Delete copies_ removes the copies but keeps the photos' documents. |
+| Chosen photos (Android) | Puts three invented photos in the phone's library and turns Photos on in phone setup, choosing only the newest in Android's own picker. Passes when the app says it reads only the chosen photos and the gateway indexes that one alone, then (from Android 15) also the oldest once it is added in Android's settings, although the app had already read past it, and all three once every photo is allowed. Needs Android 14, the first version with this choice; skipped below it.                                                                                                               |
+| Pictures                | On a gateway of its own, from nothing chosen to off again: image search (the question before pictures leave the gateway, Cancel, the count), image descriptions (a failed picture and _Try these again_, _Describe all again_), older pictures (Stop, _Try again_, the question before a whole source is read again), a resync of _Only PDFs_ that fails, is tried again and is stopped, a picture found by what it shows, opened and cited in an answer, then both models cleared. Each tap is followed by a check of what the screen then says.                                                   |
+| Choose a language       | Android only. Opens Settings, taps _Language_, picks French, then goes back to the phone's own language. It passes when Settings redraws in French with French shown as the choice, and then in the first language again.                                                                                                                                                                                                                                                                                                                                                                           |
 
 Signing in to a source leaves the app for a browser, so its tests are apart
 from these: `android/sign-in-tests/` drives the app and the emulator's own
@@ -46,7 +49,17 @@ configuration changes. This is experimental filter-authoring coverage.
 The provided-bookmark snapshot checks rendered consumption of a saved
 position. The journey checks that real touch input records and restores it.
 
-Each journey is independent. Pairing starts from an app with no stored
+The picture journeys run last, on a gateway that holds only the invented
+pictures of `packages/collector/src/e2e/picture-stage.ts`
+(`scripts/picture-gateway.sh`). That program also runs
+the scripted models and collectors, and answers a control port through which a
+test holds the models part-way, so a count such as "1 of 3 pictures described"
+stays on screen until the test lets it go on. These tests are one journey in
+several steps, in the order of their names, and each starts where the last one
+left the gateway: when one fails, the retry starts all of them over on a new
+gateway.
+
+Every other journey is independent. Pairing starts from an app with no stored
 credentials. The others start paired with a device credential of their own:
 the test mints a pairing code and hands it to a DEBUG launch seam — on iOS it
 redeems the code itself and passes the credential in `DEMO_PAIRING_JSON`, on
@@ -66,10 +79,11 @@ on a hosted simulator yet, and the scroll stress test runs for over twenty
 minutes there. Run them directly with `xcodebuild -scheme OmnesisDemoUITests
 -only-testing:OmnesisDemoUITests/<class> test`.
 
-Adding a phone source (Apple Health, Health Connect, …) is not a journey yet:
-each one ends in an operating-system permission sheet — Health Connect's
-cannot be granted from a test at all (`android/AGENTS.md`) — so it needs its
-own design, and so does a notification tap on either platform.
+Photos on Android is the only phone source added in a journey. Each of the
+others (Apple Health, Health Connect, …) ends in an operating-system permission
+sheet of its own — Health Connect's cannot be granted from a test at all
+(`android/AGENTS.md`) — so it needs its own design, and so does a notification
+tap on either platform.
 
 ## How the tests find things
 
@@ -116,6 +130,7 @@ emulator -avd <your-avd> -no-snapshot &
 adb wait-for-device
 scripts/run-mobile-journeys.sh android
 OMNESIS_JOURNEY_ONLY=MobileJourneyTest#searchListsAMatchingDocument scripts/run-mobile-journeys.sh android
+OMNESIS_JOURNEY_ONLY=PictureJourneyTest scripts/run-mobile-journeys.sh android
 ```
 
 The first run on a machine without `~/.config/omnesis/models/` downloads the
@@ -129,8 +144,8 @@ Locally, restart your own AVD.
 After a failure, `/tmp/omnesis-mobile-journeys/artifacts/` holds a screen
 recording of the whole run, the failure screenshots (inside the `.xcresult`
 bundle and exported to `failure-attachments/` on iOS, where the recording, the
-bundle and the xcodebuild log are kept per phase, `stable` and `experimental`;
-`failure-screenshots/` on Android, with the Compose semantics tree in `logcat.txt` under the
+bundle and the xcodebuild log are kept per phase, `stable`, `filters` and `pictures-<attempt>`;
+`failure-screenshots-<phase>/` on Android, with the Compose semantics tree in `logcat-<phase>.txt` under the
 `OmnesisJourney` tag), the test reports and the gateway's logs, with any stall
 profiles the gateway kept in `gateway-logs/stall-profiles/` (see
 `docs/stall-investigation.md`). On iOS, `app-touch-<phase>.log` adds where each tap
@@ -189,7 +204,7 @@ connection-status steps use the same helper, `retap` in
 `main` and iOS journeys twice daily at 03:17 and 15:17 UTC. Manual dispatch
 selects either or both platforms. Pull requests run the corresponding platform
 when they change its app or the shared machinery (the journey script,
-`synth-gateway.sh`, the `e2e-minimal` universe, the replay scenarios, the
+`synth-gateway.sh`, the picture stage, the `e2e-minimal` universe, the replay scenarios, the
 workflow). The iOS lane uses two `macos-26` runners at once: one job builds
 the app, boots the gateway and runs the journeys, and a second runs the cloud
 pairing interaction UI tests (`CloudPairingInteractionUITests`), which drive

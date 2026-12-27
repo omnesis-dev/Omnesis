@@ -18,11 +18,13 @@ interface Described {
 export interface PlainJourney extends Described {
   /**
    * `fresh`: a computer that never ran Omnesis. `library`: an open library with invented records.
+   * `pictures`: a library with nothing but invented pictures and scripted models
+   * (`scripts/picture-gateway.sh`), whose journeys follow one another in the order of the list.
    * `gallery`: every control the interface has, with no library (`scripts/gallery.ts`).
    * `scenes`: the windows the interface's tests drew, with no library (`scenes/player.ts`).
    * The runner's target says how to bring the application there.
    */
-  readonly starts: "fresh" | "library" | "gallery" | "scenes";
+  readonly starts: "fresh" | "library" | "pictures" | "gallery" | "scenes";
   readonly run: (stage: Stage) => Promise<void>;
 }
 

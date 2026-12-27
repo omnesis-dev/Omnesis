@@ -14,6 +14,7 @@
 import { z } from "zod";
 
 import { instantSafeEnd } from "../local-times.js";
+import { CAPTION_NOTE } from "./caption.js";
 import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
@@ -84,6 +85,7 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
       (deps.port.supportsKnowledgeAliases
         ? " Also accepts wiki:<pageId> links from maintained context. Copy a wiki:<pageId> alias only from an actual wiki link. A knowledgeContext overlay separates claim provenance from navigation; its returned documentIds are opaque corpus IDs: copy them exactly into fetch tools, without adding wiki: or any other prefix. Missing or stale projections are unavailable, so use search instead."
         : "") +
+      CAPTION_NOTE +
       documentPagingNote(deps.defaultMaxContentChars),
     schema: fetchDocumentArgsSchema,
     summarize(args: unknown): string | undefined {

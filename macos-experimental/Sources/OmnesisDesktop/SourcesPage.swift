@@ -146,14 +146,8 @@ struct DesktopSourcesView: View {
                 )).environment(store)
             }
         }
-        .confirmationDialog(
-            "Read \(resyncing.map(name) ?? "this source") again?",
-            isPresented: Binding(get: { resyncing != nil }, set: { if !$0 { resyncing = nil } }),
-            presenting: resyncing
-        ) { source in
-            DesktopSourceResyncButtons(source: source, name: name(source)) { mode in perform(.resync(mode), on: source) }
-        } message: { source in
-            Text(DesktopSourceResyncButtons.message(source: source, name: name(source)))
+        .sheet(item: $resyncing) { source in
+            DesktopSourceResyncSheet(source: source, name: name(source)) { choice in perform(.resync(choice), on: source) }
         }
         .confirmationDialog(
             "Stop collecting \(detaching.map { name($0.source) } ?? "this source") on \(detaching.map { computer($0.deviceId) } ?? "this computer")?",
@@ -587,8 +581,8 @@ struct DesktopSourcesView: View {
             try await scope.mutate("POST", "admin/sources/\(pathPart(source.id))/members", body: ["deviceId": device])
         case .detach(let device):
             try await scope.mutate("DELETE", "admin/sources/\(pathPart(source.id))/members/\(pathPart(device))")
-        case .resync(let mode):
-            try await scope.perform { _ = try await $0.admin.resyncSource(sourceId: source.id, mode: mode) }
+        case .resync(let choice):
+            try await scope.perform { try await choice.start(sourceId: source.id, admin: $0.admin) }
         case .remove:
             let flow = DesktopSourceSettingsFlow(source: source, descriptor: nil, api: scope.api)
             await flow.load()
@@ -664,7 +658,7 @@ struct DesktopSourceRow: Identifiable {
 
 enum DesktopSourceAction: Equatable {
     case sync, pause, resume, remove
-    case resync(SourceResyncMode)
+    case resync(DesktopSourceResync)
     case join(String), detach(String)
 
     func failureTitle(_ name: String) -> String {
@@ -686,7 +680,8 @@ enum DesktopSourceAction: Equatable {
         case .pause: "Pausing…"
         case .resume: "Resuming…"
         case .remove: "Removing…"
-        case .resync: "Starting over…"
+        case .resync(.everything(.fromScratch)): "Starting over…"
+        case .resync: "Starting…"
         case .join: "Adding computer…"
         case .detach: "Stopping…"
         }
@@ -755,7 +750,7 @@ struct DesktopSourceMenu {
     }
 
     var canReadAgain: Bool {
-        manual && !DesktopSourceResyncButtons.modes(source).isEmpty
+        manual && !DesktopSourceResync.modes(source).isEmpty
     }
 
     var historyImport: DesktopDescriptor.HistoryImport? {
@@ -779,30 +774,6 @@ struct DesktopSourceActionFailure {
     let action: DesktopSourceAction
     let title: String
     let message: String
-}
-
-/// The two ways to read a source again, offered only as the gateway lists them.
-struct DesktopSourceResyncButtons: View {
-    let source: DesktopSource
-    let name: String
-    let choose: (SourceResyncMode) -> Void
-
-    static func modes(_ source: DesktopSource) -> [SourceResyncMode] {
-        SourceResyncMode.allCases.filter { (source.resyncModes ?? []).contains($0.rawValue) }
-    }
-
-    static func message(source: DesktopSource, name: String) -> String {
-        modes(source).contains(.fromScratch)
-            ? "Updating keeps everything and search keeps working. Starting over deletes what Omnesis collected from \(name), then imports it again."
-            : "Omnesis reads \(name) again and updates what it already has. Nothing is deleted."
-    }
-
-    var body: some View {
-        let modes = Self.modes(source)
-        if modes.contains(.inPlace) { Button("Update what’s here") { choose(.inPlace) } }
-        if modes.contains(.fromScratch) { Button("Delete and start over", role: .destructive) { choose(.fromScratch) } }
-        Button("Cancel", role: .cancel) {}
-    }
 }
 
 private struct DesktopSourcesRequest: Equatable {

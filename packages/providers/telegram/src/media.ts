@@ -28,18 +28,27 @@ import {
   AUDIO_UNREADABLE,
   AudioUnreadableError,
   TRANSCRIBER_UNAVAILABLE,
+  attachmentDocumentIds,
   buildAttachmentDocuments,
+  buildMediaAttachmentDocument,
   computeContentHash,
   createLogger,
   deriveAttachmentStableId,
   formatAttachmentMarkers,
+  isFileOfContent,
   resolveEffectiveMimeType,
   shouldExtractAttachment,
   toErrorMessage,
 } from "@omnesis/core";
+import {
+  canReadContent,
+  readAttachmentWithPicture,
+  withDescribedPictures,
+} from "@omnesis/source-sdk";
+import { TelegramError } from "./client/types.js";
 import { VOICE_NOTE_MAX_BYTES } from "./limits.js";
 import { classifyDownloadFailure, type MediaOutcome } from "./media-retry.js";
-import { telegramPersonIdentifiers } from "./normalizer.js";
+import { describeTelegramPicture, telegramPersonIdentifiers } from "./normalizer.js";
 import type {
   AttachmentExtractFn,
   AttachmentExtractionConfig,
@@ -48,7 +57,8 @@ import type {
   ExtractionResult,
   TranscriptionPerson,
 } from "@omnesis/core";
-import type { DocumentInput, SourceId } from "@omnesis/types";
+import type { SourcePictures } from "@omnesis/source-sdk";
+import type { DocumentInput, ResyncContent, SourceId } from "@omnesis/types";
 import type { TelegramAdapter, TgDownloaded } from "./client/types.js";
 import type { MediaScope, StoredUser, TelegramArchive } from "./message-store.js";
 import type { StoredChat, StoredMessage } from "./types.js";
@@ -65,6 +75,8 @@ export interface MediaPassDeps {
   selfId: number;
   transcribeAudio?: AudioTranscribeFn;
   extractAttachment?: AttachmentExtractFn;
+  /** Where pictures are handed for their small copies; see `SourcePictures`. */
+  pictures?: SourcePictures;
   attachmentConfig: AttachmentExtractionConfig;
 }
 
@@ -109,9 +121,50 @@ export function spentLane(budget: MediaBudget): boolean {
 interface DayContext {
   chat: StoredChat;
   messages: StoredMessage[];
+  /** Attachment documents the day was published with before. */
+  ledger?: readonly string[];
   users: ReadonlyMap<number, StoredUser>;
   budget: MediaBudget;
   signal?: AbortSignal;
+}
+
+/** What one attachment is called and which document it has or would have. */
+interface AttachmentIdentity {
+  filename: string;
+  mimeType: string;
+  size: number | null;
+  seq: number;
+  attachmentId: string;
+  externalId: string;
+}
+
+/** The day's photos and documents, each with the document it has or would have. */
+function* attachmentsOf(
+  parentId: string,
+  messages: readonly StoredMessage[],
+): Generator<[StoredMessage, AttachmentIdentity]> {
+  // Seqs depend only on which attachments the day holds, never on how far
+  // their processing got, so an id changes only when an earlier twin is deleted.
+  const seqByBase = new Map<string, number>();
+  for (const m of messages) {
+    const media = m.media;
+    if (!media?.fileId || (media.kind !== "photo" && media.kind !== "document")) continue;
+    const filename = media.fileName ?? (media.kind === "photo" ? "photo.jpg" : "document");
+    const fallbackMime = media.kind === "photo" ? "image/jpeg" : "application/octet-stream";
+    const mimeType = resolveEffectiveMimeType(filename, media.mimeType ?? fallbackMime);
+    const size = media.size ?? null;
+    const baseId = deriveAttachmentStableId(filename, size, mimeType);
+    const seq = seqByBase.get(baseId) ?? 0;
+    seqByBase.set(baseId, seq + 1);
+    const attachmentId = deriveAttachmentStableId(filename, size, mimeType, seq);
+    const externalId = attachmentDocumentIds(parentId, attachmentId)[0]!;
+    yield [m, { filename, mimeType, size, seq, attachmentId, externalId }];
+  }
+}
+
+/** The day spans hours; the file was sent with its message. */
+function childMetaOf(m: StoredMessage, { mimeType, size, seq }: AttachmentIdentity) {
+  return { mimeType, sizeBytes: size, seq, occurredAt: new Date(m.ts * 1000).toISOString() };
 }
 
 type Download = { ok: true; data: Uint8Array } | { ok: false; reason: "terminal" | "retry" };
@@ -158,7 +211,9 @@ export class MediaPass {
           m.transcription = "transcriber-unavailable";
           continue;
         }
-        const text = transcript.text.trim();
+        // A transcriber that hears nothing where words were heard before says
+        // nothing about the note: the words it already has stay.
+        const text = transcript.text.trim() || (m.transcript ?? "");
         this.record(m, { kind: "transcribed", text });
         m.transcript = text;
         m.changedAt = this.deps.archive.clock();
@@ -186,8 +241,9 @@ export class MediaPass {
 
   /**
    * The day's attachment documents: every photo and document with a kept
-   * extraction, plus the ones extracted now while the budget lasts. Adds the
-   * attachment markers and `extra.attachments` to `parent`.
+   * extraction, plus the ones extracted now while the budget lasts, and every
+   * picture the host keeps though it held no text. Adds the attachment markers
+   * and `extra.attachments` to `parent`.
    */
   async extractAttachments(parent: DocumentInput, day: DayContext): Promise<DocumentInput[]> {
     const extract = this.deps.extractAttachment;
@@ -195,32 +251,40 @@ export class MediaPass {
     if (!config.enabled || !extract) return [];
     const infos: AttachmentInfo[] = [];
     const docs: DocumentInput[] = [];
-    // Seqs depend only on which attachments the day holds, never on how far
-    // their processing got, so an id changes only when an earlier twin is deleted.
-    const seqByBase = new Map<string, number>();
-    for (const m of day.messages) {
-      const media = m.media;
-      if (!media?.fileId || (media.kind !== "photo" && media.kind !== "document")) continue;
-      const filename = media.fileName ?? (media.kind === "photo" ? "photo.jpg" : "document");
-      const fallbackMime = media.kind === "photo" ? "image/jpeg" : "application/octet-stream";
-      const mimeType = resolveEffectiveMimeType(filename, media.mimeType ?? fallbackMime);
-      const size = media.size ?? null;
-      const baseId = deriveAttachmentStableId(filename, size, mimeType);
-      const seq = seqByBase.get(baseId) ?? 0;
-      seqByBase.set(baseId, seq + 1);
-      const info = (reason?: AttachmentInfo["reason"]): void => {
-        infos.push({ filename, mimeType, size, extracted: !reason, ...(reason ? { reason } : {}) });
+    const described: DocumentInput[] = [];
+    const published = new Set(day.ledger);
+    for (const [m, identity] of attachmentsOf(parent.externalId, day.messages)) {
+      const { filename, mimeType, size, attachmentId, externalId } = identity;
+      const childMeta = childMetaOf(m, identity);
+      const info = (reason?: AttachmentInfo["reason"], ownDocument = false): void => {
+        infos.push({
+          filename,
+          mimeType,
+          size,
+          extracted: !reason,
+          ...(reason ? { reason } : {}),
+          // A picture's own document holds no text, so its marker names it.
+          ...(ownDocument ? { attachmentId } : {}),
+        });
       };
       const emit = (extraction: ExtractionResult): void => {
-        docs.push(
-          ...buildAttachmentDocuments(parent, filename, extraction, {
-            mimeType,
-            sizeBytes: size,
-            seq,
-            // The day spans hours; the file was sent with its message.
-            occurredAt: new Date(m.ts * 1000).toISOString(),
-          }),
-        );
+        docs.push(...buildAttachmentDocuments(parent, filename, extraction, childMeta));
+      };
+      // No text to show: the picture keeps the document it has without any.
+      const withoutText = (reason: AttachmentInfo["reason"]): void => {
+        // The host's record of pictures can be lost; a document the day was
+        // published with and holds no text for is a described picture too.
+        const keeps =
+          this.deps.pictures?.isDescribed(externalId) === true || published.has(externalId);
+        if (keeps) {
+          described.push(
+            buildMediaAttachmentDocument(parent, filename, {
+              ...childMeta,
+              description: describeTelegramPicture(m, day.chat, day.users, this.deps.selfId),
+            }),
+          );
+        }
+        info(reason, keeps);
       };
 
       const check = shouldExtractAttachment(mimeType, size, config);
@@ -239,11 +303,11 @@ export class MediaPass {
           emit(m.extraction);
           info();
         } else {
-          info(reason);
+          withoutText(reason);
         }
       };
       if (m.mediaState === "empty") {
-        info("no-text");
+        withoutText("no-text");
         continue;
       }
       if (m.mediaState !== "pending" && m.mediaState !== "skipped") {
@@ -261,21 +325,30 @@ export class MediaPass {
         continue;
       }
       try {
-        const extraction = await extract(result.data, mimeType, {
-          maxTextLength: config.maxTextLength,
-        });
+        const { result: extraction } = await readAttachmentWithPicture(
+          { extractAttachment: extract, pictures: this.deps.pictures },
+          { externalId, data: result.data, mimeType, maxTextLength: config.maxTextLength },
+        );
         if (!extraction) {
           // No extractor could run (no OCR model yet): retried until one can.
           this.record(m, { kind: "process-failed", error: "extraction-failed" });
           fallback("extraction-failed");
           continue;
         }
-        if (extraction.noText) {
-          this.record(m, { kind: "empty" });
-          info("no-text");
+        const complete = extraction.extra?.ocrIncomplete !== true;
+        const kept = m.extraction;
+        if (kept && (extraction.noText || (!complete && kept.extra?.ocrIncomplete !== true))) {
+          // The same file read less well than before: the better reading stays.
+          this.record(m, { kind: "extracted", extraction: JSON.stringify(kept), complete: true });
+          emit(kept);
+          info();
           continue;
         }
-        const complete = extraction.extra?.ocrIncomplete !== true;
+        if (extraction.noText) {
+          this.record(m, { kind: "empty" });
+          withoutText("no-text");
+          continue;
+        }
         this.record(m, { kind: "extracted", extraction: JSON.stringify(extraction), complete });
         emit(extraction);
         info(complete ? undefined : "extraction-failed");
@@ -296,7 +369,80 @@ export class MediaPass {
       parent.contentHash = computeContentHash(parent.content);
       parent.metadata.extra = { ...parent.metadata.extra, attachments: infos };
     }
-    return docs;
+    return withDescribedPictures(docs, described);
+  }
+
+  /** Whether a resync limited to `content` can bring anything with what the host offers. */
+  canRead(content: ResyncContent): boolean {
+    return canReadContent(content, this.deps);
+  }
+
+  /** The messages of a day whose attachment is a picture, or a PDF. */
+  wanted(parentId: string, messages: readonly StoredMessage[], content: ResyncContent) {
+    return [...attachmentsOf(parentId, messages)].filter(([, { mimeType }]) =>
+      isFileOfContent(mimeType, content),
+    );
+  }
+
+  /**
+   * One attachment for a resync limited to its kind: the document it becomes,
+   * none when it adds none, or `"failed"` when it cannot be had. A picture is
+   * downloaded for its small copy, whatever became of it before, and its text
+   * is not read. A PDF whose text the archive holds is not downloaded again,
+   * and one the ordinary syncs still have to read is left to them.
+   *
+   * What the lifecycle records of the attachment changes only when a PDF's
+   * text was read. A failure that is not about this file is thrown.
+   */
+  async readForPass(
+    parent: DocumentInput,
+    [m, identity]: [StoredMessage, AttachmentIdentity],
+    content: ResyncContent,
+    day: Pick<DayContext, "chat" | "users" | "signal">,
+  ): Promise<DocumentInput[] | "failed"> {
+    const { filename, mimeType, size, externalId } = identity;
+    const childMeta = childMetaOf(m, identity);
+    const config = this.deps.attachmentConfig;
+    if (content === "pdfs") {
+      if (m.extraction) return buildAttachmentDocuments(parent, filename, m.extraction, childMeta);
+      if (m.mediaState === "pending") return [];
+    }
+    if (!shouldExtractAttachment(mimeType, size, config).extract) return "failed";
+    let downloaded: TgDownloaded;
+    try {
+      downloaded = await this.fetch(m, config.maxSizeBytes, day.signal);
+    } catch (err) {
+      const failure = classifyDownloadFailure(err, day.signal);
+      if (failure.kind === "flood") this.deps.archive.recordMediaFlood(failure.seconds);
+      const aboutTheFile =
+        failure.kind === "terminal" ||
+        (failure.kind === "transient" && !(err instanceof TelegramError && err.code === "network"));
+      if (!aboutTheFile) throw err;
+      return "failed";
+    }
+    const { result, describe } = await readAttachmentWithPicture(
+      { extractAttachment: this.deps.extractAttachment!, pictures: this.deps.pictures },
+      {
+        externalId,
+        data: downloaded.data,
+        mimeType,
+        maxTextLength: config.maxTextLength,
+        copyOnly: content === "pictures",
+      },
+    );
+    if (describe) {
+      const description = describeTelegramPicture(m, day.chat, day.users, this.deps.selfId);
+      return [buildMediaAttachmentDocument(parent, filename, { ...childMeta, description })];
+    }
+    if (content === "pictures") return [];
+    if (!result) return "failed";
+    if (result.noText) return [];
+    this.record(m, {
+      kind: "extracted",
+      extraction: JSON.stringify(result),
+      complete: result.extra?.ocrIncomplete !== true,
+    });
+    return buildAttachmentDocuments(parent, filename, result, childMeta);
   }
 
   /**
@@ -332,10 +478,7 @@ export class MediaPass {
     const keepTrying = lane === "voice" ? { keepTrying: true } : {};
     let downloaded: TgDownloaded;
     try {
-      downloaded = await this.deps.adapter.downloadMedia(
-        { chatId: m.chatId, msgId: m.msgId, fileId: m.media!.fileId!, ...sizeOf(m) },
-        { maxBytes, ...(day.signal ? { signal: day.signal } : {}) },
-      );
+      downloaded = await this.fetch(m, maxBytes, day.signal);
     } catch (err) {
       const failure = classifyDownloadFailure(err, day.signal);
       switch (failure.kind) {
@@ -363,12 +506,25 @@ export class MediaPass {
           return { ok: false, reason: "retry" };
       }
     }
+    return { ok: true, data: downloaded.data };
+  }
+
+  /** Ask Telegram for `m`'s media, keeping the reference it answers with when it gives a new one. */
+  private async fetch(
+    m: StoredMessage,
+    maxBytes: number,
+    signal: AbortSignal | undefined,
+  ): Promise<TgDownloaded> {
+    const downloaded = await this.deps.adapter.downloadMedia(
+      { chatId: m.chatId, msgId: m.msgId, fileId: m.media!.fileId!, ...sizeOf(m) },
+      { maxBytes, ...(signal ? { signal } : {}) },
+    );
     if (downloaded.refreshed) {
       const { isViewOnce: _viewOnce, ...media } = downloaded.refreshed;
       this.deps.archive.updateMediaDescriptor(m.chatId, m.msgId, media);
       m.media = media;
     }
-    return { ok: true, data: downloaded.data };
+    return downloaded;
   }
 
   private record(m: StoredMessage, outcome: MediaOutcome): void {

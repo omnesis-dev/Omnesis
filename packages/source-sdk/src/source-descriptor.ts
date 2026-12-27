@@ -9,7 +9,13 @@ import {
 import { SETTING_CHANGES, type SettingChange, type SettingSpec } from "./config-schema.js";
 import { isDrivenByHost, type ExecutionMode } from "./execution-mode.js";
 import type { SourcePermissionDeclaration, SourcePermissionRequirement } from "./permissions.js";
-import type { AccountId, SourceType, ProviderType, DeviceKind } from "@omnesis/types";
+import type {
+  AccountId,
+  DeviceKind,
+  ProviderType,
+  ResyncContentSupport,
+  SourceType,
+} from "@omnesis/types";
 import type { AuthResult, AuthSession } from "./auth-session.js";
 import type { AccountDescriptor } from "./account-descriptor.js";
 import type {
@@ -604,6 +610,9 @@ export interface SourceDescriptor extends SourcePermissionDeclaration {
   /** See `SourceDefinition.readsAttachments`. */
   readsAttachments?: boolean;
 
+  /** What a resync of the source can be limited to; see `resyncContentsOf`. */
+  resyncContents?: readonly ResyncContentSupport[];
+
   /** See `SourceDefinition.maxAgeApplies`. */
   maxAgeApplies?: boolean;
 
@@ -798,6 +807,8 @@ export interface SerializedDescriptor {
    * as they always were. See `SourceDefinition.readsAttachments`.
    */
   readsAttachments?: boolean;
+  /** What a resync of the source can be limited to; absent when nothing. */
+  resyncContents?: readonly ResyncContentSupport[];
   /** Present and false only for a source whose items an age limit never skips. See `SourceDefinition.maxAgeApplies`. */
   maxAgeApplies?: boolean;
   /** See `SourceDescriptor.defaultSyncInterval`. */
@@ -901,6 +912,7 @@ export function serializeDescriptor(d: SourceDescriptor): SerializedDescriptor {
     conversational: d.conversational ?? false,
     ...(d.documentPreviews === true ? { documentPreviews: true } : {}),
     readsAttachments: d.readsAttachments === true,
+    ...(d.resyncContents?.length ? { resyncContents: d.resyncContents } : {}),
     ...(d.maxAgeApplies === false ? { maxAgeApplies: false } : {}),
     ...(d.defaultSyncInterval ? { defaultSyncInterval: d.defaultSyncInterval } : {}),
     singleInstance: d.singleInstance ?? false,

@@ -262,6 +262,16 @@ describe("days already stored under both ids", () => {
     expect(store.getMessageById(LID, "p")?.mediaState).toBe("pending");
   });
 
+  test("read a picture without text again, since its description went the same way", () => {
+    store.addMessages([msg("a", LID), pdf("p", PN), pdf("both", LID), pdf("both", PN)]);
+    store.recordMediaOutcome(PN, "p", { kind: "empty" });
+    store.recordMediaOutcome(LID, "both", { kind: "terminal", error: "gone" });
+    store.recordMediaOutcome(PN, "both", { kind: "empty" });
+    store.setLIDPhone(LID, PHONE);
+    expect(store.getMessageById(LID, "p")?.mediaState).toBe("pending");
+    expect(store.getMessageById(LID, "both")?.mediaState).toBe("pending");
+  });
+
   test("leave an attachment read under the kept day alone", () => {
     store.addMessages([pdf("p", LID), pdf("p", PN)]);
     store.recordMediaOutcome(LID, "p", { kind: "extracted" });

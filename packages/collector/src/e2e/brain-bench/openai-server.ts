@@ -93,7 +93,10 @@ export async function startOpenAiServer(opts: {
    * estimate of the conversation; a scenario about context growth scripts it.
    */
   promptTokens?: (messages: readonly WireMessage[]) => number;
+  /** The address to serve on. Defaults to loopback; any other makes it a model on another machine. */
+  host?: string;
 }): Promise<OpenAiServerHandle> {
+  const host = opts.host ?? "127.0.0.1";
   let counter = 0;
 
   const server: Server = createServer((req, res) => {
@@ -191,13 +194,13 @@ export async function startOpenAiServer(opts: {
     });
   });
 
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, host, resolve));
   const address = server.address();
   if (address === null || typeof address === "string") {
     throw new Error("brain-bench scripted server failed to bind a port");
   }
   return {
-    url: `http://127.0.0.1:${address.port}`,
+    url: `http://${host}:${address.port}`,
     modelId: opts.modelId,
     close: () =>
       new Promise<void>((resolve, reject) => {

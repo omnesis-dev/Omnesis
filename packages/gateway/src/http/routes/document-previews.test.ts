@@ -32,8 +32,13 @@ import { AnalyticsDb } from "../../analytics-db.js";
 import { resetOwnedWebDomains } from "../../owned-web-domains.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
-import { createSource, isSourceCleanupPending } from "../../data/repositories/SourceRepository.js";
+import {
+  addSourceMember,
+  createSource,
+  isSourceCleanupPending,
+} from "../../data/repositories/SourceRepository.js";
 import { DocumentPreviewStore, MAX_PREVIEW_BYTES } from "../../previews/store.js";
+import { setActiveAlgoVersion } from "../../near-dupes/meta.js";
 import { createDeclaredPreviewAdmission } from "../../previews/declared-admission.js";
 import {
   CollectorDescriptorCache,
@@ -41,6 +46,12 @@ import {
 } from "../services/CollectorDescriptorCache.js";
 import type { DeviceId, Scope } from "@omnesis/types";
 import type Database from "better-sqlite3";
+
+/** Waits until the clock reads a later millisecond than now, so the next timestamp is a later one. */
+async function laterMillisecond(): Promise<void> {
+  const now = Date.now();
+  await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(now), { interval: 1 });
+}
 
 type Db = Database.Database;
 
@@ -215,6 +226,7 @@ describe("PUT /documents/preview", () => {
     const id = documentIdFor("https://news.example.com/story");
     expect(await stored.json()).toEqual({
       stored: true,
+      storedAt: expect.any(String),
       preview: {
         url: `/documents/${id}/preview`,
         contentType: "image/webp",
@@ -223,6 +235,11 @@ describe("PUT /documents/preview", () => {
         capturedAt: "2026-01-15T10:00:05.000Z",
       },
     });
+    const { storedAt } = store.describe(id)!;
+    await laterMillisecond();
+    const again = await upload("https://news.example.com/story");
+    // The same picture sent again is kept since the first time.
+    expect(await again.json()).toMatchObject({ stored: true, storedAt });
   });
 
   test("keeps one latest preview per document", async () => {
@@ -743,5 +760,197 @@ describe("previews a collector's source declares", () => {
     expect(await admission.check("unknown-synth:x", mac.deviceId as DeviceId)).toBe("not-declared");
     expect(await admission.check(PHOTOS, mac.deviceId as DeviceId)).toBe("accepted");
     expect(await admission.check(PHOTOS, slow.deviceId as DeviceId)).toBe("pending");
+  });
+});
+
+describe("small copies from a phone", () => {
+  const PHOTOS = "phone-photos:local";
+
+  function phone(kind: "ios" | "android" = "ios") {
+    const dev = createDevice(db, {
+      name: `phone-${randomUUID()}`,
+      kind,
+      capabilities: {
+        hostableSourceTypes: [SourceType("phone-photos")],
+        memberScopedParams: { "phone-photos": [] },
+        multiDeviceModes: { "phone-photos": "partitioned" },
+      },
+    });
+    return {
+      deviceId: dev.id,
+      token: createToken(db, dev.id, [writeScope(SourceType("phone-photos"))]).token,
+    };
+  }
+
+  function host(owner: DeviceId, members: DeviceId[] = []) {
+    const source = createSource(db, {
+      type: SourceType("phone-photos"),
+      accountId: AccountId("local"),
+      deviceId: owner,
+      multiDeviceMode: "partitioned",
+    });
+    for (const member of members) addSourceMember(db, source.id, member);
+  }
+
+  async function pushPhoto(token: string, externalId: string) {
+    const res = await call("/documents", token, {
+      method: "POST",
+      body: JSON.stringify({
+        documents: [
+          {
+            providerId: PHOTOS,
+            sourceId: PHOTOS,
+            externalId,
+            title: "Photo",
+            content: "An invented photo of a lighthouse.",
+            contentHash: `hash-${externalId}`,
+            metadata: {},
+            sourceCreatedAt: "2026-03-04T08:12:00Z",
+            sourceUpdatedAt: "2026-03-04T08:12:00Z",
+          },
+        ],
+      }),
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+  }
+
+  const uploadPhoto = (token: string, externalId: string) =>
+    call("/documents/preview", token, {
+      method: "PUT",
+      body: JSON.stringify({
+        providerId: PHOTOS,
+        sourceId: PHOTOS,
+        externalId,
+        contentType: "image/jpeg",
+        width: 768,
+        height: 576,
+        capturedAt: "2026-03-04T08:12:00.000Z",
+        image: Buffer.from(jpeg(96)).toString("base64"),
+      }),
+    });
+
+  const erase = (token: string) =>
+    call(`/documents/previews?sourceId=${encodeURIComponent(PHOTOS)}`, token, { method: "DELETE" });
+
+  test.each(["ios", "android"] as const)(
+    "are kept for an %s phone that hosts the source",
+    async (kind) => {
+      const mine = phone(kind);
+      host(mine.deviceId);
+      await pushPhoto(mine.token, "p1");
+      const res = await uploadPhoto(mine.token, "p1");
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect(store.count()).toBe(1);
+    },
+  );
+
+  test("are refused from a phone that does not host the source", async () => {
+    const mine = phone();
+    host(mine.deviceId);
+    await pushPhoto(mine.token, "p1");
+    const res = await uploadPhoto(phone().token, "p1");
+    expect(res.status).toBe(403);
+    expect(store.count()).toBe(0);
+  });
+
+  test("a phone deletes its own copies and keeps its photos and another phone's copies", async () => {
+    const mine = phone();
+    const partner = phone("android");
+    host(mine.deviceId, [partner.deviceId]);
+    for (const device of [mine, partner]) {
+      await pushPhoto(device.token, "p1");
+      await pushPhoto(device.token, "p2");
+      expect((await uploadPhoto(device.token, "p1")).status).toBe(200);
+      expect((await uploadPhoto(device.token, "p2")).status).toBe(200);
+    }
+    expect(store.count()).toBe(4);
+    const res = await erase(mine.token);
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await res.json()).toEqual({ deleted: 2 });
+    expect(store.count()).toBe(2);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM documents").get()).toEqual({ n: 4 });
+
+    expect((await erase(phone().token)).status).toBe(403);
+    expect((await erase(readToken)).status).toBe(403);
+    expect(store.count()).toBe(2);
+
+    expect(await (await erase(adminToken)).json()).toEqual({ deleted: 2 });
+    expect(store.count()).toBe(0);
+  });
+
+  test("come with a bulk read, so an answer's sources can show them", async () => {
+    const mine = phone();
+    host(mine.deviceId);
+    await pushPhoto(mine.token, "p1");
+    await pushPhoto(mine.token, "p2");
+    await uploadPhoto(mine.token, "p1");
+    const ids = db
+      .prepare<[], { id: string }>("SELECT id FROM documents ORDER BY external_id")
+      .all()
+      .map((row) => row.id);
+    const res = await call("/documents/bulk", readToken, {
+      method: "POST",
+      body: JSON.stringify({ ids, summary: true }),
+    });
+    const { docs } = (await res.json()) as { docs: Record<string, { preview?: { url: string } }> };
+    expect(docs[ids[0]!]!.preview?.url).toBe(`/documents/${ids[0]}/preview`);
+    expect(docs[ids[1]!]).not.toHaveProperty("preview");
+  });
+});
+
+describe("rows that name another document", () => {
+  const plain = "https://news.example.com/no-copy";
+  const pictured = "https://news.example.com/story";
+
+  beforeEach(async () => {
+    await setScreenshots(true);
+    await pushPage(plain);
+    await pushPage(pictured);
+    expect((await upload(pictured)).status).toBe(200);
+  });
+
+  const read = async <T>(path: string) => {
+    const res = await call(path, readToken);
+    expect(res.status).toBe(200);
+    return (await res.json()) as T;
+  };
+  type Row = { preview?: { url: string } };
+
+  test("links carry the preview of the document they lead to, in each direction", async () => {
+    const from = documentIdFor(plain);
+    const to = documentIdFor(pictured);
+    const insert = db.prepare(
+      `INSERT INTO document_links (source_doc_id, target_doc_id, link_type, raw_target, normalized_target, created_at)
+       VALUES (?, ?, 'url', ?, ?, 0)`,
+    );
+    insert.run(from, to, pictured, pictured);
+    insert.run(from, null, "https://elsewhere.example.org/", "https://elsewhere.example.org/");
+    insert.run(to, from, plain, plain);
+
+    const url = `/documents/${to}/preview`;
+    const refs = await read<{ outbound: Row[]; inbound: Row[] }>(`/documents/${from}/refs`);
+    expect(refs.outbound.map((row) => row.preview?.url)).toEqual([url, undefined]);
+    expect(refs.inbound.map((row) => row.preview?.url)).toEqual([url]);
+    const page = await read<{ items: Row[] }>(`/documents/${from}/refs/outbound`);
+    expect(page.items.map((row) => row.preview?.url)).toEqual([url, undefined]);
+    const back = await read<{ items: Row[] }>(`/documents/${to}/refs/inbound`);
+    expect(back.items).toHaveLength(1);
+    expect(back.items[0]).not.toHaveProperty("preview");
+  });
+
+  test("similar documents carry theirs", async () => {
+    const [a, b] = [documentIdFor(plain), documentIdFor(pictured)].sort() as [string, string];
+    setActiveAlgoVersion(db, "v1");
+    db.prepare(
+      `INSERT INTO near_dup_edges (doc_a, doc_b, algo_version, jaccard,
+         pair_unique_df2, pair_unique_df5, containment_min, gate_family, computed_at)
+       VALUES (?, ?, 'v1', 0.9, 5, 10, 0.95, 'web', 0)`,
+    ).run(a, b);
+    const near = await read<{ edges: Row[] }>(`/documents/${documentIdFor(plain)}/near-dupes`);
+    expect(near.edges.map((row) => row.preview?.url)).toEqual([
+      `/documents/${documentIdFor(pictured)}/preview`,
+    ]);
+    const other = await read<{ edges: Row[] }>(`/documents/${documentIdFor(pictured)}/near-dupes`);
+    expect(other.edges[0]).not.toHaveProperty("preview");
   });
 });

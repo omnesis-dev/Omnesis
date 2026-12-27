@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<resources>
+    <string name="photos_copies_title">Trouver des photos d’après ce qu’elles montrent</string>
+    <string name="photos_copies_explained">Conserve une petite copie de chaque photo sur votre gateway pour que vous puissiez rechercher ce qu’elle contient. Les originaux restent sur ce téléphone.</string>
+    <string name="photos_copies_remote">Votre gateway envoie les petites copies à %1$s pour les rendre consultables par la recherche.</string>
+    <string name="photos_copies_no_model">De petites copies sont conservées. Choisissez un modèle de recherche d’images dans Réglages, Modèles pour les rendre consultables par la recherche.</string>
+    <string name="photos_copies_unavailable">La recherche d’images ne fonctionne pas pour le moment.</string>
+    <string name="photos_copies_delete_title">Supprimer aussi les petites copies ?</string>
+    <string name="photos_copies_delete">Supprimer les copies</string>
+    <string name="photos_copies_keep">Conserver les copies</string>
+    <string name="photos_copies_cancel">Annuler</string>
+    <string name="photos_copies_deleting">Suppression des petites copies</string>
+    <string name="photos_how_it_works">Les captures d’écran et les photos sont analysées sur ce téléphone, et le texte et les métadonnées extraits vont à votre gateway. De petites copies des images n’y sont envoyées que lorsque « Trouver des photos d’après ce qu’elles montrent » est activé. Les originaux restent sur ce téléphone. Les noms de lieux peuvent utiliser le service de localisation du téléphone. La photothèque est traitée progressivement : captures d’écran, photos récentes, puis le reste.</string>
+    <string name="photos_copies_remote_recipient">Votre gateway envoie les petites copies à %1$s, qui exécute %2$s.</string>
+    <string name="photos_copies_cost">Chaque copie pèse environ 60 Ko. Les photos existantes sont envoyées en Wi-Fi, ce qui peut prendre des heures ou des jours.</string>
+    <string name="photos_copies_no_model_yet">Votre gateway n’a pas encore de modèle de recherche d’images. Choisissez-en un dans Modèles.</string>
+    <string name="photos_copies_unsupported">Ce gateway ne peut pas rechercher d’images. Mettez-le à jour pour utiliser les petites copies.</string>
+    <string name="photos_copies_delete_body">Les nouvelles photos ne seront plus copiées. Si vous supprimez les copies, les photos resteront trouvables par leur texte, mais pas d’après ce qu’elles montrent. Si vous les conservez, elles restent consultables par la recherche.</string>
+    <string name="photos_copies_delete_now">Supprimer les petites copies</string>
+    <string name="photos_copies_delete_now_title">Supprimer les petites copies ?</string>
+    <string name="photos_copies_delete_now_body">Les photos resteront trouvables par leur texte, mais pas d’après ce qu’elles montrent.</string>
+    <string name="photos_copies_descriptions_stay">Les descriptions d’images déjà rédigées sont conservées.</string>
+    <string name="photos_copies_deletion_pending">Les petites copies seront supprimées dès que votre gateway sera joignable.</string>
+    <string name="photos_copies_stop_note">Cela inclut les petites copies. Pour les supprimer, désactivez d’abord « Trouver des photos d’après ce qu’elles montrent ».</string>
+    <string name="photos_copies_stop_note_off">Cela inclut les petites copies. Pour les supprimer, utilisez d’abord « Supprimer les petites copies ».</string>
+    <string name="photos_copies_wait_wifi">Les autres seront envoyées lorsque ce téléphone sera connecté en Wi-Fi.</string>
+    <string name="photos_copies_wait_storage">Votre gateway manque d’espace de stockage. L’envoi reprendra dès qu’il y aura de la place.</string>
+    <string name="photos_copies_wait_busy">Votre gateway est occupé. L’envoi reprendra dans un instant.</string>
+    <string name="photos_copies_wait_unreachable">Votre gateway est injoignable.</string>
+    <string name="photos_copies_wait_not_kept">Votre gateway est réglé pour ne pas conserver de petites copies des photos.</string>
+    <string name="photos_copies_older_on_wifi">Les photos plus anciennes sont envoyées en Wi-Fi.</string>
+    <string name="photos_how_it_works_without_copies">Les captures d’écran et les photos sont analysées sur ce téléphone, et le texte et les métadonnées extraits vont à votre gateway. Les originaux restent sur ce téléphone. Les noms de lieux peuvent utiliser le service de localisation du téléphone. La photothèque est traitée progressivement : captures d’écran, photos récentes, puis le reste.</string>
+    <plurals name="photos_copies_sent">
+        <item quantity="one">Petite copie envoyée depuis ce téléphone : %1$s sur %2$s</item>
+        <item quantity="other">Petites copies envoyées depuis ce téléphone : %1$s sur %2$s</item>
+    </plurals>
+    <plurals name="photos_copies_indexing">
+        <item quantity="one">Image consultable par la recherche sur votre gateway, toutes sources confondues : %1$s sur %2$s</item>
+        <item quantity="other">Images consultables par la recherche sur votre gateway, toutes sources confondues : %1$s sur %2$s</item>
+    </plurals>
+    <plurals name="photos_copies_ready">
+        <item quantity="one">%1$s image consultable par la recherche sur votre gateway, toutes sources confondues</item>
+        <item quantity="other">%1$s images consultables par la recherche sur votre gateway, toutes sources confondues</item>
+    </plurals>
+</resources>

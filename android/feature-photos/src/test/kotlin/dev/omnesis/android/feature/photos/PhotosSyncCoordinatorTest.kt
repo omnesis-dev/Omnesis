@@ -3,7 +3,9 @@
 
 package dev.omnesis.android.feature.photos
 
+import android.app.job.JobScheduler
 import android.content.ContentValues
+import android.content.Context
 import android.provider.MediaStore
 import androidx.test.core.app.ApplicationProvider
 import dev.omnesis.android.transport.RefusalPolicy
@@ -185,6 +187,23 @@ class PhotosSyncCoordinatorTest {
         advanceUntilIdle()
         assertEquals(0, server.requestCount)
         assertEquals(listOf("syncing", "error"), eventStates())
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `a session start watches for new photos again only while Photos is on`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val settings = PhotosSettings(InMemoryKeyValueStore())
+        val c = coordinator(settings, prepareSync = { error("no gateway in this test") })
+
+        PhotosIntegration(context, settings).launchInitialSync(c, this)
+        assertNull(scheduler.getPendingJob(PhotosMediaObserverJobService.JOB_ID))
+
+        settings.photosEnabled = true
+        PhotosIntegration(context, settings).launchInitialSync(c, this)
+        assertNotNull(scheduler.getPendingJob(PhotosMediaObserverJobService.JOB_ID))
+        advanceUntilIdle()
     }
 
     @Test
@@ -431,6 +450,33 @@ class PhotosSyncCoordinatorTest {
         val persisted = body(server.takeRequest())["cursor"]!!.jsonObject
         assertEquals(1L, persisted["accessGeneration"]!!.jsonPrimitive.content.toLong())
         assertEquals("RECENT", persisted["phase"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a photo older than the last one gone through is indexed once the owner adds it to a partial choice`() = runTest {
+        val settings = enabledSettings()
+        settings.observeAccess(PhotosAccess.LIMITED)
+        settings.observeSelection(listOf("9000"))
+        insertImage(1_000)
+        server.enqueue(
+            MockResponse().setBody(
+                """{"cursor":{"accessGeneration":${settings.accessGeneration},"phase":"STEADY","lastAssetDateAddedSec":9000,"lastAssetId":"9000"},"lastSyncedAt":"2026-07-05T12:00:00Z"}""",
+            ),
+        )
+        enqueueOk("""{"ingested":1,"rejected":[]}""")
+        enqueueOk()
+        val source = PhotosSource(ApplicationProvider.getApplicationContext<android.app.Application>().contentResolver) { _, _ -> PhotoAnalysisFragment() }
+
+        val result = coordinator(
+            settings,
+            hasFullAccess = false,
+            accessGeneration = { settings.accessGeneration },
+            prepareSync = { noticeChosenPhotos(PhotosAccess.LIMITED, settings, source) },
+        ).syncNow()
+
+        assertEquals(PhotosSyncCoordinator.SyncResult.Success(1), result)
+        // The stored state, the document and the cursor: a partial library never sends a deletion snapshot.
+        assertEquals(3, server.requestCount)
     }
 
     @Test

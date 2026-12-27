@@ -40,6 +40,7 @@ import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,6 +57,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -86,10 +89,15 @@ import dev.omnesis.android.transport.dto.SearchScoreBreakdown
 import dev.omnesis.android.transport.dto.SearchStageReport
 import dev.omnesis.android.transport.ws.DeviceSocket.ConnectionState
 import dev.omnesis.android.ui.common.PullToRefresh
+import dev.omnesis.android.ui.document.DocumentPictureThumbnail
+import dev.omnesis.android.ui.document.MatchedByImageBadge
+import dev.omnesis.android.ui.document.MatchedPictureThumbnail
+import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.docTypeLabel
 import dev.omnesis.android.ui.document.formatTimeAgo
 import dev.omnesis.android.ui.document.isFileLike
 import dev.omnesis.android.ui.document.sourceTypeFromId
+import java.text.NumberFormat
 
 @Composable
 fun SearchScreen(
@@ -117,6 +125,7 @@ fun SearchScreen(
         onClear = vm::onClear,
         guide = guide,
         onToggleSource = vm::toggleSource,
+        onImagesOnly = vm::showImagesOnly,
         onNarrow = vm::narrow,
         onOpenModels = onOpenModels,
         onOpenPerson = onOpenPerson,
@@ -145,6 +154,7 @@ fun SearchContent(
     onClear: () -> Unit = {},
     guide: SearchGuideState = SearchGuideState(),
     onToggleSource: (String) -> Unit = {},
+    onImagesOnly: (Boolean) -> Unit = {},
     onNarrow: (key: String, value: String) -> Unit = { _, _ -> },
     onOpenModels: () -> Unit = {},
     onOpenPerson: (id: String, name: String) -> Unit = { _, _ -> },
@@ -206,7 +216,8 @@ fun SearchContent(
 
                 is SearchViewModel.Status.Failed -> ErrorView(status.message, onRetry = onSearch)
 
-                is SearchViewModel.Status.Results ->
+                is SearchViewModel.Status.Results -> {
+                    ImageMatchBar(status.response, state.imagesOnly, onImagesOnly)
                     if (status.items.isEmpty()) {
                         NoResultsState(state.lastQuery)
                     } else {
@@ -223,6 +234,7 @@ fun SearchContent(
                             )
                         }
                     }
+                }
             }
         }
     }
@@ -311,6 +323,30 @@ private fun SearchField(
     }
 }
 
+/** How many pictures match when the top of the results shows fewer, and the way to see only those, then everything again. */
+@Composable
+private fun ImageMatchBar(response: SearchResponse?, imagesOnly: Boolean, onImagesOnly: (Boolean) -> Unit) {
+    val matches = picturesToOffer(response)
+    if (!imagesOnly && matches == null) return
+    val c = OmTheme.colors
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = OmSpacing.lg).testTag("search.imageMatches"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(OmSpacing.sm),
+    ) {
+        Text(
+            if (imagesOnly || matches == null) stringResource(R.string.search_pictures_only)
+            else pluralStringResource(R.plurals.search_pictures_match, matches, NumberFormat.getIntegerInstance().format(matches)),
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = { onImagesOnly(!imagesOnly) }) {
+            Text(stringResource(if (imagesOnly) R.string.search_pictures_show_all else R.string.search_pictures_show_only), color = c.accent)
+        }
+    }
+}
+
 @Composable
 private fun NoResultsState(lastQuery: String) {
     val c = OmTheme.colors
@@ -344,35 +380,38 @@ private fun ResultsList(
 ) {
     val facets = remember(items) { searchFacets(items) }
     val visibleContext = searchGraphPanelIds(items)
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
-    ) {
-        if (facets.isUseful) {
-            item(key = "search-facets") { SearchFacetRows(facets, catalog, onNarrow) }
-        }
-        itemsIndexed(items, key = { _, item -> item.documentId }) { idx, item ->
-            SearchResultRow(
-                item = if (item.documentId in visibleContext) item else item.copy(provenance = null),
-                catalog = catalog,
-                onClick = { onOpenDocument(item.documentId) },
-                onOpenDocument = onOpenDocument,
-                people = people[item.documentId],
-                onOpenPerson = onOpenPerson,
-                modifier = Modifier.testTag("search.result").padding(horizontal = OmSpacing.md, vertical = 10.dp),
-            )
-            if (idx < items.lastIndex) {
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = OmTheme.colors.borderLight,
-                    modifier = Modifier.padding(start = 44.dp, end = OmSpacing.md),
-                )
+    val related = remember(items) { items.filter { it.documentId in visibleContext }.flatMapTo(mutableSetOf(), ::searchGraphDocumentIds) }
+    PicturesFor(related) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
+        ) {
+            if (facets.isUseful) {
+                item(key = "search-facets") { SearchFacetRows(facets, catalog, onNarrow) }
             }
-        }
-        if (response != null) {
-            item {
-                Spacer(Modifier.height(OmSpacing.md))
-                SearchPipelineFooter(response)
+            itemsIndexed(items, key = { _, item -> item.documentId }) { idx, item ->
+                SearchResultRow(
+                    item = if (item.documentId in visibleContext) item else item.copy(provenance = null),
+                    catalog = catalog,
+                    onClick = { onOpenDocument(item.documentId) },
+                    onOpenDocument = onOpenDocument,
+                    people = people[item.documentId],
+                    onOpenPerson = onOpenPerson,
+                    modifier = Modifier.testTag("search.result").padding(horizontal = OmSpacing.md, vertical = 10.dp),
+                )
+                if (idx < items.lastIndex) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = OmTheme.colors.borderLight,
+                        modifier = Modifier.padding(start = 44.dp, end = OmSpacing.md),
+                    )
+                }
+            }
+            if (response != null) {
+                item {
+                    Spacer(Modifier.height(OmSpacing.md))
+                    SearchPipelineFooter(response)
+                }
             }
         }
     }
@@ -401,7 +440,7 @@ private fun SearchResultRow(
             size = 22.dp,
             modifier = Modifier.padding(top = 2.dp),
         )
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 item.title.ifBlank { "(untitled)" },
                 fontSize = 14.sp,
@@ -411,6 +450,7 @@ private fun SearchResultRow(
                 overflow = TextOverflow.Ellipsis,
             )
             MetaRow(item, catalog)
+            if (item.imageMatch) MatchedByImageBadge()
             if (item.chunkText.isNotBlank()) {
                 Text(
                     snippet(item.chunkText),
@@ -426,6 +466,8 @@ private fun SearchResultRow(
                 ScoreBreakdownStrip(it, Modifier.padding(top = 2.dp))
             }
         }
+        val pictureModifier = Modifier.padding(top = 2.dp)
+        if (item.imageMatch) MatchedPictureThumbnail(item.preview, pictureModifier) else DocumentPictureThumbnail(item.preview, pictureModifier)
     }
 }
 
@@ -483,6 +525,7 @@ private fun ScoreBreakdownStrip(breakdown: SearchScoreBreakdown, modifier: Modif
     val chips = buildList {
         breakdown.bm25Rank?.let { add("bm25" to ChipValue("#$it", false)) }
         breakdown.vectorRank?.let { add("vec" to ChipValue("#$it", false)) }
+        breakdown.imageRank?.let { add("img" to ChipValue("#$it", false)) }
         breakdown.rrfScore?.let { add("rrf" to ChipValue(fmt(it, 4), false)) }
         breakdown.rankBonus?.takeIf { it != 0.0 }?.let { add("rankBonus" to ChipValue(fmt(it, 3, signed = true), false)) }
         breakdown.typeBoost?.takeIf { it != 0.0 }?.let { add("typeBoost" to ChipValue(fmt(it, 3, signed = true), false)) }
@@ -567,6 +610,7 @@ private fun SearchPipelineFooter(response: SearchResponse) {
             Section("STAGES") {
                 stages.bm25?.let { StageRow("bm25", it) }
                 stages.vector?.let { StageRow("vector", it) }
+                stages.image?.let { StageRow("image", it) }
                 stages.fusion?.let { StageRow("fusion", it) }
                 stages.boost?.let { StageRow("boost", it) }
                 stages.refCount?.let { StageRow("refCount", it) }

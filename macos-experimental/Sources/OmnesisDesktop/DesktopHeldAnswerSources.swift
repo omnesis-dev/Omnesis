@@ -19,13 +19,16 @@ struct DesktopHeldAnswerSources: View {
                 }
             }
         }
+        .documentPictures(for: citations.compactMap(pictureId))
         .accessibilityIdentifier("held-answer-sources")
     }
 
     private func row(_ citation: AnswerCitation) -> some View {
         let source = store.sourceIdentity(type: citation.sourceType)
         return HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
-            DesktopIdentityIcon(art: source.art, size: 20).accessibilityHidden(true)
+            DesktopDocumentIcon(documentId: pictureId(citation), size: 20, pictureSize: 34) {
+                DesktopIdentityIcon(art: source.art, size: 20)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(shown(citation.title) ?? "Untitled").font(DesktopDesignTokens.Typography.body.weight(.medium))
                 Text([source.name, privacyCitationDate(citation.timestamp)].compactMap { $0 }.joined(separator: " · "))
@@ -39,6 +42,11 @@ struct DesktopHeldAnswerSources: View {
         }
         .padding(DesktopDesignTokens.Space.medium)
         .accessibilityElement(children: .combine)
+    }
+
+    /// The document whose picture may stand beside the row: none when its title is not shared.
+    private func pictureId(_ citation: AnswerCitation) -> String? {
+        shown(citation.title) == nil ? nil : citation.documentId
     }
 
     private func shown(_ value: String?) -> String? {

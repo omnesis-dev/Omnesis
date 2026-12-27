@@ -62,6 +62,7 @@ struct DesktopSourceSettingsView: View {
     @State private var confirmRemoval = false
     @State private var confirmDetach = false
     @State private var resyncing = false
+    @State private var contentPasses = DesktopContentPassesModel()
     @State private var movingHost: DesktopDescriptor.Host?
     @State private var repairing: DesktopSourceRepair?
     /// A computer that has something to ask before it can collect this source too.
@@ -122,6 +123,9 @@ struct DesktopSourceSettingsView: View {
             }
             await keepLoaded()
         }
+        .task(id: confirmed.isWorking("resync")) {
+            if !confirmed.isWorking("resync") { await contentPasses.follow(flow.sourceId, in: store) }
+        }
         .task(id: recentItemsKey) {
             if !recentItemsKey.away { await loadRecent() }
         }
@@ -135,17 +139,24 @@ struct DesktopSourceSettingsView: View {
             Button("Remove", role: .destructive) { confirmed.run("remove") { try await flowAction { await flow.removeSource() } } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Omnesis stops collecting it and deletes what it collected, on every computer. Your original accounts and files are not touched.")
+            Text(
+                "Omnesis stops collecting it and deletes what it collected, on every computer. Your original accounts and files are not touched."
+            )
         }
-        .confirmationDialog("Read \(name) again?", isPresented: $resyncing, presenting: source) { source in
-            DesktopSourceResyncButtons(source: source, name: name) { mode in
-                confirmed.run("resync") { try await library { try await $0.perform { _ = try await $0.admin.resyncSource(sourceId: source.id, mode: mode) } } }
+        .sheet(isPresented: $resyncing) {
+            if let source {
+                DesktopSourceResyncSheet(source: source, name: name) { choice in
+                    confirmed.run("resync") { try await library { try await $0.perform { try await choice.start(
+                        sourceId: source.id,
+                        admin: $0.admin
+                    ) } } }
+                }
             }
-        } message: { source in
-            Text(DesktopSourceResyncButtons.message(source: source, name: name))
         }
         .confirmationDialog("Stop collecting on \(deviceName(flow.selectedDeviceId))?", isPresented: $confirmDetach) {
-            Button("Disconnect", role: .destructive) { confirmed.run("detach") { try await flowAction { await flow.detachSelectedDevice() } } }
+            Button("Disconnect", role: .destructive) {
+                confirmed.run("detach") { try await flowAction { await flow.detachSelectedDevice() } }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(source?.multiDeviceMode == "partitioned"
@@ -205,6 +216,9 @@ struct DesktopSourceSettingsView: View {
         } else if let source {
             hero(source)
             stats(source)
+            if !contentPasses.open.isEmpty {
+                DesktopSourceContentPasses(sourceId: source.id, name: name, model: contentPasses)
+            }
             if let error = flow.error, flow.snapshot != nil {
                 DesktopStatusCard(kind: .failed, title: "That didn’t work", message: error)
                     .accessibilityIdentifier("source-settings-error")
@@ -278,7 +292,12 @@ extension DesktopSourceSettingsView {
                     .accessibilityIdentifier("source-settings-fix")
             }
         case .signIn(let device) where flow.descriptor != nil:
-            DesktopStatusCard(kind: .attention, title: "Sign in to \(name) again", message: "Omnesis can’t collect until you do.", icon: icon) {
+            DesktopStatusCard(
+                kind: .attention,
+                title: "Sign in to \(name) again",
+                message: "Omnesis can’t collect until you do.",
+                icon: icon
+            ) {
                 Button("Sign in again") { repairing = DesktopSourceRepair(source: source, deviceId: device) }
                     .buttonStyle(DesktopButtonStyle(primary: true)).accessibilityIdentifier("source-settings-fix")
             }
@@ -289,7 +308,7 @@ extension DesktopSourceSettingsView {
                 problem: problem, device: problem?.deviceId.map(deviceName), name: name,
                 icon: icon, attention: status?.kind == .attention, overview: false
             ) { EmptyView() }
-            .accessibilityIdentifier("source-settings-problem")
+                .accessibilityIdentifier("source-settings-problem")
         case nil:
             if policy(source).historical {
                 DesktopStatusCard(
@@ -344,8 +363,11 @@ extension DesktopSourceSettingsView {
             DesktopRowList(items: recent) { document in
                 DesktopListRow(
                     title: document.title.isEmpty ? "Untitled" : document.title,
-                    detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt).map { DesktopSourceText.relative($0) },
-                    action: { navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil))) }
+                    detail: DesktopSourceText.date(document.sourceUpdatedAt ?? document.sourceCreatedAt)
+                        .map { DesktopSourceText.relative($0) },
+                    action: {
+                        navigator?.open(.document(DesktopDocumentSelection(id: document.id, title: document.title, originalURL: nil)))
+                    }
                 ) {
                     DesktopPreviewThumbnail(preview: document.preview, context: store.apiContext) { EmptyView() }
                 }.accessibilityIdentifier("source-recent-\(document.id)")
@@ -421,7 +443,11 @@ extension DesktopSourceSettingsView {
                                     .accessibilityIdentifier("source-settings-move-\(host.id)")
                             }
                             if detachable.contains(flow.selectedDeviceId) {
-                                Button(confirmed.isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…", role: .destructive) {
+                                Button(
+                                    confirmed
+                                        .isWorking("detach") ? "Stopping…" : "Stop collecting on \(deviceName(flow.selectedDeviceId))…",
+                                    role: .destructive
+                                ) {
                                     confirmDetach = true
                                 }
                                 .disabled(flow.busy || confirmed.isWorking("detach"))
@@ -478,7 +504,8 @@ extension DesktopSourceSettingsView {
                     DesktopFlowLayout(spacing: DesktopDesignTokens.Space.small) {
                         if menu.canCollectNow {
                             DesktopActionButton(
-                                title: "Collect now", workingTitle: "Collecting…", doneTitle: "Collection started", systemImage: "arrow.clockwise"
+                                title: "Collect now", workingTitle: "Collecting…", doneTitle: "Collection started",
+                                systemImage: "arrow.clockwise"
                             ) {
                                 try await library { try await $0.mutateSourceCollection(source.id, sync: true) }
                             }
@@ -491,19 +518,25 @@ extension DesktopSourceSettingsView {
                             .accessibilityIdentifier("source-settings-pause")
                         }
                         if menu.canReadAgain {
-                            Button(confirmed.isWorking("resync") ? "Starting…" : "Read everything again…", systemImage: "arrow.triangle.2.circlepath") {
+                            Button(
+                                confirmed.isWorking("resync") ? "Starting…" : "Read everything again…",
+                                systemImage: "arrow.triangle.2.circlepath"
+                            ) {
                                 resyncing = true
                             }
                             .disabled(confirmed.isWorking("resync"))
+                            .accessibilityIdentifier("source-settings-read-again")
                         }
                         if nextSetup(menu) == .account {
                             Button(DesktopNextSetup.account.title, systemImage: "plus") { settingUp = true }
                                 .accessibilityIdentifier("source-settings-another-account")
                         }
                     }
-                    Button(confirmed.isWorking("remove") ? "Removing…" : "Remove…", systemImage: "trash", role: .destructive) { confirmRemoval = true }
-                        .disabled(flow.busy || flow.snapshot == nil || confirmed.isWorking("remove"))
-                        .accessibilityIdentifier("source-settings-remove")
+                    Button(confirmed.isWorking("remove") ? "Removing…" : "Remove…", systemImage: "trash", role: .destructive) {
+                        confirmRemoval = true
+                    }
+                    .disabled(flow.busy || flow.snapshot == nil || confirmed.isWorking("remove"))
+                    .accessibilityIdentifier("source-settings-remove")
                 }
                 confirmedPhase
             }
@@ -511,13 +544,13 @@ extension DesktopSourceSettingsView {
     }
 
     /// The outcome of a confirmed action, said under the actions that started it.
-    @ViewBuilder private var confirmedPhase: some View {
+    private var confirmedPhase: some View {
         ForEach(["resync", "detach", "remove"], id: \.self) { key in
             switch confirmed.phase(key) {
             case .done:
                 Label(key == "resync" ? "Omnesis is reading \(name) again." : "Done.", systemImage: "checkmark.circle")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.success)
-            case let .failed(message):
+            case .failed(let message):
                 Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.danger)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("source-settings-action-error")
             case .idle, .working:
@@ -617,7 +650,12 @@ extension DesktopSourceSettingsView {
     }
 
     private func deviceSymbol(_ id: String) -> String {
-        DesktopDeviceIcon.symbol(kind: devices.first(where: { $0.id == id })?.kind, name: deviceName(id), thisMac: id == localId, laptop: store.serverPower.observation?.laptop)
+        DesktopDeviceIcon.symbol(
+            kind: devices.first(where: { $0.id == id })?.kind,
+            name: deviceName(id),
+            thisMac: id == localId,
+            laptop: store.serverPower.observation?.laptop
+        )
     }
 
     private func sharedBinding(_ name: String) -> Binding<String> {
@@ -686,6 +724,11 @@ struct DesktopSourceMoveConfirmation: View {
     }
 
     private var targetName: String {
-        DesktopSourceText.computer(flow.deviceId, devices: store.devices, localId: flow.api.connection.collectorDeviceId, hosts: flow.descriptor.devices ?? [])
+        DesktopSourceText.computer(
+            flow.deviceId,
+            devices: store.devices,
+            localId: flow.api.connection.collectorDeviceId,
+            hosts: flow.descriptor.devices ?? []
+        )
     }
 }

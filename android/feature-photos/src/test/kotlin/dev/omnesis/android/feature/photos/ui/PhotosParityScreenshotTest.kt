@@ -11,11 +11,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import com.github.takahirom.roborazzi.captureRoboImage
+import dev.omnesis.android.designsystem.components.StopContributingDialog
 import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.feature.photos.PhotoCopyProgress
+import dev.omnesis.android.feature.photos.PhotoCopyWait
 import dev.omnesis.android.feature.photos.PhotosSyncCoordinator
+import dev.omnesis.android.feature.photos.R
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.SourceSyncStatus
 import dev.omnesis.android.feature.photos.PhotosAccess
 import org.junit.Test
@@ -279,4 +285,103 @@ class PhotosParityScreenshotTest {
         capture("photos_settings_progress_starting_light", dark = false) {
             section(enabledState().copy(lastResult = null, pass = SyncPassProgress()))()
         }
+
+    // --- "Find photos by what they show" ---
+
+    /** The manage page as a phone shows it, so the setting is seen among its neighbours. */
+    private fun copies(name: String, dark: Boolean, state: PhotosViewModel.UiState) =
+        capture(name, dark) { section(state, showDetails = true)() }
+
+    private val embedder = "studio/vision-embed-1"
+
+    private val noModel = ImageSearchStatus("off")
+
+    private val ready = ImageSearchStatus("ready", model = embedder, images = 8_264, embedded = 8_264)
+
+    private val indexing = ImageSearchStatus("indexing", model = embedder, images = 3_410, embedded = 1_876)
+
+    private fun copiesOff(status: ImageSearchStatus? = ready) = enabledState().copy(imageSearch = status, gatewayReachable = true)
+
+    private fun copiesOn(status: ImageSearchStatus?, progress: PhotoCopyProgress?) =
+        copiesOff(status).copy(copiesEnabled = true, copiesMayExist = progress != null, copyProgress = progress)
+
+    private val underWay = PhotoCopyProgress(sent = 1_240, total = 5_787)
+
+    @Test
+    fun copies_off_light() = copies("photos_copies_off_light", dark = false, copiesOff())
+
+    @Test
+    fun copies_off_no_model_dark() = copies("photos_copies_off_no_model_dark", dark = true, copiesOff(noModel))
+
+    @Test
+    fun copies_off_left_behind_light() =
+        copies("photos_copies_off_left_behind_light", dark = false, copiesOff().copy(copiesMayExist = true))
+
+    @Test
+    fun copies_deletion_pending_dark() = copies(
+        "photos_copies_deletion_pending_dark", dark = true,
+        copiesOff().copy(copiesMayExist = true, copiesDeletionPending = true),
+    )
+
+    @Test
+    fun copies_photos_off_left_behind_light() = copies(
+        "photos_copies_photos_off_left_behind_light", dark = false,
+        PhotosViewModel.UiState(imageSearch = ready, copiesMayExist = true),
+    )
+
+    @Test
+    fun copies_just_on_light() = copies("photos_copies_just_on_light", dark = false, copiesOn(ready.copy(images = 0, embedded = 0), null))
+
+    @Test
+    fun copies_sending_dark() = copies("photos_copies_sending_dark", dark = true, copiesOn(indexing, underWay))
+
+    @Test
+    fun copies_sending_light() = copies("photos_copies_sending_light", dark = false, copiesOn(indexing, underWay))
+
+    @Test
+    fun copies_waiting_wifi_light() =
+        copies("photos_copies_waiting_wifi_light", dark = false, copiesOn(indexing, underWay.copy(wait = PhotoCopyWait.WIFI)))
+
+    @Test
+    @Config(sdk = [34], qualifiers = "fr-w411dp-h891dp-xxhdpi")
+    fun copies_waiting_wifi_french() =
+        copies("photos_copies_waiting_wifi_french", dark = true, copiesOn(indexing, underWay.copy(wait = PhotoCopyWait.WIFI)))
+
+    @Test
+    fun copies_low_storage_dark() =
+        copies("photos_copies_low_storage_dark", dark = true, copiesOn(ready, underWay.copy(wait = PhotoCopyWait.STORAGE)))
+
+    @Test
+    fun copies_unreachable_light() =
+        copies("photos_copies_unreachable_light", dark = false, copiesOn(indexing, underWay).copy(gatewayReachable = false))
+
+    @Test
+    fun copies_no_model_light() = copies("photos_copies_no_model_light", dark = false, copiesOn(noModel, underWay))
+
+    @Test
+    fun copies_done_remote_light() = copies(
+        "photos_copies_done_remote_light", dark = false,
+        copiesOn(ready.copy(remote = true, recipient = "api.northstar.example"), PhotoCopyProgress(5_787, 5_787)),
+    )
+
+    @Test
+    fun copies_old_gateway_light() = copies("photos_copies_old_gateway_light", dark = false, copiesOff(status = null))
+
+    @Test
+    fun copies_delete_dialog_light() = capture("photos_copies_delete_dialog_light", dark = false) { TurnOffCopiesDialog(false, {}, {}, {}) }
+
+    @Test
+    fun copies_delete_dialog_dark() = capture("photos_copies_delete_dialog_dark", dark = true) { TurnOffCopiesDialog(false, {}, {}, {}) }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "de-w411dp-h891dp-xxhdpi")
+    fun copies_delete_dialog_german() = capture("photos_copies_delete_dialog_german", dark = false) { TurnOffCopiesDialog(false, {}, {}, {}) }
+
+    @Test
+    fun copies_delete_now_dialog_light() = capture("photos_copies_delete_now_dialog_light", dark = false) { DeleteCopiesDialog(false, {}, {}) }
+
+    @Test
+    fun copies_stop_dialog_dark() = capture("photos_copies_stop_dialog_dark", dark = true) {
+        StopContributingDialog(onConfirm = {}, onDismiss = {}, note = stringResource(R.string.photos_copies_stop_note))
+    }
 }

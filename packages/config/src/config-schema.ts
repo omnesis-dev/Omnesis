@@ -249,6 +249,19 @@ const searchTemporal = z
   })
   .strict();
 
+const searchImage = z
+  .object({
+    weight: z
+      .number()
+      .min(0)
+      .max(10)
+      .describe(
+        "RRF weight of the image lane's list — documents whose picture shows what the query describes — relative to bm25Weight and vectorWeight. Runs only while an image search model is assigned; 0 leaves pictures out of results. Default 2.",
+      )
+      .optional(),
+  })
+  .strict();
+
 const searchVector = z
   .object({
     filteredMinSimilarity: z
@@ -626,6 +639,7 @@ const search = z
       .describe("Reader threads that share a search's disk reads.")
       .optional(),
     temporal: searchTemporal.describe("Temporal-lane tunables.").optional(),
+    image: searchImage.describe("Image-lane tunables.").optional(),
     bm25: searchBm25.describe("BM25-stage tunables.").optional(),
     lexicalIndex: searchLexicalIndex
       .describe("In-memory keyword index tunables, beside bm25.memoryIndex.")
@@ -2461,7 +2475,7 @@ const sourceSettings = z
     documentPreviews: z
       .boolean()
       .describe(
-        "Save a preview image (a thumbnail) of each document that has one, for a source that makes them. Turning it off keeps the previews already saved.",
+        "Keep a small copy of each picture on the gateway, for a source that makes them: it is shown with the document, and image search reads it. Turning it off keeps the copies already saved.",
       )
       .optional(),
     /**
@@ -3877,6 +3891,8 @@ function withoutRetiredRoles(input: unknown): unknown {
 const inferenceModelSettingsObject = z
   .object({
     embedder: modelSettingsEntry.optional(),
+    "image-embedder": modelSettingsEntry.optional(),
+    "image-captioner": modelSettingsEntry.optional(),
     agent: modelSettingsEntry.optional(),
     "privacy-reviewer": modelSettingsEntry.optional(),
     transcriber: modelSettingsEntry.optional(),
@@ -3893,6 +3909,13 @@ const inferenceModelSettings = z.preprocess(withoutRetiredRoles, inferenceModelS
 const inferenceAssignmentsObject = z
   .object({
     embedder: assignmentValue.optional(),
+    // Image search: "<httpBackend>/<model>", a model that embeds pictures and
+    // words in one space. Never assigned by default; independent of `embedder`.
+    "image-embedder": assignmentValue.optional(),
+    // Image descriptions: a chat model that reads pictures, as
+    // "<httpBackend>/<model>", "codex/<model>", "claude-code/<model>" or
+    // "anthropic/<model>". Never assigned by default.
+    "image-captioner": assignmentValue.optional(),
     agent: assignmentValue.optional(),
     // Optional override. Omission and null both follow the Agent model.
     "privacy-reviewer": assignmentValue.optional(),
@@ -4076,6 +4099,18 @@ const backendKey = z
     message: "Backend name cannot be 'local', 'anthropic', 'codex', 'replay', or contain '/'",
   });
 
+// Image descriptions: what the `image-captioner` model is asked to read.
+const imageCaptionsSettings = z
+  .object({
+    describeExisting: z
+      .boolean()
+      .describe(
+        "Describe the pictures the gateway already keeps when a model is assigned to Image descriptions. On by default; set false to describe only pictures whose small copy arrives after the assignment.",
+      )
+      .optional(),
+  })
+  .strict();
+
 const transcriptionVocabularySettings = z
   .object({
     enabled: z
@@ -4249,6 +4284,7 @@ const inference = z
     dictation: dictationSettings.optional(),
     recordings: recordingsSettings.optional(),
     transcriptionVocabulary: transcriptionVocabularySettings.optional(),
+    imageCaptions: imageCaptionsSettings.optional(),
   })
   .strict()
   .superRefine((value, ctx) => {

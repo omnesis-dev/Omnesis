@@ -187,3 +187,13 @@ it("never folds the visible result into a same-named document", () => {
   expect(proseText(host)).toContain("This document");
   expect(proseText(host)).toContain("image001.png");
 });
+it("shows the picture of a linked document that has one, and the source's icon otherwise", () => {
+  mount(
+    { copies: [root, copy], paths: [] },
+    "root",
+    { copy: { title: "Agreement attachment", source_id: "example-mail:account", preview: { url: "/documents/copy/preview", contentType: "image/jpeg", width: 8, height: 6 } } },
+  );
+  expect(host.querySelector(".search-graph-document-icon img.document-icon-picture").getAttribute("src")).toBe("/documents/copy/preview");
+  mount({ copies: [root, copy], paths: [] });
+  expect(host.querySelector(".search-graph-document-icon img.document-icon-picture")).toBeNull();
+});

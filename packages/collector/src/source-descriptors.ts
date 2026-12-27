@@ -9,6 +9,7 @@ import {
   isDrivenByHost,
   mergeContractDeclarations,
   resolveOutputRevision,
+  resyncContentsOf,
   resolveProvider,
   memberScopedParamNames,
   settingSpecsFor,
@@ -59,6 +60,7 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     // Normalized: this collector speaks the settings contract, so "not
     // declared" means the source reads none, not that nothing was said.
     readsAttachments: def.readsAttachments === true,
+    resyncContents: resyncContentsOf(def),
     maxAgeApplies: def.maxAgeApplies,
     selfIdentity: def.selfIdentity,
     unitName: def.unitName,
@@ -165,6 +167,7 @@ function providerSourceToDescriptor(
     // Normalized: this collector speaks the settings contract, so "not
     // declared" means the source reads none, not that nothing was said.
     readsAttachments: sourceDef.readsAttachments === true,
+    resyncContents: resyncContentsOf(sourceDef),
     maxAgeApplies: sourceDef.maxAgeApplies,
     selfIdentity: sourceDef.selfIdentity,
     unitName: sourceDef.unitName,

@@ -4,7 +4,8 @@
 import { html } from "htm/preact";
 import { nestProvenanceLines, provenanceLines } from "../lib/search-provenance.js";
 import { t } from "../lib/i18n.js";
-import { docHref, sourceLabel, sourceIcon } from "../lib/format.js";
+import { docHref, sourceLabel } from "../lib/format.js";
+import { DocumentIcon } from "./document-icon.js";
 
 const COPY_REFERENCE_LIMIT = 5;
 
@@ -21,7 +22,7 @@ export function SearchProvenance({ provenance, documents = {}, panelId, resultDo
   ]);
   for (const id of ids) {
     const doc = documents[id];
-    byId.set(id, { documentId: id, title: doc?.title, sourceId: doc?.source_id });
+    byId.set(id, { documentId: id, title: doc?.title, sourceId: doc?.source_id, preview: doc?.preview });
   }
   for (const copy of provenance.copies || []) byId.set(copy.documentId, { ...byId.get(copy.documentId), ...copy });
   // The visible result is "This document", never a same-named copy to fold away.
@@ -50,5 +51,5 @@ export function SearchProvenance({ provenance, documents = {}, panelId, resultDo
 
 /** Icon and title share one portal link; the icon stays vertically centered. */
 function GraphDocumentLink({ document }) {
-  return html`<a class="search-graph-document" href=${docHref(document)} title=${sourceLabel(document.sourceId)}><span class="search-graph-document-icon" aria-hidden="true">${sourceIcon(document.sourceId, { size: 14 })}</span><span class="search-graph-document-title">${document.title || t("content.provenance.untitledDoc")}</span></a>`;
+  return html`<a class="search-graph-document" href=${docHref(document)} title=${sourceLabel(document.sourceId)}><span class="search-graph-document-icon" aria-hidden="true"><${DocumentIcon} sourceId=${document.sourceId} preview=${document.preview ?? null} size=${14} /></span><span class="search-graph-document-title">${document.title || t("content.provenance.untitledDoc")}</span></a>`;
 }

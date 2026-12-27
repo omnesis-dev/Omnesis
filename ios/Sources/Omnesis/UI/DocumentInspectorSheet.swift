@@ -111,6 +111,9 @@ struct DocumentInspectorSheet: View {
                                     onLoadMoreInbound: onLoadMoreInbound,
                                     onLoadMoreNearDupes: onLoadMoreNearDupes
                                 )
+                                .environment(\.documentPictures, DocumentPictures(
+                                    outbound: refs?.outbound ?? [], inbound: refs?.inbound ?? [], similar: nearDupes?.edges ?? []
+                                ))
                             case .timeline:
                                 EmptyView()
                             }
@@ -159,6 +162,7 @@ private struct TimelinePane: View {
     @State private var trail: DocumentEventTrail?
     @State private var loading = true
     @State private var loadError: Error?
+    @State private var pictures = DocumentPictures()
     /// Document tapped on the Timeline. The inspector hosts its own
     /// `NavigationStack`, so tapped documents push onto it.
     @State private var pushDocId: String?
@@ -202,6 +206,7 @@ private struct TimelinePane: View {
             .padding(.bottom, Theme.Spacing.lg)
         }
         .environment(\.openTrailDocument) { pushDocId = $0 }
+        .environment(\.documentPictures, pictures)
         .navigationDestination(item: $pushDocId) { id in
             DocumentDetailView(documentId: id)
         }
@@ -251,7 +256,11 @@ private struct TimelinePane: View {
         loading = true
         loadError = nil
         do {
-            trail = try await client.documentTrail(documentId)
+            let loaded = try await client.documentTrail(documentId)
+            // Before the rows show, so none grows under the reader; it stands without them.
+            let shown = loaded.events.pictureDocumentIds(related: true).sorted()
+            pictures = await (try? client.documentPictures(ids: shown, described: true)) ?? pictures
+            trail = loaded
             loadError = nil
         } catch {
             loadError = error
@@ -562,7 +571,7 @@ private struct GraphPane: View {
         ) {
             VStack(spacing: 0) {
                 ForEach(outboundRefs) { ref in
-                    OutboundDocGraphRow(ref: ref)
+                    LinkedDocumentRow(ref, store: store)
                 }
             }
         }
@@ -577,7 +586,7 @@ private struct GraphPane: View {
         ) {
             VStack(spacing: 0) {
                 ForEach(inboundRefs) { ref in
-                    InboundDocGraphRow(ref: ref)
+                    LinkedDocumentRow(ref, store: store)
                 }
                 ListPagingFooter(
                     state: inboundPaging,
@@ -597,7 +606,7 @@ private struct GraphPane: View {
         ) {
             VStack(spacing: 0) {
                 ForEach(edges) { edge in
-                    NearDupGraphRow(edge: edge)
+                    LinkedDocumentRow(edge, store: store)
                 }
                 ListPagingFooter(
                     state: nearDupesPaging,
@@ -768,146 +777,6 @@ private struct AttachmentGraphRow: View {
         let formatter = ByteCountFormatter()
         formatter.countStyle = .file
         return formatter.string(fromByteCount: n)
-    }
-}
-
-@available(iOS 17.0, *)
-private struct OutboundDocGraphRow: View {
-    @Environment(AppStore.self) private var store
-    let ref: OutboundRef
-
-    private func wrap(@ViewBuilder content: () -> some View) -> some View {
-        NavigationLink {
-            DocumentDetailView(
-                documentId: ref.targetDocId ?? "",
-                presetTitle: ref.targetTitle
-            )
-        } label: { content() }.buttonStyle(.plain)
-    }
-
-    var body: some View {
-        wrap {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text((ref.targetTitle?.isEmpty == false ? ref.targetTitle! : "(untitled)"))
-                        .scaledFont(size: 13, weight: .medium)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Theme.textMuted)
-                }
-                let parts = subParts
-                if !parts.isEmpty {
-                    Text(parts.joined(separator: " · "))
-                        .scaledFont(size: 10)
-                        .foregroundStyle(Theme.textMuted)
-                }
-            }
-            .padding(.vertical, 8)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.borderLight).frame(height: 1)
-            }
-            .contentShape(Rectangle())
-        }
-        .disabled(ref.targetDocId == nil)
-    }
-
-    private var subParts: [String] {
-        var parts: [String] = []
-        if let s = ref.targetSourceId {
-            parts.append(store.sourceDisplayName(forType: sourceTypeFromId(s)))
-        }
-        if ref.linkType != "references", ref.linkType != "url" {
-            parts.append(ref.linkType)
-        }
-        return parts
-    }
-}
-
-@available(iOS 17.0, *)
-private struct InboundDocGraphRow: View {
-    @Environment(AppStore.self) private var store
-    let ref: InboundRef
-
-    private func wrap(@ViewBuilder content: () -> some View) -> some View {
-        NavigationLink {
-            DocumentDetailView(
-                documentId: ref.sourceDocId,
-                presetTitle: ref.sourceTitle
-            )
-        } label: { content() }.buttonStyle(.plain)
-    }
-
-    var body: some View {
-        wrap {
-            HStack(spacing: 10) {
-                SourceIconView(sourceId: ref.sourceSourceId, store: store, size: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(ref.sourceTitle.isEmpty ? "(untitled)" : ref.sourceTitle)
-                        .scaledFont(size: 13, weight: .medium)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(store.sourceDisplayName(forType: sourceTypeFromId(ref.sourceSourceId)))
-                        .scaledFont(size: 10)
-                        .foregroundStyle(Theme.textMuted)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
-            }
-            .padding(.vertical, 8)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.borderLight).frame(height: 1)
-            }
-            .contentShape(Rectangle())
-        }
-    }
-}
-
-@available(iOS 17.0, *)
-private struct NearDupGraphRow: View {
-    @Environment(AppStore.self) private var store
-    let edge: NearDupEdge
-
-    private func wrap(@ViewBuilder content: () -> some View) -> some View {
-        NavigationLink {
-            DocumentDetailView(documentId: edge.otherDocId, presetTitle: edge.otherTitle)
-        } label: { content() }.buttonStyle(.plain)
-    }
-
-    var body: some View {
-        wrap {
-            HStack(spacing: 10) {
-                SourceIconView(sourceId: edge.otherSourceId, store: store, size: 20)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(edge.otherTitle.isEmpty ? "(untitled)" : edge.otherTitle)
-                        .scaledFont(size: 13, weight: .medium)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Text(store.sourceDisplayName(forType: sourceTypeFromId(edge.otherSourceId)))
-                        .scaledFont(size: 10)
-                        .foregroundStyle(Theme.textMuted)
-                }
-                Spacer()
-                Text("\(Int((edge.jaccard * 100).rounded()))%")
-                    .scaledFont(size: 11, weight: .semibold)
-                    .foregroundStyle(Theme.accent)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
-            }
-            .padding(.vertical, 8)
-            .overlay(alignment: .bottom) {
-                Rectangle().fill(Theme.borderLight).frame(height: 1)
-            }
-            .contentShape(Rectangle())
-        }
     }
 }
 

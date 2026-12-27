@@ -19,6 +19,7 @@
 @import url("compact-source-summary.css");
 @import url("document-access.css");
 @import url("document-items.css");
+@import url("image-search.css");
 
 /* Omnesis portal — shared component styles. Theme roles live in tokens.css. */
 
@@ -2438,8 +2439,11 @@ a:hover { text-decoration: underline; }
 .preview-thumb {
   display: block;
   object-fit: cover;
-  object-position: center top;
   background: var(--bg-tertiary);
+}
+/* A web page begins at its top; a photo's subject is in the middle. */
+.preview-thumb-page {
+  object-position: center top;
 }
 
 /* The files a document carries, as a row of tiles above its text. */
@@ -10217,6 +10221,26 @@ div.source-activity-popover-link:hover {
   color: var(--text-secondary);
 }
 
+.source-content-pass {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.source-content-pass strong {
+  font-weight: 600;
+}
+
+.source-content-pass small {
+  display: block;
+  font-size: inherit;
+}
+
 /* Member picker modal — the device list between title and actions. */
 .member-picker-list {
   display: flex;
@@ -10348,12 +10372,14 @@ div.source-activity-popover-link:hover {
   padding: 2px 8px;
   font-size: 10px;
 }
-.sources-actions-v2 .btn-tiny.danger {
+.sources-actions-v2 .btn-tiny.danger,
+.image-search-copies .btn-tiny.danger {
   background: transparent;
   color: var(--danger);
   border-color: rgba(248, 81, 73, 0.4);
 }
-.sources-actions-v2 .btn-tiny.danger:hover {
+.sources-actions-v2 .btn-tiny.danger:hover,
+.image-search-copies .btn-tiny.danger:hover {
   background: var(--action-danger);
   color: var(--on-danger);
   border-color: var(--danger);
@@ -14700,7 +14726,7 @@ div.source-activity-popover-link:hover {
   font-size: 13px;
   color: var(--text-muted);
 }
-.cap-detail-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.cap-detail-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 .cap-detail-hint {
   padding: 10px 14px;
   border-radius: 8px;
@@ -19986,6 +20012,11 @@ a.shared-item-main:hover { color: var(--text-link); text-decoration: none; }
   height: 38px;
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
+}
+.shared-item-picture {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
 }
 .shared-download { width: 28px; height: 28px; border-radius: var(--radius-md); }
 .shared-download:hover { background: var(--bg-hover); }

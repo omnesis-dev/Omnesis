@@ -20,6 +20,7 @@ import { sourceIcon, sourceLabel, timeAgo, docTypeLabel } from "../lib/format.js
 import { DataTable } from "../components/data-table.js";
 import { PeopleBubbles } from "../components/people-bubbles.js";
 import { PreviewThumbnail, previewSrc } from "../components/document-preview.js";
+import { repeatsTitle } from "../lib/snippet.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { LoadMore } from "../components/load-more.js";
 import { SourcePageActions } from "../components/source-page-actions.js";
@@ -241,10 +242,12 @@ export function DocumentList({ documents, peopleByDoc, onRequestDelete, manageDa
             class="source-recent-item"
             onClick=${() => navigate("/portal/doc/" + encodeURIComponent(doc.id))}
           >
-            <${PreviewThumbnail} preview=${doc.preview} className="source-recent-item-thumb" fallback=${thumbSlot} />
+            <${PreviewThumbnail} preview=${doc.preview} documentType=${doc.documentType} className="source-recent-item-thumb" fallback=${thumbSlot} />
             <div class="source-recent-item-main">
               <span class="source-recent-item-title">${doc.title || t("sources.recent.untitled")}</span>
-              ${doc.contentPreview && html`<span class="source-recent-item-preview">${doc.contentPreview}</span>`}
+              ${doc.contentPreview &&
+              !repeatsTitle(doc.contentPreview, doc.title, doc.documentType || "") &&
+              html`<span class="source-recent-item-preview">${doc.contentPreview}</span>`}
             </div>
             <div class="source-recent-item-meta">
               ${summary && summary.people?.length > 0 && html`

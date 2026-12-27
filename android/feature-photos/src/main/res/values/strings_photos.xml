@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<resources>
+    <string name="photos_copies_title">Find photos by what they show</string>
+    <string name="photos_copies_explained">Keeps a small copy of each photo on your gateway so you can search for what is in it. Originals stay on this phone.</string>
+    <string name="photos_copies_remote">Your gateway sends the small copies to %1$s to make them searchable.</string>
+    <string name="photos_copies_no_model">Small copies are being kept. Choose an image search model in Settings, Models to search them.</string>
+    <string name="photos_copies_unavailable">Image search is not working right now.</string>
+    <string name="photos_copies_delete_title">Delete the small copies too?</string>
+    <string name="photos_copies_delete">Delete copies</string>
+    <string name="photos_copies_keep">Keep copies</string>
+    <string name="photos_copies_cancel">Cancel</string>
+    <string name="photos_copies_deleting">Deleting the small copies</string>
+    <string name="photos_how_it_works">Screenshots and photos are analyzed on this phone, and the extracted text and metadata go to your gateway. Small copies of the pictures go there only while “Find photos by what they show” is on. Originals stay on this phone. Place names may use your phone’s location service. The library processes gradually: screenshots, recent photos, then the rest.</string>
+    <string name="photos_copies_remote_recipient">Your gateway sends the small copies to %1$s, which runs %2$s.</string>
+    <string name="photos_copies_cost">Copies are about 60 KB each. Existing photos are sent over Wi-Fi and can take hours or days.</string>
+    <string name="photos_copies_no_model_yet">Your gateway has no image search model yet. Choose one in Models.</string>
+    <string name="photos_copies_unsupported">This gateway cannot search images. Update it to use the small copies.</string>
+    <string name="photos_copies_delete_body">New photos will no longer be copied. If you delete the copies, photos can still be found by their text, but not by what they show. If you keep them, they stay searchable.</string>
+    <string name="photos_copies_delete_now">Delete small copies</string>
+    <string name="photos_copies_delete_now_title">Delete the small copies?</string>
+    <string name="photos_copies_delete_now_body">Photos can still be found by their text, but not by what they show.</string>
+    <string name="photos_copies_descriptions_stay">Image descriptions already written stay.</string>
+    <string name="photos_copies_deletion_pending">The small copies are deleted as soon as your gateway can be reached.</string>
+    <string name="photos_copies_stop_note">This includes small copies. To delete them, first turn off “Find photos by what they show”.</string>
+    <string name="photos_copies_stop_note_off">This includes small copies. To delete them, first use “Delete small copies”.</string>
+    <string name="photos_copies_wait_wifi">The rest are sent when this phone is on Wi-Fi.</string>
+    <string name="photos_copies_wait_storage">Your gateway is low on storage. Sending continues when there is room.</string>
+    <string name="photos_copies_wait_busy">Your gateway is busy. Sending continues in a moment.</string>
+    <string name="photos_copies_wait_unreachable">Your gateway cannot be reached.</string>
+    <string name="photos_copies_wait_not_kept">Your gateway is set not to keep small copies of photos.</string>
+    <string name="photos_copies_older_on_wifi">Older photos are sent on Wi-Fi.</string>
+    <string name="photos_how_it_works_without_copies">Screenshots and photos are analyzed on this phone, and the extracted text and metadata go to your gateway. Originals stay on this phone. Place names may use your phone’s location service. The library processes gradually: screenshots, recent photos, then the rest.</string>
+    <plurals name="photos_copies_sent">
+        <item quantity="one">%1$s of %2$s small copy sent from this phone</item>
+        <item quantity="other">%1$s of %2$s small copies sent from this phone</item>
+    </plurals>
+    <plurals name="photos_copies_indexing">
+        <item quantity="one">%1$s of %2$s image searchable on your gateway, from all sources</item>
+        <item quantity="other">%1$s of %2$s images searchable on your gateway, from all sources</item>
+    </plurals>
+    <plurals name="photos_copies_ready">
+        <item quantity="one">%1$s image searchable on your gateway, from all sources</item>
+        <item quantity="other">%1$s images searchable on your gateway, from all sources</item>
+    </plurals>
+</resources>

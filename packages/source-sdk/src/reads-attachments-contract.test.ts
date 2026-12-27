@@ -49,6 +49,8 @@ const packages = readdirSync(providersRoot)
       name,
       reads: text.some((t) => /\bextractAttachment\b/.test(t)),
       declares: text.some((t) => /\breadsAttachments:\s*true\b/.test(t)),
+      readsContentAlone: text.some((t) => /\bsyncContent\b/.test(t)),
+      declaresPasses: text.some((t) => /\bcontentPasses:/.test(t)),
     };
   });
 
@@ -61,6 +63,24 @@ describe("readsAttachments", () => {
     "%s declares it exactly when it reads attachments",
     (_name, p) => {
       expect(p.declares).toBe(p.reads);
+    },
+  );
+});
+
+/**
+ * A source declares `contentPasses` exactly when it implements `syncContent`,
+ * per package as above: a pass declared and not implemented would be offered
+ * as a narrow resync and never run.
+ */
+describe("contentPasses", () => {
+  test("the scan finds the providers that read a content alone", () => {
+    expect(packages.filter((p) => p.readsContentAlone).length).toBeGreaterThan(0);
+  });
+
+  test.each(packages.map((p) => [p.name, p] as const))(
+    "%s declares them exactly when it can read a content alone",
+    (_name, p) => {
+      expect(p.declaresPasses).toBe(p.readsContentAlone);
     },
   );
 });

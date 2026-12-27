@@ -975,7 +975,7 @@ function App() {
           ? html`<${DebugView} tab=${route.tab} graphParams=${route.graph} dataParams=${route.data} sqlParams=${route.sql} experimental=${experimental} lab=${lab} developer=${developer} cognitionTab=${route.cognitionTab} cognitionId=${route.cognitionId} calendarId=${route.calendarId} />`
           : route.view === "agent"
           ? html`<${AgentView} convoId=${route.convoId} experimental=${experimental} developer=${developer} />`
-          : html`<${SearchView} initialQuery=${route.query || ""} />`
+          : html`<${SearchView} initialQuery=${route.query || ""} initialImagesOnly=${route.imagesOnly === true} />`
         }
       </main>
       <${DevAnnotationButton} route=${route} developer=${developer} activeConvoId=${activeConvoId} />

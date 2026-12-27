@@ -23,18 +23,25 @@ export function previewSrc(preview) {
   return /^\/documents\/[^/?#]+\/preview$/.test(url) ? url : null;
 }
 
+/** The tallest a document's picture is shown; `.doc-preview-image` holds it to the same height. */
+const TALLEST = 480;
+
+/** A whole, positive number of pixels, or undefined. */
+const pixels = (value) => (Number.isInteger(value) && value > 0 ? value : undefined);
+
 export function DocumentPreview({ preview, title }) {
   const src = previewSrc(preview);
   if (!src) return null;
-  const width = Number.isInteger(preview.width) && preview.width > 0 ? preview.width : undefined;
-  const height = Number.isInteger(preview.height) && preview.height > 0 ? preview.height : undefined;
+  const height = pixels(preview.height);
+  const scale = height ? Math.min(1, TALLEST / height) : 1;
+  const width = pixels(Math.round(preview.width * scale));
   return html`
     <figure class="doc-preview">
       <img
         class="doc-preview-image"
         src=${src}
         width=${width}
-        height=${height}
+        height=${height && Math.round(height * scale)}
         alt=${t("content.docPreview.alt", { title: title || t("content.docPreview.thisDocument") })}
         loading="lazy"
         decoding="async"
@@ -45,20 +52,24 @@ export function DocumentPreview({ preview, title }) {
   `;
 }
 
+/** The document types whose picture is a page, read from its top. */
+const PAGES = new Set(["webpage", "web-page"]);
+
 /**
  * A small thumbnail of a document's `preview`, for lists and strips. Renders
  * `fallback` (or nothing) when the document has no usable preview, and also
  * when the image fails to load — a preview deleted since the list was read
  * shows the placeholder rather than a broken image, and `onError` lets the
  * caller drop whatever room it kept for the image. Sizing belongs to
- * `className`; the image is cropped to fill it.
+ * `className`; the image is cropped to fill it, around its middle unless
+ * `documentType` says it shows a page.
  */
-export function PreviewThumbnail({ preview, alt = "", className = "", fallback = null, onError }) {
+export function PreviewThumbnail({ preview, documentType, alt = "", className = "", fallback = null, onError }) {
   const src = previewSrc(preview);
   const [failedSrc, setFailedSrc] = useState(null);
   if (!src || failedSrc === src) return fallback;
   return html`<img
-    class=${`preview-thumb ${className}`.trim()}
+    class=${["preview-thumb", PAGES.has(documentType) ? "preview-thumb-page" : "", className].filter(Boolean).join(" ")}
     src=${src}
     alt=${alt}
     loading="lazy"

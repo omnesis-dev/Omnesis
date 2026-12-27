@@ -170,6 +170,11 @@ function isContentless(row: MessageRow): boolean {
   return (row.type === "system" || row.type === "unknown") && row.text === "";
 }
 
+/** Whether a row's file was read, so that a document may hold its text or describe it. */
+function hasSettledAttachment(row: MessageRow): boolean {
+  return row.type !== "audio" && (row.media_state === "done" || row.media_state === "empty");
+}
+
 /** UTC `YYYY-MM-DD` for a unix-seconds timestamp (matches SQLite `strftime(... 'unixepoch')`). */
 function messageDate(timestamp: number): string {
   return new Date(timestamp * 1000).toISOString().split("T")[0];
@@ -177,6 +182,14 @@ function messageDate(timestamp: number): string {
 
 /** Ids looked up per statement by `locateMessages`, under SQLite's bound-parameter limit. */
 const LOCATE_CHUNK = 500;
+
+/** Where a walk over archived messages stands. */
+export interface ArchivedPosition {
+  chatJid: string;
+  /** Unix seconds. */
+  timestamp: number;
+  id: string;
+}
 
 /** Where one message sits in the archive. See `MessageStore.locateMessages`. */
 export interface MessageLocation {
@@ -197,6 +210,10 @@ function storedJidList(json: string | null): string[] | undefined {
   const jids = parsed.filter((jid): jid is string => typeof jid === "string");
   return jids.length > 0 ? jids : undefined;
 }
+
+/** The surviving messages of a chat within a `dayRange`. */
+const SELECT_DAY = `SELECT * FROM messages
+  WHERE chat_jid = ? AND ts >= ? AND ts < ? AND deleted = 0 ORDER BY ts ASC`;
 
 /** Half-open unix-seconds range [start, end) covering a UTC `YYYY-MM-DD`. */
 function dayRange(date: string): [number, number] {
@@ -763,6 +780,17 @@ export class MessageStore {
         date TEXT NOT NULL,
         parts INTEGER NOT NULL,
         PRIMARY KEY (chat_jid, date)
+      );
+
+      -- The attachment documents of a day, by the message that carried them.
+      -- retired_seq is the page that named one for deletion.
+      CREATE TABLE IF NOT EXISTS attachment_documents (
+        chat_jid TEXT NOT NULL,
+        date TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        external_id TEXT NOT NULL,
+        retired_seq INTEGER,
+        PRIMARY KEY (chat_jid, date, message_id, external_id)
       );
 
       CREATE TABLE IF NOT EXISTS chats (
@@ -1392,9 +1420,10 @@ export class MessageStore {
          WHERE chat_jid = @from AND id = @id`,
       )
       .run({ to, from: row.chat_jid, id: row.id });
-    // The text extracted from an attachment lives only in a document under the
-    // day that is going away, so it is extracted again under this one.
-    if (row.type !== "audio" && row.media_state === "done") this.requeueMedia(to, row.id);
+    // The document of an attachment, holding its text or describing a picture
+    // without any, hangs under the day that is going away and goes with it, so
+    // the attachment is read again under this one.
+    if (hasSettledAttachment(row)) this.requeueMedia(to, row.id);
   }
 
   /**
@@ -1432,7 +1461,10 @@ export class MessageStore {
       });
     const settled =
       kept.transcript !== null || kept.media_state === "done" || kept.media_state === "empty";
-    if (!settled && (copy.transcript !== null || copy.media_state === "empty")) {
+    if (
+      !settled &&
+      (copy.transcript !== null || (copy.media_state === "empty" && !hasSettledAttachment(copy)))
+    ) {
       this.db
         .prepare(
           `UPDATE messages SET transcript = @transcript, media_state = @state,
@@ -1447,7 +1479,7 @@ export class MessageStore {
     } else if (
       !settled &&
       kept.media_state !== "pending" &&
-      (copy.media_state === "pending" || copy.media_state === "done")
+      (copy.media_state === "pending" || hasSettledAttachment(copy))
     ) {
       this.db
         .prepare(
@@ -1883,6 +1915,95 @@ export class MessageStore {
     return row?.parts ?? 1;
   }
 
+  /** Record the documents a message's attachment went out as. */
+  recordAttachmentDocuments(
+    chatJid: string,
+    date: string,
+    messageId: string,
+    externalIds: readonly string[],
+  ): void {
+    const upsert = this.db.prepare(
+      `INSERT INTO attachment_documents (chat_jid, date, message_id, external_id)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(chat_jid, date, message_id, external_id) DO UPDATE SET retired_seq = NULL`,
+    );
+    this.db.transaction(() => {
+      for (const externalId of externalIds) upsert.run(chatJid, date, messageId, externalId);
+    })();
+  }
+
+  /** The documents a day's files went out as, and the messages each came from. */
+  attachmentDocuments(chatJid: string, date: string): Map<string, Set<string>> {
+    const rows = this.db
+      .prepare(
+        `SELECT external_id, message_id FROM attachment_documents
+         WHERE chat_jid = ? AND date = ?`,
+      )
+      .all(chatJid, date) as { external_id: string; message_id: string }[];
+    const documents = new Map<string, Set<string>>();
+    for (const row of rows) {
+      const messages = documents.get(row.external_id) ?? new Set();
+      documents.set(row.external_id, messages.add(row.message_id));
+    }
+    return documents;
+  }
+
+  /**
+   * A day's messages whose file may have a document that was never recorded:
+   * those whose text was read, and the deleted ones, whatever became of theirs.
+   */
+  unrecordedAttachments(chatJid: string, date: string): StoredMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM messages m
+         WHERE chat_jid = ? AND ts >= ? AND ts < ? AND (deleted = 1 OR media_state = 'done')
+           AND type IN ('document', 'image') AND media_json IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM attachment_documents a
+             WHERE a.chat_jid = m.chat_jid AND a.date = ? AND a.message_id = m.id)`,
+      )
+      .all(chatJid, ...dayRange(date), date) as MessageRow[];
+    return rows.map((row) => this.rowToMessage(row));
+  }
+
+  /**
+   * The recorded attachment documents of a day that no message still there
+   * carries, to be deleted on page `emitSeq`. Two messages with the same file
+   * can share a document, which goes with the last of them. One is named again
+   * on every later page until `committedSeq` shows a page naming it landed, so
+   * a refused page loses no deletion.
+   */
+  retireAttachmentDocuments(
+    chatJid: string,
+    date: string,
+    emitSeq: number,
+    committedSeq: number,
+  ): string[] {
+    const gone = this.db
+      .prepare(
+        `SELECT external_id, MAX(retired_seq) AS retired_seq, COUNT(*) AS n, COUNT(retired_seq) AS retired
+         FROM attachment_documents a
+         WHERE chat_jid = ? AND date = ?
+         GROUP BY external_id
+         HAVING SUM(EXISTS (SELECT 1 FROM messages m
+           WHERE m.chat_jid = a.chat_jid AND m.id = a.message_id AND m.deleted = 0)) = 0`,
+      )
+      .all(chatJid, date) as {
+      external_id: string;
+      retired_seq: number | null;
+      n: number;
+      retired: number;
+    }[];
+    const due = gone.filter((row) => row.retired < row.n || row.retired_seq! > committedSeq);
+    const retire = this.db.prepare(
+      `UPDATE attachment_documents SET retired_seq = ?
+       WHERE chat_jid = ? AND date = ? AND external_id = ?`,
+    );
+    this.db.transaction(() => {
+      for (const row of due) retire.run(emitSeq, chatJid, date, row.external_id);
+    })();
+    return due.map((row) => row.external_id);
+  }
+
   // ────────────────────────────────── drain ─────────────────────────────────
 
   /**
@@ -1932,9 +2053,7 @@ export class MessageStore {
     const stamp = this.db.prepare(
       `UPDATE dirty_days SET emit_seq = ? WHERE chat_jid = ? AND date = ?`,
     );
-    const selectDay = this.db.prepare(
-      `SELECT * FROM messages WHERE chat_jid = ? AND ts >= ? AND ts < ? AND deleted = 0 ORDER BY ts ASC`,
-    );
+    const selectDay = this.db.prepare(SELECT_DAY);
 
     const dirtyKeys = new Set<string>();
     const messagesByKey = new Map<string, StoredMessage[]>();
@@ -1965,6 +2084,41 @@ export class MessageStore {
       emitSeq,
       morePending,
     };
+  }
+
+  /** What `drain` names chats and people with. */
+  names(): {
+    chats: Map<string, StoredChat>;
+    contacts: Map<string, StoredContact>;
+    lidPhoneMap: Map<string, string>;
+  } {
+    return { chats: this.chats, contacts: this.contacts, lidPhoneMap: this._lidPhoneMap };
+  }
+
+  /** The surviving messages of one day, without publishing it. */
+  readDay(chatJid: string, date: string): StoredMessage[] {
+    const rows = this.db.prepare(SELECT_DAY).all(chatJid, ...dayRange(date)) as MessageRow[];
+    return rows.map((row) => this.rowToMessage(row));
+  }
+
+  /**
+   * Surviving pictures and documents, chat by chat and newest first, after the
+   * one at `after`.
+   */
+  attachmentsAfter(
+    after: ArchivedPosition | undefined,
+    opts: { minTimestamp: number; limit: number },
+  ): StoredMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM messages
+         WHERE ${after ? "(chat_jid, ts, id) < (@chatJid, @timestamp, @id) AND" : ""}
+           deleted = 0 AND ts >= @minTimestamp
+           AND type IN ('image', 'document') AND media_json IS NOT NULL
+         ORDER BY chat_jid DESC, ts DESC, id DESC LIMIT @limit`,
+      )
+      .all({ ...after, ...opts }) as MessageRow[];
+    return rows.map((row) => this.rowToMessage(row));
   }
 
   private rowToMessage(r: MessageRow): StoredMessage {

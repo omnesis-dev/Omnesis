@@ -64,6 +64,8 @@ fun SourceSettings(
     canEnable: Boolean = true,
     attention: String? = null,
     pass: SyncPassProgress? = null,
+    /** What turning this source off means besides what it means for every source. */
+    stopNote: String? = null,
     status: @Composable () -> Unit,
     controls: @Composable () -> Unit,
 ) {
@@ -104,7 +106,7 @@ fun SourceSettings(
         SourceSettingsPage(
             title = title, enabled = enabled, canEnable = canEnable,
             onEnable = { managing = false; onEnable() }, onDisable = onDisable,
-            copy = copy, howItWorks = howItWorks, onBack = { managing = false }, controls = controls,
+            copy = copy, howItWorks = howItWorks, onBack = { managing = false }, stopNote = stopNote, controls = controls,
         )
     }
     if (showDetails) page()
@@ -124,6 +126,7 @@ private fun SourceSettingsPage(
     copy: SetupStepCopy,
     howItWorks: String,
     onBack: () -> Unit,
+    stopNote: String?,
     controls: @Composable () -> Unit,
 ) {
     val c = OmTheme.colors
@@ -153,5 +156,5 @@ private fun SourceSettingsPage(
             }
         }
     }
-    if (confirming) StopContributingDialog(onConfirm = { confirming = false; onDisable() }, onDismiss = { confirming = false })
+    if (confirming) StopContributingDialog(onConfirm = { confirming = false; onDisable() }, onDismiss = { confirming = false }, note = stopNote)
 }

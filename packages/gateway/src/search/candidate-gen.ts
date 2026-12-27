@@ -44,7 +44,9 @@ import { diversityIsEnabled, diversityReorder } from "./stages/diversity-stage.j
 import { hnswSearchCandidates, type VectorSearchCost } from "./vector-hnsw.js";
 import { boundedExactVectorCandidates } from "./vector-bounded-exact.js";
 import { temporalLaneCandidates, type TemporalLaneRequest } from "./temporal-lane.js";
+import { imageLaneCandidates, type ImageLaneRequest } from "./image-lane.js";
 import type { RowReaders } from "./row-job.js";
+import { LOW_SIGNAL_RELEVANCE } from "../indexer/db.js";
 import type { VectorReadSource } from "../indexer/usearch-index.js";
 import type { ResolvedDiversityConfig, ResolvedSearchSettings } from "./search-config.js";
 import type {
@@ -100,6 +102,8 @@ export interface CandidateGenRequest {
   scopeAuthorization?: ScopeSearchAuthorization;
   /** `browse` lists documents newest-first; `hybrid` runs bm25 + vector. */
   mode: "hybrid" | "browse";
+  /** Keep only what the image lane found. */
+  imagesOnly?: boolean;
   /** MATCH text for BM25. */
   bm25Text: string;
   /** Escape literal terms and prefix-match the last one for typed previews. */
@@ -142,6 +146,8 @@ export interface CandidateGenRequest {
   commonTokenThreshold: number;
   /** The temporal lane, when the query named a time and the lane is enabled (hybrid only). */
   temporal?: TemporalLaneRequest;
+  /** The pictures the query describes, when image search is on and found any (hybrid only). */
+  image?: ImageLaneRequest;
 }
 
 export interface CandidateGenResult {
@@ -168,6 +174,8 @@ export interface CandidateGenResult {
     vectorCandidates?: number;
     temporalMs?: number;
     temporalCandidates?: number;
+    imageMs?: number;
+    imageCandidates?: number;
   };
   /** The vector lane degraded to BM25 via a dim/model mismatch. */
   vectorDegraded: boolean;
@@ -213,12 +221,10 @@ function runScopedCandidateGen(
     // diversity are skipped (they'd re-rank by priors) — the caller only
     // enriches ref counts afterward.
     const start = Date.now();
-    const candidates = browseByRecency(
-      res.indexDb,
-      req.filters,
-      req.allowedDocumentIds,
-      req.candidateLimit,
-    );
+    // Without words there is nothing for a picture to match.
+    const candidates = req.imagesOnly
+      ? []
+      : browseByRecency(res.indexDb, req.filters, req.allowedDocumentIds, req.candidateLimit);
     results = singleStageFuse(candidates, req.candidateLimit);
     stageReports.browse = {
       status: "ran",
@@ -280,8 +286,22 @@ function runScopedCandidateGen(
         )
       : [];
 
+    checkpoint();
+    const imageCandidates = req.image ? runImage(res, req, req.image, stageReports, timing) : [];
+
     // Fusion → Boost → Diversity, exactly as the post-fusion stages ran.
-    results = fuse(req, bm25Candidates, vectorCandidates, temporalCandidates, stageReports);
+    // A low-signal document ("Photo IMG_2041") says too little for its meaning
+    // to be near a query other than by chance; its words still find it.
+    results = fuse(
+      req,
+      req.imagesOnly ? [] : bm25Candidates,
+      req.imagesOnly
+        ? []
+        : vectorCandidates.filter((c) => c.relevanceScore !== LOW_SIGNAL_RELEVANCE),
+      req.imagesOnly ? [] : temporalCandidates,
+      imageCandidates,
+      stageReports,
+    );
 
     // Boost always runs (its stage's `isEnabled` was unconditionally true): even
     // without settings boosts it applies source priors + the mirror down-weight and
@@ -518,6 +538,43 @@ function runTemporal(
   return candidates;
 }
 
+/** Most pictures one search may add: enough to fill several pages without burying the text. */
+const MAX_IMAGE_CANDIDATES = 50;
+
+function runImage(
+  res: CandidateGenResources,
+  req: CandidateGenRequest,
+  image: ImageLaneRequest,
+  stageReports: StageReports,
+  timing: CandidateGenResult["timing"],
+): SearchCandidate[] {
+  const start = Date.now();
+  const candidates = imageLaneCandidates(
+    res.indexDb,
+    image.matches,
+    req.filters,
+    req.allowedDocumentIds,
+    Math.min(req.candidateLimit, MAX_IMAGE_CANDIDATES),
+  );
+  const sqlMs = Date.now() - start;
+  const durationMs = image.embedMs + image.searchMs + sqlMs;
+  timing.imageMs = durationMs;
+  timing.imageCandidates = candidates.length;
+  stageReports.image = {
+    status: "ran",
+    durationMs,
+    candidates: candidates.length,
+    embedMs: image.embedMs,
+    // The size of the whole library is not a restricted caller's to know.
+    ...(req.scopeAuthorization ? {} : { compared: image.compared }),
+  };
+  log.info(
+    `Image: ${candidates.length} candidates in ${durationMs}ms ` +
+      `(embed=${image.embedMs}ms compare=${image.searchMs}ms sql=${sqlMs}ms of ${image.compared} pictures)`,
+  );
+  return candidates;
+}
+
 /**
  * Fusion: relocated verbatim from the deleted `FusionStage`. Fuses up to
  * `candidateLimit` rows (headroom for the later content-hash dedupe), branching
@@ -528,6 +585,7 @@ function fuse(
   bm25Candidates: SearchCandidate[],
   vectorCandidates: SearchCandidate[],
   temporalCandidates: SearchCandidate[],
+  imageCandidates: SearchCandidate[],
   stageReports: StageReports,
 ): SearchResultItem[] {
   const poolLimit = req.candidateLimit;
@@ -549,8 +607,10 @@ function fuse(
       topRankBonus: req.settings.params.topRankBonus,
       nearTopRankBonus: req.settings.params.nearTopRankBonus,
       temporalWeight: req.temporal?.weight,
+      imageWeight: req.image?.weight,
     },
     temporalCandidates,
+    imageCandidates,
   );
   stageReports.fusion = req.embedderPresent
     ? {
@@ -560,12 +620,14 @@ function fuse(
         bm25Weight: req.settings.params.bm25Weight,
         vectorWeight: req.settings.params.vectorWeight,
         ...(req.temporal ? { temporalWeight: req.temporal.weight } : {}),
+        ...(req.image ? { imageWeight: req.image.weight } : {}),
         resultCount: fused.length,
       }
     : {
         status: "ran",
         method: "bm25-only",
         ...(req.temporal ? { temporalWeight: req.temporal.weight } : {}),
+        ...(req.image ? { imageWeight: req.image.weight } : {}),
         resultCount: fused.length,
       };
   return fused;

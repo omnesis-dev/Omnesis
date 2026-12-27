@@ -6,6 +6,10 @@ package dev.omnesis.android.session
 import android.content.Context
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
+import dev.omnesis.android.transport.DocumentPreviewCache
+import dev.omnesis.android.transport.DocumentPreviewLoader
+import dev.omnesis.android.transport.dto.ImageCaptionsStatus
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.widgets.TaskWidgetUpdates
 import dev.omnesis.android.BuildConfig
 import dev.omnesis.android.distribution.DistributionSourceIntegration
@@ -67,6 +71,7 @@ import dev.omnesis.android.transport.ws.DeviceSocket
 import dev.omnesis.android.ui.agent.AgentCoordinator
 import dev.omnesis.android.voice.SpeechVocabulary
 import dev.omnesis.android.transport.client.TranscriptionVocabularyClient
+import java.io.File
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Provider
@@ -255,6 +260,8 @@ class SessionManager @Inject constructor(
         val vocabulary: TranscriptionVocabularyClient,
         val gateway: GatewayClient,
         val search: SearchClient,
+        /** The small pictures the gateway keeps for documents. */
+        val pictures: DocumentPreviewLoader,
         val admin: AdminClient,
         val privacySignals: dev.omnesis.android.transport.client.PrivacySignalEventSource,
         val watchCompileEvents: dev.omnesis.android.transport.client.WatchCompileEventSource,
@@ -465,6 +472,16 @@ class SessionManager @Inject constructor(
     /** Independent note-processing verdict; null until known and reset on re-pair. */
     private val _noteAgent = MutableStateFlow<NoteAgentStatusDto?>(null)
     val noteAgent = _noteAgent.asStateFlow()
+
+    /** Whether, and how far, the gateway can find pictures by what they show; null when it takes no copies of them. */
+    private val _imageSearch = MutableStateFlow<ImageSearchStatus?>(null)
+    val imageSearch = _imageSearch.asStateFlow()
+
+    /** Whether, and how far, the gateway describes its pictures in words; null when it cannot. */
+    private val _imageCaptions = MutableStateFlow<ImageCaptionsStatus?>(null)
+    val imageCaptions = _imageCaptions.asStateFlow()
+
+    private val pictureCache by lazy { DocumentPreviewCache(File(applicationContext.cacheDir, "document-pictures")) }
 
     /**
      * The gateway-dictation gate from the same `/status` probe; null until it lands and
@@ -687,6 +704,8 @@ class SessionManager @Inject constructor(
         _dictation.value = null
         _watchRelayStatus.value = null
         _noteAgent.value = null
+        _imageSearch.value = null
+        _imageCaptions.value = null
         statusProbed.value = false
         _relayConsentPrompt.value = null
         _pushPlan.value = PushPlanState.Checking
@@ -698,6 +717,7 @@ class SessionManager @Inject constructor(
             session = null
             relayEnroller.clearAll()
             sourceCatalog.clear()
+            scope.launch { pictureCache.clear() }
             agentCoordinator.teardown()
             recordingAvailabilityMemory.forget()
             _recordingAvailability.value = RecordingAvailability.Availability.UNAVAILABLE
@@ -741,6 +761,7 @@ class SessionManager @Inject constructor(
                 streaming.connectionPool.evictAll()
             },
         )
+        val gateway = GatewayClient(http)
         val agent = AgentClient(http)
         val admin = AdminClient(http)
         val analytics = AnalyticsClient(http)
@@ -749,7 +770,9 @@ class SessionManager @Inject constructor(
         val distribution = distributionSourceIntegration.buildSession(analytics, documents, socket::sendEvent)
         val appUsage = appUsageIntegration.buildCoordinator(analytics, documents, socket::sendEvent)
         val activitySegments = activitySegmentsIntegration.buildCoordinator(analytics, documents, socket::sendEvent)
-        val photos = photosIntegration.buildCoordinator(analytics, documents, admin, socket::sendEvent, pairing.deviceId)
+        val photos = photosIntegration.buildCoordinator(analytics, documents, admin, socket::sendEvent, pairing.deviceId) {
+            gateway.status().imageSearch.also { if (session?.gateway === gateway) _imageSearch.value = it }
+        }
         // Answers a gateway "Sync now" from the dispatch itself, so a source
         // no feature takes on is refused rather than falsely acked. Wired
         // before `start()` — a command arriving on the first frame would
@@ -769,8 +792,9 @@ class SessionManager @Inject constructor(
             pairing = pairing,
             routes = routes,
             vocabulary = TranscriptionVocabularyClient(http),
-            gateway = GatewayClient(http),
+            gateway = gateway,
             search = SearchClient(http),
+            pictures = DocumentPreviewLoader(http, pictureCache),
             admin = admin,
             privacySignals = dev.omnesis.android.transport.client.PrivacySignalEventSource(streaming, pairing.url, pairing.token),
             watchCompileEvents = dev.omnesis.android.transport.client.WatchCompileEventSource(streaming, pairing.url, pairing.token),
@@ -1093,6 +1117,8 @@ class SessionManager @Inject constructor(
         _watchRelayStatus.value =
             WatchRelayStatus(status.dictation, status.watchCapture ?: WatchCaptureStatusDto())
         _noteAgent.value = status.noteAgent
+        _imageSearch.value = status.imageSearch
+        _imageCaptions.value = status.imageCaptions
         this.current()?.let { childScope ->
             speechVocabulary.cache.warm(status.transcriptionVocabulary, Locale.getDefault().toLanguageTag(), childScope, ownerToken = vocabularyOwner, fetch = current.vocabulary::fetch)
         }

@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { pathPart } from "../../library/api.js";
+import { previewRef, type Pictures, type PreviewRef } from "../../library/pictures.js";
 import { annotation, type Annotation } from "../library/document-content.js";
 import { parseMetadata } from "../library/document-facts.js";
 import { PagedSearch, parameters } from "./paged-search.js";
@@ -66,6 +67,7 @@ const documentRows = z.object({
       source_id: z.string().nullish(),
       source_created_at: z.string().nullish(),
       metadata: z.string().nullish(),
+      preview: previewRef.nullish(),
     }),
   ),
 });
@@ -85,6 +87,7 @@ export interface PersonDocument {
   readonly sourceId: string | undefined;
   readonly type: string | undefined;
   readonly createdAt: string | undefined;
+  readonly preview: PreviewRef | undefined;
   readonly roles: readonly string[];
   readonly others: readonly { readonly id: string; readonly name: string }[];
   /** Everyone else on the document, including those not named in `others`. */
@@ -124,7 +127,11 @@ export const personRules = (app: App, id: string): PagedSearch<MergeRule> =>
   }, "Merge decisions could not be loaded.");
 
 /** The documents a person is on, with what each is and who else is on it. */
-export const personDocuments = (app: App, id: string): PagedSearch<PersonDocument> =>
+export const personDocuments = (
+  app: App,
+  id: string,
+  pictures: Pictures,
+): PagedSearch<PersonDocument> =>
   new PagedSearch(async ({ cursor, signal }) => {
     const { api } = app.library;
     const path = `${pathOf(id)}/documents${parameters({ limit: DOCUMENTS, cursor })}`;
@@ -156,10 +163,12 @@ export const personDocuments = (app: App, id: string): PagedSearch<PersonDocumen
         sourceId: row?.source_id ?? undefined,
         type: typeof type === "string" ? type : undefined,
         createdAt: row?.source_created_at ?? undefined,
+        preview: row?.preview ?? undefined,
         roles: item.roles,
         others: [...others.values()].sort((left, right) => left.name.localeCompare(right.name)),
         othersTotal: Math.max(0, (on?.total ?? 0) - listed),
       };
     });
+    pictures.load(items.map(({ preview }) => preview));
     return { items, next };
   }, "Documents could not be loaded.");

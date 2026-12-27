@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Adrien Conrath -->
+<resources>
+    <string name="photos_copies_title">Encontrar fotos pelo que elas mostram</string>
+    <string name="photos_copies_explained">Mantém uma cópia pequena de cada foto no seu gateway para que você possa buscar o que há nela. Os originais ficam neste telefone.</string>
+    <string name="photos_copies_remote">Seu gateway envia as cópias pequenas para %1$s para que possam ser buscadas.</string>
+    <string name="photos_copies_no_model">As cópias pequenas estão sendo guardadas. Escolha um modelo de busca de imagens em Configurações, Modelos para buscar nelas.</string>
+    <string name="photos_copies_unavailable">A busca de imagens não está funcionando no momento.</string>
+    <string name="photos_copies_delete_title">Excluir também as cópias pequenas?</string>
+    <string name="photos_copies_delete">Excluir cópias</string>
+    <string name="photos_copies_keep">Manter cópias</string>
+    <string name="photos_copies_cancel">Cancelar</string>
+    <string name="photos_copies_deleting">Excluindo as cópias pequenas</string>
+    <string name="photos_how_it_works">As capturas de tela e as fotos são analisadas neste telefone, e o texto e os metadados extraídos vão para o seu gateway. Cópias pequenas das imagens só são enviadas enquanto “Encontrar fotos pelo que elas mostram” está ativado. Os originais ficam neste telefone. Os nomes de lugares podem usar o serviço de localização do telefone. A biblioteca é processada aos poucos: capturas de tela, fotos recentes e depois o restante.</string>
+    <string name="photos_copies_remote_recipient">Seu gateway envia as cópias pequenas para %1$s, que executa %2$s.</string>
+    <string name="photos_copies_cost">Cada cópia tem cerca de 60 KB. As fotos existentes são enviadas por Wi-Fi e podem levar horas ou dias.</string>
+    <string name="photos_copies_no_model_yet">Seu gateway ainda não tem um modelo de busca de imagens. Escolha um em Modelos.</string>
+    <string name="photos_copies_unsupported">Este gateway não consegue buscar imagens. Atualize-o para usar as cópias pequenas.</string>
+    <string name="photos_copies_delete_body">As novas fotos não serão mais copiadas. Se você excluir as cópias, as fotos ainda poderão ser encontradas pelo texto, mas não pelo que mostram. Se mantiver, elas continuam pesquisáveis.</string>
+    <string name="photos_copies_delete_now">Excluir cópias pequenas</string>
+    <string name="photos_copies_delete_now_title">Excluir as cópias pequenas?</string>
+    <string name="photos_copies_delete_now_body">As fotos ainda poderão ser encontradas pelo texto, mas não pelo que mostram.</string>
+    <string name="photos_copies_descriptions_stay">As descrições de imagens já escritas permanecem.</string>
+    <string name="photos_copies_deletion_pending">As cópias pequenas serão excluídas assim que seu gateway estiver acessível.</string>
+    <string name="photos_copies_stop_note">Isso inclui as cópias pequenas. Para excluí-las, desative primeiro “Encontrar fotos pelo que elas mostram”.</string>
+    <string name="photos_copies_stop_note_off">Isso inclui as cópias pequenas. Para excluí-las, use primeiro “Excluir cópias pequenas”.</string>
+    <string name="photos_copies_wait_wifi">As demais serão enviadas quando este telefone estiver no Wi-Fi.</string>
+    <string name="photos_copies_wait_storage">Seu gateway está com pouco armazenamento. O envio continua quando houver espaço.</string>
+    <string name="photos_copies_wait_busy">Seu gateway está ocupado. O envio continua em instantes.</string>
+    <string name="photos_copies_wait_unreachable">Não é possível acessar seu gateway.</string>
+    <string name="photos_copies_wait_not_kept">Seu gateway está configurado para não manter cópias pequenas das fotos.</string>
+    <string name="photos_copies_older_on_wifi">As fotos mais antigas são enviadas pelo Wi-Fi.</string>
+    <string name="photos_how_it_works_without_copies">As capturas de tela e as fotos são analisadas neste telefone, e o texto e os metadados extraídos vão para o seu gateway. Os originais ficam neste telefone. Os nomes de lugares podem usar o serviço de localização do telefone. A biblioteca é processada aos poucos: capturas de tela, fotos recentes e depois o restante.</string>
+    <plurals name="photos_copies_sent">
+        <item quantity="one">%1$s de %2$s cópia pequena enviada deste telefone</item>
+        <item quantity="other">%1$s de %2$s cópias pequenas enviadas deste telefone</item>
+    </plurals>
+    <plurals name="photos_copies_indexing">
+        <item quantity="one">%1$s de %2$s imagem pesquisável no seu gateway, de todas as fontes</item>
+        <item quantity="other">%1$s de %2$s imagens pesquisáveis no seu gateway, de todas as fontes</item>
+    </plurals>
+    <plurals name="photos_copies_ready">
+        <item quantity="one">%1$s imagem pesquisável no seu gateway, de todas as fontes</item>
+        <item quantity="other">%1$s imagens pesquisáveis no seu gateway, de todas as fontes</item>
+    </plurals>
+</resources>

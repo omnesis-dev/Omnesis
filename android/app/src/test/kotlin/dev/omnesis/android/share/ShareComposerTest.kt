@@ -76,7 +76,7 @@ class ShareComposerTest {
         draft = draft.copy(items = listOf(DraftItem(ShareItem.Attachment("demo.png", "image/png"))))
         launch()
         compose.onNodeWithText("Keep original on gateway").assertDoesNotExist()
-        compose.onNodeWithText("discards the image.", substring = true).assertExists()
+        compose.onNodeWithText("discards the original.", substring = true).assertExists()
     }
 
     @Test fun audioMustHaveAProcessingOrRetentionChoice() {

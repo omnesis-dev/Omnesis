@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import sharp from "sharp";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { directWriteGate } from "../write-gate.js";
@@ -17,8 +18,9 @@ import { processDocumentLinks } from "../domain/LinkExtraction.js";
 import { buildNotesDayDocument } from "../sources/omnesis-notes/upsert.js";
 import { ShareService, type ShareDeps } from "./service.js";
 import { reconcileShareLinks } from "./containment.js";
-import { dayAttachments, readItems } from "./storage.js";
+import { dayAttachments, readItems, shareExternalId } from "./storage.js";
 import { ShareStaging } from "./staging.js";
+import type { PreviewUpload } from "../previews/service.js";
 import type { DocumentInput } from "@omnesis/types";
 
 let cacheDir: string;
@@ -457,6 +459,156 @@ test("an unannotated share captured with the note agent off stays skipped", asyn
     state: "skipped",
   });
   expect(service.receipt(id, true).items[0]).toMatchObject({ title: text.text, text: undefined });
+});
+
+/** A preview store with documents only for what was ingested, as the gateway's has. */
+function keptCopies() {
+  const kept = new Map<string, PreviewUpload>();
+  const keep = vi.fn(async (preview: PreviewUpload) => {
+    if (!docs.has(preview.externalId)) throw new Error("No such document");
+    kept.set(preview.externalId, preview);
+  });
+  return { kept, previews: { keep, refsFor: () => new Map() } };
+}
+/** A real picture, larger than a small copy. */
+const picture = async () =>
+  new Map([
+    [
+      0,
+      new File(
+        [
+          new Uint8Array(
+            await sharp({
+              create: { width: 1600, height: 1200, channels: 3, background: "#3a7d44" },
+            })
+              .png()
+              .toBuffer(),
+          ),
+        ],
+        "board.png",
+      ),
+    ],
+  ]);
+const staged = () => readdir(join(cacheDir, "incoming"));
+
+test("a shared picture keeps a small copy with its document, and nothing else of it", async () => {
+  const { kept, previews } = keptCopies();
+  start({ previews, ocr: async () => ({ text: "" }) });
+  await service.accept(note([photo, text]), await picture(), null);
+  await service.idle();
+  expect([...kept.values()]).toMatchObject([
+    {
+      sourceId: "omnesis-notes",
+      externalId: shareExternalId(readItems(db, id)[0]!),
+      contentType: "image/jpeg",
+      width: 768,
+      height: 576,
+    },
+  ]);
+  expect(readItems(db, id)[0]).toMatchObject({ secret: null, hasOriginal: false });
+  expect(await staged()).toEqual([]);
+});
+
+test("while its document cannot be written only the small copy waits, and a restart keeps it", async () => {
+  const first = keptCopies();
+  start({
+    previews: first.previews,
+    ingest: async () => {
+      throw new Error("Index unavailable");
+    },
+  });
+  await service.accept(note([photo]), await picture(), null);
+  await service.idle();
+  const { key } = readItems(db, id)[0]!;
+  expect(await staged()).toEqual([key + ".copy"]);
+  expect(first.previews.keep).not.toHaveBeenCalled();
+  await service.dispose();
+  // What an interrupted upload or an interrupted copy left behind.
+  await writeFile(join(cacheDir, "incoming", key), "read already");
+  await writeFile(join(cacheDir, "incoming", randomUUID() + ".copy"), "orphan");
+  const second = keptCopies();
+  start({ previews: second.previews });
+  await service.idle();
+  expect([...second.kept.values()]).toMatchObject([{ width: 768, height: 576 }]);
+  expect(await staged()).toEqual([]);
+});
+
+test("a copy an interrupted attempt left is made again", async () => {
+  const { kept, previews } = keptCopies();
+  let failing = true;
+  const writer = directWriteGate(db);
+  start({
+    previews,
+    writer: {
+      writeShare: async (change) => {
+        if (change.op === "finish" && failing) throw new Error("Writer unavailable");
+        return writer.writeShare(change);
+      },
+    },
+  });
+  await service.accept(note([photo]), await picture(), null);
+  await service.idle();
+  expect(await staged()).toHaveLength(2);
+  failing = false;
+  await service.accept(note([text], { id: randomUUID() }), new Map(), null);
+  await service.idle();
+  expect(kept.size).toBe(1);
+  expect(await staged()).toEqual([]);
+});
+
+test("a note deleted while its picture is copied keeps nothing", async () => {
+  const { kept, previews } = keptCopies();
+  start({
+    previews,
+    renderer: {
+      render: async () => {
+        deleteNoteEntry(db, id);
+        service.deleted(id);
+        return {
+          kind: "decoded",
+          shape: { width: 1, height: 1, animated: false },
+          copy: {
+            contentType: "image/jpeg",
+            width: 1,
+            height: 1,
+            capturedAt: "2026-02-03T15:00:00Z",
+            bytes: new Uint8Array([0xff, 0xd8, 0xff]),
+          },
+        };
+      },
+    },
+  });
+  await service.accept(note([photo]), await picture(), null);
+  await service.idle();
+  expect(kept.size).toBe(0);
+  expect(docs.size).toBe(0);
+  expect(await staged()).toEqual([]);
+});
+
+test.each([
+  ["cannot be decoded", { render: async () => ({ kind: "undecodable" as const }) }, true],
+  [
+    "takes too long to decode",
+    {
+      render: async () => {
+        throw new Error("timeout");
+      },
+    },
+    true,
+  ],
+  ["cannot be stored", undefined, false],
+])("a picture whose copy %s is still searchable by its text", async (_, renderer, stores) => {
+  const { previews } = keptCopies();
+  if (!stores) previews.keep.mockRejectedValue(new Error("Preview store unavailable"));
+  start({ previews, renderer, ocr: async () => ({ text: "Studio layout" }) });
+  await service.accept(note([photo]), await picture(), null);
+  await service.idle();
+  expect(service.receipt(id)).toMatchObject({
+    status: "ready",
+    items: [{ text: "Studio layout" }],
+  });
+  expect(docs.size).toBe(1);
+  expect(await staged()).toEqual([]);
 });
 
 test.each([true, false])(

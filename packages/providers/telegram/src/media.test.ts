@@ -11,6 +11,7 @@
 
 import { documentItemsProblem } from "@omnesis/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakePictures } from "@omnesis/source-sdk/testing";
 import {
   AUDIO_UNREADABLE,
   AudioUnreadableError,
@@ -30,7 +31,7 @@ import {
   syncRig,
   type SyncRig,
 } from "./testing/fixtures.js";
-import type { AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
+import type { AttachmentExtractFn, AudioTranscribeFn, ExtractionResult } from "@omnesis/core";
 import type { TelegramMessagesSourceOptions } from "./messages.js";
 import type { TelegramSyncCursor } from "./types.js";
 import type { SyncResult } from "@omnesis/source-sdk";
@@ -340,6 +341,76 @@ describe("attachments", () => {
   });
 });
 
+describe("pictures no text was read from", () => {
+  const noText: AttachmentExtractFn = () =>
+    Promise.resolve({ text: "", truncated: false, noText: true });
+  const children = (pages: SyncResult<TelegramSyncCursor>[]) =>
+    [...latestDocs(pages).values()].filter((d) => d.metadata.documentType === "attachment");
+
+  it("become documents saying what they are, on the first sync and on later ones", async () => {
+    const pictures = fakePictures();
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "first", p2: "second" },
+      { extractAttachment: noText, pictures },
+    );
+    const boot = await syncAll(r.source, null);
+    const [child] = children(boot.pages);
+    expect(child!.content).toMatch(/^Photo sent by Jamie Lopez on 2026-03-10 at \d\d:\d\d/u);
+    expect(child!.sourceCreatedAt).toBe(new Date(T0 * 1000).toISOString());
+    expect(pictures.considered).toEqual([
+      expect.objectContaining({ externalId: child!.externalId, read: "no-text" }),
+    ]);
+
+    r.sim.pushNew(CHAT.id, { date: T0 + 600, media: photo("p2", 65) });
+    const later = await syncAll(r.source, boot.cursor);
+    // The day is written again whole, so the first picture's document is in it too.
+    expect(children(later.pages).map((d) => d.externalId)).toContain(child!.externalId);
+    expect(children(later.pages)).toHaveLength(2);
+    expect(downloads(r)).toBe(2);
+  });
+
+  it("have a document with no OCR configured, which later text replaces in place", async () => {
+    let extract: AttachmentExtractFn = () =>
+      Promise.resolve({ text: "", truncated: false, noExtractor: true });
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "Platform 4" },
+      { extractAttachment: (...args) => extract(...args), pictures: fakePictures() },
+    );
+    const boot = await syncAll(r.source, null);
+    const [described] = children(boot.pages);
+    expect(described!.content).toMatch(/^Photo sent by /u);
+
+    extract = echoExtractor();
+    advance(3600);
+    const later = await syncAll(r.source, boot.cursor);
+    expect(children(later.pages)).toEqual([
+      expect.objectContaining({
+        externalId: described!.externalId,
+        content: "OCR Platform 4",
+      }),
+    ]);
+  });
+
+  it("stay markers when the host turns them down or keeps no small copies", async () => {
+    for (const pictures of [fakePictures(() => false), undefined]) {
+      const r = await mediaRig(
+        [from(1, T0, photo("p1"))],
+        { p1: "unreadable" },
+        { extractAttachment: noText, pictures },
+      );
+      const boot = await syncAll(r.source, null);
+      expect(children(boot.pages)).toEqual([]);
+      const [marker] = dayDoc(boot.pages).metadata.extra!.attachments as Record<string, unknown>[];
+      expect(marker).toMatchObject({ extracted: false, reason: "no-text" });
+      expect(marker!.attachmentId).toBeUndefined();
+      await r.dispose();
+      rig = undefined;
+    }
+  });
+});
+
 describe("the media lifecycle", () => {
   it("treats a download flood wait as transient and stops every download until it ends", async () => {
     const r = await mediaRig(
@@ -622,5 +693,219 @@ describe("resync", () => {
     const all = again.pages.flatMap((p) => p.deletedExternalIds);
     expect(all).not.toContain(child.externalId);
     expect(latestDocs(again.pages).get(child.externalId)?.content).toBe("Floor plan v2");
+  });
+
+  it("keeps the words of a voice note when it hears none this time", async () => {
+    let heard = "Rehearsal moved to six";
+    const r = await mediaRig(
+      [from(1, T0, voice("v1"))],
+      { v1: "audio" },
+      { transcribeAudio: () => Promise.resolve({ text: heard }) },
+    );
+    const boot = await syncAll(r.source, null);
+    heard = "";
+    r.source.onResync();
+    const again = await syncAll(r.source, boot.cursor);
+    expect(dayDoc(again.pages).content).toContain("Rehearsal moved to six");
+  });
+
+  it("keeps the text of a picture when reading it again finds none or less", async () => {
+    let result: ExtractionResult = { text: "Platform 4", truncated: false };
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "bytes" },
+      { extractAttachment: () => Promise.resolve(result), pictures: fakePictures() },
+    );
+    let { cursor, pages } = await syncAll(r.source, null);
+    const child = [...latestDocs(pages).values()].find(
+      (d) => d.metadata.documentType === "attachment",
+    )!;
+    for (const worse of [
+      { text: "", truncated: false, noText: true },
+      { text: "Plat", truncated: false, extra: { ocrIncomplete: true } },
+    ] satisfies ExtractionResult[]) {
+      result = worse;
+      r.source.onResync();
+      ({ cursor, pages } = await syncAll(r.source, cursor));
+      expect(pages.flatMap((p) => p.deletedExternalIds)).toEqual([]);
+      expect(latestDocs(pages).get(child.externalId)?.content).toBe("Platform 4");
+    }
+  });
+
+  it("keeps a described picture whose record the host lost", async () => {
+    const options = {
+      extractAttachment: () =>
+        Promise.resolve({ text: "", truncated: false, noText: true as const }),
+    };
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "bytes" },
+      { ...options, pictures: fakePictures() },
+    );
+    const boot = await syncAll(r.source, null);
+    const child = [...latestDocs(boot.pages).values()].find(
+      (d) => d.metadata.documentType === "attachment",
+    )!;
+    r.remake({ ...options, pictures: fakePictures(() => false) });
+    r.sim.pushNew(CHAT.id, { text: "See you there", date: T0 + 60 });
+    const later = await syncAll(r.source, boot.cursor);
+    expect(later.pages.flatMap((p) => p.deletedExternalIds)).toEqual([]);
+    expect(latestDocs(later.pages).get(child.externalId)?.content).toBe(child.content);
+  });
+});
+
+describe("a resync limited to pictures or PDFs", () => {
+  const signal = new AbortController().signal;
+  const PDF = "application/pdf";
+  const noText: AttachmentExtractFn = () =>
+    Promise.resolve({ text: "", truncated: false, noText: true });
+
+  async function drainPass(r: SyncRig, content: "pictures" | "pdfs") {
+    const documents = [];
+    let cursor = null;
+    for (let i = 0; i < 20; i++) {
+      const page = await r.source.syncContent(cursor, { content, signal });
+      documents.push(...page.documents);
+      cursor = JSON.parse(JSON.stringify(page.cursor));
+      if (!page.hasMore) return documents;
+    }
+    throw new Error("the pass never ended");
+  }
+
+  it("downloads the photo alone, reads no text, and describes it", async () => {
+    const r = await mediaRig(
+      [
+        from(1, T0, photo("p1")),
+        from(2, T0 + 60, doc("d1", "notes.txt")),
+        from(3, T0, voice("v1")),
+      ],
+      { p1: "photo", d1: "Set list", v1: "Rehearsal at six" },
+      { extractAttachment: noText },
+    );
+    // Copies were not kept when the photo was first synced.
+    const boot = await syncAll(r.source, null);
+    expect([...latestDocs(boot.pages).keys()]).toEqual([DAY]);
+    r.sim.calls.length = 0;
+
+    const extract = vi.fn();
+    const transcribe = vi.fn();
+    const pictures = fakePictures();
+    r.remake({ pictures, extractAttachment: extract, transcribeAudio: transcribe });
+    const page = await r.source.syncContent(null, { content: "pictures", signal });
+    expect(downloads(r)).toBe(1);
+    expect(pictures.considered.map((p) => p.read)).toEqual(["failed"]);
+    expect(extract).not.toHaveBeenCalled();
+    expect(transcribe).not.toHaveBeenCalled();
+    expect(page).toMatchObject({ hasMore: false, seen: 1, failed: 0 });
+    expect(page.documents.map((d) => d.metadata.contentState)).toEqual(["description"]);
+    expect(page.documents[0]!.externalId.startsWith(`${DAY}/att/`)).toBe(true);
+
+    // A later render of the day keeps the document, though the host lost its record.
+    r.remake({ pictures: fakePictures(), extractAttachment: noText });
+    r.sim.pushNew(CHAT.id, { text: "See you there", date: T0 + 120 });
+    const later = await syncAll(r.source, boot.cursor);
+    expect(later.pages.flatMap((p) => p.deletedExternalIds)).toEqual([]);
+    expect([...latestDocs(later.pages).keys()]).toContain(page.documents[0]!.externalId);
+
+    // Once the message is deleted, the document goes with it.
+    r.sim.pushDelete(CHAT.id, [1]);
+    const gone = await syncAll(r.source, later.cursor);
+    expect(gone.pages.flatMap((p) => p.deletedExternalIds)).toContain(
+      page.documents[0]!.externalId,
+    );
+  });
+
+  it("reads a PDF an earlier sync could not, and downloads one it has already read no more", async () => {
+    let readable = false;
+    const extract = vi.fn((data: Uint8Array): Promise<ExtractionResult> =>
+      Promise.resolve(
+        readable || decode(data) === "Invented lease"
+          ? { text: decode(data), truncated: false }
+          : { text: "", truncated: false, noText: true },
+      ),
+    );
+    const r = await mediaRig(
+      [
+        from(1, T0, doc("d1", "lease.pdf", 64, PDF)),
+        from(2, T0 + 60, doc("d2", "scan.pdf", 65, PDF)),
+        from(3, T0 + 120, photo("p1")),
+      ],
+      { d1: "Invented lease", d2: "Invented scan", p1: "photo" },
+      { extractAttachment: extract },
+    );
+    const boot = await syncAll(r.source, null);
+    expect(latestDocs(boot.pages).size).toBe(2);
+    readable = true;
+    const before = downloads(r);
+    const documents = await drainPass(r, "pdfs");
+    expect(downloads(r)).toBe(before + 1);
+    expect(documents.map((d) => d.content).sort()).toEqual(["Invented lease", "Invented scan"]);
+
+    // The next render shows what the pass read.
+    r.sim.pushNew(CHAT.id, { text: "Signed", date: T0 + 180 });
+    const later = await syncAll(r.source, boot.cursor);
+    expect(latestDocs(later.pages).size).toBe(3);
+  });
+
+  it("returns nothing for a file Telegram no longer has, and records nothing about it", async () => {
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "ticket" },
+      { extractAttachment: echoExtractor() },
+    );
+    await syncAll(r.source, null);
+    const stored = r.provider.getArchive().getMessages(CHAT.id, [1]).get(1);
+    r.sim.setMedia("p1", "gone");
+    r.remake({ pictures: fakePictures() });
+    const page = await r.source.syncContent(null, { content: "pictures", signal });
+    expect(page).toMatchObject({ documents: [], hasMore: false, seen: 1, failed: 1 });
+    expect(r.provider.getArchive().getMessages(CHAT.id, [1]).get(1)).toEqual(stored);
+  });
+
+  it("goes on from the saved position after a restart, newest first", async () => {
+    const photos = Array.from({ length: 13 }, (_, i) =>
+      from(i + 1, T0 + i * 60, photo(`p${i}`, 64 + i)),
+    );
+    const bytes = Object.fromEntries(photos.map((_, i) => [`p${i}`, `photo ${i}`]));
+    const r = await mediaRig(photos, bytes, { extractAttachment: noText });
+    await syncAll(r.source, null);
+    r.remake({ pictures: fakePictures() });
+    const first = await r.source.syncContent(null, { content: "pictures", signal });
+    expect(first).toMatchObject({ hasMore: true, seen: 10 });
+    await r.restart({ pictures: fakePictures() });
+    const second = await r.source.syncContent(JSON.parse(JSON.stringify(first.cursor)), {
+      content: "pictures",
+      signal,
+    });
+    expect(second).toMatchObject({ hasMore: false, seen: 3 });
+    const ids = [...first.documents, ...second.documents].map((d) => d.externalId);
+    expect(new Set(ids).size).toBe(13);
+  });
+
+  it("waits where it is when Telegram asks to slow down", async () => {
+    const r = await mediaRig(
+      [from(1, T0, photo("p1")), from(2, T0 + 60, photo("p2", 65))],
+      { p1: "one", p2: "two" },
+      { extractAttachment: noText },
+    );
+    await syncAll(r.source, null);
+    r.remake({ pictures: fakePictures() });
+    r.provider.getArchive().recordMediaFlood(600);
+    const before = downloads(r);
+    const page = await r.source.syncContent(null, { content: "pictures", signal });
+    expect(page).toMatchObject({ documents: [], hasMore: true, wait: true });
+    expect(downloads(r)).toBe(before);
+  });
+
+  it("asks Telegram for nothing when copies are switched off", async () => {
+    const r = await mediaRig(
+      [from(1, T0, photo("p1"))],
+      { p1: "one" },
+      { extractAttachment: noText },
+    );
+    await syncAll(r.source, null);
+    const before = downloads(r);
+    expect(await drainPass(r, "pictures")).toEqual([]);
+    expect(downloads(r)).toBe(before);
   });
 });

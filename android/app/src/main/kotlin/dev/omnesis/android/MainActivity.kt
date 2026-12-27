@@ -13,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
@@ -29,6 +30,7 @@ import dev.omnesis.android.notifications.NotificationApprovalKind
 import dev.omnesis.android.notifications.NotificationLaunchBus
 import dev.omnesis.android.notifications.validNotificationId
 import dev.omnesis.android.session.PhoneSignInBrowser
+import dev.omnesis.android.session.SessionDocumentPictures
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.share.SharedNotes
 import dev.omnesis.android.session.StepUpBrowser
@@ -36,6 +38,7 @@ import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.http.GatewayStepUp
 import dev.omnesis.android.ui.capture.CaptureLaunchBus
 import dev.omnesis.android.ui.capture.CaptureSurface
+import dev.omnesis.android.ui.document.LocalDocumentPictures
 import dev.omnesis.android.ui.root.RootScreen
 import dev.omnesis.android.ui.search.SearchLaunchBus
 import dev.omnesis.android.ui.settings.AppearanceMode
@@ -128,10 +131,12 @@ class MainActivity : ComponentActivity() {
                         window.isNavigationBarContrastEnforced = false
                     }
                 }
-                RootScreen()
+                CompositionLocalProvider(LocalDocumentPictures provides documentPictures) { RootScreen() }
             }
         }
     }
+
+    private val documentPictures by lazy { SessionDocumentPictures(sessionManager) }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

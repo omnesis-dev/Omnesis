@@ -10,6 +10,7 @@ import dagger.hilt.components.SingletonComponent
 import dev.omnesis.android.feature.photos.PhotosSessionProvider
 import dev.omnesis.android.feature.photos.PhotosSyncCoordinator
 import dev.omnesis.android.session.SessionManager
+import kotlinx.coroutines.flow.map
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -28,5 +29,11 @@ object PhotosSyncModule {
             override fun coordinator(): PhotosSyncCoordinator? = sessionManager.session?.photos
 
             override fun deviceId(): String? = sessionManager.session?.pairing?.deviceId
+
+            override val imageSearch = sessionManager.imageSearch
+
+            override val describesImages = sessionManager.imageCaptions.map { it != null }
+
+            override suspend fun refreshImageSearch(): Boolean = sessionManager.refreshStatus()
         }
 }

@@ -18,22 +18,26 @@ fun photosSettingsSteps(sdkInt: Int): String = when {
     else -> "In Settings, tap Permissions, then Storage (or Files and media), and choose Allow."
 }
 
+private const val READ_AND_SENT =
+    "Omnesis reads the photos you allow, extracts text and details from them, and sends those to your gateway, " +
+        "including while the app is closed. The original photos stay on this phone."
+
 /**
- * What the Photos setup page and the Photos Settings disclosure say. The
+ * What the Photos setup page says, and with [photosWhatsSent] the Photos Settings disclosure. The
  * ledger follows `PhotosDocumentBuilder` and the analyzers: extracted text and
  * barcode payloads in the content, scene labels as tags, the date the photo
  * was added, and a place name with its coordinates only when media location
- * access is allowed.
+ * access is allowed. Small copies of the photos are a separate choice, off until
+ * it is made on the Photos settings page.
  */
 val PhotosSetupCopy = SetupStepCopy(
     name = "Photos",
     glyph = Icons.Outlined.Image,
     tint = Color(0xFF0A84FF),
-    row = "What's in them, never the images",
-    value = "Find anything you photographed by what's in it. Omnesis looks at your photos on this phone and sends only what it finds.",
+    row = "What's in them. Originals stay here",
+    value = "Find anything you photographed by what's in it. Omnesis looks at your photos on this phone and sends what it finds.",
     ask = "Find the whiteboard photo from the kickoff.",
-    disclosure = "Omnesis reads the photos you allow, extracts text and details from them, and sends those to your gateway, " +
-        "including while the app is closed. The images stay on this phone.",
+    disclosure = "$READ_AND_SENT Small copies of them are sent only if you turn on “Find photos by what they show” in Settings.",
     ledger = SetupLedger(
         sent = listOf(
             "Text found in the image",
@@ -43,7 +47,7 @@ val PhotosSetupCopy = SetupStepCopy(
             "Place and coordinates, if you allow location",
         ),
         staysLabel = "Stays on this phone",
-        stays = listOf("The photos themselves"),
+        stays = listOf("The original photos"),
     ),
     permissionLabel = "photo access",
     onTitle = "Photos are on",
@@ -54,3 +58,16 @@ val PhotosSetupCopy = SetupStepCopy(
     limitedActionLabel = "Add more photos",
     unit = SetupUnit("photo", "photos"),
 )
+
+/**
+ * The setup copy as the Photos settings page repeats it. Small copies are named
+ * only where the gateway takes them ([offered]), and listed as sent once [on].
+ */
+fun photosWhatsSent(offered: Boolean, on: Boolean): SetupStepCopy = when {
+    on -> PhotosSetupCopy.copy(
+        disclosure = "$READ_AND_SENT Small copies of them are sent while “Find photos by what they show” is on.",
+        ledger = PhotosSetupCopy.ledger?.let { it.copy(sent = it.sent + "A small copy of each photo") },
+    )
+    offered -> PhotosSetupCopy
+    else -> PhotosSetupCopy.copy(disclosure = READ_AND_SENT)
+}

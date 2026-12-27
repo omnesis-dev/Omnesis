@@ -101,4 +101,49 @@ describe("search page address", () => {
     expect(api.search).toHaveBeenCalled();
     expect(replaceState).not.toHaveBeenCalled();
   });
+
+  describe("picture matches", () => {
+    const bar = () => host.querySelector(".image-match-bar");
+    const pictures = (count, matched) => ({
+      imageMatches: count,
+      results: Array.from({ length: 12 }, (_, i) => ({
+        documentId: `doc-${i}`, sourceId: "example-photos:account", title: `Result ${i}`, imageMatch: i < matched,
+      })),
+    });
+    const open = async (props) => {
+      await act(async () => { render(h(SearchView, props), host); });
+      await flush();
+    };
+
+    it("offers the pictures the top of the list leaves out, keeps the choice in the address, and goes back", async () => {
+      api.search.mockImplementation(async (text) => ({ query: { original: text }, ...pictures(18, 3) }));
+      await open({ initialQuery: "red car" });
+      expect(bar().textContent).toContain("18 pictures match");
+      await act(async () => { bar().querySelector("button").click(); });
+      await flush();
+      expect(api.search).toHaveBeenLastCalledWith("red car", { verbose: false, imagesOnly: true, limit: 50 });
+      expect(replaceState.mock.lastCall[2]).toBe("/portal/search?q=red%20car&images=1");
+      expect(bar().textContent).toContain("Showing only pictures");
+      await act(async () => { bar().querySelector("button").click(); });
+      await flush();
+      expect(api.search).toHaveBeenLastCalledWith("red car", { verbose: false });
+      expect(replaceState.mock.lastCall[2]).toBe("/portal/search?q=red%20car");
+    });
+
+    it("opens on pictures only when the address says so", async () => {
+      await open({ initialQuery: "red car", initialImagesOnly: true });
+      expect(api.search).toHaveBeenCalledWith("red car", { verbose: false, imagesOnly: true, limit: 50 });
+      expect(bar().textContent).toContain("Show all results");
+    });
+
+    it.each([["all are at the top", pictures(3, 3)], ["none match", pictures(0, 0)], ["the gateway does not count them", pictures(undefined, 3)]])(
+      "says nothing when %s",
+      async (_, answer) => {
+        api.search.mockResolvedValue({ query: { original: "red car" }, ...answer });
+        await open({ initialQuery: "red car" });
+        expect(host.querySelectorAll(".result-card")).toHaveLength(12);
+        expect(bar()).toBeNull();
+      },
+    );
+  });
 });

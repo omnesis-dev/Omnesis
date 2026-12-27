@@ -39,6 +39,7 @@ import {
 import { createSourceFilterIndexingTable } from "../access/filter-indexing.js";
 import { removeUnusedLegacyScopeFloor } from "../access/scope-storage-floor.js";
 import { createAnswerScopeSchema } from "../privacy/answer-scope-schema.js";
+import { addSourceContentPasses } from "./migration-source-content-passes.js";
 import { addFilterListEquivalence } from "./migration-filter-list-equivalence.js";
 import { addAnswerAgentAppApprovalsColumn } from "./migration-agent-app-approvals.js";
 import { invalidateFilterIdentifierProjections } from "./migration-filter-identifier-projection.js";
@@ -63,6 +64,7 @@ import { addInventoryFullRead } from "./migration-inventory-full-read.js";
 import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by-watch.js";
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
+import { createDocumentCaptionsTable } from "./document-captions.js";
 import { createDocumentItemTables } from "./document-items.js";
 import type { Db } from "./types.js";
 
@@ -411,6 +413,21 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "add the explicit Sign in from any device Lab opt-in",
     invalidatesSourceCursors: false,
     up: addSignInAnywhereLabFeature,
+  },
+  {
+    key: "2026-12-26-document-captions",
+    description: "store the descriptions the image-captioner model writes of pictures",
+    invalidatesSourceCursors: false,
+    up: createDocumentCaptionsTable,
+  },
+  {
+    // The offers it writes name sources that hold documents by then; a source
+    // added later never needs one.
+    key: "2026-12-26-source-content-passes",
+    description:
+      "record the resyncs limited to one kind of content, and offer pictures on stored sources",
+    invalidatesSourceCursors: false,
+    up: addSourceContentPasses,
   },
   {
     key: "2026-12-24-note-shares",

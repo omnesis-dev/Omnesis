@@ -18,11 +18,13 @@ import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.dto.LabFlags
+import dev.omnesis.android.transport.dto.ResyncContent
+import dev.omnesis.android.transport.dto.ResyncContentNote
+import dev.omnesis.android.transport.dto.ResyncContentOffer
 import dev.omnesis.android.transport.dto.ResyncMode
 import dev.omnesis.android.ui.common.Loadable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -30,50 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** The words of the Resync sheet, which the portal and iOS print too. */
-class ResyncCopyTest {
-    @Test
-    fun copy_names_the_source_and_matches_the_portal() {
-        assertEquals("Resync Gmail", ResyncCopy.title("Gmail"))
-        val inPlace = ResyncCopy.option(ResyncMode.IN_PLACE, "Gmail", brainNote = true)
-        assertEquals("In place", inPlace.title)
-        assertEquals(
-            "Reads Gmail again and updates what is already here. Your records keep their place, " +
-                "anything you deleted stays deleted, and search keeps working meanwhile.",
-            inPlace.body,
-        )
-        assertNull(inPlace.note)
-        val fromScratch = ResyncCopy.option(ResyncMode.FROM_SCRATCH, "Gmail", brainNote = false)
-        assertEquals("From scratch", fromScratch.title)
-        assertEquals(
-            "Deletes everything indexed from Gmail, then imports it again. Search for this source " +
-                "is empty until it finishes, and items you had deleted one by one come back.",
-            fromScratch.body,
-        )
-        assertNull(fromScratch.note)
-        assertEquals("Resync", ResyncCopy.confirm(ResyncMode.IN_PLACE))
-        assertEquals("Delete and resync", ResyncCopy.confirm(ResyncMode.FROM_SCRATCH))
-    }
-
-    @Test
-    fun brain_line_sits_under_from_scratch_only_when_asked() {
-        assertEquals(
-            "What the Brain built from Gmail will point at records that no longer exist.",
-            ResyncCopy.option(ResyncMode.FROM_SCRATCH, "Gmail", brainNote = true).note,
-        )
-        assertNull(ResyncCopy.option(ResyncMode.FROM_SCRATCH, "Gmail", brainNote = false).note)
-    }
-
-    @Test
-    fun footnote_needs_both_modes() {
-        assertEquals(
-            "In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that.",
-            ResyncCopy.footnote(ResyncMode.entries),
-        )
-        assertNull(ResyncCopy.footnote(listOf(ResyncMode.IN_PLACE)))
-        assertNull(ResyncCopy.footnote(listOf(ResyncMode.FROM_SCRATCH)))
-    }
-
+class ResyncBrainNoteTest {
     @Test
     fun brain_note_needs_an_experimental_gateway_with_the_brain_on() {
         assertTrue(resyncBrainNote(experimental = true, lab = LabFlags(brain = true)))
@@ -104,7 +63,7 @@ class ResyncSheetUiTest {
             OmnesisTheme(darkTheme = false) {
                 SourceDetailContent(
                     Loadable.Content(detail(offer, brainNote)),
-                    onBack = {}, onRetry = {}, onOpenRecent = {}, onResync = { mode, _ -> onResync(mode) },
+                    onBack = {}, onRetry = {}, onOpenRecent = {}, onResync = { onResync(it.mode) },
                 )
             }
         }
@@ -112,7 +71,7 @@ class ResyncSheetUiTest {
     private fun showSheet(brainNote: Boolean = false, onConfirm: (ResyncMode) -> Unit = {}, onCancel: () -> Unit = {}) =
         compose.setContent {
             OmnesisTheme(darkTheme = false) {
-                ResyncSheetBody("Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote, { mode, _ -> onConfirm(mode) }, onCancel)
+                ResyncSheetBody("Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote, { onConfirm(it.mode) }, onCancel)
             }
         }
 
@@ -123,7 +82,13 @@ class ResyncSheetUiTest {
         compose.onNodeWithText("Resync Gmail").assertExists()
         compose.onNode(hasText("In place")).assertIsSelected()
         compose.onNode(hasText("From scratch")).assertIsNotSelected()
-        compose.onNodeWithText(ResyncCopy.FOOTNOTE).assertExists()
+        compose.onNodeWithText(
+            "In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that.",
+        ).assertExists()
+        compose.onNodeWithText(
+            "Reads Gmail again and updates what is already here. Your records keep their place, " +
+                "anything you deleted stays deleted, and search keeps working meanwhile.",
+        ).assertExists()
         compose.onNodeWithText("Delete and resync").assertDoesNotExist()
         compose.onNodeWithText("Resync").performClick()
         assertEquals(listOf(ResyncMode.IN_PLACE), confirmed)
@@ -135,6 +100,11 @@ class ResyncSheetUiTest {
         showSheet(onConfirm = { confirmed += it })
         compose.onNode(hasText("From scratch")).performClick()
         compose.onNode(hasText("From scratch")).assertIsSelected()
+        compose.onNodeWithText(
+            "Deletes everything indexed from Gmail, then imports it again. Search for this source " +
+                "is empty until it finishes, and items you had deleted one by one come back.",
+        ).assertExists()
+        compose.onNodeWithText("In place never deletes", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Resync").assertDoesNotExist()
         compose.onNodeWithText("Delete and resync").performClick()
         assertEquals(listOf(ResyncMode.FROM_SCRATCH), confirmed)
@@ -201,10 +171,88 @@ class ResyncSheetUiTest {
         compose.onNodeWithText("Resync").assertDoesNotExist()
     }
 
-    private fun showMembers(modes: List<ResyncMode>, onConfirm: (ResyncMode, String?) -> Unit) = compose.setContent {
+    private val pdfsAlone = ResyncContentOffer("pdfs", narrow = true)
+
+    private fun showContents(
+        contents: Map<ResyncContent, ResyncContentOffer> = mapOf(ResyncContent.PICTURES to ResyncContentOffer("pictures"), ResyncContent.PDFS to pdfsAlone),
+        onConfirm: (ResyncRequest) -> Unit = {},
+    ) = compose.setContent {
         OmnesisTheme(darkTheme = false) {
             ResyncSheetBody(
                 "Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = onConfirm, onCancel = {},
+                contents = contents,
+            )
+        }
+    }
+
+    @Test
+    fun what_can_be_missed_stands_under_the_content_it_is_about() {
+        showContents(
+            mapOf(
+                ResyncContent.PICTURES to ResyncContentOffer("pictures", narrow = true, note = ResyncContentNote.MAY_MISS_INLINE),
+                ResyncContent.PDFS to pdfsAlone.copy(note = ResyncContentNote.MAY_MISS_EXPIRED),
+            ),
+        )
+        compose.onNode(hasText("Only pictures") and hasText("Pictures placed inside the text of a message can be missed.")).assertExists()
+        compose.onNode(hasText("Only PDFs") and hasText("Files the service no longer keeps cannot be fetched.")).assertExists()
+        compose.onNodeWithText("whole source is read again", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun one_kind_of_content_leaves_no_question_of_how() {
+        val confirmed = mutableListOf<ResyncRequest>()
+        showContents { confirmed += it }
+        compose.onNode(hasText("Everything")).assertIsSelected()
+        compose.onNode(hasText("From scratch")).performScrollTo().performClick()
+        compose.onNodeWithText("Only pictures").performScrollTo().performClick()
+        compose.onNodeWithText("How").assertDoesNotExist()
+        compose.onNode(hasText("From scratch")).assertDoesNotExist()
+        compose.onNodeWithText("Delete and resync").assertDoesNotExist()
+        compose.onNodeWithText("whole source is read again", substring = true).assertExists()
+        compose.onNodeWithText("Reads pictures in Gmail again", substring = true).assertExists()
+        compose.onNodeWithText(
+            "This can take long and cannot be stopped, only paused in Sources. Nothing is deleted.", substring = true,
+        ).assertExists()
+        compose.onNodeWithText("Resync").performClick()
+        assertEquals(listOf(ResyncRequest(ResyncMode.IN_PLACE, content = ResyncContent.PICTURES)), confirmed)
+    }
+
+    @Test
+    fun going_back_to_everything_asks_how_again_and_starts_from_what_deletes_nothing() {
+        val confirmed = mutableListOf<ResyncRequest>()
+        showContents { confirmed += it }
+        compose.onNode(hasText("From scratch")).performScrollTo().performClick()
+        compose.onNodeWithText("Only PDFs").performScrollTo().performClick()
+        compose.onNode(hasText("Everything")).performScrollTo().performClick()
+        compose.onNode(hasText("In place")).assertIsSelected()
+        compose.onNodeWithText("Resync").performClick()
+        assertEquals(listOf(ResyncRequest(ResyncMode.IN_PLACE)), confirmed)
+    }
+
+    @Test
+    fun without_contents_the_sheet_does_not_ask_what_to_read() {
+        showSheet()
+        compose.onNodeWithText("What to read again").assertDoesNotExist()
+        compose.onNodeWithText("Everything").assertDoesNotExist()
+        compose.onNodeWithText("How").assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "de-w411dp-h891dp-xxhdpi")
+    fun the_sheet_speaks_the_apps_language() {
+        showSheet(brainNote = true)
+        compose.onNodeWithText("Gmail neu synchronisieren").assertExists()
+        compose.onNodeWithText("Liest Gmail erneut", substring = true).assertExists()
+        compose.onNode(hasText("Von Grund auf")).performClick()
+        compose.onNodeWithText("Löscht alles, was aus Gmail indexiert wurde", substring = true).assertExists()
+        compose.onNodeWithText("Was das Brain aus Gmail aufgebaut hat", substring = true).assertExists()
+        compose.onNodeWithText("Löschen und neu synchronisieren").assertExists()
+    }
+
+    private fun showMembers(modes: List<ResyncMode>, onConfirm: (ResyncMode, String?) -> Unit) = compose.setContent {
+        OmnesisTheme(darkTheme = false) {
+            ResyncSheetBody(
+                "Gmail", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = { onConfirm(it.mode, it.deviceId) }, onCancel = {},
                 members = ResyncMembers(listOf(DeviceChoice("studio", "studio-mac"), DeviceChoice("travel", "travel-laptop")), modes),
             )
         }
