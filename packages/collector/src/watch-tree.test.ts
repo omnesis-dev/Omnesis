@@ -16,8 +16,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { watchTree } from "./watch-tree.js";
 import type { TreeWatcher } from "./watch-tree.js";
 
-const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
 // Elsewhere the operating system watches the tree, and tells of changes from before the watcher too.
 describe.runIf(process.platform === "linux")("watchTree", () => {
   let root: string;
@@ -88,8 +86,9 @@ describe.runIf(process.platform === "linux")("watchTree", () => {
       start();
       mkdirSync(join(root, "closed"), { mode: 0 });
       await vi.waitFor(() => expect(errors).toMatchObject([{ code: "EACCES" }]));
+      changed.length = 0;
       chmodSync(join(root, "closed"), 0o755);
-      await pause(100);
+      await told("closed");
       writeFileSync(join(root, "closed", "note.md"), "one");
       await told("closed/note.md");
     },
@@ -98,7 +97,7 @@ describe.runIf(process.platform === "linux")("watchTree", () => {
   it("survives losing access to the folder itself", async () => {
     start();
     chmodSync(root, 0);
-    await pause(100);
+    await vi.waitFor(() => expect(changed).not.toEqual([]));
     chmodSync(root, 0o755);
     writeFileSync(join(root, "sub", "note.md"), "one");
     await told("sub/note.md");
@@ -108,9 +107,10 @@ describe.runIf(process.platform === "linux")("watchTree", () => {
     start();
     rmSync(join(root, "sub"), { recursive: true });
     await told("sub");
+    changed.length = 0;
     mkdirSync(join(root, "other"));
     renameSync(join(root, "other"), join(root, "sub"));
-    await pause(100);
+    await told("sub");
     writeFileSync(join(root, "sub", "note.md"), "one");
     await told("sub/note.md");
     expect(errors).toEqual([]);
@@ -122,10 +122,12 @@ describe.runIf(process.platform === "linux")("watchTree", () => {
   });
 
   it("is quiet once closed", async () => {
+    const seen: string[] = [];
+    const closed = watchTree(root, { onChange: (path) => seen.push(path), onError: () => {} });
+    closed.close();
     start();
-    watcher!.close();
     writeFileSync(join(root, "sub", "note.md"), "one");
-    await pause(100);
-    expect(changed).toEqual([]);
+    await told("sub/note.md");
+    expect(seen).toEqual([]);
   });
 });

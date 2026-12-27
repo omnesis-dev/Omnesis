@@ -213,6 +213,19 @@ describe("FileWatcherManager", () => {
       tmpDir = mkdtempSync(join(tmpdir(), "file-watcher-manager-"));
       const closedDir = join(tmpDir, "closed");
       realFs.mkdirSync(closedDir, { mode: 0 });
+      let refusals = 0;
+      vi.doMock("node:fs", () => ({
+        ...realFs,
+        default: realFs,
+        accessSync(...args: Parameters<typeof realFs.accessSync>) {
+          try {
+            realFs.accessSync(...args);
+          } catch (error) {
+            refusals += 1;
+            throw error;
+          }
+        },
+      }));
       const { FileWatcherManager } = await import("./file-watcher-manager.js");
       const changed: string[] = [];
       const manager = new FileWatcherManager((sourceId) => changed.push(sourceId), {
@@ -222,7 +235,7 @@ describe("FileWatcherManager", () => {
 
       try {
         expect(manager.setupForSource({ id: "closed-source", watchPaths: [closedDir] })).toBe(true);
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await waitForCondition(() => refusals >= 3);
         expect(changed).toEqual([]);
         realFs.chmodSync(closedDir, 0o755);
         await waitForCondition(() => changed.length > 0);
