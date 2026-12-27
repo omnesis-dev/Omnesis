@@ -155,6 +155,11 @@ export interface AdminRoutesDeps {
   /** The gateway's own tailnet address; absent without the embedded Tailscale opt-in. */
   tailnetPairingAddress?: () =>
     import("../../services/PairingQrService.js").TailnetPairingAddress | null;
+  /** Tailscale already on this computer, when the gateway listens on a port it can forward to. */
+  hostTailscale?: Pick<
+    import("../../../remote-access/host-tailscale.js").HostTailscaleService,
+    "status"
+  >;
   /** The owner put the Omnesis relay ahead of Tailscale; read on every pairing request. */
   pairingPrefersRelay?: () => boolean;
   /** The port the gateway listens on: where a phone reaches a discovered host address. */

@@ -14,9 +14,9 @@
  *
  * The verdict is the gateway's, carried on the pairing code it mints, so the
  * CLI (which may run on another machine or inside a container) and the
- * portal say the same thing about the same certificate. It is a judgement of
- * the served certificate only: a browser-trusted certificate still has to be
- * dialled by a name it covers, which the clients say beside it.
+ * portal say the same thing about the same certificate. A browser-trusted
+ * certificate still has to be dialled by a name it covers, which the clients
+ * say beside it. `browserExtensionTrust` judges the gateway's own certificate:
  *
  *   - A Tailscale certificate chains to a public authority: trusted.
  *   - An mkcert certificate is trusted only where its authority is installed.
@@ -28,6 +28,10 @@
  * A trusted reverse proxy in front of the gateway serves its own certificate
  * for its names, so an untrusted certificate of the gateway's own is not the
  * last word there: the extension can be pointed at the proxy instead.
+ *
+ * Neither is it where the gateway also answers at an address of its own with a
+ * publicly trusted certificate, such as this computer's Tailscale name:
+ * `withTrustedOrigins` settles the verdict for the address the client offers.
  */
 
 import { assertNever, type TlsLifecycleSnapshot, type TlsOwnership } from "@omnesis/core";
@@ -50,11 +54,11 @@ export type BrowserExtensionTrustReason = "self-signed" | "expired" | "not-yet-v
 /** What a browser pairing code carries about the certificate the extension will meet. */
 export interface BrowserExtensionCertificate {
   status: BrowserExtensionTrustStatus;
-  /** Who minted the served certificate, as the TLS lifecycle classifies it. */
+  /** Who minted the gateway's own certificate, as the TLS lifecycle classifies it. */
   certificate: TlsOwnership;
-  /** Why the served certificate is untrusted; null otherwise. */
+  /** Why Chrome refuses the gateway's own certificate; null when the extension does not meet it. */
   reason: BrowserExtensionTrustReason | null;
-  /** DNS names and addresses the served certificate covers, as written in it. */
+  /** DNS names and addresses covered by the certificate the extension will meet. */
   names: string[];
   /** Hosts a trusted reverse proxy serves with its own certificate. */
   proxiedHosts: string[];
@@ -194,4 +198,41 @@ export function browserExtensionTrust(
     default:
       return assertNever(ownership);
   }
+}
+
+/**
+ * The verdict once the gateway's other publicly trusted addresses are known.
+ *
+ * `requestHost` is the host and port the client reached the gateway by, which
+ * is the address it tells the user to enter. It only selects among
+ * `trustedOrigins`, so a request naming any other host changes nothing.
+ */
+export function withTrustedOrigins(
+  own: BrowserExtensionCertificate,
+  trustedOrigins: readonly string[],
+  requestHost: string,
+): BrowserExtensionCertificate {
+  const reached = trustedOrigins
+    .map((origin) => new URL(origin))
+    .find((u) => u.host === requestHost);
+  if (reached) {
+    return {
+      ...own,
+      status: "trusted",
+      reason: null,
+      names: [reached.hostname],
+      title: null,
+      message: null,
+      remedy: null,
+    };
+  }
+  if (own.reason === null || trustedOrigins.length === 0) return own;
+  const addresses = trustedOrigins.map((origin) => `\`${origin}\``).join(" or ");
+  return {
+    ...own,
+    status: "unknown",
+    title: "Pair the Chrome extension at this gateway's trusted address",
+    message: `Chrome refuses the gateway's own certificate, but this gateway also answers at ${addresses} with a certificate Chrome trusts.`,
+    remedy: `Enter ${addresses} as the gateway URL in the extension, not another address of this gateway. A Tailscale address opens only where Tailscale can reach it.`,
+  };
 }

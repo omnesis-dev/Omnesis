@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, expect, test } from "vitest";
-import { BROWSER_EXTENSION_DOCS_URL, browserExtensionTrust } from "./browser-trust.js";
+import {
+  BROWSER_EXTENSION_DOCS_URL,
+  browserExtensionTrust,
+  withTrustedOrigins,
+} from "./browser-trust.js";
 import type { TlsLifecycleSnapshot, TlsOwnership } from "@omnesis/core";
 
 type Served = TlsLifecycleSnapshot["served"];
@@ -161,5 +165,52 @@ describe("browserExtensionTrust", () => {
     expect(
       browserExtensionTrust(snapshot("tailscale", {}, ["omnesis.example.com"]), native).status,
     ).toBe("trusted");
+  });
+});
+
+describe("withTrustedOrigins", () => {
+  const served = "https://gateway.example.ts.net:8443";
+  const selfSigned = browserExtensionTrust(
+    snapshot("self-signed", { selfSigned: true, names: ["localhost"] }),
+    native,
+  );
+
+  test("the client offering a trusted address gets no warning, and that address's name", () => {
+    expect(withTrustedOrigins(selfSigned, [served], "gateway.example.ts.net:8443")).toMatchObject({
+      status: "trusted",
+      reason: null,
+      names: ["gateway.example.ts.net"],
+      title: null,
+      message: null,
+      remedy: null,
+    });
+  });
+
+  test.each(["localhost:7600", "gateway.example.ts.net:7600", "gateway.example.ts.net"])(
+    "a client at %s is told the trusted address to enter",
+    (host) => {
+      const verdict = withTrustedOrigins(selfSigned, [served], host);
+      expect(verdict).toMatchObject({ status: "unknown", reason: "self-signed" });
+      expect(verdict.remedy).toContain(served);
+      expect(`${verdict.title} ${verdict.message}`).not.toContain("cannot connect");
+    },
+  );
+
+  test("with several trusted addresses, all are named", () => {
+    const relay = "https://gw-fictional.relay.example.net";
+    const verdict = withTrustedOrigins(selfSigned, [relay, served], "localhost:7600");
+    expect(verdict.remedy).toContain(`\`${relay}\` or \`${served}\``);
+  });
+
+  test("no trusted address leaves the gateway's own verdict", () => {
+    expect(withTrustedOrigins(selfSigned, [], "gateway.example.ts.net:8443")).toBe(selfSigned);
+  });
+
+  test("an mkcert note stands, except for a client at a trusted address", () => {
+    const mkcert = browserExtensionTrust(snapshot("mkcert"), native);
+    expect(withTrustedOrigins(mkcert, [served], "localhost:7600")).toBe(mkcert);
+    expect(withTrustedOrigins(mkcert, [served], "gateway.example.ts.net:8443").status).toBe(
+      "trusted",
+    );
   });
 });

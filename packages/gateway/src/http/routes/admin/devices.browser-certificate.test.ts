@@ -12,15 +12,41 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { SCOPE_ADMIN, type DeviceKind } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
 import { createServer } from "../../../server.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../../data/repositories/TokenRepository.js";
 import type { TlsLifecycleSnapshot, TlsOwnership } from "@omnesis/core";
+import type { HostTailscale } from "../../../remote-access/host-tailscale.js";
+import type { CloudRelayManagement } from "@omnesis/cloud-relay";
+import type { TailscaleEmbedService } from "../../../tailscale-embed/service.js";
 import type { TlsLifecyclePort } from "./internals.js";
 import type Database from "better-sqlite3";
+
+// Tailscale on this computer answers as each test sets it; no Tailscale command runs.
+const hostStatus = vi.hoisted(() => vi.fn());
+vi.mock("../../../remote-access/host-tailscale.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../remote-access/host-tailscale.js")>();
+  class FixedHostTailscale extends actual.HostTailscaleService {
+    override status = hostStatus;
+  }
+  return { ...actual, HostTailscaleService: FixedHostTailscale };
+});
+
+function hostTailscale(servesGateway: boolean): HostTailscale {
+  return {
+    state: "available",
+    dnsName: "gateway.example.ts.net",
+    version: "1.104.6",
+    port: 8443,
+    url: "https://gateway.example.ts.net:8443",
+    servesGateway,
+    publicGateway: false,
+    taken: [],
+  };
+}
 
 let db: Database.Database;
 let dbPath: string;
@@ -82,8 +108,9 @@ function adminToken(): string {
 async function pair(
   app: ReturnType<typeof createServer>,
   kind: DeviceKind,
+  origin = "https://localhost:7600",
 ): Promise<Record<string, unknown>> {
-  const res = await app.request("/admin/devices/pair", {
+  const res = await app.request(`${origin}/admin/devices/pair`, {
     method: "POST",
     headers: { Authorization: `Bearer ${adminToken()}`, "Content-Type": "application/json" },
     body: JSON.stringify({ kind, ...(kind === "integration" ? { name: "Example tool" } : {}) }),
@@ -99,6 +126,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(apps.splice(0).map((app) => app.close()));
   db.close();
   rmSync(fixtureDir, { recursive: true, force: true });
@@ -172,5 +200,113 @@ describe("POST /admin/devices/pair — the browser certificate verdict", () => {
     const body = await pair(app, "browser");
     expect(body.pairingCode).toEqual(expect.any(String));
     expect(body).not.toHaveProperty("browserCertificate");
+  });
+});
+
+describe("POST /admin/devices/pair — a browser code where the gateway has other addresses", () => {
+  const SERVED = "https://gateway.example.ts.net:8443";
+  const selfSigned = () => lifecycle(snapshot("self-signed", { selfSigned: true }));
+  const served = () => ownedServer(db, dbPath, { tlsLifecycle: selfSigned(), port: 7600 });
+
+  beforeEach(() => {
+    hostStatus.mockReset().mockResolvedValue(hostTailscale(true));
+  });
+
+  test("minted at the address Tailscale Serve publishes, the code carries no warning", async () => {
+    expect((await pair(served(), "browser", SERVED)).browserCertificate).toMatchObject({
+      status: "trusted",
+      names: ["gateway.example.ts.net"],
+      title: null,
+      message: null,
+      remedy: null,
+    });
+  });
+
+  test("minted at another address, it names the served one to enter", async () => {
+    const { browserCertificate } = await pair(served(), "browser");
+    expect(browserCertificate).toMatchObject({
+      status: "unknown",
+      remedy: expect.stringContaining(SERVED),
+    });
+  });
+
+  test("a request naming a host Tailscale does not serve the gateway at stays untrusted", async () => {
+    hostStatus.mockResolvedValue(hostTailscale(false));
+    expect((await pair(served(), "browser", SERVED)).browserCertificate).toMatchObject({
+      status: "untrusted",
+    });
+  });
+
+  test("a failed Tailscale lookup leaves the gateway's own verdict", async () => {
+    hostStatus.mockRejectedValue(new Error("tailscale failed"));
+    expect((await pair(served(), "browser", SERVED)).browserCertificate).toMatchObject({
+      status: "untrusted",
+      reason: "self-signed",
+    });
+  });
+
+  test("a Tailscale lookup that never answers does not hold back the code", async () => {
+    hostStatus.mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const app = served();
+    const minted = pair(app, "browser", SERVED);
+    await vi.waitFor(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await Promise.race([minted, null])).not.toBeNull();
+    });
+    const body = await minted;
+    expect(body.pairingCode).toEqual(expect.any(String));
+    expect(body.browserCertificate).toMatchObject({ status: "untrusted" });
+  });
+
+  test("a trusted own certificate, or another kind of code, asks Tailscale nothing", async () => {
+    const app = ownedServer(db, dbPath, {
+      tlsLifecycle: lifecycle(snapshot("tailscale")),
+      port: 7600,
+    });
+    hostStatus.mockClear();
+    await pair(app, "browser");
+    await pair(served(), "cli");
+    expect(hostStatus).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [true, "trusted"],
+    [false, "untrusted"],
+  ])(
+    "the gateway's own Tailscale device with a trusted certificate: %s",
+    async (trusted, status) => {
+      hostStatus.mockResolvedValue({ state: "missing", reason: "not installed" });
+      const origin = "https://omnesis-gw.example.ts.net";
+      const app = ownedServer(db, dbPath, {
+        tlsLifecycle: selfSigned(),
+        tailscaleEmbed: {
+          tailnetOrigin: () => origin,
+          tailnetCertificateTrusted: () => trusted,
+          useAdmission: () => {},
+        } as unknown as TailscaleEmbedService,
+      });
+      expect((await pair(app, "browser", origin)).browserCertificate).toMatchObject({ status });
+    },
+  );
+
+  test.each([
+    ["valid", "trusted"],
+    ["missing", "untrusted"],
+  ])("the Omnesis address with a %s certificate is %s", async (state, status) => {
+    const origin = "https://gw-fictional.relay.example.net";
+    const app = ownedServer(db, dbPath, {
+      tlsLifecycle: selfSigned(),
+      cloudRelayManagement: {
+        status: async () => ({
+          enabled: true,
+          publicOrigin: origin,
+          enrollment: { state: "enrolled" },
+          certificate: { state },
+          publicMcp: { ready: true },
+        }),
+      } as unknown as CloudRelayManagement,
+    });
+    expect((await pair(app, "browser", origin)).browserCertificate).toMatchObject({ status });
   });
 });

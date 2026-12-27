@@ -2171,6 +2171,7 @@ export function createServer(
           },
         }
       : {}),
+    ...(hostTailscale ? { hostTailscale } : {}),
     advertisedPairingHost: opts?.advertisedPairingHost,
     certificateRenewsAt: opts?.certificateRenewsAt,
     pairingHostNames: opts?.pairingHostNames,
