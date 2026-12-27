@@ -58,10 +58,27 @@ enum DrawnPage {
             try await wait(name + " text") { words(question).contains(text) }
             try await Task.sleep(for: .milliseconds(300))
             try write(question, name, appearance)
-            let choice = try XCTUnwrap(buttons(question).first { $0.title == answer }, "\(name) has no \(answer) button")
-            choice.performClick(nil)
+            try choose(answer, in: question, name)
             try await wait(name + " answer") { try window.attachedSheet == nil && settled() }
         }
+    }
+
+    /// A question with many answers draws some of them as controls that are not `NSButton`s, which only
+    /// accessibility can find.
+    private static func choose(_ answer: String, in question: NSView, _ name: String) throws {
+        if let button = buttons(question).first(where: { $0.title == answer }) { return button.performClick(nil) }
+        let elements = try DesktopAccessibilityDriver.elements(in: question)
+        if let button = elements.first(where: { $0.accessibilityRole() == .button && $0.hasAccessibleName(answer) }) {
+            XCTAssertTrue(button.accessibilityPerformPress(), "\(name) did not take \(answer)")
+            return
+        }
+        let seen = elements.compactMap { element -> String? in
+            guard let label = element.accessibilityLabel(), !label.isEmpty else { return nil }
+            return "\(element.accessibilityRole()?.rawValue ?? "-") \(label)"
+        }
+        throw DesktopAccessibilityDriver.Failure(
+            "\(name) has no \(answer) button. Buttons: \(buttons(question).map(\.title)). Elements: \(seen)"
+        )
     }
 
     private static func words(_ view: NSView) -> String {

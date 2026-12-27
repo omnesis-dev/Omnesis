@@ -311,7 +311,8 @@ final class DesktopPictureTests: XCTestCase {
     )","type":"example-drive","accountId":"maya@example.com","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1,
       "resyncModes":["in-place","from-scratch"],"resyncContents":[{"content":"pictures","narrow":true,"note":"may-miss-inline"},{"content":"pdfs","narrow":false}]},
      {"id":"\(chat)","type":"example-chat","accountId":"maya","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1},
-     {"id":"example-photos:phone","type":"example-photos","accountId":"local","enabled":true,"deviceId":"d2","config":{},"createdAt":1,"updatedAt":1,"pushBased":true},
+     {"id":"example-photos:phone","type":"example-photos","accountId":"local","enabled":true,"deviceId":"d2","config":{},"createdAt":1,"updatedAt":1,"pushBased":true,
+      "resyncModes":["in-place"],"resyncContents":[{"content":"pictures","narrow":false}]},
      {"id":"example-notes:maya","type":"example-notes","accountId":"maya","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1,"resyncModes":["in-place"]}]
     """
 
