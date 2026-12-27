@@ -487,6 +487,8 @@ class AgentCoordinatorNavTest {
             coord.send("Compare fictional project estimates", deepResearch = true)
             coord.finishDraftSubmission()
             assertTrue(posted.await(5, TimeUnit.SECONDS))
+            assertEquals("the composer shows none of the words being sent", "", coord.state.value.composer.text)
+            assertNull(coord.state.value.composer.commandId)
             assertEquals("", store.read("", null).text)
             assertEquals("Compare fictional project estimates", store.read("", "s_minted").text)
             if (editBeforeAcknowledgement) coord.updateDraft("A newer unsent question", null)
