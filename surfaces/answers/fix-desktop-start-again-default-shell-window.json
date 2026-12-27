@@ -1,0 +1,6 @@
+{
+  "journeys": ["shell/window"],
+  "owed": {
+    "macos": "After a removal that keeps the library, setting Omnesis up again in the same installation turns opening at sign-in on again. AutomaticStartup.swift remembers the first attempt per installation, and turnOffForRemoval leaves that mark, so ensureForExplicitSetup does nothing and Setup asks the owner to turn it on."
+  }
+}

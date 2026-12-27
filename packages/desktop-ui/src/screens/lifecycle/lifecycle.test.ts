@@ -473,7 +473,9 @@ describe("removal", () => {
       },
     });
     expect(ui.text()).toContain("Omnesis’s logs stay");
+    expect(ui.get("removal-note").props.message).toContain("until you set Omnesis up again");
     await ui.act("removal-choice", "change", "erase");
+    expect(ui.get("removal-note").props.message).toContain("Only a backup");
     await ui.act("removal-confirm");
     expect(ui.get("removal-question").props.title).toContain("Erase your library");
     expect(lifecycle.requests.some(({ command }) => command === "remove")).toBe(false);
