@@ -8,7 +8,7 @@ export const content = {
   "content.search.submitBtn": "検索",
   "content.search.showDiagnostics": "検索の診断情報を表示",
   "content.search.searchingStatus": "検索中…",
-  "content.search.resultsFoundSr": "{count}件の結果が見つかりました。",
+  "content.search.resultsFoundSr": { other: "{count}件の結果が見つかりました。" },
   "content.search.failedTitle": "検索に失敗しました",
   "content.search.retry": "再試行",
   "content.search.noResultsTitle": "結果が見つかりません",
