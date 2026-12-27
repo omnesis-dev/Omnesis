@@ -81,7 +81,8 @@ test("the application is driven in the roles that need no second application", (
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
   expect(steps[order[3]].env).toEqual({ OMNESIS_JOURNEYS_ROLES: "1" });
-  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  for (const { uses } of steps)
+    if (uses && !uses.startsWith("./")) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
 });
 
 test("the runner's resolver asks the journeys for the names they serve", () => {

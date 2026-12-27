@@ -70,7 +70,8 @@ test("the application is driven in every role on a network of its own", () => {
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
   expect(steps[order[3]].run).toContain("--starts account");
-  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  for (const { uses } of steps)
+    if (uses && !uses.startsWith("./")) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
 });
 
 test("the full validation run waits for the package, and no release builds it", () => {

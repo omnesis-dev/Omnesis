@@ -116,7 +116,7 @@ has the real application draw it again:
 
     export OMNESIS_SCENES=/tmp/scenes
     npx vitest run --config packages/desktop-ui/scenes/vitest.config.ts
-    scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh /tmp/journeys scenes
+    scripts/desktop/linux/session.sh packages/desktop-ui/journeys/local.sh /tmp/journeys --starts scenes
 
 The journey keeps one picture for each window and fails when the page did not come to the front or the
 toolkit complained. `OMNESIS_SCENES_PART=2/4` draws the second quarter. A new state of a page needs
