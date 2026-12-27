@@ -1237,7 +1237,9 @@ async function renewSignedInAccounts(
           }),
         }),
       );
-      console.log(`${c.green}Re-authenticated ${source.id}.${c.reset}`);
+      console.log(
+        `${c.green}${accountId} was already connected. Its sign-in was renewed.${c.reset}`,
+      );
       report.members.push(source.id);
     } catch (err) {
       const reason = `${source.id} has a new sign-in, but its collector could not load it: ${err instanceof Error ? err.message : String(err)}`;
