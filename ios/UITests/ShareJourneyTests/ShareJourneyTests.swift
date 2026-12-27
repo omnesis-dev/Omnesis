@@ -28,8 +28,14 @@ final class ShareJourneyTests: XCTestCase {
             }
         }
         XCTAssertTrue(choice.waitForExistence(timeout: 15), sender.debugDescription)
+        let field = sender.descendants(matching: .any)["share.annotation"].firstMatch
         choice.tap()
-        let field = sender.descendants(matching: .any)["share.annotation"]
+        // The system can relayout its activity cells as a preview arrives.
+        // Retry only a missed system tap while the chooser is still interactive.
+        // Never resubmit a share or retry an action inside the extension.
+        if !field.waitForExistence(timeout: 5), choice.exists, choice.isHittable, !field.exists {
+            choice.tap()
+        }
         XCTAssertTrue(field.waitForExistence(timeout: 20), sender.debugDescription)
         let warning = sender.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Only the items shown'"))
         XCTAssertFalse(warning.firstMatch.exists, sender.debugDescription)
