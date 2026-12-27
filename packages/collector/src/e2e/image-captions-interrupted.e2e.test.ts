@@ -10,7 +10,7 @@
  */
 
 import Database from "better-sqlite3";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 import { MultiCollectorHarness } from "./multi-collector-harness.js";
 import {
@@ -81,6 +81,9 @@ beforeAll(async () => {
     inference: { backends: { vision: { type: "http", url: vision.url } } },
   });
 }, gatewayBootBudgetMs() + 60_000);
+
+// One that failed leaves nothing held for the next.
+afterEach(() => vision.release());
 
 afterAll(async () => {
   await harness?.destroy();
@@ -170,8 +173,8 @@ describe("describing pictures, interrupted", () => {
     vision.asked.length = 0;
     vision.hold();
     await library.addCopy(1, "scene-01 retaken");
+    await inFlight(1);
     await library.addCopy(2, "scene-02 retaken");
-    await inFlight(2);
     const { id } = stored().get(sceneName(1))!;
     await library.owner("DELETE", `/documents/${id}`);
     vision.suffix = " Retaken.";
