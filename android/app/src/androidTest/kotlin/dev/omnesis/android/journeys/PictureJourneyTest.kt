@@ -181,7 +181,6 @@ class PictureJourneyTest : JourneyTest() {
         tapNode(hasText("Clear assignment"))
         goes("Clear assignment")
         assertFalse("a gateway that describes nothing offers to do it again", onScreen(hasText("Describe all again")))
-        device.pressBack()
         tapNode(hasText("Image search"))
         tapNode(hasText("Clear assignment"))
         shows("6 small copies kept. Choose a model to search them.")

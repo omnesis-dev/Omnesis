@@ -66,7 +66,13 @@ rm -rf "$folder/cassettes"
 mkdir -p "$folder/cassettes" "$OMNESIS_CONFIG_DIR"
 cd "$root"
 "$tsx" "$stage" cassette "$folder/cassettes"
-echo '{ "inference": { "assignments": { "agent": "replay" } } }' >"$OMNESIS_CONFIG_DIR/omnesis.json"
+# How full the machine's disk is has no part in what the journeys prove. The reserve of free space stays.
+cat >"$OMNESIS_CONFIG_DIR/omnesis.json" <<'JSON'
+{
+  "gateway": { "storage": { "maxDiskUsedPercent": 99 } },
+  "inference": { "assignments": { "agent": "replay" } }
+}
+JSON
 OMNESIS_AGENT_FIXTURE="$folder/cassettes" "$root/scripts/synth-gateway.sh" start --bare
 
 NODE_EXTRA_CA_CERTS="$OMNESIS_CONFIG_DIR/tls/cert.pem" nohup \

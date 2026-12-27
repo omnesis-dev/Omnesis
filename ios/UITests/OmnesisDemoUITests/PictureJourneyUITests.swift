@@ -34,7 +34,7 @@ final class PictureJourneyUITests: JourneyUITestCase {
         // Its name does not say that it reads pictures, so the page does not list it.
         let named = app.textFields["Model id"]
         press(named, "the field for a model's id")
-        named.typeText("scripted-pictures")
+        named.typeText("scripted-pictures\n")
         press(useThisModel, "Use this model")
         let question = app.alerts["Send small copies of your pictures to \(stage.recipient)?"]
         XCTAssertTrue(question.waitForExistence(timeout: 30), "nothing was asked before pictures leave")
@@ -169,7 +169,8 @@ final class PictureJourneyUITests: JourneyUITestCase {
         press(app.buttons["Clear assignment"], "Clear assignment")
         XCTAssertTrue(app.buttons["Clear assignment"].waitForNonExistence(timeout: 30), "descriptions stayed on")
         XCTAssertFalse(app.buttons["models.describeAgain"].exists, "a gateway that describes nothing offers to do it again")
-        app.buttons["Done"].firstMatch.tap()
+        // Clearing closes the page.
+        XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: 10), "the page of a cleared model stayed open")
         choose("image-embedder")
         press(app.buttons["Clear assignment"], "Clear assignment")
         expect("6 small copies kept. Choose a model to search them.")
