@@ -15,6 +15,7 @@ import {
 import { refusal, type StubRequest } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
 import { showAddSource } from "../links.js";
+import type { Hello } from "../../protocol/host.js";
 import type { App } from "../../app/app.js";
 
 vi.mock("node:timers/promises", () => import("../../testing/timers.js"));
@@ -40,8 +41,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function open(type = ""): Promise<void> {
-  ({ app, ui } = await openTestApp(collectingState));
+async function open(type = "", hello: Partial<Hello> = {}): Promise<void> {
+  ({ app, ui } = await openTestApp(collectingState, hello));
   showAddSource(app, type);
   await ui.settle();
 }
@@ -224,6 +225,24 @@ describe("a source on a computer", () => {
     await ui.act("source-param-roots-browse");
     await ui.act("source-setup-continue");
     expect(added()).toMatchObject([{ params: { roots: "/home/maya/Garden\n/home/maya/Kitchen" } }]);
+  });
+
+  it("writes an example folder the way the computer that reads it does", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    const mail = { ...folder, placeholder: "~/Mail/example" };
+    const devices = [
+      { id: HERE, name: "Desk" },
+      { id: THERE, name: "Studio" },
+    ];
+    library.kinds = [kind("notes", "Notes", { params: [mail], devices })];
+    const shown = () => ui.get("source-param-folder").props.placeholder;
+    await open("notes", { platform: "windows" });
+    expect(shown()).toBe("~\\Mail\\example");
+    await ui.act("source-setup-computer", "change", THERE);
+    expect(shown()).toBe("~/Mail/example");
+    await app.close();
+    await open("notes");
+    expect(shown()).toBe("~/Mail/example");
   });
 
   it("shows beside the field what the computer says is wrong with it", async () => {
