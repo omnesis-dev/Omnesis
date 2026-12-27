@@ -34,7 +34,9 @@ struct AddSourceCatalogueView: View {
             .background(Theme.bgPrimary.ignoresSafeArea())
             .navigationTitle(AddSourceCopy.title)
             .navigationBarTitleDisplayMode(.inline)
-            .task { await load() }
+            // SwiftUI can cancel this while the page stays or comes back, without starting it again. The load
+            // runs on its own, so that it still ends in the catalogue or an error.
+            .task(id: store.admin == nil) { await Task { await load() }.value }
             .onAppear { if isLeaving { onDone() } }
             .sheet(isPresented: $showsPairing, onDismiss: { Task { await load() } }, content: { PairDeviceView() })
             .phoneSetupCover(store.phoneSetup, presentations: [.addSource])
@@ -86,7 +88,7 @@ struct AddSourceCatalogueView: View {
             catalogue = try await gateway.catalogue()
             error = nil
         } catch {
-            if !Task.isCancelled, catalogue == nil { self.error = error }
+            if catalogue == nil { self.error = error }
         }
     }
 }
