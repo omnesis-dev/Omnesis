@@ -231,6 +231,31 @@ describe("a connection that ends and comes back", () => {
       expect(app.library).toBe(before);
     });
 
+    it("says that the library can't be checked, though its requests never end", async () => {
+      const { library: before, lifecycle } = await begin();
+      const status = () => ui.get("settings-library-status").props.title;
+      expect(status()).toBe("Your library is connected");
+      const answers = { items: [source("notes")] };
+      library.on("GET", "/admin/sources", () => new Promise(() => undefined));
+      lifecycle.state = late;
+      await pass(ui, 25_000);
+      expect(status()).toBe("Omnesis couldn’t check your library");
+      expect(app.library).toBe(before);
+
+      library.on("GET", "/admin/sources", answers);
+      lifecycle.state = { ...readyState, installationId: "home-1" };
+      await pass(ui, 6_000);
+      expect(status()).toBe("Your library is connected");
+      expect(app.library).toBe(before);
+    });
+
+    it("says nothing when only the status check was late", async () => {
+      const { lifecycle } = await begin();
+      lifecycle.state = late;
+      await pass(ui, 40_000);
+      expect(ui.get("settings-library-status").props.title).toBe("Your library is connected");
+    });
+
     it("still knows whether this computer collects for a library that is away", async () => {
       const { lifecycle } = await begin();
       lifecycle.state = { ...readyState, mode: "joined", collecting: false };
