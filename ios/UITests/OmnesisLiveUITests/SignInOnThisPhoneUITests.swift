@@ -76,7 +76,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         for _ in 0 ..< 4 where !(again.waitForExistence(timeout: 5) && again.isHittable) {
             app.swipeUp()
         }
-        tap(again, "Sign in again")
+        tap(again, "Sign in again", opening: pageButton)
         openPage()
         tapLink("Approve")
         XCTAssertTrue(
@@ -94,7 +94,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         XCTAssertTrue(declined.waitForExistence(timeout: Self.patience), "the app does not say that the sign-in was declined")
         shoot("declined")
         XCTAssertFalse(try hasSource())
-        tap(app.buttons["Sign in again"], "Sign in again")
+        tap(app.buttons["Sign in again"], "Sign in again", opening: pageButton)
         openPage()
         tapLink("Approve")
         waitForAccount()
@@ -185,7 +185,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Files'")).firstMatch
         XCTAssertTrue(tile.waitForExistence(timeout: Self.patience), "Cancel did not go back to the catalogue")
         XCTAssertThrowsError(try send("GET /", host: "localhost", port: Self.returnPort), "the phone still listens")
-        tile.tap()
+        tap(tile, "Example Files", opening: computer)
         chooseComputer()
         openPage()
         tapLink("Approve")
@@ -206,14 +206,16 @@ final class SignInOnThisPhoneUITests: XCTestCase {
             if sources.isHittable { sources.tap() }
         }
         let add = app.buttons["sources.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: Self.patience), "the Add a source button never appeared")
+        XCTAssertTrue(add.waitForExistence(timeout: Self.patience), "the Add a source button never appeared:\n\(app.debugDescription)")
         retap(until: app.navigationBars["Add a source"], has: "exists == true", or: "the button did not open Add a source") {
             if add.isHittable { add.tap() }
         }
         let search = app.searchFields.firstMatch
-        tap(search, "the catalogue's filter")
+        XCTAssertTrue(search.waitForExistence(timeout: Self.patience), "the catalogue's filter never appeared")
+        retap(until: search, has: "hasKeyboardFocus == true", or: "the catalogue's filter never took the keyboard focus") { search.tap() }
         search.typeText("Example Files\n")
-        tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Files'")).firstMatch, "Example Files")
+        let tile = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Example Files'")).firstMatch
+        tap(tile, "Example Files", opening: computer)
         chooseComputer()
     }
 
@@ -228,13 +230,26 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         }
     }
 
+    private var computer: XCUIElement {
+        app.buttons["study computer"]
+    }
+
+    private var pageButton: XCUIElement {
+        app.buttons["Open the sign-in page"]
+    }
+
     private func chooseComputer() {
-        tap(app.buttons["study computer"], "the study computer")
+        tap(computer, "the study computer", opening: pageButton)
     }
 
     /// Opens the provider's page and answers the system's question about it.
     private func openPage(with button: XCUIElement? = nil) {
-        tap(button ?? app.buttons["Open the sign-in page"], "the button that opens the page")
+        let button = button ?? pageButton
+        XCTAssertTrue(button.waitForExistence(timeout: Self.patience), "the button that opens the page never appeared")
+        // The button leaves the screen once the app opens the page.
+        retap(until: button, has: "exists == false", or: "the button did not open the page") {
+            if button.exists, button.isHittable { button.tap() }
+        }
         let proceed = springboard.buttons["Continue"]
         XCTAssertTrue(proceed.waitForExistence(timeout: Self.patience), "the system never asked about the page")
         retap(until: proceed, has: "exists == false", or: "the system's question stayed") { proceed.tap() }
@@ -261,6 +276,11 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     private func tapLink(_ name: String) {
         let link = link(name)
         tap(link, name)
+        // A link that acted takes its page away.
+        for _ in 0 ..< 2 {
+            if link.waitForNonExistence(timeout: 10) { return }
+            if link.exists, link.isHittable { link.tap() }
+        }
         XCTAssertTrue(
             link.waitForNonExistence(timeout: Self.patience),
             "the sheet did not close after \(name):\n\(app.debugDescription)"
@@ -281,6 +301,18 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     private func tap(_ element: XCUIElement, _ what: String) {
         XCTAssertTrue(element.waitForExistence(timeout: Self.patience), "\(what) never appeared:\n\(app.debugDescription)")
         element.tap()
+    }
+
+    /// Taps `element` until `next` is on the screen. A tap that acted leaves
+    /// this screen, so only one that never ran is made again (see `retap`);
+    /// what `next` waits for may take longer than that.
+    private func tap(_ element: XCUIElement, _ what: String, opening next: XCUIElement) {
+        tap(element, what)
+        for _ in 0 ..< 2 {
+            if next.waitForExistence(timeout: 10) { return }
+            if element.exists, element.isHittable { element.tap() }
+        }
+        XCTAssertTrue(next.waitForExistence(timeout: Self.patience), "\(what) did not open the next step:\n\(app.debugDescription)")
     }
 
     /// Keeps the screen as it is now, in the result and beside the previews.
