@@ -47,8 +47,18 @@ final class DesktopStore {
                 updateInstallationId = identity
             }
             if let api, identityChanged || roleChanged || api.connection != state.connection {
-                configuredConnection = nil
-                self.api = nil
+                if oldValue.canOpenLibrary, state.canOpenLibrary, installationIdentityReady,
+                   oldValue.installationId == state.installationId, !roleChanged,
+                   oldValue.connection == api.connection, let connection = state.connection,
+                   api.completeRegistration(connection) {
+                    // Registration finishes after the library can open. Keep the window,
+                    // drafts and outstanding writes in this same authenticated context.
+                    configuredConnection = connection
+                    safariCapture.follow(api)
+                } else {
+                    configuredConnection = nil
+                    self.api = nil
+                }
             }
             homeServices.receive(state)
             refreshApplicationInstallation()
@@ -509,6 +519,8 @@ final class DesktopStore {
     func cancelPrerequisiteMetadata() {
         metadataGeneration = UUID()
         metadataTask?.cancel()
+        metadataTask = nil
+        metadataTaskID = UUID()
         sourcesLoaded = false
     }
 

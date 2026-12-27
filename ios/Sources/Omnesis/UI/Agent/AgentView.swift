@@ -66,7 +66,12 @@ public struct AgentView: View {
     }
 
     private var composerTextBinding: Binding<String> {
-        Binding(get: { composerText }, set: { composerText = $0 })
+        Binding(get: { composerText }, set: { text in
+            // The keyboard and dictation can commit the sent words once more
+            // after Send has emptied the field.
+            guard !store.agent.composerSubmissionInFlight else { return }
+            composerText = text
+        })
     }
 
     @State private var scrollToBottomTrigger: Int = 0
@@ -593,7 +598,7 @@ public struct AgentView: View {
         guard loadedDraftKey != key else { return }
         loadedDraftKey = key
         editingDraft = store.agent.draftHasBackup(for: key)
-        let saved = store.agent.draft(for: key)
+        let saved = store.agent.composerDraftToShow(for: key)
         #if DEBUG
         if ProcessInfo.processInfo.environment["DEMO_PROMPT"] != nil, saved.isEmpty, !composerText.isEmpty { return }
         #endif
@@ -613,13 +618,8 @@ public struct AgentView: View {
         // A send follows the conversation down, wherever the reader was.
         scrollToBottomTrigger &+= 1
         Task {
-            let sent = await store.agent.submitDraft(
-                text: text, deepResearch: command?.deepResearch ?? false
-            )
-            if sent, composerText == text {
-                composerText = store.agent.draft(for: store.agent.composerDraftKey)
-                editingDraft = store.agent.draftHasBackup(for: store.agent.composerDraftKey)
-            }
+            await store.agent.submitDraft(text: text, deepResearch: command?.deepResearch ?? false)
+            editingDraft = store.agent.draftHasBackup(for: store.agent.composerDraftKey)
         }
     }
 
@@ -676,7 +676,8 @@ public struct AgentView: View {
                         text: composerTextBinding,
                         busy: store.agent.busy,
                         queueEnabled: store.agent.conversationControlsSupported,
-                        disabled: !store.agent.canComposeMessage || store.agent.submitting,
+                        disabled: !store.agent.canComposeMessage,
+                        submitting: store.agent.submitting,
                         experimentalEnabled: store.experimentalEnabled,
                         idlePrompt: DailyBriefCopy.composerPrompt(for: store.agent.conversationOrigin),
                         speech: speechRecognizer,
@@ -1698,6 +1699,8 @@ struct AgentComposer: View {
     let busy: Bool
     let queueEnabled: Bool
     let disabled: Bool
+    /// A send is on its way: the field takes no edits, but the conversation is connected.
+    let submitting: Bool
     /// Whether the paired gateway runs in experimental mode; gates experimental slash commands.
     let experimentalEnabled: Bool
     /// What the empty field says while nothing else is going on.
@@ -1721,6 +1724,7 @@ struct AgentComposer: View {
         busy: Bool,
         queueEnabled: Bool = false,
         disabled: Bool,
+        submitting: Bool = false,
         experimentalEnabled: Bool = false,
         idlePrompt: String = "Ask Omnesis",
         speech: SpeechRecognizer,
@@ -1736,6 +1740,7 @@ struct AgentComposer: View {
         self.busy = busy
         self.queueEnabled = queueEnabled
         self.disabled = disabled
+        self.submitting = submitting
         self.experimentalEnabled = experimentalEnabled
         self.idlePrompt = idlePrompt
         self.speech = speech
@@ -1782,7 +1787,7 @@ struct AgentComposer: View {
                     .padding(.leading, 20)
                     .padding(.vertical, 20)
                     .foregroundStyle(Theme.textPrimary)
-                    .disabled(disabled || speech.isListening)
+                    .disabled(disabled || submitting || speech.isListening)
                     .submitLabel(.send)
                     .onSubmit { submit() }
                     .accessibilityIdentifier("agentComposer")
@@ -1804,7 +1809,7 @@ struct AgentComposer: View {
                                     .foregroundStyle(Theme.accent)
                                     .frame(width: 34, height: 34)
                             }
-                            .disabled(disabled || busy || speech.isListening)
+                            .disabled(disabled || submitting || busy || speech.isListening)
                             .accessibilityLabel("Start voice conversation")
                             .accessibilityIdentifier("agentRealtimeButton")
                         }
@@ -1895,7 +1900,7 @@ struct AgentComposer: View {
                     )
                     .frame(width: 34, height: 34)
             }
-            .disabled(speech.state == .unavailable)
+            .disabled(speech.state == .unavailable || submitting)
             .accessibilityIdentifier("agentDictateButton")
             .accessibilityLabel("Dictate")
         }
@@ -1987,16 +1992,18 @@ struct AgentComposer: View {
     }
 
     private var canSend: Bool {
-        (!busy || queueEnabled) && !disabled && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        (!busy || queueEnabled) && !disabled && !submitting && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func submit() {
-        guard !disabled, !busy || queueEnabled else { return }
+        guard !disabled, !submitting, !busy || queueEnabled else { return }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let command = armedCommand
         // Per-message: the pill governs THIS send only, then clears.
         armedCommand = nil
+        // A transcript still being finalized would refill the field with the sent words.
+        if speech.state == .finishing { speech.cancel() }
         // Keep the exact binding snapshot for acknowledgement reconciliation;
         // the coordinator trims only the outbound message.
         onSend(text, command)

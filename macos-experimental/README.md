@@ -50,7 +50,8 @@ Answer and Direct can use the same filters or separate ones.
 With an empty library, **Sources → Pick one to start** highlights sources you
 can pair with a QR code, including WhatsApp. On Macs with the Safari extension,
 **Sources → Add a source → Web Pages** offers Safari setup alongside browser
-extension installation and pairing.
+extension installation and pairing. After connecting a new source from the
+catalog, **Done** returns to the page where you opened the catalog.
 
 In **Sources**, **More connections** suggests missing connections. A paired phone
 or browser counts even when offline. The assistant suggestion appears only when
@@ -99,6 +100,8 @@ If the background owner becomes unavailable after a library was verified, the
 app preserves reads for that same installation and connection while showing
 required repair. A different installation cannot inherit that read connection,
 and a portable ready response cannot clear a native ownership block.
+When the background service first reports this installation’s app or collector ID,
+the open page and drafts stay in place. A replacement ID still resets the window.
 Library HTTP panels and their drafts belong to one immutable API context. Changing
 that context clears cached metadata, unsaved credentials, approvals and document
 selection. Retired requests are canceled and joined before successor dispatch;

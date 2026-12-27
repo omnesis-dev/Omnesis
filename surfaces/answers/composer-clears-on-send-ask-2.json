@@ -1,0 +1,6 @@
+{
+  "journeys": ["ask"],
+  "owed": {
+    "portal": "Empty the composer as soon as a message is sent, and put refused words back. It already does for the first message of a chat; a follow-up keeps its text in the box until the gateway accepts it (submit in components/agent/parts.js)."
+  }
+}

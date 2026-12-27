@@ -10,7 +10,18 @@ struct OmnesisDesktopApp: App {
     @State private var store = DesktopStore()
     @Environment(\.openWindow) private var openWindow
 
+    /// Allow room for the title bar on small displays. Restored windows keep their saved size.
+    static func initialSize(visible: CGSize?) -> CGSize {
+        let preferred = CGSize(width: 1080, height: 740)
+        guard let visible else { return preferred }
+        return CGSize(
+            width: min(preferred.width, max(860, visible.width - 32)),
+            height: min(preferred.height, max(600, visible.height - 64))
+        )
+    }
+
     var body: some Scene {
+        let initial = Self.initialSize(visible: NSScreen.main?.visibleFrame.size)
         let mainAction = openWindow
         let model = store
         // `openWindow` exists only inside a scene's body, so the actions are handed over here. The
@@ -31,7 +42,7 @@ struct OmnesisDesktopApp: App {
                 .frame(minWidth: 860, minHeight: 600)
                 .omnesisTheme(sceneManaged: true)
         }
-            .defaultSize(width: 1080, height: 740)
+            .defaultSize(width: initial.width, height: initial.height)
             .commands {
                 CommandGroup(replacing: .appSettings) {
                     Button("Settings…") {

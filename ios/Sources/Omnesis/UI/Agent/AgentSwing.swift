@@ -45,20 +45,3 @@ public struct AgentSwing: View {
             .transaction { $0.animation = nil }
     }
 }
-
-#if DEBUG && canImport(UIKit)
-#Preview("Swing — light") {
-    AgentSwing(size: 24, color: Theme.brandLogo)
-        .padding()
-        .background(Theme.bgPrimary)
-        .preferredColorScheme(.light)
-}
-
-#Preview("Swing — dark, static") {
-    AgentSwing(size: 24, color: Theme.brandLogo)
-        .sprite(96)
-        .padding()
-        .background(Theme.bgPrimary)
-        .preferredColorScheme(.dark)
-}
-#endif

@@ -919,10 +919,37 @@ private func toolSymbol(_ tool: String) -> String {
 }
 
 @available(iOS 17.0, *)
+#Preview("Swing — light") {
+    AgentSwing(size: 24, color: Theme.brandLogo)
+        .padding()
+        .background(Theme.bgPrimary)
+        .preferredColorScheme(.light)
+}
+
+@available(iOS 17.0, *)
+#Preview("Swing — dark, static") {
+    AgentSwing(size: 24, color: Theme.brandLogo)
+        .sprite(96)
+        .padding()
+        .background(Theme.bgPrimary)
+        .preferredColorScheme(.dark)
+}
+
+@available(iOS 17.0, *)
+#Preview("Swing — dots, curl and full mark") {
+    HStack(spacing: 12) {
+        AgentSwing(size: 18, color: Theme.brandLogo).sprite(0)
+        AgentSwing(size: 24, color: Theme.brandLogo).sprite(80)
+        AgentSwing(size: 24, color: Theme.brandLogo).sprite(96)
+    }
+    .padding()
+    .background(Theme.bgPrimary)
+}
+
+@available(iOS 17.0, *)
 #Preview("AgentWorkingIndicator — Swing revealed") {
     ScrollView {
-        // `initiallyRevealed` shows the dots without waiting out the debounce
-        // (the reveal is otherwise driven by a `.task`).
+        // Skip the reveal delay so Swing is visible on the first preview frame.
         AgentWorkingIndicator(active: true, version: 0, initiallyRevealed: true)
             .padding()
     }

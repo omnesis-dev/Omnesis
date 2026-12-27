@@ -155,6 +155,7 @@ function fixture(
     },
     wsServer: {
       isConnected: (id: DeviceId) => online(id),
+      waitForReturn: async (id: DeviceId) => online(id),
       sendCommand: sendCommand as never,
     },
   };
@@ -626,6 +627,7 @@ function hostedBy(opts: {
     },
     wsServer: {
       isConnected: (id: DeviceId) => (opts.online ?? (() => true))(id),
+      waitForReturn: async (id: DeviceId) => (opts.online ?? (() => true))(id),
       sendCommand: vi.fn(async () => ({ valid: true })) as never,
     },
   });

@@ -10,7 +10,9 @@ import SwiftUI
 struct SourceSetupView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.desktopLibraryNavigator) private var navigator
     @State var flow: DesktopSourceFlow
+    var fromCatalog = false
 
     private var preparing: Bool {
         !flow.complete && !flow.descriptor.hasCompanionGuide && flow.descriptorDeviceId != flow.deviceId
@@ -225,7 +227,14 @@ struct SourceSetupView: View {
                     ? "Resume it from Sources when you’re ready."
                     : "New items appear in your library as Omnesis reads them."
             ) {
-                Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                Button("Done") {
+                    // Leave setup and the catalog together, preserving the page that opened them.
+                    if fromCatalog, let navigator, navigator.path.count >= 2 {
+                        navigator.path.removeLast(2)
+                    } else {
+                        dismiss()
+                    }
+                }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
             }.accessibilityIdentifier("source-setup-added")
         }
     }

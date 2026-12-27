@@ -104,6 +104,7 @@ beforeEach(() => {
     wsServer: {
       sendCommand,
       isConnected: () => true,
+      waitForReturn: async () => true,
       connectionEpoch: () => 1,
     } as unknown as DeviceWsServer,
   });

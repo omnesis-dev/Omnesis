@@ -1,0 +1,8 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "portal": "Only the Mac app pushed setup over the catalog and dismissed just the top page on Done. The portal has onLeave for Sources, the phones have an onDone callback for the flow and the shared desktop handles source-setup-done.",
+    "phones": "Only the Mac app pushed setup over the catalog and dismissed just the top page on Done. The portal has onLeave for Sources, the phones have an onDone callback for the flow and the shared desktop handles source-setup-done.",
+    "linux-windows": "Only the Mac app pushed setup over the catalog and dismissed just the top page on Done. The portal has onLeave for Sources, the phones have an onDone callback for the flow and the shared desktop handles source-setup-done."
+  }
+}

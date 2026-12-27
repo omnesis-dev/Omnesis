@@ -59,7 +59,11 @@ function wsServer(
 ): { server: DeviceWsServer; sendCommand: ReturnType<typeof vi.fn> } {
   const sendCommand = vi.fn((deviceId: DeviceId) => reply(deviceId));
   return {
-    server: { sendCommand, isConnected: online } as unknown as DeviceWsServer,
+    server: {
+      sendCommand,
+      isConnected: online,
+      waitForReturn: async (id: DeviceId) => online(id),
+    } as unknown as DeviceWsServer,
     sendCommand,
   };
 }
