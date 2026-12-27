@@ -41,8 +41,14 @@ export interface ImageEmbedServer {
   close(): Promise<void>;
 }
 
-/** Serves `models`; each lays the subjects out in its own order. */
-export async function startImageEmbedServer(models: readonly string[]): Promise<ImageEmbedServer> {
+/**
+ * Serves `models`; each lays the subjects out in its own order. On a `host`
+ * other than loopback it is a model on another machine.
+ */
+export async function startImageEmbedServer(
+  models: readonly string[],
+  host = "127.0.0.1",
+): Promise<ImageEmbedServer> {
   const pictures: string[] = [];
   let released: Promise<void> = Promise.resolve();
   let release = () => {};
@@ -96,9 +102,9 @@ export async function startImageEmbedServer(models: readonly string[]): Promise<
       void (isPhoto ? released : Promise.resolve()).then(() => answer(seen));
     });
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve) => server.listen(0, host, resolve));
   return {
-    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    url: `http://${host}:${(server.address() as AddressInfo).port}`,
     pictures,
     hold(held) {
       release();

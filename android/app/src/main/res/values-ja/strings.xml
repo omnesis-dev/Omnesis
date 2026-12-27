@@ -1943,7 +1943,7 @@
     <string name="older_whole_confirm">もう一度読み取る</string>
     <string name="older_pictures_failed_reason">途中で停止しました：%1$s</string>
     <string name="older_pictures_kept">取得済みの画像は残ります。</string>
-    <string name="content_pass_kept">取得済みのものは残ります。</string>
+    <string name="content_pass_pdfs_kept">取得済みのPDFは残ります。</string>
     <string name="older_pictures_stop">停止</string>
     <string name="resync_content_pictures">画像のみ</string>
     <string name="resync_content_pdfs">PDFのみ</string>
@@ -1966,6 +1966,12 @@
     <string name="resync_wipe_body">このソースのすべてのドキュメントを削除し、最初から取得し直します。大きなソースでは時間がかかることがあります。</string>
     <string name="content_pass_running">%1$s件を確認、%2$s件を追加</string>
     <string name="content_pass_stop">%2$sの「%1$s」を停止</string>
+    <string name="content_pass_again">%2$sの「%1$s」を再試行</string>
+    <string name="content_pass_whole_pictures">画像のためにすべてを読み直し中</string>
+    <string name="content_pass_whole_pdfs">PDFのためにすべてを読み直し中</string>
+    <plurals name="content_pass_pdfs_unread">
+        <item quantity="other">%1$s件のPDFを取得できませんでした。</item>
+    </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="other">既存の画像%1$s枚の説明も書く</item>
     </plurals>

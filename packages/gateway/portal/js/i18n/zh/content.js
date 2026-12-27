@@ -8,7 +8,7 @@ export const content = {
   "content.search.submitBtn": "搜索",
   "content.search.showDiagnostics": "显示搜索诊断信息",
   "content.search.searchingStatus": "正在搜索…",
-  "content.search.resultsFoundSr": "找到 {count} 条结果。",
+  "content.search.resultsFoundSr": { other: "找到 {count} 条结果。" },
   "content.search.failedTitle": "搜索失败",
   "content.search.retry": "重试",
   "content.search.noResultsTitle": "未找到结果",

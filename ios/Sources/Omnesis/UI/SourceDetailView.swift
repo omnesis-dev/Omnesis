@@ -7,7 +7,7 @@ import SwiftUI
 
 /// The rows of a source's page that act on it, each with its own progress and its own result.
 enum SourceDetailAction {
-    case sync, pause, resync, hosts, remove
+    case sync, pause, resync, contentPass, hosts, remove
 }
 
 @available(iOS 17.0, *)
@@ -60,8 +60,9 @@ struct SourceDetailView: View {
             .sourceResyncConfirmation(isPresented: $showResyncConfirm, prompt: resyncPrompt) { request in
                 Task {
                     await run(.resync) {
-                        try await store.resync(sourceId: sourceId, request)
-                            .map { ActionOutcome(text: sourceActionNote($0, names: deviceNames)) }
+                        let answer = try await store.resync(sourceId: sourceId, request)
+                        await store.refreshSources()
+                        return answer.map { ActionOutcome(text: sourceActionNote($0, names: deviceNames)) }
                     }
                 }
             }
@@ -80,6 +81,14 @@ struct SourceDetailView: View {
                 guard let client = store.admin, !store.isInternalSource(sourceId) else { return }
                 await admin.load(sourceType: sourceType, client: client)
             }
+            // Nothing announces how far a pass gets.
+            .task(id: source?.contentPasses.contains { $0.state.underway }) {
+                while source?.contentPasses.contains(where: \.state.underway) == true {
+                    try? await Task.sleep(for: .seconds(5))
+                    guard !Task.isCancelled else { return }
+                    await store.refreshSources()
+                }
+            }
             .omnesisColorScheme()
     }
 
@@ -90,6 +99,16 @@ struct SourceDetailView: View {
                 SourceDetailHeader(source: source)
                 SourceProblemSection(source: source, onSignIn: problemSignIn(source).map { group in { signingIn = group } })
                     .groupedRows()
+                if !source.archived {
+                    SourceContentPassSection(
+                        source: source,
+                        name: sourceTitle,
+                        busy: running != nil,
+                        outcome: outcomes[.contentPass],
+                        onStop: { content in contentPass { try await $0.stopContentPass(sourceId: sourceId, content: content) } },
+                        onRetry: { content in contentPass { try await $0.resyncSource(sourceId: sourceId, content: content) } }
+                    )
+                }
                 everyday(source)
                 if !store.isInternalSource(source.id) {
                     // Data nothing reads any more has nothing to change, and an empty section still takes its space.
@@ -330,6 +349,17 @@ extension SourceDetailView {
     /// One action runs at a time; the row of the running one shows it.
     private func isBusy(but action: SourceDetailAction? = nil) -> Bool {
         running != nil && running != action
+    }
+
+    private func contentPass(_ request: @escaping (AdminClient) async throws -> Void) {
+        Task {
+            await run(.contentPass) {
+                guard let client = store.admin else { throw GatewayClient.Error.invalidResponse }
+                try await request(client)
+                await store.refreshSources()
+                return nil
+            }
+        }
     }
 
     private func changeHost(_ change: HostChange, to device: DeviceChoice) async throws -> ActionOutcome? {

@@ -78,3 +78,11 @@ test("a failed one, a paused source and a source read as a whole", async () => {
   expect(whole!.textContent).toContain("Reading everything again for PDFs");
   expect(whole!.textContent).toContain("can't be stopped");
 });
+
+test("one that a resync of everything carries has no Stop, though the source could read it alone", async () => {
+  const [carried] = await show([{ content: "pdfs", state: "running", whole: true }], {
+    resyncContents: [{ content: "pdfs", narrow: true }],
+  });
+  expect(carried!.querySelector("button")).toBeNull();
+  expect(carried!.textContent).toContain("Reading everything again for PDFs");
+});

@@ -103,6 +103,12 @@ class JourneyGateway private constructor(
      */
     fun sweepAbsentDocuments() = repeat(2) { post("/admin/background/run/absence.sweep", buildJsonObject {}) }
 
+    /** Deletes every agent conversation, so the app opens on an empty Ask screen. */
+    fun deleteAllConversations() {
+        val listed = request(Request.Builder().url("$url/agent/conversations").get())["conversations"]?.jsonArray.orEmpty()
+        listed.forEach { request(Request.Builder().url("$url/agent/conversations/${it.jsonObject.string("id")}").delete()) }
+    }
+
     data class PhotoDocument(val id: String, val hasCopy: Boolean)
 
     data class Pairing(val code: String, val payload: String)

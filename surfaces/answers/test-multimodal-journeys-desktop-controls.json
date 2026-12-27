@@ -1,0 +1,6 @@
+{
+  "journeys": ["desktop-controls"],
+  "notNeeded": {
+    "winui": "The fix is for a GTK measurement that an empty hidden box keeps after its first child arrives. XAML keeps no such answer: adding a child or showing a panel has it measured again."
+  }
+}

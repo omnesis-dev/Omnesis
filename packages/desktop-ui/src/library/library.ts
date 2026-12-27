@@ -55,6 +55,8 @@ export const sourceRow = z.looseObject({
         state: z.string(),
         seen: z.number().default(0),
         added: z.number().default(0),
+        /** Items that could not be fetched. */
+        failed: z.number().default(0),
         /** Reading the whole source does it, which goes on to the end. */
         whole: z.boolean().nullish(),
         /** Why it stopped before the end. */

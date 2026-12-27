@@ -1960,7 +1960,7 @@
     <string name="older_whole_confirm">Volver a leer</string>
     <string name="older_pictures_failed_reason">Se detuvo antes de terminar: %1$s</string>
     <string name="older_pictures_kept">Las imágenes ya obtenidas se conservan.</string>
-    <string name="content_pass_kept">Lo que trajo se conserva.</string>
+    <string name="content_pass_pdfs_kept">Los PDF ya obtenidos se conservan.</string>
     <string name="older_pictures_stop">Detener</string>
     <string name="resync_content_pictures">Solo imágenes</string>
     <string name="resync_content_pdfs">Solo PDF</string>
@@ -1983,6 +1983,13 @@
     <string name="resync_wipe_body">Se eliminarán todos los documentos de esta fuente y se volverán a obtener desde cero. Las fuentes grandes pueden tardar un rato.</string>
     <string name="content_pass_running">%1$s revisados, %2$s añadidos</string>
     <string name="content_pass_stop">Detener «%1$s» para %2$s</string>
+    <string name="content_pass_again">Reintentar «%1$s» para %2$s</string>
+    <string name="content_pass_whole_pictures">Se vuelve a leer todo en busca de imágenes</string>
+    <string name="content_pass_whole_pdfs">Se vuelve a leer todo en busca de PDF</string>
+    <plurals name="content_pass_pdfs_unread">
+        <item quantity="one">No se pudo obtener %1$s PDF.</item>
+        <item quantity="other">No se pudieron obtener %1$s PDF.</item>
+    </plurals>
     <plurals name="image_captions_describe_existing">
         <item quantity="one">Describir también la %1$s imagen existente</item>
         <item quantity="other">Describir también las %1$s imágenes existentes</item>

@@ -117,7 +117,7 @@ data class SourceDetailUi(
 }
 
 /** The rows of a source's page that act on it. */
-enum class SourceDetailAction { Sync, Pause, Resync, StopContentPass, Hosts, Remove }
+enum class SourceDetailAction { Sync, Pause, Resync, StopContentPass, RetryContentPass, Hosts, Remove }
 
 /** What [action] left behind: a [note], or the [error] it ended with; neither when its row says enough. */
 data class SourceActionResult(val action: SourceDetailAction, val note: SourceActionNote? = null, val error: String? = null)
@@ -463,6 +463,12 @@ class SourceDetailViewModel @Inject constructor(
     /** Stop reading one kind of content again. What it brought stays. */
     fun stopContentPass(content: ResyncContent) = runAction(SourceDetailAction.StopContentPass) {
         session.requireSession().admin.cancelContentPass(sourceId, content)
+        null
+    }
+
+    /** Read one kind of content again after a reading that stopped early. */
+    fun retryContentPass(content: ResyncContent) = runAction(SourceDetailAction.RetryContentPass) {
+        session.requireSession().admin.resyncSourceContent(sourceId, content, null)
         null
     }
 

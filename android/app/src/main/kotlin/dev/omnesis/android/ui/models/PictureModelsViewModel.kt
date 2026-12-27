@@ -26,8 +26,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the pages of the two picture models show beside the model itself. */
 data class PictureModelsUi(
@@ -70,12 +72,16 @@ class PictureModelsViewModel internal constructor(
     private val _state = MutableStateFlow(PictureModelsUi(captions = known))
     val state = _state.asStateFlow()
 
-    /** Reads until cancelled: often while something is under way, and now and then otherwise. */
+    /**
+     * Reads until cancelled: often while something is under way, and now and then otherwise. Work
+     * that starts during the long wait ends it.
+     */
     suspend fun follow() {
         gateway()?.let { catalog.ensureLoaded(it) }
         while (true) {
             read()
-            delay(if (_state.value.underWay) BUSY_POLL_MS else IDLE_POLL_MS)
+            val moved = _state.value.underWay || withTimeoutOrNull(IDLE_POLL_MS) { _state.first { it.underWay } } != null
+            if (moved) delay(BUSY_POLL_MS)
         }
     }
 

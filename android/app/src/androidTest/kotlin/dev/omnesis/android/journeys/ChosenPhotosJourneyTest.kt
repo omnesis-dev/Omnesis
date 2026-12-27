@@ -4,14 +4,10 @@
 package dev.omnesis.android.journeys
 
 import android.os.Build
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isToggleable
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.LargeTest
 import androidx.test.filters.SdkSuppress
@@ -121,14 +117,6 @@ class ChosenPhotosJourneyTest : JourneyTest() {
             indexed.containsAll(expected)
         }
         assertEquals(expected, indexed)
-    }
-
-    private fun tapNode(matcher: SemanticsMatcher) {
-        waitFor(matcher, "${matcher.description} never appeared")
-        val node = compose.onAllNodes(matcher).onFirst()
-        // A node outside a scrolling page is already in view.
-        runCatching { node.performScrollTo() }
-        node.performClick()
     }
 
     private companion object {

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -76,6 +77,15 @@ abstract class JourneyTest {
     protected fun tap(tag: String) {
         waitForTag(tag)
         compose.onAllNodesWithTag(tag).onFirst().performClick()
+    }
+
+    /** Taps the first node [matcher] finds, scrolling its page to it. */
+    protected fun tapNode(matcher: SemanticsMatcher) {
+        waitFor(matcher, "${matcher.description} never appeared")
+        val node = compose.onAllNodes(matcher).onFirst()
+        // A node outside a scrolling page is already in view.
+        runCatching { node.performScrollTo() }
+        node.performClick()
     }
 
     protected fun waitForTag(tag: String) = waitFor(hasTestTag(tag), "$tag never appeared")

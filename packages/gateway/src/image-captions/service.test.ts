@@ -11,6 +11,7 @@ import {
   upsertDocuments,
 } from "../data/repositories/DocumentRepository.js";
 import { readDocumentCaption } from "../data/document-captions.js";
+import { InsufficientStorageError } from "../http/errors.js";
 import { probeImage } from "../image-search/dialects.js";
 import { DocumentPreviewStore } from "../previews/store.js";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
@@ -133,7 +134,7 @@ function begin(): void {
     load: () => model,
     describeExisting: () => describeExisting,
     assertDiskSpace: () => {
-      if (diskFull) throw new Error("The disk is almost full");
+      if (diskFull) throw new InsufficientStorageError("Storage limit reached.");
     },
   });
   service.start();
@@ -550,6 +551,10 @@ describe("a backend that fails", () => {
     begin();
     await quiet();
     expect(model.calls).toHaveLength(0);
+    // Two failures in a row are reported; the first alone is not.
+    (service as unknown as { wake(): void }).wake();
+    await reaches("unavailable");
+    expect(service.status().reason).toMatch(/low on storage/);
     diskFull = false;
     service.configChanged();
     await settled();
@@ -593,6 +598,13 @@ describe("a backend that fails", () => {
     model.replies.delete(2);
     model.shown.length = 0;
     service.retryFailed();
+    // The answer to the owner's press already says so.
+    expect(service.details()).toMatchObject({
+      state: "describing",
+      described: 2,
+      failed: 0,
+      waiting: 1,
+    });
     await vi.waitFor(() => expect(textOf(ids[1]!)).toBe("Scene 2 by vision-1."));
     await settled();
     expect(model.shown).toEqual([2]);
@@ -728,6 +740,7 @@ describe("the owner's choices", () => {
     model.gate = new Promise((resolve) => (open = resolve));
     await laterMillisecond();
     service.redescribe();
+    expect(service.details()).toMatchObject({ state: "describing", waiting: 1, again: 1 });
     await vi.waitFor(() => expect(model.active).toBe(1));
     expect(textOf(id)).toBe("Scene 1 by vision-1.");
     expect(service.status()).toMatchObject({ state: "describing", described: 0, images: 1 });

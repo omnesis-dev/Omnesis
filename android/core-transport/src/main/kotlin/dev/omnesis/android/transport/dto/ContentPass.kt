@@ -66,6 +66,8 @@ data class ContentPass(
     val state: String = "",
     val seen: Int = 0,
     val added: Int = 0,
+    /** Items that could not be fetched. */
+    val failed: Int = 0,
     /** Why it stopped early, in a sentence. A gateway that does not say sends none. */
     val reason: String? = null,
     /** A re-read of the whole source carries it, which goes on to its end. */

@@ -111,6 +111,8 @@ struct ImageDescriptionProgressRows: View {
             .font(.footnote)
             .foregroundStyle(Theme.textSecondary)
         }
+        // A reason that arrives while the page is open takes the lines it needs.
+        .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

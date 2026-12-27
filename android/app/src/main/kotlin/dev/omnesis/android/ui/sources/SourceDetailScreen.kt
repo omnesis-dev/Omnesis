@@ -143,6 +143,7 @@ fun SourceDetailScreen(
         onTogglePause = vm::togglePause,
         onResync = vm::resync,
         onStopContentPass = vm::stopContentPass,
+        onRetryContentPass = vm::retryContentPass,
         onRemove = vm::remove,
         onChangeHost = vm::changeHost,
         onImportHistory = {
@@ -186,6 +187,7 @@ fun SourceDetailContent(
     onTogglePause: () -> Unit = {},
     onResync: (ResyncRequest) -> Unit = {},
     onStopContentPass: (ResyncContent) -> Unit = {},
+    onRetryContentPass: (ResyncContent) -> Unit = {},
     onChangeHost: (HostChange, deviceId: String) -> Unit = { _, _ -> },
     onImportHistory: () -> Unit = {},
     importRunning: Boolean = false,
@@ -220,6 +222,7 @@ fun SourceDetailContent(
                 onTogglePause = onTogglePause,
                 onResync = onResync,
                 onStopContentPass = onStopContentPass,
+                onRetryContentPass = onRetryContentPass,
                 onChangeHost = onChangeHost,
                 onImportHistory = onImportHistory,
                 importRunning = importRunning,
@@ -303,6 +306,7 @@ private fun DetailBody(
     onTogglePause: () -> Unit,
     onResync: (ResyncRequest) -> Unit,
     onStopContentPass: (ResyncContent) -> Unit,
+    onRetryContentPass: (ResyncContent) -> Unit,
     onChangeHost: (HostChange, deviceId: String) -> Unit,
     onImportHistory: () -> Unit,
     importRunning: Boolean,
@@ -328,7 +332,13 @@ private fun DetailBody(
     SourcePageColumn(modifier) {
         SourceDetailHeader(detail)
         SourceProblem(detail, onSignInAgain.takeIf { detail.needsSignIn }, onOpenNotices = { noticesFor = NoticeSheetKey.All })
-        ContentPassGroup(detail, enabled = detail.running == null, outcome(SourceDetailAction.StopContentPass), onStopContentPass)
+        ContentPassGroup(
+            detail,
+            enabled = detail.running == null,
+            outcome(SourceDetailAction.StopContentPass, SourceDetailAction.RetryContentPass),
+            onStopContentPass,
+            onRetryContentPass,
+        )
 
         RowGroup(outcome = outcome(SourceDetailAction.Sync)) {
             if (live && detail.admin.canSync) {

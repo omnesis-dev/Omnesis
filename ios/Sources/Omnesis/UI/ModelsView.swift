@@ -269,8 +269,8 @@ struct ModelsView: View {
         }) else { return }
         guard !Task.isCancelled, store.admin === client else { return }
         overview = fresh
-        let status = store.statusSnapshot
-        if status?.imageSearch?.state == .indexing || status?.imageCaptions?.state == .describing { await store.refreshGatewayStats() }
+        // Pictures arrive by themselves, and older ones when they are asked for.
+        await store.refreshGatewayStats()
         await refreshDescriptions()
     }
 

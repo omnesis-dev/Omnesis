@@ -17,11 +17,14 @@ struct JourneyGateway {
     let url: URL
     let token: String
     let fingerprint: String
+    /// Set only on the gateway of the picture journeys.
+    var pictures: PictureStage?
 
     private struct Config: Decodable {
         let gatewayURL: String
         let token: String
         let fingerprint: String
+        let pictures: PictureStage?
     }
 
     /// Reads the configuration the journey script supplies. A journey run
@@ -37,7 +40,7 @@ struct JourneyGateway {
         guard let url = URL(string: config.gatewayURL) else {
             throw JourneyGatewayError.invalidConfiguration(config.gatewayURL)
         }
-        return JourneyGateway(url: url, token: config.token, fingerprint: config.fingerprint.lowercased())
+        return JourneyGateway(url: url, token: config.token, fingerprint: config.fingerprint.lowercased(), pictures: config.pictures)
     }
 
     /// `host:port` as the pairing confirmation sheet shows it.
@@ -293,6 +296,43 @@ enum JourneyGatewayError: Error, CustomStringConvertible {
             "The gateway did not answer \(path) in time."
         case .httpStatus(let path, let status, let body):
             "The gateway answered \(path) with HTTP \(status): \(body)"
+        }
+    }
+}
+
+/// The pictures and scripted models of `picture-stage.ts`, which waits where a
+/// journey wants to look at work half done.
+struct PictureStage: Decodable {
+    /// The machine the models of `far-*` run on, as the app names it.
+    let recipient: String
+    let albumSourceId: String
+    let scansSourceId: String
+    let controlPort: Int
+
+    /// Describe this many more pictures and then wait; nil never waits.
+    func describe(_ answers: Int? = nil) throws {
+        try direct("/describe" + (answers.map { "?answers=\($0)" } ?? ""))
+    }
+
+    /// Whether image search waits before each picture.
+    func holdEmbedding(_ held: Bool) throws {
+        try direct("/embed?held=\(held)")
+    }
+
+    private func direct(_ path: String) throws {
+        guard let url = URL(string: "http://127.0.0.1:\(controlPort)\(path)") else {
+            throw JourneyGatewayError.invalidConfiguration(path)
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        var status = 0
+        let done = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            done.signal()
+        }.resume()
+        guard done.wait(timeout: .now() + 30) == .success, status == 204 else {
+            throw JourneyGatewayError.httpStatus(path, status, "the picture stage did not follow")
         }
     }
 }

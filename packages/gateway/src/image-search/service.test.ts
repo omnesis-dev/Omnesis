@@ -262,6 +262,7 @@ describe("ImageSearchService", () => {
     begin();
     await reaches("ready");
     service.reembed();
+    expect(service.status()).toMatchObject({ state: "indexing", embedded: 0 });
     await vi.waitFor(() => expect(server.pictures).toHaveLength(2));
     await reaches("ready");
     expect(await found("kite")).toEqual(["p-kite"]);
@@ -380,7 +381,7 @@ describe("ImageSearchService", () => {
     keep("p-lemon", 2);
     await settle("unavailable");
     expect(service.status()).toMatchObject({ failed: 0 });
-    expect(service.status().reason).toMatch(/Read all images again/);
+    expect(service.status().reason).toMatch(/Read all pictures again/);
     service.reembed();
     await settle("ready");
     expect(await found("lemon")).toEqual(["p-lemon"]);

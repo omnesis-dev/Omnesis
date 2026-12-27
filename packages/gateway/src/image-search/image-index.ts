@@ -275,7 +275,7 @@ export class ImageIndex {
     const matrix = this.matrix(model);
     if (matrix && matrix.size > 0 && matrix.dims !== vector.length) {
       throw new Error(
-        `The image model now answers with ${vector.length} dimensions instead of ${matrix.dims}. Choose "Read all images again" on the Image search page`,
+        `The image model now answers with ${vector.length} dimensions instead of ${matrix.dims}. Choose "Read all pictures again" on the Image search page`,
       );
     }
     const stored =

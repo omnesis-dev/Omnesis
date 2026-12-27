@@ -18,6 +18,9 @@
  *    reading it all again reaches its older pictures.
  *  - `example-album` and `example-scans` hold pictures; see
  *    `native-live-pictures.ts`.
+ *
+ * `startPictureComputer` is one more computer, with pictures only, for the
+ * journeys of `picture-stage.ts`.
  */
 
 import { hostname } from "node:os";
@@ -26,10 +29,15 @@ import { readPackageVersion, type DeviceCapability } from "@omnesis/core";
 import {
   ALBUM_ID,
   ALBUM_TYPE,
+  GALLERY_ID,
+  GALLERY_TYPE,
+  JOURNEY_CONTENTS,
   PICTURE_CONTENTS,
   SCANS_TYPE,
   fillAlbum,
-  readAlbumPictures,
+  fillGallery,
+  fillScans,
+  readAlbum,
 } from "./native-live-pictures.js";
 
 const ACCOUNT = "maya.reeves@example.com";
@@ -113,6 +121,10 @@ const DESCRIPTORS = [
   descriptor(ALBUM_TYPE, "Example Album", { documentPreviews: true }),
   descriptor(SCANS_TYPE, "Example Scans", { documentPreviews: true }),
 ];
+const PICTURE_DESCRIPTORS = [
+  ...DESCRIPTORS.filter(({ id }) => id === ALBUM_TYPE || id === SCANS_TYPE),
+  descriptor(GALLERY_TYPE, "Example Gallery", { documentPreviews: true }),
+];
 
 const CREDENTIALS = {
   fileKey: "ledger",
@@ -167,6 +179,7 @@ interface Computer {
   token: string;
   gatewayUrl: string;
   ws: GatewayWsClient;
+  descriptors: typeof DESCRIPTORS;
   configured: Set<string>;
   credentialsSaved: boolean;
   imports: Map<string, NodeJS.Timeout>;
@@ -238,7 +251,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
   const flowId = String(payload.flowId ?? "");
   switch (type) {
     case "source.descriptors":
-      return { descriptors: DESCRIPTORS, hostname: hostname() };
+      return { descriptors: computer.descriptors, hostname: hostname() };
     case "sources.snapshot": {
       const sources = payload.sources as Array<{ id: string }>;
       computer.configured = new Set(sources.map(({ id }) => id));
@@ -278,7 +291,7 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
         ),
       };
     case "source.sync":
-      if (payload.sourceId === ALBUM_ID) await readAlbumPictures(computer);
+      if (payload.sourceId === ALBUM_ID) await readAlbum(computer);
       return { ok: true, triggered: 1 };
     case "source.reauth-finalize": {
       const sourceIds = accountSources(computer);
@@ -367,7 +380,12 @@ async function answer(computer: Computer, type: string, payload: Record<string, 
   }
 }
 
-async function pair(gatewayUrl: string, adminToken: string, name: string): Promise<Computer> {
+async function pair(
+  gatewayUrl: string,
+  adminToken: string,
+  name: string,
+  { capabilities, descriptors } = { capabilities: CAPABILITIES, descriptors: DESCRIPTORS },
+): Promise<Computer> {
   const paired = await post<{ device: { id: string }; token: string }>(
     `${gatewayUrl}/admin/devices`,
     adminToken,
@@ -375,15 +393,16 @@ async function pair(gatewayUrl: string, adminToken: string, name: string): Promi
       name,
       kind: "collector",
       scopes: ["read", "write:*", "admin"],
-      capabilities: { ...CAPABILITIES, multiDeviceModes: {} },
+      capabilities: { ...capabilities, multiDeviceModes: {} },
     },
   );
-  const ws = new GatewayWsClient(gatewayUrl, paired.token, { capabilities: CAPABILITIES });
+  const ws = new GatewayWsClient(gatewayUrl, paired.token, { capabilities });
   const computer: Computer = {
     deviceId: paired.device.id,
     token: paired.token,
     gatewayUrl,
     ws,
+    descriptors,
     configured: new Set(),
     credentialsSaved: false,
     imports: new Map(),
@@ -411,23 +430,31 @@ export interface FixtureCollectors {
 }
 
 /**
- * The study's pictures. The album was read while its small copies were
- * switched off, so switching them on offers its older pictures.
+ * A computer's pictures. The album was read while its small copies were
+ * switched off, so switching them on offers its older pictures; with
+ * `scansRead`, so were the scans.
  */
 async function hostPictures(
   study: Computer,
   adminToken: string,
+  scansRead = false,
 ): Promise<Pick<FixtureCollectors, "albumSourceId" | "scansSourceId">> {
   const [albumSourceId, scansSourceId] = await host(
     study,
     [ALBUM_TYPE, SCANS_TYPE].map((type) => ({ type, accountId: "local" })),
   );
-  const settings = `${study.gatewayUrl}/admin/sources/${encodeURIComponent(ALBUM_ID)}/settings`;
-  const keepCopies = (keep: boolean) =>
-    send("PATCH", settings, adminToken, { set: { documentPreviews: keep } });
-  await keepCopies(false);
-  await fillAlbum(study);
-  await keepCopies(true);
+  const read = [
+    { id: ALBUM_ID, fill: fillAlbum },
+    ...(scansRead ? [{ id: scansSourceId!, fill: fillScans }] : []),
+  ];
+  for (const { id, fill } of read) {
+    const settings = `${study.gatewayUrl}/admin/sources/${encodeURIComponent(id)}/settings`;
+    const keepCopies = (keep: boolean) =>
+      send("PATCH", settings, adminToken, { set: { documentPreviews: keep } });
+    await keepCopies(false);
+    await fill(study);
+    await keepCopies(true);
+  }
   return { albumSourceId: albumSourceId!, scansSourceId: scansSourceId! };
 }
 
@@ -447,4 +474,39 @@ export async function startFixtureCollectors(
   for (const id of lapsed) report(study, id, "needs-auth");
   const pictures = await hostPictures(study, adminToken);
   return { studyDeviceId: study.deviceId, hallDeviceId: hall.deviceId, ...pictures };
+}
+
+/** A computer that hosts pictures alone, and how to take it away. */
+export interface PictureComputer {
+  deviceId: string;
+  gallerySourceId: string;
+  albumSourceId: string;
+  scansSourceId: string;
+  disconnect(): void;
+}
+
+export async function startPictureComputer(
+  gatewayUrl: string,
+  adminToken: string,
+): Promise<PictureComputer> {
+  const studio = await pair(gatewayUrl, adminToken, "studio computer", {
+    capabilities: {
+      ...CAPABILITIES,
+      hostableSourceTypes: PICTURE_DESCRIPTORS.map(({ id }) => id),
+      multiDeviceModes: {},
+      memberScopedParams: {},
+      resyncContents: JOURNEY_CONTENTS,
+    } as unknown as DeviceCapability,
+    descriptors: PICTURE_DESCRIPTORS,
+  });
+  await connect(studio);
+  await host(studio, [{ type: GALLERY_TYPE, accountId: "local" }]);
+  await fillGallery(studio);
+  const older = await hostPictures(studio, adminToken, true);
+  return {
+    deviceId: studio.deviceId,
+    gallerySourceId: GALLERY_ID,
+    ...older,
+    disconnect: () => studio.ws.disconnect(),
+  };
 }

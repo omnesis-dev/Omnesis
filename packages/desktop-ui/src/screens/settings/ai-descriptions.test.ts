@@ -295,6 +295,29 @@ describe("image descriptions", () => {
     );
   });
 
+  it("are counted again as soon as older pictures arrive", async () => {
+    const PHOTOS = "photos:maya@example.com";
+    const search = (images: number, passState: string) => ({
+      state: "off",
+      images,
+      sources: [],
+      olderPictures: [{ sourceId: PHOTOS, narrow: true, state: passState }],
+    });
+    tests.library
+      .on("GET", "/admin/image-search", search(1240, "offered"))
+      .on("POST", `/admin/sources/${PHOTOS}/resync`, {});
+    const { ui, page } = await open(state());
+    await page();
+    tests.library
+      .on("GET", "/admin/image-search", search(1241, "running"))
+      .on("GET", STATUS, state({ state: "describing", images: 1241, waiting: 1 }));
+    await ui.act(`older-pictures-start-${PHOTOS}`);
+    await ui.settle();
+    expect(ui.get("image-descriptions-state").props.title).toBe(
+      "1,240 of 1,241 pictures described",
+    );
+  });
+
   it("leave older pictures out until a model describes them", async () => {
     tests.library.on("GET", "/admin/image-search", {
       state: "ready",

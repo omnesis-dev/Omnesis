@@ -8,7 +8,7 @@ export const content = {
   "content.search.submitBtn": "Buscar",
   "content.search.showDiagnostics": "Mostrar diagnóstico da busca",
   "content.search.searchingStatus": "Buscando…",
-  "content.search.resultsFoundSr": "{count} resultados encontrados.",
+  "content.search.resultsFoundSr": { one: "{count} resultado encontrado.", other: "{count} resultados encontrados." },
   "content.search.failedTitle": "A busca falhou",
   "content.search.retry": "Tentar novamente",
   "content.search.noResultsTitle": "Nenhum resultado encontrado",

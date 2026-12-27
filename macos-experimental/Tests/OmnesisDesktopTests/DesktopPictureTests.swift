@@ -12,8 +12,8 @@ import XCTest
 /// fetch older ones. The library is a fixture on this Mac; every name in it is invented.
 @MainActor
 final class DesktopPictureTests: XCTestCase {
-    private static let role = "image-captioner"
-    private static let drive = "example-drive:maya@example.com"
+    static let role = "image-captioner"
+    static let drive = "example-drive:maya@example.com"
     private static let chat = "example-chat:maya"
 
     // MARK: Descriptions
@@ -97,7 +97,8 @@ final class DesktopPictureTests: XCTestCase {
         let page = DesktopModelCapabilityPage(role: Self.role, model: model)
         var pressed: ObjectIdentifier?
         try await DrawnPage.draw(page, library.store, "picture-older-problem", height: 1000) { view in
-            if pressed != ObjectIdentifier(view), (try? DesktopAccessibilityDriver.press("older-pictures-action-" + Self.drive, in: view)) != nil {
+            if pressed != ObjectIdentifier(view),
+               (try? DesktopAccessibilityDriver.press("older-pictures-action-" + Self.drive, in: view)) != nil {
                 pressed = ObjectIdentifier(view)
             }
             return try DesktopAccessibilityDriver.contains("couldn’t do this for Example Drive", in: view)
@@ -125,7 +126,10 @@ final class DesktopPictureTests: XCTestCase {
            {"kind":"anthropic-api","id":"anthropic/claude-example","name":"Claude Example","roles":["agent"]}],
          "installed":[{"id":"northstar-1b"}]}
         """.utf8))
-        XCTAssertEqual(DesktopModelSelection.choices(for: "agent", overview: overview).map(\.id), ["local/northstar-1b", "anthropic/claude-example"])
+        XCTAssertEqual(
+            DesktopModelSelection.choices(for: "agent", overview: overview).map(\.id),
+            ["local/northstar-1b", "anthropic/claude-example"]
+        )
         let choices = DesktopModelSelection.allChoices(for: Self.role, overview: overview)
         XCTAssertEqual(choices.map(\.apply), [.assign("anthropic/claude-example")])
         let recent = try JSONDecoder().decode([RecentModelEntry].self, from: Data("""
@@ -145,10 +149,16 @@ final class DesktopPictureTests: XCTestCase {
     func testTheQuestionBeforeAModelIsGivenThePictures() async throws {
         let library = try library(captions: #"{"state":"off","images":3410}"#, older: nil)
         for (name, recipient) in [("remote", "ai.example.com"), ("local", nil)] as [(String, String?)] {
-            let sheet = DesktopDescribePicturesSheet(model: "vision-chat", recipient: recipient, existing: 3410, describeExisting: true) { _ in }
+            let sheet = DesktopDescribePicturesSheet(
+                model: "vision-chat",
+                recipient: recipient,
+                existing: 3410,
+                describeExisting: true
+            ) { _ in }
             try await DrawnPage.draw(sheet, library.store, "picture-describe-question-" + name, width: 460, height: 420) { view in
                 try DesktopAccessibilityDriver.contains(
-                    recipient == nil ? "Use vision-chat for image descriptions?" : "Send small copies of your pictures to ai.example.com?", in: view
+                    recipient == nil ? "Use vision-chat for image descriptions?" : "Send small copies of your pictures to ai.example.com?",
+                    in: view
                 )
                     && DesktopAccessibilityDriver.contains("Describe the \(3410.formatted()) existing pictures too", in: view)
                     && DesktopAccessibilityDriver.contains("ai.example.com will receive the small copies", in: view) == (recipient != nil)
@@ -199,7 +209,10 @@ final class DesktopPictureTests: XCTestCase {
             DesktopModelCapabilityPage(role: Self.role, model: model), library.store, "picture-older-whole-confirm",
             press: "older-pictures-action-example-photos:phone", says: PictureCopy.readAllMessage
         )
-        XCTAssertFalse(library.fixture.requests.contains { $0.url?.path.hasSuffix("/resync") == true }, "Nothing starts before the person agrees")
+        XCTAssertFalse(
+            library.fixture.requests.contains { $0.url?.path.hasSuffix("/resync") == true },
+            "Nothing starts before the person agrees"
+        )
     }
 
     func testResyncOffersOnlyWhatTheSourceCanReadOnItsOwn() throws {
@@ -218,14 +231,18 @@ final class DesktopPictureTests: XCTestCase {
 
     // MARK: Rows
 
-    func testARowIsAsTallWithAPictureAsWithout() async throws {
+    func testARowIsAsTallWithAPictureAsWithout() throws {
         let library = try library(captions: nil, older: nil)
         let known = try JSONDecoder().decode(DocumentPreview.self, from: Data(Self.preview("harbour").utf8))
         func height(_ preview: DocumentPreview?) -> CGFloat {
-            NSHostingView(rootView: DesktopListRow(title: "Harbour at dusk", detail: "Example Drive", art: DesktopIdentityArt(symbol: "doc"),
-                                                   documentId: "harbour")
-                    .environment(library.store)
-                    .environment(\.documentPictures, DocumentPictures(previews: preview.map { ["harbour": $0] } ?? [:]))).fittingSize.height
+            NSHostingView(rootView: DesktopListRow(
+                title: "Harbour at dusk",
+                detail: "Example Drive",
+                art: DesktopIdentityArt(symbol: "doc"),
+                documentId: "harbour"
+            )
+            .environment(library.store)
+            .environment(\.documentPictures, DocumentPictures(previews: preview.map { ["harbour": $0] } ?? [:]))).fittingSize.height
         }
         XCTAssertEqual(height(known), height(nil))
     }
@@ -247,31 +264,40 @@ final class DesktopPictureTests: XCTestCase {
         }
         let asked = library.fixture.requests.filter { $0.url?.path == "/documents/bulk" }.compactMap { try? Self.body($0) }
         XCTAssertFalse(asked.isEmpty)
-        XCTAssertFalse(asked.contains { ($0["ids"] as? [String])?.contains("lake") == true }, "A source without a shared title is not looked up")
+        XCTAssertFalse(
+            asked.contains { ($0["ids"] as? [String])?.contains("lake") == true },
+            "A source without a shared title is not looked up"
+        )
     }
 
     // MARK: Fixture
 
-    private struct Library {
+    struct Library {
         let fixture: PortalFixture
         let store: DesktopStore
         let context: DesktopAPIContext
     }
 
-    private static let describing = """
+    static let describing = """
     {"state":"describing","model":"home/vision-chat","described":412,"images":3410,"describeExisting":false,"waiting":2996,"failed":2}
     """
-    private static let ready = """
+    static let ready = """
     {"state":"ready","model":"home/vision-chat","described":3391,"nothing":17,"images":3410,"describeExisting":true,"failed":2,"retriesFailed":true}
     """
     private static let states = [
         ("off", #"{"state":"off","images":3410}"#),
         ("describing", describing),
-        ("again", #"{"state":"describing","model":"home/vision-chat","described":0,"images":10,"describeExisting":true,"waiting":10,"again":10}"#),
+        (
+            "again",
+            #"{"state":"describing","model":"home/vision-chat","described":0,"images":10,"describeExisting":true,"waiting":10,"again":10}"#
+        ),
         ("ready", ready),
-        ("unavailable", #"{"state":"unavailable","described":412,"images":3410,"reason":"The model server at 127.0.0.1:9001 is not answering."}"#),
+        (
+            "unavailable",
+            #"{"state":"unavailable","described":412,"images":3410,"reason":"The model server at 127.0.0.1:9001 is not answering."}"#
+        ),
     ]
-    private static let older = """
+    static let older = """
     [{"sourceId":"\(drive)","narrow":true,"state":"offered","note":"may-miss-expired"},
      {"sourceId":"example-photos:phone","narrow":false,"state":"offered","note":"whole-source"},
      {"sourceId":"\(chat)","narrow":true,"state":"running","seen":40,"added":7},
@@ -280,7 +306,9 @@ final class DesktopPictureTests: XCTestCase {
      {"sourceId":"example-files:maya","narrow":false,"state":"running","seen":220,"added":9}]
     """
     private static let sources = """
-    [{"id":"\(drive)","type":"example-drive","accountId":"maya@example.com","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1,
+    [{"id":"\(
+        drive
+    )","type":"example-drive","accountId":"maya@example.com","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1,
       "resyncModes":["in-place","from-scratch"],"resyncContents":[{"content":"pictures","narrow":true,"note":"may-miss-inline"},{"content":"pdfs","narrow":false}]},
      {"id":"\(chat)","type":"example-chat","accountId":"maya","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1},
      {"id":"example-photos:phone","type":"example-photos","accountId":"local","enabled":true,"deviceId":"d2","config":{},"createdAt":1,"updatedAt":1,"pushBased":true},
@@ -307,7 +335,7 @@ final class DesktopPictureTests: XCTestCase {
     }
 
     /// Its session is never invalidated: a page may still be asking when its test ends.
-    private func library(captions: String?, older: String?, refusesResync: Bool = false) throws -> Library {
+    func library(captions: String?, older: String?, refusesResync: Bool = false) throws -> Library {
         let pictures = ["harbour": DrawnPicture.harbour.png, "lake": DrawnPicture.lake.png]
         let models = Self.overview(assigned: captions != nil && captions != Self.states[0].1, describes: captions != nil)
         let previews = "{\"docs\":{\"harbour\":{\"preview\":\(Self.preview("harbour"))},\"lake\":{\"preview\":\(Self.preview("lake"))},\"list\":{}}}"
@@ -337,7 +365,7 @@ final class DesktopPictureTests: XCTestCase {
         return try Library(fixture: fixture, store: store, context: XCTUnwrap(store.apiContext))
     }
 
-    private func loaded(_ library: Library, assigned: Bool) async throws -> DesktopAISettingsModel {
+    func loaded(_ library: Library, assigned: Bool) async throws -> DesktopAISettingsModel {
         let model = DesktopAISettingsModel(context: library.context)
         await model.load()
         XCTAssertEqual(model.overview?.inference.assignments[Self.role] != nil, assigned)
@@ -368,16 +396,19 @@ final class DesktopPictureTests: XCTestCase {
     }
 
     private static func picturesAsked(_ library: Library) -> Set<String> {
-        Set(library.fixture.requests.compactMap { $0.url?.pathComponents }.filter { $0.last == "preview" }.compactMap { $0.dropLast().last })
+        Set(library.fixture.requests.compactMap { $0.url?.pathComponents }.filter { $0.last == "preview" }
+            .compactMap { $0.dropLast().last })
     }
 
-    private static func body(_ request: URLRequest?) throws -> NSDictionary {
+    static func body(_ request: URLRequest?) throws -> NSDictionary {
         try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request?.httpBody)) as? NSDictionary)
     }
 
     private static func descriptor(_ id: String, _ name: String, _ color: String) -> String {
         let svg = """
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="\(color)"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="\(
+            color
+        )"/></svg>
         """
         let image = "data:image/svg+xml;base64," + Data(svg.utf8).base64EncodedString()
         return """

@@ -208,6 +208,27 @@ public enum PictureCopy {
         String(localized: "olderPictures.stop", defaultValue: "Stop")
     }
 
+    public static var waitingToStart: String {
+        String(localized: "Waiting to start")
+    }
+
+    public static var tryAgain: String {
+        String(localized: "Try again")
+    }
+
+    public static func stoppedEarly(_ reason: String?) -> String {
+        guard let reason else { return String(localized: "It stopped before the end. What it brought stays.") }
+        return String(localized: "It stopped before the end: \(reason)")
+    }
+
+    /// Said beside the reason a pass stopped early.
+    public static func fetchedKept(_ content: ResyncContent) -> String {
+        switch content {
+        case .pictures: String(localized: "The pictures already fetched are kept.")
+        case .pdfs: String(localized: "The PDFs already fetched are kept.")
+        }
+    }
+
     // MARK: Resync
 
     public static var readAgain: String {
@@ -258,7 +279,7 @@ extension OlderPictures {
         if state.underway { return narrow ? [] : [PictureCopy.wholeSourceUnderWay] }
         guard startTitle != nil else { return [] }
         return [
-            state == .failed && reason != nil ? String(localized: "The pictures already fetched are kept.") : nil,
+            state == .failed && reason != nil ? PictureCopy.fetchedKept(.pictures) : nil,
             failed > 0 ? PictureCopy.couldNotFetch(failed) : nil,
             readsWholeSource ? PictureCopy.wholeSource : nil,
             note == .mayMissExpired ? PictureCopy.mayMissExpired : nil,
@@ -274,15 +295,15 @@ extension OlderPictures {
         case .offered:
             return nil
         case .waiting:
-            return String(localized: "Waiting to start")
+            return PictureCopy.waitingToStart
         case .running:
+            guard seen != 1 else { return String(localized: "1 picture checked, \(added.formatted()) added") }
             return String(localized: "\(seen.formatted()) pictures checked, \(added.formatted()) added")
         case .done:
             guard added != 1 else { return String(localized: "Done. 1 picture added.") }
             return String(localized: "Done. \(added.formatted()) pictures added.")
         case .failed:
-            if let reason { return String(localized: "It stopped before the end: \(reason)") }
-            return String(localized: "It stopped before the end. What it brought stays.")
+            return PictureCopy.stoppedEarly(reason)
         }
     }
 
@@ -291,8 +312,60 @@ extension OlderPictures {
     public var startTitle: String? {
         switch state {
         case .offered: PictureCopy.includeOlder
-        case .done where failed > 0, .failed: String(localized: "Try again")
+        case .done where failed > 0, .failed: PictureCopy.tryAgain
         case .waiting, .running, .done: nil
         }
+    }
+}
+
+extension SourceContentPass {
+    /// What is being read, or was.
+    public var title: String {
+        guard whole, state.underway else { return PictureCopy.only(content) }
+        return switch content {
+        case .pictures: String(localized: "Reading everything again for pictures")
+        case .pdfs: String(localized: "Reading everything again for PDFs")
+        }
+    }
+
+    /// How far it has got, then what to know beside that. `paused` is whether
+    /// the source is.
+    public func lines(paused: Bool) -> [String] {
+        if state == .failed {
+            return [
+                PictureCopy.stoppedEarly(reason),
+                reason == nil ? nil : PictureCopy.fetchedKept(content),
+                failed > 0 ? couldNotFetch : nil,
+            ].compactMap(\.self)
+        }
+        let progress = if paused {
+            PictureCopy.sourcePaused
+        } else if state == .waiting {
+            PictureCopy.waitingToStart
+        } else {
+            String(localized: "\(seen.formatted()) checked, \(added.formatted()) added")
+        }
+        return whole ? [progress, PictureCopy.wholeSourceUnderWay] : [progress]
+    }
+
+    private var couldNotFetch: String {
+        switch content {
+        case .pictures: PictureCopy.couldNotFetch(failed)
+        case .pdfs where failed == 1: String(localized: "1 PDF could not be fetched.")
+        case .pdfs: String(localized: "\(failed.formatted()) PDFs could not be fetched.")
+        }
+    }
+
+    /// What its button says; nil while a source is read as a whole.
+    public var buttonTitle: String? {
+        canStop ? PictureCopy.stop : state == .failed ? PictureCopy.tryAgain : nil
+    }
+
+    /// The button as it is read aloud, away from its row.
+    public func buttonLabel(source: String) -> String {
+        let name = PictureCopy.only(content)
+        return canStop
+            ? String(localized: "Stop “\(name)” for \(source)")
+            : String(localized: "Try “\(name)” again for \(source)")
     }
 }

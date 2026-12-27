@@ -7,6 +7,8 @@
 #   local.sh <output folder> [journey…]
 # The `library` journeys use the library that OMNESIS_GATEWAY_URL, OMNESIS_TOKEN and
 # NODE_EXTRA_CA_CERTS name (scripts/dev-instance.sh info prints them) and are skipped without one.
+# The `pictures` journeys use the one that scripts/picture-gateway.sh started in the folder
+# OMNESIS_PICTURES names, and are skipped without it.
 set -euo pipefail
 
 journeys=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -62,7 +64,11 @@ start)
   network=()
   export HOME=$home XDG_CONFIG_HOME=$home/.config XDG_DATA_HOME=$home/.local/share
   export XDG_STATE_HOME=$home/.local/state XDG_CACHE_HOME=$home/.cache
-  if [[ $2 == library ]]; then
+  if [[ $2 == pictures ]]; then
+    # shellcheck disable=SC1091
+    source "$OMNESIS_PICTURES/env"
+  fi
+  if [[ $2 == library || $2 == pictures ]]; then
     interface="exec node --import tsx scripts/preview.ts"
   elif [[ $2 == gallery ]]; then
     interface="exec node --import tsx scripts/gallery.ts"
@@ -102,16 +108,17 @@ export OMNESIS_JOURNEYS_STATE OMNESIS_SCENES_PORT=${OMNESIS_SCENES_PORT:-17811}
 OMNESIS_JOURNEYS_STATE=$(mktemp -d)
 trap 'stop_application; remove_state' EXIT
 node -e '
-  const [script, state, library, scenes] = process.argv.slice(1);
+  const [script, state, library, pictures, scenes] = process.argv.slice(1);
   const start = (kind) => [script, "start", kind];
   process.stdout.write(JSON.stringify({
     name: "this computer",
     automation: `${state}/automation.sock`,
     input: { type: "x" },
-    start: { fresh: start("fresh"), gallery: start("gallery"), ...(library && { library: start("library") }), ...(scenes && { scenes: start("scenes") }) },
+    start: { fresh: start("fresh"), gallery: start("gallery"), ...(library && { library: start("library") }), ...(pictures && { pictures: start("pictures") }), ...(scenes && { scenes: start("scenes") }) },
     stop: [script, "stop"],
   }));
-' "$journeys/local.sh" "$OMNESIS_JOURNEYS_STATE" "${OMNESIS_GATEWAY_URL:-}" "${OMNESIS_SCENES:-}" \
+' "$journeys/local.sh" "$OMNESIS_JOURNEYS_STATE" "${OMNESIS_GATEWAY_URL:-}" "${OMNESIS_PICTURES:-}" \
+  "${OMNESIS_SCENES:-}" \
   >"$OMNESIS_JOURNEYS_STATE/target.json"
 node --import tsx "$journeys/run.ts" --target "$OMNESIS_JOURNEYS_STATE/target.json" \
   --output "$output" "$@"
