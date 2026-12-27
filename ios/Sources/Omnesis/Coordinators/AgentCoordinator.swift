@@ -181,6 +181,9 @@ public final class AgentCoordinator {
     public private(set) var conversationControlsSupported = false
     public private(set) var submitting = false
     private var draftSubmissionID: UUID?
+    /// The draft key of the submission in flight. Its words stay in the draft
+    /// store until the gateway acknowledges them, but not in the composer.
+    private var draftSubmissionKey: String?
     public private(set) var submissionError: Error?
     private let draftStore = ConversationDraftStore()
     public private(set) var dismissedConversationActivity = ConversationActivityDismissal()
@@ -207,6 +210,18 @@ public final class AgentCoordinator {
 
     public func draft(for key: String) -> String {
         draftStore.read(key)?.text ?? ""
+    }
+
+    /// Whether the conversation on screen has a send the gateway has not
+    /// answered yet. Its composer is empty and takes no edits until it does.
+    var composerSubmissionInFlight: Bool {
+        draftSubmissionID != nil && draftSubmissionKey == composerDraftKey
+    }
+
+    /// What the composer shows on opening `key`: its unsent words, but not the
+    /// ones being sent, which are already a message on screen.
+    func composerDraftToShow(for key: String) -> String {
+        draftSubmissionID != nil && draftSubmissionKey == key ? "" : draft(for: key)
     }
 
     func draftResearch(for key: String) -> Bool {
@@ -339,21 +354,35 @@ public final class AgentCoordinator {
 
     private func finishDraftSubmission(_ operation: UUID) {
         guard draftSubmissionID == operation else { return }
+        let submittedKey = draftSubmissionKey
         draftSubmissionID = nil
+        draftSubmissionKey = nil
         submitting = false
+        guard submittedKey == composerDraftKey else { return }
+        if composerDraft.isEmpty {
+            // Refused words come back; after an accepted edit, so does the
+            // draft the edit had set aside.
+            composerDraft = draft(for: composerDraftKey)
+        } else {
+            saveDraft(composerDraft, for: composerDraftKey)
+        }
     }
 
-    /// Keep the unsent draft until the gateway acknowledges its durable submission.
+    /// Send the composer's words. The composer empties at once; the stored draft
+    /// is kept until the gateway acknowledges its durable submission.
+    @discardableResult
     public func submitDraft(text: String, interrupt: Bool = false, deepResearch: Bool = false) async -> Bool {
         guard let client, canComposeMessage, !submitting else { return false }
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return false }
         let operation = UUID()
+        let originalKey = composerDraftKey
         draftSubmissionID = operation
+        draftSubmissionKey = originalKey
         submitting = true
         submissionError = nil
         defer { finishDraftSubmission(operation) }
-        let originalKey = composerDraftKey
+        composerDraft = ""
         draftStore.write(text, key: originalKey)
         guard let draft = draftStore.prepare(
             key: originalKey,
@@ -690,6 +719,7 @@ public final class AgentCoordinator {
         queueHandoff = ConversationQueueHandoff()
         submitting = false
         draftSubmissionID = nil
+        draftSubmissionKey = nil
         conversationControls = nil
         conversationControlsSupported = false
         submissionError = nil
@@ -999,6 +1029,7 @@ public final class AgentCoordinator {
         queueHandoff = ConversationQueueHandoff()
         submitting = false
         draftSubmissionID = nil
+        draftSubmissionKey = nil
         conversationControls = nil
         conversationControlsSupported = false
         submissionError = nil
@@ -1075,6 +1106,7 @@ public final class AgentCoordinator {
         sessionId = id
         guard wasNewConversation, carryingBlankDraft else { return }
         draftStore.move(from: previousDraftKey, to: composerDraftKey)
+        if draftSubmissionKey == previousDraftKey { draftSubmissionKey = composerDraftKey }
         adoptedBlankDraftKey = previousDraftKey
     }
 
