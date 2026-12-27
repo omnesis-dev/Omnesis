@@ -1,0 +1,8 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "The change stops the iPhone app's launch decision, which reopens or starts a conversation, from replacing a page chosen from the menu while the app is still starting. Android decides when the activity starts, before the menu can be used. The portal opens the page its address names, and the desktop applications start on Ask, so neither moves to a conversation later.",
+    "android": "The change stops the iPhone app's launch decision, which reopens or starts a conversation, from replacing a page chosen from the menu while the app is still starting. Android decides when the activity starts, before the menu can be used. The portal opens the page its address names, and the desktop applications start on Ask, so neither moves to a conversation later.",
+    "desktop": "The change stops the iPhone app's launch decision, which reopens or starts a conversation, from replacing a page chosen from the menu while the app is still starting. Android decides when the activity starts, before the menu can be used. The portal opens the page its address names, and the desktop applications start on Ask, so neither moves to a conversation later."
+  }
+}

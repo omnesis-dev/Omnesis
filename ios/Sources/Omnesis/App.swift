@@ -2486,6 +2486,14 @@ public final class AppStore {
         currentHomeTab = tab
     }
 
+    /// The owner picked a destination in the menu. On a slow launch the menu can
+    /// be used before the scene reports itself active, and their choice stands:
+    /// this foreground episode opens no conversation over it.
+    func homeDestinationChosen() {
+        foregroundDecisionPending = false
+        foregroundConversationRequest = nil
+    }
+
     private func applyForegroundConversationPolicyIfNeeded() {
         guard foregroundDecisionPending else { return }
         foregroundDecisionPending = false
