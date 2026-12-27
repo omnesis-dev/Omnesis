@@ -8,6 +8,17 @@ import XCTest
 
 @MainActor
 final class DesktopStartingScreenTests: XCTestCase {
+    func testNewWindowFitsCompactScreensAndKeepsItsPreferredSizeOnLargeOnes() {
+        let compact = OmnesisDesktopApp.initialSize(visible: CGSize(width: 1024, height: 700))
+        XCTAssertLessThanOrEqual(compact.width, 1024)
+        XCTAssertLessThan(compact.height, 700)
+        XCTAssertGreaterThanOrEqual(compact.width, 860)
+        XCTAssertGreaterThanOrEqual(compact.height, 600)
+        let preferred = CGSize(width: 1080, height: 740)
+        XCTAssertEqual(OmnesisDesktopApp.initialSize(visible: CGSize(width: 1600, height: 1000)), preferred)
+        XCTAssertEqual(OmnesisDesktopApp.initialSize(visible: nil), preferred)
+    }
+
     private func store(setUp: Bool) -> DesktopStore {
         let memory = DesktopSetupMemory(defaults: nil)
         if setUp { memory.markCompleted() }
