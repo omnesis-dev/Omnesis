@@ -87,3 +87,11 @@ it("counts documents from excluded sources apart from outstanding work", async (
   expect(host.textContent).toContain("9 documents come from sources excluded from the Brain");
   expect(host.textContent).toContain("Excluded from the Brain");
 });
+
+it("does not report zero coverage before a measurement arrives", async () => {
+  for (const state of [{ loading: true }, { error: "Unavailable" }]) {
+    await act(async () => { render(h(KnowledgeHistoryTimeline, state), host); });
+    expect(host.querySelector(".tl-headline, .debug-empty")).toBeNull();
+  }
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Unavailable");
+});

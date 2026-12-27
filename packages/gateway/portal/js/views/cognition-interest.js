@@ -164,7 +164,8 @@ function LookupProbe() {
   </section>`;
 }
 
-function SignalRow({ signal, nowMs }) {
+function SignalRow({ signal, nowMs, searching }) {
+  const [expanded, setExpanded] = useState(false);
   const badge = polarityBadge(signal);
   const link = signalHref(signal);
   return html`<tr class=${signal.supersededAt ? "cognition-interest-superseded" : ""}>
@@ -172,7 +173,9 @@ function SignalRow({ signal, nowMs }) {
     <td>${signalKindLabel(signal.kind)}</td>
     <td>${sourceLabel(signal.source)}</td>
     <td class="cognition-interest-text">
-      <span>${signal.text}</span>
+      ${!searching && signal.text?.length > 145
+        ? html`<span>${expanded ? signal.text : Array.from(signal.text).slice(0, 140).join("").trimEnd() + "…"} <button type="button" class="brain-signal-toggle" aria-expanded=${expanded} onClick=${() => setExpanded(!expanded)}>${t(expanded ? "content.mergeCand.collapse" : "content.loadMore.showMore")}</button></span>`
+        : html`<span>${signal.text}</span>`}
       <span class="brain-signal-mobile-origin">${signalKindLabel(signal.kind)} · ${sourceLabel(signal.source)} · ${fmtRel(signal.createdAt, nowMs)} · ${signal.embedded ? t("brain.diagnostics.interest.vectorAvailable") : t("brain.diagnostics.interest.wordMatching")}</span>
       ${signal.note && html`<div class="cognition-dim">“${signal.note}”</div>`}
     </td>
@@ -273,7 +276,7 @@ export function InterestTab() {
                 </tr>
               </thead>
               <tbody>
-                ${filteredSignals.map((signal) => html`<${SignalRow} key=${signal.id} signal=${signal} nowMs=${nowMs} />`)}
+                ${filteredSignals.map((signal) => html`<${SignalRow} key=${signal.id} signal=${signal} nowMs=${nowMs} searching=${!!query.trim()} />`)}
               </tbody>
             </table>
           </div>`}

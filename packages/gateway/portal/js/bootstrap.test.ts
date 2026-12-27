@@ -33,6 +33,15 @@ describe("portal bootstrap recovery without application modules", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  test("a failed resource after Preact reuses the placeholder leaves the app intact", () => {
+    const { document, window } = bootstrap();
+    const shell = document.getElementById("portal-bootstrap")!;
+    shell.removeAttribute("id");
+    shell.innerHTML = "<main>Library</main>";
+    window.dispatchEvent(new window.Event("error"));
+    expect(shell.innerHTML).toBe("<main>Library</main>");
+  });
+
   test("errors after the app replaces the placeholder do not overwrite the portal", () => {
     const { document, window } = bootstrap();
     document.getElementById("app")!.innerHTML = '<main>Portal is open</main>';

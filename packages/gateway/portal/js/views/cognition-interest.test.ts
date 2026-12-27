@@ -408,6 +408,19 @@ describe("Interest work areas", () => {
     expect(panel("Test an interest lookup").hasAttribute("hidden")).toBe(false);
     expect(button.getAttribute("aria-pressed")).toBe("true");
   });
+  test("lets the reader expand a long reaction and exposes matching words on search", async () => {
+    const subject = "Review materials. ".repeat(15) + "Printed copies";
+    mocks.getInterest.mockResolvedValue({ ...SEEDED, signals: [signal("long", { text: subject })] });
+    await mount();
+    const toggle = host.querySelector(".brain-signal-toggle");
+    expect(rows()[0].textContent).not.toContain("Printed copies");
+    await act(async () => toggle.click());
+    expect(rows()[0].textContent).toContain(subject);
+    await act(async () => toggle.click());
+    const search = host.querySelector('input[type="search"]');
+    await act(async () => { search.value = "printed"; search.dispatchEvent(new window.Event("input", { bubbles: true })); });
+    expect(rows()[0].textContent).toContain("Printed copies");
+  });
   test("filters the loaded ledger by words and polarity without changing gateway totals", async () => {
     mocks.getInterest.mockResolvedValue(SEEDED);
     await mount();
