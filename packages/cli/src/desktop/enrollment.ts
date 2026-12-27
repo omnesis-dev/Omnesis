@@ -6,6 +6,10 @@ import {
   pairAccountDevice,
   readOrCreateDeviceKey,
 } from "@omnesis/cloud-relay";
+import { desktopAppDeviceName } from "./app-device.js";
+
+/** The longest device name that signing in with an account accepts. */
+const MAX_DEVICE_NAME = 80;
 
 export type DesktopEnrollmentRole = "interactive" | "collector";
 type PairOptions = Parameters<typeof pairAccountDevice>[0];
@@ -38,6 +42,7 @@ export async function enrollDesktopRole(
     expectedGateway?: PairOptions["expectedGateway"];
     selectedHome?: DesktopGatewayChoice;
     relayUrl: string;
+    /** This computer's name. */
     name: string;
     deviceKeyFile: string;
     deviceKeySecretOptions?: PairOptions["deviceKeySecretOptions"];
@@ -67,7 +72,11 @@ export async function enrollDesktopRole(
           ? {}
           : { expectedGateway: options.expectedGateway }),
         relayUrl: options.relayUrl,
-        name: options.name,
+        // The app leaves the plain name to the collector, which other devices show by its sources.
+        name:
+          options.role === "interactive"
+            ? desktopAppDeviceName(options.name).slice(0, MAX_DEVICE_NAME)
+            : options.name,
         deviceKeyFile: options.deviceKeyFile,
         deviceKeySecretOptions: options.deviceKeySecretOptions,
         signal,

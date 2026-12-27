@@ -13,11 +13,17 @@ internal sealed partial class RowCard : SettingsCard
 {
     // A symbol and a logo take the same room, so the titles of a list line up.
     private const int IconSize = 28;
+    private const double LineHeight = 52;
     private readonly IconImage icon;
     private readonly TextBlock title = new() { TextWrapping = TextWrapping.WrapWholeWords };
     private readonly TextBlock subtitle = new() { TextWrapping = TextWrapping.WrapWholeWords, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly StatusMark sign = new(showsLabel: false);
+    private readonly ProgressBar progress = new() { Maximum = 1, Margin = new Thickness(0, 6, 0, 2) };
     private bool hasIcon;
+    private readonly StackPanel words = new();
+    private bool hasSign;
     private Viewbox? holder;
+    private FrameworkElement? lead;
 
     public RowCard(AssetStore assets)
     {
@@ -25,7 +31,10 @@ internal sealed partial class RowCard : SettingsCard
         IsEnabledChanged += (_, _) => icon.Element.Opacity = IsEnabled ? 1 : 0.5;
         HorizontalAlignment = HorizontalAlignment.Stretch;
         subtitle.Wear("CaptionTextBlockStyle");
+        words.Children.Add(subtitle);
+        words.Children.Add(progress);
         Header = title;
+        ShowProgress(null);
         Stand(nested: false);
     }
 
@@ -35,6 +44,9 @@ internal sealed partial class RowCard : SettingsCard
         Resources["SettingsCardWrapThreshold"] = 0.0;
         Resources["SettingsCardWrapNoIconThreshold"] = 0.0;
     }
+
+    /// <summary>The row is the header of an expander, which gives it its room.</summary>
+    public bool IsHeader { get; set; }
 
     /// <summary>What the pointer does anywhere on a row that is not a button itself, unless a control in it took it.</summary>
     public Action? Pressed { get; set; }
@@ -46,24 +58,77 @@ internal sealed partial class RowCard : SettingsCard
     {
         title.Text = name;
         subtitle.Text = explanation ?? "";
-        Description = string.IsNullOrEmpty(explanation) ? null! : subtitle;
+        Description = string.IsNullOrEmpty(explanation) ? null! : words;
+        if (!IsHeader) Fit(oneLine: string.IsNullOrEmpty(explanation));
         ShowIcon(picture);
         AutomationProperties.SetName(this, string.IsNullOrEmpty(explanation) ? name : $"{name}, {explanation}");
+    }
+
+    /// <summary>A line of its own needs less room than one with an explanation.</summary>
+    private void Fit(bool oneLine)
+    {
+        if (oneLine)
+        {
+            MinHeight = LineHeight;
+            Padding = new Thickness(16, 12, 16, 12);
+            return;
+        }
+
+        ClearValue(MinHeightProperty);
+        ClearValue(PaddingProperty);
     }
 
     public void ShowIcon(Icon? picture)
     {
         icon.Show(picture);
         hasIcon = picture is not null;
-        holder?.Show(hasIcon);
+        ShowPictures();
+    }
+
+    /// <summary>Puts the sign of a state where the icon goes, so the signs of a list stand in one column.</summary>
+    public void ShowSign(Status? status)
+    {
+        sign.Show(status);
+        hasSign = status is not null;
+        ShowPictures();
+    }
+
+    /// <summary>States a fact: its name small above it.</summary>
+    public void StateFact(bool fact)
+    {
+        if (fact) title.Type("CaptionTextBlockStyle", TextTone.Secondary);
+        subtitle.Type(fact ? "BodyTextBlockStyle" : "CaptionTextBlockStyle");
+    }
+
+    /// <summary>A bar below the explanation, or none.</summary>
+    public void ShowProgress(double? share)
+    {
+        progress.Show(share is not null);
+        progress.Value = Math.Clamp(share ?? 0, 0, 1);
     }
 
     public void LimitLines(int lines) => subtitle.MaxLines = lines;
 
-    public void TitleTone(TextTone? tone)
+    /// <summary>What the row does cannot be taken back.</summary>
+    public void Warn(bool destructive)
     {
-        if (tone is null) title.ClearValue(StyleProperty);
-        else title.Type("BodyTextBlockStyle", tone);
+        if (destructive) title.Type("BodyTextBlockStyle", TextTone.Danger);
+        else title.ClearValue(StyleProperty);
+        icon.Warns = destructive;
+    }
+
+    /// <summary>Puts a control before the icon. Called before the row is first shown.</summary>
+    public void Lead(FrameworkElement control)
+    {
+        lead = control;
+        control.VerticalAlignment = VerticalAlignment.Center;
+    }
+
+    private void ShowPictures()
+    {
+        // Beside a control before it, a missing picture leaves no gap.
+        if (icon.Element.Parent is Grid pictures) pictures.Show(hasIcon || hasSign);
+        holder?.Show(hasIcon || hasSign || lead is not null);
     }
 
     protected override void OnApplyTemplate()
@@ -71,7 +136,7 @@ internal sealed partial class RowCard : SettingsCard
         base.OnApplyTemplate();
         holder = GetTemplateChild("PART_HeaderIconPresenterHolder") as Viewbox;
         if (holder is null) return;
-        if (icon.Element.Parent is Grid before) before.Children.Remove(icon.Element);
+        if (icon.Element.Parent is Grid before) before.Children.Clear();
         // The states of the template colour its own presenter, so that stays beside the picture.
         UIElement presenter = holder.Child;
         holder.Child = null;
@@ -79,11 +144,26 @@ internal sealed partial class RowCard : SettingsCard
         Grid pictures = new();
         pictures.Children.Add(presenter);
         pictures.Children.Add(icon.Element);
-        holder.Child = pictures;
+        pictures.Children.Add(sign.Element);
         holder.Stretch = Stretch.None;
-        holder.MaxWidth = holder.MaxHeight = IconSize;
+        holder.MaxHeight = IconSize;
         holder.Margin = new Thickness(0, 0, 16, 0);
-        holder.Show(hasIcon);
+        if (lead is null)
+        {
+            holder.Child = pictures;
+            holder.MaxWidth = IconSize;
+        }
+        else
+        {
+            if (lead.Parent is StackPanel old) old.Children.Clear();
+            StackPanel both = new() { Orientation = Orientation.Horizontal, Spacing = 12 };
+            both.Children.Add(lead);
+            both.Children.Add(pictures);
+            holder.Child = both;
+            holder.MaxWidth = double.PositiveInfinity;
+        }
+
+        ShowPictures();
     }
 
     protected override void OnTapped(TappedRoutedEventArgs e)

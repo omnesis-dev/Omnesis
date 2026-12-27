@@ -706,6 +706,13 @@ test("reconnecting signs a revoked collector in again under the same key and res
   expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });
 
+test("a computer that only uses a library says so while the library is away", async () => {
+  const f = fixture("joined", { collect: false });
+  f.save("cli");
+  f.deps.verifyTransport.mockRejectedValue(new Error("invented-offline"));
+  expect(await f.run("status")).toMatchObject({ phase: "waiting", collecting: false });
+});
+
 test("changing whether it collects stops a service that started in the meantime", async () => {
   const f = fixture("joined");
   f.save("cli");

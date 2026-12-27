@@ -18,7 +18,36 @@ export const relayStatus = z.looseObject({
 });
 export type RelayStatus = z.infer<typeof relayStatus>;
 
-type Summary = "loading" | "unreadable" | "signIn" | "checking" | "repair" | "ready";
+/** Whether other devices can reach the library kept on this computer. */
+export type Reach = "signIn" | "checking" | "repair" | "ready";
+
+const secured = (status: RelayStatus): StepState => {
+  switch (status.certificate?.state) {
+    case "valid":
+    case "expiring":
+      return "done";
+    case "failed":
+    case "error":
+    case "expired":
+      return "failed";
+    default:
+      return "active";
+  }
+};
+
+export function reachFromAway(app: App, status: RelayStatus): Reach {
+  if (!status.account?.linked) return "signIn";
+  const address = secured(status);
+  const tunnel = status.tunnel?.state;
+  if (address === "failed") return "repair";
+  if (tunnel === "connecting" || address !== "done") return "checking";
+  if (tunnel !== "online") return "repair";
+  // Being connected is not enough: only the lifecycle has checked that the address answers.
+  const route = app.session.state?.remoteRoute?.state;
+  return route === "ready" ? "ready" : route === "blocked" ? "repair" : "checking";
+}
+
+type Summary = "loading" | "unreadable" | Reach;
 
 /** How other devices reach the library kept on this computer. */
 export class ConnectionScreen extends Screen {
@@ -57,36 +86,17 @@ export class ConnectionScreen extends Screen {
   #summary(): Summary {
     const status = this.#status;
     if (!status) return this.#failed ? "unreadable" : "loading";
-    if (!status.account?.linked) return "signIn";
-    if (this.#reconnecting) return "checking";
-    const secured = this.#secured();
-    const tunnel = status.tunnel?.state;
-    if (secured === "failed") return "repair";
-    if (tunnel === "connecting" || secured !== "done") return "checking";
-    if (tunnel !== "online") return "repair";
-    // Being connected is not enough: only the lifecycle has checked that the address answers.
-    const route = this.#app.session.state?.remoteRoute?.state;
-    return route === "ready" ? "ready" : route === "blocked" ? "repair" : "checking";
-  }
-
-  #secured(): StepState {
-    switch (this.#status?.certificate?.state) {
-      case "valid":
-      case "expiring":
-        return "done";
-      case "failed":
-      case "error":
-      case "expired":
-        return "failed";
-      default:
-        return "active";
-    }
+    return this.#reconnecting && status.account?.linked
+      ? "checking"
+      : reachFromAway(this.#app, status);
   }
 
   render(): UiNode {
     const status = this.#status;
+    const linked = status?.account?.linked === true;
     const online = status?.tunnel?.state === "online";
-    const secured = this.#secured();
+    const trying = this.#reconnecting || status?.tunnel?.state === "connecting";
+    const address = status ? secured(status) : "pending";
     return ui.page(
       {
         title: "Access away from home",
@@ -102,17 +112,17 @@ export class ConnectionScreen extends Screen {
               {
                 id: "account",
                 title: "Signed in to your Omnesis account",
-                state: status.account?.linked ? "done" : "failed",
+                state: linked ? "done" : "failed",
               },
               {
                 id: "online",
                 title: online ? "Online" : "Not online",
-                state: online ? "done" : status.account?.linked ? "active" : "pending",
+                state: online ? "done" : !linked ? "pending" : trying ? "active" : "failed",
               },
               {
                 id: "address",
-                title: secured === "done" ? "Secure address ready" : "Secure address",
-                state: status.account?.linked ? secured : "pending",
+                title: address === "done" ? "Secure address ready" : "Secure address",
+                state: linked ? address : "pending",
               },
             ],
           })
@@ -155,7 +165,7 @@ export class ConnectionScreen extends Screen {
           kind: "attention",
           title: "Other devices can’t reach your library",
           message:
-            this.#secured() === "failed"
+            this.#status && secured(this.#status) === "failed"
               ? "Its secure address couldn’t be set up. Your library still works here."
               : `Check that ${this.#app.words.thisComputer} is online, then reconnect.`,
           actions: ui.button({
@@ -166,7 +176,14 @@ export class ConnectionScreen extends Screen {
             onActivate: () => this.#reconnect(),
           }),
         });
-      default:
+      case "ready":
+        return ui.statusCard({
+          name: "connection-status",
+          kind: "ready",
+          title: "Your devices can reach your library",
+          message: "Your phone and other computers can use it away from home.",
+        });
+      case "loading":
         return undefined;
     }
   }

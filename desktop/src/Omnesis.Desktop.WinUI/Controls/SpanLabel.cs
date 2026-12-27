@@ -39,6 +39,12 @@ internal sealed class SpanLabel
 
     public RichTextBlock Element { get; }
 
+    /// <summary>The brush behind highlighted words.</summary>
+    public string HighlightBrush { get; init; } = "OmnesisHighlightBrush";
+
+    /// <summary>The letters of a program, for text whose columns matter.</summary>
+    public bool Monospaced { init => Element.FontFamily = value ? monospace : Element.FontFamily; }
+
     public void Show(IReadOnlyList<Span> next)
     {
         int same = 0;
@@ -53,6 +59,8 @@ internal sealed class SpanLabel
 
         while (pieces.Count > same)
         {
+            // A tooltip that is open or about to open would look for the place of a link that is gone.
+            if (pieces[^1].Inline is Docs.Hyperlink link) ToolTipService.SetToolTip(link, null);
             paragraph.Inlines.Remove(pieces[^1].Inline);
             pieces.RemoveAt(pieces.Count - 1);
         }
@@ -153,7 +161,7 @@ internal sealed class SpanLabel
     {
         Element.TextHighlighters.Clear();
         AddHighlighter(span => span.Code == true, "OmnesisSelectedBrush");
-        AddHighlighter(span => span.Highlight == true, "OmnesisHighlightBrush");
+        AddHighlighter(span => span.Highlight == true, HighlightBrush);
     }
 
     private void AddHighlighter(Func<Span, bool> wanted, string resource)

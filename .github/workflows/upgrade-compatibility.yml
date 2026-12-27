@@ -74,7 +74,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          cache: npm
+          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+          cache-dependency-path: |
+            candidate/package-lock.json
+            baseline/package-lock.json
+      - uses: ./candidate/.github/actions/restore-npm-cache
+        with:
           cache-dependency-path: |
             candidate/package-lock.json
             baseline/package-lock.json

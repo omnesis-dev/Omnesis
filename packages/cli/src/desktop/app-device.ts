@@ -54,7 +54,7 @@ export interface DesktopAppDeviceOutcome {
   settled: boolean;
 }
 
-/** The app's own device on a home library is named after the Mac it runs on. */
+/** The app's own device is named after the Mac it runs on, apart from that Mac's collector. */
 export function desktopAppDeviceName(computerName: string): string {
   return `Omnesis on ${computerName}`;
 }

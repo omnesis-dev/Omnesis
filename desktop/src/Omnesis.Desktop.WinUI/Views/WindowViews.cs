@@ -216,7 +216,9 @@ internal sealed class SidebarView : WinView<SidebarProps>
     /// <summary>The mark and the name of Omnesis, above the places.</summary>
     private StackPanel Brand()
     {
-        Viewbox mark = Look.NewMark(32);
+        Viewbox mark = Look.NewMark(42);
+        // The drawing keeps an eighth of its side free all around.
+        mark.Margin = new Thickness(-5);
         AutomationProperties.SetAccessibilityView(mark, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         title.CharacterSpacing = 60;
         subtitle.FontSize = 11;
@@ -353,8 +355,8 @@ internal sealed class NavItemView : WinView<NavItemProps>, IDestination
         {
             bool attention = props.Attention == true;
             InfoBadge? badge = props.Count is > 0
-                ? new InfoBadge { Value = props.Count.Value, Style = Look.Named(attention ? "AttentionValueInfoBadgeStyle" : "InformationalValueInfoBadgeStyle") }
-                : attention ? new InfoBadge { Style = Look.Named("AttentionDotInfoBadgeStyle") } : null;
+                ? new InfoBadge { Value = props.Count.Value, Style = Look.Named(attention ? "CautionValueInfoBadgeStyle" : "InformationalValueInfoBadgeStyle") }
+                : attention ? new InfoBadge { Style = Look.Named("CautionDotInfoBadgeStyle") } : null;
             if (badge is not null) AutomationProperties.SetName(badge, attention ? "Needs attention" : "");
             Item.InfoBadge = badge;
         }
@@ -463,7 +465,7 @@ internal sealed class ConversationItemView : WinView<ConversationItemProps>, IDe
         content.ColumnDefinitions.Add(new ColumnDefinition());
         more = new MoreMenu(Item, events.Menu);
         more.Button.Width = more.Button.Height = 28;
-        unread.Style = Look.Named("AttentionDotInfoBadgeStyle");
+        unread.Style = Look.Named("CautionDotInfoBadgeStyle");
         AutomationProperties.SetName(unread, "New Answer");
         ToolTipService.SetToolTip(unread, "New Answer");
         AutomationProperties.SetName(pin, "Pinned");

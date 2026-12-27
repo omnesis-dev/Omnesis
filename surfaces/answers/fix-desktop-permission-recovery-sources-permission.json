@@ -1,0 +1,6 @@
+{
+  "journeys": ["sources/permission"],
+  "notNeeded": {
+    "linux-windows": "AccessCheck in access.ts gates source setup on the permission response. Existing sources use the explicit retry in problems.ts. Neither screen reports a completed sync when an access check succeeds."
+  }
+}

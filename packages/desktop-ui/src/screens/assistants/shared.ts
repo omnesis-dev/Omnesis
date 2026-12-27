@@ -167,6 +167,24 @@ export const facts = (
     list.map((fact) => fact && ui.row({ key: fact[0], title: fact[0], value: fact[1] })),
   );
 
+/** The same facts in a few tight lines, for a place inside something else. */
+export const labelled = (
+  name: string,
+  list: readonly (readonly [label: string, value: string] | undefined)[],
+): UiNode =>
+  ui.stack(
+    { name, gap: "tight" },
+    list.map(
+      (fact) =>
+        fact &&
+        ui.text({
+          key: fact[0],
+          selectable: true,
+          spans: [{ text: `${fact[0]}: `, tone: "secondary" }, { text: fact[1] }],
+        }),
+    ),
+  );
+
 /** "expires in 12 min" */
 export function expiry(expiresAt: number, now: number = Date.now()): string {
   const minutes = Math.floor((expiresAt - now) / 60_000);

@@ -123,14 +123,7 @@ describe("FileWatcherManager", () => {
       ...realFs,
       default: realFs,
       watch(...args: unknown[]) {
-        const [path, options] = args;
-        if (
-          String(path) === sessionsDir &&
-          options &&
-          typeof options === "object" &&
-          "recursive" in options &&
-          options.recursive === true
-        ) {
+        if (String(args[0]) === sessionsDir) {
           recursiveAttempts += 1;
           if (recursiveAttempts === 1) throw new Error("transient recursive-watch failure");
         }
@@ -178,14 +171,7 @@ describe("FileWatcherManager", () => {
       ...realFs,
       default: realFs,
       watch(...args: unknown[]) {
-        const [path, options] = args;
-        if (
-          String(path) === archiveDir &&
-          options &&
-          typeof options === "object" &&
-          "recursive" in options &&
-          options.recursive === true
-        ) {
+        if (String(args[0]) === archiveDir) {
           archiveAttempts += 1;
           if (archiveAttempts === 1) throw new Error("transient archive-watch failure");
         }
@@ -219,6 +205,45 @@ describe("FileWatcherManager", () => {
       manager.stopAll();
     }
   });
+
+  test.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
+    "waits for a directory it may not read, without syncing, and watches it once it may",
+    async () => {
+      const realFs = await vi.importActual<typeof import("node:fs")>("node:fs");
+      tmpDir = mkdtempSync(join(tmpdir(), "file-watcher-manager-"));
+      const closedDir = join(tmpDir, "closed");
+      realFs.mkdirSync(closedDir, { mode: 0 });
+      let refusals = 0;
+      vi.doMock("node:fs", () => ({
+        ...realFs,
+        default: realFs,
+        accessSync(...args: Parameters<typeof realFs.accessSync>) {
+          try {
+            realFs.accessSync(...args);
+          } catch (error) {
+            refusals += 1;
+            throw error;
+          }
+        },
+      }));
+      const { FileWatcherManager } = await import("./file-watcher-manager.js");
+      const changed: string[] = [];
+      const manager = new FileWatcherManager((sourceId) => changed.push(sourceId), {
+        debounceMs: 1,
+        pollIntervalMs: 10,
+      });
+
+      try {
+        expect(manager.setupForSource({ id: "closed-source", watchPaths: [closedDir] })).toBe(true);
+        await waitForCondition(() => refusals >= 3);
+        expect(changed).toEqual([]);
+        realFs.chmodSync(closedDir, 0o755);
+        await waitForCondition(() => changed.length > 0);
+      } finally {
+        manager.stopAll();
+      }
+    },
+  );
 
   test("watches an absent exact file even when directory events use an extension filter", async () => {
     const realFs = await vi.importActual<typeof import("node:fs")>("node:fs");

@@ -67,10 +67,12 @@ export class CollectingScreen extends Screen {
         ? "Your library is kept here too."
         : `What you add here goes to your library on ${state?.homeName ?? "your other computer"}.`,
       actions:
+        // The library settles what happens to the sources, so it has to answer first.
         !home &&
+        session.library &&
         ui.button({
           name: "collecting-stop",
-          title: "Stop collecting…",
+          title: "Stop Collecting…",
           busy: this.#working,
           disabled: this.#working || session.busy,
           onActivate: () => void this.#ask(),
@@ -80,7 +82,9 @@ export class CollectingScreen extends Screen {
 
   /** The library no longer accepts what this computer collects. */
   #disconnected(): boolean {
-    const { devices, api } = this.#app.library;
+    const { library } = this.#app.session;
+    if (!library) return false;
+    const { devices, api } = library;
     const id = api.connection.collectorDeviceId;
     return devices?.some((device) => device.id === id && needsReconnecting(device)) === true;
   }
@@ -122,7 +126,7 @@ export class CollectingScreen extends Screen {
           !account &&
           ui.button({
             name: "collecting-start",
-            title: `Collect from ${words.thisComputer}`,
+            title: `Collect from ${words.thisComputerTitle}`,
             style: "suggested",
             busy: this.#working,
             disabled: this.#working || session.busy,
@@ -151,7 +155,7 @@ export class CollectingScreen extends Screen {
           account.browserUrl !== undefined &&
             ui.button({
               name: "collecting-reopen",
-              title: "Open the page again",
+              title: "Open the Page Again",
               symbol: "external",
               onActivate: () => session.reopenAccountPage(),
             }),
@@ -198,7 +202,7 @@ export class CollectingScreen extends Screen {
         }),
         ui.button({
           name: "collecting-confirm-stop",
-          title: deletes ? "Stop and delete…" : "Stop collecting",
+          title: deletes ? "Stop and Delete…" : "Stop Collecting",
           style: deletes ? "destructive" : "suggested",
           busy: this.#working,
           disabled: this.#working,
@@ -235,7 +239,7 @@ export class CollectingScreen extends Screen {
         name: "collecting-delete",
         title: `Stop collecting and delete what ${words.thisComputer} collected?`,
         message: `What only ${words.thisComputer} collected is removed from your library. Your original mail, messages and files are not touched.`,
-        action: "Stop and delete",
+        action: "Stop and Delete",
         destructive: true,
       });
       if (!agreed || this.disposed) return;

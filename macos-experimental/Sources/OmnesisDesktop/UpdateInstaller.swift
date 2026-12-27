@@ -32,6 +32,7 @@ actor DesktopUpdateInstaller {
     }
 
     private struct MountIntent: Codable {
+        static let limit = 64
         let format: Int
         let owner: String
         let id: String
@@ -467,6 +468,10 @@ actor DesktopUpdateInstaller {
     private func writeMountIntent(point: URL, artifact: URL, updatesRoot: URL) throws {
         let mountIntentRoot = updatesRoot.appendingPathComponent("mount-intents", isDirectory: true)
         try privateDirectory(mountIntentRoot, create: true)
+        // A full same-boot journal must remain readable on the next launch.
+        guard try FileManager.default.contentsOfDirectory(atPath: mountIntentRoot.path).count < MountIntent.limit else {
+            throw Failure.cleanupPending
+        }
         let hash = artifact.deletingPathExtension().lastPathComponent
         guard validDigest(hash), UUID(uuidString: point.lastPathComponent) != nil else { throw Failure.untrusted }
         let intent = try MountIntent(
@@ -494,7 +499,7 @@ actor DesktopUpdateInstaller {
         guard FileManager.default.fileExists(atPath: mountIntentRoot.path) else { return }
         try privateDirectory(mountIntentRoot, create: false)
         let paths = try FileManager.default.contentsOfDirectory(at: mountIntentRoot, includingPropertiesForKeys: nil)
-        guard paths.count <= 64 else { throw Failure.cleanupPending }
+        guard paths.count <= MountIntent.limit else { throw Failure.cleanupPending }
         guard !paths.isEmpty else { return }
         let data = try run("/usr/bin/hdiutil", ["info", "-plist"])
         guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
@@ -511,22 +516,16 @@ actor DesktopUpdateInstaller {
                   validDigest(intent.artifactHash),
                   intent.artifact == updatesRoot.appendingPathComponent(intent.artifactHash + ".dmg").path
             else { throw Failure.cleanupPending }
-            try verifyArtifact(URL(fileURLWithPath: intent.artifact), hash: intent.artifactHash)
-            let matches = images.filter { $0["image-path"] as? String == intent.artifact }
-            if matches.isEmpty {
-                // A killed attach may still be completing in disk arbitration. Only a new
-                // boot establishes that no late attachment from that operation can appear.
-                guard try intent.bootSession != bootSession() else { throw Failure.cleanupPending }
-                try removeMountIntent(point: point)
+            guard let device = try DesktopUpdateVolume.recoveryDevice(images, artifact: intent.artifact, point: point.path) else {
+                // A killed attach can still complete this boot. Keep its unique mount point and
+                // intent for a later inspection, without blocking a retry at a fresh point.
+                // A previously opened mount can also disappear when ejected in Finder.
+                if try intent.bootSession != bootSession() { try removeMountIntent(point: point) }
+                openedMounts.removeAll { $0.point.path == point.path }
                 continue
             }
-            guard matches.count == 1,
-                  let entities = matches[0]["system-entities"] as? [[String: Any]],
-                  let entity = entities.first(where: { $0["mount-point"] as? String == point.path }),
-                  let device = entity["dev-entry"] as? String,
-                  device.range(of: #"^/dev/disk[0-9]+(s[0-9]+)*$"#, options: .regularExpression) != nil
-            else { throw Failure.cleanupPending }
-            if !openedMounts.contains(where: { $0.point == point }) {
+            try verifyArtifact(URL(fileURLWithPath: intent.artifact), hash: intent.artifactHash)
+            if !openedMounts.contains(where: { $0.point.path == point.path }) {
                 openedMounts.append(Mount(point: point, device: device, artifact: URL(fileURLWithPath: intent.artifact)))
             }
         }
@@ -538,8 +537,8 @@ actor DesktopUpdateInstaller {
         let mountIntentRoot = updatesRoot.appendingPathComponent("mount-intents", isDirectory: true)
         if FileManager.default.fileExists(atPath: point.path) {
             try privateDirectory(point, create: false)
-            guard try FileManager.default.contentsOfDirectory(atPath: point.path).isEmpty else { throw Failure.cleanupPending }
-            try FileManager.default.removeItem(at: point)
+            // Never recursively delete an entry created between inspection and removal.
+            guard Darwin.rmdir(point.path) == 0 else { throw Failure.cleanupPending }
         }
         let path = mountIntentRoot.appendingPathComponent(point.lastPathComponent + ".json")
         try FileManager.default.removeItem(at: path)

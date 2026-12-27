@@ -7,6 +7,7 @@ import { isAbort, LibraryRefusal } from "../../library/api.js";
 import { withPasskey } from "../../library/step-up.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { showSettings } from "../links.js";
+import { numberedCard } from "../numbered.js";
 import { passkeyPrompt } from "../passkey.js";
 import { kindIcon, type AgentKind } from "./agents.js";
 import { openRequest, waitingGroup } from "./approvals-page.js";
@@ -18,6 +19,7 @@ import {
   kindTitle,
   pairs,
   type Guide,
+  type GuideLink,
 } from "./connect-guide.js";
 import { findByCode } from "./connection-request.js";
 import { ConnectAddress } from "./relay.js";
@@ -47,7 +49,7 @@ export class AssistantPickerScreen extends Screen {
       ui.group(
         { title: "Chat apps" },
         ui.grid(
-          { minTileWidth: 180 },
+          { minTileWidth: 150, maxColumns: 4 },
           chatApps.map((kind) => ui.tile({ ...choice(kind), detail: kindDetail[kind] })),
         ),
       ),
@@ -207,13 +209,13 @@ export class ConnectScreen extends Screen {
     const name = this.kind === "other" ? "your assistant" : title;
     return [
       ui.group(
-        { name: "connect-add", title: `1. Add Omnesis to ${name}` },
+        { name: "connect-add", title: `Add Omnesis to ${name}` },
         this.#guide(guideFor(this.kind, { mcp, library }), mcp),
       ),
       ui.group(
         {
           name: "connect-confirm",
-          title: "2. Confirm it’s you",
+          title: "Confirm it’s you",
           description:
             "When the sign-in shows a short code, enter it here. Only enter a code for a connection you started.",
         },
@@ -263,38 +265,47 @@ export class ConnectScreen extends Screen {
     });
   }
 
-  #guide({ steps, commands, needsAddress, links }: Guide, mcp: string): Children {
+  #guide({ steps, help }: Guide, mcp: string): Children {
     return [
-      steps.map((text, index) => ui.text({ key: `step-${index}`, text: `${index + 1}. ${text}` })),
-      commands.map(({ id, label, text }) =>
-        ui.code({
-          name: `assistant-copy-${id}`,
-          label,
-          text,
-          copyable: true,
-          wrap: true,
-          onCopy: () => this.#copy(text),
+      numberedCard(
+        steps.map(({ text, commands = [], needsAddress, link }) => {
+          const toCopy = [
+            ...commands.map((command) => ({ ...command, name: `assistant-copy-${command.id}` })),
+            ...(needsAddress
+              ? [{ name: "copy-mcp-address", label: "Your library’s address", text: mcp }]
+              : []),
+          ];
+          return {
+            text,
+            fills: toCopy.length > 0,
+            content: (toCopy.length > 0 || link) && [
+              toCopy.map((item) =>
+                ui.code({
+                  name: item.name,
+                  label: item.label,
+                  text: item.text,
+                  copyable: true,
+                  wrap: true,
+                  onCopy: () => this.#copy(item.text),
+                }),
+              ),
+              link && this.#link(link),
+            ],
+          };
         }),
       ),
-      needsAddress &&
-        ui.code({
-          name: "copy-mcp-address",
-          label: "Your library’s address",
-          text: mcp,
-          copyable: true,
-          wrap: true,
-          onCopy: () => this.#copy(mcp),
-        }),
-      links.map(({ name, title, url }) =>
-        ui.button({
-          name,
-          title,
-          symbol: "external",
-          style: "link",
-          onActivate: () => this.app.run(this.app.call("openUrl", { url })),
-        }),
-      ),
+      help && this.#link(help),
     ];
+  }
+
+  #link({ name, title, url }: GuideLink): UiNode {
+    return ui.button({
+      name,
+      title,
+      symbol: "external",
+      style: "link",
+      onActivate: () => this.app.run(this.app.call("openUrl", { url })),
+    });
   }
 
   #pair(title: string, mcp: string, library: string): Children {

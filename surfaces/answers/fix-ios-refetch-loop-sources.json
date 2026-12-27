@@ -1,0 +1,9 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "portal": "The iPhone's Sources page restarted its requests behind Add a source because its load was tied to content that switches layout (#2278). None of the others does that: the portal loads from the mounted page, Android from its view model, the Mac app from a page container that never switches, and the Linux and Windows apps from a fixed interval on the page.",
+    "android": "The iPhone's Sources page restarted its requests behind Add a source because its load was tied to content that switches layout (#2278). None of the others does that: the portal loads from the mounted page, Android from its view model, the Mac app from a page container that never switches, and the Linux and Windows apps from a fixed interval on the page.",
+    "macos": "The iPhone's Sources page restarted its requests behind Add a source because its load was tied to content that switches layout (#2278). None of the others does that: the portal loads from the mounted page, Android from its view model, the Mac app from a page container that never switches, and the Linux and Windows apps from a fixed interval on the page.",
+    "linux-windows": "The iPhone's Sources page restarted its requests behind Add a source because its load was tied to content that switches layout (#2278). None of the others does that: the portal loads from the mounted page, Android from its view model, the Mac app from a page container that never switches, and the Linux and Windows apps from a fixed interval on the page."
+  }
+}
