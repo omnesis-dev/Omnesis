@@ -216,7 +216,9 @@ export class ImageIndex {
       if (this.queue.model !== model || this.queue.ids.length === 0) {
         if (refilled) break;
         refilled = true;
-        this.queue = { model, ids: this.missingIds(model) };
+        // Those just taken have no vector yet, and still read as missing.
+        const taken = new Set(out.map((image) => image.documentId));
+        this.queue = { model, ids: this.missingIds(model).filter((id) => !taken.has(id)) };
         if (this.queue.ids.length === 0) break;
       }
       const documentId = this.queue.ids.shift()!;
