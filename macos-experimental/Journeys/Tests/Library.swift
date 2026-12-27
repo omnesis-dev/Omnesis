@@ -71,6 +71,8 @@ extension Journey {
     /// Removes Omnesis with what it kept on this Mac.
     func eraseOmnesis() throws {
         try open("settings")
+        // Settings opens on the tab that was last looked at.
+        try click("settings-tab-general")
         try click("settings-remove")
         try click("remove-erase-data")
         try click("removal-confirm")

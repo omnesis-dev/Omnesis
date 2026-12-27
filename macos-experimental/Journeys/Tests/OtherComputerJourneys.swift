@@ -27,7 +27,7 @@ final class OtherComputerJourneys: Journey {
         picture("stopping")
         try click("collecting-confirm-stop")
         // The window starts over without its collector, which closes the page that stopped it.
-        try see(text("This Mac only uses your library"), within: Self.work)
+        try see(button("This Mac only uses your library"), within: Self.work)
         try open("sources")
         try see("sources-uses-library-only")
         picture("stopped")

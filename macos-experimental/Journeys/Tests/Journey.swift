@@ -60,6 +60,10 @@ class Journey: XCTestCase {
         app.staticTexts.matching(saying(text)).firstMatch
     }
 
+    func button(_ text: String) -> XCUIElement {
+        app.buttons.matching(saying(text)).firstMatch
+    }
+
     /// macOS has the words of a heading in its label and those of other text in its value. A predicate
     /// format that asks for either does not find a heading.
     private func saying(_ text: String) -> NSPredicate {
