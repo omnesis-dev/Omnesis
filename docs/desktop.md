@@ -541,6 +541,10 @@ GitHub-hosted runners in these ways:
 
 `packages/desktop-ui/journeys/README.md` says how to run them.
 
+The Mac application is SwiftUI and has journeys of its own, XCUITests in
+`macos-experimental/Journeys`. They meet the same account, relay and other
+computers as the roles above (see `macos-experimental/README.md`).
+
 ### The Linux package
 
 `scripts/desktop/linux/` builds `Omnesis-X.Y.Z-linux-<arm64|x64>.deb`, which

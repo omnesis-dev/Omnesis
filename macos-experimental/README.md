@@ -264,6 +264,26 @@ node scripts/desktop/smoke-runtime.mjs --runtime /tmp/omnesis-runtime
 node scripts/desktop/assemble-app.mjs --runtime /tmp/omnesis-runtime --shell-app macos-experimental/build/Build/Products/Debug/Omnesis.app --out /tmp/Omnesis.app --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
 ```
 
+### Journeys
+
+`Journeys/` holds XCUITests that use the assembled application the way its owner
+does, from a Mac that never ran Omnesis: the window, the helper, the library and
+the collector are the real ones. The `journeys` job of `macos-desktop.yml` plays
+them on Apple silicon and keeps the pictures and logs for a week as
+`macos-desktop-journeys`. Look at the pictures after a change to a screen.
+
+`scripts/desktop/macos-journeys.mts` starts them and plays what is around the
+Mac: the relay, a certificate authority, the owner's browser with its passkey,
+and a second computer with a library and a scripted assistant. It empties what
+Omnesis keeps on the Mac before each journey, so it only runs on a hosted runner.
+
+A hosted runner has no Apple developer certificate, and the application, its
+helper and its runtime check each other's. The job therefore builds a copy that
+links `Journeys/TestAuthority.c`, which accepts a certificate the runner trusts in
+place of Apple's, and `scripts/desktop/prepare-macos-journeys.mjs` signs it with
+one. Every other check is the ordinary one. What only Apple's signature or
+notarization decides is not proved here.
+
 To compile the native application and both hosted and external UI test bundles
 without running them, use `scripts/macos-test.sh --build-only --compile-tests`
 through the configured native build pool. This mode performs Debug

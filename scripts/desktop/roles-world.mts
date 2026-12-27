@@ -12,7 +12,6 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { randomBytes } from "node:crypto";
-import { resolve4 } from "node:dns/promises";
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { hostedGatewayHostname } from "@omnesis/cloud-relay";
@@ -208,7 +207,7 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
       await dns.close();
     });
     // The application's own processes ask the computer's resolver, as nothing else here does.
-    const answered = await resolve4(RELAY_HOST).catch(() => []);
+    const answered = await computer.addresses(RELAY_HOST);
     if (answered.join() !== "127.0.0.1")
       throw new Error("This computer does not ask for names where the journey answers.");
     await computer.trust(world.pki.caCert);
