@@ -21,6 +21,7 @@ import { randomUUID } from "node:crypto";
 
 import { createLogger } from "@omnesis/core";
 
+import { reconcileShareLinks } from "../../shares/containment.js";
 import { dayAttachments } from "../../shares/storage.js";
 import { resolveMcpNoteId } from "./capture-id.js";
 import { dayKeyFor } from "./day.js";
@@ -186,7 +187,11 @@ export function bootOmnesisNotes(deps: OmnesisNotesBootDeps): OmnesisNotesRuntim
   const upserter = new NotesDayUpserter({
     attachments: (day) => dayAttachments(deps.readDb, day),
     listEntries: (day) => listNoteEntriesForDay(deps.readDb, day),
-    ingest: deps.ingest,
+    ingest: async (docs) => {
+      await deps.ingest(docs);
+      for (const doc of docs)
+        await reconcileShareLinks(deps.readDb, deps.writeGate, doc.externalId);
+    },
     deleteDayDoc: async (day) => {
       await deps.deleteByIds(OMNESIS_NOTES_PROVIDER_ID, OMNESIS_NOTES_SOURCE_ID, [day]);
     },
@@ -210,6 +215,7 @@ export function bootOmnesisNotes(deps: OmnesisNotesBootDeps): OmnesisNotesRuntim
         deps.isTranscriptionVocabularyEnabled?.() === true,
       ))
         upserter.enqueue(day);
+      return reconcileShareLinks(deps.readDb, deps.writeGate);
     })
     .catch((err) => log.warn(`boot reconciliation threw: ${(err as Error).message ?? err}`));
 

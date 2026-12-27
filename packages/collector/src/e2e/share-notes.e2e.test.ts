@@ -5,12 +5,29 @@ import "./synth-env.js";
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+import Database from "better-sqlite3";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
 
 const harness = new SyntheticE2EHarness({ gatewayMode: "stable", transcriberBackend: "replay" });
-beforeAll(() => harness.start(), gatewayBootBudgetMs() + 60000);
+beforeAll(async () => {
+  await harness.start();
+  // Match a phone-only gateway. No collector can run the link backfill
+  // during capture or republish its declarations on restart.
+  await harness.stopSyncLoopsAndDrain();
+  for (const device of harness.getDevices()) device.ws?.disconnect();
+  await vi.waitFor(
+    async () => {
+      const { items } = await harness.gatewayJson<{ items: { id: string; online: boolean }[] }>(
+        "/admin/devices",
+      );
+      for (const device of harness.getDevices().filter((d) => d.ws))
+        expect(items.find((d) => d.id === device.deviceId)?.online).toBe(false);
+    },
+    { timeout: 10000 },
+  );
+}, gatewayBootBudgetMs() + 60000);
 afterAll(() => harness.destroy());
 
 function upload(id: string, annotation: string) {
@@ -60,6 +77,44 @@ async function search(word = "Jadegreenworkshop") {
   );
   return result.results.filter((r) => r.source_id === "omnesis-notes").length;
 }
+// Exercise the same graph endpoints used by the document inspector
+// and the attachment browser.
+async function checkDayGraph(children: string[], day: string) {
+  return vi.waitFor(
+    async () => {
+      const refs = await Promise.all(
+        children.map(async (child) => {
+          const { items } = await harness.gatewayJson<{
+            items: { linkType: string; targetDocId: string; normalizedTarget: string }[];
+          }>(`/documents/${child}/refs/outbound`);
+          const parents = items.filter((r) => r.linkType === "contains");
+          expect(parents).toMatchObject([
+            { normalizedTarget: day, targetDocId: expect.any(String) },
+          ]);
+          return parents[0]!.targetDocId;
+        }),
+      );
+      expect(new Set(refs).size).toBe(1);
+      const parent = refs[0]!;
+      const { inbound } = await harness.gatewayJson<{
+        inbound: { linkType: string; sourceDocId: string }[];
+      }>(`/documents/${parent}/refs`);
+      expect(
+        inbound
+          .filter((r) => r.linkType === "contains")
+          .map((r) => r.sourceDocId)
+          .sort(),
+      ).toEqual([...children].sort());
+      const { attachments } = await harness.gatewayJson<{ attachments: { id: string }[] }>(
+        `/documents/${parent}/attachments`,
+      );
+      expect(attachments.map((a) => a.id).sort()).toEqual([...children].sort());
+      return parent;
+    },
+    { timeout: 15000, interval: 300 },
+  );
+}
+
 test(
   "shared files become searchable children of one note and deletion survives restart",
   async () => {
@@ -105,7 +160,22 @@ test(
       )
     ).entries.filter((e) => e.id === id);
     expect(entries).toMatchObject([{ text: "Check the supply list" }]);
-    await harness.restartGateway();
+    const children = summary.items.map((item) => item.documentId);
+    const parent = await checkDayGraph(children, "2026-05-02");
+    await harness.restartGateway(() => {
+      // Simulate a previous build with child documents but no edges.
+      const db = new Database(harness.getDbPath());
+      try {
+        expect(
+          db
+            .prepare("DELETE FROM document_links WHERE target_doc_id=? AND link_type='contains'")
+            .run(parent).changes,
+        ).toBe(children.length);
+      } finally {
+        db.close();
+      }
+    });
+    expect(await checkDayGraph(children, "2026-05-02")).toBe(parent);
     expect(await search()).toBe(1);
     expect((await harness.gatewayFetch("/notes/" + id, { method: "DELETE" })).status).toBe(204);
     await vi.waitFor(async () => expect(await search()).toBe(0), { timeout: 15000 });
@@ -189,6 +259,13 @@ test("Android mixed share and cross-day append preserve order, field privacy, do
   expect(day.entries.filter((e) => e.id === id)).toMatchObject([
     { text: "Workshop details\n\nBring the guide" },
   ]);
+  const { items } = await harness.gatewayJson<{ items: { documentId: string }[] }>(
+    "/notes/share/" + id + "?summary=1",
+  );
+  await checkDayGraph(
+    items.map((i) => i.documentId),
+    "2026-05-03",
+  );
   const original = "/notes/share/" + id + "/original/2";
   const download = await harness.gatewayFetch(original);
   expect(download.headers.get("cache-control")).toContain("no-store");

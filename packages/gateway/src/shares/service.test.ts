@@ -12,8 +12,12 @@ import { getNoteEntry, deleteNoteEntry } from "../sources/omnesis-notes/storage.
 import { shareMetadata } from "../http/schemas/notes.js";
 import { resolveFfmpegPath } from "../transcribe/audio-decode.js";
 import { processLauncher } from "../process-launcher/index.js";
+import { upsertDocuments } from "../db.js";
+import { processDocumentLinks } from "../domain/LinkExtraction.js";
+import { buildNotesDayDocument } from "../sources/omnesis-notes/upsert.js";
 import { ShareService, type ShareDeps } from "./service.js";
-import { readItems } from "./storage.js";
+import { reconcileShareLinks } from "./containment.js";
+import { dayAttachments, readItems } from "./storage.js";
 import { ShareStaging } from "./staging.js";
 import type { DocumentInput } from "@omnesis/types";
 
@@ -453,4 +457,123 @@ test("an unannotated share captured with the note agent off stays skipped", asyn
     state: "skipped",
   });
   expect(service.receipt(id, true).items[0]).toMatchObject({ title: text.text, text: undefined });
+});
+
+test.each([true, false])(
+  "day first=%s: attachments match normal graph extraction and survive a later collector pass",
+  async (dayFirst) => {
+    const day = "2026-02-03";
+    const project = () =>
+      upsertDocuments(db, [
+        buildNotesDayDocument(day, [getNoteEntry(db, id)!], false, dayAttachments(db, day)),
+      ]);
+    start({
+      ocr: async () => ({ text: "" }),
+      ingest: async (rows) => {
+        if (dayFirst) project();
+        upsertDocuments(db, rows);
+        for (const doc of rows) docs.set(doc.externalId, doc);
+      },
+    });
+    await service.accept(
+      note([photo, photo]),
+      new Map([
+        [0, data().get(0)!],
+        [1, data().get(0)!],
+      ]),
+      null,
+    );
+    await service.idle();
+    expect(docs.size).toBe(2);
+    const edges = () =>
+      db
+        .prepare(
+          `SELECT source_doc_id,link_type,raw_target,normalized_target,target_doc_id,metadata_json,provenance_kind,provenance_origin FROM document_links WHERE link_type='contains' ORDER BY source_doc_id`,
+        )
+        .all();
+    if (!dayFirst) {
+      expect(edges()).toEqual([]);
+      project();
+      await reconcileShareLinks(db, directWriteGate(db), day);
+    }
+    const initial = edges();
+    expect(initial).toHaveLength(2);
+    for (const edge of initial)
+      expect(edge).toMatchObject({
+        raw_target: day,
+        normalized_target: day,
+        target_doc_id: expect.any(String),
+        metadata_json: '{"role":"attachment"}',
+        provenance_kind: "source-declared",
+        provenance_origin: "omnesis-notes",
+      });
+    db.prepare("UPDATE document_links SET target_doc_id=NULL").run();
+    await reconcileShareLinks(db, directWriteGate(db));
+    expect(edges()).toEqual(initial);
+    for (const doc of docs.values()) {
+      const child = db
+        .prepare<[string], { id: string; links_extracted_at: string | null }>(
+          "SELECT id,links_extracted_at FROM documents WHERE external_id=?",
+        )
+        .get(doc.externalId)!;
+      expect(child.links_extracted_at).toBeNull();
+      processDocumentLinks(
+        db,
+        child.id,
+        doc.content,
+        doc.metadata,
+        doc.sourceId,
+        doc.externalId,
+        null,
+      );
+    }
+    expect(edges()).toEqual(initial);
+  },
+);
+
+test("repair pages across a busy day and fences a deletion between reader and writer", async () => {
+  const day = "2026-02-03";
+  start({
+    ingest: async (rows) => {
+      upsertDocuments(db, rows);
+    },
+  });
+  const ids = [id, randomUUID(), randomUUID()];
+  for (const key of ids) {
+    await service.accept(
+      note(
+        Array.from({ length: 12 }, () => text),
+        { id: key },
+      ),
+      new Map(),
+      null,
+    );
+  }
+  await service.idle();
+  upsertDocuments(db, [
+    buildNotesDayDocument(
+      day,
+      ids.map((key) => getNoteEntry(db, key)!),
+      false,
+      dayAttachments(db, day),
+    ),
+  ]);
+  const writer = directWriteGate(db);
+  const batches: number[] = [];
+  await reconcileShareLinks(db, {
+    writeShare: async (change) => {
+      if (change.op === "link") {
+        if (!batches.length) deleteNoteEntry(db, id);
+        batches.push(change.keys.length);
+      }
+      return writer.writeShare(change);
+    },
+  });
+  expect(batches).toEqual([32, 4]);
+  expect(
+    db.prepare("SELECT count(*) AS n FROM document_links WHERE link_type='contains'").get(),
+  ).toEqual({ n: 24 });
+  const writeShare = vi.fn(writer.writeShare);
+  await reconcileShareLinks(db, { writeShare });
+  expect(writeShare).not.toHaveBeenCalled();
 });

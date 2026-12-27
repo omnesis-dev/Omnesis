@@ -9,6 +9,7 @@ import {
   insertNoteEntry,
   type NoteEntry,
 } from "../sources/omnesis-notes/storage.js";
+import { linkShareItems } from "./containment.js";
 import type Database from "better-sqlite3";
 import type { ShareItem } from "../http/schemas/notes.js";
 
@@ -53,6 +54,7 @@ export type ShareWrite =
   | { op: "capture"; appendTo?: string; entry: NoteEntry; digest: string; items: NewItem[] }
   | { op: "finish"; key: string; revision: number; result: Result }
   | { op: "refresh"; key: string; revision: number; item: ShareItem }
+  | { op: "link"; keys: string[] }
   | { op: "projected"; key: string; revision: number }
   | { op: "removed"; key: string };
 
@@ -170,12 +172,17 @@ export function writeShare(db: Db, change: ShareWrite): boolean {
           )
           .run(JSON.stringify(change.item), change.key, change.revision).changes === 1
       );
+    case "link":
+      return linkShareItems(db, change.keys);
     case "projected":
-      return (
-        db
-          .prepare("UPDATE note_share_items SET dirty=0 WHERE item_key=? AND revision=?")
-          .run(change.key, change.revision).changes === 1
-      );
+      return db.transaction(() => {
+        const accepted =
+          db
+            .prepare("UPDATE note_share_items SET dirty=0 WHERE item_key=? AND revision=?")
+            .run(change.key, change.revision).changes === 1;
+        if (accepted) linkShareItems(db, [change.key]);
+        return accepted;
+      })();
     case "removed":
       return (
         db.prepare("DELETE FROM note_share_removed WHERE item_key=?").run(change.key).changes === 1
