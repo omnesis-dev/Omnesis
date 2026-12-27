@@ -51,7 +51,7 @@ export async function assertSourceJoinDiscoverable(
   ws: DeviceWsServer | undefined,
   memberConfig?: Record<string, unknown>,
 ): Promise<void> {
-  if (!ws?.isConnected(device.id)) return;
+  if (!ws || !(await ws.waitForReturn(device.id))) return;
 
   let descriptors: WsResponsePayload<"source.descriptors">;
   try {

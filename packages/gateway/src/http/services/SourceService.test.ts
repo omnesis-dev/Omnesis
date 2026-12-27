@@ -918,7 +918,11 @@ describe("SourceService.resync", () => {
     const { gate } = spyIndexGate();
     const service = makeService({
       sourceDataRemoval: makeRemoval({ indexWriteGate: gate }),
-      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+      wsServer: {
+        sendCommand,
+        isConnected: () => true,
+        waitForReturn: async () => true,
+      } as unknown as DeviceWsServer,
     });
     return { device, source, sendCommand, service };
   }
@@ -1063,7 +1067,11 @@ describe("SourceService.resync", () => {
     ]);
     const sendCommand = vi.fn(() => Promise.resolve({ ok: true, triggered: 1 }));
     const service = makeService({
-      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+      wsServer: {
+        sendCommand,
+        isConnected: () => true,
+        waitForReturn: async () => true,
+      } as unknown as DeviceWsServer,
     });
 
     for (const deviceId of [undefined, phone.id]) {
@@ -1096,7 +1104,11 @@ describe("SourceService.resync", () => {
     const resetMemberCursor = vi.fn(async () => {});
     const service = makeService({
       writeGate: { ...directWriteGate(db), resetMemberCursor },
-      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+      wsServer: {
+        sendCommand,
+        isConnected: () => true,
+        waitForReturn: async () => true,
+      } as unknown as DeviceWsServer,
     });
 
     await expect(service.resync(source.id, pusher.id, "from-scratch")).rejects.toMatchObject({
@@ -1135,7 +1147,11 @@ describe("SourceService.resync", () => {
     const { gate } = spyIndexGate();
     const service = makeService({
       sourceDataRemoval: makeRemoval({ indexWriteGate: gate }),
-      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+      wsServer: {
+        sendCommand,
+        isConnected: () => true,
+        waitForReturn: async () => true,
+      } as unknown as DeviceWsServer,
     });
 
     await expect(service.resync(source.id, undefined, "from-scratch")).resolves.toMatchObject({
@@ -1186,6 +1202,7 @@ describe("SourceService.resync", () => {
       wsServer: {
         sendCommand: vi.fn(() => Promise.resolve({ ok: true, triggered: 1 })),
         isConnected: () => true,
+        waitForReturn: async () => true,
       } as unknown as DeviceWsServer,
     });
 
