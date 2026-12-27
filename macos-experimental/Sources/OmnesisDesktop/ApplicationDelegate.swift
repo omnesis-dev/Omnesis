@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import os
 
 @MainActor
 final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
@@ -12,11 +13,8 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
     var collectionPause: DesktopCollectionPause?
     private var launched = false
     private var waitingForCleanup = false
-    /// Quitting waits for these steps: the update installer's cleanup, then the runtime's shutdown.
-    var prepareForTermination: @MainActor (DesktopStore) async throws -> Void = { store in
-        try await store.cleanUpUpdateInstaller()
-        try await store.shutdownRuntime()
-    }
+    var cleanUpInstaller: @MainActor (DesktopStore) async throws -> Void = { try await $0.cleanUpUpdateInstaller() }
+    var prepareForTermination: @MainActor (DesktopStore) async throws -> Void = { try await $0.shutdownRuntime() }
 
     /// Answers AppKit's deferred termination request.
     var replyToTermination: @MainActor (NSApplication, Bool) -> Void = { application, terminate in
@@ -74,6 +72,13 @@ final class DesktopApplicationDelegate: NSObject, NSApplicationDelegate {
         guard !waitingForCleanup else { return .terminateLater }
         waitingForCleanup = true
         Task {
+            // The durable mount intent lets the installer retry a busy or uncertain detach.
+            // It must never prevent a normal Quit. Runtime shutdown still has to succeed.
+            do { try await cleanUpInstaller(store) }
+            catch {
+                Logger(subsystem: "dev.omnesis.desktop", category: "update")
+                    .notice("Installer cleanup deferred until the next update attempt")
+            }
             do {
                 try await prepareForTermination(store)
                 replyToTermination(sender, true)
