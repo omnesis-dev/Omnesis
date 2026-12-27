@@ -39,6 +39,7 @@ import {
   fmtTs,
   useLoader,
 } from "./cognition.js";
+import { knowledgePath } from "./knowledge-reader.js";
 import { DecisionList } from "../components/decision-card.js";
 
 // ── Pure helpers (exported for tests) ────────────────────────────────
@@ -156,6 +157,15 @@ export function ObservationsTab({ selectedId }) {
   `;
 }
 
+function ScoreColumns({ scores, header = false }) {
+  const parts = observationScoreParts(scores);
+  return html`<span class="observation-score-grid">
+    ${parts.map(({ key, label, value }) => html`<span key=${key}>
+      ${header ? label : html`<span class="observation-score-key">${label} </span>${value}`}
+    </span>`)}
+  </span>`;
+}
+
 function ObservationList({ selectedId }) {
   const [state, setState] = useState("open");
   const page = useCursorPage({
@@ -167,7 +177,7 @@ function ObservationList({ selectedId }) {
   const items = page.items;
   const nowMs = Date.now();
   const list = html`<div class="observation-results">
-    <div class="observation-columns" aria-hidden="true"><span>${t("brain.activity.observations.single")}</span><span>${t("brain.activity.state")}</span><span>${t("brain.activity.latestScores")}</span><span>${t("brain.activity.created")}</span></div>
+    ${items.length > 0 && html`<div class="observation-columns" aria-hidden="true"><span>${t("brain.activity.observations.single")}</span><span>${t("brain.activity.state")}</span><${ScoreColumns} header /><span>${t("brain.activity.created")}</span></div>`}
     ${page.loaded && items.length === 0
       ? html`<div class="debug-empty" style="padding:24px 16px;">
           <p>${state === "all" ? t("brain.activity.observations.noRecords") : t("brain.activity.observations.noState")}</p>
@@ -179,7 +189,9 @@ function ObservationList({ selectedId }) {
         <${ListRow} key=${o.id} section="observations" id=${o.id} selected=${o.id === selectedId} className="observation-row">
           <span class="observation-row-summary"><strong>${o.summary || t("brain.activity.observations.untitled")}</strong>${o.closeReason && html`<span>${closeReasonLabel(o.closeReason)}</span>`}</span>
           <span class="observation-row-state"><${Pill} color=${observationStateColor(o.state)}>${observationStateLabel(o.state)}</${Pill}></span>
-          <span class="observation-row-scores">${observationScoreSummary(o.scores ?? o.notedScores)}</span>
+          <span class="observation-row-scores" title=${o.scores ? t("brain.activity.latestScores") : o.notedScores ? t("brain.activity.observations.notedScores") : t("brain.activity.observations.unscored")}>
+            <${ScoreColumns} scores=${o.scores ?? o.notedScores} />
+          </span>
           <time class="observation-row-time" title=${fmtTs(o.createdAt)}>${fmtRel(o.createdAt, nowMs)}</time>
         </${ListRow}>`)}
     <${LoadMore}
@@ -194,7 +206,10 @@ function ObservationList({ selectedId }) {
     <div class="cognition-filters">
       <${Segmented} options=${OBSERVATION_STATE_FILTERS} value=${state} onChange=${(next) => applyObservationFilterChange(selectedId, state, next, setState)} />
     </div>
-    <div class="observation-result-count">${items.length} ${items.length === 1 ? "observation" : "observations"}${page.isPartial ? " · More available" : ""}</div>
+    <div class="observation-result-count">
+      ${page.loaded && html`<strong>${t("brain.activity.observations.count", { count: items.length, number: formatNumber(items.length), more: page.isPartial ? t("brain.activity.observations.more") : "" })}</strong>`}
+      ${state === "open" && html`<span>${t("brain.records.delivery")}</span>`}
+    </div>
     <${LoadState} loading=${page.loading} error=${page.error} onRetry=${page.reload} />
     <${MasterDetail}
       list=${list}
@@ -233,7 +248,7 @@ function ClaimList({ claims }) {
  * related loops, the run that noted it, and every salience decision. The
  * Library embeds it (`embedded`, with the synthesis as `content`).
  */
-export function ObservationDetail({ id, content = null, embedded = false }) {
+export function ObservationDetail({ id, content = null, embedded = false, showHeading = !embedded }) {
   const [tab, setTab] = useState("content");
   const { data, error, loading, reload } = useLoader(() => getCognitionObservation(id), [id]);
   if (loading || error) return html`<div class="cognition-detail-body observation-inspector">${!embedded && html`<div class="cognition-detail-titlebar"><${InspectorClose} href=${cognitionPath("observations")} /></div>`}<${LoadState} loading=${loading} error=${error} onRetry=${reload} /></div>`;
@@ -242,27 +257,27 @@ export function ObservationDetail({ id, content = null, embedded = false }) {
   return html`
     <div class="cognition-detail-body observation-inspector">
       <div class="cognition-detail-titlebar">
-        ${!embedded && html`<h2 class="cognition-detail-title">${o.summary || t("brain.activity.observations.untitledDetail")}</h2>`}
+        ${showHeading && html`<h2 class="cognition-detail-title">${o.summary || t("brain.activity.observations.untitledDetail")}</h2>`}
         ${annotate({ targetType: "route", label: `Observation ${o.id}`, deepLink: cognitionPath("observations", o.id) })}
         ${!embedded && html`<${InspectorClose} href=${cognitionPath("observations")} />`}
       </div>
-      <div style="margin-bottom:12px;">
-        <${Pill} color=${observationStateColor(o.state)}>${observationStateLabel(o.state)}</${Pill}>
-        ${o.closeReason && html`<span style="color:var(--text-secondary);">${closeReasonLabel(o.closeReason)}</span>`}
+      <div class="observation-delivery">
+        <strong>${observationStateLabel(o.state)}</strong>
+        ${o.closeReason && html`<span>${closeReasonLabel(o.closeReason)}</span>`}
+        ${!embedded && html`<a href=${`${knowledgePath(id)}?kind=observation`}>${t("brain.library.title")}</a>`}
       </div>
       <div class="observation-inspector-tabs">
         <${InspectorSections} options=${[{value:"content",label:t("brain.activity.content")},{value:"evidence",label:t("brain.activity.evidence")},{value:"decisions",label:t("brain.activity.decisions"),count:decisions?.length ?? 0},{value:"record",label:t("brain.activity.record")}]} value=${tab} onChange=${setTab} />
       </div>
       ${tab === "content" && html`<section aria-label=${t("brain.activity.observations.content")}>
         ${content ?? html`<div class="observation-reason"><h3>${t("brain.activity.observations.why")}</h3><p>${o.why || t("brain.activity.observations.noExplanation")}</p></div>`}
-        <${ScoresField} label=${t("brain.activity.latestScores")} scores=${o.scores} />
-
-      <${Field} label=${t("brain.activity.observations.shippedIn")}>
-        ${shippedHref
-          ? html`<a href=${shippedHref} onClick=${navigateTo(shippedHref)}>${t("brain.activity.observations.briefMessage")}</a>
-              <span class="cognition-dim"> · ${fmtTs(o.shippedAt)}${o.shippedMessageId ? html` · <code>${o.shippedMessageId}</code>` : ""}</span>`
-          : html`<span class="cognition-id-empty">${t("brain.activity.observations.notShipped")}</span>`}
-      </${Field}>
+        <${Field} label=${t("brain.activity.observations.shippedIn")}>
+          ${shippedHref && html`<a href=${shippedHref} onClick=${navigateTo(shippedHref)}>${t("brain.activity.observations.briefMessage")}</a> `}
+          ${o.shippedAt ? fmtTs(o.shippedAt) : !shippedHref && (o.state === "shipped" ? t("brain.activity.observations.shipped") : t("brain.activity.observations.notShipped"))}
+          ${o.shippedMessageId && html`<code> ${o.shippedMessageId}</code>`}
+        </${Field}>
+        <${ScoresField} label=${!o.scores && o.notedScores ? t("brain.activity.observations.notedScores") : t("brain.activity.latestScores")} scores=${o.scores ?? o.notedScores} />
+        ${o.createdByRun && html`<${Field} label=${t("brain.activity.observations.notedBy")}><${EntityId} kind="run" id=${o.createdByRun} /></${Field}>`}
       </section>`}
       ${tab === "evidence" && html`<section aria-label=${t("brain.activity.observations.evidence")}>
       <${Field} label=${t("brain.activity.observations.citations")}><${DocList} docs=${o.citations} /></${Field}>
@@ -330,7 +345,7 @@ function MorningBriefPanel() {
             <thead><tr><th class="num">${t("brain.activity.observations.rank")}</th><th>${t("brain.activity.observations.single")}</th><th>${t("brain.activity.state")}</th><th>${t("brain.activity.observations.scores")}</th></tr></thead>
             <tbody>
               ${items.map((item) => html`<tr key=${`${item.rank}:${item.observationId}`}>
-                <td class="num">${item.rank}</td>
+                <td class="num">${formatNumber(item.rank)}</td>
                 <td><${ObservationLink} id=${item.observationId}>${item.observation?.summary ?? item.observationId}</${ObservationLink}></td>
                 <td>${item.observation ? html`<${Pill} color=${observationStateColor(item.observation.state)}>${observationStateLabel(item.observation.state)}</${Pill}>` : t("brain.activity.observations.pruned")}</td>
                 <td class="cognition-dim">${observationScoreSummary(item.observation?.scores)}</td>

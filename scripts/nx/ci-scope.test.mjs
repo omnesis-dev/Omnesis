@@ -233,6 +233,7 @@ describe("CI lane scope", { timeout: 30_000 }, () => {
     ["macos-experimental/Sources/OmnesisDesktop/OmnesisApp.swift", ["desktop"]],
     ["scripts/macos-logic.sh", ["desktop"]],
     ["packages/desktop-ui/src/app.ts", ["linux_desktop", "windows_desktop"]],
+    ["packages/desktop-ui/journeys/elsewhere.ts", ["desktop", "linux_desktop", "windows_desktop"]],
     ["scripts/desktop/linux/package.mjs", ["desktop", "linux_desktop"]],
     ["scripts/desktop/windows/package.mjs", ["desktop", "windows_desktop"]],
     ["android/app/src/main/java/dev/omnesis/Ui.kt", ["android", "android_render"]],

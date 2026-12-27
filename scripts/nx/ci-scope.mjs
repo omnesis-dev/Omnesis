@@ -163,7 +163,7 @@ export function pathLanes(files) {
       files.some(isDesktopNativeContract) ||
       any(
         files,
-        /^(?:macos-experimental\/|ios\/Package\.swift$|ios\/Sources\/Omnesis\/|packages\/cli\/src\/desktop\/|packages\/cli\/src\/commands\/desktop\.ts$|packages\/core\/src\/(?:secret-store|secret-file|models\/)|scripts\/(?:desktop\/|macos-|tailnet-helper\/)|\.github\/workflows\/macos-desktop\.yml$)/,
+        /^(?:macos-experimental\/|ios\/Package\.swift$|ios\/Sources\/Omnesis\/|packages\/cli\/src\/desktop\/|packages\/cli\/src\/commands\/desktop\.ts$|packages\/core\/src\/(?:secret-store|secret-file|models\/)|packages\/desktop-ui\/journeys\/elsewhere\.ts$|scripts\/(?:desktop\/|macos-|tailnet-helper\/)|\.github\/workflows\/macos-desktop\.yml$)/,
       ),
     linux_desktop: any(files, linuxDesktop),
     windows_desktop: any(files, windowsDesktop),

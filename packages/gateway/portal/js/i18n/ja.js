@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
+import { brainRuns } from "./ja/brain-runs.js";
+import { brainRecords } from "./ja/brain-records.js";
 import { shell } from "./ja/shell.js";
 import { sources } from "./ja/sources.js";
 import { settings } from "./ja/settings.js";
@@ -13,7 +15,19 @@ import { filters } from "./ja/filters.js";
 import { accessFlow } from "./ja/access-flow.js";
 
 export const ja = {
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "Brain の仕組み",
+  "brain.index.evidence": "Brain は新しい情報を読み、過去の記録も調べられます。",
+  "brain.index.batch": "バッチは変更や確認作業をまとめます。完了までに複数回の実行が必要な場合があります。",
+  "brain.index.run": "1 回の実行で 1 つの処理を行います。統合処理は根拠を結び付けたり、知識を見直したりします。",
+  "brain.index.library": "保存した知識や主張、その情報源を確認できます。",
+  "brain.index.wiki": "ページには特定のテーマについての知識がまとまっています。",
+  "brain.index.loop": "ループは未解決の問題を解決まで追跡します。",
+  "brain.index.observation": "気づきは朝のまとめの候補です。送信されたか確認できます。",
+  "brain.index.outline": "このページの内容",
+
   ...sources,
   ...settings,
   ...agent,
@@ -171,7 +185,6 @@ export const ja = {
   "brain.activity.intro.observations.title": "気づき",
   "brain.activity.intro.overview.description": "今起きていることを把握し、その背後の作業を追います。",
   "brain.activity.intro.overview.title": "Brainの概要",
-  "brain.activity.intro.runs.description": "判定、予定された作業、記録、コストを確認します。",
   "brain.activity.intro.runs.title": "エージェントの実行",
   "brain.activity.latestScores": "最新のスコア",
   "brain.activity.loadObservations": "気づきをさらに読み込む",
@@ -199,14 +212,12 @@ export const ja = {
   "brain.activity.maintenance.batchId": "バッチ {id}",
   "brain.activity.maintenance.batchList": "メンテナンスのバッチ一覧",
   "brain.activity.maintenance.batchSection": "メンテナンスのバッチ",
-  "brain.activity.maintenance.batchTitle": "メンテナンスのバッチ",
   "brain.activity.maintenance.batches": "バッチ",
   "brain.activity.maintenance.batchesError": "バッチを読み込めませんでした。",
   "brain.activity.maintenance.cascadeSentence": {
     "other": "{number}件の依存関係の更新が反映待ち"
   },
   "brain.activity.maintenance.createdAt": "{date}に作成",
-  "brain.activity.maintenance.description": "保留中の根拠が、バッチ、結果、各変更の裏付けとなる確認へと進む流れを追います。",
   "brain.activity.maintenance.details": "バッチの詳細",
   "brain.activity.maintenance.eligible": "{date}から実行可能",
   "brain.activity.maintenance.filters": "メンテナンスのフィルター",
@@ -240,7 +251,6 @@ export const ja = {
   "brain.activity.maintenance.pendingHelp": "メンテナンスのバッチにまとめられるのを待っている入力。",
   "brain.activity.maintenance.pendingInputs": "保留中の入力",
   "brain.activity.maintenance.pendingWork": "保留中の作業",
-  "brain.activity.maintenance.priorityReasons": "優先度と理由",
   "brain.activity.maintenance.processing": "ドキュメントを処理中",
   "brain.activity.maintenance.queueUnavailable": "キューの現在の状態を取得できません。バッチの履歴は引き続き閲覧できます。",
   "brain.activity.maintenance.readiness": "準備状況",
@@ -265,7 +275,6 @@ export const ja = {
   "brain.activity.maintenance.tier.soon": "早め",
   "brain.activity.maintenance.tierFilter": "メンテナンスの段階",
   "brain.activity.maintenance.title": "メンテナンス",
-  "brain.activity.maintenance.transcript": "エージェントの記録を表示 ↗",
   "brain.activity.maintenance.truncated": "件数を制限したこのバッチ表示には、記録された他の判定は含まれません。",
   "brain.activity.maintenance.updateCount": {
     "other": "{number}件の依存関係の更新"
@@ -464,7 +473,6 @@ export const ja = {
   "brain.activity.time.seconds": "{value}秒",
   "brain.activity.time.twoUnits": "{first}{second}",
   "brain.activity.tokens": "token",
-  "brain.activity.tokensToday": "今日のtoken",
   "brain.activity.transcript.attempt": "試行{number}",
   "brain.activity.transcript.empty": "この実行には記録イベントがありません。",
   "brain.activity.transcript.finalAnswer": "最終回答",
@@ -480,7 +488,6 @@ export const ja = {
   "brain.diagnostics.confidence.class.verified": "検証済み",
   "brain.diagnostics.confidence.confidence": "確信度",
   "brain.diagnostics.confidence.counts": "ラベル付き{labeled}件 / 全{total}件",
-  "brain.diagnostics.confidence.description": "記録された確信度を、後の検証やフィードバックと比較します。",
   "brain.diagnostics.confidence.documentNotes": "ドキュメントのメモ",
   "brain.diagnostics.confidence.empty": "確信度やフィードバックのデータはまだありません",
   "brain.diagnostics.confidence.emptyHelp": "注釈が検証やフィードバックを受けると測定値が表示されます。このレポートはBrainの判断を変えません。",
@@ -777,7 +784,6 @@ export const ja = {
   "brain.library.dateUnavailable": "日付不明",
   "brain.library.deferred": "延期",
   "brain.library.dependencyUpdates": "依存関係の更新",
-  "brain.library.description": "維持されている理解、主張の根拠、各項目の履歴を確認します。",
   "brain.library.discoveryDescription": "過去データの受け付けには独自のペースと上限があります。カバレッジと操作は「発見」で確認してください。",
   "brain.library.disputed": "異論あり",
   "brain.library.documentContent": "ドキュメントの内容",

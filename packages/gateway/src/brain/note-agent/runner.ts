@@ -19,6 +19,7 @@ import {
   type Logger,
   type ToolResult,
 } from "@omnesis/core";
+import { shareAgentContext } from "../../shares/agent-context.js";
 import { MEMORY_SUBJECT_GUIDANCE, renderSelfIdentity } from "../../agent/system-prompt.js";
 import { resolveSelfMemory } from "../self-memory.js";
 import { buildConversationMemoryEvidenceTool } from "../../agent/conversation-memory-tool.js";
@@ -509,26 +510,29 @@ export class NoteAgent {
           }),
         ]
       : [];
+    const shared = shareAgentContext(this.deps.db, entry);
     const tools = budgeted(
-      [
-        ...withLabTools(selectNonCitationTools(runtime?.tools ?? taskTools), enabled),
-        ...handoffTools,
-      ].map((tool) =>
-        tool.mutates === true && tool.name !== "continue_in_chat"
-          ? {
-              ...tool,
-              invoke: async (args, ctx) =>
-                handedOff
-                  ? {
-                      kind: "error" as const,
-                      code: "note_handed_off",
-                      message:
-                        "Continue the remaining work in the clarification chat; no more actions in this note.",
-                    }
-                  : tool.invoke(args, ctx),
-            }
-          : tool,
-      ),
+      shared?.summaryOnly
+        ? []
+        : [
+            ...withLabTools(selectNonCitationTools(runtime?.tools ?? taskTools), enabled),
+            ...handoffTools,
+          ].map((tool) =>
+            tool.mutates === true && tool.name !== "continue_in_chat"
+              ? {
+                  ...tool,
+                  invoke: async (args, ctx) =>
+                    handedOff
+                      ? {
+                          kind: "error" as const,
+                          code: "note_handed_off",
+                          message:
+                            "Continue the remaining work in the clarification chat; no more actions in this note.",
+                        }
+                      : tool.invoke(args, ctx),
+                }
+              : tool,
+          ),
       NOTE_AGENT_TOOL_BUDGET,
       () => {
         if (!exhausted) {
@@ -598,7 +602,8 @@ export class NoteAgent {
       systemPrompt:
         buildNoteAgentPrompt(tasksEnabled, enabled("watches")) +
         `\n\n${renderSelfIdentity(resolveSelfMemory(this.deps.db, true).selfPersonId)}` +
-        revisionContext(entry, row),
+        revisionContext(entry, row) +
+        (shared?.instructions ?? ""),
       promptCacheKey: row.previousText === null ? "note-agent" : "note-agent-edit",
       caller: { kind: "operator" },
       ...(entry.capturedTimeZoneId ? { timeZone: entry.capturedTimeZoneId } : {}),
@@ -690,7 +695,7 @@ export class NoteAgent {
       const today = cognitionSpendDay(this.now());
       const { completion } = session.send(
         noteBlock(
-          entry,
+          shared?.summaryOnly ? { ...entry, text: "" } : entry,
           today,
           this.deps.dayDocumentId?.(entry.day) ?? null,
           entry.taskId && tasksEnabled
@@ -698,7 +703,7 @@ export class NoteAgent {
               ? renderNoteTaskContext(entry.taskId, taskSnapshot)
               : `The user captured this note about task ${JSON.stringify(entry.taskId)}. Current task reads are disabled by the owner's settings; no current task snapshot was read. Do not claim the task is missing.`
             : "",
-        ),
+        ) + (shared?.block ?? ""),
         { signal: AbortSignal.timeout(NOTE_AGENT_TURN_TIMEOUT_MS) },
       );
       const terminal = await completion;

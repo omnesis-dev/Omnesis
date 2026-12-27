@@ -243,17 +243,18 @@ When the user is away from the macOS build host, `devicectl install` doesn't wor
 
 `project.yml` defines a second application target, `OmnesisDemo`, that ships identical code to `Omnesis` but with a distinct identity:
 
-|                       | `Omnesis` (production)                                        | `OmnesisDemo`                                  |
-| --------------------- | ------------------------------------------------------------- | ---------------------------------------------- |
-| Bundle id             | `dev.omnesis.ios`                                             | `dev.omnesis.ios.demo`                         |
-| Display name          | Omnesis                                                       | Omnesis Demo                                   |
-| Info.plist            | `Info.plist`                                                  | `Info-Demo.plist`                              |
-| Entitlements          | `Omnesis.entitlements`                                        | `Omnesis-Demo.entitlements`                    |
-| Keychain access group | `dev.omnesis.ios` plus shared `dev.omnesis.ios.notifications` | `dev.omnesis.ios.demo`                         |
-| APS environment       | Debug `development`, Release `production`                     | Debug `development`, Release `production`      |
-| Apple Watch app       | `OmnesisWatch` + `OmnesisWatchWidgets`                        | `OmnesisDemoWatch` + `OmnesisDemoWatchWidgets` |
-| Extensions            | Control Center control, notification service, Safari capture  | none                                           |
-| Realtime voice        | Apple audio + secure WebSocket, Lab opt-in required           | same Apple transport and Lab opt-in            |
+|                       | `Omnesis` (production)                                                    | `OmnesisDemo`                                  |
+| --------------------- | ------------------------------------------------------------------------- | ---------------------------------------------- |
+| Bundle id             | `dev.omnesis.ios`                                                         | `dev.omnesis.ios.demo`                         |
+| Display name          | Omnesis                                                                   | Omnesis Demo                                   |
+| Info.plist            | `Info.plist`                                                              | `Info-Demo.plist`                              |
+| Entitlements          | `Omnesis.entitlements`                                                    | `Omnesis-Demo.entitlements`                    |
+| Keychain access group | `dev.omnesis.ios` plus shared `dev.omnesis.ios.notifications`             | `dev.omnesis.ios.demo`                         |
+| Share Keychain group  | `dev.omnesis.ios.share`                                                   | `dev.omnesis.ios.demo.share`                   |
+| APS environment       | Debug `development`, Release `production`                                 | Debug `development`, Release `production`      |
+| Apple Watch app       | `OmnesisWatch` + `OmnesisWatchWidgets`                                    | `OmnesisDemoWatch` + `OmnesisDemoWatchWidgets` |
+| Extensions            | Control Center control, notification service, Safari capture, Share sheet | Share sheet as Omnesis Demo                    |
+| Realtime voice        | Apple audio + secure WebSocket, Lab opt-in required                       | same Apple transport and Lab opt-in            |
 
 Both apps install side-by-side on the same device. Because the keychain access groups differ, each app keeps its own paired gateway URL + token — pair the production app to your live gateway, pair the demo app to whatever the synth/replay demo gateway is serving (`scripts/start-demo-gateway.sh`), and flip between them by tapping the home-screen icon. **No more re-pairing your live setup just to demo.** Each app embeds its own watch app, built from the `WatchApp` / `WatchWidgets` templates in `project.yml`, so the demo app's complications reach the demo app's gateway.
 
@@ -270,7 +271,7 @@ xcrun devicectl device install app --device <UDID> \
 
 `-allowProvisioningUpdates` lets Xcode request a development profile for an App ID your team owns. A custom-identity build may still need manual App ID and capability setup in the Apple Developer portal; see [README.md](README.md) § "Independent device build".
 
-TestFlight delivery of the demo target **is** configured: it has its own App Store Connect app record, the `Omnesis Demo App Store` distribution profile, and an internal beta group. Uploads use the same archive→export→upload→compliance→notify pipeline as production but with `-scheme OmnesisDemo`, the demo `ExportOptions` (`dev.omnesis.ios.demo` → `Omnesis Demo App Store`, `….demo.watchkitapp` → `Omnesis Demo Watch App Store`, `….demo.watchkitapp.widgets` → `Omnesis Demo Watch Widgets App Store`), and the demo app record. The demo app record keeps its own build-number sequence; an upload sets `CURRENT_PROJECT_VERSION` and `Info-Demo.plist`'s `CFBundleVersion` to the same number so the embedded watch app matches. Release resolves `aps-environment` to `production` for the App Store distribution profile; Debug resolves it to `development`. The full demo runbook + reference IDs live in the private `CLAUDE.local.md` (kept out of this checked-in file, same as the production runbook).
+TestFlight delivery of the demo target **is** configured: it has its own App Store Connect app record, the `Omnesis Cloud Demo App Store` distribution profile, and an internal beta group. Uploads use the same archive→export→upload→compliance→notify pipeline as production but with `-scheme OmnesisDemo`, the demo `ExportOptions` (`dev.omnesis.ios.demo` → `Omnesis Cloud Demo App Store`, `….demo.share-extension` → `Omnesis Demo Share Extension App Store`, `….demo.watchkitapp` → `Omnesis Demo Watch App Store`, `….demo.watchkitapp.widgets` → `Omnesis Demo Watch Widgets App Store`), and the demo app record. The demo app record keeps its own build-number sequence; an upload sets `CURRENT_PROJECT_VERSION` and `Info-Demo.plist`'s `CFBundleVersion` to the same number so the embedded watch app matches. Release resolves `aps-environment` to `production` for the App Store distribution profile; Debug resolves it to `development`. The full demo runbook + reference IDs live in the private `CLAUDE.local.md` (kept out of this checked-in file, same as the production runbook).
 
 To pair the demo app: start the demo gateway, then mint an iOS pairing code against THAT gateway (point the CLI at the demo config dir):
 
@@ -292,6 +293,13 @@ ask for are listed twice, in `SafariBridgeRequest.swift` and
 `extension/src/safari/native-contract.ts`, and both are tested against
 `Tests/OmnesisTests/Fixtures/safari-bridge-requests.json`. Change all three
 together. See [README.md](README.md) § "Safari capture".
+
+The production Share extension and containing app compile
+`Sources/Omnesis/Share/`, the canonical `Intents/NotePairingOwner.swift` contract
+also used by the Watch, and the gateway credential shape used by widgets.
+Keep the Share App Group separate from the dedicated device-only Keychain
+group. See [README.md](README.md) § "Share sheet" for delivery, acknowledgement
+and pairing behavior. Include `testShareSheet` in the snapshot loop.
 
 ## SwiftUI previews + visual feedback loop — mandatory
 

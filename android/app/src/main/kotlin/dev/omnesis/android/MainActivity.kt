@@ -30,6 +30,7 @@ import dev.omnesis.android.notifications.NotificationLaunchBus
 import dev.omnesis.android.notifications.validNotificationId
 import dev.omnesis.android.session.PhoneSignInBrowser
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.share.SharedNotes
 import dev.omnesis.android.session.StepUpBrowser
 import dev.omnesis.android.transport.SourceMembership
 import dev.omnesis.android.transport.http.GatewayStepUp
@@ -60,6 +61,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var notesRepository: NotesRepository
+
+    @Inject
+    internal lateinit var sharedNotes: SharedNotes
 
     @Inject
     lateinit var sourceMembership: SourceMembership
@@ -168,6 +172,7 @@ class MainActivity : ComponentActivity() {
         // Push any offline-queued quick-capture notes on every app start /
         // return to foreground. No-op while unpaired or with an empty queue.
         lifecycleScope.launch { runCatching { notesRepository.drain() } }
+        lifecycleScope.launch { sharedNotes.outbox.recover() }
         // Registration is best-effort during pairing; retry on every foreground
         // so a transient gateway or FCM failure does not permanently disable push.
         sessionManager.beginForegroundVisit()

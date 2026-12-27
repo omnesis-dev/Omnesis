@@ -2,13 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * `omnesis desktop …` as the Linux and Windows applications run it, except that it knows the relay
+ * `omnesis desktop …` as the desktop applications run it, except that it knows the relay
  * and the certificate authority of `roles-world.mts` instead of Omnesis's own. The application starts
  * it as its interface, and the interface starts it again as its helper. All they start, the library
- * and the collector included, is the ordinary program.
+ * and the collector included, is the ordinary program. `prepare-macos-journeys.mjs` puts it into the
+ * Mac application's runtime.
  */
-import { lstat, readFile } from "node:fs/promises";
+import { appendFile, lstat, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Writable } from "node:stream";
 import { initializeDesktopEnvironment } from "../../packages/cli/src/desktop/environment.js";
 
 export interface RolesSettings {
@@ -28,6 +30,26 @@ const profile = initializeDesktopEnvironment();
 await import("../../packages/cli/src/load-env.js");
 if (process.argv[3] === "bridge") await bridge();
 else await import("../../packages/cli/src/main.js");
+
+/**
+ * What the application reads. A Mac shows the account's pages in a window of its own, which no other
+ * program can stand in for, so they are written down as the application is told to show them.
+ */
+function told(): Writable {
+  const pages = process.env.JOURNEYS_PAGES;
+  if (process.platform !== "darwin" || !pages) return process.stdout;
+  let last: unknown;
+  return new Writable({
+    decodeStrings: false,
+    write(line: string, _encoding, done) {
+      const { interaction } = JSON.parse(line) as { interaction?: { url?: unknown } };
+      const url = interaction?.url;
+      const shown = typeof url === "string" && url !== last ? appendFile(pages, `${url}\n`) : null;
+      last = url ?? last;
+      Promise.resolve(shown).then(() => process.stdout.write(line, done), done);
+    },
+  });
+}
 
 async function bridge(): Promise<void> {
   const { atomicWriteFile } = await import("@omnesis/core");
@@ -51,7 +73,7 @@ async function bridge(): Promise<void> {
     };
     config.inference = {
       ...config.inference,
-      assignments: { ...config.inference?.assignments, embedder: null },
+      assignments: { ...config.inference?.assignments, embedder: null, transcriber: null },
     };
     await atomicWriteFile(path, JSON.stringify(config), { mode: 0o600 });
     const lines = Object.entries(settings.environment).map(([key, value]) => `${key}=${value}\n`);
@@ -87,7 +109,7 @@ async function bridge(): Promise<void> {
   try {
     await runDesktopProtocol({
       input: process.stdin,
-      output: process.stdout,
+      output: told(),
       signal: controller.signal,
       handle: (request, context) => coordinator.handle(request, context),
     });

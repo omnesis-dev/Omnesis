@@ -19684,7 +19684,7 @@ summary.decision-card-head {
    The left-aligned column bounds both the composer and the notes for reading. */
 
 .capture-view {
-  max-width: 760px;
+  max-width: 880px;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -19710,7 +19710,7 @@ summary.decision-card-head {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
@@ -19735,6 +19735,16 @@ summary.decision-card-head {
   outline: none;
   border-color: var(--accent);
 }
+
+.capture-composer:focus-within { border-color: var(--accent); }
+.capture-composer .capture-input {
+  min-height: 64px;
+  padding: 2px 0;
+  border: none;
+  background: transparent;
+}
+.capture-composer .capture-actions { flex-wrap: wrap; }
+.capture-composer .btn-primary { margin-inline-start: auto; }
 
 .capture-error {
   margin-bottom: 0;
@@ -19787,13 +19797,6 @@ summary.decision-card-head {
   margin-top: 8px;
 }
 
-.capture-history-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 .capture-seed-banner {
   display: flex;
   align-items: center;
@@ -19801,8 +19804,8 @@ summary.decision-card-head {
   flex-wrap: wrap;
 }
 
-.capture-day-group {
-  margin-top: 20px;
+.capture-day-group + .capture-day-group {
+  margin-top: 16px;
 }
 
 .capture-day-header {
@@ -19811,7 +19814,8 @@ summary.decision-card-head {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 20px;
-  margin-bottom: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .capture-day-heading,
@@ -19909,13 +19913,15 @@ summary.decision-card-head {
 .notes-table { table-layout: fixed; width: 100%; }
 .notes-table td {
   vertical-align: top;
-  padding: 8px 0;
+  padding: 14px 0;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
 }
 .notes-table tbody tr:hover { background: transparent; }
 /* Border-box sizing counts the padding in the width: 28px trigger + 8px gap. */
 .notes-table .portal-table-actions-col { width: 36px; padding-left: 8px; }
 .notes-table .row-action-trigger {
+  display: inline-grid;
+  place-items: center;
   width: 28px;
   height: 28px;
   padding: 0;
@@ -19931,6 +19937,110 @@ summary.decision-card-head {
   .note-reference-row { gap: 4px 10px; }
   .note-reference-count { font-size: 11px; }
 }
+
+.note-entry {
+  display: grid;
+  grid-template-columns: 6em minmax(0, 1fr);
+  gap: 14px;
+}
+.note-time {
+  padding-top: 3px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.note-body { min-width: 0; }
+@media (min-width: 641px) {
+  .note-row:has(.shared-items:first-child) .portal-table-actions-col { padding-top: 20px; }
+  .note-row:has(.shared-items:first-child) .note-time { padding-top: 5px; }
+}
+.note-reply { margin-top: 6px; font-size: 12px; color: var(--text-muted); }
+.note-reply summary { width: fit-content; cursor: pointer; }
+.note-reply summary:hover { color: var(--text-primary); }
+@media (max-width: 640px) {
+  .note-entry { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+}
+
+.shared-items {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.note-item-text + .shared-items { margin-top: 8px; }
+.shared-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.shared-item + .shared-item {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent);
+}
+.shared-item-main {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 12px;
+  padding-block: 3px;
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+}
+a.shared-item-main:hover { color: var(--text-link); text-decoration: none; }
+.shared-item-icon, .shared-download {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--text-link);
+}
+.shared-item-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+}
+.shared-download { width: 28px; height: 28px; border-radius: var(--radius-md); }
+.shared-download:hover { background: var(--bg-hover); }
+.shared-item-copy { min-width: 0; }
+.shared-item-copy strong {
+  display: -webkit-box;
+  font-size: 14px;
+  line-height: 1.4;
+  font-weight: 600;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+@media (max-width: 640px) {
+  .shared-item-copy strong { -webkit-line-clamp: 3; }
+  .shared-item { gap: 2px; }
+  .shared-item-main { gap: 8px; }
+}
+.shared-item-detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.shared-item-detail > span + span:not(.shared-item-busy) { color: var(--text-secondary); }
+.shared-item-busy { color: var(--text-link); }
+.shared-item-busy::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-inline-end: 5px;
+  border: 1.5px solid;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .shared-item-busy::before { animation: shared-spin 1s linear infinite; }
+}
+@keyframes shared-spin { to { transform: rotate(360deg); } }
 
 .note-item-text {
   margin: 0;

@@ -344,6 +344,25 @@ final class PhoneSetupAppStoreTests: XCTestCase {
         XCTAssertEqual(store.notificationPermission, .notDetermined)
     }
 
+    func testALaunchOpensAConversationOnlyIfNoDestinationWasChosenFirst() async throws {
+        let untouched = try makeStore(progress: DictionaryDefaults())
+        await untouched.awaitPairingRuntimeForTesting()
+        await untouched.onActive()
+        XCTAssertNotNil(untouched.foregroundConversationRequest)
+
+        // The menu was used before the scene became active.
+        let chosen = try makeStore(progress: DictionaryDefaults())
+        await chosen.awaitPairingRuntimeForTesting()
+        chosen.homeDestinationChosen()
+        await chosen.onActive()
+        XCTAssertNil(chosen.foregroundConversationRequest)
+
+        // The choice holds for that visit only.
+        await chosen.onBackground()
+        await chosen.onActive()
+        XCTAssertNotNil(chosen.foregroundConversationRequest)
+    }
+
     func testAskingForNotificationsShowsThePromptOnceAndReadsTheAnswer() async throws {
         let center = RecordingNotificationPermissionCenter(health: .notDetermined, afterRequest: .ok)
         let store = try makeStore(progress: DictionaryDefaults(), notifications: center)

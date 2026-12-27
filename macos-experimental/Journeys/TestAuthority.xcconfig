@@ -1,0 +1,13 @@
+// The copy of the application that the journeys drive. TestAuthority.c says what the library is for;
+// it is not in the application, so a copy taken to another computer does not start.
+TEST_AUTHORITY = -Wl,-needed_library,/usr/local/lib/omnesis-journeys/libTestAuthority.dylib
+TEST_AUTHORITY_OmnesisDesktop = $(TEST_AUTHORITY)
+TEST_AUTHORITY_OmnesisBackground = $(TEST_AUTHORITY)
+TEST_AUTHORITY_OmnesisRuntimeExec = $(TEST_AUTHORITY)
+OTHER_LDFLAGS = $(inherited) $(TEST_AUTHORITY_$(TARGET_NAME))
+
+ONLY_ACTIVE_ARCH = YES
+COMPILER_INDEX_STORE_ENABLE = NO
+// scripts/desktop/prepare-macos-journeys.mjs signs the assembled application.
+CODE_SIGNING_ALLOWED = NO
+CODE_SIGNING_REQUIRED = NO

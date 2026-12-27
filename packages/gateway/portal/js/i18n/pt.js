@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
+import { brainRuns } from "./pt/brain-runs.js";
+import { brainRecords } from "./pt/brain-records.js";
 import { shell } from "./pt/shell.js";
 import { sources } from "./pt/sources.js";
 import { settings } from "./pt/settings.js";
@@ -13,7 +15,19 @@ import { filters } from "./pt/filters.js";
 import { accessFlow } from "./pt/access-flow.js";
 
 export const pt = {
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "Como o Brain funciona",
+  "brain.index.evidence": "O Brain lê novos dados e pode explorar registros antigos.",
+  "brain.index.batch": "Um lote agrupa alterações ou revisões. Pode exigir várias execuções.",
+  "brain.index.run": "Cada execução realiza um trabalho. A síntese conecta evidências ou revisa conhecimentos.",
+  "brain.index.library": "Veja o que foi salvo, as afirmações e suas fontes.",
+  "brain.index.wiki": "Cada página reúne o que o Brain sabe sobre um assunto.",
+  "brain.index.loop": "Um compromisso acompanha uma questão pendente até a resolução.",
+  "brain.index.observation": "Uma observação pode entrar no resumo da manhã. Confira se foi enviada.",
+  "brain.index.outline": "Nesta página",
+
   ...sources,
   ...settings,
   ...agent,
@@ -171,7 +185,6 @@ export const pt = {
   "brain.activity.intro.observations.title": "Observações",
   "brain.activity.intro.overview.description": "Entenda o que acontece agora e acompanhe o trabalho por trás.",
   "brain.activity.intro.overview.title": "Visão geral do Brain",
-  "brain.activity.intro.runs.description": "Inspecione decisões, trabalho agendado, transcrições e custos.",
   "brain.activity.intro.runs.title": "Execuções do agente",
   "brain.activity.latestScores": "Pontuações mais recentes",
   "brain.activity.loadObservations": "Carregar mais observações",
@@ -202,7 +215,6 @@ export const pt = {
   "brain.activity.maintenance.batchId": "Lote {id}",
   "brain.activity.maintenance.batchList": "Lista de lotes de manutenção",
   "brain.activity.maintenance.batchSection": "Lotes de manutenção",
-  "brain.activity.maintenance.batchTitle": "Lote de manutenção",
   "brain.activity.maintenance.batches": "Lotes",
   "brain.activity.maintenance.batchesError": "Não foi possível carregar os lotes.",
   "brain.activity.maintenance.cascadeSentence": {
@@ -210,7 +222,6 @@ export const pt = {
     "other": "{number} atualizações de dependência aguardando propagação"
   },
   "brain.activity.maintenance.createdAt": "Criado {date}",
-  "brain.activity.maintenance.description": "Acompanhe evidências pendentes até lotes, resultados e as verificações por trás de cada mudança.",
   "brain.activity.maintenance.details": "Detalhes do lote",
   "brain.activity.maintenance.eligible": "Elegível {date}",
   "brain.activity.maintenance.filters": "Filtros de manutenção",
@@ -244,7 +255,6 @@ export const pt = {
   "brain.activity.maintenance.pendingHelp": "Entradas aguardando para serem agrupadas em um lote de manutenção.",
   "brain.activity.maintenance.pendingInputs": "Entradas pendentes",
   "brain.activity.maintenance.pendingWork": "Trabalho pendente",
-  "brain.activity.maintenance.priorityReasons": "Prioridade e motivos",
   "brain.activity.maintenance.processing": "Processando documento",
   "brain.activity.maintenance.queueUnavailable": "O status ao vivo da fila não está disponível. O histórico de lotes continua legível.",
   "brain.activity.maintenance.readiness": "Prontidão",
@@ -269,7 +279,6 @@ export const pt = {
   "brain.activity.maintenance.tier.soon": "Em breve",
   "brain.activity.maintenance.tierFilter": "Nível de manutenção",
   "brain.activity.maintenance.title": "Manutenção",
-  "brain.activity.maintenance.transcript": "Ver transcrição do agente ↗",
   "brain.activity.maintenance.truncated": "Outras decisões registradas não são mostradas nesta visão limitada do lote.",
   "brain.activity.maintenance.updateCount": {
     "one": "{number} atualização de dependência",
@@ -476,7 +485,6 @@ export const pt = {
   "brain.activity.time.seconds": "{value}s",
   "brain.activity.time.twoUnits": "{first} {second}",
   "brain.activity.tokens": "Tokens",
-  "brain.activity.tokensToday": "Tokens hoje",
   "brain.activity.transcript.attempt": "tentativa {number}",
   "brain.activity.transcript.empty": "Esta execução não gerou eventos de transcrição.",
   "brain.activity.transcript.finalAnswer": "Resposta final",
@@ -492,7 +500,6 @@ export const pt = {
   "brain.diagnostics.confidence.class.verified": "verificada",
   "brain.diagnostics.confidence.confidence": "Confiança",
   "brain.diagnostics.confidence.counts": "{labeled} rotuladas / {total} no total",
-  "brain.diagnostics.confidence.description": "Confiança registrada comparada com verificações e feedback posteriores.",
   "brain.diagnostics.confidence.documentNotes": "Notas sobre documentos",
   "brain.diagnostics.confidence.empty": "Ainda não há dados de confiança ou feedback",
   "brain.diagnostics.confidence.emptyHelp": "As medições aparecem quando as anotações recebem verificação ou feedback. Este relatório não altera as decisões do Brain.",
@@ -799,7 +806,6 @@ export const pt = {
   "brain.library.dateUnavailable": "Data indisponível",
   "brain.library.deferred": "adiado",
   "brain.library.dependencyUpdates": "Atualizações de dependências",
-  "brain.library.description": "Examine o entendimento mantido, as evidências das afirmações e o histórico de cada entrada.",
   "brain.library.discoveryDescription": "A admissão histórica tem ritmo e limites próprios. Veja a descoberta para cobertura e controles.",
   "brain.library.disputed": "Contestada",
   "brain.library.documentContent": "Conteúdo do documento",

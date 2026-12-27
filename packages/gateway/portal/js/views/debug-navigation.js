@@ -4,24 +4,25 @@
 import { html } from "htm/preact";
 import { t } from "../lib/i18n.js";
 import { useEffect, useRef } from "preact/hooks";
+import { brainLabels, resolveSection } from "../lib/brain-sections.js";
 import { navigate } from "../lib/router.js";
 
-const brain = (key, labelKey) => ({ key: `brain/${key}`, labelKey, feature: "brain", experimental: true });
+const brain = (key) => ({ key: `brain/${key}`, labelKey: brainLabels[key], feature: "brain", experimental: true });
 const GROUPS = [
   {
     key: "brain",
     labelKey: "brain.navigation.brain",
     items: [
-      brain("overview", "brain.navigation.overview"),
-      brain("knowledge", "brain.navigation.library"),
+      brain("overview"),
+      brain("knowledge"),
       { key: "calendar", labelKey: "brain.navigation.timeline" },
-      brain("runs", "brain.navigation.runs"),
-      brain("observations", "brain.navigation.observations"),
-      brain("interest", "brain.navigation.interest"),
-      brain("maintenance", "brain.navigation.maintenance"),
-      brain("bootstrap", "brain.navigation.discovery"),
-      brain("calibration", "brain.navigation.confidence"),
-      brain("notes", "brain.navigation.notes"),
+      brain("runs"),
+      brain("observations"),
+      brain("interest"),
+      brain("maintenance"),
+      brain("bootstrap"),
+      brain("calibration"),
+      brain("notes"),
     ],
   },
   {
@@ -67,12 +68,7 @@ export function debugNavigation(experimental, tab, cognitionTab, lab = { brain: 
     label: group.key === "brain" && !(experimental && lab.brain) ? t("brain.navigation.timeline") : t(group.labelKey),
     items: group.items.filter((item) => !item.experimental || (experimental && lab[item.feature] === true)).map((item) => ({ ...item, label: t(item.labelKey) })),
   })).filter((group) => group.items.length);
-  const requested = cognitionTab === "memory" ? "notes" : cognitionTab === "loops" ? "knowledge" : cognitionTab === "scheduled" ? "runs" : cognitionTab || "overview";
-  const section = GROUPS.some((group) =>
-    group.items.some((item) => item.key === `brain/${requested}`),
-  )
-    ? requested
-    : "overview";
+  const section = resolveSection(cognitionTab);
   const key = tab === "brain" ? `brain/${section}` : tab;
   const active =
     groups.find((group) => group.items.some((item) => item.key === key)) ??
@@ -172,5 +168,10 @@ export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTa
         </nav>
       </details>
     </div>`}
+    ${brainVisible && html`<nav class="brain-shortcuts" aria-label=${t("brain.navigation.brain")}>
+      ${viewGroups.map((group) => html`<div key=${group.label}>${group.items.map((item) => html`<a key=${item.key}
+        href=${`/portal/debug/${item.key}`} aria-current=${item.key === key ? "page" : undefined}
+        onClick=${(event) => follow(event, item.key)}>${item.label}</a>`)}</div>`)}
+    </nav>`}
   </header>`;
 }
