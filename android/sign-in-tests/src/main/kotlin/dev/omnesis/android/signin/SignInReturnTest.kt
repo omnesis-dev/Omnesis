@@ -70,7 +70,7 @@ class SignInReturnTest {
     }
 
     private fun assertAdded() {
-        phone.see("Example Files ($ACCOUNT) added.", Phone.LONG_MS)
+        phone.see("Connected as $ACCOUNT", Phone.LONG_MS)
         phone.seeNoTab()
     }
 
@@ -106,10 +106,10 @@ class SignInReturnTest {
     fun decliningSaysSoAndCanBeTriedAgain() {
         phone.tap(OPEN)
         phone.tapOnPage("Decline")
-        phone.see("You declined the sign-in", Phone.LONG_MS)
+        phone.see("Sign-in cancelled", Phone.LONG_MS)
         phone.seeNoTab()
         phone.shot("declined")
-        phone.tap("Sign in again")
+        phone.tap("Try again")
         phone.tap(OPEN)
         phone.tapOnPage("Approve")
         assertAdded()
@@ -119,7 +119,7 @@ class SignInReturnTest {
     private fun approveThroughThePage() {
         phone.tapOnPage("Approve")
         // Chrome may hold the way back to the app until it is tapped.
-        if (phone.look(By.pkg(APP).textContains("added."), 10_000) == null) {
+        if (phone.look(By.pkg(APP).textContains("Connected as"), 10_000) == null) {
             phone.shot("page-route-waiting")
             phone.tap(By.pkg(CHROME).text("open Omnesis"))
         }
@@ -139,8 +139,8 @@ class SignInReturnTest {
         phone.tap(OPEN)
         phone.seeConsent()
         phone.leavePage()
-        phone.tap("Didn’t come back by itself?")
-        phone.tapInList("Sign in another way")
+        phone.tap("It did not come back?")
+        phone.tapInList("Omnesis sign-in page")
         phone.seeConsent()
         assertTrue("the address is still held", runCatching { ask("/") }.isFailure)
         approveThroughThePage()
@@ -190,11 +190,13 @@ class SignInReturnTest {
         phone.tap(OPEN)
         phone.copyAddressOf("Approve")
         phone.leavePage()
-        phone.tap("Didn’t come back by itself?")
+        phone.tap("It did not come back?")
+        phone.tapInList("Paste it yourself")
         phone.paste()
-        phone.see(By.pkg(APP).textStartsWith("http://localhost:$PORT/"))
+        // The list of ways shows the start of the same address.
+        phone.see(By.pkg(APP).clazz("android.widget.EditText").textStartsWith("http://localhost:$PORT/"))
         phone.shot("pasted")
-        phone.tap("Submit code")
+        phone.tap("Continue")
         assertAdded()
     }
 

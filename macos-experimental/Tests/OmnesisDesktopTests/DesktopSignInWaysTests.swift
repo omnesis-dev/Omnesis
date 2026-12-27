@@ -79,7 +79,7 @@ final class DesktopSignInWaysTests: XCTestCase {
         await flow.begin()
         try await wait { flow.auth?.pendingChallenge != nil }
         XCTAssertTrue(flow.hasAnotherWay)
-        await flow.signInAnotherWay()
+        try await flow.signIn(without: XCTUnwrap(flow.otherWay))
         try await wait { flow.auth?.pendingChallenge?.challenge.via == "gateway" }
         XCTAssertFalse(flow.hasAnotherWay)
         XCTAssertEqual((script.started[1]["returns"] as? [String: Any])?["skip"] as? [String], ["way-1"])
@@ -111,7 +111,7 @@ final class DesktopSignInWaysTests: XCTestCase {
             let taken = await hold()
             XCTAssertNil(taken, "The app listens on the address")
             try browseWithoutYielding(late)
-            await flow.signInAnotherWay()
+            try await flow.signIn(without: XCTUnwrap(flow.otherWay))
             try await wait { flow.auth?.pendingChallenge?.challenge.via == "page" }
             let holder = await hold()
             XCTAssertNotNil(holder, "The address is free")
@@ -121,9 +121,86 @@ final class DesktopSignInWaysTests: XCTestCase {
             XCTAssertEqual(script.paths.filter { $0.hasSuffix("/cancel") }, ["/admin/auth-flows/flow-1/cancel"])
             XCTAssertEqual(broughtForward, 0)
             XCTAssertFalse(flow.signInReturned)
-            XCTAssertNil(flow.refusedInBrowser)
+            XCTAssertNil(flow.browserRefusal)
             await flow.cancel()
         }
+    }
+
+    func testPickingAWayStartsOverWithoutTheOthers() async throws {
+        let script = WaysScript()
+        var listed = Self.challenge("page", otherWay: ["way-1"])
+        listed["ways"] = [
+            ["via": "gateway", "address": Self.usual, "skip": ["way-1", "way-3"]],
+            ["via": "page", "address": Self.other, "skip": ["way-2", "way-3"], "current": true],
+        ]
+        var picked = Self.challenge("gateway", otherWay: nil)
+        picked["ways"] = listed["ways"]
+        script.challenges = [listed, picked]
+        let (flow, close) = try flow(script)
+        defer { close() }
+        await flow.begin()
+        try await wait { flow.returnWays.count == 2 }
+        await flow.signIn(without: flow.returnWays[0].skip)
+        try await wait { flow.auth?.pendingChallenge?.challenge.via == "gateway" }
+        XCTAssertTrue(flow.opensNextPage)
+        XCTAssertTrue(flow.hasAnotherWay, "The list stays, though the library names no next way")
+        XCTAssertNil(flow.otherWay)
+        XCTAssertEqual((script.started[1]["returns"] as? [String: Any])?["skip"] as? [String], ["way-1", "way-3"])
+        XCTAssertTrue(script.paths.contains("/admin/auth-flows/flow-1/cancel"))
+        await flow.cancel()
+    }
+
+    func testARefusedAccessKeyIsEnteredAgainOnItsFieldsAndTheSignInStartsOver() async throws {
+        for repairs in [false, true] {
+            let script = WaysScript()
+            script.ending = #"{"state":"error","errorMessage":"Invented doesn’t know this key","errorDetail":{"code":"credential-rejected","remedy":"Copy it again."}}"#
+            let (flow, close) = try flow(
+                script, credentials: credentials(addresses: Self.usual, options: [Self.usual]), repairs: repairs
+            )
+            defer { close() }
+            await flow.begin()
+            if flow.needsCredentials {
+                flow.credentials["token"] = "mistyped"
+                await flow.continueCredentials()
+            }
+            try await wait { flow.error != nil }
+            XCTAssertEqual(flow.error, "Invented doesn’t know this key. Copy it again.")
+            let recovery = SourceSetupRecovery(flow: flow)
+            XCTAssertEqual(recovery.primary?.label, "Enter them again")
+            XCTAssertNil(recovery.secondary)
+
+            await flow.reviewCredentials()
+            XCTAssertTrue(flow.needsCredentials)
+            XCTAssertEqual(flow.credentialsStep, flow.descriptor.credentials?.wizard?.steps.count, "Straight to the fields")
+            let starts = script.started.count
+            script.ending = nil
+            script.challenges = [Self.challenge("gateway", otherWay: nil)]
+            flow.credentials["token"] = "invented"
+            await flow.continueCredentials()
+            try await wait { flow.auth?.pendingChallenge != nil }
+            XCTAssertEqual((script.saved?["fields"] as? [String: String])?["token"], "invented")
+            XCTAssertEqual(script.started.count, starts + 1)
+            await flow.cancel()
+        }
+    }
+
+    func testACancelledSignInIsSaidPlainlyAndCanBeTriedAgain() async throws {
+        let script = WaysScript()
+        script.ending = #"{"state":"error","errorMessage":"access_denied","errorDetail":{"code":"denied","remedy":"Ask your administrator."}}"#
+        let (flow, close) = try flow(script)
+        defer { close() }
+        await flow.begin()
+        try await wait { flow.error != nil }
+        XCTAssertEqual(flow.error, "Nothing was connected.")
+        let recovery = SourceSetupRecovery(flow: flow)
+        XCTAssertEqual(recovery.title, "Sign-in cancelled")
+        XCTAssertEqual(recovery.primary?.label, "Try again")
+        XCTAssertNil(recovery.secondary)
+        script.ending = nil
+        script.challenges = [Self.challenge("gateway", otherWay: nil)]
+        await flow.retry()
+        try await wait { flow.auth?.pendingChallenge != nil }
+        await flow.cancel()
     }
 
     func testNewReturnAddressesDoNotInterruptASignIn() async throws {
@@ -283,7 +360,7 @@ final class DesktopSignInWaysTests: XCTestCase {
         )
     }
 
-    private func flow(_ script: WaysScript, credentials: String = "") throws -> (DesktopSourceFlow, () -> Void) {
+    private func flow(_ script: WaysScript, credentials: String = "", repairs: Bool = false) throws -> (DesktopSourceFlow, () -> Void) {
         script.setDescriptor(credentials: credentials)
         let text = script.descriptor
         WaysURLProtocol.script = script
@@ -295,7 +372,8 @@ final class DesktopSignInWaysTests: XCTestCase {
         ))
         let flow = try DesktopSourceFlow(
             descriptor: JSONDecoder().decode(DesktopDescriptor.self, from: Data(text.utf8)),
-            api: DesktopAPI(connection: connection, sessionOverride: session)
+            api: DesktopAPI(connection: connection, sessionOverride: session),
+            accountId: repairs ? "fictional-account" : nil
         )
         flow.bringForward = {}
         return (flow, {
@@ -320,6 +398,7 @@ private final class WaysScript: @unchecked Sendable {
     private var scripted: [[String: Any]] = []
     private var described = ""
     private var completed = false
+    private var ended: String?
     /// The accounts a completed sign-in covers.
     var accounts: [String] = []
 
@@ -339,6 +418,12 @@ private final class WaysScript: @unchecked Sendable {
     var isCompleted: Bool {
         get { lock.withLock { completed } }
         set { lock.withLock { completed = newValue } }
+    }
+
+    /// The report of a sign-in that ended with an error.
+    var ending: String? {
+        get { lock.withLock { ended } }
+        set { lock.withLock { ended = newValue } }
     }
 
     /// None left means that the sign-in is being completed.
@@ -386,6 +471,7 @@ private final class WaysScript: @unchecked Sendable {
                     let ids = accounts.map { "\"\($0)\"" }.joined(separator: ",")
                     return #"{"state":"completed","resolvedAccountIds":[\#(ids)]}"#
                 }
+                if let ended { return ended }
                 guard !scripted.isEmpty else { return #"{"state":"completing"}"# }
                 let challenge = scripted[min(starts, scripted.count) - 1]
                 let record: [String: Any] = [

@@ -1799,8 +1799,7 @@
     <string name="add_source_sign_in_covers">Diese Anmeldung umfasst %1$s noch nicht hinzugefügte %2$s-Konten. Wählen Sie die hinzuzufügenden aus.</string>
     <string name="add_source_already_list">Bereits hinzugefügt: %1$s</string>
     <string name="add_source_connect_different">Anderes %1$s-Konto verwenden</string>
-    <string name="add_source_added_title">%1$s hinzugefügt.</string>
-    <string name="add_source_added_tail">Die Synchronisierung beginnt in Kürze.</string>
+    <string name="add_source_added_title">%1$s hinzugefügt</string>
     <string name="add_source_joined_title">%1$s liest jetzt %2$s.</string>
     <string name="add_source_updated_title">Einstellungen auf %1$s geändert.</string>
     <string name="add_source_updated_tail">Sie gelten ab der nächsten Synchronisierung.</string>
@@ -1828,16 +1827,10 @@
     <string name="add_source_scan_with">Scannen Sie diesen Code mit %1$s</string>
     <string name="add_source_linked_devices">Öffnen Sie %1$s auf Ihrem Telefon und nutzen Sie die Einstellung für verknüpfte Geräte.</string>
     <string name="add_source_loopback_machine">der Computer, der diese Quelle liest</string>
-    <string name="add_source_loopback_title">Schließen Sie diese Anmeldung auf %1$s ab</string>
     <string name="add_source_copy_link">Link kopieren</string>
     <string name="add_source_link_copied">Link kopiert. Öffnen Sie ihn auf dem anderen Rechner.</string>
-    <string name="add_source_continue_here">Trotzdem hier fortfahren</string>
-    <string name="add_source_continue_here_open">Die letzte Seite wird in diesem Browser nicht geladen. Kopieren Sie dann ihre Adresse und öffnen Sie sie in einem Browser auf %1$s.</string>
-    <string name="add_source_continue_here_paste">Die letzte Seite wird in diesem Browser nicht geladen. Kopieren Sie dann ihre Adresse und fügen Sie sie unten ein oder öffnen Sie sie in einem Browser auf %1$s.</string>
-    <string name="add_source_open_here">Anmeldeseite hier öffnen</string>
-    <string name="add_source_paste_label">Adresse der letzten Seite oder der darin enthaltene Code</string>
-    <string name="add_source_paste_placeholder">https://…?code=… — oder nur den Code</string>
-    <string name="add_source_submit_code">Code senden</string>
+    <string name="add_source_paste_label">Adresse der letzten Seite</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">Wird gesendet…</string>
     <string name="add_source_code_submitted">Code gesendet. Anmeldung wird abgeschlossen …</string>
     <string name="add_source_code_already">Diese Anmeldung hat ihren Code bereits. Sie müssen nichts mehr einfügen.</string>
@@ -1879,7 +1872,7 @@
     <string name="add_source_all_added">Alle auf %2$s gefundenen %1$s-Konten sind bereits hinzugefügt.</string>
     <string name="add_source_adding">Quelle wird hinzugefügt…</string>
     <string name="add_source_checking">Wird geprüft…</string>
-    <string name="add_source_renewed_tail">Die zugehörigen Quellen laufen mit der nächsten Synchronisierung weiter.</string>
+    <string name="add_source_renewed_tail">Die Anmeldung wurde erneuert.</string>
     <string name="add_source_refused_member_paused">Bereits auf %1$s eingerichtet, aber pausiert. Setzen Sie sie unter „Quellen“ fort.</string>
     <string name="add_source_refused_member">Bereits auf %1$s eingerichtet.</string>
     <string name="add_source_refused_paused">Auf %1$s pausiert. Setzen Sie sie unter „Quellen“ fort, bevor Sie sie zu %2$s hinzufügen.</string>
@@ -1895,7 +1888,6 @@
     <string name="add_source_open_sign_in">Anmeldeseite öffnen</string>
     <string name="add_source_return_here">Kehren Sie danach hierher zurück. Dieser Bildschirm geht von selbst weiter.</string>
     <string name="add_source_comes_back">Wenn Sie sich angemeldet haben, bringt dieses Telefon Sie hierher zurück.</string>
-    <string name="add_source_declined">Sie haben die Anmeldung abgelehnt, daher wurde nichts verbunden.</string>
     <string name="add_source_refused_by_provider">Der Anbieter hat die Anmeldung beendet, ohne Zugriff zu gewähren.</string>
     <string name="sign_in_page_done_title">Zurück zu Omnesis</string>
     <string name="sign_in_page_done">Omnesis hat die Anmeldung erhalten und schließt sie ab. Sie können diese Seite schließen.</string>
@@ -1903,7 +1895,6 @@
     <string name="sign_in_page_refused">Es wurde nichts verbunden. Sie können diese Seite schließen und zu Omnesis zurückkehren.</string>
     <string name="add_source_loopback_screen_waits">Die letzte Seite dieser Anmeldung lädt nur auf %1$s. Öffnen Sie diesen Link dort in einem beliebigen Browser. Dieser Bildschirm wartet weiter und geht von selbst weiter.</string>
     <string name="add_source_loopback_waiting">Warten auf die Anmeldung auf %1$s…</string>
-    <string name="add_source_share_link">Link teilen</string>
     <string name="add_source_share_code">Code teilen</string>
     <string name="add_source_qr_same_phone">Wenn die App zum Scannen auf diesem Telefon ist, teilen Sie den Code auf einen anderen Bildschirm und scannen Sie ihn dort.</string>
     <string name="add_source_unsupported_step">Diese App kann diesen Anmeldeschritt nicht anzeigen. Aktualisieren Sie die App und melden Sie sich dann erneut an.</string>
@@ -1914,7 +1905,6 @@
     <string name="add_source_wrong_account">Sie haben sich als %1$s angemeldet, aber diese Quelle gehört zu %2$s. Melden Sie sich erneut an und wählen Sie dieses Konto.</string>
     <string name="add_source_scope_missing">Dieses Telefon darf keine Quellen verwalten.</string>
     <string name="add_source_empty_body">Fügen Sie hier Ihre erste Quelle hinzu.</string>
-    <string name="add_source_use_different_creds">Zugangsdaten ändern</string>
     <string name="source_admin_details">Details</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">Falls bei der Ausführung jedes Gerät seine eigenen Daten hat, wird gelöscht, was dieses Gerät gesendet hat.</string>
@@ -1926,9 +1916,24 @@
     <string name="add_source_connect_computer">Computer verbinden</string>
     <string name="add_source_more_sources">Weitere Quellen</string>
     <string name="add_source_move_instead">Auf einen anderen Computer verschieben</string>
-    <string name="add_source_not_back">Nicht automatisch zurückgekehrt?</string>
-    <string name="add_source_other_way">Anders anmelden</string>
-    <string name="add_source_other_way_body">Wenn sich die Seite nicht öffnet oder der Anbieter die Anmeldung ablehnt, versuchen Sie es anders.</string>
+    <string name="add_source_not_back">Nicht zurückgekehrt?</string>
+    <string name="add_source_other_way">Anderen Weg versuchen</string>
+    <string name="add_source_ways_title">Wählen Sie einen anderen Weg, auf dem die Anmeldung zurückkommt.</string>
+    <string name="add_source_ways_title_elsewhere">Wählen Sie, auf welchem Weg die Anmeldung zurückkommt.</string>
+    <string name="add_source_way_gateway">Ihr Gateway</string>
+    <string name="add_source_way_page">Omnesis-Anmeldeseite</string>
+    <string name="add_source_way_phone">Dieses Telefon</string>
+    <string name="add_source_way_passed_over">Letztes Mal übersprungen</string>
+    <string name="add_source_paste_yourself">Selbst einfügen</string>
+    <string name="add_source_paste_yourself_body">Schließen Sie die Anmeldung in einem beliebigen Browser ab und fügen Sie dann die Adresse der letzten Seite ein.</string>
+    <string name="add_source_open_in_browser">Im Browser öffnen</string>
+    <string name="add_source_awaiting_return">Warten auf die Anmeldung. Wenn Sie die Seite geschlossen haben, öffnen Sie sie erneut.</string>
+    <string name="add_source_connected_as">Verbunden als %1$s. Omnesis liest die Daten jetzt.</string>
+    <string name="add_source_reading_now">Omnesis liest die Daten jetzt.</string>
+    <string name="add_source_already_connected">%1$s war bereits verbunden.</string>
+    <string name="add_source_cancelled_title">Anmeldung abgebrochen</string>
+    <string name="add_source_cancelled_body">Es wurde nichts verbunden.</string>
+    <string name="add_source_enter_again">Erneut eingeben</string>
     <string name="add_source_now_shared">Ein weiterer Computer kann jetzt %1$s lesen.</string>
     <string name="source_detail_sync_now">Jetzt synchronisieren</string>
     <string name="source_detail_recent_items">Letzte Einträge</string>

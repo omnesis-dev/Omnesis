@@ -59,4 +59,23 @@ final class SourceCredentialsSpecTests: XCTestCase {
             XCTAssertEqual(spec.text(of: spec.wizard.steps[0], with: spec.defaults), "Paste `https://a.example.com/cb`.")
         }
     }
+
+    func testValuesOnTheirOwnLinesAreTakenOutOfTheProse() {
+        let text = "Add every address:\n`https://a.example.com/cb`\n`https://b.example.com/cb`\n\nThen **Save**, as `Example`."
+        XCTAssertEqual(SourceCredentialsSpec.parts(of: text), [
+            .prose("Add every address:"),
+            .values(["https://a.example.com/cb", "https://b.example.com/cb"]),
+            .prose("Then **Save**, as `Example`."),
+        ])
+        for prose in ["Paste `a` and `b`.", "`a` and `b`", "```\na\n```", "``"] {
+            XCTAssertEqual(SourceCredentialsSpec.parts(of: prose), [.prose(prose)], prose)
+        }
+        XCTAssertEqual(SourceCredentialsSpec.parts(of: "\n"), [])
+    }
+
+    func testAnAddressToCopyIsNeverALink() {
+        let sentence = "Paste `http://localhost:3999/callback` under **Return addresses**."
+        XCTAssertEqual(MarkdownCopyContent.values(in: sentence), ["http://localhost:3999/callback"])
+        XCTAssertTrue(MarkdownCopyContent.inline(sentence).runs.allSatisfy { $0.link == nil })
+    }
 }

@@ -199,11 +199,23 @@ enum AddSourceCopy {
     }
 
     static func addedTitle(_ name: String) -> String {
-        String(format: NSLocalizedString("%@ added.", comment: ""), name)
+        String(format: NSLocalizedString("%@ added", comment: ""), name)
     }
 
-    static var addedTail: String {
-        NSLocalizedString("It starts syncing shortly.", comment: "")
+    static func connectedAs(_ account: String) -> String {
+        String(format: NSLocalizedString("Connected as %@. Omnesis is reading it now.", comment: ""), account)
+    }
+
+    static var isReading: String {
+        NSLocalizedString("Omnesis is reading it now.", comment: "")
+    }
+
+    static func alreadyConnected(_ account: String) -> String {
+        String(format: NSLocalizedString("%@ was already connected.", comment: ""), account)
+    }
+
+    static var signInRenewed: String {
+        NSLocalizedString("Its sign-in was renewed.", comment: "")
     }
 
     static func joinedTitle(_ device: String, _ name: String) -> String {
@@ -301,8 +313,8 @@ extension AddSourceCopy {
         NSLocalizedString("Waiting for the provider…", comment: "")
     }
 
-    static func completeProvider(_ provider: String) -> String {
-        String(format: NSLocalizedString("Complete %@ sign-in to continue.", comment: ""), provider)
+    static func signInTo(_ provider: String) -> String {
+        String(format: NSLocalizedString("Sign in to %@", comment: ""), provider)
     }
 
     static func scanWith(_ provider: String) -> String {
@@ -321,56 +333,28 @@ extension AddSourceCopy {
         NSLocalizedString("the computer that reads this source", comment: "")
     }
 
-    static func loopbackTitle(_ machine: String) -> String {
-        String(format: NSLocalizedString("Finish this sign-in on %@", comment: ""), machine)
-    }
-
     static var copyLink: String {
         NSLocalizedString("Copy link", comment: "")
+    }
+
+    static var copyValue: String {
+        NSLocalizedString("Copy", comment: "")
+    }
+
+    static var copied: String {
+        NSLocalizedString("Copied", comment: "")
     }
 
     static var linkCopied: String {
         NSLocalizedString("Link copied. Open it on the other computer.", comment: "")
     }
 
-    static var continueHere: String {
-        NSLocalizedString("Continue here anyway", comment: "")
-    }
-
-    static func continueHereOpen(_ machine: String) -> String {
-        String(
-            format: NSLocalizedString(
-                "The last page will not load in this browser. When you reach it, copy its address and open it in a browser on %@.",
-                comment: ""
-            ),
-            machine
-        )
-    }
-
-    static func continueHerePaste(_ machine: String) -> String {
-        String(
-            format: NSLocalizedString(
-                "The last page will not load in this browser. When you reach it, copy its address, then paste it below or open it in a browser on %@.",
-                comment: ""
-            ),
-            machine
-        )
-    }
-
-    static var openHere: String {
-        NSLocalizedString("Open the sign-in page here", comment: "")
-    }
-
     static var pasteLabel: String {
-        NSLocalizedString("Address of the last page, or the code in it", comment: "")
+        NSLocalizedString("Address of the last page", comment: "")
     }
 
     static var pastePlaceholder: String {
-        NSLocalizedString("https://…?code=… — or just the code", comment: "")
-    }
-
-    static var submitCode: String {
-        NSLocalizedString("Submit code", comment: "")
+        NSLocalizedString("https://…?code=…", comment: "")
     }
 
     static var submitting: String {
@@ -531,7 +515,7 @@ extension AddSourceCopy {
     }
 
     static var notBack: String {
-        NSLocalizedString("Didn’t come back by itself?", comment: "")
+        NSLocalizedString("It did not come back?", comment: "")
     }
 
     static var phoneSourcesTitle: String {
@@ -567,10 +551,6 @@ extension AddSourceCopy {
 
     static var checking: String {
         NSLocalizedString("Checking…", comment: "")
-    }
-
-    static var renewedTail: String {
-        NSLocalizedString("Its sources continue at the next sync.", comment: "")
     }
 
     static func refusedMemberPaused(_ device: String) -> String {
@@ -660,10 +640,6 @@ extension AddSourceCopy {
         String(format: NSLocalizedString("Waiting for the sign-in on %@…", comment: ""), machine)
     }
 
-    static var shareLink: String {
-        NSLocalizedString("Share link", comment: "")
-    }
-
     static var shareCode: String {
         NSLocalizedString("Share the code", comment: "")
     }
@@ -714,10 +690,6 @@ extension AddSourceCopy {
         NSLocalizedString("Add your first source from here.", comment: "")
     }
 
-    static var useDifferentCreds: String {
-        NSLocalizedString("Change the credentials", comment: "")
-    }
-
     // MARK: - Signing in on this phone
 
     static var pageOpensHere: String {
@@ -728,12 +700,50 @@ extension AddSourceCopy {
         NSLocalizedString("The page was closed before the sign-in came back. You can open it again.", comment: "")
     }
 
-    static var anotherWay: String {
-        NSLocalizedString("Sign in another way", comment: "")
+    /// Stands over the ways a sign-in can come back, before anything went wrong.
+    static var waysToChoose: String {
+        NSLocalizedString("Choose how the sign-in comes back.", comment: "")
     }
 
-    static var anotherWayWhen: String {
-        NSLocalizedString("If the page does not open, or the provider refuses the sign-in, try another way.", comment: "")
+    /// Stands over the same ways for a sign-in that did not come back.
+    static var waysTitle: String {
+        NSLocalizedString("Choose another way for the sign-in to come back.", comment: "")
+    }
+
+    static var wayPassedOver: String {
+        NSLocalizedString("Skipped last time", comment: "")
+    }
+
+    static var wayGateway: String {
+        NSLocalizedString("Your gateway", comment: "")
+    }
+
+    static var wayPage: String {
+        NSLocalizedString("Omnesis sign-in page", comment: "")
+    }
+
+    static var wayPhone: String {
+        NSLocalizedString("This iPhone", comment: "")
+    }
+
+    static var wayTablet: String {
+        NSLocalizedString("This iPad", comment: "")
+    }
+
+    static var wayOther: String {
+        NSLocalizedString("Try another way", comment: "")
+    }
+
+    static var wayPaste: String {
+        NSLocalizedString("Paste it yourself", comment: "")
+    }
+
+    static var wayPasteDetail: String {
+        NSLocalizedString("Finish in any browser, then paste the last page’s address.", comment: "")
+    }
+
+    static var lastPageBlank: String {
+        NSLocalizedString("The last page may not load. Its address is all you need.", comment: "")
     }
 
     static var openAgain: String {
@@ -744,8 +754,16 @@ extension AddSourceCopy {
         NSLocalizedString("Open in your browser", comment: "")
     }
 
-    static var signInDeclined: String {
-        NSLocalizedString("You declined the sign-in, so nothing was connected.", comment: "")
+    static var declinedTitle: String {
+        NSLocalizedString("Sign-in cancelled", comment: "")
+    }
+
+    static var declinedText: String {
+        NSLocalizedString("Nothing was connected.", comment: "")
+    }
+
+    static var enterAgain: String {
+        NSLocalizedString("Enter them again", comment: "")
     }
 
     static var signInRefused: String {

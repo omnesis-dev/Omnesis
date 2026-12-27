@@ -11,6 +11,7 @@ import dev.omnesis.android.transport.sourcesetup.SignInRecord
 import dev.omnesis.android.transport.sourcesetup.SignInRequest
 import dev.omnesis.android.transport.sourcesetup.SignInReturn
 import dev.omnesis.android.transport.sourcesetup.SignInStep
+import dev.omnesis.android.transport.sourcesetup.SignInWay
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,12 +38,12 @@ class SignInReturnFlowTest {
 
     private val gatewayUrl = "https://accounts.example.com/authorize?state=s-1&redirect_uri=https%3A%2F%2Fgateway.example.org%2Foauth%2Fcallback"
 
-    private fun page(via: String, page: String? = null, url: String = this.url, otherWay: List<String>? = null, catchable: Boolean = true) = Result.success(
+    private fun page(via: String, page: String? = null, url: String = this.url, otherWay: List<String>? = null, catchable: Boolean = true, ways: List<SignInWay> = emptyList()) = Result.success(
         SignInRecord(
             "awaiting",
             pendingChallenge = SignInRecord.Pending(
                 "q",
-                SignInChallenge("redirect", "Sign in", url = url, via = via, page = page, otherWay = otherWay, catchable = catchable),
+                SignInChallenge("redirect", "Sign in", url = url, via = via, page = page, otherWay = otherWay, catchable = catchable, ways = ways),
                 expectsAnswer = true,
             ),
         ),
@@ -141,7 +142,11 @@ class SignInReturnFlowTest {
 
     @Test
     fun `a refusal stops the sign-in and says whose it was`() = runTest {
-        for ((denied, reason) in listOf(true to R.string.add_source_declined, false to R.string.add_source_refused_by_provider)) {
+        val problems = mapOf(
+            true to SignInProblem(words(R.string.add_source_cancelled_title), isDeclined = true),
+            false to SignInProblem(words(R.string.add_source_refused_by_provider)),
+        )
+        for ((denied, problem) in problems) {
             gateway.calls.clear()
             gateway.signInRequests.clear()
             val run = started()
@@ -149,7 +154,7 @@ class SignInReturnFlowTest {
             // The gateway forgets a sign-in that was cancelled.
             gateway.failures = mapOf("read" to GatewayException.NotFound())
             bring(SignInReturn.Refused(denied))
-            assertEquals(SourceSignIn.Outcome.Failed(SignInProblem(words(reason))), run.await())
+            assertEquals(SourceSignIn.Outcome.Failed(problem), run.await())
             runCurrent()
             assertTrue((if (denied) "cancel flow-1 denied" else "cancel flow-1 failed") in gateway.calls)
             gateway.failures = emptyMap()
@@ -225,6 +230,56 @@ class SignInReturnFlowTest {
         signIn.goAnotherWay()
         runCurrent()
         assertEquals(3, gateway.signInRequests.size)
+        signIn.cancel()
+    }
+
+    /** The ways of a sign-in on [current], as the gateway lists them each time. */
+    private fun ways(current: SignInWay.Kind) = listOf(
+        SignInWay(SignInWay.Kind.LOOPBACK, "http://localhost:3103/oauth2callback", listOf("gateway", "page")),
+        SignInWay(SignInWay.Kind.GATEWAY, "https://gateway.example.org/oauth/callback", listOf("localhost", "page")),
+        SignInWay(SignInWay.Kind.PAGE, signInPage, listOf("localhost", "gateway")),
+    ).map { it.copy(isCurrent = it.kind == current) }
+
+    @Test
+    fun `a way picked from the list starts the sign-in over on it, and opens it`() = runTest {
+        gateway.records = listOf(page("loopback", otherWay = listOf("localhost"), ways = ways(SignInWay.Kind.LOOPBACK)))
+        started()
+        browse()
+        signIn.isInFront()
+        assertTrue(signIn.isAwaitingReturn)
+        val listed = (signIn.step as SignInStep.Page).ways
+        signIn.goThrough(listed[0])
+        runCurrent()
+        assertEquals("the way in use is not started again", 1, gateway.signInRequests.size)
+        gateway.whileStarting = { gateway.records = listOf(page("page", signInPage, ways = ways(SignInWay.Kind.PAGE))) }
+        signIn.goThrough(listed[2])
+        assertFalse(signIn.isAwaitingReturn)
+        assertNull(browser.comeBackWith)
+        runCurrent()
+        assertTrue("cancel flow-1" in gateway.calls)
+        assertEquals(listOf("localhost", "gateway"), gateway.signInRequests.last().returns.skip)
+        assertTrue(signIn.opening!!.address.startsWith("https://signin.example.org/start#"))
+        gateway.whileStarting = { gateway.records = listOf(page("loopback", ways = ways(SignInWay.Kind.LOOPBACK))) }
+        signIn.goThrough((signIn.step as SignInStep.Page).ways[0])
+        runCurrent()
+        assertEquals("every way stays open to be picked", listOf("gateway", "page"), gateway.signInRequests.last().returns.skip)
+        assertNotNull(browser.comeBackWith)
+        signIn.cancel()
+    }
+
+    @Test
+    fun `a picked address that is taken leaves the list for the collector's computer`() = runTest {
+        gateway.records = listOf(page("page", signInPage, ways = ways(SignInWay.Kind.PAGE)))
+        started()
+        assertTrue(signIn.catchesLoopback)
+        browser.isAddressTaken = true
+        gateway.whileStarting = { gateway.records = listOf(page("loopback", ways = ways(SignInWay.Kind.LOOPBACK))) }
+        signIn.goThrough((signIn.step as SignInStep.Page).ways[0])
+        runCurrent()
+        assertEquals(2, gateway.signInRequests.size)
+        assertFalse(signIn.comesBack)
+        assertFalse(signIn.catchesLoopback)
+        assertEquals(3, (signIn.step as SignInStep.Page).ways.size)
         signIn.cancel()
     }
 

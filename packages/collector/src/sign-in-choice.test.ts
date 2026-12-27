@@ -51,7 +51,7 @@ test("credentials saved without a list leave the choice to the provider", async 
 
 test("a gateway that says nothing about the browser gets localhost", async () => {
   await save({ return_addresses: `${LOCALHOST} ${HOME_RETURN} ${PAGE}` });
-  expect(await chooseSignInReturn(spec, undefined, dir)).toEqual({ returnTo: { via: "loopback" } });
+  expect((await chooseSignInReturn(spec, undefined, dir))?.returnTo).toEqual({ via: "loopback" });
 });
 
 test("an address turned down goes last next time, and the credentials are kept", async () => {
@@ -93,9 +93,12 @@ test("an address another program holds on this computer is left for the next way
   const caught: ReturnOptions = { ...elsewhere, localhost: "caught" };
   try {
     await save({ return_addresses: `${held} ${HOME_RETURN}` });
-    expect(await chooseSignInReturn(busy, caught, dir)).toEqual({
-      returnTo: { via: "gateway", redirectUri: HOME_RETURN },
-    });
+    const choice = await chooseSignInReturn(busy, caught, dir);
+    expect(choice?.returnTo).toEqual({ via: "gateway", redirectUri: HOME_RETURN });
+    expect(choice?.ways).toMatchObject([
+      { via: "loopback", address: held },
+      { via: "gateway", address: HOME_RETURN, current: true },
+    ]);
     // With nowhere else to go, the provider says what is wrong.
     await save({ return_addresses: held });
     expect((await chooseSignInReturn(busy, caught, dir))?.returnTo.via).toBe("loopback");

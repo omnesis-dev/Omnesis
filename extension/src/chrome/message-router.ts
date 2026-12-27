@@ -6,7 +6,7 @@ import {
   normalizeCaptureDomain,
 } from "@omnesis/provider-web/capture-policy";
 import { MAX_CAPTURE_URL_CHARS } from "../capture/lifecycle.js";
-import { normalizeGatewayUrl } from "../push/pairing.js";
+import { normalizeGatewayUrl, PairingOutcomeUnknownError } from "../push/pairing.js";
 import { normalizeProfileLabel } from "./storage.js";
 import { isScreenshotInViewMessage } from "./screenshot-check.js";
 import {
@@ -211,7 +211,11 @@ function runDetached(task: Promise<unknown>): void {
 }
 
 function failureAck(error: unknown): PairingStateAck {
-  return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  return {
+    ok: false,
+    reason: error instanceof Error ? error.message : String(error),
+    ...(error instanceof PairingOutcomeUnknownError ? { unanswered: true } : {}),
+  };
 }
 
 function isObjectWithType(value: unknown, type: string): boolean {

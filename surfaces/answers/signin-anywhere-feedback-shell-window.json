@@ -1,0 +1,6 @@
+{
+  "journeys": ["shell/window"],
+  "notNeeded": {
+    "macos": "Only the type of the shared copy field changed: its label can be left out. The window is as it was."
+  }
+}

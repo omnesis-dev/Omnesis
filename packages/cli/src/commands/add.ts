@@ -23,6 +23,7 @@ import {
   fetchCredentialsStatus,
   isSameHostAsCollector,
   collectCredentialFields,
+  reenterCredentials,
   runCredentialsWizard,
   saveProviderCredentials,
 } from "../credentials-wizard.js";
@@ -1850,6 +1851,14 @@ async function addSingleSource(sourceArg: string, ctx: AddContext, deps: AddDeps
           descriptor.id,
         );
         if (!recovered) throw new CliError("", EXIT_USER_ERROR);
+        outcome = await runAuthFlowDetailed(ctx, descriptor.id, params, flowOptions);
+      }
+      while (
+        outcome.credentialRejected &&
+        interactive &&
+        descriptor.credentials &&
+        (await reenterCredentials(ctx.deviceId, descriptor.credentials.fileKey))
+      ) {
         outcome = await runAuthFlowDetailed(ctx, descriptor.id, params, flowOptions);
       }
       if (!outcome.accountIds && flowOptions.credentials) {

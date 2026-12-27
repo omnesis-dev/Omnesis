@@ -104,7 +104,7 @@ struct SourceSetupView: View {
 
     private var title: String {
         let name = flow.descriptor.name
-        if flow.complete { return "\(name) is connected" }
+        if flow.complete { return flow.addedAccounts.isEmpty ? "\(name) is connected" : "\(name) added" }
         if flow.movingSource != nil { return "Move \(name)" }
         if flow.isRepair { return "Sign in to \(name) again" }
         return "Connect \(name)"
@@ -217,17 +217,10 @@ struct SourceSetupView: View {
     }
 
     private var completed: some View {
-        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.regular) {
-            DesktopStatusCard(
-                kind: .ready,
-                title: flow.keptPausedAfterMove ? "Moved and still paused" : "Collecting now",
-                message: flow.keptPausedAfterMove
-                    ? "Resume it from Sources when you’re ready."
-                    : "New items appear in your library as Omnesis reads them."
-            ) {
-                Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-            }.accessibilityIdentifier("source-setup-added")
-        }
+        let outcome = SourceSetupOutcome(flow: flow, sources: store.sources)
+        return DesktopStatusCard(kind: .ready, title: outcome.title, message: outcome.message) {
+            Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+        }.accessibilityIdentifier("source-setup-added")
     }
 
     // MARK: - Failure
@@ -235,8 +228,8 @@ struct SourceSetupView: View {
     private var failure: some View {
         let recovery = SourceSetupRecovery(flow: flow)
         return VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
-            DesktopStatusCard(kind: .failed, title: recovery.title, message: nil)
-                .accessibilityIdentifier("source-auth-attention")
+            DesktopStatusCard(kind: flow.wasCancelled ? .off : .failed, title: recovery.title, message: nil)
+                .accessibilityIdentifier(flow.wasCancelled ? "source-auth-cancelled" : "source-auth-attention")
                 .accessibilityLabel(recovery.title)
             Text(flow.error ?? "").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -245,7 +238,7 @@ struct SourceSetupView: View {
                 if let primary = recovery.primary { recoveryButton(primary, primary: true) }
                 if let secondary = recovery.secondary { recoveryButton(secondary, primary: false) }
                 Spacer()
-                if flow.auth != nil {
+                if flow.auth != nil, !flow.wasCancelled {
                     Button("Cancel sign-in") { Task { await flow.cancel() } }.buttonStyle(DesktopButtonStyle())
                         .accessibilityIdentifier("source-cancel-sign-in")
                 }
@@ -258,7 +251,7 @@ struct SourceSetupView: View {
             Task {
                 switch action {
                 case .signIn: await flow.retry()
-                case .credentials: await flow.reviewCredentials()
+                case .credentials, .refusedCredentials: await flow.reviewCredentials()
                 case .registration: await flow.add()
                 case .anotherAccount: await flow.authenticateAnotherAccount()
                 }
@@ -272,12 +265,13 @@ struct SourceSetupView: View {
 /// What a failed setup step offers: at most one primary fix and one quieter alternative.
 struct SourceSetupRecovery {
     enum Action: Equatable {
-        case signIn, credentials, registration, anotherAccount
+        case signIn, credentials, refusedCredentials, registration, anotherAccount
 
         var label: String {
             switch self {
             case .signIn: "Try again"
             case .credentials: "Check your access key"
+            case .refusedCredentials: "Enter them again"
             case .registration: "Try again"
             case .anotherAccount: "Use another account"
             }
@@ -286,7 +280,7 @@ struct SourceSetupRecovery {
         var identifier: String {
             switch self {
             case .signIn: "source-recovery-sign-in"
-            case .credentials: "source-recovery-credentials"
+            case .credentials, .refusedCredentials: "source-recovery-credentials"
             case .registration: "source-recovery-registration"
             case .anotherAccount: "source-recovery-account"
             }
@@ -298,6 +292,12 @@ struct SourceSetupRecovery {
     let secondary: Action?
 
     @MainActor init(flow: DesktopSourceFlow) {
+        if flow.wasCancelled || flow.accessKeyWasRefused {
+            title = flow.wasCancelled ? "Sign-in cancelled" : "Sign-in didn’t finish"
+            primary = flow.wasCancelled ? .signIn : .refusedCredentials
+            secondary = nil
+            return
+        }
         let failedSignIn = flow.auth?.state == "error"
         var offered: [Action] = []
         if !flow.needsDescriptorReview {
@@ -322,19 +322,29 @@ struct SourceSignInStep: View {
     @State private var openedAt: Date?
     /// The browser has had long enough to come back and has not: its redirect most likely failed.
     @State private var redirectStalled = false
-    /// The person asked for the way to finish without the browser coming back.
-    @State private var showingPaste = false
+    /// The person asked for the other ways for the sign-in to come back.
+    @State private var showingWays = false
+    /// The person chose to paste the address of the last page.
+    @State private var pasting = false
 
     /// How long a sign-in that should finish by itself may take before the step offers to take the
     /// link from the browser's address bar instead.
     static let redirectPatience: Duration = .seconds(60)
 
-    init(flow: DesktopSourceFlow, auth: AuthSnapshot, openedAt: Date? = nil, redirectStalled: Bool = false, showingPaste: Bool = false) {
+    init(
+        flow: DesktopSourceFlow,
+        auth: AuthSnapshot,
+        openedAt: Date? = nil,
+        redirectStalled: Bool = false,
+        showingWays: Bool = false,
+        pasting: Bool = false
+    ) {
         self.flow = flow
         self.auth = auth
         _openedAt = State(initialValue: openedAt)
         _redirectStalled = State(initialValue: redirectStalled)
-        _showingPaste = State(initialValue: showingPaste)
+        _showingWays = State(initialValue: showingWays)
+        _pasting = State(initialValue: pasting)
     }
 
     var body: some View {
@@ -350,7 +360,7 @@ struct SourceSignInStep: View {
             guard openedAt != nil, !redirectStalled else { return }
             do { try await Task.sleep(for: Self.redirectPatience) } catch { return }
             redirectStalled = true
-            if flow.hasAnotherWay { showingPaste = true }
+            if flow.hasAnotherWay { showingWays = true }
         }
         .task(id: auth.pendingChallenge?.id) {
             guard flow.opensNextPage, let pending = auth.pendingChallenge else { return }
@@ -390,15 +400,14 @@ struct SourceSignInStep: View {
     /// A browser sign-in that comes back by itself: one button, then a quiet wait that moves on when
     /// the browser returns. When another computer collects this source, this Mac listens for the
     /// browser on its behalf; a sign-in it cannot listen for is handed to that computer instead. The
-    /// link from the browser's address bar is asked for only when the browser cannot return here or
-    /// plainly did not.
+    /// other ways to finish are listed only when the browser cannot return here or did not.
     @ViewBuilder private func redirectView(_ pending: AuthSnapshot.Pending, url: URL) -> some View {
         let challenge = pending.challenge
         let provider = flow.descriptor.provider?.name ?? flow.descriptor.name
         let catches = catches(pending, url: url)
         let elsewhere = endsElsewhere(pending, url: url)
-        let another = flow.hasAnotherWay
-        let askForLink = pending.expectsAnswer && !catches && (elsewhere || (redirectStalled && !another))
+        let helps = !elsewhere && openedAt != nil && (catches || flow.hasAnotherWay)
+        let listed = elsewhere || (helps && showingWays)
         SourceFieldGroup {
             Text(challenge.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
             if let instructions = challenge.instructions {
@@ -416,30 +425,28 @@ struct SourceSignInStep: View {
                 .accessibilityIdentifier("source-auth-open")
             } else {
                 waiting("Waiting for you to finish signing in with \(provider) in your browser…")
-                reopen(url)
+                if !(listed && pasting) { reopen(url) }
             }
         }
-        if catches || another, !elsewhere, openedAt != nil {
-            quietPaste(accepts: pending.expectsAnswer) { addressField }
+        if helps {
+            Button("It did not come back?") { showingWays.toggle() }.buttonStyle(.link)
+                .accessibilityIdentifier("source-auth-paste-instead")
         }
-        if elsewhere || askForLink {
+        if listed {
+            let comesBackHere = challenge.catchable == true && !elsewhere
+            returnList(url, localhost: comesBackHere ? "This Mac" : computerName, accepts: pending.expectsAnswer)
+        }
+        if redirectStalled, pending.expectsAnswer, !elsewhere, !helps {
             SourceFieldGroup {
-                Text(elsewhere ? "Continue here anyway" : "Did your browser show an error page?")
-                    .font(DesktopDesignTokens.Typography.body.weight(.semibold))
-                Text(elsewhere
-                    ? "The last page won’t load in this Mac’s browser. When you reach it, copy its address\(askForLink ? ", then paste it here or open it" : " and open it") in a browser on \(computerName)."
-                    :
-                    "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.")
-                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if elsewhere {
-                    Button("Open the sign-in page on this Mac") { open(url) }.buttonStyle(.link)
-                        .accessibilityIdentifier("source-auth-open")
-                }
-                if askForLink { addressField }
+                Text("Did your browser show an error page?").font(DesktopDesignTokens.Typography.body.weight(.semibold))
+                Text(
+                    "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here."
+                )
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                addressField
             }
         }
-        if elsewhere, another { anotherWay }
     }
 
     /// Whether this Mac listens for the end of the sign-in at `url`.
@@ -452,13 +459,18 @@ struct SourceSignInStep: View {
         pending.challenge.via == "loopback" && flow.deviceId != flow.api.connection.collectorDeviceId && !catches(pending, url: url)
     }
 
-    private var anotherWay: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("If the page does not open, or the provider refuses the sign-in, try another way.")
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Sign in another way") { Task { await flow.signInAnotherWay() } }.buttonStyle(.link).disabled(flow.busy)
-                .accessibilityIdentifier("source-auth-other-way")
+    /// The ways for the sign-in to come back. Pasting brings its own button for the page, since the sign-in
+    /// then ends in whichever browser the person likes.
+    @ViewBuilder private func returnList(_ url: URL, localhost: String, accepts: Bool) -> some View {
+        let options = SourceReturnOption.list(
+            ways: flow.returnWays, otherWay: flow.otherWay, localhost: localhost, acceptsPaste: accepts
+        )
+        if !options.isEmpty {
+            SourceReturnList(options: options, pasting: $pasting, startOver: { ways in Task { await flow.signIn(without: ways) } }) {
+                Button { open(url) } label: { Label("Open the sign-in page", systemImage: "arrow.up.forward.app") }
+                    .buttonStyle(DesktopButtonStyle()).accessibilityIdentifier("source-auth-open")
+                addressField
+            }.disabled(flow.busy)
         }
     }
 
@@ -467,28 +479,10 @@ struct SourceSignInStep: View {
             .accessibilityIdentifier("source-auth-reopen")
     }
 
-    /// The way out when this Mac waits for the browser and it does not come back, folded away until
-    /// someone looks for it.
-    @ViewBuilder private func quietPaste(accepts: Bool, @ViewBuilder _ field: @escaping () -> some View) -> some View {
-        Button("It didn’t come back?") { showingPaste.toggle() }.buttonStyle(.link)
-            .accessibilityIdentifier("source-auth-paste-instead")
-        if showingPaste, accepts {
-            SourceFieldGroup {
-                Text(
-                    "Copy the whole address of the last page from your browser’s address bar, even if that page didn’t load, and paste it here."
-                )
-                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                field()
-            }
-        }
-        if showingPaste, flow.hasAnotherWay { anotherWay }
-    }
-
     /// A sign-in whose last page only loads on the computer that collects this source: the link goes
     /// there, and this step moves on by itself once it is done.
     @ViewBuilder private func handOver(_ url: URL) -> some View {
-        Label("Finish this sign-in on \(computerName)", systemImage: "exclamationmark.triangle.fill")
+        Label("Sign in on \(computerName)", systemImage: "exclamationmark.triangle.fill")
             .font(DesktopDesignTokens.Typography.body.weight(.semibold)).foregroundStyle(DesktopTheme.warning)
         Text("The last page of this sign-in only loads on \(computerName). Open this link in any browser there.")
             .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
@@ -506,9 +500,9 @@ struct SourceSignInStep: View {
 
     @ViewBuilder private var addressField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Address of that page").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
-            SecureField("Address of that page", text: binding("url")).textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Address of that page").accessibilityIdentifier("source-auth-answer")
+            Text("Address of the last page").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+            SecureField("Address of the last page", text: binding("url")).textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Address of the last page").accessibilityIdentifier("source-auth-answer")
         }
         HStack {
             Spacer()
@@ -556,7 +550,7 @@ struct SourceSignInStep: View {
                 SourceParameterField(param: param, value: binding(param.name), allowsFilePicker: false)
             }
             if pending.expectsAnswer, challenge.kind == "code" || challenge.kind == "redirect" {
-                let label = challenge.kind == "code" ? "Confirmation code" : "Address of the page your browser shows"
+                let label = challenge.kind == "code" ? "Confirmation code" : "Address of the last page"
                 VStack(alignment: .leading, spacing: 6) {
                     Text(label).font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                     SecureField(label, text: binding(challenge.kind == "code" ? "code" : "url"))
@@ -588,9 +582,9 @@ struct SourceSignInStep: View {
                 if let data = auth.qrData { QRCodeView(payload: data) }
                 if flow.descriptor.acceptsAuthCode == true {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Link from your browser or confirmation code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
+                        Text("Address of the last page, or the code").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                             .accessibilityIdentifier("source-legacy-auth-answer-label")
-                        SecureField("Link from your browser or confirmation code", text: binding("code"))
+                        SecureField("Address of the last page, or the code", text: binding("code"))
                             .textFieldStyle(.roundedBorder).accessibilityIdentifier("source-legacy-auth-answer")
                     }
                 }

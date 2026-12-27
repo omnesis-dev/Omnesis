@@ -316,7 +316,9 @@ export const sources = {
   "sources.add.connectDifferent": "+ Connect a different {name} account",
 
   "sources.add.doneAddedTitle": "{name} added.",
-  "sources.add.doneAddedTail": "Sync will run on the next cycle.",
+  "sources.add.doneAddedTail": "Omnesis is reading it now.",
+  "sources.add.doneConnectedAs": "Connected as {account}.",
+  "sources.add.doneRenewed": "{account} was already connected. Its sign-in was renewed.",
   "sources.add.doneJoinedTitle": "{device} joined {id}",
   "sources.add.doneJoinedMembers": " ({count} members). ",
   "sources.add.doneJoinedReauth": " If it needs a sign-in, reauth it from the Sources page.",

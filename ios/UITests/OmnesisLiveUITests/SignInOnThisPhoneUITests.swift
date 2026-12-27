@@ -90,11 +90,11 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         openExampleFiles()
         openPage()
         tapLink("Decline")
-        let declined = app.staticTexts["You declined the sign-in, so nothing was connected."]
+        let declined = element(containing: "Sign-in cancelled")
         XCTAssertTrue(declined.waitForExistence(timeout: Self.patience), "the app does not say that the sign-in was declined")
         shoot("declined")
         XCTAssertFalse(try hasSource())
-        tap(app.buttons["Sign in again"], "Sign in again", opening: pageButton)
+        tap(app.buttons["Try again"], "Try again", opening: pageButton)
         openPage()
         tapLink("Approve")
         waitForAccount()
@@ -165,11 +165,11 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         openPage()
         closePage()
         let code = try approvedAddress()
-        tap(app.buttons["Didn’t come back by itself?"], "the paste box's line")
+        XCTAssertFalse(app.textFields.firstMatch.exists, "the paste box is there before it is asked for")
+        tapWay("Paste it yourself")
+        XCTAssertFalse(app.buttons["Open again"].exists, "two buttons open the page")
         let field = app.textFields.firstMatch
-        for _ in 0 ..< 3 where !(field.exists && field.isHittable) {
-            app.swipeUp()
-        }
+        reach(field)
         tap(field, "the paste box")
         field.typeText(code)
         shoot("paste")
@@ -256,6 +256,21 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         XCTAssertTrue(link("Approve").waitForExistence(timeout: Self.patience), "the provider's page never appeared")
     }
 
+    /// Opens the help for a sign-in that did not come back, and taps one of its rows.
+    private func tapWay(_ name: String) {
+        tap(app.buttons["It did not come back?"], "the help's line")
+        let way = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+        reach(way)
+        shoot("ways")
+        tap(way, name)
+    }
+
+    private func reach(_ element: XCUIElement) {
+        for _ in 0 ..< 4 where !(element.waitForExistence(timeout: 2) && element.isHittable) {
+            app.swipeUp()
+        }
+    }
+
     /// The system sheet's own button, whose name differs between iOS versions.
     private func closePage() {
         for name in ["Cancel", "Close", "Done"] {
@@ -289,7 +304,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
 
     private func waitForAccount() {
         XCTAssertTrue(
-            element(containing: "Example Files (\(Self.account)) added.").waitForExistence(timeout: Self.patience),
+            element(containing: "Connected as \(Self.account)").waitForExistence(timeout: Self.patience),
             "the app does not say that the account was added:\n\(app.debugDescription)"
         )
     }

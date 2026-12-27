@@ -283,4 +283,14 @@ final class AddSourceWireTests: XCTestCase {
         XCTAssertNil(SourceSetupGuide.webAddress("http://store.example.com"))
         XCTAssertNil(SourceSetupGuide.webAddress("https://user@store.example.com"))
     }
+
+    /// The gateway hears of it first when the sign-in ends there.
+    func testASignInDeclinedAtTheGatewaySaysTheSameAsOneDeclinedHere() {
+        var record = SignInRecord(state: "error")
+        record.errorMessage = "The provider refused."
+        record.errorDetail = .init(code: "denied")
+        XCTAssertEqual(SourceSignIn.Problem(record), .declined)
+        XCTAssertEqual(SourceSignIn.Problem.declined.message, "Sign-in cancelled")
+        XCTAssertEqual(SourceSignIn.Problem.declined.remedy, "Nothing was connected.")
+    }
 }

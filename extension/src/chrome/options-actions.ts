@@ -11,6 +11,9 @@ interface PairingActions {
   send: (message: OptionsToSwMessage) => Promise<unknown>;
 }
 
+/** The gateway did not answer a pairing, rather than refuse it. */
+export class GatewayUnansweredError extends Error {}
+
 /** Request host access, then ask the worker to redeem and atomically commit a pair. */
 export async function commitBrowserPairing(
   rawGatewayUrl: string,
@@ -28,6 +31,7 @@ export async function commitBrowserPairing(
     pairingCode,
     profileLabel,
   })) as PairingStateAck | undefined;
+  if (ack && !ack.ok && ack.unanswered) throw new GatewayUnansweredError(ack.reason);
   if (!ack?.ok) throw new Error(ack?.reason ?? et("chrome.actions.couldNotSavePairing"));
   return ack.warning ?? null;
 }

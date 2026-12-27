@@ -73,7 +73,10 @@ class AddSourceFlowTest {
         assertEquals(listOf("me"), gateway.added.single().accountIds)
         assertEquals("mail", gateway.signInRequests.single().sourceType)
         assertNull(gateway.signInRequests.single().accountId)
-        assertEquals(words(R.string.add_source_added_title, "Example Mail (me)"), flow.report.lines.single().title)
+        assertEquals(
+            AddSourceReport.Line(words(R.string.add_source_added_title, "Example Mail"), words(R.string.add_source_connected_as, "me")),
+            flow.report.lines.single(),
+        )
         assertEquals(1, changes)
     }
 
@@ -99,7 +102,10 @@ class AddSourceFlowTest {
         settle()
         assertTrue("finish studio example me" in gateway.calls)
         assertTrue(gateway.added.isEmpty())
-        assertFalse(flow.report.lines.single().isRefusal)
+        assertEquals(
+            AddSourceReport.Line(words(R.string.add_source_already_connected, "me"), words(R.string.add_source_renewed_tail)),
+            flow.report.lines.single(),
+        )
     }
 
     @Test
@@ -315,9 +321,86 @@ class AddSourceFlowTest {
         val detail = SignInRecord.Failure("rate-limited", remedy = "Wait before trying again.", retryAfterMs = 120_000.0)
         gateway.records = listOf(Result.success(SignInRecord("error", errorMessage = "Too many attempts", errorDetail = detail)))
         val problem = (signIn(gateway).run(request, acceptsAuthCode = false) as SourceSignIn.Outcome.Failed).problem
+        assertFalse(problem.isDeclined)
         assertEquals("Wait before trying again.", problem.remedy)
         assertEquals(words(R.string.add_source_wait_minutes, 2), problem.wait)
         assertFalse(problem.areCredentialsRejected)
+    }
+
+    @Test
+    fun `a sign-in the person declined is told apart from one that failed`() = runTest {
+        val gateway = ScriptedSetupGateway()
+        gateway.records = listOf(Result.success(SignInRecord("error", errorMessage = "access_denied", errorDetail = SignInRecord.Failure("denied"))))
+        val problem = (signIn(gateway).run(request, acceptsAuthCode = false) as SourceSignIn.Outcome.Failed).problem
+        assertTrue(problem.isDeclined)
+    }
+
+    private val rejected = Result.success(
+        SignInRecord("error", errorMessage = "Wrong client secret", errorDetail = SignInRecord.Failure("credential-rejected")),
+    )
+
+    private val app = SourceCredentialsSpec(
+        fileKey = "example-app",
+        required = true,
+        fields = listOf(
+            SourceCredentialsSpec.Field("secret", "Client secret", secret = true),
+            SourceCredentialsSpec.Field(
+                "domain", "Domain", hidden = true, defaultValue = "g.example.org",
+                options = listOf("g.example.org", "localhost").map { SourceFormField.Option(it, it) },
+            ),
+        ),
+        steps = listOf(SourceCredentialsSpec.Step("Create the app", "Enter `g.example.org`.", choose = "domain")),
+    )
+
+    @Test
+    fun `refused credentials are entered again on their fields, and the sign-in starts again`() = runTest {
+        val gateway = gateway(offer.copy(credentials = app))
+        gateway.credentials = listOf(SourceCredentialsEntry("example-app", "Example", configured = false, spec = app))
+        gateway.records = listOf(rejected)
+        val flow = flow(gateway)
+        flow.start()
+        settle()
+        assertFalse((flow.stage as AddSourceFlow.Stage.Credentials).ask.opensOnFields)
+        flow.submitCredentials(mapOf("secret" to "wrong", "domain" to "localhost"))
+        settle()
+        assertTrue((flow.stage as AddSourceFlow.Stage.SignInFailed).problem.areCredentialsRejected)
+        flow.changeCredentials()
+        settle()
+        val ask = (flow.stage as AddSourceFlow.Stage.Credentials).ask
+        assertTrue(ask.opensOnFields)
+        assertEquals("what was picked in the guide is kept, what was typed is not", mapOf("domain" to "localhost"), ask.choices)
+        gateway.records = listOf(finished("me"))
+        flow.submitCredentials(ask.spec.filled(mapOf("secret" to "right"), ask.choices))
+        settle()
+        assertTrue("save example-app domain=localhost,secret=right" in gateway.calls)
+        assertEquals(2, gateway.signInRequests.size)
+        assertEquals(1, flow.report.lines.size)
+    }
+
+    @Test
+    fun `the first page alone says what the source is`() = runTest {
+        val gateway = gateway(offer.copy(credentials = app))
+        gateway.credentials = listOf(SourceCredentialsEntry("example-app", "Example", configured = false, spec = app))
+        gateway.records = listOf(rejected)
+        val flow = flow(gateway)
+        assertTrue(flow.introducesSource)
+        flow.start()
+        settle()
+        assertTrue(flow.stage is AddSourceFlow.Stage.Credentials)
+        assertTrue(flow.introducesSource)
+        flow.submitCredentials(mapOf("secret" to "wrong"))
+        settle()
+        assertTrue(flow.stage is AddSourceFlow.Stage.SignInFailed)
+        assertFalse(flow.introducesSource)
+        flow.changeCredentials()
+        settle()
+        assertTrue(flow.stage is AddSourceFlow.Stage.Credentials)
+        assertFalse("the same page, come back to", flow.introducesSource)
+        gateway.records = listOf(finished("me"))
+        flow.submitCredentials(mapOf("secret" to "right"))
+        settle()
+        assertTrue(flow.stage is AddSourceFlow.Stage.Done)
+        assertFalse(flow.introducesSource)
     }
 
     @Test
@@ -357,6 +440,41 @@ class AddSourceFlowTest {
         assertTrue(flow.stage is SignInAgainFlow.Stage.Done)
         assertEquals("me", gateway.signInRequests.single().accountId)
         assertTrue("finish studio example me" in gateway.calls)
+    }
+
+    @Test
+    fun `refused credentials are entered again when signing in again too`() = runTest {
+        val gateway = gateway(offer.copy(credentials = app))
+        gateway.credentials = listOf(SourceCredentialsEntry("example-app", "Example", configured = true, spec = app))
+        gateway.records = listOf(rejected)
+        val flow = again(gateway)
+        flow.start()
+        settle()
+        assertTrue((flow.stage as SignInAgainFlow.Stage.SignInFailed).problem.areCredentialsRejected)
+        flow.changeCredentials()
+        settle()
+        assertTrue((flow.stage as SignInAgainFlow.Stage.Credentials).ask.opensOnFields)
+        gateway.records = listOf(finished("me"))
+        flow.submitCredentials(mapOf("secret" to "right"))
+        settle()
+        assertTrue("save example-app secret=right" in gateway.calls)
+        assertTrue(flow.stage is SignInAgainFlow.Stage.Done)
+        assertTrue("finish studio example me" in gateway.calls)
+    }
+
+    @Test
+    fun `values that stand on a line of their own are set apart from a guide's text`() {
+        val body = "Add **every** address:\n  • `http://localhost:1/cb`\n`https://g.example.org/cb`\n\nThen use `x` here.\n  • Redirect URI: `y`"
+        assertEquals(
+            listOf(
+                GuidePart.Prose("Add **every** address:"),
+                GuidePart.Values(listOf(GuidePart.Value("http://localhost:1/cb"), GuidePart.Value("https://g.example.org/cb"))),
+                GuidePart.Prose("Then use `x` here."),
+                GuidePart.Values(listOf(GuidePart.Value("y", "Redirect URI"))),
+            ),
+            guideParts(body),
+        )
+        assertEquals(listOf(GuidePart.Prose("One.\n\nTwo.")), guideParts("One.\n\nTwo."))
     }
 
     @Test

@@ -21,14 +21,14 @@ struct CredentialsWizardView: View {
         ask: CredentialsAsk,
         isSaving: Bool,
         problem: String?,
-        startingAt page: Int = -1,
+        startingAt page: Int? = nil,
         onSubmit: @escaping ([String: String]) -> Void
     ) {
         self.ask = ask
         self.isSaving = isSaving
         self.problem = problem
         self.onSubmit = onSubmit
-        _page = State(initialValue: page)
+        _page = State(initialValue: page ?? (ask.opensOnFields ? ask.spec.wizard.steps.count : -1))
         _values = State(initialValue: ask.spec.defaults)
     }
 
@@ -76,19 +76,22 @@ struct CredentialsWizardView: View {
             .font(.footnote)
             .foregroundStyle(Theme.textSecondary)
         SignInStepHeading(title: step.title, instructions: nil)
+        // The instructions are about this page, so it comes before them.
+        if let address = step.url, SignInAddress.isWebPage(address), let url = URL(string: address) {
+            Button(AddSourceCopy.credsOpenPage) { openURL(url) }.buttonStyle(GroupedSecondaryButtonStyle())
+        }
         if let field = ask.spec.choice(on: step) {
             AddSourceGroup([field]) { field in
                 CredentialsChoiceMenu(label: field.label, options: field.options, value: value(of: field))
             }
         }
-        MarkdownView(
-            text: ask.spec.text(of: step, with: values),
-            bodySize: 15,
-            copyValues: true,
-            copyFont: .systemFont(ofSize: 15)
-        )
-        if let address = step.url, SignInAddress.isWebPage(address), let url = URL(string: address) {
-            Button(AddSourceCopy.credsOpenPage) { openURL(url) }.buttonStyle(GroupedSecondaryButtonStyle())
+        ForEach(Array(SourceCredentialsSpec.parts(of: ask.spec.text(of: step, with: values)).enumerated()), id: \.offset) { _, part in
+            switch part {
+            case .prose(let text):
+                MarkdownView(text: text, bodySize: 15, copyValues: true, copyFont: .systemFont(ofSize: 15))
+            case .values(let values):
+                AddSourceGroup(values, id: \.self) { CopyableValueRow(value: $0) }
+            }
         }
         Button(AddSourceCopy.proceed) { page += 1 }.buttonStyle(GroupedConfirmButtonStyle())
         backButton
@@ -137,6 +140,45 @@ struct CredentialsWizardView: View {
         problems = ask.spec.problems(in: values)
         guard problems.isEmpty else { return }
         onSubmit(ask.spec.answers(from: values))
+    }
+}
+
+/// A value to paste elsewhere. The whole row copies it.
+private struct CopyableValueRow: View {
+    let value: String
+    @State private var copies = 0
+    @State private var isCopied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = value
+            isCopied = true
+            copies += 1
+            UIAccessibility.post(notification: .announcement, argument: AddSourceCopy.copied)
+        } label: {
+            HStack(spacing: Theme.Spacing.md) {
+                Text(value)
+                    .font(.subheadline.monospaced())
+                    .foregroundStyle(Theme.textPrimary)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: isCopied ? "checkmark" : "square.on.square")
+                    .foregroundStyle(isCopied ? Theme.success : Theme.accent)
+                    .frame(width: 24)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(value)
+        .accessibilityHint(AddSourceCopy.copyValue)
+        .task(id: copies) {
+            guard isCopied else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled {
+                isCopied = false
+            }
+        }
     }
 }
 

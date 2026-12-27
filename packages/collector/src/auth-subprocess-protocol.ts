@@ -13,7 +13,12 @@
  * union and returns null on shape mismatch so the consumer can log + drop
  * a malformed line instead of forwarding ghost events to the gateway.
  */
-import { isAuthErrorCode, type AuthErrorCode, type SignInReturnTo } from "@omnesis/core";
+import {
+  isAuthErrorCode,
+  type AuthErrorCode,
+  type ReturnWay,
+  type SignInReturnTo,
+} from "@omnesis/core";
 import { z } from "zod";
 import type { ConnectionState, WireChallenge } from "@omnesis/source-sdk";
 
@@ -93,6 +98,16 @@ const widgetEvent = z.object({
 // the portal would render a link to `undefined`.
 const challengeCommon = { title: z.string().min(1), instructions: z.string().optional() };
 
+const returnWays: z.ZodType<ReturnWay[]> = z.array(
+  z.object({
+    via: z.enum(["loopback", "gateway", "page"]),
+    address: z.string().min(1),
+    skip: z.array(z.string()),
+    current: z.boolean().optional(),
+    passedOver: z.boolean().optional(),
+  }),
+);
+
 const wireChallenge = z.discriminatedUnion("kind", [
   z.object({
     ...challengeCommon,
@@ -106,6 +121,7 @@ const wireChallenge = z.discriminatedUnion("kind", [
     } satisfies { [K in Extract<WireChallenge, { kind: "redirect" }>["via"]]: K }),
     page: z.string().optional(),
     otherWay: z.array(z.string()).optional(),
+    ways: returnWays.optional(),
     expiresAt: z.string().optional(),
   }),
   z.object({
@@ -242,6 +258,8 @@ export type AuthSubprocessInbound =
       // and what a client sends to try the next way.
       returnTo?: SignInReturnTo;
       otherWay?: string[];
+      // Every way it could end, for a client to list.
+      ways?: ReturnWay[];
       // Which challenge kinds the client that started this flow can draw.
       // Omitted uses legacy capabilities; an empty list means none.
       renders?: string[];
@@ -286,6 +304,7 @@ const initMessage = z.object({
     ])
     .optional(),
   otherWay: z.array(z.string()).optional(),
+  ways: returnWays.optional(),
 });
 
 const codeMessage = z.object({

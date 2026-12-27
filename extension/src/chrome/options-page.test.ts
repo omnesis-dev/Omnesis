@@ -542,20 +542,28 @@ describe("options — staged connection and capture setup", () => {
     expect(options.chrome.sent("pair-browser")[0]).toEqual(options.chrome.sent("pair-browser")[1]);
   });
 
-  it("offers Tailscale guidance for its hostname and keeps the code available after failure", async () => {
+  it("offers Tailscale guidance once its hostname did not answer, and keeps the code available", async () => {
+    let ack: Record<string, unknown> = { ok: false, reason: "Pairing failed: invalid code" };
     const options = openOptions({}, (chrome) => {
       chrome.hostPermission = false;
-      chrome.respond = policyResponder([], () => ({ ok: false, reason: "Connection failed" }));
+      chrome.respond = policyResponder([], () => ack);
     });
     await vi.waitFor(() => expect(options.$("pair-form").style.display).toBe("block"));
     expect(options.$("tailscale-guidance").hidden).toBe(true);
     manualConnection(options, "https://gateway.tail-example.ts.net:7600");
     await waitForStatus(options, "Choose your capture settings to finish connecting.");
-    expect(options.$("tailscale-guidance").hidden).toBe(false);
-    expect(options.$("tailscale-guidance").textContent).toContain("For a private gateway");
+    expect(options.$("tailscale-guidance").hidden).toBe(true);
     readyForCapture(options);
+    await waitForStatus(options, "Could not start capture: Pairing failed: invalid code");
+    expect(options.$("tailscale-guidance").hidden).toBe(true);
+    ack = { ok: false, reason: "Connection failed", unanswered: true };
+    await vi.waitFor(() =>
+      expect((options.$("capture-start") as HTMLButtonElement).disabled).toBe(false),
+    );
+    submit(options, options.$("capture-setup-form"));
     await waitForStatus(options, "Could not start capture: Connection failed");
     expect(options.$("tailscale-guidance").hidden).toBe(false);
+    expect(options.$("tailscale-guidance").textContent).toContain("For a private gateway");
     expect(options.input("pairing-code").value).toBe(approved.pairingCode);
     await vi.waitFor(() =>
       expect((options.$("setup-back") as HTMLButtonElement).disabled).toBe(false),

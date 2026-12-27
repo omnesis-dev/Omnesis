@@ -64,7 +64,11 @@ internal fun AddSourceFlowContent(
     onPair: () -> Unit,
 ) {
     SetupPage {
-        FlowHeader(flow.offer)
+        when {
+            flow.introducesSource -> Introduction(flow.offer)
+            // A sign-in has a title of its own.
+            flow.stage !is AddSourceFlow.Stage.SigningIn -> SourceHeading(flow.offer, flow.offer.name)
+        }
         when (val stage = flow.stage) {
             is AddSourceFlow.Stage.Working -> SetupWorking(stage.text.text())
             is AddSourceFlow.Stage.Guide -> SetupGuide(stage.guide, onPair)
@@ -97,7 +101,7 @@ internal fun AddSourceFlowContent(
                 stage.ask, flow.isSavingCredentials, flow.credentialsProblem, onSubmit = flow::submitCredentials,
             )
             is AddSourceFlow.Stage.SigningIn -> {
-                SignInStepContent(stage.signIn, flow.offer.provider.name, flow.device?.name, flow.offer.widgetOrigins, widgetHost)
+                SignInStepContent(stage.signIn, flow.offer, flow.offer.name, flow.offer.provider.name, flow.device?.name, widgetHost)
                 SetupQuietButton(stringResource(R.string.add_source_cancel), color = OmTheme.colors.textSecondary, onClick = onLeave)
             }
             is AddSourceFlow.Stage.SignInFailed ->
@@ -118,8 +122,9 @@ internal fun SetupPage(content: @Composable () -> Unit) {
     ) { content() }
 }
 
+/** What the source is. */
 @Composable
-private fun FlowHeader(offer: SourceOffer) {
+private fun Introduction(offer: SourceOffer) {
     val c = OmTheme.colors
     Row(Modifier.padding(bottom = OmSpacing.sm), horizontalArrangement = Arrangement.spacedBy(OmSpacing.md)) {
         OfferIcon(offer, size = 36.dp)

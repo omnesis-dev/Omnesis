@@ -562,11 +562,11 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("Did your browser show an error page?", in: hosting))
         }
         try await render("source-sign-in-elsewhere", host: "studio") { hosting in
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-open", in: hosting))
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-answer", in: hosting))
-            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-auth-copy-link", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finish this sign-in on", in: hosting))
-            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Continue here anyway", in: hosting))
+            let shown = Set(try DesktopAccessibilityDriver.elements(in: hosting).compactMap { $0.accessibilityIdentifier() })
+            XCTAssertTrue(shown.isSuperset(of: ["source-auth-copy-link", "source-auth-paste"]))
+            XCTAssertTrue(shown.isDisjoint(with: ["source-auth-open", "source-auth-answer"]), "Pasting is a choice of its own")
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign in on", in: hosting))
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Paste it yourself", in: hosting))
         }
     }
 
@@ -579,11 +579,15 @@ final class DesktopSourcesPageTests: XCTestCase {
             AuthSnapshot.self,
             #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","instructions":"Sign in and approve the access Omnesis asks for.","url":"https://accounts.example.com/authorize?state=s&redirect_uri=http%3A%2F%2Flocalhost%3A38518%2Fcb","via":"loopback","catchable":true}}}"#
         )
-        let states: [(name: String, openedAt: Date?, paste: Bool, shown: Set<String>)] = [
-            ("start", nil, false, ["source-auth-open"]),
-            ("waiting", Date(), false, ["source-auth-waiting", "source-auth-reopen", "source-auth-paste-instead"]),
-            ("paste", Date(), true, [
-                "source-auth-waiting", "source-auth-reopen", "source-auth-paste-instead", "source-auth-answer", "source-auth-submit",
+        let states: [(name: String, openedAt: Date?, ways: Bool, paste: Bool, shown: Set<String>)] = [
+            ("start", nil, false, false, ["source-auth-open"]),
+            ("waiting", Date(), false, false, ["source-auth-waiting", "source-auth-reopen", "source-auth-paste-instead"]),
+            ("ways", Date(), true, false, [
+                "source-auth-waiting", "source-auth-reopen", "source-auth-paste-instead", "source-auth-paste",
+            ]),
+            ("paste", Date(), true, true, [
+                "source-auth-waiting", "source-auth-paste-instead", "source-auth-paste", "source-auth-open", "source-auth-answer",
+                "source-auth-submit",
             ]),
         ]
         for state in states {
@@ -592,15 +596,15 @@ final class DesktopSourcesPageTests: XCTestCase {
             try await DesktopSnapshotRenderer.render(
                 NavigationStack {
                     VStack(alignment: .leading, spacing: 16) {
-                        SourceSignInStep(flow: flow, auth: auth, openedAt: state.openedAt, showingPaste: state.paste)
+                        SourceSignInStep(flow: flow, auth: auth, openedAt: state.openedAt, showingWays: state.ways, pasting: state.paste)
                     }.frame(width: 600).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }.environment(store),
                 name: "source-sign-in-here-\(state.name)",
-                size: CGSize(width: 700, height: 420)
+                size: CGSize(width: 700, height: 560)
             ) { hosting in
                 let shown = try DesktopAccessibilityDriver.elements(in: hosting).compactMap { $0.accessibilityIdentifier() }
                 XCTAssertEqual(Set(shown.filter { $0.hasPrefix("source-auth-") }), state.shown, state.name)
-                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Finish this sign-in on", in: hosting))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Sign in on", in: hosting))
             }
         }
     }
@@ -610,7 +614,7 @@ final class DesktopSourcesPageTests: XCTestCase {
         defer { library.close() }
         let store = await store(library.api)
         let mail = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
-        for (name, via, paste, offered) in [
+        for (name, via, ways, offered) in [
             ("waiting", "gateway", false, false), ("stuck", "gateway", true, true), ("elsewhere", "loopback", false, true),
         ] {
             let auth = try decode(
@@ -622,7 +626,7 @@ final class DesktopSourcesPageTests: XCTestCase {
             try await DesktopSnapshotRenderer.render(
                 NavigationStack {
                     VStack(alignment: .leading, spacing: 16) {
-                        SourceSignInStep(flow: flow, auth: auth, openedAt: Date(), showingPaste: paste)
+                        SourceSignInStep(flow: flow, auth: auth, openedAt: Date(), showingWays: ways)
                     }.frame(width: 600).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }.environment(store),
                 name: "source-sign-in-another-way-\(name)",
@@ -630,7 +634,52 @@ final class DesktopSourcesPageTests: XCTestCase {
             ) { hosting in
                 let shown = try DesktopAccessibilityDriver.elements(in: hosting).compactMap { $0.accessibilityIdentifier() }
                 XCTAssertEqual(shown.contains("source-auth-other-way"), offered, name)
-                XCTAssertEqual(shown.contains("source-auth-answer"), offered, name)
+                XCTAssertEqual(shown.contains("source-auth-paste"), offered, name)
+                XCTAssertFalse(shown.contains("source-auth-answer"), name)
+            }
+        }
+    }
+
+    func testTheWaysAreListedAndTheOneInUseCannotBePressed() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let mail = try XCTUnwrap(store.descriptors.first { $0.id == "mail" })
+        func challenge(_ via: String, current: Int) -> String {
+            let ways = [
+                ("gateway", "https://library.example.com/oauth/callback"), ("page", "https://signin.example.com/return"),
+                ("loopback", "http://localhost:3103/callback"),
+            ].enumerated().map { index, way in
+                #"{"via":"\#(way.0)","address":"\#(way.1)","skip":["w"],"current":\#(index == current),"passedOver":\#(index == 0)}"#
+            }.joined(separator: ",")
+            return #"{"state":"awaiting-user","pendingChallenge":{"id":"q","expectsAnswer":true,"challenge":{"kind":"redirect","title":"Allow Omnesis to read your mail","url":"https://accounts.example.com/authorize","via":"\#(via)","ways":[\#(ways)],"catchable":true}}}"#
+        }
+        for (name, via, current, pasting) in [
+            ("listed", "page", 1, false), ("pasting", "page", 1, true), ("elsewhere", "loopback", 2, false),
+        ] {
+            let auth = try decode(AuthSnapshot.self, challenge(via, current: current))
+            let flow = DesktopSourceFlow(descriptor: mail, api: library.api, hostId: "studio")
+            flow.auth = auth
+            try await DesktopSnapshotRenderer.render(
+                NavigationStack {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SourceSignInStep(flow: flow, auth: auth, openedAt: Date(), showingWays: true, pasting: pasting)
+                    }.frame(width: 600).padding(32).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }.environment(store),
+                name: "source-sign-in-ways-\(name)",
+                size: CGSize(width: 700, height: 680)
+            ) { hosting in
+                for row in 0 ..< 3 {
+                    let element = try DesktopAccessibilityDriver.element("source-auth-way-\(row + 1)", in: hosting)
+                    XCTAssertEqual(element.accessibilityRole() == .button, row != current, "\(name) \(row)")
+                }
+                for text in ["Your gateway", "Omnesis sign-in page", "Skipped last time", "Using this one", "Paste it yourself"] {
+                    XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: hosting), text)
+                }
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("This Mac", in: hosting), via == "page")
+                let shown = Set(try DesktopAccessibilityDriver.elements(in: hosting).compactMap { $0.accessibilityIdentifier() })
+                XCTAssertEqual(shown.contains("source-auth-open"), pasting)
+                XCTAssertFalse(shown.contains("source-auth-open") && shown.contains("source-auth-reopen"))
             }
         }
     }

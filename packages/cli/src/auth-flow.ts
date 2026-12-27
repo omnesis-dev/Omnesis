@@ -3,7 +3,7 @@
 
 import { createInterface, type Interface } from "node:readline";
 import { z } from "zod";
-import { isAuthErrorCode, type AuthErrorCode } from "@omnesis/core";
+import { isAuthErrorCode, type AuthErrorCode, type ReturnWay } from "@omnesis/core";
 import { catchSignIn, type SignInCatcher } from "@omnesis/core/sign-in-catcher";
 import { catchPlan, DEFAULT_SIGN_IN_PAGE, signInPageStart } from "@omnesis/core/sign-in-return";
 import { CliError, EXIT_USER_ERROR } from "@omnesis/cli-shared";
@@ -27,12 +27,18 @@ import {
  * subprocess refused for lack of user-supplied OAuth credentials — callers
  * can then run the credentials wizard and retry without polluting the CLI
  * with raw error text.
+ * `credentialRejected` marks a credential the provider refused, which a caller
+ * can ask for again.
  */
 export interface AuthFlowOutcome {
   accountIds?: string[];
   missingCredentials?: { fileKey: string; providerName: string };
+  credentialRejected?: boolean;
   errorMessage?: string;
 }
+
+/** Why a flow resolved no account. */
+type AuthFlowFailure = Omit<AuthFlowOutcome, "accountIds">;
 
 /**
  * Optional knobs for a flow run, derived from the source's serialized
@@ -163,19 +169,25 @@ function handleAuthErrorCode(
 /**
  * Say why a flow failed. The one failure that is not printed is a missing
  * application credential the flow can name: the setup wizard that follows
- * is the answer to it. Every other code — a rejected password, an
- * unreachable server — has only its message and remedy to explain it.
+ * is the answer to it. A sign-in the user declined is their own doing and is
+ * said as such. Every other code — a rejected password, an unreachable server —
+ * has only its message and remedy to explain it.
  */
-function reportFailure(
-  payload: Record<string, unknown>,
-  errorMessage: string,
-): { fileKey: string; providerName: string } | undefined {
-  const missing = isAuthErrorCode(payload.code)
+function reportFailure(payload: Record<string, unknown>, errorMessage: string): AuthFlowFailure {
+  if (payload.code === "denied") {
+    console.error("\nSign-in cancelled. Nothing was connected.");
+    return { errorMessage };
+  }
+  const missingCredentials = isAuthErrorCode(payload.code)
     ? handleAuthErrorCode(payload.code, payload)
     : undefined;
-  if (!missing) console.error(`${c.red}Auth error: ${errorMessage}${c.reset}`);
+  if (!missingCredentials) console.error(`${c.red}Auth error: ${errorMessage}${c.reset}`);
   printRemedy(payload);
-  return missing;
+  return {
+    errorMessage,
+    ...(missingCredentials ? { missingCredentials } : {}),
+    ...(payload.code === "credential-rejected" ? { credentialRejected: true } : {}),
+  };
 }
 
 /**
@@ -305,17 +317,21 @@ async function renderChallenge(
       ) {
         console.log(
           `${c.dim}Open this link in a browser on this computer and the sign-in comes back here ` +
-            `by itself. In a browser on another computer, paste the address you land on.${c.reset}`,
+            `by itself. In a browser on another computer, the last page will not load. That is ` +
+            `expected: paste its address here.${c.reset}`,
         );
       } else if (challenge.via === "loopback") {
         // Host knowledge, not the source's: where the redirect lands is a fact
         // about the machine running the flow, and this CLI may be on another
         // one. The provider's own words are already printed above.
         console.log(
-          `${c.dim}This redirect lands on the machine running the collector. ` +
-            `If that is not this one, open the URL there${
-              expectsAnswer ? " — or open it here and paste the address you land on" : ""
-            }.${c.reset}`,
+          `${c.dim}Open this link in a browser on the computer running the collector, and the ` +
+            `sign-in finishes by itself.${
+              expectsAnswer
+                ? " In a browser anywhere else, the last page will not load. That is expected: " +
+                  "paste its address here."
+                : ""
+            }${c.reset}`,
         );
       }
       console.log(`\n  ${c.cyan}${linkify(url, url, fx)}${c.reset}\n`);
@@ -469,14 +485,7 @@ type FlowRecord = z.infer<typeof flowRecordSchema>;
  * reads it completed without an account (it will not gain one later),
  * leaving the caller's own "finished without an account" outcome.
  */
-async function settleFromFlowRecord(flowId: string): Promise<
-  | {
-      accountIds?: string[];
-      errorMessage?: string;
-      missingCredentials?: { fileKey: string; providerName: string };
-    }
-  | undefined
-> {
+async function settleFromFlowRecord(flowId: string): Promise<AuthFlowOutcome | undefined> {
   const deadline = Date.now() + RECORD_POLL_DEADLINE_MS;
   while (true) {
     let record: FlowRecord | undefined;
@@ -504,11 +513,7 @@ async function settleFromFlowRecord(flowId: string): Promise<
     }
     if (record?.state === "error") {
       const errorMessage = record.errorMessage ?? "Unknown";
-      const missingCredentials = reportFailure(
-        { ...(record.errorDetail ?? {}), error: errorMessage },
-        errorMessage,
-      );
-      return { errorMessage, missingCredentials };
+      return reportFailure({ ...(record.errorDetail ?? {}), error: errorMessage }, errorMessage);
     }
     if (Date.now() + RECORD_POLL_INTERVAL_MS > deadline) return undefined;
     await new Promise((resolve) => setTimeout(resolve, RECORD_POLL_INTERVAL_MS));
@@ -532,6 +537,34 @@ function pageReturnOrigin(): string | null {
 }
 
 const browserIsElsewhere = (): boolean => Boolean(process.env.SSH_CONNECTION);
+
+const WAY_NAMES: Record<ReturnWay["via"], () => string> = {
+  gateway: () => "Your gateway",
+  page: () => "Omnesis sign-in page",
+  loopback: () => (browserIsElsewhere() ? "The collector's computer" : "This computer"),
+};
+
+/** The ways a step offers; one this build cannot name is left out. */
+function readWays(offered: unknown): ReturnWay[] {
+  if (!Array.isArray(offered)) return [];
+  return (offered as ReturnWay[]).filter(
+    (way) =>
+      Object.hasOwn(WAY_NAMES, way?.via) &&
+      typeof way.address === "string" &&
+      Array.isArray(way.skip),
+  );
+}
+
+/** The ways a sign-in can come back, numbered as the prompt takes them. */
+function describeWays(ways: ReturnWay[]): string {
+  const names = ways.map((way) => WAY_NAMES[way.via]());
+  const width = Math.max(...names.map((name) => name.length));
+  const lines = ways.map((way, i) => {
+    const mark = way.current ? "  (using this one)" : way.passedOver ? "  (skipped last time)" : "";
+    return `  ${i + 1}  ${names[i]!.padEnd(width)}  ${c.dim}${way.address}${mark}${c.reset}`;
+  });
+  return ["Choose another way for the sign-in to come back.", ...lines].join("\n");
+}
 
 /**
  * Drive an auth flow via the gateway, over again each time the sign-in has to
@@ -611,8 +644,7 @@ async function runAuthAttempt(
   const decoder = new TextDecoder();
   let buffer = "";
   let resolvedAccountIds: string[] | undefined;
-  let errorMessage: string | undefined;
-  let missingCredentials: { fileKey: string; providerName: string } | undefined;
+  let failure: AuthFlowFailure | undefined;
 
   // ── Manual code paste, racing the SSE stream ──
   //
@@ -640,6 +672,9 @@ async function runAuthAttempt(
   /** Where the current step's `otherWay` leads, and the one that was taken. */
   let otherWay: string[] | undefined;
   let taken: string[] | undefined;
+  /** Every way the current step's sign-in can come back, and whether the prompt asks for one. */
+  let ways: ReturnWay[] = [];
+  let choosingWay = false;
 
   const closePrompt = (): void => {
     if (rl) {
@@ -714,11 +749,30 @@ async function runAuthAttempt(
   const handlePaste = async (answer: string, generation: number): Promise<void> => {
     if (terminalSeen || generation !== promptGeneration) return;
     if (!answer.trim()) {
+      choosingWay = false;
       startPastePrompt(); // bare Enter — re-arm
       return;
     }
     if (otherWay && answer.trim().toLowerCase() === "other") {
-      await takeOtherWay(otherWay);
+      if (ways.length === 0) {
+        await takeOtherWay(otherWay);
+        return;
+      }
+      choosingWay = true;
+      console.log(`\n${describeWays(ways)}\n`);
+      startPastePrompt();
+      return;
+    }
+    const picked = choosingWay ? ways[Number(answer.trim()) - 1] : undefined;
+    if (picked) {
+      choosingWay = false;
+      if (picked.current) startPastePrompt();
+      else await takeOtherWay(picked.skip);
+      return;
+    }
+    // A number that is not on the list is a slip, not the code of a sign-in.
+    if (choosingWay && /^\d{1,2}$/u.test(answer.trim())) {
+      startPastePrompt();
       return;
     }
     let code: string;
@@ -775,9 +829,11 @@ async function runAuthAttempt(
     rl = createInterface({ input: process.stdin, output: process.stdout });
     const generation = promptGeneration;
     rl.question(
-      `${c.dim}Paste the full redirect URL or code (or finish in the browser${
-        otherWay ? ', or type "other" to sign in another way' : ""
-      }): ${c.reset}`,
+      choosingWay
+        ? `${c.dim}Number of the way to use, or Enter to keep this one: ${c.reset}`
+        : `${c.dim}If it does not come back by itself, paste the address of the browser's last page${
+            otherWay ? ', or type "other" for another way' : ""
+          }: ${c.reset}`,
       (answer) => {
         if (generation !== promptGeneration) return;
         closePrompt();
@@ -868,6 +924,9 @@ async function runAuthAttempt(
         challengeWantsPastedCode = false;
         const asked = payload.challenge as Record<string, unknown> | undefined;
         otherWay = Array.isArray(asked?.otherWay) ? asked.otherWay.map(String) : undefined;
+        ways = readWays(asked?.ways);
+        choosingWay = false;
+        if (!otherWay?.length) otherWay = ways.find((way) => !way.current)?.skip;
         if (otherWay?.length && (await returnIsBlocked(ctx.deviceId, asked!, listen))) {
           console.log(
             `${c.dim}Another program on this computer uses the address this sign-in returns to. ` +
@@ -890,16 +949,14 @@ async function runAuthAttempt(
         // The end of an attempt left for another way, which its cancel causes.
         if (taken && payload.ok === false) break;
         if (payload.ok === false) {
-          errorMessage = String(payload.error ?? "Unknown");
-          missingCredentials = reportFailure(payload, errorMessage);
+          failure = reportFailure(payload, String(payload.error ?? "Unknown"));
         } else {
           resolvedAccountIds = completedAccountIds(payload);
           if (resolvedAccountIds) printNotices(payload);
         }
         onTerminal();
       } else if (evType === "error") {
-        errorMessage = String(payload.error ?? "Unknown");
-        missingCredentials = reportFailure(payload, errorMessage);
+        failure = reportFailure(payload, String(payload.error ?? "Unknown"));
         onTerminal();
       }
     }
@@ -927,18 +984,14 @@ async function runAuthAttempt(
   if (!terminalEventSeen) {
     console.log(`${c.dim}Lost the gateway's event stream; checking the flow…${c.reset}`);
     const settled = await settleFromFlowRecord(flowId);
-    if (settled) {
-      resolvedAccountIds = settled.accountIds;
-      errorMessage = settled.errorMessage;
-      missingCredentials = settled.missingCredentials;
-    }
+    if (settled?.accountIds) resolvedAccountIds = settled.accountIds;
+    else if (settled) failure = settled;
   }
 
   if (resolvedAccountIds) {
     return { accountIds: resolvedAccountIds };
   }
-  if (missingCredentials) return { missingCredentials, errorMessage };
-  if (errorMessage) return { errorMessage };
+  if (failure) return failure;
   console.error(`${c.red}Auth flow finished without an account ID${c.reset}`);
   return { errorMessage: "no account id" };
 }

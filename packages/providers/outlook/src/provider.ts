@@ -765,15 +765,11 @@ function exchangeFailure(err: unknown): AuthFailure {
     );
   }
   if (/\binvalid_client\b|\bunauthorized_client\b/i.test(text)) {
-    return new AuthFailure(
-      "credential-rejected",
-      "Microsoft refused the Azure app registration this install presented.",
-      {
-        remedy:
-          "Check the Application (client) ID against the app registration in the Azure " +
-          "portal, and set it again if it differs.",
-      },
-    );
+    return new AuthFailure("credential-rejected", "Microsoft says the client ID is wrong.", {
+      remedy:
+        "Check the Application (client) ID against the app registration in the Azure " +
+        "portal, and set it again if it differs.",
+    });
   }
   if (/\baccess_denied\b|\bconsent_required\b/i.test(text)) {
     return new AuthFailure("denied", "The Microsoft sign-in was declined.", {

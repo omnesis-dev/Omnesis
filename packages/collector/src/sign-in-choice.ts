@@ -41,15 +41,16 @@ export async function chooseSignInReturn(
   const saved = await readProviderCredentials(spec.fileKey, configDir);
   const registered = saved?.[RETURN_ADDRESSES_FIELD];
   if (!registered) return undefined;
+  const { localhost } = spec.returnAddresses;
   const choose = (from: ReturnOptions) =>
-    chooseReturn(registered, saved[PASSED_OVER_ADDRESSES_FIELD] ?? "", from);
+    chooseReturn(registered, saved[PASSED_OVER_ADDRESSES_FIELD] ?? "", from, localhost);
   const browser = options ?? UNKNOWN_BROWSER;
   const choice = choose(browser);
   // A provider listens on its `localhost` address whoever catches the redirect,
   // so a program that holds it here would end the sign-in before it starts.
   if (choice.returnTo.via !== "loopback" || !choice.otherWay) return choice;
-  if (await isFree(spec.returnAddresses.localhost)) return choice;
-  log.info(`${spec.returnAddresses.localhost} is taken on this computer; using another way back`);
+  if (await isFree(localhost)) return choice;
+  log.info(`${localhost} is taken on this computer; using another way back`);
   return choose({ ...browser, skip: choice.otherWay });
 }
 

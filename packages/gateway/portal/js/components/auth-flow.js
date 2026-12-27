@@ -153,6 +153,7 @@ export function reduceAuthEvent(prev, payload, flowId) {
   // wrong; this is the sentence only the source can write, and for a platform
   // with no account chooser it is the whole recovery.
   if (payload?.type === "complete" || payload?.type === "error") {
+    if (next.error && typeof payload.code === "string") next.code = payload.code;
     if (typeof payload.remedy === "string" && payload.remedy.trim()) next.remedy = payload.remedy;
     if (typeof payload.retryAfterMs === "number" && payload.retryAfterMs > 0) {
       next.retryAfterMs = payload.retryAfterMs;
@@ -447,12 +448,17 @@ export function useAuthFlow({ deviceId, onAccount, onError, onMissingCredentials
     setAuthState(null);
   }
 
-  /** Start the running sign-in again on the way its challenge named next. */
+  /** Start the running sign-in again on the way that `skip` leads to. */
   async function startAnotherWay(skip) {
     if (startedWithRef.current) await start({ ...startedWithRef.current, skip });
   }
 
-  return { authState, start, startAnotherWay, cancel, reset };
+  /** Start the last sign-in again, as it was started. */
+  async function retry() {
+    if (startedWithRef.current) await start(startedWithRef.current);
+  }
+
+  return { authState, start, startAnotherWay, retry, cancel, reset };
 }
 
 /**
@@ -645,10 +651,13 @@ function AuthCodePasteForm({ flowId }) {
   }
 
   return html`
-    <div class="add-source-auth-label">${t("access.authFlow.pasteLabel")}</div>
+    <label class="add-source-paste-label form-hint" for="sign-in-last-page">${t("access.authFlow.pasteLabel")}</label>
     <form class="add-source-auth-code-form" onSubmit=${submit}>
       <input
+        id="sign-in-last-page"
         type="text"
+        autocomplete="off"
+        spellcheck="false"
         placeholder=${t("access.authFlow.pastePlaceholder")}
         value=${value}
         disabled=${phase !== "idle"}
@@ -667,11 +676,78 @@ function AuthCodePasteForm({ flowId }) {
   `;
 }
 
-/** Starts the sign-in over on the next address the provider can send it back to. */
-function OtherWay({ onOtherWay }) {
+/** The ways a redirect says its sign-in could come back, without any this client cannot name. */
+export function returnWays(challenge) {
+  if (!Array.isArray(challenge?.ways)) return [];
+  return challenge.ways.filter(
+    (way) => WAY_NAMES[way?.via] && typeof way.address === "string" && Array.isArray(way.skip),
+  );
+}
+
+function hasOtherWays(challenge) {
+  return returnWays(challenge).length > 0 || challenge.otherWay?.length > 0;
+}
+
+const WAY_NAMES = {
+  gateway: () => t("access.authFlow.wayGateway"),
+  page: () => t("access.authFlow.wayPage"),
+  loopback: (machine) =>
+    isBrowserProbablyOnCollectorHost() ? t("access.authFlow.wayThisComputer") : machine,
+};
+
+/**
+ * The ways this sign-in could come back, the one in use marked. Picking another
+ * starts the sign-in over on it. A collector that lists none still names the
+ * next one to try.
+ */
+function ReturnWays({ challenge, machine, pasteFlowId, onOtherWay }) {
+  const [pastes, setPastes] = useState(false);
+  const ways = returnWays(challenge);
+  const next = ways.length === 0 && challenge.otherWay?.length ? challenge.otherWay : null;
   return html`
-    <p class="add-source-qr-note">${t("access.authFlow.otherWayBody")}</p>
-    <button class="btn-tiny" onClick=${onOtherWay}>${t("access.authFlow.otherWay")}</button>
+    ${(ways.length > 0 || next) && html`<p>${t("access.authFlow.waysLead")}</p>`}
+    <ul class="add-source-ways">
+      ${ways.map((way) => html`
+        <li key=${way.address}>
+          <button
+            type="button"
+            class="add-source-way"
+            disabled=${way.current === true}
+            aria-current=${way.current === true && !pastes ? "true" : undefined}
+            onClick=${() => onOtherWay(way.skip)}
+          >
+            <span class="add-source-way-name">${WAY_NAMES[way.via](machine)}</span>
+            <span class="add-source-way-detail">${way.address}</span>
+            ${(way.current ? !pastes : way.passedOver) && html`
+              <span class="add-source-way-mark">
+                ${way.current ? t("access.authFlow.wayCurrent") : t("access.authFlow.wayPassedOver")}
+              </span>
+            `}
+          </button>
+        </li>
+      `)}
+      ${next && html`
+        <li>
+          <button type="button" class="add-source-way" onClick=${() => onOtherWay(next)}>
+            <span class="add-source-way-name">${t("access.authFlow.wayNext")}</span>
+          </button>
+        </li>
+      `}
+      ${pasteFlowId && html`
+        <li>
+          <button
+            type="button"
+            class="add-source-way"
+            aria-expanded=${pastes ? "true" : "false"}
+            onClick=${() => setPastes(!pastes)}
+          >
+            <span class="add-source-way-name">${t("access.authFlow.wayPaste")}</span>
+            <span class="add-source-way-detail is-text">${t("access.authFlow.wayPasteBody")}</span>
+          </button>
+          ${pastes && html`<${AuthCodePasteForm} flowId=${pasteFlowId} />`}
+        </li>
+      `}
+    </ul>
   `;
 }
 
@@ -679,39 +755,44 @@ function OtherWay({ onOtherWay }) {
  * A sign-in whose last page is served by the collector's own machine, shown in
  * a browser that is not on it. The listener there is already running, so the
  * link completes the flow from any browser on that machine while this surface
- * waits. Going on in this browser stays possible: the provider's approval
- * works, only the page it returns to does not load, and that page's address
- * can be opened on the machine or, when the flow takes one, pasted here.
+ * waits. Finishing in this browser works too: only the last page does not
+ * load, and its address can be pasted here or, when the flow takes none,
+ * opened on the machine.
  */
-function LoopbackSignIn({ flowId, url, machine, acceptsPaste, catchable, onOtherWay }) {
+function LoopbackSignIn({ flowId, challenge, machine, acceptsPaste, onOtherWay }) {
   const [copied, setCopied] = useState(false);
-  const name = machine || t("access.authFlow.loopbackMachine");
+  const { url } = challenge;
   return html`
-    <div class="add-source-host-warning">
-      <strong>${t("access.authFlow.loopbackTitle", { machine: name })}</strong>
-      <p>${t("access.authFlow.loopbackBody", { machine: name })}</p>
-      <code class="add-source-host-url">${url}</code>
-      <button
-        class="btn-primary"
-        onClick=${() => {
-          copyToClipboard(url);
-          setCopied(true);
-        }}
-      >${t("access.authFlow.copyLink")}</button>
-      <span class="add-source-auth-code-status" role="status">${copied ? t("access.authFlow.linkCopied") : ""}</span>
-    </div>
-    <details class="add-source-continue-here">
-      <summary>${t("access.authFlow.continueHere")}</summary>
-      ${acceptsPaste && catchable && html`<p>${t("access.authFlow.comesBackWith")}</p>`}
+    <section class="add-source-finish">
+      <h4>${t("access.authFlow.finishThere", { machine })}</h4>
+      <p>${t("access.authFlow.finishThereBody")}</p>
+      <div>
+        <button
+          class="btn-primary"
+          onClick=${() => {
+            copyToClipboard(url);
+            setCopied(true);
+          }}
+        >${t("access.authFlow.copyLink")}</button>
+        <span class="add-source-auth-code-status" role="status">${copied ? t("access.authFlow.linkCopied") : ""}</span>
+      </div>
+    </section>
+    <section class="add-source-finish">
+      <h4>${t("access.authFlow.finishHere")}</h4>
       <p>
         ${acceptsPaste
-          ? t("access.authFlow.continueHerePaste", { machine: name })
-          : t("access.authFlow.continueHereOpen", { machine: name })}
+          ? t("access.authFlow.finishHereBody")
+          : t("access.authFlow.finishHereOpen", { machine })}
       </p>
-      <a class="btn-tiny" href=${url} target="_blank" rel="noreferrer">${t("access.authFlow.openSignInHere")}</a>
+      <a class="btn-primary add-source-sign-in" href=${url} target="_blank" rel="noreferrer">${t("access.authFlow.openSignInHere")}</a>
       ${acceptsPaste && html`<${AuthCodePasteForm} flowId=${flowId} />`}
-    </details>
-    ${onOtherWay && html`<${OtherWay} onOtherWay=${onOtherWay} />`}
+      ${acceptsPaste && challenge.catchable === true && html`<p>${t("access.authFlow.comesBackWith")}</p>`}
+    </section>
+    ${hasOtherWays(challenge) && html`
+      <section class="add-source-finish">
+        <${ReturnWays} challenge=${challenge} machine=${machine} onOtherWay=${onOtherWay} />
+      </section>
+    `}
   `;
 }
 
@@ -720,7 +801,7 @@ function LoopbackSignIn({ flowId, url, machine, acceptsPaste, catchable, onOther
  * address, the sign-in page or the browser extension. Pasting the address stays
  * possible for a sign-in that was finished in another browser.
  */
-function ReturningSignIn({ flowId, url, returned, acceptsPaste, onOtherWay }) {
+function ReturningSignIn({ flowId, challenge, url, machine, returned, acceptsPaste, onOtherWay }) {
   if (returned) {
     return returned.error
       ? html`
@@ -738,11 +819,12 @@ function ReturningSignIn({ flowId, url, returned, acceptsPaste, onOtherWay }) {
     </a>
     <details class="add-source-continue-here">
       <summary>${t("access.authFlow.notBack")}</summary>
-      ${acceptsPaste && html`
-        <p>${t("access.authFlow.notBackPaste")}</p>
-        <${AuthCodePasteForm} flowId=${flowId} />
-      `}
-      ${onOtherWay && html`<${OtherWay} onOtherWay=${onOtherWay} />`}
+      <${ReturnWays}
+        challenge=${challenge}
+        machine=${machine}
+        pasteFlowId=${acceptsPaste ? flowId : null}
+        onOtherWay=${onOtherWay}
+      />
     </details>
   `;
 }
@@ -889,7 +971,7 @@ export function ChallengeStep({ flowId, challenge, status, watched, returned, co
     ? pageSignInUrl(challenge, window.location.origin)
     : null;
   const comesBack = throughPage !== null || watched || (challenge.via === "gateway" && challenge.catchable === true);
-  const otherWay = challenge.otherWay?.length ? () => onOtherWay(challenge.otherWay) : null;
+  const machine = collectorName || t("access.authFlow.loopbackMachine");
 
   async function send(answer) {
     setBusy(true);
@@ -912,19 +994,20 @@ export function ChallengeStep({ flowId, challenge, status, watched, returned, co
           ${comesBack
             ? html`<${ReturningSignIn}
                 flowId=${flowId}
+                challenge=${challenge}
                 url=${throughPage ?? challenge.url}
+                machine=${machine}
                 returned=${returned}
                 acceptsPaste=${challenge.expectsAnswer === true}
-                onOtherWay=${otherWay}
+                onOtherWay=${onOtherWay}
               />`
             : challenge.via === "loopback" && !isBrowserProbablyOnCollectorHost()
             ? html`<${LoopbackSignIn}
                 flowId=${flowId}
-                url=${challenge.url}
-                machine=${collectorName}
+                challenge=${challenge}
+                machine=${machine}
                 acceptsPaste=${challenge.expectsAnswer === true}
-                catchable=${challenge.catchable === true}
-                onOtherWay=${otherWay}
+                onOtherWay=${onOtherWay}
               />`
             : html`
                 <div class="add-source-auth-url-row">
@@ -932,8 +1015,17 @@ export function ChallengeStep({ flowId, challenge, status, watched, returned, co
                   <button class="btn-tiny" onClick=${() => copyToClipboard(challenge.url)}>${t("access.authFlow.copy")}</button>
                   <button class="btn-tiny" onClick=${() => window.open(challenge.url, "_blank", "noreferrer")}>${t("access.authFlow.open")}</button>
                 </div>
-                ${challenge.expectsAnswer && html`<${AuthCodePasteForm} flowId=${flowId} />`}
-                ${otherWay && html`<${OtherWay} onOtherWay=${otherWay} />`}
+                ${(challenge.expectsAnswer || hasOtherWays(challenge)) && html`
+                  <details class="add-source-continue-here">
+                    <summary>${t("access.authFlow.notBack")}</summary>
+                    <${ReturnWays}
+                      challenge=${challenge}
+                      machine=${machine}
+                      pasteFlowId=${challenge.expectsAnswer ? flowId : null}
+                      onOtherWay=${onOtherWay}
+                    />
+                  </details>
+                `}
               `}
         `}
 
@@ -1002,24 +1094,49 @@ export function ChallengeStep({ flowId, challenge, status, watched, returned, co
   `;
 }
 
-export function AuthStep({ descriptor, state, collectorName, onOtherWay, onCancel }) {
+/**
+ * How a sign-in that connected nothing ended, and what to do next. Declining at
+ * the provider is the user's own choice, so it is not shown as a failure. After
+ * a refused client ID or secret the way on is `onEnterAgain`, where the source
+ * has a form for them.
+ */
+export function SignInEnded({ state, onRetry, onEnterAgain, onCancel }) {
+  const declined = state.code === "denied";
+  const reenter = state.code === "credential-rejected" ? onEnterAgain : null;
+  return html`
+    <div class="add-source-form">
+      ${declined
+        ? html`<div class="sources-banner-v2 info" role="status">
+            <strong>${t("access.authFlow.cancelledTitle")}</strong>
+            <div>${t("access.authFlow.cancelledBody")}</div>
+          </div>`
+        : html`<div class="sources-banner-v2 error" role="alert">
+            ${state.error}
+            ${state.remedy && html`<div class="form-hint">${state.remedy}</div>`}
+            ${state.retryAfterMs &&
+            html`<div class="form-hint">${t("access.authFlow.tryAgainIn", { wait: describeWait(state.retryAfterMs) })}</div>`}
+          </div>`}
+      <div class="add-source-actions">
+        <button class="btn-tiny" onClick=${onCancel}>${t("access.authFlow.back")}</button>
+        ${reenter
+          ? html`<button class="btn-primary" onClick=${reenter}>${t("access.authFlow.enterAgain")}</button>`
+          : onRetry && html`<button class="btn-primary" onClick=${onRetry}>${t("access.authFlow.tryAgain")}</button>`}
+      </div>
+    </div>
+  `;
+}
+
+export function AuthStep({ descriptor, state, collectorName, onOtherWay, onRetry, onEnterAgain, onCancel }) {
   if (!state || state.starting) {
     return html`<div class="add-source-loading">${t("access.authFlow.starting")}</div>`;
   }
   if (state.error) {
-    return html`
-      <div class="add-source-form">
-        <div class="sources-banner-v2 error">
-          ${state.error}
-          ${state.remedy && html`<div class="form-hint">${state.remedy}</div>`}
-          ${state.retryAfterMs &&
-          html`<div class="form-hint">${t("access.authFlow.tryAgainIn", { wait: describeWait(state.retryAfterMs) })}</div>`}
-        </div>
-        <div class="add-source-actions">
-          <button class="btn-tiny" onClick=${onCancel}>${t("access.authFlow.back")}</button>
-        </div>
-      </div>
-    `;
+    return html`<${SignInEnded}
+      state=${state}
+      onRetry=${onRetry}
+      onEnterAgain=${onEnterAgain}
+      onCancel=${onCancel}
+    />`;
   }
   if (state.done && state.accountId) {
     return html`<div class="add-source-loading">
@@ -1096,8 +1213,8 @@ export function AuthStep({ descriptor, state, collectorName, onOtherWay, onCance
         <div class="add-source-auth-card">
           <${LoopbackSignIn}
             flowId=${state.flowId}
-            url=${state.url}
-            machine=${collectorName}
+            challenge=${{ url: state.url }}
+            machine=${collectorName || t("access.authFlow.loopbackMachine")}
             acceptsPaste=${offersAuthCodePaste(descriptor, state)}
           />
         </div>

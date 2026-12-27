@@ -79,11 +79,11 @@ export async function deliverCredentialFields({
   onClose(true);
 }
 
-export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnly, onClose }) {
+export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnly, startAtForm = false, onClose }) {
   const { spec, providerName } = entry;
   const totalSteps = spec.wizard.steps.length;
   // Phases: -1 = intro, 0..totalSteps-1 = steps, totalSteps = paste form.
-  const [phase, setPhase] = useState(-1);
+  const [phase, setPhase] = useState(startAtForm ? totalSteps : -1);
   const [fields, setFields] = useState(() => {
     const init = {};
     for (const f of spec.fields) init[f.name] = "";
@@ -214,15 +214,19 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
       <div class="creds-wizard-step-num">${t("sources.creds.stepOf", { step: idx + 1, total: totalSteps })}</div>
       <h3 class="creds-wizard-step-title">${step.title}</h3>
       ${stepChoice(step, expandedSpec.fields) ? renderChoice(stepChoice(step, expandedSpec.fields)) : null}
-      <${SetupMarkdown} className="creds-wizard-step-body" text=${stepBody(step, expandedSpec.fields, fields)} />
       ${step.kind === "open-url" && step.url
         ? html`
           <a class="creds-wizard-link" href=${step.url} target="_blank" rel="noopener noreferrer">
-            ${t("sources.creds.openUrl", { url: step.url })}
+            ${t("sources.creds.openUrl", { url: step.url.replace(/^https:\/\//, "") })}
           </a>
         `
         : null
       }
+      <${SetupMarkdown}
+        className="creds-wizard-step-body"
+        text=${stepBody(step, expandedSpec.fields, fields)}
+        linkValues=${false}
+      />
     </div>
   `;
 
@@ -242,6 +246,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
               })}
         </p>
       </div>
+      ${startAtForm && expandedSpec.wizard.steps.map((step) => stepChoice(step, expandedSpec.fields)).filter(Boolean).map(renderChoice)}
       ${expandedSpec.fields.filter((field) => !field.hidden).map((field) => html`
         <div class="creds-wizard-field" key=${field.name}>
           <label class="creds-wizard-field-label" for=${`${fieldsId}-${field.name}`}>

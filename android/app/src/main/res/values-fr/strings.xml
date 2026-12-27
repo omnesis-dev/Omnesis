@@ -1799,8 +1799,7 @@
     <string name="add_source_sign_in_covers">Cette connexion couvre %1$s comptes %2$s pas encore ajoutés. Choisissez ceux à ajouter.</string>
     <string name="add_source_already_list">Déjà ajoutés : %1$s</string>
     <string name="add_source_connect_different">Utiliser un autre compte %1$s</string>
-    <string name="add_source_added_title">%1$s ajoutée.</string>
-    <string name="add_source_added_tail">La synchronisation commence sous peu.</string>
+    <string name="add_source_added_title">%1$s ajoutée</string>
     <string name="add_source_joined_title">%1$s lit maintenant %2$s.</string>
     <string name="add_source_updated_title">Réglages modifiés sur %1$s.</string>
     <string name="add_source_updated_tail">Ils s’appliquent dès sa prochaine synchronisation.</string>
@@ -1828,16 +1827,10 @@
     <string name="add_source_scan_with">Scannez ce code avec %1$s</string>
     <string name="add_source_linked_devices">Ouvrez %1$s sur votre téléphone et utilisez son réglage des appareils connectés.</string>
     <string name="add_source_loopback_machine">l’ordinateur qui lit cette source</string>
-    <string name="add_source_loopback_title">Terminez cette connexion sur %1$s</string>
     <string name="add_source_copy_link">Copier le lien</string>
     <string name="add_source_link_copied">Lien copié. Ouvrez-le sur l’autre ordinateur.</string>
-    <string name="add_source_continue_here">Continuer ici quand même</string>
-    <string name="add_source_continue_here_open">La dernière page ne se chargera pas dans ce navigateur. Une fois dessus, copiez son adresse et ouvrez-la dans un navigateur sur %1$s.</string>
-    <string name="add_source_continue_here_paste">La dernière page ne se chargera pas dans ce navigateur. Une fois dessus, copiez son adresse, puis collez-la ci-dessous ou ouvrez-la dans un navigateur sur %1$s.</string>
-    <string name="add_source_open_here">Ouvrir la page de connexion ici</string>
-    <string name="add_source_paste_label">Adresse de la dernière page, ou le code qu’elle contient</string>
-    <string name="add_source_paste_placeholder">https://…?code=… ou seulement le code</string>
-    <string name="add_source_submit_code">Envoyer le code</string>
+    <string name="add_source_paste_label">Adresse de la dernière page</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">Envoi…</string>
     <string name="add_source_code_submitted">Code envoyé. Finalisation de la connexion…</string>
     <string name="add_source_code_already">Cette connexion a déjà son code. Il n’y a plus rien à coller.</string>
@@ -1879,7 +1872,7 @@
     <string name="add_source_all_added">Tous les comptes %1$s trouvés sur %2$s sont déjà ajoutés.</string>
     <string name="add_source_adding">Ajout de la source…</string>
     <string name="add_source_checking">Vérification…</string>
-    <string name="add_source_renewed_tail">Ses sources reprennent à la prochaine synchronisation.</string>
+    <string name="add_source_renewed_tail">Sa connexion a été renouvelée.</string>
     <string name="add_source_refused_member_paused">Déjà configurée sur %1$s, mais en pause. Reprenez-la depuis Sources.</string>
     <string name="add_source_refused_member">Déjà configurée sur %1$s.</string>
     <string name="add_source_refused_paused">En pause sur %1$s. Reprenez-la depuis Sources avant de l’ajouter à %2$s.</string>
@@ -1895,7 +1888,6 @@
     <string name="add_source_open_sign_in">Ouvrir la page de connexion</string>
     <string name="add_source_return_here">Revenez ici ensuite. Cet écran continue tout seul.</string>
     <string name="add_source_comes_back">Une fois connecté, ce téléphone vous ramène ici.</string>
-    <string name="add_source_declined">Vous avez refusé la connexion, rien n’a donc été connecté.</string>
     <string name="add_source_refused_by_provider">Le fournisseur a mis fin à la connexion sans donner accès.</string>
     <string name="sign_in_page_done_title">Retour à Omnesis</string>
     <string name="sign_in_page_done">Omnesis a reçu la connexion et la finalise. Vous pouvez fermer cette page.</string>
@@ -1903,7 +1895,6 @@
     <string name="sign_in_page_refused">Rien n’a été connecté. Vous pouvez fermer cette page et revenir à Omnesis.</string>
     <string name="add_source_loopback_screen_waits">La dernière page de cette connexion ne se charge que sur %1$s. Ouvrez ce lien là-bas dans n’importe quel navigateur. Cet écran attend et continue tout seul.</string>
     <string name="add_source_loopback_waiting">En attente de la connexion sur %1$s…</string>
-    <string name="add_source_share_link">Partager le lien</string>
     <string name="add_source_share_code">Partager le code</string>
     <string name="add_source_qr_same_phone">Si l’app qui le scanne est sur ce téléphone, partagez le code vers un autre écran et scannez-le là.</string>
     <string name="add_source_unsupported_step">Cette app ne peut pas afficher cette étape de connexion. Mettez l’app à jour, puis reconnectez-vous.</string>
@@ -1914,7 +1905,6 @@
     <string name="add_source_wrong_account">Vous êtes connecté en tant que %1$s, mais cette source appartient à %2$s. Reconnectez-vous en choisissant ce compte.</string>
     <string name="add_source_scope_missing">Ce téléphone n’est pas autorisé à gérer les sources.</string>
     <string name="add_source_empty_body">Ajoutez ici votre première source.</string>
-    <string name="add_source_use_different_creds">Modifier les identifiants</string>
     <string name="source_admin_details">Détails</string>
     <string name="source_admin_device_offline">Hors ligne</string>
     <string name="source_admin_detach_shared_details">Si, au moment de l’opération, chaque appareil garde ses propres données, ce que cet appareil a envoyé est supprimé.</string>
@@ -1926,9 +1916,24 @@
     <string name="add_source_connect_computer">Connecter un ordinateur</string>
     <string name="add_source_more_sources">Autres sources</string>
     <string name="add_source_move_instead">La déplacer vers un autre ordinateur</string>
-    <string name="add_source_not_back">Pas de retour automatique ?</string>
-    <string name="add_source_other_way">Se connecter autrement</string>
-    <string name="add_source_other_way_body">Si la page ne s’ouvre pas ou si le fournisseur refuse la connexion, essayez autrement.</string>
+    <string name="add_source_not_back">Pas de retour ?</string>
+    <string name="add_source_other_way">Essayer autrement</string>
+    <string name="add_source_ways_title">Choisissez une autre façon de revenir de la connexion.</string>
+    <string name="add_source_ways_title_elsewhere">Choisissez la façon de revenir de la connexion.</string>
+    <string name="add_source_way_gateway">Votre gateway</string>
+    <string name="add_source_way_page">Page de connexion Omnesis</string>
+    <string name="add_source_way_phone">Ce téléphone</string>
+    <string name="add_source_way_passed_over">Ignorée la dernière fois</string>
+    <string name="add_source_paste_yourself">Coller l’adresse vous-même</string>
+    <string name="add_source_paste_yourself_body">Terminez dans n’importe quel navigateur, puis collez l’adresse de la dernière page.</string>
+    <string name="add_source_open_in_browser">Ouvrir dans le navigateur</string>
+    <string name="add_source_awaiting_return">En attente de la connexion. Si vous avez fermé la page, rouvrez-la.</string>
+    <string name="add_source_connected_as">Connecté en tant que %1$s. Omnesis lit les données en ce moment.</string>
+    <string name="add_source_reading_now">Omnesis lit les données en ce moment.</string>
+    <string name="add_source_already_connected">%1$s était déjà connecté.</string>
+    <string name="add_source_cancelled_title">Connexion annulée</string>
+    <string name="add_source_cancelled_body">Rien n’a été connecté.</string>
+    <string name="add_source_enter_again">Les saisir à nouveau</string>
     <string name="add_source_now_shared">Un autre ordinateur peut maintenant lire %1$s.</string>
     <string name="source_detail_sync_now">Synchroniser maintenant</string>
     <string name="source_detail_recent_items">Éléments récents</string>

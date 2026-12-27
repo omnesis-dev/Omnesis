@@ -11,6 +11,8 @@ struct AddSourceFlowView: View {
     private let onAddAnother: (() -> Void)?
     let onDone: () -> Void
     @State private var showsPairing = false
+    /// The person has answered the first page.
+    @State private var isUnderWay = false
     @Environment(AppStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
@@ -32,7 +34,8 @@ struct AddSourceFlowView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                header.padding(.bottom, Theme.Spacing.lg)
+                // The step of a sign-in has the page's only title.
+                if !isSigningIn { header.padding(.bottom, Theme.Spacing.lg) }
                 stage
             }
             .padding(Theme.Spacing.lg)
@@ -41,8 +44,12 @@ struct AddSourceFlowView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.bgPrimary.ignoresSafeArea())
-        .navigationTitle(flow.offer.name)
+        .navigationTitle(isSigningIn ? "" : flow.offer.name)
         .navigationBarTitleDisplayMode(.inline)
+        .onChange(of: flow.stage) { stage, _ in
+            if case .working = stage { return }
+            isUnderWay = true
+        }
         .onAppear { flow.start() }
         .onDisappear {
             flow.leave()
@@ -52,15 +59,29 @@ struct AddSourceFlowView: View {
         .sheet(isPresented: $showsPairing) { PairDeviceView() }
     }
 
+    private var isSigningIn: Bool {
+        flow.stage == .signIn && flow.signIn != nil
+    }
+
+    /// What the source reads is said once, on the first page.
+    private var showsSummary: Bool {
+        if isUnderWay || flow.offer.summary.isEmpty { return false }
+        return switch flow.stage {
+        case .credentials, .signIn, .signInFailed, .done: false
+        case .choose(let offer): !offer.isFromSignIn
+        default: true
+        }
+    }
+
     private var header: some View {
-        HStack(alignment: .top, spacing: Theme.Spacing.md) {
+        HStack(alignment: showsSummary || flow.offer.experimental ? .top : .center, spacing: Theme.Spacing.md) {
             SourceOfferIcon(offer: flow.offer, size: 36)
             VStack(alignment: .leading, spacing: 4) {
                 Text(flow.offer.name)
                     .font(.title2.weight(.semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
-                if !flow.offer.summary.isEmpty { AddSourceLead(text: flow.offer.summary) }
+                if showsSummary { AddSourceLead(text: flow.offer.summary) }
                 if flow.offer.experimental {
                     Text(AddSourceCopy.experimental).font(.footnote).foregroundStyle(Theme.textMuted)
                 }
@@ -86,7 +107,7 @@ struct AddSourceFlowView: View {
                     signIn: signIn,
                     providerName: flow.offer.provider.name,
                     machine: flow.device?.name,
-                    widgetOrigins: flow.offer.widgetOrigins
+                    offer: flow.offer
                 )
                 cancelButton
             }

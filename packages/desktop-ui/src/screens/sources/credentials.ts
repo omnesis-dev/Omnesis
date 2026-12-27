@@ -4,9 +4,11 @@
 import { stepBody, stepChoice } from "@omnesis/core/credentials-tokens";
 import { z } from "zod";
 import { isSecureUrl } from "../../app/lifecycle.js";
+import { inlineSpans } from "../../app/markdown.js";
 import { OwnerError } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
-import { ui, type Children } from "../../runtime/element.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { copyable } from "../copyable.js";
 import { deviceInSentence } from "./identity.js";
 import { prose } from "./prose.js";
 import { matches } from "./settings-editing.js";
@@ -34,6 +36,30 @@ function fieldNames(fields: readonly Field[]): string {
 function hint({ patternHint }: Field): string | undefined {
   const text = patternHint?.trim();
   return text && !/[.!?…]$/.test(text) ? `${text}.` : text || undefined;
+}
+
+/** The text of a step. Each value to enter at the provider has a line of its own to copy it from. */
+function guidance(app: App, text: string): Children {
+  const parts: UiNode[] = [];
+  const copies = (value: string) => copyable(app, { text: value, wrap: true });
+  let lines: string[] = [];
+  const endText = (): void => {
+    const paragraph = lines.join("\n").replace(/^\n+|\n+$/g, "");
+    lines = [];
+    if (!paragraph) return;
+    parts.push(prose(app, paragraph));
+    for (const { text: value, code } of inlineSpans(paragraph)) if (code) parts.push(copies(value));
+  };
+  for (const line of text.split("\n")) {
+    // A line that is nothing but a value needs no text to repeat it.
+    const spans = inlineSpans(line.replace(/^[\s•*-]+/, "").trimEnd());
+    if (spans.length === 1 && spans[0]!.code) {
+      endText();
+      parts.push(copies(spans[0]!.text));
+    } else lines.push(line);
+  }
+  endText();
+  return parts;
 }
 
 /** Walks the owner through getting an access key from a provider, then takes it. */
@@ -117,7 +143,7 @@ export class CredentialsStep extends Model {
         }),
         ui.text({ text: this.#expand(step.title), style: "heading" }),
         this.#choice(step),
-        prose(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
+        guidance(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
       ),
       ui.stack(
         { direction: "horizontal", gap: "normal", justify: "end" },

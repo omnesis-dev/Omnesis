@@ -472,6 +472,7 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
       publicBaseUrl: body.publicBaseUrl || undefined,
       returnTo: returnChoice?.returnTo,
       otherWay: returnChoice?.otherWay,
+      ways: returnChoice?.ways,
       renders: body.renders,
     });
 
@@ -522,16 +523,18 @@ export function createSourceWsHandlers(deps: SourceWsHandlerDeps): SourceWsHandl
     void work
       .run(owner, async () => {
         try {
-          await runFlowSubprocess(flowId, body.sourceType, owner, stderrTail, secretValues, () =>
-            returnChoice && fileKey
-              ? rememberPassedOver(
-                  fileKey,
-                  returnChoice,
-                  body.returns?.skip ?? [],
-                  sourceManager.getConfigDir(),
-                )
-              : Promise.resolve(),
-          );
+          await runFlowSubprocess(flowId, body.sourceType, owner, stderrTail, secretValues, () => {
+            if (!returnChoice || !fileKey) return Promise.resolve();
+            log.info(
+              `Sign-in to ${body.sourceType} came back through ${returnChoice.returnTo.via}`,
+            );
+            return rememberPassedOver(
+              fileKey,
+              returnChoice,
+              body.returns?.skip ?? [],
+              sourceManager.getConfigDir(),
+            );
+          });
         } catch (error) {
           if (work.observe(error)) throw error;
           await owner.stop();

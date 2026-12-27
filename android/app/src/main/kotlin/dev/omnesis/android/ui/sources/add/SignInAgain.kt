@@ -36,7 +36,6 @@ import dev.omnesis.android.session.SignInBrowser
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.sourcesetup.ListedSource
 import dev.omnesis.android.transport.sourcesetup.SourceOffer
-import dev.omnesis.android.transport.sourcesetup.WidgetOrigins
 import dev.omnesis.android.ui.access.AccessFullscreenDialog
 import dev.omnesis.android.ui.access.AccessPrimaryButton
 import dev.omnesis.android.ui.common.AttentionNotice
@@ -131,18 +130,33 @@ internal fun SignInAgainContent(flow: SignInAgainFlow, sourceNames: String, widg
     val providerName = flow.offer?.provider?.name ?: flow.group.providerType.capitalizedFirst()
     AddSourceFrame(providerName, onClose) {
         SetupPage {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(flow.group.accountId, style = SetupBody, fontWeight = FontWeight.Medium, color = OmTheme.colors.textPrimary)
-                SetupLead(stringResource(R.string.add_source_sign_in_on, flow.deviceName))
-                if (sourceNames.isNotEmpty()) SetupLead(stringResource(R.string.add_source_affects, sourceNames))
+            val account = @Composable { AccountLines(flow, sourceNames) }
+            // A sign-in has a title of its own.
+            if (flow.stage !is SignInAgainFlow.Stage.SigningIn) {
+                SourceHeading(flow.offer, providerName)
+                account()
             }
-            SignInAgainStage(flow, providerName, widgetHost, onClose)
+            SignInAgainStage(flow, providerName, account, widgetHost, onClose)
         }
     }
 }
 
+/** The account to sign in to, where, and what it feeds. */
 @Composable
-private fun SignInAgainStage(flow: SignInAgainFlow, providerName: String, widgetHost: WidgetHost?, onClose: () -> Unit) {
+private fun AccountLines(flow: SignInAgainFlow, sourceNames: String) = Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(flow.group.accountId, style = SetupBody, fontWeight = FontWeight.Medium, color = OmTheme.colors.textPrimary)
+    SetupLead(stringResource(R.string.add_source_sign_in_on, flow.deviceName))
+    if (sourceNames.isNotEmpty()) SetupLead(stringResource(R.string.add_source_affects, sourceNames))
+}
+
+@Composable
+private fun SignInAgainStage(
+    flow: SignInAgainFlow,
+    providerName: String,
+    account: @Composable () -> Unit,
+    widgetHost: WidgetHost?,
+    onClose: () -> Unit,
+) {
     when (val stage = flow.stage) {
         is SignInAgainFlow.Stage.Working -> SetupWorking(stage.text.text())
         SignInAgainFlow.Stage.Offline -> {
@@ -152,7 +166,7 @@ private fun SignInAgainStage(flow: SignInAgainFlow, providerName: String, widget
         is SignInAgainFlow.Stage.Credentials ->
             CredentialsWizard(stage.ask, flow.isSavingCredentials, flow.credentialsProblem, onSubmit = flow::submitCredentials)
         is SignInAgainFlow.Stage.SigningIn -> SignInStepContent(
-            stage.signIn, providerName, flow.deviceName, flow.offer?.widgetOrigins ?: WidgetOrigins(), widgetHost,
+            stage.signIn, flow.offer, providerName, providerName, flow.deviceName, widgetHost, underTitle = account,
         )
         is SignInAgainFlow.Stage.SignInFailed ->
             SignInFailedContent(stage.problem, stage.problem.areCredentialsRejected && flow.offer?.credentials != null, flow)
@@ -168,7 +182,7 @@ private fun SignInAgainStage(flow: SignInAgainFlow, providerName: String, widget
             SetupNote(
                 NoteTone.SUCCESS,
                 title = stringResource(R.string.add_source_renewed_title, providerName),
-                text = stringResource(R.string.add_source_renewed_tail),
+                text = stringResource(R.string.add_source_reading_now),
             )
             SignInAftermath(stage.record.notices, stage.record.accessEndsAt)
             AccessPrimaryButton(stringResource(R.string.add_source_done), enabled = true, onClick = onClose)

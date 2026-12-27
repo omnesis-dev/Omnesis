@@ -21,6 +21,12 @@ final class SourceSignIn {
         var missingCredentials: String?
         /// The provider, or the source, turned the credentials down.
         var areCredentialsRejected = false
+        /// The person said no at the provider.
+        var isDeclined = false
+
+        static var declined: Self {
+            Self(message: AddSourceCopy.declinedTitle, remedy: AddSourceCopy.declinedText, isDeclined: true)
+        }
     }
 
     enum Outcome: Equatable {
@@ -211,10 +217,12 @@ final class SourceSignIn {
         }
     }
 
-    /// Starts over with a sign-in that ends somewhere else, and opens its page.
-    func signInAnotherWay() {
-        guard !isCancelled, case .page(let page) = step, let otherWay = page.otherWay else { return }
-        startOver(without: otherWay)
+    /// Starts over with a sign-in that comes back another way, and opens its
+    /// page. `skip` is what the page on the screen gave for that way.
+    func signInAnotherWay(without skip: [String]) {
+        guard !isCancelled, case .page(let page) = step,
+              page.otherWay == skip || page.ways.contains(where: { $0.skip == skip }) else { return }
+        startOver(without: skip)
     }
 
     private func startOver(without ways: [String]) {
@@ -237,7 +245,7 @@ final class SourceSignIn {
             unsentCode = CaughtCode(code: code, scope: scope)
             Task { await sendCaughtCode() }
         case .refused(let denied):
-            refusal = Problem(message: denied ? AddSourceCopy.signInDeclined : AddSourceCopy.signInRefused)
+            refusal = denied ? .declined : Problem(message: AddSourceCopy.signInRefused)
             if let flowId { _ = stop(flowId, reason: denied ? .denied : .failed) }
             readNow()
         }
@@ -321,6 +329,10 @@ final class SourceSignIn {
 
 extension SourceSignIn.Problem {
     init(_ record: SignInRecord) {
+        if record.errorDetail?.code == "denied" {
+            self = .declined
+            return
+        }
         message = record.errorMessage ?? AddSourceCopy.signInFailed
         remedy = record.errorDetail?.remedy
         wait = SourceMoment.wait(milliseconds: record.errorDetail?.retryAfterMs)

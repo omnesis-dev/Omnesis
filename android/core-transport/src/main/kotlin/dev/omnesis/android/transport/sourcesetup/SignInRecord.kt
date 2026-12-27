@@ -7,6 +7,34 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 
+/** One way a sign-in can come back from the browser, for the person to pick from. */
+data class SignInWay(
+    val kind: Kind,
+    /** The address the browser ends on. */
+    val address: String,
+    /** What starts the sign-in over on this way, for [SignInReturnOptions.skip]. */
+    val skip: List<String>,
+    /** The way the running sign-in uses. */
+    val isCurrent: Boolean = false,
+    /** Turned down before another way brought an earlier sign-in back. */
+    val isPassedOver: Boolean = false,
+) {
+    enum class Kind(val via: String) { LOOPBACK("loopback"), GATEWAY("gateway"), PAGE("page") }
+
+    companion object {
+        /** Null for a way this app does not know, or cannot start over on. */
+        fun from(json: JsonObject): SignInWay? {
+            return SignInWay(
+                kind = Kind.entries.firstOrNull { it.via == json.text("via") } ?: return null,
+                address = json.text("address")?.ifEmpty { null } ?: return null,
+                skip = json.textsOrNull("skip") ?: return null,
+                isCurrent = json.flag("current"),
+                isPassedOver = json.flag("passedOver"),
+            )
+        }
+    }
+}
+
 /** What a sign-in asks of the person right now, in the source's own words. */
 data class SignInChallenge(
     val kind: String,
@@ -21,6 +49,8 @@ data class SignInChallenge(
     val page: String? = null,
     /** What to skip to be sent another way, for [SignInReturnOptions.skip]; null when there is none left. */
     val otherWay: List<String>? = null,
+    /** Every way this sign-in could come back, in the order they are tried; empty when the collector lists none. */
+    val ways: List<SignInWay> = emptyList(),
     /**
      * The gateway lets this sign-in come back to the device that opens it. Without it the page opens
      * in the phone's browser and nothing listens.
@@ -44,6 +74,7 @@ data class SignInChallenge(
                 via = json.text("via"),
                 page = json.text("page"),
                 otherWay = json.texts("otherWay").ifEmpty { null },
+                ways = json.children("ways").mapNotNull(SignInWay::from),
                 catchable = json.flag("catchable"),
                 data = json.text("data"),
                 pattern = json.text("pattern"),
@@ -148,6 +179,8 @@ sealed interface SignInStep {
         val finishesOnGateway: Boolean = false,
         /** See [SignInChallenge.otherWay]. */
         val otherWay: List<String>? = null,
+        /** See [SignInChallenge.ways]. */
+        val ways: List<SignInWay> = emptyList(),
         /** See [SignInChallenge.catchable]. */
         val catchable: Boolean = false,
     ) : SignInStep {
@@ -213,6 +246,7 @@ sealed interface SignInStep {
                     finishesOnGateway = challenge.catchable && challenge.via == "gateway" &&
                         (hasStartedOver || challenge.otherWay != null),
                     otherWay = challenge.otherWay,
+                    ways = challenge.ways,
                     catchable = challenge.catchable,
                 )
                 challenge.kind == "qr" && challenge.data != null -> Scan(challenge.data, title, challenge.instructions)

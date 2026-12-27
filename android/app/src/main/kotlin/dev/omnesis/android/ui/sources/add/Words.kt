@@ -52,6 +52,10 @@ internal fun failureWords(error: Throwable): Words {
 internal fun isPassing(error: Throwable): Boolean =
     error is GatewayException.Network || error is IOException || (error is GatewayException.ServerError && error.status >= 500)
 
+/** That a source is being read, and whose it is when it belongs to an account. */
+internal fun connectedAs(account: String?): Words =
+    account?.let { words(R.string.add_source_connected_as, it) } ?: words(R.string.add_source_reading_now)
+
 /** What it means for a computer to collect a source beside others. */
 internal fun joinMeaning(mode: String, device: String): Words? = when (mode) {
     "handoff" -> words(R.string.add_source_join_handoff, device)

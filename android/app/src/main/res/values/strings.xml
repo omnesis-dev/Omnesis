@@ -1799,8 +1799,7 @@
     <string name="add_source_sign_in_covers">This sign-in covers %1$s %2$s accounts not added yet. Pick the ones to add.</string>
     <string name="add_source_already_list">Already added: %1$s</string>
     <string name="add_source_connect_different">Use a different %1$s account</string>
-    <string name="add_source_added_title">%1$s added.</string>
-    <string name="add_source_added_tail">It starts syncing shortly.</string>
+    <string name="add_source_added_title">%1$s added</string>
     <string name="add_source_joined_title">%1$s now reads %2$s.</string>
     <string name="add_source_updated_title">Settings changed on %1$s.</string>
     <string name="add_source_updated_tail">They apply from its next sync.</string>
@@ -1828,16 +1827,10 @@
     <string name="add_source_scan_with">Scan this code with %1$s</string>
     <string name="add_source_linked_devices">Open %1$s on your phone and use its linked-devices setting.</string>
     <string name="add_source_loopback_machine">the computer that reads this source</string>
-    <string name="add_source_loopback_title">Finish this sign-in on %1$s</string>
     <string name="add_source_copy_link">Copy link</string>
     <string name="add_source_link_copied">Link copied. Open it on the other computer.</string>
-    <string name="add_source_continue_here">Continue here anyway</string>
-    <string name="add_source_continue_here_open">The last page will not load in this browser. When you reach it, copy its address and open it in a browser on %1$s.</string>
-    <string name="add_source_continue_here_paste">The last page will not load in this browser. When you reach it, copy its address, then paste it below or open it in a browser on %1$s.</string>
-    <string name="add_source_open_here">Open the sign-in page here</string>
-    <string name="add_source_paste_label">Address of the last page, or the code in it</string>
-    <string name="add_source_paste_placeholder">https://…?code=… — or just the code</string>
-    <string name="add_source_submit_code">Submit code</string>
+    <string name="add_source_paste_label">Address of the last page</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">Submitting…</string>
     <string name="add_source_code_submitted">Code sent. Finishing the sign-in…</string>
     <string name="add_source_code_already">This sign-in already has its code. Nothing more to paste.</string>
@@ -1879,7 +1872,7 @@
     <string name="add_source_all_added">Every %1$s account found on %2$s is already added.</string>
     <string name="add_source_adding">Adding the source…</string>
     <string name="add_source_checking">Checking…</string>
-    <string name="add_source_renewed_tail">Its sources continue at the next sync.</string>
+    <string name="add_source_renewed_tail">Its sign-in was renewed.</string>
     <string name="add_source_refused_member_paused">Already set up on %1$s, but paused. Resume it from Sources.</string>
     <string name="add_source_refused_member">Already set up on %1$s.</string>
     <string name="add_source_refused_paused">Paused on %1$s. Resume it from Sources before adding it to %2$s.</string>
@@ -1895,7 +1888,6 @@
     <string name="add_source_open_sign_in">Open the sign-in page</string>
     <string name="add_source_return_here">Come back here afterwards. This screen continues by itself.</string>
     <string name="add_source_comes_back">When you finish signing in, this phone brings you back here.</string>
-    <string name="add_source_declined">You declined the sign-in, so nothing was connected.</string>
     <string name="add_source_refused_by_provider">The provider ended the sign-in without giving access.</string>
     <string name="sign_in_page_done_title">Back to Omnesis</string>
     <string name="sign_in_page_done">Omnesis has the sign-in and is finishing it. You can close this page.</string>
@@ -1903,7 +1895,6 @@
     <string name="sign_in_page_refused">Nothing was connected. You can close this page and go back to Omnesis.</string>
     <string name="add_source_loopback_screen_waits">The last page of this sign-in only loads on %1$s. Open this link in any browser there. This screen keeps waiting and continues by itself.</string>
     <string name="add_source_loopback_waiting">Waiting for the sign-in on %1$s…</string>
-    <string name="add_source_share_link">Share link</string>
     <string name="add_source_share_code">Share the code</string>
     <string name="add_source_qr_same_phone">If the app that scans it is on this phone, share the code to another screen and scan it there.</string>
     <string name="add_source_unsupported_step">This app can’t show this sign-in step. Update the app, then sign in again.</string>
@@ -1914,7 +1905,6 @@
     <string name="add_source_wrong_account">You signed in as %1$s, but this source belongs to %2$s. Sign in again and choose that account.</string>
     <string name="add_source_scope_missing">This phone is not allowed to manage sources.</string>
     <string name="add_source_empty_body">Add your first source from here.</string>
-    <string name="add_source_use_different_creds">Change the credentials</string>
     <string name="source_admin_details">Details</string>
     <string name="source_admin_device_offline">Offline</string>
     <string name="source_admin_detach_shared_details">If each device keeps its own data by the time this runs, what this device sent is deleted.</string>
@@ -1926,9 +1916,24 @@
     <string name="add_source_connect_computer">Connect a computer</string>
     <string name="add_source_more_sources">More sources</string>
     <string name="add_source_move_instead">Move it to another computer</string>
-    <string name="add_source_not_back">Didn’t come back by itself?</string>
-    <string name="add_source_other_way">Sign in another way</string>
-    <string name="add_source_other_way_body">If the page does not open, or the provider refuses the sign-in, try another way.</string>
+    <string name="add_source_not_back">It did not come back?</string>
+    <string name="add_source_other_way">Try another way</string>
+    <string name="add_source_ways_title">Choose another way for the sign-in to come back.</string>
+    <string name="add_source_ways_title_elsewhere">Choose how the sign-in comes back.</string>
+    <string name="add_source_way_gateway">Your gateway</string>
+    <string name="add_source_way_page">Omnesis sign-in page</string>
+    <string name="add_source_way_phone">This phone</string>
+    <string name="add_source_way_passed_over">Skipped last time</string>
+    <string name="add_source_paste_yourself">Paste it yourself</string>
+    <string name="add_source_paste_yourself_body">Finish in any browser, then paste the last page’s address.</string>
+    <string name="add_source_open_in_browser">Open in the browser</string>
+    <string name="add_source_awaiting_return">Waiting for the sign-in. If you closed the page, open it again.</string>
+    <string name="add_source_connected_as">Connected as %1$s. Omnesis is reading it now.</string>
+    <string name="add_source_reading_now">Omnesis is reading it now.</string>
+    <string name="add_source_already_connected">%1$s was already connected.</string>
+    <string name="add_source_cancelled_title">Sign-in cancelled</string>
+    <string name="add_source_cancelled_body">Nothing was connected.</string>
+    <string name="add_source_enter_again">Enter them again</string>
     <string name="add_source_now_shared">Another computer can now read %1$s.</string>
     <string name="source_detail_sync_now">Sync now</string>
     <string name="source_detail_recent_items">Recent items</string>
