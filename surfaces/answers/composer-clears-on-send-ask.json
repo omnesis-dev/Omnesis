@@ -1,0 +1,6 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "linux-windows": "Its composer already empties before the request goes out, and refused words go back into it (chat.ts, #ask and #submit)."
+  }
+}

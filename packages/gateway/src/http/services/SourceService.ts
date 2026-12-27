@@ -946,6 +946,7 @@ export class SourceService {
     };
     const targets = this.syncTargets(id);
     if (targets.length > 1) {
+      await Promise.all(targets.map((d) => wsServer.waitForReturn(d)));
       const online = targets.filter((d) => wsServer.isConnected(d));
       log.info(`Sync triggered: ${id} → ${online.length}/${targets.length} member device(s)`);
       return { fanOut: true, replies: await Promise.all(online.map(send)) };

@@ -189,6 +189,14 @@ const helloRequest = z.object({
   token: z.string().min(1).optional(),
   capabilities: deviceCapabilitySchema.optional(),
   protocolVersion: z.number().int().nonnegative(),
+  /**
+   * Ids of the commands this client received on an earlier socket and has not
+   * answered yet: it is still carrying them out, or finished while it was
+   * disconnected. It answers them on this socket. Sending the field, even
+   * empty, says the client does so; the gateway then keeps such a command
+   * waiting across a short disconnection instead of failing it.
+   */
+  openCommands: z.array(z.string()).optional(),
 });
 const helloResponse = z.object({
   deviceId: z.string(),

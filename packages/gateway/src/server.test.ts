@@ -12450,6 +12450,7 @@ describe("POST /admin/sources/:id/resync", () => {
     }));
     const wsServer = {
       isConnected: (id: string) => online.has(id),
+      waitForReturn: async (id: string) => online.has(id),
       sendCommand,
     } as unknown as DeviceWsServer;
     const server = createServer(db, undefined, { wsServer });

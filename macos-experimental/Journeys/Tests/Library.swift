@@ -58,11 +58,6 @@ extension Journey {
         try write(folder, in: app.textFields["Vault path"])
         picture("folder")
         try click("source-setup-continue")
-        // The connection of this Mac's collector moves to the home network soon after it started. A source
-        // added at that moment is refused, and the page asks to try again (#2319).
-        for _ in 1 ... 2 where !element("source-setup-added").waitForExistence(timeout: Self.appears) {
-            if text("Couldn’t connect").exists { try click("source-setup-continue") }
-        }
         try see("source-setup-added", within: Self.work)
         picture("added")
         try click(app.buttons["Done"].firstMatch)

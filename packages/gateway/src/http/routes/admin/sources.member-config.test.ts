@@ -5,7 +5,7 @@ import { existsSync, unlinkSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { AccountId, SCOPE_ADMIN, SCOPE_READ, SourceType } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
@@ -31,7 +31,7 @@ let dbPath: string;
 let app: ReturnType<typeof createServer>;
 let adminToken: string;
 let sendCommand: ReturnType<typeof vi.fn>;
-let isConnected: ReturnType<typeof vi.fn>;
+let isConnected: Mock<() => boolean>;
 let writeGate: ReturnType<typeof directWriteGate>;
 
 function cleanupDb(path: string): void {
@@ -61,6 +61,7 @@ beforeEach(() => {
     wsServer: {
       sendCommand,
       isConnected,
+      waitForReturn: async () => isConnected(),
     } as unknown as DeviceWsServer,
   });
 });
