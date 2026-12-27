@@ -202,6 +202,7 @@ test("approved SPKI matches the actual resolved certificate, while a legacy leaf
         ...config,
         accountId: "a".repeat(64),
         expiresAt: Math.floor(Date.now() / 1000) + 120,
+        clockOffsetMs: 0,
         expectedGateway,
       });
       if (legacy && changedLeaf) await expect(pending).rejects.toThrow("identity changed");
