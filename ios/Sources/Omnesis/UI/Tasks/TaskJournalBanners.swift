@@ -53,7 +53,7 @@ struct TaskChangeSummary: View {
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             if page.automaticChangeCount > page.automaticChanges.count {
-                Text("Showing the latest \(page.automaticChanges.count) changes")
+                Text(String(localized: "Showing the latest \(page.automaticChanges.count) changes"))
                     .font(.caption)
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -73,7 +73,7 @@ struct TaskChangeSummary: View {
                                 .font(.subheadline)
                                 .foregroundStyle(Theme.textSecondary)
                         }
-                        Text("History")
+                        Text(String(localized: "History"))
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Theme.accent)
                     }
@@ -82,10 +82,14 @@ struct TaskChangeSummary: View {
                     .padding(.vertical, Theme.Spacing.sm)
                 }
                 .buttonStyle(.plain)
+                .accessibilityHint(String(localized: "Open task history"))
             }
         } label: {
             let count = page.automaticChangeCount
-            Text(count == 1 ? "Omnesis made 1 change today" : "Omnesis made \(count) changes today")
+            let title = count == 1
+                ? String(localized: "Omnesis made 1 change today")
+                : String(localized: "Omnesis made \(count) changes today")
+            Text(title)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.accent)
                 .frame(minHeight: Theme.tapTarget)

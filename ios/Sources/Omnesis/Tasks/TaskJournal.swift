@@ -195,7 +195,8 @@ public enum TaskJournal {
     /// The verb of a change Omnesis made on its own, naming it; nil otherwise.
     private static func autonomousTitle(_ event: TaskEvent) -> String? {
         switch event.kind {
-        case "auto_applied": event.change == "complete" ? "Marked done by Omnesis" : "Updated by Omnesis"
+        case "auto_applied":
+            event.change == "complete" ? String(localized: "Marked done by Omnesis") : String(localized: "Updated by Omnesis")
         case "auto_accepted": "Added by Omnesis"
         case "withheld": "Withheld by Omnesis"
         default: nil

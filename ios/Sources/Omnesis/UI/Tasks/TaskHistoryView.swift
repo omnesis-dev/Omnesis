@@ -174,7 +174,8 @@ struct TaskHistoryContent: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(event.evidence.enumerated()), id: \.offset) { index, documentId in
-                let title = detail.task.documents.first { $0.id == documentId }?.title ?? "View source \(index + 1)"
+                let source = detail.task.documents.first { $0.id == documentId }
+                let title = source?.title ?? String(localized: "View source \(index + 1)")
                 NavigationLink {
                     DocumentDetailView(documentId: documentId, presetTitle: title)
                 } label: {

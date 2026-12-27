@@ -66,6 +66,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -99,6 +101,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingView
 import dev.omnesis.android.designsystem.components.OmSpinner
 import dev.omnesis.android.designsystem.components.OmnesisCard
@@ -555,15 +558,16 @@ private fun TaskList(
                     onClick = { showChanges = !showChanges },
                     modifier = Modifier.padding(horizontal = OmSpacing.md).testTag("tasks.changes"),
                 ) {
-                    val summary = if (count == 1) "Omnesis made 1 change today" else "Omnesis made $count changes today"
-                    Text("$summary · " + if (showChanges) "Hide" else "View", color = OmTheme.colors.accent)
+                    val summary = pluralStringResource(R.plurals.tasks_changes_today, count, count)
+                    val action = stringResource(if (showChanges) R.string.tasks_changes_hide else R.string.tasks_changes_view)
+                    Text(listOf(summary, action).joinToString(" · "), color = OmTheme.colors.accent)
                 }
             }
             if (showChanges) {
                 if (state.automaticChangeCount > state.automaticChanges.size) {
                     item(key = "automatic-limit") {
                         Text(
-                            "Showing the latest ${state.automaticChanges.size} changes",
+                            stringResource(R.string.tasks_changes_latest, state.automaticChanges.size),
                             modifier = Modifier.padding(horizontal = OmSpacing.lg),
                             style = MaterialTheme.typography.bodySmall,
                             color = OmTheme.colors.textSecondary,
@@ -573,14 +577,14 @@ private fun TaskList(
                 items(state.automaticChanges, key = { "change:${it.event.seq}" }) { change ->
                     Column(
                         Modifier.fillMaxWidth()
-                            .clickable(role = Role.Button, onClickLabel = "Open task history") {
+                            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.tasks_changes_open_history)) {
                                 actions.onHistory(TaskDto(change.id, change.title))
                             }
                             .padding(horizontal = OmSpacing.lg, vertical = OmSpacing.sm),
                     ) {
                         Text(change.title, style = MaterialTheme.typography.titleSmall, color = OmTheme.colors.textPrimary)
-                        Text(taskEventTitle(change.event), style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textSecondary)
-                        Text("History", style = MaterialTheme.typography.labelMedium, color = OmTheme.colors.accent)
+                        Text(localizedTaskEventTitle(change.event), style = MaterialTheme.typography.bodyMedium, color = OmTheme.colors.textSecondary)
+                        Text(stringResource(R.string.tasks_changes_history), style = MaterialTheme.typography.labelMedium, color = OmTheme.colors.accent)
                     }
                 }
             }
