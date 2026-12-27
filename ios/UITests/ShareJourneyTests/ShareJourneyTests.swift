@@ -16,7 +16,7 @@ final class ShareJourneyTests: XCTestCase {
         let send = sender.buttons["Share sample " + sample]
         XCTAssertTrue(send.waitForExistence(timeout: 20))
         send.tap()
-        let choice = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'Omnesis'")).firstMatch
+        let choice = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'OmnesisFixture'")).firstMatch
         if !choice.waitForExistence(timeout: 4) || !choice.isHittable {
             let more = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'")).firstMatch
             if more.waitForExistence(timeout: 3) {
@@ -28,7 +28,7 @@ final class ShareJourneyTests: XCTestCase {
             }
         }
         XCTAssertTrue(choice.waitForExistence(timeout: 15), sender.debugDescription)
-        let field = sender.descendants(matching: .any)["share.annotation"].firstMatch
+        let field = sender.descendants(matching: .any)["share.annotation"]
         choice.tap()
         // The system can relayout its activity cells as a preview arrives.
         // Retry only a missed system tap while the chooser is still interactive.

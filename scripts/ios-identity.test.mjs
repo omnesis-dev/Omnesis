@@ -1145,6 +1145,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         fi
         [[ "$1" == test ]]
         [[ "$*" == *"OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture"* ]]
+        [[ "$*" == *"OMNESIS_SHARE_DISPLAY_NAME=OmnesisFixture"* ]]
         while [[ "$1" != -resultBundlePath ]]; do shift; done
         bundle="$2"
         attempt="$(( $(grep -c '^test:' "$TEST_CALLS" || true) + 1 ))"
