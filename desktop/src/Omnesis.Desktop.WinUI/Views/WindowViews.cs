@@ -484,6 +484,8 @@ internal sealed class ConversationItemView : WinView<ConversationItemProps>, IDe
         Item.PointerEntered += (_, _) => Point(true);
         Item.PointerExited += (_, _) => Point(false);
         Item.PointerCaptureLost += (_, _) => Reveal();
+        // A row that is pinned moves away from under the pointer without being told that it left.
+        Item.Unloaded += (_, _) => Point(false);
         Item.GotFocus += (_, _) => Reveal();
         Item.LostFocus += (_, _) => Reveal();
         Reveal();

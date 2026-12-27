@@ -196,7 +196,9 @@ export function shownStatus(
 ): Status {
   if (progress?.busy) return { kind: "working", label: progress.label };
   const needsOwner = known?.kind === "attention" || known?.kind === "failed";
-  if (progress && !needsOwner) return { kind: "info", label: progress.label };
+  if (progress && !needsOwner && progress.label !== known?.label) {
+    return { kind: "info", label: progress.label };
+  }
   return known ?? { kind: "off", label: "Waiting for news" };
 }
 
