@@ -65,6 +65,8 @@ beforeEach(() => {
     knowledgeHasRewrittenHistoryWork: vi.fn(() => Promise.resolve(false)),
     knowledgeArcs: vi.fn(() => Promise.resolve([])),
     knowledgeDiscoveryBacklog: vi.fn(() => Promise.resolve([])),
+    knowledgePrepareCues: vi.fn(async () => []),
+    knowledgeMatchChanges: vi.fn(async () => []),
     knowledgePlanningWork: vi.fn(() => Promise.resolve([])),
     knowledgeRecoverableBatches: vi.fn(() => Promise.resolve([])),
     knowledgeDecisionPayloadSubjects: vi.fn(() => Promise.resolve(null)),
@@ -73,7 +75,7 @@ beforeEach(() => {
   const base = { db, writeGate, clock: () => now, log, getSettings: () => settings };
   deps = {
     ...base,
-    service: new KnowledgeService(base),
+    service: new KnowledgeService({ ...base, tasksEnabled: () => true }),
     decisions: { getDecision: () => null, log, recordSpend: () => Promise.resolve() },
     selectionReads: reads as unknown as KnowledgeSelectionReads,
   } as unknown as KnowledgeEngineDeps;

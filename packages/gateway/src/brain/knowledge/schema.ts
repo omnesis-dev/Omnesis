@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createKnowledgeCueIndex } from "./cue-index.js";
 import { migrateKnowledgeSourceRevisions } from "./source-revision.js";
 import { installKnowledgeReconciliationTriggers } from "./reconciliation.js";
 import type Database from "better-sqlite3";
@@ -148,6 +149,7 @@ export function createKnowledgeTables(db: Database.Database): void {
       source_context TEXT
     );
   `);
+  createKnowledgeCueIndex(db);
   migrateKnowledgeSourceRevisions(db);
   if (
     !(db.prepare("PRAGMA table_info(knowledge_claims)").all() as Array<{ name: string }>).some(

@@ -59,6 +59,7 @@ import { createGatewayTemporalPort } from "../../enrichment/temporal/interactive
 import { TemporalQueryService } from "../../enrichment/temporal/temporal-query-service.js";
 import { createGatewayEntityContextPort } from "../../domain/cognitive-graph/interactive-entity-context-port.js";
 import { readCognitionNotes } from "../storage/notes.js";
+import { temporalPair } from "../reconcile/temporal-pair.js";
 import { resolveSelfMemory } from "../self-memory.js";
 import { fetchSelfPersonId } from "../../domain/InteractionScoreService.js";
 import { buildMergeAdjudicationTool } from "../merge-adjudication.js";
@@ -124,7 +125,9 @@ type Db = Database.Database;
 /** Injectable run-driver seams backed by the cognition runtime. */
 export interface CognitionRuntime {
   buildTools: (run: ClaimedCognitionRun, context?: CognitionRunExecutionContext) => ToolHandle[];
-  preflight?: (run: ClaimedCognitionRun) => Promise<"complete" | "continue" | "defer">;
+  preflight?: (
+    run: ClaimedCognitionRun,
+  ) => Promise<"complete" | "continue" | "defer" | { deferUntil: number }>;
   /** A completed run that left required work undone fails with this reason and retries. */
   validateRun?: (run: ClaimedCognitionRun) => Promise<string | null>;
   promptBuilder: (run: ClaimedCognitionRun) => string | Promise<string>;
@@ -339,6 +342,7 @@ export function buildCognitionToolset(
       ...(opts.consumption ? { consumption: opts.consumption } : {}),
     }),
     ...(checkRecord ? { checkRecord } : {}),
+    noticing: cognitiveWorkflowIdForRun(run.kind, run.payload) === "noticing",
     get seedDocIds() {
       return cognitionSeedDocIds(deps.db, run, deps.sourceFence);
     },
@@ -722,6 +726,21 @@ export async function createCognitionRuntime(
     const daily = run.kind === "daily" ? parseCognitionDailyRunPayload(run.payload) : null;
     return daily !== null && sourceFence.excludesSource(daily.sourceId);
   };
+  // The same claim object reaches preflight, prompt construction and tools.
+  // Keep one snapshot per attempt. A failed read never means "nothing planned".
+  const horizons = new WeakMap<
+    ClaimedCognitionRun,
+    { now: number; horizon: Awaited<ReturnType<typeof loadDigestHorizon>>; fence: string }
+  >();
+  const captureHorizon = async (run: ClaimedCognitionRun) => {
+    const now = clock();
+    const fence = JSON.stringify(excludedSources());
+    const horizon = await loadDigestHorizon(temporalQuery, now, localTimeZone());
+    if (fence !== JSON.stringify(excludedSources()))
+      throw new Error("Calendar scope changed during read");
+    horizons.set(run, { now, horizon, fence });
+    return horizon;
+  };
   const digestDocumentsByRun = new WeakMap<ClaimedCognitionRun, Set<string>>();
   const successfulDocumentReadsByRun = new WeakMap<ClaimedCognitionRun, Set<string>>();
   const consumptionFor = (run: ClaimedCognitionRun): RunConsumptionTracker => {
@@ -738,6 +757,21 @@ export async function createCognitionRuntime(
       if (!labFeatureEnabled(deps.db, "tasks") && isTaskRun(run)) return "defer";
       // Queued before its source was excluded: settled without a model call.
       if (concernsExcludedSource(run)) return "complete";
+      const collision =
+        run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
+      if (collision?.focus === "collision" && collision.temporalAnnotationIds?.length) {
+        const pair = temporalPair(
+          deps.db,
+          collision,
+          excludedSources(),
+          labFeatureEnabled(deps.db, "tasks"),
+        );
+        if (pair.status === "stale") return "complete";
+        if (pair.status === "restricted") {
+          const hours = Math.max(1, deps.getSettings().collision.cadenceHours);
+          return { deferUntil: clock() + hours * 3_600_000 };
+        }
+      }
       const digest = run.kind === "daily" ? parseCognitionDigestRunPayload(run.payload) : null;
       if (!digest) return "continue";
       if (morningBriefSent(deps.db, digest.date)) return "complete";
@@ -746,7 +780,7 @@ export async function createCognitionRuntime(
       if (deps.observations && !deps.observations.sender.getPort()) return "defer";
       let horizon: Awaited<ReturnType<typeof loadDigestHorizon>>;
       try {
-        horizon = await loadDigestHorizon(temporalQuery, clock(), localTimeZone());
+        horizon = await captureHorizon(run);
       } catch {
         // An unavailable horizon is not an observed empty packet. Retry without inference.
         return "defer";
@@ -859,6 +893,23 @@ export async function createCognitionRuntime(
               buildMorningBriefSendTool(
                 {
                   ...deps.observations.sender,
+                  horizonCurrent: async () => {
+                    const snapshot = horizons.get(run);
+                    if (!snapshot) return true;
+                    try {
+                      const current = await loadDigestHorizon(
+                        temporalQuery,
+                        snapshot.now,
+                        localTimeZone(),
+                      );
+                      return (
+                        snapshot.fence === JSON.stringify(excludedSources()) &&
+                        JSON.stringify(current) === JSON.stringify(snapshot.horizon)
+                      );
+                    } catch {
+                      return false;
+                    }
+                  },
                   canReferenceDocument: (id) =>
                     sourceFence.excludedDocuments([id]).size === 0 &&
                     (digestDocumentsByRun.get(run)?.has(id) === true ||
@@ -950,7 +1001,11 @@ export async function createCognitionRuntime(
         : tools;
       return fenceExcludedDocumentArguments(
         isolateTaskTools(
-          maintenance ? withKnowledgeSourceReadReceipts(deps.db, hinted) : hinted,
+          maintenance || payload?.focus === "noticing"
+            ? withKnowledgeSourceReadReceipts(deps.db, hinted, {
+                requireObservationReads: payload?.focus === "noticing",
+              })
+            : hinted,
           () => labFeatureEnabled(deps.db, "tasks"),
         ),
         sourceFence,
@@ -1003,20 +1058,11 @@ export async function createCognitionRuntime(
       // so its forward horizon must be resolved here — across BOTH temporal
       // origins, or the brief cannot see a plain calendar event.
       const isDigest = run.kind === "daily" && parseCognitionDigestRunPayload(run.payload) !== null;
+      const snapshot = horizons.get(run);
       const digestHorizon = isDigest
-        ? await loadDigestHorizon(temporalQuery, clock(), localTimeZone()).catch((err: unknown) => {
-            // The temporal read rejects an out-of-vocabulary stored row rather
-            // than relabelling the fact. That is right for a general read
-            // model, but the digest is a once-a-day user-visible artifact
-            // whose own readiness barrier already prefers an incomplete brief
-            // to none — so one bad row costs the horizon, not the morning.
-            deps.log.warn(
-              `Digest horizon unavailable, composing without it: ${
-                err instanceof Error ? err.message : String(err)
-              }`,
-            );
-            return undefined;
-          })
+        ? snapshot && snapshot.fence === JSON.stringify(excludedSources())
+          ? snapshot.horizon
+          : await captureHorizon(run)
         : undefined;
       if (isDigest) {
         digestDocumentsByRun.set(
@@ -1036,7 +1082,16 @@ export async function createCognitionRuntime(
       // (person annotations are part of it). The rendered facts count as
       // consumed on every run, seeded from this same read so the seed matches
       // what the model actually sees.
-      const self = resolveSelfMemory(deps.db, cfg.annotations.enabled);
+      const profileDocs = cfg.annotations.enabled
+        ? cognitionSeedDocIds(deps.db, run, sourceFence)
+        : [];
+      const self = resolveSelfMemory(deps.db, cfg.annotations.enabled, undefined, {
+        budget: cfg.personProfileBudget,
+        excludedSources: cfg.excludedSources,
+        now: clock(),
+        documentIds: [...profileDocs, ...(digestDocumentsByRun.get(run) ?? [])],
+        query: digestHorizon?.items.map((item) => item.label).join(" ") ?? "",
+      });
       consumptionFor(run).note("person", [...self.annotationIds]);
       const basePrompt = buildCognitionRunPrompt(run, {
         tasksEnabled: labFeatureEnabled(deps.db, "tasks"),

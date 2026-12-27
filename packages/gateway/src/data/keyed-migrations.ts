@@ -23,6 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { migrateKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { createShareTables } from "../shares/storage.js";
 import {
   addRealtimeCallingLabFeature,
@@ -417,6 +418,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Store ordered note attachments and pending share extraction work",
     invalidatesSourceCursors: false,
     up: createShareTables,
+  },
+  {
+    key: "2026-12-27-knowledge-reconciliation-cues",
+    description: "Index active memory subjects for later evidence and unresolved questions",
+    invalidatesSourceCursors: false,
+    up: migrateKnowledgeCues,
   },
 ];
 

@@ -101,6 +101,26 @@ describe("the auto-apply policy", () => {
     ).toEqual({ eligible: false, why: "the user wrote this description" });
   });
 
+  test("deadline proof follows the exact day and modality even with the same supplied fact", () => {
+    const check = (deadline: unknown) => plan({ kind: "edit", fields: { deadline } });
+    expect(check(DEADLINE)).toMatchObject({
+      eligible: true,
+      claim: expect.stringContaining("is due by 2026-11-02"),
+    });
+    expect(check({ type: "on_day", date: "2026-11-03" })).toMatchObject({
+      eligible: true,
+      claim: expect.stringContaining("is due on 2026-11-03"),
+    });
+    for (const deadline of [
+      "tomorrow",
+      { ...DEADLINE, date: "2026-02-31" },
+      { ...DEADLINE, type: "approximate" },
+      { ...DEADLINE, date: "2026-11-02T01:00:00Z" },
+      { ...DEADLINE, note: "maybe" },
+    ])
+      expect(check(deadline).eligible).toBe(false);
+  });
+
   test("the user's title and deadline are theirs to change", () => {
     expect(
       plan(
@@ -171,7 +191,9 @@ describe("the auto-apply policy", () => {
     expect(plan(mixed)).toEqual({
       eligible: true,
       change: mixed,
-      claim: "The window cleaner invoice was paid in full today.",
+      claim: expect.stringContaining(
+        'The task "Pay the window cleaner" (retitled "Pay the window cleaner by card") is due by 2026-11-02 (local calendar day in ',
+      ),
     });
     // A context change that rides along with a fact still waits on its verdict.
     expect(decideTaskAutoApply(plan(mixed), "neutral").apply).toBe(false);

@@ -76,7 +76,19 @@ export async function lowWorthOrganizationSources(
           )) ?? undefined,
       });
     }
-    if (score !== null && score < threshold) low[id] = revision;
+    if (
+      score !== null &&
+      score < threshold &&
+      !(
+        await knowledgeSelectionReads(deps).knowledgeMatchChanges({
+          id,
+          revision,
+          excluded: deps.getSettings().excludedSources,
+          tasks: deps.service?.tasksEnabled() ?? true,
+        })
+      ).length
+    )
+      low[id] = revision;
   }
   return low;
 }

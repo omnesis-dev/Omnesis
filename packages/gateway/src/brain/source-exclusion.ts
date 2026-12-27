@@ -84,6 +84,8 @@ export interface BrainSourceFence {
   excludesSource(sourceId: string): boolean;
   /** The subset of `documentIds` that belong to excluded sources. */
   excludedDocuments(documentIds: Iterable<string>): Set<string>;
+  /** Resolve currently reachable backing records before using a derived sentence. */
+  excludedTemporalAnnotations(ids: readonly string[]): Set<string>;
   /** A fence fixed to the list as it is now, for one call that checks many items. */
   snapshot(): BrainSourceFence;
 }
@@ -96,9 +98,43 @@ export function createBrainSourceFence(
     entries: getExcluded,
     excludesSource: (sourceId) => isBrainExcludedSource(getExcluded(), sourceId),
     excludedDocuments: (documentIds) => excludedDocumentIds(db, getExcluded(), documentIds),
+    excludedTemporalAnnotations: (ids) => hiddenTemporalAnnotations(db, getExcluded(), ids),
     snapshot: () => {
       const entries = getExcluded();
       return createBrainSourceFence(db, () => entries);
     },
   };
+}
+
+/** Bounded by one temporal page. The evidence table can contain grounding
+ * documents absent from the public links. An analytics-only projection cannot
+ * be attributed synchronously, so restricted readers omit its interpretation. */
+function hiddenTemporalAnnotations(
+  db: Database.Database,
+  excluded: readonly string[],
+  ids: readonly string[],
+): Set<string> {
+  if (ids.length === 0 || excluded.length === 0) return new Set();
+  const allowed = brainSourceInclusionSql(excluded, "d.source_id");
+  const rows = db
+    .prepare<(string | number)[], { id: string }>(
+      `
+    WITH page(id) AS MATERIALIZED (SELECT value FROM json_each(?)),
+      sources(id,doc) AS (
+        SELECT page.id,e.document_id FROM page CROSS JOIN temporal_annotation_evidence e ON e.annotation_id=page.id
+        UNION ALL
+        SELECT page.id,e.document_id FROM page CROSS JOIN temporal_annotation_documents e ON e.annotation_id=page.id
+        UNION ALL
+        SELECT page.id,p.document_id FROM page CROSS JOIN temporal_annotation_projections a ON a.annotation_id=page.id
+          LEFT JOIN document_temporal_projections p ON p.id=a.projection_id
+        UNION ALL
+        SELECT page.id,l.doc_id FROM page CROSS JOIN temporal_annotation_loops a ON a.annotation_id=page.id
+          CROSS JOIN open_loop_docs l ON l.loop_id=a.loop_id
+      )
+      SELECT DISTINCT s.id FROM sources s LEFT JOIN documents d ON d.id=s.doc
+      WHERE d.id IS NULL OR NOT (${allowed.sql})
+    `,
+    )
+    .all(JSON.stringify(ids), ...allowed.params);
+  return new Set(rows.map((row) => row.id));
 }

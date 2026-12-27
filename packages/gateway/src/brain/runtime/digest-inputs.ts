@@ -118,6 +118,11 @@ export function readDigestInputs(
   tasksEnabled = true,
 ) {
   const horizonLines = renderDigestHorizonLines(horizon);
+  if (horizon.truncated || horizon.omittedCount) {
+    horizonLines.push(
+      `Partial calendar: ${horizon.items.length} shown, ${horizon.omittedCount ?? 0} omitted from display${horizon.truncated ? ", further pages unread" : ""}. Use temporal_query for the rest. Never infer free time from this selection.`,
+    );
+  }
   const itemLines = renderMorningBriefItemLines(db, day, cfg.excludedSources, tasksEnabled);
   const prime = tasksEnabled
     ? readDueSoonDeltaPrime(db, { now, cfg })
@@ -127,6 +132,6 @@ export function readDigestInputs(
     itemLines,
     deltaPrime: prime.text,
     autoAppliedLines: tasksEnabled ? renderAutoAppliedTaskLines(db, now) : [],
-    hasInputs: horizonLines.length > 0 || itemLines.length > 0 || prime.dueLoopCount > 0,
+    hasInputs: horizon.items.length > 0 || itemLines.length > 0 || prime.dueLoopCount > 0,
   };
 }

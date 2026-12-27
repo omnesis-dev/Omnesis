@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { systemClock } from "../storage/types.js";
+import { chronologyGuidance, selectKnowledgeChronology } from "./evidence-chronology.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import {
   knowledgeAnswerGuidance,
@@ -149,6 +151,7 @@ function buildKnowledgeDocumentContext(
   },
   options: KnowledgeAnswerOptions,
 ) {
+  const at = options.asOf ?? options.now ?? systemClock();
   const pointer = (id: string) => {
     if (!isKnowledgeDocumentReadable(db, id)) return null;
     return (
@@ -227,6 +230,7 @@ function buildKnowledgeDocumentContext(
       | "validFrom"
       | "validUntil"
     > & {
+      incomplete?: boolean;
       excerpt: string;
       truncated: boolean;
       verificationScope: "claim_text" | "page_context" | null;
@@ -244,6 +248,14 @@ function buildKnowledgeDocumentContext(
     remainingClaimCharacters -= excerpt.length;
     claims.push({
       id: dependency.claim_id,
+      ...(dependencies.some(
+        (row) =>
+          row.claim_id === dependency.claim_id &&
+          row.ref !== null &&
+          !provenance.some((item) => item.claimId === row.claim_id && item.ref === row.ref),
+      )
+        ? { incomplete: true }
+        : {}),
       excerpt,
       truncated: excerpt.length < dependency.text_length,
       // Until individually evaluated, a stale page cannot vouch for this claim.
@@ -265,6 +277,7 @@ function buildKnowledgeDocumentContext(
   const { verifiedSupport, truncated: supportTruncated } = readQualifiedKnowledgeSupport(
     db,
     node.id,
+    { asOf: options.asOf, now: at },
   );
   for (const claim of claims) {
     if (
@@ -293,6 +306,22 @@ function buildKnowledgeDocumentContext(
         ]
       : [];
   });
+  const pointers = {
+    claims,
+    items: provenance,
+    limit: PROVENANCE_LIMIT,
+    truncated: dependencies.length > PROVENANCE_LIMIT,
+  };
+  const chronological =
+    options.asOf !== undefined ||
+    claims.some(
+      (claim) =>
+        claim.validFrom !== null ||
+        claim.validUntil !== null ||
+        claim.epistemicStatus !== "asserted" ||
+        claim.modality === "question",
+    ) ||
+    provenance.some((item) => item.relation === "contradicts");
   return {
     nodeId: node.id,
     kind: node.kind,
@@ -302,15 +331,17 @@ function buildKnowledgeDocumentContext(
     guidance:
       "This is a summary Omnesis wrote, not a source. " +
       knowledgeAnswerGuidance(verifiedSupport, options) +
-      " verifiedSupport lists statements individually checked against current sources; other prose is orientation. For claims outside verifiedSupport, provenance.claims lists each claim, and provenance.items gives the documentId (with matching claimId) each rests on; read those with fetch_many. References sharing a claimId support that claim together under its supportLogic, not phrase by phrase. A stale summary, a stale item or a missing pointer grants no additional authority beyond verifiedSupport. Source timestamps describe when a record was created or changed, not when its events happened, and the summary's own timestamps describe when it was written or maintained; check later evidence when currentness matters. A current validity means its sources have not changed since, not that every statement still describes today. Navigation links are for finding related pages, not support. A truncated list is incomplete.",
+      " verifiedSupport lists statements individually checked against current sources; other prose is orientation. For claims outside verifiedSupport, provenance.claims lists each claim, and provenance.items gives the documentId (with matching claimId) each rests on; read those with fetch_many. References sharing a claimId support that claim together under its supportLogic, not phrase by phrase. A stale summary, a stale item or a missing pointer grants no additional authority beyond verifiedSupport. Source timestamps describe when a record was created or changed, not when its events happened, and the summary's own timestamps describe when it was written or maintained; check later evidence when currentness matters. A current validity means its sources have not changed since, not that every statement still describes today. Navigation links are for finding related pages, not support. A truncated list is incomplete." +
+      (chronological
+        ? " Claim time bounds use epoch milliseconds with validFrom inclusive and validUntil exclusive. " +
+          chronologyGuidance
+        : ""),
     verifiedSupport,
     supportCoverage: { partial: node.validity !== "current", truncated: supportTruncated },
-    provenance: {
-      claims,
-      items: provenance,
-      limit: PROVENANCE_LIMIT,
-      truncated: dependencies.length > PROVENANCE_LIMIT,
-    },
+    provenance: pointers,
+    ...(chronological
+      ? { chronology: selectKnowledgeChronology(pointers, at, options.asOf !== undefined) }
+      : {}),
     navigation: {
       items: navigation,
       limit: NAVIGATION_LIMIT,

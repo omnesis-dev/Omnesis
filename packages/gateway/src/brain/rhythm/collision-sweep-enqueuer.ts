@@ -101,7 +101,11 @@ export async function runCollisionSweepPass(
             selfPersonId: deps.getSelfPersonId(),
             now,
           });
-    for (const c of candidates) {
+    // Reserve one place for time-sensitive overlaps when both queues are
+    // busy. With a single slot alternate priority by cadence bucket.
+    const reserve = maxPerSweep > 1 || Math.floor(now / cadenceMs) % 2 === 1;
+    const immediate = reserve ? candidates.slice(0, maxPerSweep - 1) : candidates;
+    const enqueueLoop = async (c: (typeof candidates)[number]) => {
       await deps.writeGate.enqueueCognitionRun(
         {
           id: `run_${idGen()}`,
@@ -112,11 +116,9 @@ export async function runCollisionSweepPass(
         now,
       );
       enqueued += 1;
-    }
+    };
+    for (const c of immediate) await enqueueLoop(c);
 
-    // Time-interval collisions fill whatever budget the loop joins left —
-    // loop joins first (they carry importance ranking; time pairs are ranked
-    // only by soonness), one shared per-sweep cap.
     const timeCandidates =
       enqueued < maxPerSweep
         ? await reads.collisionTemporalCandidates({
@@ -133,6 +135,7 @@ export async function runCollisionSweepPass(
           payload: {
             focus: "collision",
             temporalAnnotationIds: c.temporalAnnotationIds,
+            temporalVersions: c.temporalVersions,
             matchedBy: c.matchedBy,
           },
           dedupeKey: synthesisCollisionDedupeKey(collisionDedupeSuffix(c.temporalAnnotationIds)),
@@ -141,6 +144,8 @@ export async function runCollisionSweepPass(
       );
       enqueued += 1;
     }
+    const overflow = candidates[immediate.length];
+    if (overflow && enqueued < maxPerSweep) await enqueueLoop(overflow);
   }
 
   // Annotation contradictions ride their own budget — they repair the memory

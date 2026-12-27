@@ -23,6 +23,7 @@ beforeEach(() => {
 afterEach(() => db.close());
 function fixture(
   options: {
+    requireObservationReads?: boolean;
     truncated?: boolean;
     sourceRevision?: () => string;
     fetch?: () => Promise<ToolResult>;
@@ -72,10 +73,12 @@ function fixture(
         },
     ],
     ["knowledge_discovery_complete", settled],
+    ["observation_note", settled],
   ];
   const tools = withKnowledgeSourceReadReceipts(
     db,
     definitions.map(([name, invoke]) => ({ name, description: name, schema: z.unknown(), invoke })),
+    { requireObservationReads: options.requireObservationReads === true },
   );
   return {
     settled,
@@ -420,4 +423,23 @@ it("keeps read-progress overhead within the engine frontier reservation", () => 
     expect(
       JSON.stringify({ sourceRead: { status, nextOffset: Number.MAX_SAFE_INTEGER } }).length,
     ).toBeLessThanOrEqual(SOURCE_READ_PROGRESS_CHARS);
+});
+
+it("reflection requires all current sources in this attempt, without widening maintenance", async () => {
+  const f = fixture({ requireObservationReads: true });
+  const args = { citations: ["doc"] };
+  const denied = { kind: "error", code: "source_read_required" };
+  expect(await f.invoke("observation_note", args)).toMatchObject(denied);
+  await f.invoke("fetch_many", { documents: [{ documentId: "doc" }] });
+  expect(await f.invoke("observation_note", { citations: ["doc", "missing"] })).toMatchObject(
+    denied,
+  );
+  expect(await f.invoke("observation_note", args)).toMatchObject({ kind: "structured" });
+  expect(
+    await fixture({ requireObservationReads: true }).invoke("observation_note", args),
+  ).toMatchObject(denied);
+  db.prepare("UPDATE documents SET content_hash='v2'").run();
+  expect(await f.invoke("observation_note", args)).toMatchObject(denied);
+  expect(f.settled).toHaveBeenCalledOnce();
+  expect(await fixture().invoke("observation_note", args)).toMatchObject({ kind: "structured" });
 });

@@ -61,6 +61,8 @@ export interface DigestHorizon {
    * silently-clipped horizon reads exactly like a quiet few days.
    */
   truncated: boolean;
+  /** Known items outside the display budget, independent of unread pages. */
+  omittedCount?: number;
 }
 
 /**
@@ -165,7 +167,7 @@ export async function loadDigestHorizon(
     // loop with a page still unread — i.e. the page budget, not the window, is
     // what ended the walk.
     if (!result.truncated || result.nextCursor === undefined) {
-      truncated = false;
+      truncated = result.truncated;
       break;
     }
     cursor = result.nextCursor;
@@ -175,6 +177,7 @@ export async function loadDigestHorizon(
     items: rankForDigest(collected, now, windowEndMs).slice(0, DIGEST_HORIZON_MAX_ENTRIES),
     timeZone,
     truncated,
+    omittedCount: Math.max(0, collected.length - DIGEST_HORIZON_MAX_ENTRIES),
   };
 }
 

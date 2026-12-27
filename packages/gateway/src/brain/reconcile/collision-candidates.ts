@@ -309,7 +309,7 @@ const TEMPORAL_ANNOTATION_MAX_SPAN_DAYS = 35;
  * walk is quadratic in the whole history.
  */
 export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED (
-    SELECT id, interval_start_ms, interval_end_ms, updated_at
+    SELECT id, interval_start_ms, interval_end_ms, updated_at, revision
       FROM temporal_annotations INDEXED BY idx_temporal_annotations_end
      WHERE invalidated_at IS NULL
        AND interval_end_ms >= ?
@@ -317,7 +317,7 @@ export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED
        AND precision NOT IN ('year', 'month')
        AND (interval_end_ms - interval_start_ms) <= ?
   )
-  SELECT a.id AS a_id, b.id AS b_id,
+  SELECT a.id AS a_id, b.id AS b_id, a.revision AS a_version, b.revision AS b_version,
          MAX(a.interval_start_ms, b.interval_start_ms) AS overlap_start,
          MIN(a.interval_end_ms, b.interval_end_ms) AS overlap_end
     FROM window_entries a
@@ -331,9 +331,11 @@ export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED
      )
      AND NOT EXISTS (
        SELECT 1 FROM cognition_runs r
-        WHERE r.kind = 'synthesis' AND r.status = 'completed'
+        WHERE r.kind = 'synthesis' AND r.status IN ('pending','completed')
           AND r.dedupe_key = 'synthesis:collision:' || a.id || ',' || b.id
-          AND r.completed_at >= MAX(a.updated_at, b.updated_at)
+          AND (r.status='pending' OR r.completed_at >= MAX(a.updated_at, b.updated_at))
+          AND json_extract(r.payload_json,'$.temporalVersions[0]')=a.revision
+          AND json_extract(r.payload_json,'$.temporalVersions[1]')=b.revision
      )
    ORDER BY overlap_start ASC, a.id ASC, b.id ASC
    LIMIT ?`;
@@ -341,6 +343,7 @@ export const TEMPORAL_COLLISION_PAIRS_SQL = `WITH window_entries AS MATERIALIZED
 export interface TemporalAnnotationCollisionCandidate {
   /** The overlapping annotations (2 ids), sorted — a stable identity for the pair. */
   temporalAnnotationIds: string[];
+  temporalVersions: [number, number];
   /** One tag: `time-overlap:<YYYY-MM-DD..YYYY-MM-DD>` — the intersection window. */
   matchedBy: string[];
 }
@@ -392,6 +395,8 @@ export function findTemporalAnnotationCollisionCandidates(
       {
         a_id: string;
         b_id: string;
+        a_version: number;
+        b_version: number;
         overlap_start: number;
         overlap_end: number;
       }
@@ -399,7 +404,8 @@ export function findTemporalAnnotationCollisionCandidates(
     .all(now, horizonEndMs, maxSpanMs, limit);
 
   return rows.map((r) => ({
-    temporalAnnotationIds: [r.a_id, r.b_id].sort(),
+    temporalAnnotationIds: [r.a_id, r.b_id],
+    temporalVersions: [r.a_version, r.b_version],
     matchedBy: [`time-overlap:${utcDay(r.overlap_start)}..${utcDay(r.overlap_end)}`],
   }));
 }

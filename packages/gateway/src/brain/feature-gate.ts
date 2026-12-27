@@ -386,7 +386,9 @@ export async function bootBriefs(deps: {
         run: ClaimedCognitionRun,
         context?: CognitionRunExecutionContext,
       ) => ToolHandle[];
-      preflight?: (run: ClaimedCognitionRun) => Promise<"complete" | "continue" | "defer">;
+      preflight?: (
+        run: ClaimedCognitionRun,
+      ) => Promise<"complete" | "continue" | "defer" | { deferUntil: number }>;
       promptBuilder?: CognitionPromptBuilder;
       systemPrompt?: (run?: ClaimedCognitionRun) => string | Promise<string>;
       buildOwnTools?: (runId: string) => ToolHandle[];
@@ -793,6 +795,7 @@ export async function bootBriefs(deps: {
           getSynthesisEnabled: () => rq.getSettings().synthesis.enabled,
           getSynthesisCadenceHours: () => rq.getSettings().synthesis.cadenceHours,
           getSynthesisMaxPerDay: () => rq.getSettings().synthesis.maxPerDay,
+          getSynthesisBudget: () => rq.getSettings().budget,
           getCollisionEnabled: () => rq.getSettings().collision.enabled,
           getCollisionCadenceHours: () => rq.getSettings().collision.cadenceHours,
           getCollisionMaxPerSweep: () => rq.getSettings().collision.maxPerSweep,

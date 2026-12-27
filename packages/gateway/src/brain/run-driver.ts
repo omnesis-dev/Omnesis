@@ -23,6 +23,7 @@ import {
   type LlmProbe,
   type ToolHandle,
 } from "@omnesis/agent";
+import { temporalDispositionError } from "./reconcile/temporal-disposition.js";
 import { transcriptSafeRunPayload } from "./run-payloads.js";
 import { cognitiveWorkflowIdForRun } from "./cognition/workflows.js";
 import {
@@ -522,6 +523,13 @@ export class CognitionRunDriver {
         : failure?.code === "context_window_exceeded"
           ? "context_window_exceeded"
           : undefined;
+    if (ok) {
+      const dispositionError = temporalDispositionError(run, finalText);
+      if (dispositionError) {
+        ok = false;
+        errorMessage = dispositionError;
+      }
+    }
     if (ok && this.deps.validateRun) {
       try {
         const validationError = await this.deps.validateRun(run, { modelId: backend.model });

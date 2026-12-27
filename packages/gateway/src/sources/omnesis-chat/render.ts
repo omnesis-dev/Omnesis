@@ -36,6 +36,8 @@ import type { ConversationRecord } from "../../agent/conversation-store.js";
 export interface RenderedConversation {
   /** Dialogue-only markdown — see module doc for what is included. */
   body: string;
+  /** Optional, content-free retrieval outcome for the last completed owner turn. */
+  lastRetrieval?: "empty" | "mixed" | "found";
   /**
    * Pre-resolved citations harvested from `annotate.recorded` /
    * `cite_record.recorded` tool results. One entry per recording — the agent
@@ -115,7 +117,48 @@ export function stripDialogueMarkup(passage: string): string {
 export function renderConversation(record: ConversationRecord): RenderedConversation {
   const { body, utterances, items } = renderDialogue(record);
   const citations = harvestCitations(record.messages);
-  return { body, citations, utterances, items };
+  const lastRetrieval = latestRetrieval(record);
+  return { body, citations, utterances, items, ...(lastRetrieval ? { lastRetrieval } : {}) };
+}
+
+/**
+ * The final turn only. A search with zero results is an exploration hint,
+ * never an assertion that the answer failed. An error, an incomplete turn,
+ * a seeded conversation or a malformed result cannot supply that hint.
+ * No query, result text or agent-authored topic crosses this boundary.
+ */
+function latestRetrieval(record: ConversationRecord): RenderedConversation["lastRetrieval"] {
+  if (record.origin || record.originUnrecognized || record.lastTurnFailure) return;
+  const last = record.messages.at(-1);
+  if (last?.role !== "assistant" || !joinAssistantTextParts(last)) return;
+  let empty = false;
+  let found = false;
+  for (let i = record.messages.length - 2; i >= 0; i--) {
+    const message = record.messages[i]!;
+    if (message.role !== "user") continue;
+    if (joinUserTextParts(message)) {
+      if (found) return empty ? "mixed" : "found";
+      return empty ? "empty" : undefined;
+    }
+    for (const part of message.parts) {
+      if (part.kind !== "tool_result") continue;
+      const result = part.result;
+      if (!result || typeof result !== "object" || !("kind" in result)) continue;
+      if (result.kind === "error") return;
+      const items: unknown[] =
+        result.kind === "search.batch" && "items" in result && Array.isArray(result.items)
+          ? result.items
+          : [result];
+      for (const item of items) {
+        if (!item || typeof item !== "object" || !("kind" in item) || item.kind === "error") return;
+        if (item.kind !== "search.results") continue;
+        if (!("results" in item) || !Array.isArray(item.results)) return;
+        if (item.results.length > 0) found = true;
+        else empty = true;
+      }
+    }
+  }
+  return undefined;
 }
 
 /**

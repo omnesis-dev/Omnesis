@@ -15,11 +15,13 @@
 
 import { fetchSelfPersonId } from "../domain/InteractionScoreService.js";
 import { authorizedDocumentInclusionSql } from "../access/document-inclusion.js";
+import { systemClock } from "./storage/types.js";
 import {
   listLivePersonAnnotationsForPerson,
-  renderSelfMemoryBlock,
   DEFAULT_SELF_MEMORY_MAX_ANNOTATIONS,
 } from "./storage/person-annotations.js";
+import { brainSourceInclusionSql } from "./source-exclusion.js";
+import { selectProfile, type ProfileContext } from "./profile-selection.js";
 import type { CorpusAuthorization } from "../access/corpus-authorization.js";
 import type Database from "better-sqlite3";
 
@@ -53,17 +55,25 @@ export function resolveSelfMemory(
   db: Db,
   enabled: boolean,
   authorization?: CorpusAuthorization,
+  context: ProfileContext = {},
 ): ResolvedSelfMemory {
   return db.transaction(() => {
     const selfPersonId = enabled ? fetchSelfPersonId(db) : null;
-    const annotations = selfPersonId
+    const predicates: { sql: string; params: readonly (string | number)[] }[] = [
+      brainSourceInclusionSql(context.excludedSources ?? [], "d.source_id"),
+    ];
+    if (authorization) predicates.push(authorizedDocumentInclusionSql(db, authorization));
+    const candidates = selfPersonId
       ? listLivePersonAnnotationsForPerson(db, selfPersonId, {
           limit: DEFAULT_SELF_MEMORY_MAX_ANNOTATIONS,
-          ...(authorization
-            ? { evidenceInclusion: authorizedDocumentInclusionSql(db, authorization) }
-            : {}),
+          profileAt: context.now ?? systemClock(),
+          evidenceInclusion: {
+            sql: predicates.map((p) => `(${p.sql})`).join(" AND "),
+            params: predicates.flatMap((p) => p.params),
+          },
         })
       : [];
+    const { annotations, selfMemory } = selectProfile(candidates, context);
     const evidenceDocumentIds = authorization?.scopePolicies.length
       ? db
           .prepare<[string, string], { evidence_doc_id: string }>(
@@ -81,7 +91,7 @@ export function resolveSelfMemory(
       : undefined;
     return {
       selfPersonId,
-      selfMemory: renderSelfMemoryBlock(annotations),
+      selfMemory,
       annotationIds: annotations.map((a) => a.id),
       ...(evidenceDocumentIds ? { evidenceDocumentIds } : {}),
     };

@@ -79,15 +79,21 @@ function loop(db: Db, id: string, opts: LoopOpts = {}): void {
 }
 
 /** Record a settled (completed, no-observation) collision-judge run for a loop set. */
-function markJudged(db: Db, loopIds: string[], completedAt: number): void {
+function markJudged(
+  db: Db,
+  loopIds: string[],
+  completedAt: number,
+  temporalVersions?: number[],
+): void {
   db.prepare(
     `INSERT INTO cognition_runs
-       (id, kind, dedupe_key, status, next_attempt_at, enqueued_at, completed_at)
-     VALUES (?, 'synthesis', ?, 'completed', 0, 0, ?)`,
+       (id, kind, dedupe_key, status, next_attempt_at, enqueued_at, completed_at,payload_json)
+     VALUES (?, 'synthesis', ?, 'completed', 0, 0, ?,?)`,
   ).run(
     `run_${randomUUID()}`,
     synthesisCollisionDedupeKey(collisionDedupeSuffix(loopIds)),
     completedAt,
+    JSON.stringify({ temporalVersions }),
   );
 }
 
@@ -397,7 +403,10 @@ describe("findTemporalAnnotationCollisionCandidates", () => {
     temporalAnnotation(db, "ta_a", NOW + 5 * DAY, NOW + 6 * DAY);
     temporalAnnotation(db, "ta_b", NOW + 5 * DAY, NOW + 6 * DAY);
     expect(findTemporalAnnotationCollisionCandidates(db, opts)).toHaveLength(1);
+    // Legacy completed turns did not always see the flagged pair.
     markJudged(db, ["ta_a", "ta_b"], NOW + 1000);
+    expect(findTemporalAnnotationCollisionCandidates(db, opts)).toHaveLength(1);
+    markJudged(db, ["ta_a", "ta_b"], NOW + 3000, [1, 1]);
     expect(findTemporalAnnotationCollisionCandidates(db, opts)).toHaveLength(0);
     // Touching one annotation re-opens the question.
     updateTemporalAnnotation(db, "ta_a", { sentence: "retimed thing" }, NOW + 2000);
@@ -408,7 +417,7 @@ describe("findTemporalAnnotationCollisionCandidates", () => {
     // Judged pair overlaps soonest; the fresh pair sits later in the window.
     temporalAnnotation(db, "ta_j1", NOW + 2 * DAY, NOW + 3 * DAY);
     temporalAnnotation(db, "ta_j2", NOW + 2 * DAY, NOW + 3 * DAY);
-    markJudged(db, ["ta_j1", "ta_j2"], NOW + 1000);
+    markJudged(db, ["ta_j1", "ta_j2"], NOW + 1000, [1, 1]);
     temporalAnnotation(db, "ta_f1", NOW + 20 * DAY, NOW + 21 * DAY);
     temporalAnnotation(db, "ta_f2", NOW + 20 * DAY, NOW + 21 * DAY);
     // The settled pair is excluded inside the query, so even limit 1 finds
@@ -479,7 +488,30 @@ describe("runCollisionSweepPass with temporal annotation candidates", () => {
     expect(temporalAnnotationRun.dedupeKey).toBe(synthesisCollisionDedupeKey("ta_a,ta_b"));
   });
 
-  test("a full budget leaves no room for temporal annotation pairs", async () => {
+  test("a busy sweep reserves a time slot and still observes the total cap", async () => {
+    for (let i = 0; i < 3; i++) {
+      loop(db, `first_${i}`, { docs: [`doc_${i}`] });
+      loop(db, `second_${i}`, { docs: [`doc_${i}`] });
+    }
+    temporalAnnotation(db, "ta_a", NOW + DAY, NOW + 2 * DAY);
+    temporalAnnotation(db, "ta_b", NOW + DAY, NOW + 2 * DAY);
+    const out = await runCollisionSweepPass({
+      db,
+      writeGate: directWriteGate(db),
+      clock: () => NOW,
+      getCadenceHours: () => 24,
+      getMaxPerSweep: () => 3,
+      getSelfPersonId: () => null,
+      getTimeHorizonDays: () => 60,
+      log,
+    });
+    expect(out.enqueued).toBe(3);
+    expect(listCognitionRuns(db, { limit: 10 }).map((r) => r.dedupeKey)).toContain(
+      synthesisCollisionDedupeKey("ta_a,ta_b"),
+    );
+  });
+
+  test("a single slot gives loop joins priority in alternate cadence buckets", async () => {
     loop(db, "loop_a", { docs: ["doc_shared"] });
     loop(db, "loop_b", { docs: ["doc_shared"] });
     temporalAnnotation(db, "ta_a", NOW + 5 * DAY, NOW + 6 * DAY);

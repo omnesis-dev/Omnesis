@@ -204,7 +204,7 @@ export interface DueSoonDeltaPrimeInput {
  * The due-soon delta-prime block, used by the morning digest: the
  * open/snoozed loops that are due-soon (deadline within `recencyWindowMs` of
  * now, overdue included) OR were touched in the last `recencyWindowMs`,
- * importance-ordered, plus the recent decisions in that same trailing window.
+ * deadlines first, plus the recent decisions in that same trailing window.
  * Reuses `recencyWindowMs` for both directions — no new timescale is invented.
  *
  * Narrower than the synthesis prime on purpose: a composition pass about
@@ -214,11 +214,11 @@ export function buildDueSoonDeltaPrime(db: Db, input: DueSoonDeltaPrimeInput): s
   return readDueSoonDeltaPrime(db, input).text;
 }
 
-/** Presence and rendering come from the same eligible, bounded rows. */
+/** Count every eligible obligation before limiting the prompt. */
 export function readDueSoonDeltaPrime(
   db: Db,
   input: DueSoonDeltaPrimeInput,
-): { text: string; hasInputs: boolean; dueLoopCount: number } {
+): { text: string; hasInputs: boolean; dueLoopCount: number; omittedDueCount: number } {
   const { now, cfg } = input;
   const windowStart = now - cfg.recencyWindowMs;
   const dueWindowEdgeDay = cognitionSpendDay(now + cfg.recencyWindowMs);
@@ -227,27 +227,43 @@ export function readDueSoonDeltaPrime(
       `SELECT id, title, state, importance, deadline_json, last_update
          FROM open_loops
         WHERE ${knowledgeOwnerReadPredicate(db, "open_loops.id")} AND state IN (${ACTIVE_LOOP_STATES.map(() => "?").join(", ")})
-        ORDER BY importance DESC, last_update DESC`,
+        ORDER BY importance DESC, last_update DESC, id`,
     )
     .all(...ACTIVE_LOOP_STATES);
-  const isDue = (r: PrimeLoopRow): boolean => {
-    const deadline = r.deadline_json === null ? null : safeJson(r.deadline_json);
-    const due = deadline === null ? null : deadlineDueDay(deadline);
-    // Local YYYY-MM-DD days compare correctly as strings.
-    return due !== null && due <= dueWindowEdgeDay;
-  };
-  const relevant = rows
-    .filter((r) => r.last_update >= windowStart || isDue(r))
-    .slice(0, cfg.primeMaxLoops);
+  const today = cognitionSpendDay(now);
+  const upcoming: { row: PrimeLoopRow; day: string }[] = [];
+  const overdue: PrimeLoopRow[] = [];
+  const recent: PrimeLoopRow[] = [];
+  for (const row of rows) {
+    const day = deadlineDueDay(row.deadline_json === null ? null : safeJson(row.deadline_json));
+    if (day !== null && day <= dueWindowEdgeDay) {
+      if (day < today) overdue.push(row);
+      else upcoming.push({ row, day });
+    } else if (row.last_update >= windowStart) recent.push(row);
+  }
+  // Stable sort preserves importance within a day. Protect today's and
+  // approaching deadlines from a backlog of old, unresolved obligations.
+  upcoming.sort((a, b) => a.day.localeCompare(b.day));
+  const dueLoopCount = upcoming.length + overdue.length;
+  const omittedDueCount = Math.max(0, dueLoopCount - cfg.primeMaxLoops);
+  const relevant = [...upcoming.map((x) => x.row), ...overdue, ...recent].slice(
+    0,
+    cfg.primeMaxLoops,
+  );
   const loopLines = relevant.map((l) => renderLoopLine(db, l, cfg, now));
+  if (omittedDueCount)
+    loopLines.push(
+      `${omittedDueCount} additional due or overdue loops omitted. Use open_loop_search for details on a specific obligation.`,
+    );
   const decisions = recentDecisions(db, windowStart, now, cfg.primeMaxDecisions);
   return {
     hasInputs: loopLines.length > 0 || decisions.length > 0,
-    dueLoopCount: relevant.filter(isDue).length,
+    dueLoopCount,
+    omittedDueCount,
     text: assemble(
       loopLines,
       decisions,
-      "Loops due soon or recently touched (most important first):",
+      `Loops due soon or recently touched (approaching: ${upcoming.length}, overdue: ${overdue.length}, then recent context):`,
     ),
   };
 }

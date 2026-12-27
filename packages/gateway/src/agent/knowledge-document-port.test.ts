@@ -24,6 +24,7 @@ import { createCorpusAuthorization } from "../access/corpus-authorization.js";
 import { isKnowledgeDocumentReadable } from "../brain/knowledge/retrieval-fence.js";
 import { captureKnowledgeRootContext } from "../brain/knowledge/root-context.js";
 import { readKnowledgeDocumentContext } from "../brain/knowledge/document-context.js";
+import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import { getKnowledgeNode } from "../brain/knowledge/storage-read.js";
 import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { CONTEXTUAL_VERIFIER } from "../brain/knowledge/claim-context.js";
@@ -1136,7 +1137,7 @@ it("exposes qualified loop assertions through the real fetch tool without promot
     citationReads: reads,
     experimental: true,
     ports: {
-      loopRead: createGatewayLoopReadPort(db),
+      loopRead: createGatewayLoopReadPort(db, () => 15),
       search: { search: async () => ({ query: "", durationMs: 0, results: [] }) },
       document: createGatewayDocumentPort(db),
     },
@@ -1168,7 +1169,7 @@ it("exposes qualified loop assertions through the real fetch tool without promot
   expect(support[0].text).not.toContain('"state":"open"');
   expect(support[0].text).not.toContain("Prepare observatory visit");
   expect(serialized.loop.state).toBe("open");
-  const checkedLoop = await createGatewayLoopReadPort(db, undefined, {
+  const checkedLoop = await createGatewayLoopReadPort(db, () => 15, {
     allowVerifiedAnswers: false,
   }).fetch("qualified-loop");
   expect(checkedLoop?.knowledgeContext).toMatchObject({
@@ -1177,6 +1178,13 @@ it("exposes qualified loop assertions through the real fetch tool without promot
     documentId: "projection-qualified-loop",
   });
   expect(checkedLoop?.knowledgeContext?.guidance).toContain("Always read the supporting source");
+  expect(
+    (await createGatewayLoopReadPort(db, () => 20).fetch("qualified-loop"))?.knowledgeContext,
+  ).toMatchObject({
+    answerPolicy: { mode: "source_checks" },
+    verifiedSupport: [],
+    chronology: { timeline: [{ window: "expired", reason: "outside_interval" }] },
+  });
   expect(reads.snapshot(context)).toEqual([]);
   const fetched = await tools
     .find((entry) => entry.name === "fetch_many")!
@@ -1355,4 +1363,160 @@ it("opens a maintained page from its search hit's document id, and nothing else"
   expect(reads.snapshot(other)).toEqual([]);
   expect(documentPort.knowledgePageRef?.("evidence")).toBeNull();
   expect(documentPort.knowledgePageRef?.("projection-overview")).toBe("wiki:overview");
+});
+
+it("selects bounded historical evidence in source order, preserving joint supports and conflicts", async () => {
+  document("earlier", "notes", "The west dome was booked.");
+  document("objection", "notes", "The west dome was under repair.");
+  db.exec(
+    "UPDATE documents SET source_created_at='2021-01-01' WHERE id='evidence'; UPDATE documents SET source_created_at='2021-01-02' WHERE id='earlier'",
+  );
+  const node = saveKnowledgeNode(
+    db,
+    {
+      id: "schedule",
+      kind: "wiki",
+      title: "Opening arrangements",
+      expectedRevision: 0,
+      markdown:
+        '<claim id="old" refs="source:evidence source:earlier">The west dome was booked for Saturday.</claim>\n<claim id="new" refs="source:evidence source:objection">The west dome opens Saturday.</claim>',
+      inputVersions: {
+        "source:evidence": readKnowledgeSourceRevision(db, "evidence")!,
+        "source:earlier": readKnowledgeSourceRevision(db, "earlier")!,
+        "source:objection": "v1",
+      },
+      claims: [
+        { id: "old", validFrom: 10, validUntil: 20 },
+        { id: "new", validFrom: 20, relations: { "source:objection": "contradicts" } },
+      ],
+    },
+    1,
+  ).node;
+  db.prepare(
+    "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='schedule'",
+  ).run(CONTEXTUAL_VERIFIER);
+  const projection = buildKnowledgeDocumentInput(node);
+  document(
+    "projection-schedule",
+    projection.sourceId,
+    projection.content,
+    projection.metadata,
+    node.id,
+  );
+
+  // Correct ordering needs source creation times, even if they postdate the event.
+  const read = (at: number) =>
+    readKnowledgeDocumentContext(db, "projection-schedule", { asOf: at })!;
+  expect(read(9).verifiedSupport).toEqual([]);
+  expect(read(10)).toMatchObject({
+    answerPolicy: { mode: "verified_support", asOf: 10 },
+    verifiedSupport: [{ ref: "wiki:schedule#claim:old" }],
+    chronology: {
+      asOf: 10,
+      timeline: [
+        { claimId: "old", window: "active", logic: "all", supportItems: [3, 2] },
+        { claimId: "new", window: "future", reason: "outside_interval" },
+      ],
+    },
+  });
+  expect(read(20)).toMatchObject({
+    answerPolicy: { mode: "source_checks", asOf: 20 },
+    verifiedSupport: [],
+    chronology: {
+      unavailable: "no_uncontested_support",
+      timeline: [
+        { claimId: "old", window: "expired", reason: "outside_interval" },
+        { claimId: "new", window: "active", reason: "conflict", conflictItems: [1] },
+      ],
+    },
+  });
+  const current = readKnowledgeDocumentContext(db, "projection-schedule");
+  expect(current?.verifiedSupport).toEqual([]);
+  expect(current?.chronology?.timeline[0]?.window).toBe("expired");
+  const port = createGatewayDocumentPort(db);
+  const reads = new CitationReads();
+  const tools = buildBuiltinTools({
+    citationReads: reads,
+    ports: { document: port, search: { search: vi.fn() } },
+  });
+  const service = new KnowledgeService({
+    db,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => resolveBrainSettings(),
+    clock: () => 100,
+    log: createLogger("knowledge-read-test"),
+  });
+  const adapter = adaptInteractiveKnowledgeReads(
+    buildKnowledgeTools(service, { runId: "historical" }),
+    tools,
+    true,
+  ).find((entry) => entry.name === "knowledge_fetch")!;
+  const past = await adapter.invoke({ id: "wiki:schedule", asOf: 12 }, context);
+  expect(past).toMatchObject({
+    kind: "document.batch",
+    items: [
+      {
+        document: {
+          knowledgeContext: {
+            answerPolicy: { mode: "source_checks", asOf: 12 },
+            verifiedSupport: [],
+            chronology: {
+              asOf: 12,
+              timeline: [
+                { claimId: "old", window: "active", supportItems: [3, 2] },
+                { claimId: "new", window: "future" },
+              ],
+            },
+            provenance: {
+              claims: expect.arrayContaining([
+                expect.objectContaining({ excerpt: "The west dome was booked for Saturday." }),
+              ]),
+            },
+          },
+        },
+      },
+    ],
+  });
+  expect(reads.snapshot(context).map((item) => item.documentId)).toEqual(["projection-schedule"]);
+  db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='earlier'");
+  expect(await adapter.invoke({ id: "wiki:schedule", asOf: 12 }, context)).toMatchObject({
+    kind: "error",
+    code: "knowledge_read_unavailable",
+  });
+});
+
+it("keeps expired enclosing context from conferring current authority on an undated child", () => {
+  page(
+    "intervals",
+    '<claim id="parent" refs="source:evidence">Old timetable. <claim id="child" refs="source:evidence">The observatory opens Saturday.</claim></claim>',
+  );
+  db.prepare(
+    "UPDATE knowledge_claims SET verification='verified',verifier=?,valid_until=CASE WHEN id='parent' THEN 20 END",
+  ).run(CONTEXTUAL_VERIFIER);
+  const read = (now: number) => readKnowledgeDocumentContext(db, "projection-intervals", { now })!;
+  expect(read(19).verifiedSupport).toHaveLength(2);
+  expect(read(20).verifiedSupport).toEqual([]);
+  expect(
+    readKnowledgeDocumentContext(db, "projection-intervals", { asOf: 19 })?.verifiedSupport.map(
+      (view) => view.ref,
+    ),
+  ).toEqual(["wiki:intervals#claim:parent"]);
+});
+
+it("applies claim validity before the bounded verified support selection", () => {
+  page(
+    "bounded-time",
+    Array.from(
+      { length: 17 },
+      (_, index) => `<claim id="t${index}" refs="source:evidence">Opening period ${index}.</claim>`,
+    ).join("\n"),
+  );
+  db.prepare(
+    "UPDATE knowledge_claims SET verification='verified',verifier=?,valid_until=CASE WHEN id!='t16' THEN 100 END",
+  ).run(CONTEXTUAL_VERIFIER);
+  expect(
+    readKnowledgeDocumentContext(db, "projection-bounded-time", { now: 100 })?.verifiedSupport.map(
+      (item) => item.ref,
+    ),
+  ).toEqual(["wiki:bounded-time#claim:t16"]);
 });

@@ -95,25 +95,27 @@ export function fenceTemporalResult(
   if (fence.entries().length === 0) return result;
   const annotationDocs = result.items.flatMap((item) => item.annotation?.documentIds ?? []);
   const excludedDocs = fence.excludedDocuments(annotationDocs);
+  const blocked = fence.excludedTemporalAnnotations(
+    result.items.filter((item) => item.annotation).map((item) => item.id),
+  );
+  // A derived label can repeat any of the hidden sources. Hiding only
+  // their ids would still disclose the label and its dates.
+  const items = result.items.filter(
+    (item) =>
+      !(item.projection && fence.excludesSource(item.projection.sourceId)) &&
+      !(item.mention && fence.excludesSource(item.mention.sourceId)) &&
+      !(
+        item.annotation &&
+        (blocked.has(item.id) ||
+          (item.annotation.loopIds.length && fence.excludesSource("open-loops")) ||
+          item.annotation.documentIds.some((id) => excludedDocs.has(id)))
+      ),
+  );
+  const anchored = items.filter((item) => item.anchored).length;
   return {
     ...result,
-    items: result.items
-      .filter(
-        (item) =>
-          !(item.projection && fence.excludesSource(item.projection.sourceId)) &&
-          !(item.mention && fence.excludesSource(item.mention.sourceId)),
-      )
-      .map((item) =>
-        item.annotation && item.annotation.documentIds.some((id) => excludedDocs.has(id))
-          ? {
-              ...item,
-              annotation: {
-                ...item.annotation,
-                documentIds: item.annotation.documentIds.filter((id) => !excludedDocs.has(id)),
-              },
-            }
-          : item,
-      ),
+    items,
+    summary: { anchored, spanning: items.length - anchored },
     coverage: {
       ...result.coverage,
       projectionSources: result.coverage.projectionSources.filter(

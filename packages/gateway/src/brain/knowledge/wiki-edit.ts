@@ -25,6 +25,7 @@ export type WikiEditOp =
       at?: "start" | "end" | undefined;
     }
   | { op: "delete_section"; heading: string }
+  | { op: "replace_claim"; claimId: string; markdown: string }
   | { op: "replace_text"; old: string; new: string };
 
 export type WikiEditErrorCode =
@@ -115,6 +116,29 @@ export function applyWikiEdits(markdown: string, edits: readonly WikiEditOp[]): 
     const eol = text.includes("\r\n") ? "\r\n" : "\n";
     const normalize = (value: string) => value.replace(/\r?\n/g, eol);
     switch (edit.op) {
+      case "replace_claim": {
+        const target = claimsOf(text, where).find((claim) => claim.id === edit.claimId);
+        if (!target)
+          throw new WikiEditError(
+            "edit_target_not_found",
+            `${where}: claim ${JSON.stringify(edit.claimId)} does not exist. Use the exact id from the editing read.`,
+          );
+        const { start, end } = target.sourceSpan;
+        const replacement = normalize(edit.markdown);
+        const outer = parseClaimMarkup(replacement).claims.find(
+          (claim) => claim.id === edit.claimId,
+        );
+        if (!outer || outer.sourceSpan.start !== 0 || outer.sourceSpan.end !== replacement.length)
+          throw new WikiEditError(
+            "edit_invalid",
+            `${where}: supply exactly one tagged claim with the same id, including its refs and any nested claims.`,
+          );
+        if (text.slice(start, end) === replacement)
+          throw new WikiEditError("edit_invalid", `${where}: claim is unchanged`);
+        note(listWikiHeadings(text.slice(start, end))[0]?.label ?? sectionLabelAt(text, start));
+        text = text.slice(0, start) + replacement + text.slice(end);
+        break;
+      }
       case "replace_text": {
         if (!edit.old) throw new WikiEditError("edit_invalid", `${where}: old must not be empty`);
         if (edit.old === edit.new)

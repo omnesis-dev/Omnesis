@@ -49,6 +49,8 @@ import {
   type TemporalItem,
 } from "@omnesis/core";
 import { SUBJECT_ATTRIBUTION_REQUIRES_EVIDENCE } from "@omnesis/agent";
+import { temporalPair } from "../reconcile/temporal-pair.js";
+import { temporalDispositionInstruction } from "../reconcile/temporal-disposition.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { WIKI_AUTHORING_GUIDANCE } from "../knowledge/wiki-authoring.js";
@@ -90,7 +92,6 @@ import {
   listPersonAnnotationEvidence,
 } from "../storage/person-annotations.js";
 import {
-  getTemporalAnnotationsByIds,
   queryTemporalAnnotationOverlap,
   listTemporalAnnotationsAwaitingRefile,
   listUngroundedTemporalAnnotationsForDoc,
@@ -98,6 +99,7 @@ import {
 import { readCognitionNotes } from "../storage/notes.js";
 import { searchRetiredLoopsLexical } from "../storage/retired-loops.js";
 import { renderOperatorInstructionsSection } from "../../instructions/render.js";
+import { planReflection } from "../reflection/plan.js";
 import { buildBrainMemorySystemPrompt, buildBrainMemoryRunPrompt } from "./memory-prompts.js";
 import { readDigestInputs } from "./digest-inputs.js";
 import { DIGEST_HORIZON_DAYS, type DigestHorizon } from "./digest-horizon.js";
@@ -351,7 +353,7 @@ function renderRunMemory(memory: CognitionRunMemory, annotationsEnabled: boolean
   if (annotationsEnabled) {
     blocks.push(
       memory.selfMemory.trim().length > 0
-        ? `Your standing profile of the user — the self person's live annotations, given in every run message (re-ground before asserting, exactly like any annotation):\n\n<self-memory>\n${memory.selfMemory}\n</self-memory>`
+        ? `Your standing profile of the user is a partial working set. Use annotation_search before editing or inferring absence (re-ground before asserting, exactly like any annotation):\n\n<self-memory>\n${memory.selfMemory}\n</self-memory>`
         : "(No self-memory yet — build it with annotate_person on the self person (find them with lookup_people) as you learn durable, grounded facts about the user.)",
     );
   }
@@ -913,11 +915,7 @@ function buildDigestRunPrompt(
       : "Ranked observations: (none today — send only the calendar and due loops)",
     "",
     horizonLines.length > 0
-      ? `Calendar, now through +${DIGEST_HORIZON_DAYS} days, in local time (${horizon.timeZone}). A "source-owned" line is a fact you may state directly; an "inferred" line is your own earlier interpretation, so re-ground it first:\n${horizonLines.join("\n")}${
-          horizon.truncated
-            ? "\n… more overlaps this window than fits here — use temporal_query for the rest."
-            : ""
-        }`
+      ? `Calendar, now through +${DIGEST_HORIZON_DAYS} days, in local time (${horizon.timeZone}). A "source-owned" line is a fact you may state directly; an "inferred" line is your own earlier interpretation, so re-ground it first:\n${horizonLines.join("\n")}`
       : `Calendar, now through +${DIGEST_HORIZON_DAYS} days: (empty)`,
     ...(autoAppliedLines.length > 0
       ? [
@@ -1186,6 +1184,7 @@ function buildFeedbackRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunProm
 /** Trusted code-authored rules shared by every knowledge-maintenance run. */
 const KNOWLEDGE_MAINTENANCE_RULES = [
   "Maintain the evidence-backed synthesis graph for this batch. Choose the task from the current offered frontier:",
+  "Treat routed evidence as a lead. Check that it concerns the same person, period and decision. Re-read the source and compare with open questions and unsupported negatives. Keep unrelated claims, replace disproved ones, or state what remains unresolved as modality=question with a source for the uncertainty. Distinguish when a fact held from when it was reported. A later message can describe an earlier state.",
   "Claim repair: for non-root nodes without review=true, reconcile the affected claims and their current evidence, preserving unrelated supported context. Page curation: a wiki with review=true has maintenanceGoal=wiki_curation; follow its node-specific maintenanceTask even inside organization work. It needs a useful reference page about its subject, including consequential supported later developments and historical context, not just revalidation of surviving claims. Root orientation: a root frontier has maintenanceGoal=root_orientation regardless of review. Reassess its usefulness as current orientation across selected active knowledge, not just the truth of its existing claims. Inspect a bounded current wiki library with knowledge_list and investigate relevant orientation nodes before saving; select useful grounded context and navigation within its budget. An unchanged root is valid after that investigation; no rewrite or link to every page is required. Organization: reconcile coherent evidence into reusable existing or new context when warranted; no page change is a valid outcome. These goals do not change the frontier's permissions or completion rules.",
   WIKI_AUTHORING_GUIDANCE,
   "Independent maintenance runs can execute concurrently. Before creating a loop use open_loop_search; before noting an observation use observation_list; before annotating a document or person use annotation_search for that subject; before writing a time-index annotation use temporal_query for its interval. Fetch or search an existing canonical owner before revising it. Before proposing or publishing a wiki, read both knowledge_list and knowledge_candidates. These reads establish server-held reconciliation receipts; never invent receipt values. If a write reports revision_conflict because another run changed the records, repeat the relevant reads and reconcile against their current results before retrying. A fresh frontier alone does not refresh a canonical owner read.",
@@ -1341,10 +1340,15 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
   if (payload.focus === "collision") {
     if ((payload.temporalAnnotationIds?.length ?? 0) > 0) {
       const why = (payload.matchedBy ?? []).join(", ") || "overlapping time";
-      const temporalAnnotations = getTemporalAnnotationsByIds(
+      const pair = temporalPair(
         deps.db,
-        payload.temporalAnnotationIds ?? [],
+        payload,
+        deps.cfg.excludedSources,
+        deps.tasksEnabled !== false,
       );
+      if (pair.status === "restricted")
+        return "Time-overlap check unavailable. Do not act on this pair.";
+      const temporalAnnotations = pair.status === "current" ? pair.entries : [];
       const lines = temporalAnnotations.map((e) => {
         const kind = e.kind ? ` [${e.kind}]` : "";
         const docs = e.documentIds.length > 0 ? ` (docs: ${e.documentIds.join(", ")})` : "";
@@ -1353,6 +1357,7 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
       if (lines.length < 2) {
         parts.push(
           "",
+          temporalDispositionInstruction(payload),
           "Time-overlap check: fewer than two of the flagged temporal annotations are still live — the collision no longer exists. Do nothing and finish with a one-line note.",
         );
         return parts.join("\n");
@@ -1361,8 +1366,13 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
         "",
         `Time-overlap check. These distinct temporal annotations occupy overlapping time (${why}):`,
         ...lines,
-        "This is a CANDIDATE relationship — interval arithmetic, not a conclusion. RE-GROUND first: fetch_many the cited sources, temporal_query the window, and open_loop_search for loops these times belong to. Judge whether the overlap is a real tension or synergy.",
-        "If — and only if — the relation is real and actionable, note ONE observation (call observation_list first so you never duplicate), relating the open loops involved, citing the source documents and naming the single next action. Otherwise do nothing — a false collision is the expected common outcome (same-day-but-unrelated is normal life, not a conflict).",
+        temporalDispositionInstruction(payload),
+        deps.tasksEnabled === false
+          ? "Check the cited sources using fetch_many and the window using temporal_query. Determine whether the overlap matters. Record only your verdict."
+          : "This is a CANDIDATE relationship — interval arithmetic, not a conclusion. RE-GROUND first: fetch_many the cited sources, temporal_query the window, and open_loop_search for loops these times belong to. Judge whether the overlap is a real tension or synergy.",
+        deps.tasksEnabled === false
+          ? ""
+          : "If — and only if — the relation is real and actionable, note ONE observation (call observation_list first so you never duplicate), relating the open loops involved, citing the source documents and naming the single next action. Otherwise do nothing — a false collision is the expected common outcome (same-day-but-unrelated is normal life, not a conflict).",
       );
       return parts.join("\n");
     }
@@ -1381,6 +1391,9 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
 
   // focus: noticing
   const now = deps.clock();
+  const plan = planReflection(deps.db, now, deps.cfg);
+  const divisor = plan.compact ? 4 : 2;
+  const cap = (max: number) => Math.ceil(max / divisor);
   const lookbackDays = Math.max(1, Math.round(deps.cfg.synthesisLookbackMs / 86_400_000));
   const date = payload.date ?? new Date(now).toISOString().slice(0, 10);
   parts.push(
@@ -1389,9 +1402,32 @@ function buildSynthesisRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPro
     "This run does NOT track obligations — the reactive lane already does. Its sole job is to ORIGINATE at most ONE piece of awareness the user would value seeing: a non-obvious connection between things, a trend or pattern over time, a gap or something conspicuously missing, a cross-source synthesis, or a timely opportunity.",
     AWARENESS_AXIS_RULE,
     "Procedure: explore recent data across sources with search_many / run_sql / trace_connections / lookup_people — batch the independent searches into one search_many call; when a candidate insight emerges, RE-GROUND it by reading the actual source documents before asserting anything; then, only if it clears the bar, note AT MOST ONE observation citing its sources (observation_list first). Creating nothing is a fine and common outcome — a forced or banal 'insight' is worse than none.",
+    "Treat these leads as hypotheses. Compare separate sources, test a change against its earlier baseline, or revisit a gap using newly arrived material. Search for a later reversal or counterexample and check whether apparent corroboration is a copy. Distinguish a plan from an outcome. A missing record never proves absence. A prior answer, a search result count and your own notes cannot establish facts.",
+    "Only observation_note is writable. Read each complete source via fetch_many before citing it. Include a verbatim claim quote per original citation. Never cite agent transcripts, supersede existing observations or turn a hypothesis into a preference. Skip a covered subject. A refusal is a reason to stop unless new evidence resolves it.",
+    ...(plan.leads.length
+      ? [`Suggested comparisons (fetch_many by document ID): ${JSON.stringify(plan.leads)}`]
+      : []),
+    plan.compact
+      ? "Examine just one candidate. Stop as soon as support is too weak."
+      : "Reserve one search for a topic outside recent interests. Prefer an unexpected useful connection over another update about a frequent subject.",
+    ...(plan.repeatedErrors
+      ? [
+          "Recent passes repeatedly encountered errors. Check the tool schema and source availability before acting. Do not retry unchanged arguments.",
+        ]
+      : []),
+    ...(plan.disputed
+      ? [
+          "A recent observation was disputed. Seek independent confirmation of each decisive fact and abstain if the disagreement remains.",
+        ]
+      : []),
     buildSynthesisDeltaPrime(deps.db, {
       now,
-      cfg: deps.cfg,
+      cfg: {
+        ...deps.cfg,
+        primeMaxLoops: cap(deps.cfg.primeMaxLoops),
+        primeMaxAnnotations: cap(deps.cfg.primeMaxAnnotations),
+        primeMaxDecisions: cap(deps.cfg.primeMaxDecisions),
+      },
       ...(deps.onAnnotationsInlined ? { onAnnotationsInlined: deps.onAnnotationsInlined } : {}),
     }),
   );
@@ -1775,7 +1811,11 @@ export function buildCognitionRunPrompt(
       );
     if (
       run.kind === "synthesis" &&
-      parseCognitionSynthesisRunPayload(run.payload)?.focus === "annotation-contradiction"
+      ((payload) =>
+        payload?.focus === "annotation-contradiction" ||
+        (payload?.focus === "collision" && payload.temporalAnnotationIds?.length))(
+        parseCognitionSynthesisRunPayload(run.payload),
+      )
     )
       return buildSynthesisRunPrompt(run, deps);
     const body = buildBrainMemoryRunPrompt(run, deps, {

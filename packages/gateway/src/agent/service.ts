@@ -242,6 +242,8 @@ export interface AgentServiceDeps {
    * pages, telling the agent to open them first; empty when none is named.
    */
   namedPagesNote?: (message: string) => string;
+  /** Current authorized facts for a local turn, kept out of message history. */
+  profileSection?: (message: string) => string;
   /**
    * Sub-agent orchestration config. When omitted, the `spawn_subagent`
    * tool is not wired — a plain agent with no nesting. When present, the
@@ -876,6 +878,7 @@ export class AgentService {
   readonly useBrainKnowledgeMode: AgentKnowledgeMode;
   private readonly knowledgeReads: boolean;
   private readonly citationReads = new CitationReads();
+  private readonly profileSection: AgentServiceDeps["profileSection"];
   private readonly namedPagesNote: AgentServiceDeps["namedPagesNote"];
   private readonly documentPort: DocumentPort;
   private readonly searchRecordPort: ToolPorts["record"];
@@ -1136,6 +1139,7 @@ export class AgentService {
       });
     }
     this.namedPagesNote = deps.namedPagesNote;
+    this.profileSection = deps.profileSection;
     this.useBrainKnowledgeMode = deps.useBrainKnowledgeMode ?? "check_stale_claims";
     this.knowledgeReads = this.useBrainKnowledgeMode !== "off";
     const tools = buildBuiltinTools({
@@ -1467,7 +1471,7 @@ export class AgentService {
       backend,
       tools: [...tools],
       systemPrompt,
-      systemPromptSection: () => this.originPromptSection(sessionId),
+      systemPromptSection: (text) => this.livePromptSection(sessionId, text),
       initialHistory,
       ...(resumedOrigin?.kind === "daily_brief"
         ? {
@@ -1543,6 +1547,16 @@ export class AgentService {
         : {}),
       eventCursor: this.nextSeq - 1,
     };
+  }
+
+  private livePromptSection(sessionId: string, text: string): string {
+    const origin = this.originPromptSection(sessionId);
+    try {
+      return [this.profileSection?.(text), origin].filter(Boolean).join("\n\n");
+    } catch {
+      log.warn("Current profile unavailable, omitting it for this turn");
+      return origin;
+    }
   }
 
   /**
@@ -1898,7 +1912,7 @@ export class AgentService {
       backend,
       tools: [...this.buildInteractiveTools(sessionId, profile, entry.meta.origin?.kind)],
       systemPrompt,
-      systemPromptSection: () => this.originPromptSection(sessionId),
+      systemPromptSection: (text) => this.livePromptSection(sessionId, text),
       initialHistory: entry.session.historySnapshot(),
       timeZone: entry.session.timeZone,
       caller: entry.session.caller,
@@ -3799,6 +3813,7 @@ export class AgentService {
         ...this.buildInteractiveTools(input.sessionId, parentProfile, parent?.meta.origin?.kind),
       ],
       systemPrompt: finalPrompt,
+      systemPromptSection: () => this.livePromptSection(input.sessionId, input.query),
       timeZone: parentZone,
       caller: parent?.session.caller,
     });

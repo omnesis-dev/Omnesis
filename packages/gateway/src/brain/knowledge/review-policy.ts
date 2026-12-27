@@ -58,6 +58,40 @@ export function knowledgeReviewSignals(db: Database.Database, node: KnowledgeNod
   };
 }
 
+function reviewBound(
+  signals: ReturnType<typeof knowledgeReviewSignals>,
+  cfg: ResolvedBrainSettings["knowledge"],
+  proposedAt: number | null,
+) {
+  const now = signals.now;
+  return boundKnowledgeReview({
+    now,
+    lastVerifiedAt: signals.lastMeaningfulReviewAt,
+    createdAt: signals.lastMeaningfulReviewAt,
+    proposedAt,
+    checkpointAt:
+      signals.checkpointAt !== null &&
+      signals.checkpointAt - cfg.checkpointLeadMs > (signals.metadata.lastReviewedAt ?? 0)
+        ? signals.checkpointAt
+        : null,
+    maxIntervalMs: cfg.maxReviewIntervalMs,
+    checkpointLeadMs: cfg.checkpointLeadMs,
+  });
+}
+
+export function mandatoryKnowledgeReview(
+  signals: ReturnType<typeof knowledgeReviewSignals>,
+  cfg: ResolvedBrainSettings["knowledge"],
+) {
+  const due = reviewBound(signals, cfg, null) <= signals.now;
+  if (!due && signals.validity !== "stale") return null;
+  return {
+    decision: "now" as const,
+    nextReviewAt: signals.now,
+    reason: due ? "fairness_or_checkpoint" : "stale_support",
+  };
+}
+
 /** A bounded score protocol: very low => dormant, low => defer, uncertainty => now. */
 export function decideKnowledgeReview(
   signals: ReturnType<typeof knowledgeReviewSignals>,
@@ -66,48 +100,27 @@ export function decideKnowledgeReview(
   thresholds: Pick<ResolvedBrainSettings["thresholds"], "reviewNow" | "reviewDormant">,
 ): { decision: "now" | "defer" | "dormant"; nextReviewAt: number; reason: string } {
   const now = signals.now;
-  const bound = (proposedAt: number | null) =>
-    boundKnowledgeReview({
-      now,
-      lastVerifiedAt: signals.lastMeaningfulReviewAt,
-      createdAt: signals.lastMeaningfulReviewAt,
-      proposedAt,
-      checkpointAt:
-        signals.checkpointAt !== null &&
-        signals.checkpointAt - cfg.checkpointLeadMs > (signals.metadata.lastReviewedAt ?? 0)
-          ? signals.checkpointAt
-          : null,
-      maxIntervalMs: cfg.maxReviewIntervalMs,
-      checkpointLeadMs: cfg.checkpointLeadMs,
-    });
-  const maximum = bound(null);
-  if (
-    maximum <= now ||
-    signals.validity === "stale" ||
-    score === null ||
-    !Number.isFinite(score) ||
-    score >= thresholds.reviewNow
-  )
+  const mandatory = mandatoryKnowledgeReview(signals, cfg);
+  if (mandatory) return mandatory;
+  if (score === null || !Number.isFinite(score) || score >= thresholds.reviewNow)
     return {
       decision: "now",
       nextReviewAt: now,
       reason:
-        maximum <= now
-          ? "fairness_or_checkpoint"
-          : signals.validity === "stale"
-            ? "stale_support"
-            : score === null || !Number.isFinite(score)
-              ? "decision_unavailable"
-              : "decision_review",
+        score === null || !Number.isFinite(score) ? "decision_unavailable" : "decision_review",
     };
   if (score < thresholds.reviewDormant)
-    return { decision: "dormant", nextReviewAt: maximum, reason: "decision_dormant_with_backstop" };
+    return {
+      decision: "dormant",
+      nextReviewAt: reviewBound(signals, cfg, null),
+      reason: "decision_dormant_with_backstop",
+    };
   const importance = Math.max(0, Math.min(1, signals.importance));
   const volatility = Math.max(0, Math.min(1, signals.metadata.volatility ?? 0));
   const delay = importance >= 0.7 || volatility >= 0.7 ? cfg.soonDelayMs : cfg.routineDelayMs;
   return {
     decision: "defer",
-    nextReviewAt: bound(now + Math.max(60_000, delay)),
+    nextReviewAt: reviewBound(signals, cfg, now + Math.max(60_000, delay)),
     reason: "decision_bounded_deferral",
   };
 }

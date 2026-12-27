@@ -36,6 +36,7 @@ import { KnowledgeStorageError } from "./types.js";
 import { listKnowledgeLinks } from "./links.js";
 import { checkKnowledgeOutcome, KnowledgeOutcomeRejected } from "./outcome-check.js";
 import { LOOP_FIELD_REFERENCE_GUIDANCE } from "./references.js";
+import { claimInstant as epochMs } from "./evidence-chronology.js";
 import { assertKnowledgeSavePreflight } from "./save-preflight.js";
 import { applyWikiEdits, WikiEditError } from "./wiki-edit.js";
 import { WIKI_RETIREMENT_REASON_MAX } from "./wiki-retirement.js";
@@ -56,14 +57,17 @@ import {
   isChronologicalLog,
   wikiSectionShape,
 } from "./wiki-page-shape.js";
+import { KnowledgeVerificationMemo, type KnowledgeService } from "./service.js";
 import type { CheckRecord } from "../record-check/check.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
 import type { ToolResult } from "@omnesis/core";
-import type { KnowledgeService } from "./service.js";
 import type { KnowledgeEngine, KnowledgeFrontierView } from "./engine.js";
 
 const id = z.string().min(1).max(256);
 const versions = z.record(z.string(), z.union([z.string(), z.number().int().nonnegative()]));
+const claimGuidance =
+  " Bind each claim to its subject and time. State only predicates the cited evidence supports, preserving attribution and distinguishing proposals from outcomes. For unresolved questions use node.claims with modality=question and epistemicStatus=unsupported, with leads marked context. Set validFrom and validUntil only for exact evidence-backed validity bounds (integer epoch milliseconds, start inclusive, end exclusive, start strictly before end).";
+
 const claimState = z.strictObject(
   {
     id,
@@ -90,13 +94,11 @@ const claimState = z.strictObject(
       .describe(
         "Omit to preserve relations for retained refs, including context-only converted owner refs; new refs default to supports. After reading the evidence, explicitly map each entailing ref to supports for verifier checking and keep merely related refs as context. An explicit map replaces the previous map; {} resets every ref to supports, so do not use it to promote unreviewed context. Claim markup alone is not verification.",
       ),
-    validFrom: z
-      .number()
+    validFrom: epochMs
       .optional()
       .nullable()
       .describe("Omit to retain the existing bound; null clears it."),
-    validUntil: z
-      .number()
+    validUntil: epochMs
       .optional()
       .nullable()
       .describe("Omit to retain the existing bound; null clears it."),
@@ -259,6 +261,13 @@ const editHeading = z
 const editMarkdown = z.string().min(1).max(262144);
 const wikiEditOp = z.discriminatedUnion("op", [
   z.strictObject({
+    op: z.literal("replace_claim"),
+    claimId: id,
+    markdown: editMarkdown.describe(
+      "One complete replacement claim with the same id, including tags, refs and retained nested claims.",
+    ),
+  }),
+  z.strictObject({
     op: z.literal("replace_section"),
     heading: editHeading,
     markdown: editMarkdown.describe(
@@ -292,6 +301,11 @@ const knowledgeEditArgs = knowledgeSaveArgs
   .omit({ candidateId: true, creationAssessment: true, node: true })
   .extend({
     node: proposal.omit({ kind: true, ownerId: true, title: true, markdown: true }).extend({
+      expectedRevision: proposal.shape.expectedRevision
+        .optional()
+        .describe(
+          "Omit to bind to the latest complete editing read in this run. Explicit revisions must match it.",
+        ),
       title: proposal.shape.title.optional().describe("Omit to keep the current title."),
       inputVersions: knowledgeSaveArgs.shape.node.shape.inputVersions,
       edits: z
@@ -411,6 +425,7 @@ export function buildKnowledgeTools(
     service.deps.db,
     context.personProfileReads ?? new PersonProfileReads(service.deps.db),
   );
+  const verificationMemo = new KnowledgeVerificationMemo();
   const dependencyReceipts = new KnowledgeDependencyReceipts();
   const frontierEditing = new FrontierEditingReceipts(() =>
     decisionPayloadErasureGeneration(service.deps.db),
@@ -547,7 +562,11 @@ export function buildKnowledgeTools(
         node.id,
         inputFingerprint ?? "",
       );
-    assertKnowledgeSavePreflight(service.deps.db, node, fence);
+    assertKnowledgeSavePreflight(
+      service.deps.db,
+      { ...node, rootMaxChars: service.deps.getSettings().knowledge.rootMaxChars },
+      fence,
+    );
     /** Date-named sections of the page this save replaces, when that page reads as a log. */
     let replacedLogSections: number | null = null;
     // Claim removals and page-shape refusals come before any paid check, not after it.
@@ -643,6 +662,7 @@ export function buildKnowledgeTools(
             input.placementAssessment,
             outcomeFence,
             input.curationDeferral,
+            verificationMemo,
           )
         : await service.save(
             context.sourceFence ? { ...node, sourceFence: context.sourceFence } : node,
@@ -655,6 +675,7 @@ export function buildKnowledgeTools(
               : undefined,
             fence,
             outcomeFence,
+            verificationMemo,
           );
     if (node.kind === "wiki") relatedKnowledge.noteSaved(result.node.id);
     // Removing claims is bounded per save, so consolidating a long log takes
@@ -701,7 +722,10 @@ export function buildKnowledgeTools(
     const ops = edits.map((edit) => edit.op).join(",") || "unchanged";
     const base = dependencyReceipts.editingRead(fields.id);
     try {
-      if (!base || base.revision !== fields.expectedRevision)
+      if (
+        !base ||
+        (fields.expectedRevision !== undefined && base.revision !== fields.expectedRevision)
+      )
         throw new KnowledgeStorageError(
           "revision_conflict",
           `Edits apply to the tagged markdown this run read with knowledge_fetch({id, editing:true}) at node.expectedRevision. ${base ? `This run's latest editing read is revision ${base.revision}; ` : ""}fetch the page with editing:true and edit that revision.`,
@@ -717,6 +741,7 @@ export function buildKnowledgeTools(
           ...input,
           node: {
             ...fields,
+            expectedRevision: base.revision,
             kind: base.kind,
             title: fields.title ?? base.title,
             markdown: applied.markdown,
@@ -726,7 +751,7 @@ export function buildKnowledgeTools(
       );
       const { markdown: _markdown, plainText: _plainText, ...node } = saved.node;
       wikiWrites.info(
-        `Wiki write via knowledge_edit[${ops}] on ${node.id}: r${fields.expectedRevision}→r${node.revision}, ${base.markdown.length}→${applied.markdown.length} chars`,
+        `Wiki write via knowledge_edit[${ops}] on ${node.id}: r${base.revision}→r${node.revision}, ${base.markdown.length}→${applied.markdown.length} chars`,
       );
       return {
         ...saved,
@@ -753,7 +778,8 @@ export function buildKnowledgeTools(
         if (
           !(error instanceof KnowledgeOutcomeRejected) &&
           !(error instanceof FrontierReceiptMissing) &&
-          base?.revision === fields.expectedRevision &&
+          base &&
+          (fields.expectedRevision === undefined || base.revision === fields.expectedRevision) &&
           getKnowledgeNode(service.deps.db, fields.id)?.revision === base.revision
         )
           error.message += ` Nothing was saved, and this run's editing read of revision ${base.revision} is still the current page: any retry edits it at the same expectedRevision without fetching the page again.`;
@@ -928,38 +954,36 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_list",
-      "List synthesis nodes for orientation; use search_many to retrieve their indexed contents.",
+      "List a compact directory of synthesis nodes. Page with afterId set to the last ID. Use knowledge_fetch for the selected page or mode=full for full rows.",
       z
         .object({
           kind: listKinds.optional(),
+          mode: z.enum(["directory", "full"]).default("directory"),
           afterId: id.optional(),
           limit: z.number().int().min(1).max(100).default(30),
         })
         .strict(),
       false,
-      (input) =>
-        publicationReads.snapshot(
+      (input) => {
+        const read = () => (input.mode === "full" ? service.list(input) : service.directory(input));
+        return publicationReads.snapshot(
           () =>
             placementReads
-              ? placementReads.read(
-                  () => service.list(input),
-                  (nodes) => [
-                    ...((input.kind === undefined || input.kind === "wiki") &&
-                    input.afterId === undefined
-                      ? ["pages"]
-                      : []),
-                    ...(input.kind === "wiki" && input.afterId === undefined ? ["wikiPages"] : []),
-                    ...nodes
-                      .filter((node) => node.kind === "wiki")
-                      .map((node) => `node:${node.id}`),
-                  ],
-                )
-              : service.list(input),
+              ? placementReads.read(read, (nodes) => [
+                  ...((input.kind === undefined || input.kind === "wiki") &&
+                  input.afterId === undefined
+                    ? ["pages"]
+                    : []),
+                  ...(input.kind === "wiki" && input.afterId === undefined ? ["wikiPages"] : []),
+                  ...nodes.filter((node) => node.kind === "wiki").map((node) => `node:${node.id}`),
+                ])
+              : read(),
           () => {
             if ((input.kind === undefined || input.kind === "wiki") && input.afterId === undefined)
               publicationReads.library();
           },
-        ),
+        );
+      },
       (input) => (input.kind ? input.kind.replace(/_/g, " ") : ""),
     ),
     tool(
@@ -1091,7 +1115,8 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_save",
-      `Create a synthesis page or replace a full one, preserving existing claim spans and stable IDs by default. To change part of an existing wiki or root page, use knowledge_edit instead of resending the whole page. For every deliberately omitted wiki/root claim, supply node.claimRemovals with its exact id and reason; reviewedClaimIds reports review and does not authorize removal. Empty wiki replacements are refused. Create or revise grounded synthesis with nested <claim id="..." refs="..."> spans. Inside those tags, use ordinary Markdown headings such as ## Heading, without an extra opening angle bracket. Every nonblank synthesis text span must be covered by tags; this structural check is separate from entailment. Use refs="" for explicitly unsupported text without inventing evidence; set its claim epistemicStatus to unsupported and preserve modality such as question, proposal or recommendation. Converted owner refs remain context unless explicitly changed: after reviewing evidence, set claims[].relations[ref] to supports only when it establishes the claim; keep merely related evidence as context. The verifier determines verification, not claim tags or asserted status. Never invent verification. New wikis require a reconciled candidate, top-level creationAssessment after library/candidate and relevant page reads, and claim support from at least two distinct current documents. Prefer enriching existing reusable scopes; one-document material belongs in a useful annotation or an unpublished candidate. Root is the compact overview itself and must fit its hard budget. Preserve canonical node.ownerId when revising an owned node. If omitted, an actual knowledge_fetch(editing:true) in this run can supply it only for the exact same id, kind and expectedRevision; explicit null or another owner is never repaired. Never infer or fabricate it. node.inputVersions is optional here: an actual knowledge_fetch(editing:true) lets unchanged claim trees retain their stored dependency versions; new or edited uses need knowledge_reference reads in this run or explicit exact versions. This never marks untouched claims reviewed. In maintenance, existing pages must match an offered frontier. Before revising an existing wiki, read knowledge_fetch({id:targetId,editing:true}) at node.expectedRevision. Neither the embedded frontier node nor an explicit inputFingerprint replaces this target read. After knowledge_next_frontier and then a complete knowledge_fetch(editing:true) for that exact node/revision, omit inputFingerprint to use this run’s bound read receipt. Otherwise include its exact fingerprint at the top level beside node. Explicit wrong or blank fingerprints are never corrected; changed authority requires refreshing the frontier and editing read. An offered review=true person annotation requires annotation_search({personId}) through every nextCursor first. Retention is assessed against the current whole profile; a refused retention must be corrected, consolidated or retracted through canonical person tools before saving. Ordinary proof refresh does not perform this editorial assessment. For an offered canonical owner, operational mutations must succeed BEFORE this terminal save: state, deadline, retirement, and ledger changes. Saving settles offered claim work and can end mutation authority for that owner. After operational changes, use knowledge_next_frontier and knowledge_fetch(editing=true) to refresh the retained owner, input versions, and fingerprint; if retired or removed, follow the refreshed frontier instead. Do not save while a required canonical action is refused or incomplete; reread and reconcile it first. A wiki title names the page's subject: a new or changed title that repeats the title of a document the page cites is refused, as is a save that adds another date-named section to a page whose sections are mostly date-named. Root budget: ${service.deps.getSettings().knowledge.rootMaxChars} characters including markup.`,
+      `Create a synthesis page or replace a full one, preserving existing claim spans and stable IDs by default. To change part of an existing wiki or root page, use knowledge_edit instead of resending the whole page. For every deliberately omitted wiki/root claim, supply node.claimRemovals with its exact id and reason; reviewedClaimIds reports review and does not authorize removal. Empty wiki replacements are refused. Create or revise grounded synthesis with nested <claim id="..." refs="..."> spans. Inside those tags, use ordinary Markdown headings such as ## Heading, without an extra opening angle bracket. Every nonblank synthesis text span must be covered by tags; this structural check is separate from entailment. Use refs="" for explicitly unsupported text without inventing evidence; set its claim epistemicStatus to unsupported and preserve modality such as question, proposal or recommendation. Converted owner refs remain context unless explicitly changed: after reviewing evidence, set claims[].relations[ref] to supports only when it establishes the claim; keep merely related evidence as context. The verifier determines verification, not claim tags or asserted status. Never invent verification. New wikis require a reconciled candidate, top-level creationAssessment after library/candidate and relevant page reads, and claim support from at least two distinct current documents. Prefer enriching existing reusable scopes; one-document material belongs in a useful annotation or an unpublished candidate. Root is the compact overview itself and must fit its hard budget. Preserve canonical node.ownerId when revising an owned node. If omitted, an actual knowledge_fetch(editing:true) in this run can supply it only for the exact same id, kind and expectedRevision; explicit null or another owner is never repaired. Never infer or fabricate it. node.inputVersions is optional here: an actual knowledge_fetch(editing:true) lets unchanged claim trees retain their stored dependency versions; new or edited uses need knowledge_reference reads in this run or explicit exact versions. This never marks untouched claims reviewed. In maintenance, existing pages must match an offered frontier. Before revising an existing wiki, read knowledge_fetch({id:targetId,editing:true}) at node.expectedRevision. Neither the embedded frontier node nor an explicit inputFingerprint replaces this target read. After knowledge_next_frontier and then a complete knowledge_fetch(editing:true) for that exact node/revision, omit inputFingerprint to use this run’s bound read receipt. Otherwise include its exact fingerprint at the top level beside node. Explicit wrong or blank fingerprints are never corrected; changed authority requires refreshing the frontier and editing read. An offered review=true person annotation requires annotation_search({personId}) through every nextCursor first. Retention is assessed against the current whole profile; a refused retention must be corrected, consolidated or retracted through canonical person tools before saving. Ordinary proof refresh does not perform this editorial assessment. For an offered canonical owner, operational mutations must succeed BEFORE this terminal save: state, deadline, retirement, and ledger changes. Saving settles offered claim work and can end mutation authority for that owner. After operational changes, use knowledge_next_frontier and knowledge_fetch(editing=true) to refresh the retained owner, input versions, and fingerprint; if retired or removed, follow the refreshed frontier instead. Do not save while a required canonical action is refused or incomplete; reread and reconcile it first. A wiki title names the page's subject: a new or changed title that repeats the title of a document the page cites is refused, as is a save that adds another date-named section to a page whose sections are mostly date-named. Root budget: ${service.deps.getSettings().knowledge.rootMaxChars} characters including markup.` +
+        claimGuidance,
       saveArgs,
       true,
       saveAndLog,
@@ -1099,7 +1124,8 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_edit",
-      "Change part of an existing wiki or root page without resending it: the preferred way to correct a figure, enrich a section or add one. New events update the passage stating the subject's current state in place; an edit that adds another date-named section to a page whose sections are mostly date-named is refused. Use knowledge_save only to create a page or to restructure most of it. First read knowledge_fetch({id, editing:true}); node.edits apply in order to exactly that tagged markdown at node.expectedRevision. replace_section replaces a section's heading line, body and subsections (up to the next heading of the same or a higher level), including the claim tags that open just before its heading; delete_section removes it; insert_section adds tagged Markdown after or before a section, or at the start or end of the page; replace_text swaps one exact passage, claim tags included, that must occur exactly once. The resulting page then goes through every knowledge_save check unchanged, and the other node fields mean what they mean there: claims removed by an edit need node.claimRemovals, new claim refs need knowledge_reference reads or node.inputVersions, a root's dropped links need node.navigationRemovals, and maintenance needs the same frontier, fingerprint and review fields. Untouched claims keep their stored versions. A missing or ambiguous target, or a section whose edge falls inside a claim, is refused without saving; the error names the available headings or the occurrence count. With no edits it saves the page unchanged: the way to record reviewedClaimIds or a curationDeferral on a page you are not changing, instead of resending it through knowledge_save. Returns the new revision and the sections changed, not the page; fetch again with editing:true before another edit. A refused edit saves nothing; when its error says this run's editing read is still the current page, a retry needs no new fetch.",
+      "Change part of an existing wiki or root page without resending it: the preferred way to correct a figure, enrich a section or add one. New events update the passage stating the subject's current state in place; an edit that adds another date-named section to a page whose sections are mostly date-named is refused. Use knowledge_save only to create a page or to restructure most of it. First read knowledge_fetch({id, editing:true}); node.edits apply in order to exactly that tagged markdown at node.expectedRevision (omit to use this read). Prefer replace_claim with claimId and one complete tagged replacement for a single claim. replace_section replaces a section's heading line, body and subsections (up to the next heading of the same or a higher level), including the claim tags that open just before its heading; delete_section removes it; insert_section adds tagged Markdown after or before a section, or at the start or end of the page; replace_text swaps one exact passage, claim tags included, that must occur exactly once. The resulting page then goes through every knowledge_save check unchanged, and the other node fields mean what they mean there: claims removed by an edit need node.claimRemovals, new claim refs need knowledge_reference reads or node.inputVersions, a root's dropped links need node.navigationRemovals, and maintenance needs the same frontier, fingerprint and review fields. Untouched claims keep their stored versions. A missing or ambiguous target, or a section whose edge falls inside a claim, is refused without saving; the error names the available headings or the occurrence count. With no edits it saves the page unchanged: the way to record reviewedClaimIds or a curationDeferral on a page you are not changing, instead of resending it through knowledge_save. Returns the new revision and the sections changed, not the page; fetch again with editing:true before another edit. A refused edit saves nothing; when its error says this run's editing read is still the current page, a retry needs no new fetch." +
+        claimGuidance,
       knowledgeEditArgs,
       true,
       editWiki,

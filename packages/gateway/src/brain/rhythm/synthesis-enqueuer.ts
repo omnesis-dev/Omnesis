@@ -10,12 +10,14 @@
  * day-scoped dedupe key folds instead of double-enqueueing.
  */
 
+import { reflectionBudget } from "../reflection/budget.js";
 import { cognitionSpendDay } from "../storage/spend.js";
 import { synthesisNoticingDedupeKey } from "../run-payloads.js";
 import {
   getCognitionEngineState,
   COGNITION_SYNTHESIS_LAST_RUN_KEY,
 } from "../storage/engine-state.js";
+import type { CognitionBudgetSettings } from "../cognition/budget.js";
 import type Database from "better-sqlite3";
 import type { Logger } from "@omnesis/core";
 import type { DailyEnqueuerWriteOps } from "./daily-enqueuer.js";
@@ -31,6 +33,7 @@ export interface SynthesisEnqueuerDeps {
   getCadenceHours: () => number;
   /** Hard cap on noticing passes per local day. */
   getMaxPerDay: () => number;
+  budget?: CognitionBudgetSettings;
   log: Logger;
   idGen?: () => string;
 }
@@ -61,6 +64,16 @@ export async function runSynthesisEnqueuePass(
   const day = cognitionSpendDay(now);
   if (noticingRunsForDay(deps.db, day) >= Math.max(1, deps.getMaxPerDay())) {
     return { fired: false };
+  }
+
+  // Leave room for repairs when the remaining budget is below a typical
+  // pass. Back off one extra cadence after repeated failures. No marker on
+  // deferral: new headroom or a later cadence makes the pass eligible again.
+  if (deps.budget) {
+    const budget = reflectionBudget(deps.db, now, deps.budget);
+    if (budget.low || (budget.repeatFailure && last > 0 && now - last < 2 * cadenceMs)) {
+      return { fired: false };
+    }
   }
 
   const idGen = deps.idGen ?? (() => crypto.randomUUID());

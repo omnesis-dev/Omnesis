@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { systemClock } from "../storage/types.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { KnowledgeReferenceReader, selectedReferenceAuthority } from "./reference-reader.js";
 import { getKnowledgeNodeContent } from "./storage-read.js";
@@ -20,7 +21,12 @@ export interface QualifiedKnowledgeSupport {
 export function readQualifiedKnowledgeSupport(
   db: Database.Database,
   nodeId: string,
-  options: { capturedRefs?: readonly string[]; captureAuthority?: boolean } = {},
+  options: {
+    asOf?: number;
+    now?: number;
+    capturedRefs?: readonly string[];
+    captureAuthority?: boolean;
+  } = {},
 ): { verifiedSupport: QualifiedKnowledgeSupport[]; truncated: boolean } {
   return db.transaction(() => {
     const node = getKnowledgeNodeContent(db, nodeId);
@@ -37,10 +43,11 @@ export function readQualifiedKnowledgeSupport(
         new Set(options.capturedRefs).size !== options.capturedRefs.length)
     )
       return { verifiedSupport, truncated: true };
+    const at = options.asOf ?? options.now ?? systemClock();
     const prefix = node.kind === "loop" ? "loop" : "wiki";
     const claims = db
       .prepare<
-        string[],
+        (string | number)[],
         {
           id: string;
           epistemic_status: string;
@@ -52,13 +59,17 @@ export function readQualifiedKnowledgeSupport(
       >(
         `SELECT id,epistemic_status,modality,attribution,valid_from,valid_until
       FROM knowledge_claims WHERE node_id=? AND verification='verified'
-      AND epistemic_status='asserted' AND verifier=?
+      AND epistemic_status='asserted' AND verifier=? AND modality!='question'
+      AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>?)
+      ${options.asOf === undefined ? "" : "AND (valid_from IS NOT NULL OR valid_until IS NOT NULL)"}
       ${options.capturedRefs ? `AND id IN (SELECT value FROM json_each(?))` : ""}
       ORDER BY span_start,id LIMIT 17`,
       )
       .all(
         nodeId,
         CONTEXTUAL_VERIFIER,
+        at,
+        at,
         ...(options.capturedRefs
           ? [
               JSON.stringify(
@@ -72,7 +83,7 @@ export function readQualifiedKnowledgeSupport(
       );
     let truncated = claims.length > 16;
     let bytes = 0;
-    const views = new KnowledgeReferenceReader(db, options.captureAuthority).references(
+    const views = new KnowledgeReferenceReader(db, options.captureAuthority, at).references(
       claims.slice(0, 16).map((claim) => `${prefix}:${nodeId}#claim:${claim.id}`),
     );
     for (const view of views) {

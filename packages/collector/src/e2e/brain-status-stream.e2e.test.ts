@@ -46,13 +46,13 @@ const SUPPORT = note({
   externalId: "runner-pool-plan",
   title: "Runner pool east migration plan",
   content:
-    "The atlas-web nightly build moves to runner pool east on Harbor CI (builds.example.com) in March; its integration stage is the slowest step.",
+    "The atlas-web nightly build moves to runner pool east on Harbor CI (builds.example.com) in March; its integration stage is the slowest step. Approval of the ember switchover EMB937 is pending.",
 });
 const CREATOR = note({
   externalId: "atlas-web-onboarding",
   title: "Atlas-web build onboarding",
   content:
-    "Atlas-web builds nightly on Harbor CI. Failures in the integration stage are usually runner timeouts on runner pool east.",
+    "Atlas-web builds nightly on Harbor CI. Failures in the integration stage are usually runner timeouts on runner pool east. Approval of the ember switchover EMB937 is pending.",
 });
 const STATUS_PREFIX = "Harbor CI status:";
 const STREAM = [
@@ -80,7 +80,7 @@ const section = (id: string, sourceId: string, heading: string) =>
 const logShaped = (supportId: string, creatorId: string) =>
   [
     `<claim id="overview" refs="source:${supportId} source:${creatorId}">`,
-    "Atlas-web builds nightly on Harbor CI, on runner pool east.",
+    "Atlas-web builds nightly on Harbor CI, on runner pool east. Approval of the ember switchover EMB937 is pending.",
     "</claim>",
     "",
     section("mar-2", supportId, "2 March build results"),
@@ -294,4 +294,31 @@ it("queues one consolidation review for a log-shaped page and keeps a routine st
   expect(pageWork()).toBe(workBefore);
   // Still exactly one consolidation request for the page.
   expect(queuedLines()).toHaveLength(1);
+
+  // Same classifier policy. This time the subject answers a standing
+  // question and the puppet proposes NO discovery targets.
+  const answer = email({
+    externalId: "ember-clearance",
+    title: STATUS_PREFIX + " EMB937 ember switchover",
+    content: "Approved.",
+  });
+  await bench.push(answer);
+  await bench.drainUntilQuiet({ timeoutMs: 120_000 });
+  const id = await bench.docId(answer.externalId);
+  expect(
+    bench.sql.prepare("SELECT node_id FROM knowledge_discovery_targets WHERE source_id=?").all(id),
+  ).toEqual([{ node_id: pageId }]);
+  expect(
+    bench.sql
+      .prepare("SELECT 1 FROM knowledge_decisions WHERE node_id=? AND purpose='discovery'")
+      .get("source:" + id),
+  ).toBeUndefined();
+  expect(
+    bench.sql
+      .prepare(
+        `SELECT DISTINCT n.status FROM knowledge_frontier n JOIN knowledge_frontier s USING(batch_id)
+  WHERE s.node_id=? AND n.node_id=?`,
+      )
+      .all("source:" + id, pageId),
+  ).toEqual([{ status: "unchanged" }]);
 }, 600_000);

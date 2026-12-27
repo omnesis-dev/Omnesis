@@ -1347,19 +1347,17 @@ export function cancelScheduledRunsForLoop(db: Db, loopId: string): number {
     .run(loopId, loopId).changes;
 }
 
-/**
- * Dedupe keys of all pending runs whose key starts with `prefix` — the
- * decay sweep's reconciliation read ("which loops have a check
- * scheduled").
- */
-export function listPendingCognitionDedupeKeys(db: Db, prefix: string): string[] {
-  return db
-    .prepare<[string], { dedupe_key: string }>(
-      `SELECT dedupe_key FROM cognition_runs
-       WHERE status = 'pending' AND dedupe_key IS NOT NULL AND dedupe_key LIKE ? || '%'`,
+/** Read only pending decay schedules. Exact key prefix bounds the partial index. */
+export function pendingDecaySchedules(db: Db, prefix: string): Map<string, string | null> {
+  const rows = db
+    .prepare<[string, string], { dedupe_key: string; schedule: string | null }>(
+      `SELECT dedupe_key, json_extract(payload_json, '$.scheduleKey') AS schedule
+     FROM cognition_runs INDEXED BY idx_cognition_runs_pending_dedupe
+     WHERE status='pending' AND dedupe_key IS NOT NULL
+       AND dedupe_key >= ? AND dedupe_key < ?`,
     )
-    .all(prefix)
-    .map((r) => r.dedupe_key);
+    .all(prefix, prefix + "\u{10ffff}");
+  return new Map(rows.map((r) => [r.dedupe_key, r.schedule]));
 }
 
 /**

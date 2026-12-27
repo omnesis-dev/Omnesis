@@ -48,6 +48,8 @@ export interface MorningBriefSenderDeps {
   /** Whether sending the brief also notifies the user's devices. */
   getPushEnabled: () => boolean;
   /** A reference must have been supplied to, or successfully read by, this run. */
+  /** Repeat the bounded horizon read before committing a composed message. */
+  horizonCurrent?: () => Promise<boolean>;
   canReferenceDocument?: (id: string) => boolean;
   clock: () => number;
   log: Logger;
@@ -55,7 +57,10 @@ export interface MorningBriefSenderDeps {
 
 export type SendMorningBriefResult =
   | { sent: true; conversationId: string; messageId: string; shipped: string[] }
-  | { sent: false; reason: "already_sent" | "conversation_unavailable" | "invalid_references" };
+  | {
+      sent: false;
+      reason: "already_sent" | "conversation_unavailable" | "invalid_references" | "stale_horizon";
+    };
 
 export async function sendMorningBrief(
   deps: MorningBriefSenderDeps,
@@ -70,6 +75,8 @@ export async function sendMorningBrief(
   if (morningBriefSent(deps.db, input.day)) return { sent: false, reason: "already_sent" };
   const port = deps.getPort();
   if (!port) return { sent: false, reason: "conversation_unavailable" };
+  if (deps.horizonCurrent && !(await deps.horizonCurrent()))
+    return { sent: false, reason: "stale_horizon" };
   const referenceDocumentIds = [...new Set(input.referenceDocumentIds ?? [])];
   if (
     referenceDocumentIds.some(
@@ -172,11 +179,13 @@ export function buildMorningBriefSendTool(
           kind: "error",
           code: result.reason,
           message:
-            result.reason === "invalid_references"
-              ? "A reference is unavailable or was not read by this run. Use original documents from the supplied source-owned horizon or successful fetch_many reads, and retry."
-              : result.reason === "already_sent"
-                ? "Today's morning brief has already been sent. Do not send another."
-                : "The conversation is unavailable right now; the run will retry.",
+            result.reason === "stale_horizon"
+              ? "The calendar changed or could not be checked. Finish without sending, so the run can retry from a fresh selection."
+              : result.reason === "invalid_references"
+                ? "A reference is unavailable or was not read by this run. Use original documents from the supplied source-owned horizon or successful fetch_many reads, and retry."
+                : result.reason === "already_sent"
+                  ? "Today's morning brief has already been sent. Do not send another."
+                  : "The conversation is unavailable right now; the run will retry.",
         };
       return {
         kind: "structured",

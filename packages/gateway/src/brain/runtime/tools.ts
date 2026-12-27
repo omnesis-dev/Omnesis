@@ -49,6 +49,7 @@ import {
   type OutcomeWriteFence,
 } from "../storage/outcome-write-fence.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
+import { isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
 import { documentRecordContext } from "../record-check/document-context.js";
 import {
@@ -234,6 +235,8 @@ export type CognitionWriteOps = Pick<
 >;
 
 export interface CognitionToolDeps {
+  /** Restrict exploratory reflection to one grounded, additive observation. */
+  noticing?: boolean;
   tasksEnabled?: () => boolean;
   personProfileReads?: PersonProfileReads;
   /** Source-owned speaker/provenance check in addition to document quote matching. */
@@ -2198,6 +2201,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       annotationDependencies: annotationDependenciesField,
     })
     .strict();
+  let reflectionWriting = false;
   const observationNote: ToolHandle = {
     name: "observation_note",
     description:
@@ -2223,10 +2227,44 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           code: "invalid_args",
           message: "relevantUntil has already passed — do not note what no longer matters",
         };
+      if (
+        deps.noticing &&
+        (a.supersedes?.length ||
+          a.citations.some((id) => !a.claims.some((claim) => claim.docId === id)))
+      ) {
+        return {
+          kind: "error",
+          code: "invalid_args",
+          message: "Noticing requires one quote per citation and cannot replace observations.",
+        };
+      }
+      const observationSources: Array<{ id: string; sourceId: string; revision: string }> = [];
       const citations: string[] = [];
       for (const docId of new Set(a.citations)) {
         const doc = isKnowledgeEvidenceReadable(db, docId) ? fetchEvidenceDoc(db, docId) : null;
         if (!doc) return notFound("document", docId);
+        if (deps.noticing) {
+          const source = db
+            .prepare<[string], { source_id: string; harness: string | null }>(
+              "SELECT source_id, json_extract(metadata,'$.extra.harness') AS harness FROM documents WHERE id=?",
+            )
+            .get(docId);
+          const revision = readKnowledgeSourceRevision(db, docId);
+          if (
+            !revision ||
+            !source ||
+            source.harness ||
+            deps.sourceFence?.excludesSource(source.source_id) ||
+            isCognitionAuthoredDocument(source.source_id)
+          ) {
+            return {
+              kind: "error",
+              code: "evidence_not_found",
+              message: "Ground the observation in original documents outside agent conversations.",
+            };
+          }
+          observationSources.push({ id: docId, sourceId: source.source_id, revision });
+        }
         citations.push(docId);
       }
       for (const claim of a.claims) {
@@ -2247,7 +2285,9 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       const loops = partitionLoopIds(db, a.relatedLoopIds ?? []);
       const open = new Set(listOpenObservations(db).map((o) => o.id));
       const superseded = (a.supersedes ?? []).filter((id) => open.has(id));
-      const id = `obs_${idGen()}`;
+      // A retry gets the same primary key. The in-process guard also covers
+      // multiple parallel tool calls while the write is awaiting its receipt.
+      const id = deps.noticing ? `obs_reflection_${runId}` : `obs_${idGen()}`;
       const userAuthored = citationsAuthoredBySelf(db, citations);
       const windowStart = a.windowStart === undefined ? null : isoToMs(a.windowStart);
       const noted = deps.scoreObservation
@@ -2262,25 +2302,55 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             notedAt: now,
           })
         : { scores: null, wouldPushAt: null };
-      const result = await deps.writeGate.createObservation(
-        {
-          id,
-          createdByRun: runId,
-          summary: a.summary,
-          why: a.why,
-          userAuthored,
-          windowStart,
-          relevantUntil,
-          citations,
-          relatedLoopIds: loops.known,
-          claims: a.claims.map((c) => ({ ...c, verification: "unverified" as const })),
-          notedScores: noted.scores,
-          wouldPushAt: noted.wouldPushAt,
-        },
-        dependencyContext(dependencies.refs),
-        now,
-      );
-      if (!result.ok) return deadDependenciesResult(result.dead);
+      if (deps.noticing) {
+        if (deps.sourceFence?.excludedDocuments(citations).size)
+          return {
+            kind: "error",
+            code: "revision_conflict",
+            message: "The evidence changed while scoring. Re-read it first.",
+          };
+        if (reflectionWriting || db.prepare("SELECT 1 FROM observations WHERE id=?").get(id)) {
+          return {
+            kind: "error",
+            code: "already_noted",
+            message: "This pass already proposed an observation. Stop here.",
+          };
+        }
+        reflectionWriting = true;
+      }
+      const result = await deps.writeGate
+        .createObservation(
+          {
+            id,
+            createdByRun: runId,
+            summary: a.summary,
+            why: a.why,
+            userAuthored,
+            windowStart,
+            relevantUntil,
+            citations,
+            relatedLoopIds: loops.known,
+            claims: a.claims.map((c) => ({ ...c, verification: "unverified" as const })),
+            notedScores: noted.scores,
+            wouldPushAt: noted.wouldPushAt,
+          },
+          {
+            ...dependencyContext(dependencies.refs),
+            ...(deps.noticing ? { observationSources } : {}),
+          },
+          now,
+        )
+        .finally(() => {
+          reflectionWriting = false;
+        });
+      if (!result.ok)
+        return result.conflict
+          ? {
+              kind: "error",
+              code: "revision_conflict",
+              message: "The evidence changed before the observation was saved. Re-read it first.",
+            }
+          : deadDependenciesResult(result.dead);
       for (const sid of superseded)
         await deps.writeGate.transitionObservation(
           sid,

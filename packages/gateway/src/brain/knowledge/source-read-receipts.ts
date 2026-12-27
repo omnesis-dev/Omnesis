@@ -3,12 +3,13 @@
 
 import { z } from "zod";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
-import { knowledgeSourceRevisionSql } from "./source-revision.js";
+import { knowledgeSourceRevisionSql, readKnowledgeSourceRevision } from "./source-revision.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import type { ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 import type Database from "better-sqlite3";
 
+const observationSources = z.object({ citations: z.array(z.string().min(1)).min(1).max(100) });
 const completion = z.object({ id: z.string(), inputFingerprint: z.string() });
 const sourceView = z
   .object({
@@ -49,6 +50,7 @@ const fetchArgs = z.object({ documents: z.array(z.object({ documentId: z.string(
 export function withKnowledgeSourceReadReceipts(
   db: Database.Database,
   tools: ToolHandle[],
+  options: { requireObservationReads?: boolean } = {},
 ): ToolHandle[] {
   const readVersions = new Map<string, string>();
   const partialReads = new Map<string, { revision: string; intervals: Array<[number, number]> }>();
@@ -140,6 +142,7 @@ export function withKnowledgeSourceReadReceipts(
         "knowledge_reference",
         "fetch_many",
         "knowledge_discovery_complete",
+        ...(options.requireObservationReads ? ["observation_note"] : []),
       ].includes(tool.name)
     )
       return tool;
@@ -147,6 +150,27 @@ export function withKnowledgeSourceReadReceipts(
       ...tool,
       async invoke(args, context): Promise<ToolResult> {
         const generation = refreshPrivacy();
+        if (tool.name === "observation_note") {
+          const parsed = observationSources.safeParse(args);
+          if (
+            parsed.success &&
+            parsed.data.citations.some((id) => {
+              const prior = readVersions.get(id);
+              return (
+                !prior ||
+                readKnowledgeSourceRevision(db, id) !== prior ||
+                !isKnowledgeEvidenceReadable(db, id)
+              );
+            })
+          ) {
+            return {
+              kind: "error",
+              code: "source_read_required",
+              message:
+                "Read each complete original source with fetch_many before noting an observation. Read changed sources again.",
+            };
+          }
+        }
         if (tool.name === "knowledge_discovery_complete") {
           const parsed = completion.safeParse(args);
           const item = parsed.success ? offered.get(parsed.data.id) : undefined;

@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { sourceRequiresEvidenceProjection } from "../../sources/evidence-authority.js";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
+import { validClaimBounds } from "./evidence-chronology.js";
 import { readKnowledgeSourceEvidence } from "./source-evidence.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
 import {
@@ -88,6 +89,7 @@ function targetNode(db: Db, ref: ClaimReference): ReturnType<typeof readKnowledg
 }
 
 interface KnowledgeReferenceTarget {
+  sourceContentHash?: string;
   targetId: string;
   targetKind: "source" | "node";
   revision: KnowledgeRevision;
@@ -145,6 +147,7 @@ function locateKnowledgeReference(
       target: {
         targetId: ref.id,
         targetKind: "source",
+        sourceContentHash: row.content_hash,
         revision: readKnowledgeSourceRevision(db, ref.id)!,
       },
     };
@@ -373,6 +376,15 @@ export class KnowledgeDependencyVersions {
   }
 }
 
+/** Endpoints are exact epoch milliseconds. Partial edits may inherit the other bound. */
+export function assertClaimInterval({ id, validFrom, validUntil }: KnowledgeClaimState) {
+  if (!validClaimBounds(validFrom ?? null, validUntil ?? null))
+    throw new KnowledgeStorageError(
+      "claim_invalid",
+      `Claim ${id} requires valid epoch milliseconds with validFrom strictly before exclusive validUntil. Clear an obsolete bound with null.`,
+    );
+}
+
 export function validateKnowledgeDependencies(
   db: Db,
   input: SaveKnowledgeNodeInput,
@@ -388,6 +400,7 @@ export function validateKnowledgeDependencies(
       "claim_invalid",
       "Claim state must name unique claims present in the markup",
     );
+  for (const state of states.values()) assertClaimInterval(state);
   const dependencies: KnowledgeDependency[] = [];
   const verificationBudget = { left: 8192 };
   const versions = new KnowledgeDependencyVersions(input.inputVersions);

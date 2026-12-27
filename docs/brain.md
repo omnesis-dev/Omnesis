@@ -51,6 +51,25 @@ notes instead share the ordinary `agent` assignment. Each note gets a separate
 bounded session and needs no open chat. Brain agent and the entailment verifier each follow Agent unless explicitly overridden. An override never changes chat or note processing. Evidence invalidation
 and privacy cleanup continue when autonomous synthesis is stopped.
 
+### Which facts reach a turn
+
+Local chat refreshes a selection from the owner's profile for each message,
+including after a conversation resumes. This section stays outside the message
+history. Background runs can also match the documents that prompted the run
+and the labels in the morning calendar. The selection starts with up to 40
+live annotations, applies source visibility, and skips stale records, rejected
+or disputed claims and claims outside their validity interval. A restricted
+answer uses its own authorized evidence, and background runs respect
+`brain.excludedSources`.
+
+Direct evidence matches rank first, followed by matching terms and confidence.
+Remaining space can hold one directly quoted fact per kind, up to the rounded-up
+square root of `maxFacts` distinct kinds. The renderer removes repeated statements
+and keeps each fact and its provenance together within the fact and character
+limits. A fact that did not fit can still be found by searching annotations.
+Selection leaves the stored profile intact. Before editing, check the full
+profile and the source of any fact the answer relies on.
+
 ## Owner note corrections
 
 Tell Omnesis uses `agent`, independently of the Brain gate. An admin-authorized
@@ -317,14 +336,43 @@ source discovery that names an existing page as its target and for a joint
 organization pass, whose cohort is a window of evidence interpreted around the
 same time, not a subject: no section is named for a date, a batch or a cohort.
 
-Most of such a stream never reaches a page. The discovery worth gate (the
+### How new evidence reaches an existing claim
+
+A reply can settle an open question even if the page never cited the reply.
+Before the discovery score can set a source aside, the engine looks for
+relevant existing claims. It checks links such as replies and thread membership
+and compares distinctive words and identifiers in the title and the first
+4,096 characters of the source with the subjects of maintained records. It
+favours questions, disputed or unsupported claims, and language indicating
+a change of state. Identifiers, years and known time bounds help separate
+similar subjects. Missing dates and similar names still leave ambiguity.
+
+The lookup is local and bounded. A migration queues existing non-root nodes.
+A title or meaning change queues the node again. A maintenance pass prepares
+up to 12 records, with up to 48 hashed terms per record, giving priority to the
+title and unsettled claims. A queue ticket prevents an older computation from
+replacing newer work. Common terms matching more than 32 nodes are skipped.
+The index can lag and does not guarantee that every connection will be found.
+
+Up to four matches per source can become durable discovery targets. A frontier
+can show the source and claim IDs with `linked_evidence`, `open_question` or
+`subject_update` under `reconciliation`. The hint is tied to both revisions.
+The agent must still read the evidence, check the person, period and decision,
+and establish any dependency through a normal save. A match alone never
+answers a question or completes a task. Use `modality: "question"` and
+`epistemicStatus: "unsupported"` for an unresolved point, with references that
+only frame the question marked `context`.
+
+### Screening routine updates
+
+Most routine notifications never reach a page. The discovery worth gate (the
 `decision` role's `discovery` question) scores a machine-generated status
 notification that only reports another routine outcome of its kind (another
 failed or passing run, another delivery scan, another ordinary charge) at its
 lowest level, even when it names the owner's project, account, order or card.
-Such a source is gated before any agent turn: its coverage is `gated`, no run
-interprets it, and no page is offered for maintenance because of it. Its
-judgement is still recorded in the decision ledger. A notification that changes
+Without a matching claim, a low score can settle the source as `gated`
+without a model turn or page review. The decision ledger records the score.
+An existing discovery target survives a low score on the source. A notification that changes
 the state of something the owner tracks or depends on (a first or new kind of
 failure, a changed cause, a recovery after a sustained problem, a lost or held
 parcel, an unusual or disputed transaction, an access or security change) is
@@ -337,7 +385,7 @@ under an older version of that rubric. Before a chronological or subject cohort
 starts, each member without a `discovery` verdict under the current rubric (for
 its current content) is judged once through the same gate, and the verdict is
 recorded in the decision ledger like any other; a recorded current verdict is
-reused. A member judged low is withdrawn from organization: its organization
+reused. A low-scoring member without a matching claim is withdrawn from organization. Its organization
 coverage turns `gated`, so no cohort selects it again at that revision, while
 its interpretation and anything built on it stay as they are. The pass logs one
 content-free line, `Organization cohort screened: <kind>, N of M source(s)
@@ -407,7 +455,9 @@ any source of it is installed. Every consumer reads the list live
   remaining sources, as for a source-restricted grant. The temporal reads that
   build run prompts (datum projections, nearby timeline, digest horizon) are
   fenced the same way; the datum neighbourhood, the morning brief's citations and
-  maintenance seeds exclude them.
+  maintenance seeds exclude them. When a temporal annotation combines
+  permitted and excluded evidence, its whole entry is withheld, including
+  its sentence and dates. The displayed counts cover the remaining items.
 - **Citation.** Every tool call of a background run is refused with
   `excluded_source` when its arguments name an excluded document, as an id, a
   list entry, an object key or a `source:<id>` reference in text; arguments too
@@ -576,12 +626,19 @@ relative window, or explicitly retain an unknown anchor. The date on a document
 does not establish the date of an event it discusses.
 Routine notifications remain available through the time index; a wiki selects
 durable context and material exceptions rather than copying an activity log.
-A change to part of an existing wiki or root page goes through `knowledge_edit`
-rather than a full `knowledge_save`: the model sends an ordered list of
-`replace_section`, `insert_section`, `delete_section` or `replace_text` edits,
-and the gateway splices them into the tagged Markdown of the run's own
-`knowledge_fetch({id, editing:true})` read at `node.expectedRevision`
-(`wiki-edit.ts`). A section runs from its heading to the next heading of the
+For orientation, `knowledge_list` returns a directory with IDs, titles, kinds,
+owners, revisions and validity. Page with `afterId`. Request `mode: "full"`
+for full rows. Neither form grants an editing or source read.
+
+For changes to part of a wiki or root page, `knowledge_edit` applies an ordered
+list of edits to the tagged Markdown returned by the latest complete
+`knowledge_fetch({id, editing:true})` in this run. Omit `node.expectedRevision`
+to use that exact read. An explicit revision must match, and a concurrent
+change requires a new read. For one claim, `replace_claim` takes `claimId` and
+`markdown` containing the entire tagged replacement with the same ID. Keep
+nested claims or account for their removal. Other operations are
+`replace_section`, `insert_section`, `delete_section` and `replace_text`.
+A section runs from its heading to the next heading of the
 same or a higher level and carries the claim tags that open just before its
 heading; a section edge that falls inside any other claim, a missing or
 ambiguous heading, and replacement text that does not occur exactly once are
@@ -642,15 +699,24 @@ current dependency versions nor read receipts. Exact evidence references supply
 only their quoted spans; attribution, dates and headings need supporting context
 in those spans or another cited source reference.
 
+During retries the same verifier can reuse up to 512 verdicts in one tool
+set. Reuse requires the same page and revision, claim identity, semantics,
+dependency versions, interpretation context, assessment and evidence. All
+ordinary read and write checks still apply. The cache keeps hashes and verdict
+labels. It drops raw feedback and never caches an outage. An identical negative
+verdict calls for a correction to the claim or its support before retrying.
+
 The root wiki is the compact overview and entry point to relevant detail pages.
 It links to existing wikis instead of reproducing their full contents.
 Every write must fit `rootMaxChars`. It is injected as untrusted reference
 context; reading it does not create an automatic dependency on every claim.
 Injection preserves a bounded, deduplicated `relatedPages` navigation list from
 its readable wiki support references, because claim tags are stripped from the
-text. Navigation uses only remaining context space; a full root is retained even
-when there is no room for this extra list. Related pages are navigation, not
-proof, and must be opened before use.
+text. Navigation uses only remaining context space. If framing and JSON escaping
+would overflow the budget, the gateway tries a shorter introduction with the
+complete text, then a pointer to the root. These fallbacks grant no verified
+support. A smaller budget can omit the root entirely. Open related pages to
+check their contents.
 When a root summary derives from a wiki, exact `wiki:<id>#claim:<id>` support
 references connect it to the claims it summarizes. Navigation alone does not
 invalidate that summary when the destination changes.
@@ -908,12 +974,14 @@ prove semantic duplication, and `force` never bypasses them.
 Changed evidence is the main repair trigger. Bounded proactive passes also
 check deadlines, review checkpoints, volatility, importance, uncertainty and
 time since verification. Loop signals use the current canonical deadline and
-importance. The decision model chooses immediate review, bounded deferral or
-dormancy; dormancy still has a maximum-interval and checkpoint backstop. The
+importance. Stale support, a due checkpoint or the maximum interval forces
+review without a scoring request. Policy revalidation also skips that request.
+For discretionary work the decision model chooses immediate review, bounded
+deferral or dormancy. Even a dormant record has a maximum interval and
+checkpoint backstop. The
 engine stores the decision, reason and next review time separately from
 verification. Unavailable decisions fail open to review. A deferral is not
-verification. Completed and
-historical records remain context without being repeatedly reopened merely
+verification. Completed and historical records remain context without being repeatedly reopened merely
 because their outcome is old.
 
 Archived loops and retired or superseded annotations preserve their historical prose rather
@@ -999,6 +1067,11 @@ revision returned by its editing read, never the candidate's revision.
 Page candidate `evidenceVersions` maps bare document IDs to exact observed source
 revisions; `source:` reference keys belong to claim `inputVersions` instead.
 Malformed candidate keys are refused without changing any evidence version.
+
+Publication needs at least two distinct supporting document bodies. Copies
+with different metadata or revision generations count once. Each reference
+must still match its exact current version. A context link contributes no
+independent support.
 
 Creation requires actual library and candidate reads in every maintenance mode,
 a distinct-scope assessment, and current full reads of considered related pages.
@@ -1096,11 +1169,13 @@ is always a proposal. Context applies freely: a new title or description
 where the user did not write that field, an addition to a description they
 did write, and clearing a deadline Omnesis set. Facts need proof: a
 completion, or a deadline the user did not set, needs explicit evidence, and
-the policy builds a claim from it — the stated fact plus the task it
-completes, or the fact behind the deadline — which the entailment verifier
-must find the quotes establish. Any other verdict, a quote that is not in its
-document, no verifier assigned, or a verifier outage leaves a fact a
-proposal, and the tool result says why. What the user wrote stays theirs:
+the verifier must establish the fact against the specific task. An automatic
+deadline assignment needs a valid `YYYY-MM-DD` local calendar day and a type
+of `by` or `on_day`. Verification includes the task title, any proposed
+retitle, the exact day, its meaning and the gateway's time zone. An
+approximate or unrecognized deadline can still be proposed. A failed
+verification, a quote missing from its document, or an unavailable verifier
+leaves the change as a proposal. The tool result says why. What the user wrote stays theirs:
 the title, description and deadline they gave a task they created, any field
 they edited, the state of a task they reopened, and any change Omnesis
 applied that they undid; a change to one of those (other than an addition to
@@ -1653,13 +1728,44 @@ No second pass checks or rewrites what the agent says to someone talking to it:
 conversations in the portal and apps, Deep Research replies, and Answer candidates
 (the `/answer` API, MCP Answer and watch-firing answers) are all exactly what the
 agent wrote. Answer candidates still pass the privacy reviewer, which decides what
-may leave the machine, not whether the answer is true. Grounding comes from the
-agent's instructions alone: they treat the root, wiki pages, annotations and loop
-summaries as summaries to navigate from, so the agent reads the relevant page and
-follows the claims its answer uses to their source documents
-(`knowledgeContext.provenance`) before answering.
+may leave the machine, not whether the answer is true. The agent opens relevant pages and follows `knowledgeContext.answerPolicy`.
+Only `verified_support` permits direct use of the exact returned statements,
+with all their qualifications. For other prose or a `source_checks` policy,
+read the supporting records in `knowledgeContext.provenance`.
+
+### Event time and historical questions
+
+`validFrom` is inclusive and `validUntil` exclusive. Both use integer epoch
+milliseconds. When both are known, the end must be strictly later. Omission
+on edit preserves a bound, and `null` clears it. Leave an imprecise date in the
+claim's wording. A source creation date alone cannot supply an event date.
+Current answer reads filter expired and future claims before the 16-statement
+support cap. The same time check follows supporting and enclosing claims.
+A question, dispute or explicit contradiction blocks direct reliance on the
+affected statement. Older statements can still appear in the readable page.
+
+For a historical question, interactive `knowledge_fetch({id, asOf})` takes an
+event instant in epoch milliseconds. It works on the current authorized
+projection and requires source checks. Editing and `asOf` cannot be combined.
+It cannot reconstruct what the system knew at the time or restore withdrawn
+material. If the current page lacks evidence about that period, search the
+permitted original sources.
+
+`chronology.timeline` orders claims by their known bounds. It marks them
+active, expired, future, undated or invalid. An undated statement cannot
+establish an explicit historical state. Within each claim, `supportItems`
+and `conflictItems` are zero-based indices into `provenance.items`, sorted by
+source creation time. Check all required sources together for `all`, or a
+sufficient alternative for `any`. Inspect conflicts before drawing a conclusion.
+A reason flags unavailable, stale, contested or out-of-period support. The
+32-pointer limit still applies. A truncated selection cannot establish absence.
 
 ### Loop navigation and tracking snapshots
+
+Interactive loop search ranks open and snoozed loops only. Filtering before
+the result limit keeps closed matches from crowding out active work. A direct
+ID read can still open a completed or dismissed loop. It includes the latest
+eight ledger entries in chronological order.
 
 `list_loops` defaults to `mode: "navigation"`: summaries help choose records to open,
 but supply no factual evidence or collection-completeness authority. Relevant `fetch_loop`
@@ -1713,6 +1819,59 @@ readability still refuse release. This does not make unverified page prose evide
 Support references are semantically unordered; reordering the same reference set
 does not advance a claim's meaning revision.
 
+### Noticing and follow-up searches
+
+Noticing looks for a useful connection or change across the recent window.
+It samples up to 12 records from each quarter of the window and another 12
+from the preceding window. The planner removes duplicate bodies and skips
+excluded or generated material. Shared distinctive title terms suggest
+cross-source comparisons or a change over time. The run receives document IDs
+and a reason to compare, change or revisit, with up to three distinct leads.
+It can also explore outside the shortlist. The shortlist covers only a sample.
+
+With interest enabled, recent explicit feedback can promote or suppress
+similar subjects. If any source is excluded the planner skips the aggregate
+interest and reaction samples. With interest enabled and Omnesis chat in scope, a completed
+owner turn whose searches all returned no results can suggest revisiting that
+topic after a matching document arrives. A newer mixed or successful search
+removes the boost. Only the latest retrieval outcome (`empty`, `mixed` or
+`found`) accompanies the conversation's evidence projection. Topic matching
+uses the owner's words locally. Search text, tool arguments and assistant prose
+are absent from the lead list. An empty search creates no interest vote and
+says nothing about whether the agent answered the question.
+
+When the remaining daily allowance falls below a typical recent pass or only
+one run remains after earlier spend, the scheduler can leave room for repairs.
+Two consecutive failed passes add a cadence of backoff. A compact pass limits
+the shortlist to one after repeated errors, a dispute, more negative than
+positive reactions or low headroom. It uses smaller lists of recent context.
+Noticing can add at most one observation per run, including retries. It must
+read each original document completely at its current revision and quote
+each citation. The writer rechecks the source IDs and revisions in the
+transaction that records the observation. Noticing cannot cite agent
+conversations, supersede or withdraw observations, edit a profile or create
+a task. A pass may end without a write.
+
+### Reviewing overlapping time entries
+
+A collision sweep shares capacity between related loops and overlapping
+time entries. It reserves a place for a time pair when both queues are busy.
+With one slot, priority alternates by cadence period. The job binds both
+annotation revisions and rechecks the interval and source visibility before
+showing the pair. A vanished or changed pair can settle without inference.
+Restricted evidence defers review. Editing either entry permits a fresh check.
+
+An overlap by itself says nothing about whether the owner has a conflict.
+The agent checks the window and supporting sources. A versioned pair needs a
+final `time-overlap <first-id> <second-id> <outcome>` line, with `actionable`,
+`unrelated`, `duplicate`, `stale` or `uncertain`. A generic success cannot
+settle the pair. With Tasks off, the prompt asks only for the verdict.
+
+For automatic decay checks on eligible loops, the engine compares each
+pending schedule against its last update, check count, importance, deadline
+day and scheduling settings. An unrelated loop change leaves the due time
+and retry count intact. User tasks remain exempt.
+
 ### Empty morning briefs
 
 The morning run's preflight rechecks the open observations, then reads the same
@@ -1721,6 +1880,14 @@ entirely empty packet settles without a model turn or a message: missing bootstr
 evidence is not an all-clear finding. An unavailable horizon defers without
 inference. A day already sent settles at once, and a run that has inputs but ends
 without calling `morning_brief_send` fails and retries.
+
+The composer sees approaching deadlines in day order, then overdue work,
+then other recent context. Due items are counted before the prompt limit.
+The calendar distinguishes items omitted for space from unread result pages.
+A partial calendar gives no assurance that a time is free. Preflight and
+composition share a calendar snapshot for the attempt. Before sending, the
+gateway repeats the bounded read for that same interval. A changed snapshot,
+a change in source scope or a failed check blocks that send.
 
 ### Resuming joint organization
 

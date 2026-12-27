@@ -45,6 +45,36 @@ function newSession(events: AgentEvent[]): {
 }
 
 describe("AgentSession", () => {
+  it("refreshes the working profile for each message without persisting its lines", async () => {
+    const prompts: string[] = [];
+    const backend: ChatBackend = {
+      name: "recording",
+      model: "recording",
+      async *runTurn(input: TurnInput) {
+        prompts.push(input.systemPrompt ?? "");
+        yield {
+          type: "agent.message.end",
+          payload: {
+            sessionId: input.sessionId,
+            messageId: input.messageId,
+            stopReason: "end_turn",
+          },
+        };
+      },
+    };
+    const session = new AgentSession({
+      sessionId: "S",
+      backend,
+      tools: [],
+      systemPrompt: "fixed",
+      systemPromptSection: (message) => (message === "first" ? "prior-a" : "prior-b"),
+    });
+    await session.send("first").completion;
+    await session.send("second").completion;
+    expect(prompts).toEqual(["fixed\n\nprior-a", "fixed\n\nprior-b"]);
+    expect(JSON.stringify(session.historySnapshot())).not.toContain("prior-");
+  });
+
   it("broadcasts consumed queue identities without putting them in model history", async () => {
     const { session, captured } = newSession([]);
     const ids = ["first-receipt", "second-receipt"];

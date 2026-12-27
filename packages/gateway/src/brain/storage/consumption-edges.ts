@@ -22,6 +22,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
 import { persistOutcomeAssessment } from "../knowledge/outcome-assessment.js";
 import {
   isKnowledgeOwnerReadable,
@@ -84,6 +85,8 @@ export interface ConsumptionEdgeInput {
 export interface ConsumptionDependencyContext {
   /** Trusted loop snapshot for asynchronous outcome judgments. */
   outcomeFence?: OutcomeWriteFence;
+  /** Noticing captures every original citation before asynchronous scoring. */
+  observationSources?: readonly { id: string; sourceId: string; revision: string }[];
   priors: readonly {
     priorStore: ConsumptionPriorStore;
     priorAnnotationId: string;
@@ -148,6 +151,25 @@ export function mutateWithConsumptionDependencies<T>(
   mutate: () => T,
 ): ConsumptionMutationResult<T> {
   const txn = db.transaction((): ConsumptionMutationResult<T> => {
+    if (context.observationSources) {
+      // At most eight claims can be quoted by an observation. Seek only the
+      // matching document, generation and source tombstone for each one.
+      const sources = context.observationSources;
+      if (dependentKind !== "observation" || !sources.length || sources.length > 8)
+        return { ok: false, dead: [], conflict: "evidence_changed" };
+      const current = db.prepare<[string, string], { revision: string }>(
+        `SELECT ${knowledgeSourceRevisionSql()} AS revision FROM documents d
+          WHERE d.id=? AND d.source_id=?
+          AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND deleted=1)
+          AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)`,
+      );
+      if (
+        sources.some(
+          ({ id, sourceId, revision }) => current.get(id, sourceId)?.revision !== revision,
+        )
+      )
+        return { ok: false, dead: [], conflict: "evidence_changed" };
+    }
     if (context.outcomeFence) {
       if (dependentKind !== "loop") return { ok: false, dead: [], conflict: "outcome_changed" };
       const conflict = outcomeWriteConflict(db, dependentId, context.outcomeFence);

@@ -191,6 +191,15 @@ describe("digest horizon query", () => {
     expect(horizon.truncated).toBe(false);
   });
 
+  test("distinguishes a display cap from unread pages", async () => {
+    const entries = Array.from({ length: 31 }, (_, i) =>
+      item({ id: String(i), startMs: NOW + HOUR }),
+    );
+    const result = await loadDigestHorizon(stubQuery(entries), NOW, "UTC");
+    expect(result.items).toHaveLength(30);
+    expect(result).toMatchObject({ omittedCount: 1, truncated: false });
+  });
+
   test("reports truncation when the page budget runs out before the window does", async () => {
     const page = () => [item({ id: `i_${randomUUID()}`, startMs: NOW + HOUR })];
     const horizon = await loadDigestHorizon(

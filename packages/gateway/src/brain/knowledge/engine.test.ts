@@ -160,6 +160,36 @@ async function wiki(id = "project", ref = "source:input", text = "The workshop b
 }
 
 describe("knowledge coordinator", () => {
+  it("routes a terse confirmation before a low worth judgement and keeps the repair after discovery", async () => {
+    source("proposal", "p1", "The Halcyon workshop booking HAL482 is pending.");
+    await wiki(
+      "halcyon-workshop",
+      "source:proposal",
+      "The Halcyon workshop booking HAL482 is pending.",
+    );
+    db.prepare("DELETE FROM knowledge_changes").run();
+    now += 1000;
+    source("HAL482-workshop", "reply", "Confirmed.");
+    await engine.tick();
+    score = 0;
+    const batch = batchFor("HAL482-workshop");
+    const offered = (await engine.next(batch.id, batch.runId)).items.find(
+      (i) => i.source?.id === "HAL482-workshop",
+    );
+    expect(offered).toBeDefined();
+    expect(
+      db
+        .prepare("SELECT node_id FROM knowledge_discovery_targets WHERE source_id=?")
+        .all("HAL482-workshop"),
+    ).toEqual([{ node_id: "halcyon-workshop" }]);
+    await engine.completeSource(batch.id, batch.runId, offered!.id, offered!.inputFingerprint);
+    const repair = (await engine.next(batch.id, batch.runId)).items.find(
+      (i) => i.id === "halcyon-workshop",
+    );
+    expect(repair?.reconciliation).toEqual([
+      { sourceId: "HAL482-workshop", claimId: "fact", reason: "open_question" },
+    ]);
+  });
   it("settles a completed batch before backend resolution or new-source adoption", async () => {
     source();
     await engine.tick();
@@ -2432,18 +2462,7 @@ describe("knowledge coordinator", () => {
     score = 0.1;
     await engine.tick();
     expect(batchFor("checkpoint")).toBeDefined();
-    expect(record).toHaveBeenCalledWith(
-      expect.objectContaining({
-        purpose: "review",
-        nodeId: "checkpoint",
-        payloadCapture: expect.objectContaining({ subjects: [{ kind: "node", id: "checkpoint" }] }),
-        payload: expect.objectContaining({
-          requestJson: expect.any(String),
-          responseJson: expect.any(String),
-          error: null,
-        }),
-      }),
-    );
+    expect(record).not.toHaveBeenCalled();
   });
 
   it("records unchanged verified reviews separately from entailment and consumes their deadline", async () => {

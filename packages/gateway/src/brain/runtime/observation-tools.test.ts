@@ -157,6 +157,99 @@ describe("observation tools", () => {
     expect(tool("observation_withdraw").mutates).toBe(true);
   });
 
+  test("reflection refuses uncovered or generated evidence and cannot replace or post twice across retries", async () => {
+    tools = build({ noticing: true });
+    const id = docId("lease");
+    const args = {
+      summary: "A renewal is due.",
+      citations: [id],
+      claims: [{ docId: id, quote: "studio lease renewal form" }],
+    };
+    expect(errorCode(await note({ ...args, claims: [] }))).toBe("invalid_args");
+    expect(errorCode(await note({ ...args, supersedes: ["old"] }))).toBe("invalid_args");
+    upsertDocuments(db, [
+      doc("agent", "The assistant invented this.", "conversation", "omnesis-chat"),
+    ]);
+    const agent = docId("agent");
+    expect(
+      errorCode(
+        await note({
+          ...args,
+          citations: [agent],
+          claims: [{ docId: agent, quote: "assistant invented this" }],
+        }),
+      ),
+    ).toBe("evidence_not_found");
+    const results = await Promise.all([note(args), note(args)]);
+    expect(results.map((r) => r.kind).sort()).toEqual(["error", "structured"]);
+    tools = build({ noticing: true });
+    expect(errorCode(await note(args))).toBe("already_noted");
+    expect(db.prepare("SELECT count(*) AS count FROM observations").get()).toEqual({ count: 1 });
+  });
+
+  test("does not publish an observation after the source changes during scoring", async () => {
+    const id = docId("lease");
+    tools = build({
+      noticing: true,
+      scoreObservation: () => {
+        db.prepare("UPDATE documents SET content_hash='changed' WHERE id=?").run(id);
+        return Promise.resolve({ scores: null, wouldPushAt: null });
+      },
+    });
+    const result = await note({
+      summary: "A renewal is due.",
+      citations: [id],
+      claims: [{ docId: id, quote: "studio lease renewal form" }],
+    });
+    expect(errorCode(result)).toBe("revision_conflict");
+    expect(db.prepare("SELECT count(*) AS count FROM observations").get()).toEqual({ count: 0 });
+  });
+
+  test.each(["replacement", "deletion", "reverted edit", "source removal"])(
+    "rejects a queued reflection after %s of its second citation at the writer",
+    async (mutation) => {
+      const first = docId("lease");
+      const second = docId("dentist");
+      const gate = directWriteGate(db);
+      tools = build({
+        noticing: true,
+        writeGate: {
+          ...gate,
+          createObservation: (input, dependencies, at) => {
+            // The reader already finished scoring and submitted the write.
+            // Simulate another operation ahead of it in the writer queue.
+            if (mutation === "deletion") {
+              db.prepare("DELETE FROM documents WHERE id=?").run(second);
+            } else if (mutation === "replacement") {
+              db.prepare(
+                "UPDATE documents SET content='Moved', content_hash='changed' WHERE id=?",
+              ).run(second);
+            } else if (mutation === "source removal") {
+              db.prepare(
+                "INSERT INTO removed_sources(id,removed_at) SELECT source_id,? FROM documents WHERE id=?",
+              ).run(at, second);
+            } else {
+              db.prepare("UPDATE documents SET title='Changed' WHERE id=?").run(second);
+              db.prepare("UPDATE documents SET title='Message dentist' WHERE id=?").run(second);
+            }
+            return gate.createObservation(input, dependencies, at);
+          },
+        },
+      });
+      const result = await note({
+        summary: "Two preparations in the same week.",
+        citations: [first, second],
+        claims: [
+          { docId: first, quote: "studio lease renewal form" },
+          { docId: second, quote: "Your dental check-up is confirmed" },
+        ],
+      });
+      expect(result).toMatchObject({ kind: "error", code: "revision_conflict" });
+      for (const table of ["observations", "observation_citations", "cognition_consumption_edges"])
+        expect(db.prepare(`SELECT count(*) AS count FROM ${table}`).get()).toEqual({ count: 0 });
+    },
+  );
+
   describe("observation_note", () => {
     test.each([
       ["no citations", { summary: "Lease form due", citations: [] }],

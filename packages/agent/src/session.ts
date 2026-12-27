@@ -126,7 +126,7 @@ export interface SessionOptions {
    * model reads state that may have changed since the session was created.
    * Returning an empty string appends nothing.
    */
-  systemPromptSection?: () => string;
+  systemPromptSection?: (message: string) => string;
   /**
    * IANA zone of the caller who opened this session, as their client
    * reported it. Rides every {@link ToolContext} so time-aware tools resolve
@@ -361,7 +361,9 @@ export class AgentSession {
     "systemPrompt" | "history" | "tools" | "timeZone" | "caller"
   > {
     return {
-      systemPrompt: this.systemPrompt,
+      systemPrompt: [this.systemPrompt, this.systemPromptSection?.("")]
+        .filter(Boolean)
+        .join("\n\n"),
       history: this.historyView ? this.historyView(this.history) : [...this.history],
       tools: this.tools,
       timeZone: this.zone,
@@ -557,7 +559,7 @@ export class AgentSession {
     try {
       try {
         const priorHistory = this.historyView ? this.historyView(this.history) : [...this.history];
-        const section = this.systemPromptSection?.() ?? "";
+        const section = this.systemPromptSection?.(text) ?? "";
         const systemPrompt = section ? `${this.systemPrompt}\n\n${section}` : this.systemPrompt;
         // Append user turn to canonical history before asking the backend to
         // build its stream so even a synchronous backend-construction throw

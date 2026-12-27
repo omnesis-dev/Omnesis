@@ -275,7 +275,8 @@ export function assertWikiSourceDiversity(db: Database.Database, nodeId: string)
       }
       if (resolved.stale || JSON.parse(row.version) !== resolved.revision) continue;
       if (row.kind === "source") {
-        hashes.add(String(resolved.revision));
+        // Metadata generations fence stale reads, but do not make copies independent.
+        if (resolved.sourceContentHash) hashes.add(resolved.sourceContentHash);
         if (hashes.size >= 2) return;
       } else if (ref.selector?.kind === "claim")
         pending.push({ id: row.id, claimId: ref.selector.id });

@@ -49,6 +49,8 @@ import { LiveAnswerTranscripts } from "../privacy/answer-live.js";
 import { PrivacyPolicyStore } from "../privacy/policy-store.js";
 import { PrivacyAdminService } from "../privacy/admin-service.js";
 import { PrivacyReviewer } from "../privacy/reviewer.js";
+import { resolveSelfMemory } from "../brain/self-memory.js";
+import { BRAIN_DEFAULTS } from "../brain/config.js";
 import { cognitionSpendDay } from "../brain/storage/spend.js";
 import { toCognitionRunUsage } from "../brain/run-driver.js";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
@@ -76,6 +78,7 @@ import { StoredConversationReader } from "./conversation-reader.js";
 import {
   buildSystemPrompt,
   renderSourceRestrictedAnswerSection,
+  renderProfileSection,
   rendersTimeline,
 } from "./system-prompt.js";
 import type { AnswerScopeReadObserver } from "../privacy/answer-scope.js";
@@ -171,6 +174,7 @@ export interface AgentServiceDeps {
   getOperatorInstructions?: () => string;
   getLocale?: () => import("@omnesis/core/i18n").SupportedLocale;
   getKnowledgeRootMaxChars?: () => number;
+  getProfileBudget?: () => { maxFacts: number; maxCharacters: number };
   /** Snapshot at service construction; restart after changing the config. */
   useBrainKnowledgeMode?: AgentKnowledgeMode;
 }
@@ -472,7 +476,7 @@ export function createAgentService(
       brainEnabled: !restricted && labFeatureEnabled(db, "brain"),
       tasksEnabled: !restricted && labFeatureEnabled(db, "tasks"),
       watchesEnabled: !restricted && labFeatureEnabled(db, "watches"),
-      selfMemory,
+      selfMemory: options.memoryWrites ? "" : selfMemory,
       selfPersonId,
       knowledgeRootContext: rootContext + pageDirectory,
       knowledgeReads: knowledgeReads && !options.authorization?.scopePolicies.length,
@@ -491,6 +495,13 @@ export function createAgentService(
     labEnabled: (id) => labFeatureEnabled(db, id),
     backendFactory,
     useBrainKnowledgeMode,
+    profileSection: (query) =>
+      renderProfileSection(
+        resolveSelfMemory(db, true, undefined, {
+          query,
+          budget: deps.getProfileBudget?.() ?? BRAIN_DEFAULTS.annotations.personProfile,
+        }).selfMemory,
+      ),
     namedPagesNote: knowledgeReads ? (message) => namedPagesNote(db, message) : undefined,
     ports: createGatewayAgentPorts(deps),
     // Function form so today's date, the live analytics catalog, and the
@@ -1054,6 +1065,14 @@ export class AgentLifecycle {
         db: this.deps.db,
         useBrainKnowledgeMode:
           this.deps.configStore.get().agent?.useBrainKnowledgeMode ?? "check_stale_claims",
+        getProfileBudget: () => {
+          const configured = this.deps.configStore.get().brain?.annotations?.personProfile;
+          const defaults = BRAIN_DEFAULTS.annotations.personProfile;
+          return {
+            maxFacts: configured?.maxFacts ?? defaults.maxFacts,
+            maxCharacters: configured?.maxCharacters ?? defaults.maxCharacters,
+          };
+        },
         getKnowledgeRootMaxChars: () =>
           this.deps.configStore.get().brain?.knowledge?.rootMaxChars ?? 8000,
         searchPipeline: this.deps.searchPipeline,

@@ -10,7 +10,11 @@ import {
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { getKnowledgeNode } from "./storage.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
-import { knowledgeReviewSignals, decideKnowledgeReview } from "./review-policy.js";
+import {
+  knowledgeReviewSignals,
+  decideKnowledgeReview,
+  mandatoryKnowledgeReview,
+} from "./review-policy.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
 import { judgeKnowledge } from "./decision.js";
 import { KnowledgeStorageError } from "./types.js";
@@ -209,22 +213,24 @@ export class KnowledgeUpkeep {
     for (const row of rows) {
       if (cognitionBudgetVerdict(this.deps.db, this.deps.getSettings().budget, now).exhausted)
         return;
-      const payloadGeneration = decisionPayloadErasureGeneration(this.deps.db);
       const node = getKnowledgeNode(this.deps.db, row.id);
       if (!node) continue;
       if (isHistoricalKnowledgeOwner(this.deps.db, node, now)) continue;
       const signals = knowledgeReviewSignals(this.deps.db, node, now);
       const policyReview = row.policy_review === 1 || row.proof_policy_review === 1;
-      const score = policyReview
-        ? null
-        : await judgeKnowledge(this.deps.decisions, "review", signals, {
-            nodeId: node.id,
-            payloadCapture:
-              (await knowledgeSelectionReads(this.deps).knowledgeDecisionPayloadSubjects(
-                { nodeIds: [node.id], nodeRevisions: { [node.id]: node.revision } },
-                payloadGeneration,
-              )) ?? undefined,
-          });
+      // Only discretionary reviews justify capturing a payload and judging it.
+      const mandatory = mandatoryKnowledgeReview(signals, cfg);
+      const score =
+        policyReview || mandatory
+          ? null
+          : await judgeKnowledge(this.deps.decisions, "review", signals, {
+              nodeId: node.id,
+              payloadCapture:
+                (await knowledgeSelectionReads(this.deps).knowledgeDecisionPayloadSubjects(
+                  { nodeIds: [node.id], nodeRevisions: { [node.id]: node.revision } },
+                  decisionPayloadErasureGeneration(this.deps.db),
+                )) ?? undefined,
+            });
       const schedule = policyReview
         ? {
             decision: "now" as const,
@@ -234,7 +240,8 @@ export class KnowledgeUpkeep {
                 ? "verifier_policy_revalidation"
                 : "outcome_policy_revalidation",
           }
-        : decideKnowledgeReview(signals, score, cfg, this.deps.getSettings().thresholds);
+        : (mandatory ??
+          decideKnowledgeReview(signals, score, cfg, this.deps.getSettings().thresholds));
       await this.deps.writeGate["knowledge.scheduleReview"](
         {
           id: node.id,

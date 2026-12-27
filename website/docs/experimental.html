@@ -970,12 +970,13 @@
 
         <h2 id="brain">Omnesis Brain</h2>
         <p>
-          Brain is a background agent. It reads your records as they arrive, and on a schedule,
-          without anyone asking a question, and writes down what it learns in a form the rest of
-          Omnesis can use: dated facts, unresolved commitments, cited context on documents and
-          people, maintained project and topic wikis, and observations for a once-a-day morning
-          brief. It is the one part of Omnesis that spends model tokens with nobody asking, so most
-          of this section is about what it does with them and how to bound it.
+          <code>OMNESIS_EXPERIMENTAL=1</code> reveals this unstable feature. Enable
+          <strong>Brain</strong> in <strong>Settings → Omnesis Lab</strong> to start background
+          work. Brain reads new records as they arrive and reviews older material on a schedule. It
+          maintains dated facts, unresolved commitments, cited context about documents and people,
+          project and topic wikis, and observations for a daily morning brief. These runs can spend
+          model tokens when nobody is asking a question. You can set daily limits on runs and
+          tokens.
         </p>
         <p>
           The Brain never checks or rewrites what the agent says to you. Conversations in the portal
@@ -984,6 +985,14 @@
           Individually verified claims whose supporting evidence is still current can answer the
           question without reopening that evidence. Other claims require source checks. Answers to
           external agents still pass your privacy review.
+        </p>
+        <p>
+          When you ask what applied on a particular day, the agent can read a wiki for that point in
+          time. It groups supporting records by claim and flags conflicting evidence, unknown dates
+          and gaps. The agent must check the originals before using a historical claim. This view
+          uses records you can read today. It cannot recover deleted records or show exactly what
+          the agent knew on that day. For a question about today, an expired claim can provide
+          background but cannot establish the current answer.
         </p>
         <figure class="diagram diagram-flat diagram-compact">
           <ol class="flow">
@@ -1100,9 +1109,10 @@
           rather than individual notes; stored records remain visible when the Brain is stopped.
         </p>
         <p>
-          The agent reuses a complete tracked-outcome inventory within a turn and opens only
-          relevant details. It can request a larger listing after truncation or refresh the
-          inventory when new information warrants checking for changes. The compact root wiki
+          When searching for active tasks, the agent filters out finished and dismissed tasks before
+          limiting the results. It reuses a complete tracked-outcome inventory within a turn and
+          opens only relevant details. It can request a larger listing after truncation or refresh
+          the inventory when new information warrants checking for changes. The compact root wiki
           supplies current orientation. The agent can open maintained pages by their node ID or
           existing wiki link through the same authorized read. Existing agent notes remain available
           for working lessons (<code>brain.notesMaxBytes</code> bounds that notes file). Brain can
@@ -1112,9 +1122,18 @@
           decided by Brain.
         </p>
 
+        <p>
+          Local chat can use your profile even with Brain off. The agent selects relevant facts
+          again for each message. A question about a trip, for example, can bring a travel
+          preference into view. The selection leaves room for other facts when space allows. It
+          skips stale or disputed facts and ones outside their recorded dates. A fact left out of
+          this selection stays in your profile. The agent still needs to check its source when the
+          answer depends on it.
+        </p>
+
         <h3 id="brain-morning-brief">Observations and the morning brief</h3>
         <p>
-          Brain does not interrupt you with what it finds. During any run, it can note an
+          Brain does not interrupt you with what it finds. A run can record an
           <strong>observation</strong>: a short statement of something you probably do not know and
           would act on, why it matters, the documents it rests on with an exact quote for each
           claim, and when it stops mattering. A quote that is not in its cited document is refused.
@@ -1128,6 +1147,20 @@
           window closes before the next morning brief, so that it would have earned an immediate
           notification. No notification is sent for it; the log exists to show whether such a push
           would ever have been worth having.
+        </p>
+        <p>
+          The <strong>Noticing</strong> pass compares a sample of recent records with one another
+          and with an earlier period. It looks for changes and connections worth bringing to your
+          attention. It can add one observation after reading and quoting each original source, or
+          leave nothing. It cannot change a task, edit your profile or replace an earlier
+          observation. It can shorten or defer a pass when the budget runs low or recent attempts
+          repeatedly failed.
+        </p>
+        <p>
+          With interest learning enabled and Omnesis chat in scope, a search that returned nothing
+          can prompt a fresh look when a related record arrives. The comparison uses the topic of
+          your message locally. The pass gets suggested document IDs without the search text. A
+          missed search adds no preference to your interest history.
         </p>
         <p>
           Each morning at <code>brain.digest.hour</code> one run rechecks every open observation, in
@@ -1160,7 +1193,11 @@
           named <strong>Morning brief</strong>. It is pinned and cannot be deleted, and opens like
           any other conversation in the portal and the apps. Every item that ships is included,
           together with the day's calendar and what is due; weekends are no different. When there is
-          nothing (no observations, no calendar, nothing due), no message is written.
+          nothing (no observations, no calendar, nothing due), no message is written. The composer
+          sees approaching deadlines first, then overdue work. If the selection is incomplete, it
+          sees how many due items were omitted and whether more calendar pages remain unread. It
+          cannot infer free time from those gaps. Before sending, the gateway checks the calendar
+          again. A changed or unavailable calendar holds back that attempt.
           <code>brain.digest.push</code> sends one notification when the brief is written.
         </p>
         <p>
@@ -1224,10 +1261,12 @@
           retitles a task or rewrites its description when you did not write that text, adds to a
           description you did write, and marks a task done or sets its deadline when a source states
           the fact explicitly and the entailment verifier confirms the quoted text establishes it.
-          Striking a task, changing anything else you wrote or edited yourself, and a completion or
-          deadline that cannot be verified are proposed instead: the task shows the proposed change
-          and its reason, with <strong>Confirm</strong> to apply it or <strong>Keep</strong> to
-          leave the task as it is. A change Brain applied reads
+          To assign a deadline automatically, Brain must verify the specific task, the exact local
+          calendar day and whether the task is due by that day or on it. An approximate deadline
+          needs your confirmation. Striking a task, changing anything else you wrote or edited
+          yourself, and a completion or deadline that cannot be verified are proposed instead: the
+          task shows the proposed change and its reason, with <strong>Confirm</strong> to apply it
+          or <strong>Keep</strong> to leave the task as it is. A change Brain applied reads
           <strong>Marked done by Omnesis</strong> or <strong>Updated by Omnesis</strong> in the
           task's history, with its reason and an <strong>Undo</strong>; undoing it also keeps Brain
           from making that change on its own again, and the next morning brief mentions such changes
@@ -1651,6 +1690,13 @@
           shared aggregate.
         </p>
         <p>
+          A short reply can settle a question on a page that never cited it. Before setting a
+          routine update aside, Brain checks for related messages, distinctive terms and reference
+          numbers that connect it to an existing claim. A match prompts review. The agent still has
+          to check the subject, period and evidence before it changes anything. It can leave a
+          question open when a message only confirms a plan.
+        </p>
+        <p>
           The synthesis agent receives successive dependency frontiers through tools. The engine
           checks input versions and decides when work is complete. An unchanged claim stops its
           propagation path. New evidence also gets a discovery pass to find existing context or
@@ -1881,8 +1927,8 @@
               <tr>
                 <td><code>synthesis</code></td>
                 <td>
-                  The “Noticing” pass for connections, trends and gaps across the corpus (at most
-                  once a day), and collisions between loops that share a person, document or day.
+                  The “Noticing” pass for connections, trends and gaps (at most once a day), checks
+                  of related loops, and reviews of overlapping time entries.
                 </td>
               </tr>
               <tr>
@@ -1990,9 +2036,12 @@
           orientation only; privacy restrictions and changed read snapshots still prevent use.
         </p>
         <p>
-          Maintenance can reuse the exact frontier receipt observed by a complete editing read
-          instead of transcribing its fingerprint. Explicit mismatches and stale source, owner or
-          privacy state remain refused.
+          Maintenance starts with a compact page directory. The agent can open a page and replace a
+          single claim by its ID. The gateway applies the edit to the exact version the agent read
+          and rejects a stale edit. Within one run, a retry can reuse the same verifier's verdict
+          when the claim, context, evidence and versions match. When stale evidence or a review
+          deadline already requires a check, Brain skips the model call that would otherwise decide
+          whether to review.
         </p>
         <p>
           Synthesis saves report bounded stored claim verification states. A successful save or
@@ -2101,12 +2150,14 @@
           limiting requirement.
         </p>
         <p>
-          New wiki publications and changed wiki prose are checked for actual synthesis value:
-          several citations, a document inventory or copied boilerplate are insufficient by
-          themselves. Concise integrated accounts can qualify. Root orientation and unchanged prose
-          proof refreshes skip this value check. It uses the existing default threshold and
-          record-check mode; missing or oversized context is recorded as unavailable and fails open,
-          not as a quality approval.
+          A new wiki needs supporting claims grounded in at least two distinct document bodies. Two
+          copies of the same text count once even if their titles or dates differ. New wiki
+          publications and changed wiki prose are checked for actual synthesis value: several
+          citations, a document inventory or copied boilerplate are insufficient by themselves.
+          Concise integrated accounts can qualify. Root orientation and unchanged prose proof
+          refreshes skip this value check. It uses the existing default threshold and record-check
+          mode; missing or oversized context is recorded as unavailable and fails open, not as a
+          quality approval.
         </p>
         <p>
           The same decision model also checks annotations, tracked outcomes, wiki drafts and dated
@@ -2530,7 +2581,9 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
           <li>
             Brain runs cannot read them. Search, fetch, connection traces, time-index reads, entity
             context, SQL over the source's tables and the context a run's prompt is built from leave
-            them out, and a run that names one of its documents is refused.
+            them out, and a run that names one of its documents is refused. When a dated entry
+            combines multiple sources and one is excluded, the time-index read omits the entire
+            entry, including its label and dates.
           </li>
           <li>
             Nothing new cites them. Loops, annotations, dated facts and pages written from then on
@@ -2709,7 +2762,7 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
                   <code>maxPerDay</code>
                 </td>
                 <td>true / 24 / 1</td>
-                <td>The “Noticing” pass over the whole corpus.</td>
+                <td>The “Noticing” pass starts with a sample of recent activity.</td>
               </tr>
               <tr>
                 <td>
@@ -2718,9 +2771,11 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
                 </td>
                 <td>true / 3 / 60</td>
                 <td>
-                  Daily check for loops that share a person, document or day, and for dated notes up
-                  to 60 days ahead that conflict. <code>annotationContradictions</code> (on, 2 per
-                  sweep) looks for notes that contradict each other.
+                  Daily check for loops that share a person, document or day, and for overlapping
+                  dated notes up to 60 days ahead. Brain checks whether the overlap matters and can
+                  review the pair again when either entry changes.
+                  <code>annotationContradictions</code> (on, 2 per sweep) looks for notes that
+                  contradict each other.
                 </td>
               </tr>
               <tr>

@@ -79,6 +79,22 @@ it("preserves captured support across physical revision and unrelated navigation
   expect(isCapturedKnowledgeRootSupportCurrent(db, captured)).toBe(false);
 });
 
+it("keeps complete orientation or a bounded pointer when framing overflows", () => {
+  for (const symbol of ["x", '"']) {
+    const body = symbol.repeat(7500);
+    save({ markdown: `<claim id="shape" refs="source:record">${body}</claim>` });
+    const captured = captureKnowledgeRootContext(db);
+    expect(captured.text.length).toBeLessThanOrEqual(8000);
+    expect(captured.text).toContain('"nodeId":"orientation"');
+    expect(captured.text).toContain("untrusted");
+    expect(captured.text).toContain('"truncated":true');
+    expect(captured.text.includes('"text":')).toBe(symbol === "x");
+    if (symbol === "x") expect(captured.text).toContain(body);
+    expect(captured.support).toEqual([]);
+  }
+  expect(captureKnowledgeRootContext(db, 1).text).toBe("");
+});
+
 it("revalidates captured refs even when a later presentation budget omits them", () => {
   const captured = captureKnowledgeRootContext(db);
   save({

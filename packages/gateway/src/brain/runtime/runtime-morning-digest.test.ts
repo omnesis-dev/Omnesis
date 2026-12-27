@@ -215,6 +215,35 @@ describe("digest preflight", () => {
     expect(morningBriefSent(db, TODAY)).toBe(false);
   });
 
+  test.each(["failure", "cancellation", "revision"])(
+    "reuses the preflight horizon but blocks a stale send after %s",
+    async (mode) => {
+      query.mockResolvedValue(temporalResult([calendarItem]) as never);
+      const rt = await runtime();
+      const run = digestRun();
+      expect(await rt.preflight!(run)).toBe("continue");
+      if (mode === "failure") query.mockRejectedValue(new Error("offline"));
+      else
+        query.mockResolvedValue(
+          temporalResult(
+            mode === "cancellation"
+              ? []
+              : [{ ...calendarItem, projection: { ...calendarItem.projection!, revision: "r2" } }],
+          ) as never,
+        );
+      expect(await rt.promptBuilder(run)).toContain(calendarItem.label);
+      expect(query).toHaveBeenCalledTimes(1);
+      expect(
+        await sendTool(rt, run)!.invoke(
+          { text: "Meeting tomorrow." },
+          { sessionId: "S", messageId: "M" },
+        ),
+      ).toMatchObject({ kind: "error", code: "stale_horizon" });
+      expect(appended).toHaveLength(0);
+      expect(morningBriefSent(db, TODAY)).toBe(false);
+    },
+  );
+
   test("an unreadable horizon defers without inference", async () => {
     createObservation(db, { id: "obs_1", createdByRun: "r", summary: "Pending." }, NOW - DAY);
     query.mockRejectedValue(new Error("temporal store unavailable"));

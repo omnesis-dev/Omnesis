@@ -119,6 +119,7 @@ export interface KnowledgeFrontierView {
     inputFingerprint: string;
     pendingClaimIds: string[];
     pendingClaimIdsOmitted?: boolean;
+    reconciliation?: Array<{ sourceId: string; claimId: string; reason: string }>;
     inputVersions: Record<string, string | number>;
     depth: number;
     source?: SourceInput;
@@ -416,6 +417,18 @@ export class KnowledgeEngine {
       await this.upkeep.recover();
       await this.upkeep.root();
       await this.upkeep.convert();
+      // Backfill existing libraries before a cold worth gate can consume their
+      // answers. Each writer call admits other work between small publications.
+      for (let remaining = 8; remaining > 0; remaining--) {
+        const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues();
+        if (!cues.length) break;
+        await this.deps.writeGate["knowledge.publishCues"](cues);
+        if (
+          remaining === 1 &&
+          this.deps.db.prepare("SELECT 1 FROM knowledge_cue_pending LIMIT 1").get()
+        )
+          return { cascading: true, enqueued: 0 };
+      }
       if (
         cognitionBudgetVerdict(this.deps.db, this.deps.getSettings().budget, this.deps.clock())
           .exhausted
@@ -679,6 +692,29 @@ export class KnowledgeEngine {
           const settleBelow = source
             ? this.deps.getSettings().thresholds.discovery
             : this.deps.getSettings().thresholds.impact;
+          // Reconcile a possible answer before the low-information classifier.
+          // Persist the ordinary discovery edge so a crash or model omission
+          // cannot silently drop it. Only the agent can decide its meaning.
+          if (source) {
+            const revision = String(item.inputVersions[item.nodeId]);
+            const matches = await knowledgeSelectionReads(this.deps).knowledgeMatchChanges({
+              id: source.id,
+              revision,
+              excluded: this.deps.getSettings().excludedSources,
+              tasks: this.deps.service.tasksEnabled(),
+            });
+            if (matches.length)
+              await this.deps.writeGate["knowledge.discoveryTargets"](
+                {
+                  runFence: { batchId, runId },
+                  sourceId: source.id,
+                  sourceRevision: revision,
+                  nodeIds: matches.map((m) => m.nodeId),
+                  routes: matches,
+                },
+                this.deps.clock(),
+              );
+          }
           const judged = !(
             isReview ||
             isDiscoveryTarget ||
@@ -809,9 +845,28 @@ export class KnowledgeEngine {
           progressed = true;
           continue;
         }
+        const pendingClaimIds = pendingMaintenanceClaimIds(this.deps.db, item);
+        const hints = excerpt
+          ? []
+          : this.deps.db
+              .prepare<
+                [string, number],
+                { sourceId: string; sourceRevision: string; claimId: string; reason: string }
+              >(
+                "SELECT source_id sourceId, source_revision sourceRevision, claim_id claimId, reason FROM knowledge_routing_hints WHERE node_id=? AND node_revision=? LIMIT 16",
+              )
+              .all(item.nodeId, Number(item.inputVersions["node:" + item.nodeId]))
+              .filter(
+                (h) =>
+                  item.inputVersions[sourceKey(h.sourceId)] === h.sourceRevision &&
+                  pendingClaimIds.includes(h.claimId) &&
+                  this.source(h.sourceId)?.sourceRevision === h.sourceRevision,
+              )
+              .map(({ sourceId, claimId, reason }) => ({ sourceId, claimId, reason }));
         const candidate: KnowledgeFrontierView["items"][number] = {
           id: item.nodeId,
-          pendingClaimIds: pendingMaintenanceClaimIds(this.deps.db, item),
+          pendingClaimIds,
+          ...(hints.length ? { reconciliation: hints } : {}),
           inputFingerprint: item.inputFingerprint,
           inputVersions: item.inputVersions,
           depth: item.depth,
@@ -1153,6 +1208,7 @@ export class KnowledgeEngine {
     curationDeferral?: NonNullable<
       import("./types.js").SaveKnowledgeNodeInput["maintenance"]
     >["curationDeferral"],
+    memo?: import("./service.js").KnowledgeVerificationMemo,
   ) {
     const item = this.preflightSaveNode(batchId, runId, nodeId, inputFingerprint);
     if (item.nodeId !== input.id)
@@ -1173,6 +1229,7 @@ export class KnowledgeEngine {
       undefined,
       runFence,
       outcomeFence,
+      memo,
     );
     const pending = pendingMaintenanceClaimIds(this.deps.db, item);
     const append = result.meaningChanged ? this.children(nodeId, item.depth) : [];

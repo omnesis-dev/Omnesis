@@ -2,11 +2,23 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import {
+  claimInstant,
+  historicalKnowledgeContext,
+} from "../brain/knowledge/evidence-chronology.js";
 import { isClaimIdentifier, parseClaimReference } from "../brain/knowledge/references.js";
 import type { ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 
-const readArgs = z.object({ id: z.string().min(1), editing: z.boolean().optional() });
+const readArgs = z.strictObject({
+  id: z.string().min(1).max(256),
+  editing: z.boolean().optional(),
+  asOf: claimInstant
+    .optional()
+    .describe(
+      "Optional event time in epoch milliseconds for the chronology of a normal read. Incompatible with editing.",
+    ),
+});
 function pageAlias(id: string): string | null {
   if (isClaimIdentifier(id)) return `wiki:${id}`;
   try {
@@ -41,22 +53,26 @@ export function adaptInteractiveKnowledgeReads(
     if (tool.name !== "knowledge_fetch") return tool;
     return {
       ...tool,
+      schema: readArgs,
       description:
         "Read a maintained wiki or root page using its exact bare node ID, a wiki:<nodeId> " +
         "reference without a claim selector, or the documentId of its search hit. Normal reads return " +
         "the same document.batch result as fetch_many, including qualified knowledgeContext " +
         "and a turn-bound citation read. Follow knowledgeContext.answerPolicy: mode=verified_support permits answering only from exact returned verifiedSupport, preserving its qualifications, without reopening originals; cite this fetched maintained document, not unread originals. Missing policy or mode=source_checks requires supporting-source checks even when verifiedSupport is nonempty. Newest/current-status questions and conflicts still need later-evidence checks. This does not read cited original documents. " +
+        "For historical questions pass asOf (integer epoch milliseconds) to group currently readable sources by claim validity. This does not recover old revisions. " +
         "Other record kinds use fetch_loop or scoped people/document/search tools.",
       async invoke(rawArgs, context) {
-        const valid = tool.schema.safeParse(rawArgs);
-        if (!valid.success)
+        const parsed = readArgs.safeParse(rawArgs);
+        if (
+          !parsed.success ||
+          (parsed.data.asOf !== undefined && parsed.data.editing) ||
+          !tool.schema.safeParse({ id: parsed.data.id, editing: parsed.data.editing }).success
+        )
           return {
             kind: "error",
             code: "invalid_args",
             message: "Invalid knowledge read arguments",
           };
-        const parsed = readArgs.safeParse(valid.data);
-        if (!parsed.success) return unavailable();
         if (parsed.data.editing === true) return tool.invoke(rawArgs, context);
         if (!fetchMany || !supportsKnowledgeAliases) return unavailable();
         const documentId = pageRefForDocument?.(parsed.data.id) ?? pageAlias(parsed.data.id);
@@ -69,7 +85,21 @@ export function adaptInteractiveKnowledgeReads(
           !result.items.some((item) => item.kind === "document")
         )
           return unavailable();
-        return result;
+        const { asOf } = parsed.data;
+        if (asOf === undefined) return result;
+        // The ordinary read owns the citation snapshot. Only narrow its
+        // already-visible pointers, with no fallback to canonical history.
+        const items: typeof result.items = [];
+        for (const item of result.items) {
+          if (item.kind !== "document") {
+            items.push(item);
+            continue;
+          }
+          const historical = historicalKnowledgeContext(item.document.knowledgeContext, asOf);
+          if (!historical) return unavailable();
+          items.push({ ...item, document: { ...item.document, knowledgeContext: historical } });
+        }
+        return { ...result, items };
       },
     };
   });

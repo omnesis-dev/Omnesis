@@ -4,6 +4,8 @@
 import Database from "better-sqlite3";
 import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createTemporalAnnotationTables } from "../../enrichment/temporal-annotations/storage.js";
+import { createDocumentTemporalProjectionTables } from "../../enrichment/temporal-projections/document-storage.js";
 import { createKnowledgeTables, saveKnowledgeNode } from "../knowledge/storage.js";
 import { createBrainSourceFence, type BrainSourceFence } from "../source-exclusion.js";
 import {
@@ -201,7 +203,10 @@ describe("fenceReadPorts", () => {
 });
 
 describe("fenceTemporalResult", () => {
-  it("drops projections and mentions from excluded sources and unlinks excluded evidence", () => {
+  it("drops whole interpretations of excluded evidence, including mixed-source labels", () => {
+    db.exec("CREATE TABLE open_loop_docs(loop_id TEXT,doc_id TEXT)");
+    createTemporalAnnotationTables(db);
+    createDocumentTemporalProjectionTables(db);
     const base = {
       start: "2027-01-01",
       endExclusive: "2027-01-02",
@@ -263,8 +268,10 @@ describe("fenceTemporalResult", () => {
       truncated: false,
     } as unknown as TemporalQueryResult;
     const fenced = fenceTemporalResult(result, fence);
-    expect(fenced.items.map((item) => item.id)).toEqual(["annotation"]);
-    expect(fenced.items[0]!.annotation!.documentIds).toEqual(["doc-mail"]);
+    expect(fenced.items).toEqual([]);
+    expect(fenced.summary).toEqual({ anchored: 0, spanning: 0 });
+    result.items[2]!.annotation!.documentIds = ["doc-mail"];
+    expect(fenceTemporalResult(result, fence).items.map((item) => item.id)).toEqual(["annotation"]);
     expect(fenced.coverage.projectionSources.map((s) => s.sourceId)).toEqual([
       "calendar:maya@example.com",
     ]);

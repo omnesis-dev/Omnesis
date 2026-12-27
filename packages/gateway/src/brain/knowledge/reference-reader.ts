@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
+import { claimWindow } from "./evidence-chronology.js";
 import {
   CONTEXTUAL_VERIFIER,
   requiresContextualProof,
@@ -75,6 +76,9 @@ export class KnowledgeReferenceReader {
   constructor(
     private readonly db: Database.Database,
     private readonly captureAuthority = false,
+    /** Answer reads enforce event validity down the entire proof chain.
+     * Maintenance can still verify a historical statement on its own terms. */
+    private readonly at?: number,
   ) {}
   reference(value: string): VerificationReferenceView {
     return this.db.transaction(() => this.readReference(value, new Set(), 0, newEvaluation()))();
@@ -235,6 +239,12 @@ export class KnowledgeReferenceReader {
       !target.stale &&
       selected[0]?.verification === "verified" &&
       selected[0]?.epistemicStatus === "asserted" &&
+      (this.at === undefined ||
+        (selected[0].modality !== "question" &&
+          ["active", "undated"].includes(claimWindow(selected[0], this.at)) &&
+          !read.dependencies.some(
+            (dep) => dep.claimId === selected[0]!.id && dep.relation === "contradicts",
+          ))) &&
       (!requiresContextualProof(node.kind) || selected[0]?.verifier === CONTEXTUAL_VERIFIER) &&
       ((node.kind !== "doc_annotation" && node.kind !== "person_annotation") ||
         selected[0]?.verifier === ANNOTATION_CONTEXT_VERIFIER)

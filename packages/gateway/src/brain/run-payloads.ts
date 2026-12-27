@@ -368,6 +368,8 @@ export function parseCognitionProvenanceRecheckPayload(
 export const cognitionDecayCheckRunPayloadSchema = z
   .object({
     decayCheckLoopId: z.string().min(1),
+    /** Schedule inputs, absent on legacy pending checks. */
+    scheduleKey: z.string().optional(),
   })
   .strict();
 
@@ -474,6 +476,8 @@ export const cognitionSynthesisRunPayloadSchema = z.preprocess(
       loopIds: z.array(z.string().min(1)).optional(),
       /** collision: the overlapping temporal-annotation ids to judge. */
       temporalAnnotationIds: z.array(z.string().min(1)).optional(),
+      /** Member revisions in the same order as the temporal pair. */
+      temporalVersions: z.tuple([z.number().int(), z.number().int()]).optional(),
       /** collision: why they collided (`person:`/`doc:`/`deadline-day:`/`time-overlap:` tags). */
       matchedBy: z.array(z.string()).optional(),
       /** annotation-contradiction: the disagreeing live annotation ids to re-ground. */

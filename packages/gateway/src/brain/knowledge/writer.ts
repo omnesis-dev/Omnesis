@@ -3,6 +3,7 @@
 
 /** Leaf mutations shared by the worker and in-process test gate. */
 import { enqueueCognitionRun, type EnqueueCognitionRunInput } from "../storage/run-queue.js";
+import { publishKnowledgeCues } from "./cue-index.js";
 import { recordOutcomeAssessmentAttempt } from "./outcome-assessment.js";
 import { reconsiderPublishedRetrieval } from "./retrieval-reconsideration.js";
 import { admitCanonicalMaintenance } from "./canonical-admission.js";
@@ -111,6 +112,7 @@ export const knowledgeWriterHandlers = {
   "knowledge.queueProjectionCleanup": queueKnowledgeProjectionCleanup,
   "knowledge.ackProjectionCleanup": ackKnowledgeProjectionCleanup,
   "knowledge.refreshWork": refreshKnowledgeWork,
+  "knowledge.publishCues": publishKnowledgeCues,
   "knowledge.discoveryTargets": recordKnowledgeDiscoveryTargets,
   "knowledge.publishCandidate": publishKnowledgeCandidate,
   "knowledge.decision": recordKnowledgeDecision,
@@ -177,6 +179,7 @@ export function knowledgeGateFromCall(call: WriterCallFn): KnowledgeWriteGate {
     "knowledge.queueProjectionCleanup": (...args) => call("knowledge.queueProjectionCleanup", args),
     "knowledge.ackProjectionCleanup": (...args) => call("knowledge.ackProjectionCleanup", args),
     "knowledge.refreshWork": (...args) => call("knowledge.refreshWork", args),
+    "knowledge.publishCues": (...args) => call("knowledge.publishCues", args),
     "knowledge.discoveryTargets": (...args) => call("knowledge.discoveryTargets", args),
     "knowledge.publishCandidate": (...args) => call("knowledge.publishCandidate", args),
     "knowledge.decision": (...args) => call("knowledge.decision", args),
@@ -229,6 +232,7 @@ export function directKnowledgeGate(db: Database.Database): KnowledgeWriteGate {
       queueKnowledgeProjectionCleanup(db, ...args),
     "knowledge.ackProjectionCleanup": async (...args) => ackKnowledgeProjectionCleanup(db, ...args),
     "knowledge.refreshWork": async (...args) => refreshKnowledgeWork(db, ...args),
+    "knowledge.publishCues": async (...args) => publishKnowledgeCues(db, ...args),
     "knowledge.discoveryTargets": async (...args) => recordKnowledgeDiscoveryTargets(db, ...args),
     "knowledge.publishCandidate": async (...args) => publishKnowledgeCandidate(db, ...args),
     "knowledge.decision": async (...args) => recordKnowledgeDecision(db, ...args),

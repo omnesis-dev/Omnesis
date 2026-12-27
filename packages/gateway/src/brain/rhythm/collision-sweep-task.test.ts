@@ -151,6 +151,7 @@ function collisionTask(opts: {
 
 const loopCandidate = { loopIds: ["X1", "X2"], matchedBy: ["doc:doc-port"], score: 0.5 };
 const temporalCandidate = {
+  temporalVersions: [1, 1] as [number, number],
   temporalAnnotationIds: ["ta-a", "ta-b"],
   matchedBy: ["time-overlap:2026-07-10..2026-07-10"],
 };
@@ -193,6 +194,7 @@ describe("the collision sweep task", () => {
         {
           focus: "collision",
           temporalAnnotationIds: ["ta-a", "ta-b"],
+          temporalVersions: [1, 1],
           matchedBy: ["time-overlap:2026-07-10..2026-07-10"],
         },
         {

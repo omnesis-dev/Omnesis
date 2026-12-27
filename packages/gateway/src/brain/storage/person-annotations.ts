@@ -529,6 +529,8 @@ export function listLivePersonAnnotationsForPerson(
     | {
         limit?: number;
         before?: { sortAt: number; id: string };
+        /** Injection only. Historical reads and the editor still see the full profile. */
+        profileAt?: number;
         /** Trusted predicate on evidence-document alias d, applied before LIMIT. */
         evidenceInclusion?: { sql: string; params: readonly (string | number)[] };
       } = 20,
@@ -539,6 +541,17 @@ export function listLivePersonAnnotationsForPerson(
            OR (COALESCE(updated_at, created_at) = ? AND id < ?))`
     : "";
   const params: Array<string | number> = [personId];
+  const currentOnly =
+    options.profileAt === undefined
+      ? ""
+      : `
+    AND NOT EXISTS (SELECT 1 FROM knowledge_nodes n
+      WHERE n.id=person_annotations.id AND n.validity='stale')
+    AND NOT EXISTS (SELECT 1 FROM knowledge_claims c
+      WHERE c.node_id=person_annotations.id AND
+        (c.verification IN ('stale','rejected') OR c.epistemic_status!='asserted'
+          OR c.valid_from>? OR c.valid_until<=?))`;
+  if (options.profileAt !== undefined) params.push(options.profileAt, options.profileAt);
   const evidence = options.evidenceInclusion;
   const evidenceClause = evidence
     ? `
@@ -562,6 +575,7 @@ export function listLivePersonAnnotationsForPerson(
         WHERE ${knowledgeOwnerReadPredicate(db, "person_annotations.id")} AND person_id IN (SELECT id FROM merge_class)
           AND invalidated_at IS NULL
           AND EXISTS (SELECT 1 FROM documents WHERE documents.id = person_annotations.evidence_doc_id)
+          ${currentOnly}
           ${evidenceClause}
           ${cursor}
         ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?`,

@@ -93,7 +93,7 @@ it.each(["page", "wiki:page"])(
     const f = setup();
     const args = { id, editing: true };
     await f.tool.invoke(args, identity);
-    expect(f.tool.schema).toBe(f.canonical.schema);
+    expect(f.tool.schema.safeParse(args)).toEqual(f.canonical.schema.safeParse(args));
     expect(f.tool.mutates).toBe(f.canonical.mutates);
     expect(f.raw).toHaveBeenCalledWith(args, identity);
     expect(f.document.fetch).not.toHaveBeenCalled();
@@ -164,4 +164,19 @@ it("describes the qualified-support exception without granting original-source c
   expect(f.tool.description).toContain("mode=source_checks");
   expect(f.tool.description).toContain("even when verifiedSupport is nonempty");
   expect(f.tool.description).toContain("current-status questions and conflicts");
+});
+
+it.each([
+  { asOf: 42, editing: true },
+  { asOf: 42.5 },
+  { asOf: 8640000000000001 },
+  { asOf: "yesterday" },
+])("rejects historical/edit combinations or impossible instants %j", async (fields) => {
+  const f = setup();
+  expect(await f.tool.invoke({ id: "page", ...fields }, identity)).toMatchObject({
+    kind: "error",
+    code: "invalid_args",
+  });
+  expect(f.raw).not.toHaveBeenCalled();
+  expect(f.document.fetch).not.toHaveBeenCalled();
 });

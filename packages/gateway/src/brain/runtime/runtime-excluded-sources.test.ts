@@ -16,6 +16,10 @@ import { createLogger } from "@omnesis/core";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import { resolveBrainSettings } from "../config.js";
+import {
+  insertTemporalAnnotation,
+  updateTemporalAnnotation,
+} from "../../enrichment/temporal-annotations/storage.js";
 import { createCognitionRuntime, type CognitionRuntimeDeps } from "./runtime.js";
 import { EXCLUDED_SOURCE_ERROR_CODE } from "./source-fence.js";
 import type { ClaimedCognitionRun } from "../storage/types.js";
@@ -64,6 +68,41 @@ function run(kind: ClaimedCognitionRun["kind"], payload: unknown): ClaimedCognit
 }
 
 describe("runs queued for an excluded subject", () => {
+  test("a restricted collision waits for readmission and rechecks evidence and revisions before rendering", async () => {
+    for (const id of ["ta_one", "ta_two"])
+      insertTemporalAnnotation(
+        db,
+        {
+          id,
+          intervalStartMs: NOW + 1000,
+          intervalEndMs: NOW + 2000,
+          precision: "range",
+          canonical: null,
+          sentence: "Reserved recording booth",
+          createdByRun: "run_seed",
+          documentIds: id === "ta_one" ? ["doc-session"] : ["doc-mail"],
+        },
+        NOW,
+      );
+    const rt = await runtime();
+    const pair = run("synthesis", {
+      focus: "collision",
+      temporalAnnotationIds: ["ta_one", "ta_two"],
+      temporalVersions: [1, 1],
+    });
+    expect(await rt.preflight!(pair)).toEqual({ deferUntil: NOW + 86400000 });
+    expect(await rt.promptBuilder(pair)).not.toContain("Reserved recording booth");
+    excludedSources = [];
+    expect(await rt.preflight!(pair)).toBe("continue");
+    expect(await rt.promptBuilder(pair)).toContain("Reserved recording booth");
+    excludedSources = ["codex"];
+    expect(await rt.promptBuilder(pair)).not.toContain("doc-session");
+    excludedSources = [];
+    updateTemporalAnnotation(db, "ta_one", { sentence: "Rescheduled recording booth" }, NOW);
+    expect(await rt.preflight!(pair)).toBe("complete");
+    expect(await rt.promptBuilder(pair)).not.toContain("Rescheduled recording booth");
+  });
+
   test("settle in preflight without a model call", async () => {
     const rt = await runtime();
     const data = (docId: string) => run("data", { docId, event: "created", datumAt: NOW - 1000 });

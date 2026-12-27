@@ -204,7 +204,7 @@ describe("decay sweep", () => {
     const row = pendingCheck(loopId);
     expect(row).not.toBeNull();
     expect(row!.next_attempt_at).toBe(10_100);
-    expect(JSON.parse(row!.payload_json)).toEqual({ decayCheckLoopId: loopId });
+    expect(JSON.parse(row!.payload_json)).toMatchObject({ decayCheckLoopId: loopId });
   });
 
   test("the scheduled check rides the queue's own notBefore gate (fires at the requested time)", async () => {
@@ -223,6 +223,45 @@ describe("decay sweep", () => {
     const second = await sweep();
     expect(second.swept).toBe(false);
     expect(writeCalls).toBe(0); // not even the swept-version write
+  });
+
+  test("unrelated dirty passes preserve the overdue schedule and retry state", async () => {
+    const due = seedLoop(clockNow);
+    const other = seedLoop(clockNow);
+    updateOpenLoop(db, due, { deadline: { type: "by", date: "1969-12-20" } }, clockNow);
+    await sweep();
+    const original = pendingCheck(due);
+    db.prepare("UPDATE cognition_runs SET attempts=2 WHERE dedupe_key=?").run(
+      decayCheckRunDedupeKey(due),
+    );
+    for (let i = 0; i < 5; i++) {
+      clockNow += 5;
+      updateOpenLoop(db, other, { description: String(i) }, clockNow);
+      expect((await sweep()).scheduled).toBe(1);
+      expect(pendingCheck(due)).toEqual(original);
+    }
+    expect(
+      db
+        .prepare("SELECT attempts FROM cognition_runs WHERE dedupe_key=?")
+        .get(decayCheckRunDedupeKey(due)),
+    ).toEqual({ attempts: 2 });
+    expect(claimDueCognitionRuns(db, { now: clockNow })[0]?.payload).toMatchObject({
+      decayCheckLoopId: due,
+    });
+  });
+
+  test("a changed scheduling policy reconciles even with no new evidence", async () => {
+    const id = seedLoop(clockNow);
+    await sweep();
+    const changed = { ...cfg, backoffBaseMs: 300 };
+    await runDecaySweepPass({
+      db,
+      writeGate: writeOps(),
+      clock: () => clockNow,
+      getBackoff: () => changed,
+      log,
+    });
+    expect(pendingCheck(id)?.next_attempt_at).toBe(clockNow + 300);
   });
 
   test("a kept check doubles the back-off; each further keep doubles again up to the cap", async () => {
@@ -319,7 +358,7 @@ describe("decay sweep", () => {
     await sweep();
     clockNow = 10_100;
     const [claimed] = claimDueCognitionRuns(db, { now: clockNow });
-    expect(claimed?.payload).toEqual({ decayCheckLoopId: loopId });
+    expect(claimed?.payload).toMatchObject({ decayCheckLoopId: loopId });
 
     // The in-flight check dismisses its loop, and a sweep tick lands before
     // the drain settles the run.

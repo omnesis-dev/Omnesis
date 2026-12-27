@@ -24,6 +24,7 @@
  * undo it; undoing it makes that field the user's.
  */
 
+import { hostTimeZone } from "@omnesis/core";
 import type {
   OpenLoopRow,
   OpenLoopState,
@@ -131,7 +132,28 @@ export function planTaskAutoApply(input: {
     if (authored.has("deadline")) return no("the user set this deadline");
     if (fields.deadline !== null) {
       if (typeof fact !== "string") return no(fact.why);
-      claims.push(withStop(fact));
+      // The verifier must prove the actual mutation. An opaque or approximate
+      // deadline can still be proposed, but has no safe automatic interpretation.
+      const deadline = fields.deadline;
+      if (
+        typeof deadline !== "object" ||
+        !("date" in deadline) ||
+        !("type" in deadline) ||
+        Object.keys(deadline).some((k) => k !== "date" && k !== "type") ||
+        (deadline.type !== "by" && deadline.type !== "on_day") ||
+        typeof deadline.date !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(deadline.date) ||
+        !Number.isFinite(Date.parse(deadline.date)) ||
+        new Date(deadline.date).toISOString().slice(0, 10) !== deadline.date
+      )
+        return no("the deadline needs a precise calendar day and a known deadline type");
+      const title =
+        fields.title && fields.title !== loop.title
+          ? `${JSON.stringify(loop.title)} (retitled ${JSON.stringify(fields.title)})`
+          : JSON.stringify(loop.title);
+      claims.push(
+        `${withStop(fact)} The task ${title} is due ${deadline.type === "by" ? "by" : "on"} ${deadline.date} (local calendar day in ${hostTimeZone()}).`,
+      );
     }
     change.deadline = fields.deadline;
   }

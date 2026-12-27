@@ -425,3 +425,48 @@ describe("stripDialogueMarkup", () => {
     );
   });
 });
+
+describe("owner retrieval outcomes", () => {
+  test.each([
+    ["empty", [{ kind: "search.results", results: [] }]],
+    ["found", [{ kind: "search.results", results: [{}] }]],
+    [
+      "mixed",
+      [
+        { kind: "search.results", results: [{}] },
+        { kind: "search.results", results: [] },
+      ],
+    ],
+    [
+      undefined,
+      [
+        { kind: "search.results", results: [] },
+        { kind: "error", code: "busy" },
+      ],
+    ],
+    [undefined, [{ kind: "search.results", results: "unreadable" }]],
+  ] as const)(
+    "records only a content-free classification of valid results (%s)",
+    (outcome, items) => {
+      const record = makeRecord({
+        messages: [
+          { role: "user", parts: [{ kind: "text", text: "Which charts were delivered?" }] },
+          {
+            role: "user",
+            parts: [
+              { kind: "tool_result", toolCallId: "s", result: { kind: "search.batch", items } },
+            ],
+          },
+          { role: "assistant", parts: [{ kind: "text", text: "Checking the charts." }] },
+        ],
+      });
+      expect(renderConversation(record).lastRetrieval).toBe(outcome);
+      expect(
+        renderConversation({ ...record, originUnrecognized: true }).lastRetrieval,
+      ).toBeUndefined();
+      expect(
+        renderConversation({ ...record, messages: record.messages.slice(0, -1) }).lastRetrieval,
+      ).toBeUndefined();
+    },
+  );
+});

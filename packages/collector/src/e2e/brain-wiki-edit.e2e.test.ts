@@ -156,14 +156,24 @@ const maintain = knowledgePuppet({
               placementAssessment,
               node: {
                 id: pageId,
-                expectedRevision: 1,
+                // Bind the edit to the complete editing read obtained in refusalArm.
                 edits: [
                   {
                     op: "replace_section",
                     heading: "Tools",
                     markdown: TOOLS_SECTION(supportId, ENRICHED_TOOLS),
                   },
-                  { op: "replace_text", old: OLD_LABEL, new: NEW_LABEL },
+                  {
+                    op: "replace_claim",
+                    claimId: "labels",
+                    markdown: [
+                      `<claim id="labels" refs="source:${sourceId}">`,
+                      "## Labels",
+                      "",
+                      NEW_LABEL,
+                      "</claim>",
+                    ].join("\n"),
+                  },
                 ],
               },
             }),
@@ -360,6 +370,12 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
 
   // Every refusal arm is a structured tool error, in order, then one edit lands.
   const tools = await bench.obs.executedTools(editRun!);
+  const directory = tools.findLast((step) => step.tool === "knowledge_list");
+  expect(directory?.result).toMatchObject({
+    kind: "structured",
+    data: expect.arrayContaining([expect.objectContaining({ id: pageId, revision: 1 })]),
+  });
+  expect(JSON.stringify(directory?.result)).not.toContain(OLD_LABEL);
   const edits = tools.filter((step) => step.tool === "knowledge_edit");
   expect(edits.map((step) => (step.result?.kind === "error" ? step.result.code : "saved"))).toEqual(
     ["revision_conflict", "edit_target_not_found", "claim_invalid", "revision_conflict", "saved"],
@@ -409,7 +425,7 @@ it("enriches an existing page with targeted edits and refuses each unsafe edit",
   // One content-free adoption line per write and refusal.
   const log = readFileSync(bench.harness.getGatewayLogPath(), "utf8");
   expect(log).toContain(
-    `Wiki write via knowledge_edit[replace_section,replace_text] on ${pageId}: r1→r2, ${original.length}→${edited(sourceId, supportId).length} chars`,
+    `Wiki write via knowledge_edit[replace_section,replace_claim] on ${pageId}: r1→r2, ${original.length}→${edited(sourceId, supportId).length} chars`,
   );
   expect(log).toContain(`Wiki edit refused on ${pageId} (edit_target_not_found): replace_section`);
   expect(log).toContain(`Wiki edit refused on ${pageId} (claim_invalid): delete_section`);

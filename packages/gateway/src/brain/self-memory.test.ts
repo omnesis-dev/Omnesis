@@ -115,6 +115,52 @@ describe("resolveSelfMemory", () => {
     expect(res.selfMemory).toBe("");
   });
 
+  test("selects topical priors first, within the evidence and presentation budgets", () => {
+    insertPerson(db, "per_self", "TestSelf", 1);
+    const doc = insertDoc(db, "older", "astronomy");
+    const other = insertDoc(db, "newer", "pottery");
+    selfFact(db, "pa1", "interest", "Builds telescopes", doc, NOW);
+    selfFact(db, "pa2", "interest", "Glazes ceramics", other, NOW + 1);
+    const budget = { maxFacts: 1, maxCharacters: 500 };
+    const read = (query: string) => resolveSelfMemory(db, true, undefined, { query, budget });
+    expect(read("Which telescopes?").annotationIds).toEqual(["pa1"]);
+    expect(read("ceramics").annotationIds).toEqual(["pa2"]);
+    expect(
+      resolveSelfMemory(db, true, undefined, { budget, documentIds: [doc] }).annotationIds,
+    ).toEqual(["pa1"]);
+    expect(
+      resolveSelfMemory(db, true, undefined, { budget: { ...budget, maxCharacters: 12 } })
+        .annotationIds,
+    ).toEqual([]);
+    expect(
+      resolveSelfMemory(db, true, undefined, { excludedSources: ["gmail-test"] }).annotationIds,
+    ).toEqual([]);
+    db.prepare("UPDATE person_annotations SET invalidated_at=? WHERE id='pa1'").run(NOW + 2);
+    expect(read("telescopes").selfMemory).not.toContain("telescopes");
+  });
+
+  test("the active profile excludes expired, future and disputed claims without erasing history", () => {
+    insertPerson(db, "per_self", "TestSelf", 1);
+    const doc = insertDoc(db, "evidence", "workspace");
+    selfFact(db, "pa_window", "role", "Studio steward", doc, NOW);
+    db.prepare(
+      `INSERT INTO knowledge_nodes(id,kind,owner_id,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+      VALUES ('pa_window','person_annotation','pa_window','role','','',1,1,'h','current','{}','{}',?,?)`,
+    ).run(NOW, NOW);
+    db.prepare(
+      `INSERT INTO knowledge_claims(node_id,id,text,span_start,span_end,support_logic,verification,fingerprint,meaning_revision,meaning_hash,valid_from,valid_until)
+      VALUES ('pa_window','claim','role',0,4,'all','verified','f',1,'h',?,?)`,
+    ).run(NOW, NOW + 2);
+    const active = (now: number) => resolveSelfMemory(db, true, undefined, { now }).annotationIds;
+    expect(active(NOW - 1)).toEqual([]);
+    expect(active(NOW)).toEqual(["pa_window"]);
+    expect(active(NOW + 2)).toEqual([]);
+    db.prepare(
+      "UPDATE knowledge_claims SET epistemic_status='disputed' WHERE node_id='pa_window'",
+    ).run();
+    expect(active(NOW + 1)).toEqual([]);
+  });
+
   test("renders the self person's live annotations into the injected block", () => {
     insertPerson(db, "per_self", "TestSelf", 1);
     const docId = insertDoc(db, "d1", "the user founded Acme and prefers mornings");

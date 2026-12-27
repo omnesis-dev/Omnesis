@@ -48,6 +48,7 @@ import {
   type ReverificationSweepWriteOps,
 } from "./reverification-sweep.js";
 import { runSweepEnqueuePass } from "./sweep-enqueuer.js";
+import type { CognitionBudgetSettings } from "../cognition/budget.js";
 import type { CollisionSweepReads } from "./collision-sweep-reads.js";
 import type { PruneObservationsResult } from "../storage/observations.js";
 import type { SweepDef } from "../sweeps/types.js";
@@ -100,6 +101,7 @@ export interface CognitionRhythmOpts {
   getSynthesisEnabled?: () => boolean;
   getSynthesisCadenceHours?: () => number;
   getSynthesisMaxPerDay?: () => number;
+  getSynthesisBudget?: () => CognitionBudgetSettings;
   getCollisionEnabled?: () => boolean;
   getCollisionCadenceHours?: () => number;
   getCollisionMaxPerSweep?: () => number;
@@ -348,6 +350,7 @@ export function createCognitionRhythmTasks(
             clock,
             getCadenceHours: opts.getSynthesisCadenceHours ?? (() => 24),
             getMaxPerDay: opts.getSynthesisMaxPerDay ?? (() => 1),
+            ...(opts.getSynthesisBudget ? { budget: opts.getSynthesisBudget() } : {}),
             log,
             ...(opts.idGen ? { idGen: opts.idGen } : {}),
           }),

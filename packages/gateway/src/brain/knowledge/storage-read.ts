@@ -72,23 +72,40 @@ export function getKnowledgeNodeContent(
   const { validity: _stored, ...content } = nodeFromRow(row);
   return content;
 }
-export function listKnowledgeNodes(
+interface KnowledgeListOptions {
+  kind?: KnowledgeNode["kind"];
+  afterId?: string;
+  limit?: number;
+  excludeLoops?: boolean;
+}
+type KnowledgeDirectoryEntry = Pick<
+  KnowledgeNode,
+  "id" | "kind" | "title" | "revision" | "validity" | "ownerId" | "meaningRevision"
+>;
+
+export function listKnowledgeDirectory(db: Db, options: KnowledgeListOptions = {}) {
+  return listVisibleRows<KnowledgeDirectoryEntry>(
+    db,
+    options,
+    "id,kind,title,revision,validity,owner_id AS ownerId,meaning_revision AS meaningRevision",
+  );
+}
+export function listKnowledgeNodes(db: Db, options: KnowledgeListOptions = {}): KnowledgeNode[] {
+  return listVisibleRows<KnowledgeNodeRow>(db, options, "*").map(nodeFromRow);
+}
+function listVisibleRows<T extends Pick<KnowledgeNodeRow, "id" | "validity">>(
   db: Db,
-  options: {
-    kind?: KnowledgeNode["kind"];
-    afterId?: string;
-    limit?: number;
-    excludeLoops?: boolean;
-  } = {},
-): KnowledgeNode[] {
+  options: KnowledgeListOptions,
+  columns: string,
+): T[] {
   const limit = Math.max(1, Math.min(500, options.limit ?? 100));
-  const result: KnowledgeNode[] = [];
+  const result: T[] = [];
   let after = options.afterId ?? "";
   // Named outright when given, so SQLite reads that kind through its index
   // instead of every node in the graph.
   const kind = options.kind ? "kind=? AND " : "";
-  const statement = db.prepare<unknown[], KnowledgeNodeRow>(
-    `SELECT * FROM knowledge_nodes WHERE ${kind}(?=0 OR kind!='loop') AND id>? ORDER BY id LIMIT ?`,
+  const statement = db.prepare<unknown[], T>(
+    `SELECT ${columns} FROM knowledge_nodes WHERE ${kind}(?=0 OR kind!='loop') AND id>? ORDER BY id LIMIT ?`,
   );
   while (result.length < limit) {
     const rows = statement.all(
@@ -102,8 +119,7 @@ export function listKnowledgeNodes(
     for (const [index, row] of rows.entries()) {
       after = row.id;
       const fence = fences[index]!;
-      if (!fence.hidden)
-        result.push(nodeFromRow(fence.stale ? { ...row, validity: "stale" } : row));
+      if (!fence.hidden) result.push(fence.stale ? { ...row, validity: "stale" } : row);
     }
   }
   return result;

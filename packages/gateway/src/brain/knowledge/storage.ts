@@ -20,7 +20,7 @@ import { parseClaimMarkup } from "./claims.js";
 import { assertKnowledgeMarkdown } from "./markdown-authoring.js";
 import { snapshotKnowledgeRevision } from "./storage-history.js";
 import { invalidateKnowledgeDependents } from "./storage-invalidation.js";
-import { assertKnowledgeSaveIdentity } from "./save-preflight.js";
+import { assertRootBudget, assertKnowledgeSaveIdentity } from "./save-preflight.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { isClaimIdentifier } from "./references.js";
 import {
@@ -85,11 +85,7 @@ export function saveKnowledgeNode(
     input.title.length > 1000
   )
     throw new KnowledgeStorageError("claim_invalid", "Invalid node identity, revision or title");
-  if (input.kind === "root" && input.markdown.length > Math.min(input.rootMaxChars ?? 8000, 32000))
-    throw new KnowledgeStorageError(
-      "claim_invalid",
-      `Root wiki uses ${input.markdown.length} characters; allowed budget is ${Math.min(input.rootMaxChars ?? 8000, 32000)} characters including claim markup. Compact until it fits.`,
-    );
+  assertRootBudget(input);
   const parsed = parseClaimMarkup(input.markdown);
   assertKnowledgeMarkdown(input.kind, parsed.text);
   const contexts = knowledgeClaimContexts(input, parsed);

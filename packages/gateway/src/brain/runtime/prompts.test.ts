@@ -1307,6 +1307,51 @@ describe("Brain run prompts", () => {
     expect(prompt).toContain("false collision is the expected common outcome");
   });
 
+  test.each([true, false])(
+    "a collision hides the whole pair when an evidence atom or projection is restricted (tasks %s)",
+    (tasksEnabled) => {
+      const doc = insertDoc("proof", { sourceId: "private:desk" });
+      const run = claimed({
+        kind: "synthesis",
+        payload: {
+          focus: "collision",
+          temporalVersions: [1, 1],
+          temporalAnnotationIds: ["ta_one", "ta_two"],
+        },
+      });
+      for (const id of ["ta_one", "ta_two"])
+        insertTemporalAnnotation(
+          db,
+          {
+            id,
+            intervalStartMs: NOW + 1000,
+            intervalEndMs: NOW + 2000,
+            precision: "range",
+            canonical: null,
+            sentence: "Reserved easel",
+            createdByRun: "run_seed",
+            documentIds: [],
+            evidence: id === "ta_one" ? [{ docId: doc, quote: "Reserved easel" }] : [],
+          },
+          NOW,
+        );
+      const read = (excludedSources: string[]) =>
+        buildCognitionRunPrompt(run, {
+          ...deps(),
+          tasksEnabled,
+          cfg: resolveBrainSettings({ excludedSources }),
+        });
+      expect(read([])).toContain("Reserved easel");
+      expect(read([])).toContain("time-overlap ta_one ta_two");
+      if (!tasksEnabled) expect(read([])).not.toContain("open_loop_search");
+      expect(read(["private"])).not.toContain("Reserved easel");
+      db.prepare(
+        "INSERT INTO temporal_annotation_projections(annotation_id,projection_id) VALUES ('ta_two','tp_unresolved')",
+      ).run();
+      expect(read(["other"])).not.toContain("Reserved easel");
+    },
+  );
+
   test("a time-overlap collision whose entries have gone degrades to a no-op", () => {
     const prompt = buildCognitionRunPrompt(
       claimed({
