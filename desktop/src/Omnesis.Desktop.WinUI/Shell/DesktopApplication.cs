@@ -182,7 +182,7 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
         current.Tree.Applied += kit.PatchApplied;
 #if AUTOMATION
         using CancellationTokenSource listening = new();
-        Automation.Journeys.Serve(current, window, Post, listening.Token);
+        Automation.Journeys.Serve(current, window, notifications, Post, listening.Token);
 #endif
         try
         {

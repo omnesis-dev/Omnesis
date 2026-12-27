@@ -2,13 +2,15 @@
 # Copyright (c) 2026 Adrien Conrath
 
 # The pointer, keyboard and screen of the Windows desktop it runs in, for the journeys (input.ts).
-# Reads one action as JSON from each line and answers it with `ok` or `error: …`.
+# Reads one action as JSON from each line and answers it with `ok`, `ok` and a value as JSON, or `error: …`.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 
 public static class Desk
 {
@@ -72,6 +74,117 @@ public static class Desk
         Send(input);
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Area { public int Left, Top, Right, Bottom; }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowW(string kind, string title);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string kind, string title);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessageW(IntPtr window, uint message, IntPtr first, IntPtr second);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr window);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    [DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(uint process);
+
+    [DllImport("user32.dll")]
+    private static extern int GetMenuItemCount(IntPtr menu);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetMenuStringW(IntPtr menu, uint item, StringBuilder text, int size, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint item, out Area area);
+
+    // Tells the application what the taskbar tells it when its icon is used: 0x400 for a click, 0x7B for
+    // one of the right button, 0x405 for one on a message of the icon.
+    public static uint TellTray(int what)
+    {
+        IntPtr tray = FindWindowW("OmnesisTray", null);
+        if (tray == IntPtr.Zero) throw new InvalidOperationException("The application has no icon in the tray.");
+        // The taskbar lets the program whose icon was clicked come to the front.
+        uint process;
+        GetWindowThreadProcessId(tray, out process);
+        AllowSetForegroundWindow(process);
+        int place = ((Height - 60) << 16) | (Width - 60);
+        PostMessageW(tray, 0x8001, new IntPtr(place), new IntPtr(what));
+        return process;
+    }
+
+    // The menu this process shows. Windows keeps hidden menu windows of other programs around.
+    private static IntPtr FindMenu(uint owner)
+    {
+        for (IntPtr window = IntPtr.Zero; (window = FindWindowExW(IntPtr.Zero, window, "#32768", null)) != IntPtr.Zero;)
+        {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            if (process == owner && IsWindowVisible(window)) return SendMessageW(window, 0x1E1, IntPtr.Zero, IntPtr.Zero);
+        }
+        return IntPtr.Zero;
+    }
+
+    public static IntPtr OpenTrayMenu()
+    {
+        // A page that takes the keyboard while it appears closes the menu again, so it is asked for more than once.
+        for (int click = 0; click < 10; click++)
+        {
+            uint owner = TellTray(0x7B);
+            for (int turn = 0; turn < 20; turn++)
+            {
+                Thread.Sleep(50);
+                IntPtr menu = FindMenu(owner);
+                if (menu != IntPtr.Zero) return menu;
+            }
+        }
+        throw new InvalidOperationException("The menu of the icon did not open.");
+    }
+
+    public static int CountEntries(IntPtr menu) { return GetMenuItemCount(menu); }
+
+    // Empty for a line between entries.
+    public static string EntryTitle(IntPtr menu, int item)
+    {
+        StringBuilder text = new StringBuilder(512);
+        GetMenuStringW(menu, (uint)item, text, text.Capacity, 0x400);
+        return text.ToString().Replace("&&", "&");
+    }
+
+    public static bool EntryIsEnabled(IntPtr menu, int item) { return (GetMenuState(menu, (uint)item, 0x400) & 3) == 0; }
+
+    // Whether the menu is still there and has the pointer on this entry.
+    public static bool EntryIsUnderPointer(IntPtr menu, int item)
+    {
+        for (int turn = 0; turn < 20; turn++)
+        {
+            Thread.Sleep(50);
+            uint state = GetMenuState(menu, (uint)item, 0x400);
+            if (state != 0xFFFFFFFF && (state & 0x80) != 0) return true;
+        }
+        return false;
+    }
+
+    // Null once the menu is gone.
+    public static int[] EntryPlace(IntPtr menu, int item)
+    {
+        Area area;
+        if (!GetMenuItemRect(IntPtr.Zero, menu, (uint)item, out area)) return null;
+        return new[] { (area.Left + area.Right) / 2, (area.Top + area.Bottom) / 2 };
+    }
+
     private static void Point(int x, int y, int data, uint flags)
     {
         Input input = new Input { Kind = 0 };
@@ -109,9 +222,42 @@ function Send-Combination([int[]]$keys) {
   for ($at = $keys.Count - 1; $at -ge 0; $at--) { [Desk]::Press($keys[$at], $false) }
 }
 
+# The entries of the open menu, without the lines between them.
+function Get-Entries([IntPtr]$menu) {
+  for ($at = 0; $at -lt [Desk]::CountEntries($menu); $at++) {
+    $title = [Desk]::EntryTitle($menu, $at)
+    if ($title) { @{ title = $title; enabled = [Desk]::EntryIsEnabled($menu, $at); at = $at } }
+  }
+}
+
+# Clicks an entry of the icon's menu. A menu that closed before the click is opened again.
+function Select-Entry([string]$title) {
+  for ($turn = 0; $turn -lt 5; $turn++) {
+    $menu = [Desk]::OpenTrayMenu()
+    $entry = Get-Entries $menu | Where-Object { $_.title -ceq $title -and $_.enabled } | Select-Object -First 1
+    $place = if ($entry) { [Desk]::EntryPlace($menu, $entry.at) }
+    if ($place) {
+      # A menu that opens under a resting pointer waits for it to move.
+      [Desk]::Move($place[0] - 8, $place[1])
+      Start-Sleep -Milliseconds 30
+      [Desk]::Move($place[0], $place[1])
+      if ([Desk]::EntryIsUnderPointer($menu, $entry.at)) {
+        [Desk]::Button('left', $true)
+        Start-Sleep -Milliseconds 40
+        [Desk]::Button('left', $false)
+        return
+      }
+    }
+    Send-Combination @(0x1B)
+    Start-Sleep -Milliseconds 200
+  }
+  throw "The menu offers no '$title'."
+}
+
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   try {
     $action = $line | ConvertFrom-Json
+    $answer = 'ok'
     switch ($action.do) {
       'click' {
         [Desk]::Move($action.x, $action.y)
@@ -155,9 +301,42 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         }
         finally { $picture.Dispose() }
       }
+      'brightness' {
+        $picture = New-Object System.Drawing.Bitmap ([Desk]::Width), ([Desk]::Height)
+        try {
+          $canvas = [System.Drawing.Graphics]::FromImage($picture)
+          $canvas.CopyFromScreen(0, 0, 0, 0, $picture.Size)
+          $canvas.Dispose()
+          $sum = 0.0
+          $count = 0
+          for ($x = 8; $x -lt $picture.Width; $x += 16) {
+            for ($y = 8; $y -lt $picture.Height; $y += 16) {
+              $sum += $picture.GetPixel($x, $y).GetBrightness()
+              $count++
+            }
+          }
+          $answer = 'ok ' + ($sum / $count).ToString([Globalization.CultureInfo]::InvariantCulture)
+        }
+        finally { $picture.Dispose() }
+      }
+      'tray-activate' { [void][Desk]::TellTray(0x400) }
+      'tray-message' { [void][Desk]::TellTray(0x405) }
+      'tray-menu' {
+        $menu = [Desk]::OpenTrayMenu()
+        $entries = @(Get-Entries $menu | ForEach-Object { @{ title = $_.title; enabled = $_.enabled } })
+        Send-Combination @(0x1B)
+        # The console's code page may lack a character of a title.
+        $json = [regex]::Replace((ConvertTo-Json -Compress -InputObject $entries), '[^\x20-\x7e]', {
+            param($found) '\u{0:x4}' -f [int][char]$found.Value
+          })
+        $answer = "ok $json"
+      }
+      'tray-choose' {
+        Select-Entry $action.title
+      }
       default { throw "Unknown action '$($action.do)'." }
     }
-    [Console]::Out.WriteLine('ok')
+    [Console]::Out.WriteLine($answer)
   }
   catch { [Console]::Out.WriteLine('error: ' + ($_.Exception.Message -replace '\s+', ' ')) }
 }

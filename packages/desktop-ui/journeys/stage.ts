@@ -4,6 +4,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import type { Desk } from "./desk.js";
 import type { Automation, Bounds, SeenNode, SeenPart, Snapshot } from "./automation.js";
 import type { Input, MouseButton } from "./input.js";
 
@@ -13,10 +14,30 @@ const WAIT_MS = 15_000;
 const OPENINGS = 5;
 /** Turns of the wheel that reach the end of any page. */
 const SCROLLS = 25;
+/** A place in the title bar of a window that fills the screen, counted from the top. */
+const TITLE_BAR = 20;
+/** Two clicks on a title bar within the desktop's double-click time change the size of the window. */
+const DOUBLE_CLICK_MS = 1_000;
 /** A click this close to the window's end could land on the taskbar below it. */
 const EDGE = 16;
-/** How long a click may take to show that it did something. */
-const REACTION_MS = 3_000;
+/** How long a click may take to show that it did something. A computer can stall for some seconds. */
+const REACTION_MS = 10_000;
+/** A click that takes longer than this to show is worth knowing about. */
+const SLOW_MS = 3_000;
+/** How long a list gets to load before the page is searched for what it does not show. */
+const LOAD_MS = 3_000;
+/** GTK says this of a session without a desktop portal, then opens the link without one. */
+const NO_PORTAL = /Not a supported version of the OpenURI portal: 0$/u;
+
+/** More stops than the keyboard makes on its way round any page. */
+const STOPS = 80;
+
+/** What a journey can use outside the application's window. */
+export interface Outside {
+  readonly desk: Desk;
+  /** Uses a shortcut of the application's launcher, such as `tell`. */
+  readonly shortcut: (name: string) => Promise<void>;
+}
 
 export interface ClickOptions {
   /** A place inside the node: a table row, a tab, a menu entry, an answer of an alert. */
@@ -33,12 +54,28 @@ export class Stage {
   readonly #automation: Automation;
   readonly #input: Input;
   readonly #pictures: string;
+  readonly #outside: Outside | undefined;
+  readonly #reactionMs: number;
+  /** Clicks that worked, but took long to show it. */
+  readonly slow: string[] = [];
+  #raisedAt = 0;
+  /** The size the window had when its owner last closed it. */
+  #closedAs = "not closed";
   #picture = 0;
+  #ended = false;
 
-  constructor(automation: Automation, input: Input, pictures: string) {
+  constructor(
+    automation: Automation,
+    input: Input,
+    pictures: string,
+    outside?: Outside,
+    reactionMs = REACTION_MS,
+  ) {
+    this.#reactionMs = reactionMs;
     this.#automation = automation;
     this.#input = input;
     this.#pictures = pictures;
+    this.#outside = outside;
   }
 
   /** Gives the window this size. Without one it fills the screen, which also settles where it is. */
@@ -59,11 +96,135 @@ export class Stage {
           ({ window }) => (window.state === "maximized" ? true : undefined),
           WAIT_MS / OPENINGS,
         );
-        return;
+        break;
       } catch (error) {
         if (turn === OPENINGS) throw error;
       }
     }
+    await this.#bringForward();
+  }
+
+  /**
+   * Keys go to the window in front. A desktop can keep a program it did not expect behind, and Windows
+   * leaves no window in front once the icon's menu is gone. The owner then clicks the title bar.
+   */
+  async #bringForward(): Promise<Snapshot["window"]> {
+    const { window } = await this.#automation.snapshot();
+    if (!window.active) {
+      await delay(Math.max(0, this.#raisedAt + DOUBLE_CLICK_MS - Date.now()));
+      await this.#input.click((window.screenWidth / 2) * window.scale, TITLE_BAR * window.scale);
+      this.#raisedAt = Date.now();
+    }
+    return this.#until("The window is not in front.", ({ window }) =>
+      window.active ? window : undefined,
+    );
+  }
+
+  /** What the desktop shows outside the window. Only for a journey that says it needs it. */
+  get desk(): Desk {
+    return this.#around.desk;
+  }
+
+  /** Uses a shortcut of the application's launcher, such as `tell`. */
+  shortcut(name: string): Promise<void> {
+    return this.#around.shortcut(name);
+  }
+
+  get #around(): Outside {
+    if (!this.#outside) throw new Error("This computer's desktop cannot be used.");
+    return this.#outside;
+  }
+
+  /** Closes the window as its owner does, which leaves the application running. */
+  async close(): Promise<void> {
+    this.#closedAs = (await this.#bringForward()).state;
+    await this.#input.press("alt+F4");
+    await this.#until("The window stayed.", ({ window }) =>
+      window.state === "hidden" ? true : undefined,
+    );
+  }
+
+  /** Waits until the closed window is back in front of its owner, over the whole screen as it was. */
+  async returned(): Promise<void> {
+    await this.#until(
+      `The window did not come back as it was. It was ${this.#closedAs} when it closed.`,
+      ({ window }) => (window.state === "maximized" && window.active ? true : undefined),
+    );
+  }
+
+  /** Waits for something that is not on the screen, such as an answer of the library. */
+  async until<T>(
+    failure: string,
+    look: () => Promise<T | undefined>,
+    timeoutMs = WAIT_MS,
+  ): Promise<T> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const found = await look();
+      if (found !== undefined) return found;
+      if (Date.now() >= deadline) throw new Error(failure);
+      await delay(LOOK_MS);
+    }
+  }
+
+  /** Waits for a notification with this title. */
+  async noticed(title: string): Promise<void> {
+    await this.until(`No notification said "${title}".`, async () =>
+      (await this.desk.notices()).some((notice) => notice.title === title) ? true : undefined,
+    );
+  }
+
+  /** Waits until no notification has this title. */
+  async withdrawn(title: string): Promise<void> {
+    await this.until(`The notification "${title}" stayed.`, async () =>
+      (await this.desk.notices()).some((notice) => notice.title === title) ? undefined : true,
+    );
+  }
+
+  /** Waits until this control has the keyboard. */
+  async focused(name: string): Promise<void> {
+    await this.#until(`"${name}" does not have the keyboard.`, ({ nodes }) =>
+      named(name, nodes)?.focused ? true : undefined,
+    );
+  }
+
+  /** Waits until the application has quit, which ends the journey. */
+  async ended(): Promise<void> {
+    await this.until("The application did not quit.", () =>
+      this.look().then(
+        () => undefined,
+        () => true,
+      ),
+    );
+    this.#ended = true;
+  }
+
+  /** Moves the keyboard to a control with the Tab key alone. */
+  async tabTo(name: string): Promise<void> {
+    await this.see(name);
+    for (let stop = 0; stop < STOPS; stop++) {
+      const { nodes } = await this.look();
+      const wanted = named(name, nodes);
+      if (wanted?.focused) return;
+      // The places of the sidebar can be one stop together, with the arrows going from one to the next.
+      const place = nodes.find(({ kind, focused }) => kind === "navItem" && focused);
+      const arrow =
+        place?.bounds && wanted?.kind === "navItem" && wanted.bounds
+          ? wanted.bounds.y > place.bounds.y
+            ? "Down"
+            : "Up"
+          : undefined;
+      await this.#input.press(arrow ?? "Tab");
+      await delay(LOOK_MS);
+    }
+    throw new Error(`The Tab key never reached "${name}".`);
+  }
+
+  /** How bright the screen is, from 0 to 1, once nothing moves any more. */
+  async brightness(): Promise<number> {
+    await this.still();
+    await delay(400);
+    return this.#input.brightness();
   }
 
   look(): Promise<Snapshot> {
@@ -110,12 +271,25 @@ export class Stage {
     );
   }
 
-  /** The place with this title inside a node, such as a row of a table. */
+  /** The place with this title inside a node, such as a row of a table, which may be further down. */
   async part(name: string, title: string): Promise<string> {
-    return this.#until(
-      `"${name}" has no "${title}".`,
-      ({ nodes }) => named(name, nodes)?.parts.find((part) => part.title === title)?.id,
-    );
+    await this.see(name);
+    const loaded = Date.now() + LOAD_MS;
+    const deadline = Date.now() + 2 * WAIT_MS;
+    let turns = 0;
+    while (Date.now() < deadline) {
+      const { nodes } = await this.look();
+      const node = named(name, nodes);
+      const found = node?.parts.find((part) => part.title === title);
+      if (found) return found.id;
+      const page = node && around(node, nodes);
+      if (page?.bounds && Date.now() > loaded && turns++ < SCROLLS) {
+        const { x, y } = await this.#onScreen(centre(page.bounds));
+        await this.#input.scroll(x, y, 4);
+      }
+      await delay(LOOK_MS);
+    }
+    throw new Error(`"${name}" has no "${title}".`);
   }
 
   /** Waits until this control is the one selected among its kind, and is drawn so where it is in view. */
@@ -159,17 +333,26 @@ export class Stage {
     );
   }
 
+  /** Waits until the owner can read exactly this text. */
+  reads(text: string, timeoutMs = WAIT_MS): Promise<void> {
+    const exact = new RegExp(`^${text.replace(/[\\^$.*+?()[\]{}|/]/gu, "\\$&")}$`, "u");
+    return this.read(exact, timeoutMs);
+  }
+
   async click(name: string, options: ClickOptions = {}): Promise<void> {
     const { node, bounds } = await this.#reach(name, options.part);
     const before = await this.#automation.events(0);
     const shape = outline(await this.look());
     const { x, y } = await this.#onScreen(centre(bounds));
     await this.#input.click(x, y, options.button, options.count);
-    const deadline = Date.now() + REACTION_MS;
-    while (Date.now() < deadline) {
+    const clicked = Date.now();
+    while (Date.now() < clicked + this.#reactionMs) {
       const events = await this.#automation.events(before.length);
-      if (events.some((event) => event.node === node.id)) return;
-      if (outline(await this.look()) !== shape) return;
+      if (events.some((event) => event.node === node.id) || outline(await this.look()) !== shape) {
+        const taken = Date.now() - clicked;
+        if (taken > SLOW_MS) this.slow.push(`"${name}" took ${taken} ms to react`);
+        return;
+      }
       await delay(LOOK_MS);
     }
     throw new Error(`Clicking "${name}"${options.part ? ` (${options.part})` : ""} did nothing.`);
@@ -239,9 +422,10 @@ export class Stage {
     return new Set(events.map((event) => `${event.kind}.${event.name}`));
   }
 
-  /** Fails when the native toolkit complained about anything so far. */
+  /** Fails when the native toolkit complained about anything so far, but for `NO_PORTAL`. */
   async clean(): Promise<void> {
-    const problems = await this.#automation.problems();
+    if (this.#ended) return;
+    const problems = (await this.#automation.problems()).filter((line) => !NO_PORTAL.test(line));
     if (problems.length > 0) throw new Error(`The toolkit logged:\n${problems.join("\n")}`);
   }
 
@@ -333,7 +517,10 @@ export class Stage {
         const names = snapshot.nodes
           .filter((node) => shown(node, snapshot.nodes))
           .flatMap((node) => node.name ?? []);
-        throw new Error(`${failure} Shown: ${names.join(", ")}`);
+        const { state, active } = snapshot.window;
+        throw new Error(
+          `${failure} Window: ${state}${active ? "" : ", not in front"}. Shown: ${names.join(", ")}`,
+        );
       }
       await delay(LOOK_MS);
     }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { library } from "../library.js";
+import { createLevel, deleteLevel } from "./assistants.js";
 import type { Journey } from "../journey.js";
 
 export const libraryJourneys: readonly Journey[] = [
@@ -24,6 +26,74 @@ export const libraryJourneys: readonly Journey[] = [
       await stage.click("library-search-sources");
       await stage.click(await stage.first("search-source-option-"));
       await stage.picture("source-filter");
+    },
+  },
+  {
+    id: "document-access",
+    title: "See which assistants can read a document",
+    areas: ["library/access"],
+    starts: "library",
+    async run(stage) {
+      // Assistants may use the library for answers, and read nothing themselves.
+      const level = await createLevel(stage, `Answers only ${Date.now() % 100_000}`, async () => {
+        await stage.click("assistant-access-sources");
+        await stage.click("assistant-access-sources-allow-all");
+        await stage.back();
+      });
+      await stage.click("sidebar-place-search");
+      await stage.fill("library-search-input", "budget");
+      await stage.press("Return");
+      const result = await stage.first("search-document-");
+      await stage.click(result);
+      await stage.click("document-access");
+      await stage.front("Who can read this?");
+      const id = level.replace("level-", "");
+      await stage.see(`document-access-${id}`);
+      const { levels } = await library.get<{
+        levels: ({ id: string } & Record<
+          "answer" | "direct",
+          { readable: boolean; text: string }
+        >)[];
+      }>(`/admin/documents/${result.replace("search-document-", "")}/access`);
+      const verdict = levels.find((entry) => entry.id === id);
+      if (!verdict?.answer.readable || verdict.direct.readable)
+        throw new Error("The library decides something else than the access level says.");
+      await stage.reads(verdict.answer.text);
+      await stage.reads(verdict.direct.text);
+      await stage.reads("Allowed");
+      await stage.reads("Blocked");
+      await stage.picture("access");
+      await stage.click("document-filter-details", { part: "toggle" });
+      await stage.picture("details");
+      await stage.back();
+      await stage.see("document-access");
+      await deleteLevel(stage, level);
+    },
+  },
+  {
+    id: "developer-note",
+    title: "Flag a document for the developer",
+    areas: ["developer-notes"],
+    starts: "library",
+    async run(stage) {
+      const text = `The date looks wrong ${Date.now() % 100_000}`;
+      await stage.click("sidebar-place-search");
+      await stage.fill("library-search-input", "budget");
+      await stage.press("Return");
+      const result = await stage.first("search-document-");
+      await stage.click(result);
+      await stage.click("document-more");
+      await stage.click("document-more", { part: "flag" });
+      await stage.fill("developer-note-text", text);
+      await stage.picture("note");
+      await stage.click("developer-note-save");
+      await stage.gone("developer-note");
+      const { annotations } = await library.get<{
+        annotations: { note: string; targetId: string }[];
+      }>("/dev/annotations");
+      const kept = annotations.find(({ note }) => note === text);
+      if (kept?.targetId !== result.replace("search-document-", ""))
+        throw new Error("The library does not have the note about this document.");
     },
   },
   {

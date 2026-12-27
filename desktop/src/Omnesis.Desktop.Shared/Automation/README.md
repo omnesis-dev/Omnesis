@@ -15,11 +15,15 @@ loopback address such as `127.0.0.1:17800`, which an SSH tunnel out of Windows n
 | `snapshot` |                                                   | `window` and `nodes`, once no animation is about to move them   |
 | `events`   | `after`: skip this many                           | `events`: every event reported so far, `{node,kind,name,value}` |
 | `problems` |                                                   | `problems`: every warning and error the toolkit logged          |
+| `notices`  |                                                   | `notices`: `{title, body}` of each notification not taken back  |
 | `window`   | `state`: `normal`, `maximized`; `width`, `height` | `window`, after the change was asked for                        |
+
+The Windows application answers `notices`. On Linux the desktop itself is asked, so the list stays empty.
 
 A failed request answers `{"id":1,"error":"…"}`.
 
-`window` is `{state, active, width, height, scale, screenWidth, screenHeight}` in logical pixels.
+`window` is `{state, active, width, height, scale, screenWidth, screenHeight}` in logical pixels. Its
+`state` is `hidden` while the application runs with its window closed.
 Wayland does not tell an application where its window is. A maximized window ends at the bottom right
 corner of the screen, so its origin is the screen size minus the window size; the suite maximizes first.
 `x` and `y` say where the window is, where the application knows better.
