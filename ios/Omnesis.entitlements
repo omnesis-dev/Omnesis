@@ -20,6 +20,11 @@
         <string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).notifications</string>
         <string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).task-widgets</string>
         <string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).safari</string>
+        <string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).share</string>
+    </array>
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>group.$(OMNESIS_BUNDLE_ID).share</string>
     </array>
 
     <!-- Lets the slow-answer push declare interruption-level

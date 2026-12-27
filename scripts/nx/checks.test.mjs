@@ -176,6 +176,33 @@ describe("Nx change selection", () => {
     expect(bundleTestArgs("security-notifications", [suite])).toEqual([suite]);
   });
 
+  test("share inputs select the real intake and image privacy checks", () => {
+    for (const path of [
+      "packages/attachments/src/formats/parser.ts",
+      "packages/gateway/src/shares/service.ts",
+      "packages/gateway/src/share-links/media.ts",
+      "packages/gateway/src/http/routes/shares.ts",
+      "packages/gateway/src/http/schemas/notes.ts",
+    ])
+      expect(behavioralBundles([path]), path).toContain("ingestion-providers");
+    expect(behavioralBundles(["packages/gateway/src/share-links/render.ts"])).toContain("portal");
+    expect(behavioralBundles(["packages/gateway/src/shares/service.ts"])).toEqual(
+      expect.arrayContaining(["ios-e2e", "android-e2e"]),
+    );
+    for (const target of ["ShareSender", "ShareJourneyTests"])
+      expect(behavioralBundles([`ios/UITests/${target}/Fixture.swift`])).toContain("ios-e2e");
+    for (const file of ["ocr", "share-notes"]) {
+      const suite = `packages/collector/src/e2e/${file}.e2e.test.ts`;
+      expect(bundleTestArgs("ingestion-providers", [suite])).toEqual([suite]);
+    }
+    expect(behavioralBundles(["ios/Sources/Omnesis/Share/ShareImage.swift"])).toEqual(
+      expect.arrayContaining(["ios-snapshot", "ios-e2e"]),
+    );
+    expect(
+      behavioralBundles(["android/app/src/main/kotlin/dev/omnesis/android/share/ImageReview.kt"]),
+    ).toEqual(expect.arrayContaining(["android-render", "android-e2e"]));
+  });
+
   test("the gateway's audio intake selects the ingestion bundle", () => {
     for (const file of [
       "packages/gateway/src/http/routes/recordings.ts",
