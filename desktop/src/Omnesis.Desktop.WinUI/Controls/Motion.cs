@@ -11,7 +11,7 @@ namespace Omnesis.Desktop.WinUI.Controls;
 /// <summary>The few movements the application makes itself. None while the owner has animations turned off.</summary>
 internal static class Motion
 {
-    public static UISettings Settings { get; } = new();
+    private static readonly UISettings Settings = new();
     private static readonly TimeSpan Quick = TimeSpan.FromMilliseconds(167);
     private static readonly TimeSpan Usual = TimeSpan.FromMilliseconds(250);
 

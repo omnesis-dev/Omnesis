@@ -1,93 +1,111 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-using Microsoft.UI.Dispatching;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Omnesis.Desktop.Shared.Client;
-using Windows.Foundation;
-using Windows.UI.ViewManagement;
+using Windows.Storage.Streams;
 
 namespace Omnesis.Desktop.WinUI.Controls;
 
-/// <summary>Clip a translated sheet so each frame leaves the transcript's layout alone.</summary>
+/// <summary>Only the current tile enters the visual tree. Reuse it across answers and across loops.</summary>
 internal sealed class SwingMark : IDisposable
 {
-    private readonly Canvas viewport = new()
-    {
-        Width = Swing.Side,
-        Height = Swing.Side,
-        HorizontalAlignment = HorizontalAlignment.Left,
-        Clip = new RectangleGeometry { Rect = new Rect(0, 0, Swing.Side, Swing.Side) },
-        Visibility = Visibility.Collapsed,
-    };
-
-    private readonly Image sheet = new() { Width = Swing.Side * Swing.Columns, Height = Swing.Side * Swing.Rows };
-    private readonly TranslateTransform offset = new();
-    private readonly DispatcherQueue queue = DispatcherQueue.GetForCurrentThread();
+    private static readonly Lazy<byte[]> Mask = new(LoadMask);
+    private static readonly Dictionary<(int Column, int Row, bool Dark), WriteableBitmap> Frames = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(Swing.FrameMilliseconds) };
     private long start;
     private bool active;
 
     public SwingMark()
     {
-        AutomationProperties.SetName(viewport, "Working on an answer");
-        viewport.Children.Add(sheet);
-        sheet.RenderTransform = offset;
-        viewport.Loaded += (_, _) => Start();
-        viewport.Unloaded += (_, _) => Stop();
-        viewport.ActualThemeChanged += (_, _) => Tint();
+        AutomationProperties.SetName(Element, "Working on an answer");
+        Element.Loaded += (_, _) => Start();
+        Element.Unloaded += (_, _) => Stop();
+        Element.ActualThemeChanged += (_, _) => Draw();
         timer.Tick += (_, _) => Draw();
     }
 
-    public FrameworkElement Element => viewport;
+    public Image Element { get; } = new()
+    {
+        Width = Swing.Side,
+        Height = Swing.Side,
+        HorizontalAlignment = HorizontalAlignment.Left,
+        Visibility = Visibility.Collapsed,
+    };
 
     public void Show(bool shown)
     {
-        viewport.Show(shown);
+        Element.Show(shown);
         if (shown) Start();
         else Stop();
     }
 
-    public void Dispose() => Show(false);
+    public void Dispose() => Stop();
 
     private void Start()
     {
-        if (active || !viewport.IsLoaded || viewport.Visibility != Visibility.Visible) return;
+        if (active || !Element.IsLoaded || Element.Visibility != Visibility.Visible) return;
         active = true;
-        Motion.Settings.AnimationsEnabledChanged += FollowMotion;
-        Tint();
-        Animate();
+        start = Environment.TickCount64;
+        Draw();
     }
 
     private void Stop()
     {
-        if (!active) return;
         active = false;
-        Motion.Settings.AnimationsEnabledChanged -= FollowMotion;
         timer.Stop();
-    }
-
-    private void Tint()
-    {
-        if (active) sheet.Source = Pictures.Load(Swing.Sheet, Swing.Pixels * Swing.Rows, Swing.Ink(viewport.ActualTheme == ElementTheme.Dark));
-    }
-
-    private void FollowMotion(UISettings sender, UISettingsAnimationsEnabledChangedEventArgs change) =>
-        queue.TryEnqueue(Animate);
-
-    private void Animate()
-    {
-        if (!active) return;
-        start = Environment.TickCount64;
-        if (Motion.Enabled) timer.Start();
-        else timer.Stop();
-        Draw();
     }
 
     private void Draw()
     {
-        (int column, int row) = Swing.Cell(Environment.TickCount64 - start, timer.IsEnabled);
-        offset.X = -column * Swing.Side;
-        offset.Y = -row * Swing.Side;
+        if (!active) return;
+        bool animated = Motion.Enabled;
+        if (animated && !timer.IsEnabled) timer.Start();
+        if (!animated) timer.Stop();
+        (int column, int row) = Swing.Cell(Environment.TickCount64 - start, animated);
+        bool dark = Element.ActualTheme == ElementTheme.Dark;
+        if (!Frames.TryGetValue((column, row, dark), out WriteableBitmap? frame))
+        {
+            frame = Tile(column, row, dark);
+            Frames.Add((column, row, dark), frame);
+        }
+
+        Element.Source = frame;
+    }
+
+    private static byte[] LoadMask()
+    {
+        using MemoryStream data = new(Swing.Sheet.Data);
+        using IRandomAccessStream stream = data.AsRandomAccessStream();
+        WriteableBitmap sheet = new(Swing.Pixels * Swing.Columns, Swing.Pixels * Swing.Rows);
+        sheet.SetSource(stream);
+        return sheet.PixelBuffer.ToArray();
+    }
+
+    private static WriteableBitmap Tile(int column, int row, bool dark)
+    {
+        const int side = Swing.Pixels;
+        byte[] source = Mask.Value;
+        byte[] pixels = new byte[4 * side * side];
+        Windows.UI.Color ink = Pictures.ColorFrom(Swing.Ink(dark));
+        for (int y = 0; y < side; y++)
+        {
+            int first = ((row * side + y) * Swing.Columns + column) * side;
+            for (int x = 0; x < side; x++)
+            {
+                byte alpha = source[4 * (first + x) + 3];
+                int at = 4 * (y * side + x);
+                pixels[at] = (byte)(ink.B * alpha / 255);
+                pixels[at + 1] = (byte)(ink.G * alpha / 255);
+                pixels[at + 2] = (byte)(ink.R * alpha / 255);
+                pixels[at + 3] = alpha;
+            }
+        }
+
+        WriteableBitmap bitmap = new(side, side);
+        pixels.CopyTo(bitmap.PixelBuffer);
+        return bitmap;
     }
 }
