@@ -19,7 +19,8 @@ test("each processor builds its own package with nothing to publish it", () => {
   ]);
   expect(permissions).toEqual({ contents: "read" });
   expect(JSON.stringify(jobs)).not.toContain("secrets.");
-  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  for (const { uses } of steps)
+    if (uses && !uses.startsWith("./")) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
 });
 
 test("a package is installed and started away from production", () => {
@@ -50,7 +51,8 @@ test("the application is tested and driven through its journeys", () => {
   ].map((part) => steps.findIndex((step) => step.run?.includes(part)));
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
-  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  for (const { uses } of steps)
+    if (uses && !uses.startsWith("./")) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
   // Elsewhere the pinned .NET version does not apply.
   for (const step of steps)
     if (step.run?.includes("dotnet ")) expect(step["working-directory"]).toBe("desktop");

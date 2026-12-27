@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import CryptoKit
+import Darwin
 import DesktopCore
 @testable import OmnesisDesktop
 import XCTest
@@ -133,6 +134,45 @@ final class UpdateInstallerTests: XCTestCase {
             runtime: home.appendingPathComponent(String(repeating: "b", count: 64)),
             home: home
         )
+    }
+
+    func testFailedAttachWithNoImageAllowsRetryAndKeepsEvidenceForLateMount() async throws {
+        let home = try ownedHome()
+        let profile = try DesktopBackgroundManagedProfile.current(home: home)
+        let updates = URL(fileURLWithPath: profile.configDir + ".bootstrap/updates")
+        let id = UUID().uuidString
+        let point = updates.appendingPathComponent("mounts/" + id)
+        let record = updates.appendingPathComponent("mount-intents/" + id + ".json")
+        let data = Data("unmounted installer fixture".utf8)
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let artifact = updates.appendingPathComponent(hash + ".dmg")
+        try FileManager.default.createDirectory(at: point, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let file = try PrivateSaveFile(url: artifact)
+        try file.append(data)
+        try file.finish()
+        var bytes = [CChar](repeating: 0, count: 128)
+        var size = bytes.count
+        XCTAssertEqual(sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0), 0)
+        var intent: [String: Any] = [
+            "format": 1, "owner": "omnesis-desktop-installer-mount", "id": id,
+            "artifact": artifact.path, "artifactHash": hash, "point": point.path,
+            "bootSession": try XCTUnwrap(String(validatingCString: bytes)),
+        ]
+        try publish(intent, path: record)
+        try await installer(home: home).cleanup()
+        try await installer(home: home).cleanup()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: record.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: point.path))
+        XCTAssertEqual(try Data(contentsOf: artifact), data)
+
+        // After a reboot, retire only our empty point and record even if the download was purged.
+        try FileManager.default.removeItem(at: artifact)
+        try FileManager.default.removeItem(at: record)
+        intent["bootSession"] = UUID().uuidString
+        try publish(intent, path: record)
+        try await installer(home: home).cleanup()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: record.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: point.path))
     }
 
     func testMountRecoveryChecksTheSelectedLibrary() async throws {

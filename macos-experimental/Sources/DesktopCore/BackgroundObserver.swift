@@ -11,6 +11,7 @@ public enum DesktopBackgroundObserver {
     public enum StartupBlock: LocalizedError, Equatable, Sendable {
         case approvalRequired
         case helperUnavailable
+        case unverifiedHelper
         case signedBuildRequired
         case ownerMismatch
         case originRequired
@@ -20,7 +21,9 @@ public enum DesktopBackgroundObserver {
             case .approvalRequired:
                 "Omnesis needs your approval to run in the background. Allow it in System Settings → General → Login Items, then choose Try Again."
             case .helperUnavailable:
-                "The background service didn’t start. If trying again doesn’t help, reinstall Omnesis."
+                "The background service didn’t start. Try again. If this continues, log out of your Mac and sign back in."
+            case .unverifiedHelper:
+                "Omnesis couldn’t verify its background service. An earlier version may still be running. Save your work, log out of your Mac, then sign back in and open Omnesis."
             case .signedBuildRequired:
                 "This development build needs an Apple signature to run its background service. Install a signed copy of Omnesis."
             case .ownerMismatch:
@@ -57,26 +60,23 @@ public enum DesktopBackgroundObserver {
         runtime: URL? = nil,
         ownership: (@MainActor (DesktopBackgroundApplicationOrigin.Evidence) -> Void)? = nil
     ) async throws {
-        let opened = try await openHelper(appBundle: appBundle)
-        let pid = opened.processIdentifier
         do {
-            let selected = try runtime ?? DesktopRuntimeBootstrap.prepare(appBundle: appBundle)
-            let before = try DesktopBackgroundProcessIdentity.read(pid)
-            let check = Task.detached(priority: .userInitiated) {
-                let profile = try DesktopBackgroundManagedProfile.current()
-                let request = DesktopBackgroundLaunchProtocol.Request(
-                    action: .hello, binding: profile.binding, expectedEpoch: selected.lastPathComponent
-                )
-                let reply = try DesktopBackgroundControlClient.exchange(request, expectedPID: pid)
-                guard try DesktopBackgroundProcessIdentity.read(pid) == before else {
-                    throw StartupBlock.helperUnavailable
+            let reply = try await authenticatedReply(
+                open: { try await openHelper(appBundle: appBundle) },
+                exited: { $0.isTerminated },
+                hello: { opened in
+                    let selected = try runtime ?? DesktopRuntimeBootstrap.prepare(appBundle: appBundle)
+                    return try await hello(pid: opened.processIdentifier, runtime: selected)
+                },
+                shutdownBudget: { opened in
+                    // The helper gets 80 seconds to drain. Only wait when the app was
+                    // installed after the helper started. Never use dates as proof of trust.
+                    guard let launch = opened.launchDate,
+                          let changed = try? appBundle.resourceValues(forKeys: [.attributeModificationDateKey]).attributeModificationDate,
+                          launch < changed else { return .zero }
+                    return .seconds(85)
                 }
-                guard try DesktopBackgroundManagedProfile.current() == profile else { throw StartupBlock.ownerMismatch }
-                return reply
-            }
-            let reply = try await withTaskCancellationHandler {
-                try await check.value
-            } onCancel: { check.cancel() }
+            )
             try Task.checkCancellation()
             if let evidence = reply.applicationOwnership {
                 ownership?(.init(
@@ -105,8 +105,62 @@ public enum DesktopBackgroundObserver {
             }.value
             if !verified { throw StartupBlock.signedBuildRequired }
             #endif
+            if error is DesktopBackgroundPeerTrust.Failure { throw StartupBlock.unverifiedHelper }
             throw StartupBlock.helperUnavailable
         }
+    }
+
+    /// The old helper can be draining while Launch Services still returns it. Only
+    /// retry after that exact application exits. Every attempt authenticates afresh.
+    static func authenticatedReply<Helper>(
+        open: () async throws -> Helper,
+        exited: (Helper) -> Bool,
+        hello: (Helper) async throws -> DesktopBackgroundLaunchProtocol.Reply,
+        shutdownBudget: (Helper) -> Duration
+    ) async throws -> DesktopBackgroundLaunchProtocol.Reply {
+        let first = try await open()
+        do { return try await hello(first) }
+        catch {
+            try Task.checkCancellation()
+            switch error {
+            case DesktopBackgroundPeerTrust.Failure.untrustedPeer, DesktopBackgroundSocket.Failure.unavailable,
+                 DesktopBackgroundSocket.Failure.invalidFrame: // EOF if the helper refused our peer before HELLO.
+                break
+            case DesktopDataUsageLease.Failure.missingAuthority, StartupBlock.helperUnavailable:
+                guard exited(first) else { throw error }
+            default: throw error
+            }
+            let deadline = ContinuousClock.now.advanced(by: shutdownBudget(first))
+            while !exited(first) {
+                guard ContinuousClock.now < deadline else { throw error }
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            try Task.checkCancellation()
+            let next = try await open()
+            try Task.checkCancellation()
+            return try await hello(next)
+        }
+    }
+
+    private static func hello(pid: Int32, runtime: URL) async throws -> DesktopBackgroundLaunchProtocol.Reply {
+        let before = try DesktopBackgroundProcessIdentity.read(pid)
+        let check = Task.detached(priority: .userInitiated) {
+            let profile = try DesktopBackgroundManagedProfile.current()
+            let request = DesktopBackgroundLaunchProtocol.Request(
+                action: .hello, binding: profile.binding, expectedEpoch: runtime.lastPathComponent
+            )
+            let reply = try DesktopBackgroundControlClient.exchange(request, expectedPID: pid, expectedIdentity: before)
+            guard try DesktopBackgroundProcessIdentity.read(pid) == before else {
+                throw StartupBlock.helperUnavailable
+            }
+            guard try DesktopBackgroundManagedProfile.current() == profile else { throw StartupBlock.ownerMismatch }
+            return reply
+        }
+        let reply = try await withTaskCancellationHandler {
+            try await check.value
+        } onCancel: { check.cancel() }
+        try Task.checkCancellation()
+        return reply
     }
 
     static func requireOwnedOrigin(_ reply: DesktopBackgroundLaunchProtocol.Reply) throws {

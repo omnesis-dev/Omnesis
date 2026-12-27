@@ -102,6 +102,8 @@ public final class DesktopBackgroundControlServer: @unchecked Sendable {
         ContinuousClock.Instant
     ) async throws
         -> DesktopBackgroundLaunchProtocol.Reply
+    private let image: DesktopBackgroundHelperImage?
+    private let displaced: @Sendable () -> Void
     private let binding: DesktopBackgroundLaunchProtocol.Binding
     private let handler: Handler
     private let released: @Sendable () -> Void
@@ -117,6 +119,7 @@ public final class DesktopBackgroundControlServer: @unchecked Sendable {
 
     public convenience init(
         binding: DesktopBackgroundLaunchProtocol.Binding,
+        displaced: @escaping @Sendable () -> Void,
         released: @escaping @Sendable () -> Void = {},
         handler: @escaping Handler
     ) throws {
@@ -126,15 +129,19 @@ public final class DesktopBackgroundControlServer: @unchecked Sendable {
                 guard action == nil || action == .hello || action == .releaseIdle else { throw error }
                 return try DesktopBackgroundPeerTrust.peer(socket: descriptor, kind: .observer)
             }
-        }, released: released, handler: handler)
+        }, image: Bundle.main.executableURL.flatMap(DesktopBackgroundHelperImage.init), displaced: displaced, released: released, handler: handler)
     }
 
     init(
         binding: DesktopBackgroundLaunchProtocol.Binding,
         verify: @escaping @Sendable (Int32, DesktopBackgroundLaunchProtocol.Action?) throws -> DesktopBackgroundPeerTrust.Peer,
+        image: DesktopBackgroundHelperImage? = nil,
+        displaced: @escaping @Sendable () -> Void = {},
         released: @escaping @Sendable () -> Void = {},
         handler: @escaping Handler
     ) throws {
+        self.image = image
+        self.displaced = displaced
         self.binding = binding
         self.handler = handler
         self.released = released
@@ -243,6 +250,13 @@ public final class DesktopBackgroundControlServer: @unchecked Sendable {
                 guard self.running else { return }
                 try DesktopBackgroundSocket.send(DesktopBackgroundLaunchProtocol.encode(reply), to: socket, deadline: operationDeadline)
             } catch {
+                // A replacement can break verification on either end before HELLO.
+                // Never answer a refused peer or signal it. A displaced helper can
+                // still drain itself through its own application delegate.
+                if stage == "peer" || stage == "receive", self.running, self.image?.replaced == true {
+                    DesktopDiagnostics.background.notice("Background executable was replaced; closing the previous helper")
+                    self.displaced()
+                }
                 // No raw exception or caller values cross this metadata channel; the reason stays in the local log.
                 DesktopDiagnostics.background
                     .error(

@@ -159,6 +159,7 @@ final class DesktopStore {
     var checkingForUpdates: Bool { requests.pendingID(for: "updateCheck") != nil }
     /// Only a check initiated while startup is held can switch to an installed replacement.
     private var heldUpdateCheckID: String?
+    private var replacementAttempted = false
     private var postUpdateStatusID: String?
     var checkingHeldUpdate: Bool {
         if heldUpdateCheckID != nil || postUpdateStatusID != nil { return true }
@@ -475,6 +476,7 @@ final class DesktopStore {
             retired: state.retired,
             retirement: state.retirement
         )
+        stateReported = false
     }
 
     private func recordRuntimeCleanupFailure() {
@@ -778,6 +780,8 @@ final class DesktopStore {
             retired: proposed?.retired ?? state.retired,
             retirement: proposed?.retirement ?? state.retirement
         )
+        // This placeholder revokes reads. It is not a status report from a remote library.
+        stateReported = false
     }
 
     private func receive(_ envelope: BridgeEnvelope) {
@@ -827,13 +831,16 @@ final class DesktopStore {
         }
         if let id = envelope.id { requests.completed(id: id) }
         let automaticApply = command == "updateApply" && installingAutomatically
-        if automaticApply {
-            installingAutomatically = false
-            if envelope.ok != true {
-                // A cancelled download may already have recorded a verified candidate.
-                update = nil
-                updateStatusRequested = false
-            }
+        if automaticApply { installingAutomatically = false }
+        if command == "updateApplyCurrent" { replacementAttempted = true }
+        if envelope.ok == false, command == "updateApply" || command == "updateApplyCurrent" {
+            // Cancellation or a failed switch may already have advanced the journal.
+            // Read the new action without replaying the switch or losing its error.
+            update = nil
+            updateStatusRequested = false
+            updateStatusAttempts = 0
+            updateStatusNeedsRetry = false
+            relaunchAfterUpdate = false
         }
         if envelope.ok == true, command == "restart", envelope.result?.canOpenLibrary == true {
             restartGeneration += 1
@@ -945,6 +952,8 @@ final class DesktopStore {
             } else { interaction = prompt }
         }
         if let next = envelope.state ?? envelope.result {
+            // A recovered status must not leave its old error above the library.
+            if state.phase == .error, next.phase != .error, failure == state.message { failure = nil }
             state = next
             if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
             let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil
@@ -994,7 +1003,7 @@ final class DesktopStore {
             // Consume this check once. After a cancellation or failure only a user retry
             // can start another handoff. The runtime verifies the signed app before switching.
             if command == "updateStatus", envelope.ok == true, update?.phase == .applicationReplaced,
-               heldForReplacement, failure == nil, !busy, interaction == nil {
+               heldForReplacement, !replacementAttempted, failure == nil, !busy, interaction == nil {
                 self.command("updateApplyCurrent")
                 return
             }
@@ -1071,6 +1080,7 @@ final class DesktopStore {
         updatePlatformFailure = nil
         relaunchAfterUpdate = false
         heldUpdateCheckID = nil
+        replacementAttempted = false
         postUpdateStatusID = nil
         updateStatusRequested = false
         updateStatusAttempts = 0
