@@ -103,6 +103,31 @@ describe("updates", () => {
     confirmationId: token,
   };
 
+  it("refreshes recovery after a failed switch without retrying the install", async () => {
+    let switched = false;
+    const { app, commands } = await open(home, undefined, {
+      updateStatus: () => (switched ? { ...available, phase: "recovery-required" } : available),
+      updateApply: () => {
+        switched = true;
+        throw new Error("Switch failed.");
+      },
+    });
+    await app.updates.run("updateApply", token);
+    expect(app.updates.update?.phase).toBe("recovery-required");
+    expect(app.session.failure).toBeDefined();
+    expect(commands().filter((command) => command === "updateApply")).toHaveLength(1);
+  });
+
+  it("discovers releases after returning to the previous version", async () => {
+    const { app } = await open(home, undefined, {
+      updateStatus: () => ({ ...idle, phase: "resumed" }),
+      updateCheck: () => available,
+    });
+    app.runtime.receive({ type: "app", name: "focus", value: false });
+    await app.updates.consider(Date.now() + 25 * 3_600_000);
+    expect(app.updates.update?.phase).toBe("available");
+  });
+
   it("tells the owner about a new version once, and opens its installer", async () => {
     const { ui, app, commands } = await open(home, undefined, {
       updateStatus: () => available,

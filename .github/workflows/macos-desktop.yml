@@ -58,7 +58,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ steps.runtime.outputs.node }}
-          cache: npm
+          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+      - uses: ./.github/actions/restore-npm-cache
+        timeout-minutes: 3
       - name: Verify runner architecture
         env:
           EXPECTED_NODE_ARCH: ${{ matrix.arch }}
@@ -313,7 +315,9 @@ jobs:
         timeout-minutes: 10
         with:
           node-version: ${{ steps.runtime.outputs.node }}
-          cache: npm
+          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+      - uses: ./.github/actions/restore-npm-cache
+        timeout-minutes: 3
       - name: Verify runner architecture
         timeout-minutes: 1
         env:

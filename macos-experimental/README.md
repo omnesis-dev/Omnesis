@@ -131,6 +131,9 @@ showing a warning. Confirmed denials appear immediately. Sources needing Full
 Disk Access share a settings button while each source is checked separately.
 If an access check fails, **Setup → Give Access** still offers the settings
 declared by the local source. Return to Omnesis to recheck access.
+After a denied check becomes readable, the access page requests a sync once
+and offers **Retry sync** if the request fails. A readable check only confirms
+access. The **Sources** page reports collection progress.
 
 The source access coach asks only for descriptor-declared scopes. Opening System
 Settings or restarting collection never grants access, and a readable source root
@@ -306,7 +309,9 @@ running app, which reopens as the new version and finishes once its library is
 ready and encrypted (Finder opens the release instead when the app's folder is not
 writable). An app replaced by hand holds the library until its first launch, when
 Omnesis verifies the replacement and switches automatically. If that step stops,
-choose **Try Again**.
+choose **Try Again**. A failed mount with no attached image does not block
+another attempt. If an installer volume is busy, Omnesis can still quit and
+tries to close its own volume again during the next update.
 Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates

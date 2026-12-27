@@ -18,7 +18,8 @@ test("each processor builds and checks its own installer, with nothing to sign o
   ]);
   expect(permissions).toEqual({ contents: "read" });
   expect(JSON.stringify(jobs)).not.toContain("secrets.");
-  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  for (const { uses } of steps)
+    if (uses && !uses.startsWith("./")) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
   expect(steps.find(({ uses }) => uses?.startsWith("actions/setup-node@")).with.architecture).toBe(
     "x64",
   );
@@ -51,7 +52,8 @@ test("the application is tested and driven through its journeys", () => {
   ].map((part) => steps.findIndex((step) => step.run?.includes(part)));
   expect(order).not.toContain(-1);
   expect(order).toEqual([...order].sort((one, other) => one - other));
-  for (const { uses } of steps) if (uses) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  for (const { uses } of steps)
+    if (uses && !uses.startsWith("./")) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
   // A failed run uploads the library's logs, and only its logs folder.
   const keep = steps.findIndex(({ name }) => name === "Keep the library's logs");
   const upload = steps.findIndex(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
