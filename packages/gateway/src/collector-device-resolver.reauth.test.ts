@@ -42,6 +42,7 @@ function fixture() {
     db,
     wsServer: {
       isConnected: (deviceId: DeviceId) => online.has(deviceId),
+      waitForReturn: async (deviceId: DeviceId) => online.has(deviceId),
     } as DeviceWsServer,
     jsonErr: (status, code, message, extra) =>
       Response.json({ error: message, code, detail: extra }, { status }),

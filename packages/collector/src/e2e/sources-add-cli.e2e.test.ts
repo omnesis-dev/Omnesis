@@ -9,7 +9,8 @@
  * exec'd with pipes for stdin and stdout — what automation, an agent or `ssh`
  * without a tty gives it — so nothing may be prompted: settings come from
  * `--set`, `sources describe` says which keys there are, and every refusal
- * exits non-zero naming the flag that fixes it.
+ * exits non-zero naming the flag that fixes it. The collector's connection may
+ * drop while a command is on its way or being carried out.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -49,6 +50,8 @@ describe("sources add with no terminal, through the CLI binary", () => {
   let plainFolder: string;
   let ws: GatewayWsClient;
   let engine: SyncEngine;
+  /** Told each command the collector receives, before it is carried out. */
+  let onReceived: ((type: string) => void) | undefined;
 
   const cli = (args: string[]) => harness.runCli(args, { timeoutMs: CLI_TIMEOUT_MS });
   const registered = () => engine.getStatuses().map((s) => s.sourceId);
@@ -115,6 +118,7 @@ describe("sources add with no terminal, through the CLI binary", () => {
       restarting: 0,
     }));
     ws.onCommand(async (command) => {
+      onReceived?.(command.type);
       const handled = sourceHandlers.handle(command);
       if (handled !== undefined) return handled;
       const byEngine = commands.handle(command);
@@ -195,5 +199,35 @@ describe("sources add with no terminal, through the CLI binary", () => {
       "/admin/sources",
     );
     expect(listed.items.filter((s) => s.type === SOURCE_TYPE)).toHaveLength(1);
+  });
+
+  test("an add goes through while the collector's connection drops under every command", async () => {
+    const second = join(scratch, "recipes-vault");
+    mkdirSync(join(second, ".obsidian"), { recursive: true });
+    writeFileSync(join(second, "Soup.md"), "# Soup\n\nFictional recipe.\n");
+
+    const received: string[] = [];
+    const cut = new Set<string>();
+    onReceived = (type) => {
+      received.push(type);
+      // State sent on connecting is not part of the request.
+      if (type === "sources.snapshot" || cut.has(type)) return;
+      cut.add(type);
+      (ws as unknown as { ws: WebSocket }).ws.close();
+    };
+    try {
+      const r = await cli(["sources", "add", "obsidian", "--set", `vaultPath=${second}`]);
+      expect(r.exitCode, r.stderr).toBe(0);
+      expect(r.stdout).toContain("added successfully");
+    } finally {
+      onReceived = undefined;
+    }
+    expect(cut).toContain("source.add");
+    // Carried out once, although its answer had to wait for the next connection.
+    expect(received.filter((type) => type === "source.add")).toHaveLength(1);
+    const listed = await harness.json<{ items: Array<{ id: string; type: string }> }>(
+      "/admin/sources",
+    );
+    expect(listed.items.filter((s) => s.type === SOURCE_TYPE)).toHaveLength(2);
   });
 });

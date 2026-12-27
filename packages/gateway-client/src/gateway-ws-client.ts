@@ -21,6 +21,7 @@ import {
   type WsEventPayload,
   type WsEventType,
   type WsRequestPayload,
+  type WsResponse,
   type WsResponsePayload,
 } from "@omnesis/core";
 import { type DeviceCapability } from "@omnesis/types";
@@ -55,7 +56,9 @@ interface PendingOutbound {
  *   - dispatches commands from gateway to onCommand handler
  *   - lets caller emit events upstream via `emitEvent`
  *   - lets caller issue commands upstream via `sendCommand`
- * On disconnect, reconnects with exponential backoff.
+ * On disconnect, reconnects with exponential backoff. A command received
+ * before the disconnect is still answered, on the next socket: `hello` lists
+ * the ones that are open, and their answers follow once it is accepted.
  */
 export class GatewayWsClient {
   private ws: WebSocket | null = null;
@@ -73,6 +76,11 @@ export class GatewayWsClient {
   private authenticated = false;
   private identity: WsResponsePayload<"hello"> | null = null;
   private pending = new Map<WsCorrelationId, PendingOutbound>();
+  /**
+   * Commands received and not answered yet, with the answer once there is one
+   * that no authenticated socket could take.
+   */
+  private readonly openCommands = new Map<WsCorrelationId, WsResponse | null>();
   private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly onAuthenticated: ((identity: WsResponsePayload<"hello">) => void) | undefined;
@@ -185,6 +193,7 @@ export class GatewayWsClient {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+    this.openCommands.clear();
     const ws = this.ws;
     this.handleDisconnect("WebSocket closed");
     if (ws) {
@@ -291,6 +300,7 @@ export class GatewayWsClient {
     const cmd = makeCommand("hello", {
       capabilities: this.capabilities,
       protocolVersion: PROTOCOL_VERSION,
+      openCommands: [...this.openCommands.keys()],
     });
     this.pending.set(cmd.id, {
       resolve: (result) => {
@@ -305,6 +315,9 @@ export class GatewayWsClient {
         }
         this.identity = parsed.value;
         this.authenticated = true;
+        for (const response of [...this.openCommands.values()]) {
+          if (response) this.answer(response);
+        }
         this.onAuthenticated?.(parsed.value);
         log.info("WebSocket authenticated with gateway");
       },
@@ -363,22 +376,32 @@ export class GatewayWsClient {
   }
 
   private async handleCommand(command: WsCommand): Promise<void> {
+    this.openCommands.set(command.id, null);
+    this.answer(await this.carryOut(command));
+  }
+
+  private async carryOut(command: WsCommand): Promise<WsResponse> {
     const handler = this.onCommandHandler;
     if (!handler) {
-      this.ws?.send(
-        JSON.stringify(
-          makeResponseErr(command.id, "unsupported", `no handler for ${command.type}`),
-        ),
-      );
-      return;
+      return makeResponseErr(command.id, "unsupported", `no handler for ${command.type}`);
     }
     try {
-      const result = await handler(command);
-      this.ws?.send(JSON.stringify(makeResponseOk(command.id, result)));
+      return makeResponseOk(command.id, await handler(command));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const code = err instanceof WsInvalidInputError ? err.code : "handler_error";
-      this.ws?.send(JSON.stringify(makeResponseErr(command.id, code, msg)));
+      return makeResponseErr(command.id, code, msg);
     }
+  }
+
+  /** Answer a command now, or on the next socket when this one cannot carry it. */
+  private answer(response: WsResponse): void {
+    if (this.closed) return;
+    if (!this.authenticated || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      this.openCommands.set(response.correlationId, response);
+      return;
+    }
+    this.openCommands.delete(response.correlationId);
+    this.ws.send(JSON.stringify(response));
   }
 }
