@@ -196,7 +196,11 @@ public enum TaskJournal {
     private static func autonomousTitle(_ event: TaskEvent) -> String? {
         switch event.kind {
         case "auto_applied":
-            event.change == "complete" ? String(localized: "Marked done by Omnesis") : String(localized: "Updated by Omnesis")
+            if event.change == "complete" {
+                String(localized: "Marked done by Omnesis")
+            } else {
+                String(localized: "Updated by Omnesis")
+            }
         case "auto_accepted": "Added by Omnesis"
         case "withheld": "Withheld by Omnesis"
         default: nil
