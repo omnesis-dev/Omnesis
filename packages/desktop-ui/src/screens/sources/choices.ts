@@ -66,8 +66,8 @@ export const addedOf = (sources: readonly SourceRow[], type: string): SourceRow[
 export type NextSetup = "account" | "device";
 
 export const nextSetupTitles: { readonly [N in NextSetup]: string } = {
-  account: "Add another account",
-  device: "Set up on another device",
+  account: "Add Another Account",
+  device: "Set Up on Another Device",
 };
 
 /**

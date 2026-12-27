@@ -137,7 +137,7 @@ export const wordsForRole = (capability: Capability): RoleWords =>
 export const roleTitle = (role: string): string =>
   roleWords[role]?.title ?? `Model for ${role.replaceAll("-", " ")}`;
 
-export const USES_AGENT = "Uses the Agent model";
+export const USES_AGENT = "Uses the model for answers";
 
 /** Whether the model for answers does this work until the owner chooses one for it. */
 export const defaultsToAgent = ({ role, fallbackRole }: Capability): boolean =>
@@ -450,6 +450,25 @@ export function listChoices(service: ModelService, query: string, all: boolean):
   };
 }
 
+/** The model of one service that answers the owner’s questions, when it is this service’s. */
+export function answeringModel(service: string, overview: ModelsOverview): string | undefined {
+  const assignment = overview.inference.assignments.agent;
+  const display = overview.assignmentDisplays.agent;
+  return assignment && display?.configured && serviceKey(assignment) === service
+    ? plainName(display.modelName) || undefined
+    : undefined;
+}
+
+/** ChatGPT models that can answer questions with the plan that is signed in. */
+export const chatGptModels = ({ inference: { codex } }: ModelsOverview): readonly string[] =>
+  codex?.loggedIn ? codex.models.filter((id) => codex.modelRoles?.[id]?.includes("agent")) : [];
+
+/** Whether signing in to ChatGPT is all it takes to get answers. */
+export const canOfferChatGpt = (overview: ModelsOverview): boolean =>
+  overview.inference.codex?.runtime?.supported === true &&
+  overview.inference.codex.loggedIn !== true &&
+  overview.assignmentDisplays.agent?.configured !== true;
+
 export type ServiceKind = "chatgpt" | "claude-code" | "credential" | "preset" | "custom";
 
 /** A service the owner can connect, or has connected. */
@@ -460,6 +479,8 @@ export interface AiService {
   readonly detail: string;
   readonly brand: string;
   readonly connected: boolean;
+  /** Connected, but it does not answer now. */
+  readonly silent: boolean;
   readonly confidential: boolean;
   /** The kinds of work its models can do, as the catalog names them. */
   readonly works: readonly string[];
@@ -471,21 +492,28 @@ export const backendOf = (preset: Preset, overview: ModelsOverview): string | un
       backend.type === "http" && (key === preset.id || backend.preset === preset.id),
   )?.[0];
 
-const presetService = (preset: Preset, connected: boolean): AiService => ({
-  id: `preset-${preset.id}`,
-  kind: "preset",
-  name: providerName(preset.name),
-  detail: preset.kind === "local" ? "Runs on your own computer" : "API key",
-  brand: preset.id,
-  connected,
-  confidential: Boolean(preset.confidential),
-  works: preset.capabilities ?? [],
-});
+const silent = (service: { readonly status?: string | null | undefined } | undefined): boolean =>
+  service?.status === "unreachable";
+
+const presetService = (preset: Preset, overview: ModelsOverview): AiService => {
+  const backend = backendOf(preset, overview);
+  return {
+    id: `preset-${preset.id}`,
+    kind: "preset",
+    name: providerName(preset.name),
+    detail: preset.kind === "local" ? "Runs on your own computer" : "API key",
+    brand: preset.id,
+    connected: backend !== undefined,
+    silent: backend !== undefined && silent(overview.inference.backends[backend]),
+    confidential: Boolean(preset.confidential),
+    works: preset.capabilities ?? [],
+  };
+};
 
 /** The service a preset describes, whether or not it is connected. */
 export function serviceOf(id: string, overview: ModelsOverview): AiService | undefined {
   const preset = knownPresets(overview).find((known) => `preset-${known.id}` === id);
-  return preset && presetService(preset, backendOf(preset, overview) !== undefined);
+  return preset && presetService(preset, overview);
 }
 
 export function aiServices(
@@ -500,25 +528,29 @@ export function aiServices(
   const services: AiService[] = [];
   const answers = ["agent"];
   if (inference.codex) {
+    const connected = inference.codex.loggedIn === true;
     services.push({
       id: "chatgpt",
       kind: "chatgpt",
       name: "ChatGPT",
-      detail: "Sign in with your plan",
+      detail: connected ? "Your ChatGPT plan" : "Sign in with your plan",
       brand: "openai",
-      connected: inference.codex.loggedIn === true,
+      connected,
+      silent: connected && silent(inference.codex),
       confidential: false,
       works: answers,
     });
   }
   if (inference.claudeCode) {
+    const connected = inference.claudeCode.loggedIn === true;
     services.push({
       id: "claude-code",
       kind: "claude-code",
       name: "Claude Code",
-      detail: "Use your Claude plan",
+      detail: connected ? "Your Claude plan" : "Use your Claude plan",
       brand: "anthropic",
-      connected: inference.claudeCode.loggedIn === true,
+      connected,
+      silent: connected && silent(inference.claudeCode),
       confidential: false,
       works: answers,
     });
@@ -533,6 +565,7 @@ export function aiServices(
       detail: claude ? "Anthropic API key" : "API key",
       brand: entry.providerType,
       connected: entry.configured,
+      silent: entry.configured && silent(inference.backends[entry.providerType]),
       confidential: false,
       works: claude ? answers : [],
     });
@@ -542,7 +575,7 @@ export function aiServices(
     const backend = backendOf(preset, overview);
     if (backend) used.add(backend);
     if (!preset.defaultUrl || preset.builtIn) continue;
-    services.push(presetService(preset, backend !== undefined));
+    services.push(presetService(preset, overview));
   }
   for (const [key, backend] of Object.entries(inference.backends)) {
     if (backend.type !== "http" || !backend.url || used.has(key)) continue;
@@ -553,6 +586,7 @@ export function aiServices(
       detail: URL.parse(backend.url)?.host ?? "Your own server",
       brand: key,
       connected: true,
+      silent: silent(backend),
       confidential: Boolean(backend.confidential),
       works: ["agent", "embed", "transcribe"],
     });

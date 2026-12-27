@@ -1,0 +1,7 @@
+{
+  "journeys": ["setup", "shell/window"],
+  "notNeeded": {
+    "phones": "Both phone onboarding screens pair with an existing library. Neither opens a Mac login item.",
+    "linux-windows": "The shared desktop shell gets its waiting state from the runtime. Only the Mac shell had a synthetic waiting state on login item verification failure."
+  }
+}

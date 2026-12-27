@@ -10,7 +10,7 @@ import { AccountEnrollmentAuthority } from "./account-enrollment-proof.js";
 import { listenForCompletion } from "./account-desktop-client.js";
 import { RelayAccounts } from "./accounts.js";
 import { RelaySessions } from "./identity.js";
-import { brand, omnesisMark } from "./relay-page.js";
+import { brand, omnesisMark, pageStyle } from "./relay-page.js";
 import { createCloudRelay } from "./server.js";
 
 test("relay pages open with the portal's own mark, inline and decorative", async () => {
@@ -89,11 +89,14 @@ test("every page a person sees carries the mark before the name, under an unchan
     expect(style).toContain(".more-button span{width:.3125rem;height:.3125rem;");
     expect(style).toContain(".brand-mark path{fill:var(--mark)}");
     expect(style.match(/--mark:#[0-9a-f]{6}/g)).toEqual(["--mark:#1f6feb", "--mark:#58a6ff"]);
-    // The page a desktop sign-in ends on is served by the device itself, with no stylesheet.
+    // The page a desktop sign-in ends on is served by the device itself, carrying the same style.
     const local = await fetch(`http://127.0.0.1:${loopback.port}/`);
-    expect(await local.text()).toContain(`<main><p>${omnesisMark} Omnesis</p>`);
-    expect(local.headers.get("content-security-policy")).toBe(
-      "default-src 'none'; frame-ancestors 'none'",
+    const page = await local.text();
+    expect(page).toContain(`<style>${pageStyle}</style>`);
+    expect(page).toContain(`<main>${brand}`);
+    expect(style.startsWith(pageStyle)).toBe(true);
+    expect(local.headers.get("content-security-policy")).not.toMatch(
+      /unsafe-inline|'self'|data:|https?:/,
     );
   } finally {
     loopback.close();

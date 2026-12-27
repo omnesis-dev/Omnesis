@@ -6,7 +6,6 @@ import {
   allowsNewSources,
   appApprovalsOf,
   capabilities,
-  capabilityName,
   isAllowed,
   sharedFilters,
   watchMode,
@@ -66,7 +65,14 @@ export function appApprovalsTerm(rules: Rules): string {
   return show === "link" ? `${where}, with a link` : where;
 }
 
-/** What a set of permissions allows: always the three capabilities, in the same order. */
+/** What each capability lets out, in the fewest words. */
+const allowedTitle: { readonly [K in Capability]: string } = {
+  answer: "Answers",
+  direct: "Originals",
+  notes: "Add notes",
+};
+
+/** What a set of permissions allows: always the three capabilities, one line each, in one order. */
 export function termRows(
   access: Access,
   rules: Rules,
@@ -77,18 +83,18 @@ export function termRows(
     const rule = rules[capability];
     const row = {
       name: `${name}-${capability}`,
-      title: capabilityName[capability],
+      title: allowedTitle[capability],
       icon: { symbol: capabilitySymbol[capability] },
     };
-    if (!rule) return ui.row({ ...row, status: { kind: "off", label: "Not granted" } });
-    if (capability === "notes") {
-      return ui.row({ ...row, subtitle: "Saves notes under the assistant’s name." });
-    }
+    if (!rule) return ui.row({ ...row, value: "Blocked" });
+    if (capability === "notes") return ui.row({ ...row, value: "Allowed" });
     const { release } = rule;
     const policy = release?.mode === "reviewed" ? release.policyFamilyId : undefined;
-    const before = `${reach(access, rule)} · `;
+    const reached = reach(access, rule);
     const after = [
-      newSourcesTerm(rule),
+      reached,
+      // "All sources" already holds for the ones to come.
+      reached === "All sources" ? undefined : newSourcesTerm(rule),
       capability === "answer" ? watchTerm(rules) : undefined,
     ].filter(Boolean);
     return ui.row({
@@ -97,10 +103,10 @@ export function termRows(
         ? { status: { kind: "attention", label: "No privacy review" } }
         : {}),
       ...(policy === undefined
-        ? { subtitle: before + after.join(" · ") }
+        ? { subtitle: after.join(" · ") }
         : {
             subtitleSpans: [
-              { text: `${before}Privacy review: ` },
+              { text: "Reviewed by " },
               { text: policyName(access, policy), ...(onPolicy ? { link: policy } : {}) },
               { text: ` · ${after.join(" · ")}` },
             ],

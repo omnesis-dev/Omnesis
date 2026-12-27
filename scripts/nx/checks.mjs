@@ -124,7 +124,7 @@ function isKnown(file) {
     return parts.length > 2 && existsSync(join(root, "package.json"));
   }
   return (
-    /^(?:extension|ios|macos-experimental|android|scripts|e2e|evals|integrations|plugins|website|docs|bench|privacy|assets|patches|surfaces|desktop\/parity|\.github|\.claude|\.claude-plugin|\.agents|\.changeset)\//.test(
+    /^(?:extension|ios|macos-experimental|android|scripts|e2e|evals|integrations|plugins|website|signin-page|docs|bench|privacy|assets|patches|surfaces|desktop\/parity|\.github|\.claude|\.claude-plugin|\.agents|\.changeset)\//.test(
       file,
     ) ||
     /^(?:AGENTS|CLAUDE|README|CONTRIBUTING|ARCHITECTURE|SECURITY|SUPPORT|CODE_OF_CONDUCT|CHANGELOG|CLA|LICENSE|THIRD_PARTY_NOTICES|TRADEMARKS|TELEMETRY)\.md$/.test(
@@ -510,7 +510,7 @@ export async function buildPlan({
     ((projects.includes("omnesis-workspace") &&
       selectedFiles.some((file) => !/^(?:packages|extension)\//.test(file))) ||
       selectedFiles.some((file) =>
-        /^(?:scripts|e2e|evals|integrations|plugins|skills|website|privacy|assets|patches|bench|\.claude-plugin|\.agents\/plugins|\.github\/plugin)\//.test(
+        /^(?:scripts|e2e|evals|integrations|plugins|skills|website|signin-page|privacy|assets|patches|bench|\.claude-plugin|\.agents\/plugins|\.github\/plugin)\//.test(
           file,
         ),
       ))

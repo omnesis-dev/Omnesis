@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { watch, existsSync, statSync } from "node:fs";
+import { accessSync, constants, watch, existsSync, statSync } from "node:fs";
 import { dirname, basename, join } from "node:path";
 import { createLogger, toErrorMessage } from "@omnesis/core";
 import { DEFAULT_WATCH_DEBOUNCE_MS, DEFAULT_FILE_POLL_INTERVAL_MS } from "./tunables.js";
-import type { FSWatcher } from "node:fs";
+import { watchTree } from "./watch-tree.js";
+import type { TreeWatcher } from "./watch-tree.js";
 
 const log = createLogger("collector:sync");
 
@@ -37,7 +38,7 @@ function safeWatchError(error: unknown, path: string): string {
  * — the manager just translates fs events into a debounced callback.
  */
 export class FileWatcherManager {
-  private watchers = new Map<string, FSWatcher[]>();
+  private watchers = new Map<string, TreeWatcher[]>();
   private pollTimers = new Map<string, ReturnType<typeof setInterval>>();
   private debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Per-source quiet period, for sources that asked for longer than the default debounce. */
@@ -73,7 +74,7 @@ export class FileWatcherManager {
     if (this.watchers.has(target.id)) return false; // already watching
     if (target.watchQuietMs !== undefined) this.quietMs.set(target.id, target.watchQuietMs);
 
-    const watchers: FSWatcher[] = [];
+    const watchers: TreeWatcher[] = [];
 
     // Separate directory paths (recursive watch) from file paths (parent-dir watch)
     const dirPaths: string[] = [];
@@ -129,20 +130,22 @@ export class FileWatcherManager {
     // Set up recursive watchers for directory paths (e.g. Obsidian vault root)
     for (const dir of dirPaths) {
       try {
-        const watcher = watch(dir, { recursive: true }, (_eventType, filename) => {
-          if (!filename) return;
-          const extensions = target.watchFileExtensions;
-          if (!extensions?.length || extensions.some((extension) => filename.endsWith(extension))) {
-            this.onFileChange(target.id);
-          }
+        const watcher = watchTree(dir, {
+          onChange: (filename) => {
+            const extensions = target.watchFileExtensions;
+            if (
+              !extensions?.length ||
+              extensions.some((extension) => filename.endsWith(extension))
+            ) {
+              this.onFileChange(target.id);
+            }
+          },
+          onError: (err) => {
+            log.warn(
+              `Recursive file watcher error for ${target.id} at ${basename(dir)}: ${safeWatchError(err, dir)}`,
+            );
+          },
         });
-
-        watcher.on("error", (err) => {
-          log.warn(
-            `Recursive file watcher error for ${target.id} at ${basename(dir)}: ${safeWatchError(err, dir)}`,
-          );
-        });
-
         watchers.push(watcher);
       } catch (err) {
         pendingDirectories.add(dir);
@@ -184,7 +187,7 @@ export class FileWatcherManager {
     }
 
     // Start mtime polling for file paths and directory roots that do not
-    // exist yet. A pending directory promotes itself to a recursive watch.
+    // exist or cannot be read yet. A pending directory promotes itself to a recursive watch.
     if (
       (polledFiles.length > 0 || pendingDirectories.size > 0) &&
       !this.pollTimers.has(target.id)
@@ -208,6 +211,7 @@ export class FileWatcherManager {
         for (const pendingDirectory of pendingDirectories) {
           try {
             if (!statSync(pendingDirectory).isDirectory()) continue;
+            accessSync(pendingDirectory, constants.R_OK | constants.X_OK);
 
             // Build the replacement while the parent/poll fallback remains
             // live. Only close the old handles after recursive setup succeeds.
@@ -228,7 +232,7 @@ export class FileWatcherManager {
             this.watchers.set(target.id, previousWatchers);
             if (previousPollTimer) this.pollTimers.set(target.id, previousPollTimer);
           } catch {
-            // Directory does not exist yet — keep polling.
+            // Directory does not exist or cannot be read yet — keep polling.
           }
         }
 

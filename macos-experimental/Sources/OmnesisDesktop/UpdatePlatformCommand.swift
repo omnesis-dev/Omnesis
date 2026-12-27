@@ -5,8 +5,10 @@ import Darwin
 import Foundation
 
 enum DesktopUpdatePlatformCommand {
-    @discardableResult static func run(_ executable: String, _ arguments: [String], home: URL) throws -> Data {
-        try Task.checkCancellation()
+    @discardableResult static func run(
+        _ executable: String, _ arguments: [String], home: URL, finishDespiteCancellation: Bool = false
+    ) throws -> Data {
+        if !finishDespiteCancellation { try Task.checkCancellation() }
         let process = Process()
         let pipe = Pipe()
         process.executableURL = URL(fileURLWithPath: executable)
@@ -32,7 +34,7 @@ enum DesktopUpdatePlatformCommand {
             }
         }
         process.waitUntilExit()
-        try Task.checkCancellation()
+        if !finishDespiteCancellation { try Task.checkCancellation() }
         guard process.terminationStatus == 0 else { throw DesktopUpdateInstaller.Failure.untrusted }
         return output
     }

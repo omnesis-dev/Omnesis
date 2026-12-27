@@ -212,7 +212,7 @@ export class RestoreFlow extends Model {
   async prepareHome(): Promise<void> {
     await this.#run(async () => {
       this.#app.session.accept(await this.#request("prepare", { mode: "home" }));
-    }, "Omnesis couldn’t prepare this computer. Try again.");
+    }, `Omnesis couldn’t prepare ${this.#app.words.thisComputer}. Try again.`);
     this.#follow();
   }
 
@@ -414,6 +414,7 @@ export class RestoreFlow extends Model {
       throw new Error("Your library started, but Omnesis has not finished checking the restore.");
     }
     this.#verified = true;
+    if (expected === "complete") this.#app.session.noteRestored();
   }
 
   /** Reads where the restore stands, once there is something to read. */

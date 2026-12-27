@@ -117,7 +117,7 @@ export class DeviceRequestScreen extends RequestScreen<"device"> {
           name: "device-code",
           text: request.verificationCode,
           label: "Comparison code",
-          copyable: false,
+          compare: true,
         }),
       ),
       ui.text({

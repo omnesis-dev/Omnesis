@@ -70,7 +70,7 @@ final class DesktopUpdateSchedule {
     func acknowledge(_ version: String) { preferences.lastNotified = version }
 
     func due(_ update: DesktopUpdatePresentation, idle: @autoclosure () -> Bool, now: Date) -> Bool {
-        guard checks, Self.supportsChecks(update), update.phase != .resumed else { return false }
+        guard checks, Self.supportsChecks(update) else { return false }
         if let failed = preferences.failed { return elapsed(since: failed, now: now, interval: 3600) }
         if let checked, !elapsed(since: checked, now: now, interval: 86400) {
             // A relaunch discards the runtime's in-memory offer. An idle Mac that deferred

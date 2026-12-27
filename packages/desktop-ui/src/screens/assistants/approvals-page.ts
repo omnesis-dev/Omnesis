@@ -106,13 +106,22 @@ function requestRow(app: App, item: Waiting): UiNode {
     case "device":
       return row({
         title: `${item.request.name} wants to use your library`,
-        subtitle: left && sentence(left),
+        subtitle: [
+          `Approve only if you are setting it up now and it shows ${item.request.verificationCode}.`,
+          left && `${sentence(left)}.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+        maxLines: 3,
         icon: deviceIcon(item.request),
       });
     case "join":
       return row({
         title: `${item.request.name} wants to collect for your library`,
-        subtitle: left && sentence(left),
+        subtitle: ["Approve only if you are setting it up now.", left && `${sentence(left)}.`]
+          .filter(Boolean)
+          .join(" "),
+        maxLines: 2,
         icon: { symbol: "computer" },
       });
   }
@@ -141,17 +150,30 @@ export function openApprovals(app: App): void {
   const { nav } = app;
   const [first, ...more] = app.library.approvals.waiting;
   if (first && more.length === 0) {
-    const shown = nav.top instanceof RequestScreen && nav.top.item.key === first.key;
-    if (!shown) openRequest(app, first);
+    if (!showsOnlyRequest(app)) return openRequest(app, first);
+    while (!(nav.top instanceof RequestScreen)) nav.back();
     return;
   }
-  if (!showsApprovals(app)) return nav.push(new ApprovalsScreen(app));
+  if (!listsApprovals(app)) return nav.push(new ApprovalsScreen(app));
   while (!(nav.top instanceof ApprovalsScreen)) nav.back();
 }
 
+/** Whether the window is where the sidebar's row leads. */
+export const showsApprovals = (app: App): boolean => listsApprovals(app) || showsOnlyRequest(app);
+
 /** Whether the page that lists everything is open, itself or behind a request opened from it. */
-export const showsApprovals = (app: App): boolean =>
+const listsApprovals = (app: App): boolean =>
   app.nav.stack.some((page) => page instanceof ApprovalsScreen);
+
+/** Whether the only request that waits is open, itself or behind a page opened from it. */
+function showsOnlyRequest({ nav, library }: App): boolean {
+  const [first, ...more] = library.approvals.waiting;
+  return (
+    first !== undefined &&
+    more.length === 0 &&
+    nav.stack.some((page) => page instanceof RequestScreen && page.item.key === first.key)
+  );
+}
 
 /** Everything that waits for the owner, wherever it came from. */
 export class ApprovalsScreen extends Screen {

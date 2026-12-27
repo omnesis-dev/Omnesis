@@ -77,6 +77,7 @@ export const galleryJourneys: readonly Journey[] = [
       await chooseFrom(stage, "gallery-row", "remove");
       await stage.click("gallery-linked-row", { part: "link:person:1" });
       await stage.click("gallery-expander", { part: "toggle" });
+      await stage.click("gallery-expander", { part: "check" });
       await stage.click("gallery-switch");
       await stage.click("gallery-check");
       await stage.click("gallery-select");

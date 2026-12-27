@@ -76,7 +76,7 @@ struct DesktopCollectionAccessCard: View {
 
     @ViewBuilder private var card: some View {
         let icon = art.map { AnyView(DesktopIdentityIcon(art: $0, size: 28)) }
-        if granted {
+        if flow.shownAllowsCollection, !flow.memberAccessProblem {
             DesktopStatusCard(kind: .ready, title: "Omnesis can read \(sourceName)", message: proceed == nil ? nil : "Continuing…", icon: icon)
                 .accessibilityIdentifier("collection-access-granted")
         } else if blocked {
@@ -247,15 +247,10 @@ struct DesktopAccessCoach: View {
     @Environment(\.dismiss) private var dismiss
     @State private var flows: [String: DesktopCollectionAccessFlow] = [:]
     @State private var ownedFlows: Set<String> = []
-    @State private var resumed: Set<String> = []
 
     private var targets: [DesktopAccessTarget] {
         if let focus = store.accessFocus { return [focus] }
-        guard let local = store.api?.connection.collectorDeviceId else { return [] }
-        return store.sources.filter { source in
-            source.enabled && DesktopSourceActionPolicy(source: source, devices: store.devices).members.contains(local)
-                && store.localDescriptors.first(where: { $0.id == source.type })?.permissionRequirements?.isEmpty == false
-        }.map { DesktopAccessTarget(descriptorId: $0.type, deviceId: local, sourceId: $0.id, accountId: $0.accountId, params: [:]) }
+        return store.requiredAccessTargets
     }
 
     private var key: String {
@@ -308,16 +303,12 @@ struct DesktopAccessCoach: View {
             icon: AnyView(DesktopIdentityIcon(art: identity.art, size: 40)),
             width: DesktopDesignTokens.Layout.formWidth
         ) {
-            if resumed.contains(target.id) {
-                DesktopStatusCard(
-                    kind: .ready,
-                    title: "\(identity.name) is collecting again",
-                    message: "Omnesis has access and picks up where it left off."
-                ) {
-                    Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
-                }.accessibilityIdentifier("collection-access-resumed")
-            } else if let flow = flows[target.id] {
+            if let flow = flows[target.id] {
                 accessCard(target, flow: flow, name: identity.name, art: identity.art)
+                if flow.shownAllowsCollection, !flow.memberAccessProblem {
+                    Button("Done") { dismiss() }.buttonStyle(DesktopButtonStyle(primary: true)).keyboardShortcut(.defaultAction)
+                        .accessibilityIdentifier("collection-access-resumed")
+                }
             } else {
                 DesktopLoadingRows(count: 1)
             }
@@ -330,7 +321,7 @@ struct DesktopAccessCoach: View {
         var first: [Bool: String] = [:]
         var groups: [String: [String]] = [:]
         for target in targets {
-            guard let flow = flows[target.id], !resumed.contains(target.id),
+            guard let flow = flows[target.id],
                   target.deviceId == store.api?.connection.collectorDeviceId else { continue }
             let denied = flow.memberAccessProblem || flow.unresolvedDenial || flow.shownState == .denied
             guard denied || flow.shownState == .unavailable else { continue }
@@ -350,50 +341,55 @@ struct DesktopAccessCoach: View {
 
     private func card(_ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow, names: [String]?) -> some View {
         let identity = target.sourceId.map { store.sourceIdentity($0, sourceType: target.descriptorId) } ?? store.sourceIdentity(type: target.descriptorId)
-        return Group {
-            if resumed.contains(target.id) {
-                DesktopStatusCard(
-                    kind: .ready, title: "\(identity.name) is collecting again",
-                    icon: AnyView(DesktopIdentityIcon(art: identity.art, size: 28))
-                )
-            } else {
-                let grouped = (names?.count ?? 0) > 1
-                accessCard(target, flow: flow, name: grouped ? names?.formatted(.list(type: .and)) : identity.name,
-                           art: grouped ? nil : identity.art, sharesAction: names == [])
-            }
-        }
+        let grouped = (names?.count ?? 0) > 1
+        return accessCard(target, flow: flow, name: grouped ? names?.formatted(.list(type: .and)) : identity.name,
+                          art: grouped ? nil : identity.art, sharesAction: names == [])
     }
 
     private func accessCard(
         _ target: DesktopAccessTarget, flow: DesktopCollectionAccessFlow, name: String?, art: DesktopIdentityArt?, sharesAction: Bool = false
     ) -> some View {
         let local = target.deviceId == store.api?.connection.collectorDeviceId
-        return DesktopCollectionAccessCard(
-            flow: flow,
-            requirements: local ? store.localDescriptors.first(where: { $0.id == target.descriptorId })?.permissionRequirements : nil,
-            sourceName: name ?? "this source",
-            art: art,
-            computer: DesktopSourceText.computer(target.deviceId, devices: store.devices, localId: store.api?.connection.collectorDeviceId),
-            local: local,
-            proceed: { await resume(target) },
-            chooseFolder: {
-                store.sourceSettingsFocus = target
-                store.destination = .sources
-                store.presentAccess = false
-            },
-            sharesAction: sharesAction
-        )
+        return VStack(alignment: .leading) {
+            DesktopCollectionAccessCard(
+                flow: flow,
+                requirements: local ? store.localDescriptors.first(where: { $0.id == target.descriptorId })?.permissionRequirements : nil,
+                sourceName: name ?? "this source",
+                art: art,
+                computer: DesktopSourceText.computer(target.deviceId, devices: store.devices, localId: store.api?.connection.collectorDeviceId),
+                local: local,
+                chooseFolder: {
+                    store.sourceSettingsFocus = target
+                    store.destination = .sources
+                    store.presentAccess = false
+                },
+                sharesAction: sharesAction
+            )
+            .onChange(of: flow.allowsCollection, initial: true) {
+                guard flow.allowsCollection, flow.recovery == .waiting else { return }
+                Task { await resume(flow, retry: false) }
+            }
+            if flow.shownAllowsCollection, flow.recovery == .failed {
+                DesktopStatusCard(
+                    kind: .attention,
+                    title: "Couldn’t start a sync for \(store.sourceIdentity(type: target.descriptorId).name)",
+                    message: "Check that this source is enabled and its computer is connected."
+                ) {
+                    Button("Retry sync") { Task { await resume(flow, retry: true) } }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .disabled(!flow.allowsCollection)
+                }
+            }
+        }
     }
 
-    /// Access is back: collect at once so the person sees the source working again.
-    private func resume(_ target: DesktopAccessTarget) async {
-        guard let sourceId = target.sourceId, let context = store.apiContext else { return }
-        if let source = store.sources.first(where: { $0.id == sourceId }), source.enabled {
-            try? await context.mutateSourceCollection(sourceId, sync: true)
+    private func resume(_ flow: DesktopCollectionAccessFlow, retry: Bool) async {
+        guard let context = store.apiContext, let target = flow.target, flows[target.id] === flow else { return }
+        await flow.requestRecovery(api: context.api, retry: retry) { target in
+            guard let sourceId = target.sourceId else { return }
+            try await context.mutateSourceCollection(sourceId, sync: true, repairDeviceId: target.deviceId)
         }
-        guard context.isCurrent else { return }
-        resumed.insert(target.id)
-        await store.refresh(reportFailure: false)
+        if context.isCurrent { await store.refresh(reportFailure: false) }
     }
 
     private func configure() {

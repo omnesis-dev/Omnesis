@@ -7,7 +7,7 @@ import { accountLabel } from "../sources/identity.js";
 import { ui, type UiNode } from "../../runtime/element.js";
 import { SourceFilterScreen } from "./filter-page.js";
 import { entriesOf, isEditable, modeOf, type ScopePolicy } from "./filter-policy.js";
-import { allow, capabilityName, filterOf, isAllowed, type ReadingCapability } from "./rules.js";
+import { allow, filterOf, isAllowed, readingPurpose, type ReadingCapability } from "./rules.js";
 import { plural } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { LevelSource } from "./access.js";
@@ -59,33 +59,40 @@ export class SourcesScreen extends Screen {
     const shown = sources.filter(({ name, account }) =>
       `${name} ${account}`.toLowerCase().includes(query),
     );
-    const all = (allowed: boolean): void => {
-      let next = form.rules[capability]!;
-      for (const { source } of shown) {
+    /** The accounts in view that can still be turned on, or off. */
+    const changeable = (allowed: boolean): LevelSource[] =>
+      shown
+        .map(({ source }) => source)
+        .filter((source) => rule !== undefined && isAllowed(rule, source.id) !== allowed)
         // A filter that cannot be edited would be lost with its account.
-        if (!allowed && this.#locked(source.id)) continue;
-        if (allowed && !source.available) continue;
-        next = allow(next, source.id, allowed);
-      }
-      form.setRule(capability, next);
-    };
+        .filter((source) => (allowed ? source.available : !this.#locked(source.id)));
+    const all = (allowed: boolean): void =>
+      form.setRule(
+        capability,
+        changeable(allowed).reduce(
+          (next, { id }) => allow(next, id, allowed),
+          form.rules[capability]!,
+        ),
+      );
     return ui.page(
       {
         name: "level-sources",
         title:
-          capability === "answer"
-            ? "Which sources can Answer use?"
-            : "Which sources can Direct read?",
+          form.linked || !form.rules.answer || !form.rules.direct
+            ? "Which sources may it use?"
+            : `Which sources for ${readingPurpose[capability]}?`,
         width: "reading",
         actions: [
           ui.button({
             name: `${prefix}-allow-all`,
             title: "Allow All",
+            disabled: changeable(true).length === 0,
             onActivate: () => all(true),
           }),
           ui.button({
             name: `${prefix}-block-all`,
             title: "Block All",
+            disabled: changeable(false).length === 0,
             onActivate: () => all(false),
           }),
         ],
@@ -102,7 +109,12 @@ export class SourcesScreen extends Screen {
         }),
       rule && shown.length > 0
         ? ui.group(
-            { name: "level-sources-list" },
+            {
+              name: "level-sources-list",
+              title: `${app.formats.number(
+                sources.filter(({ source }) => isAllowed(rule, source.id)).length,
+              )} of ${app.formats.number(sources.length)} allowed`,
+            },
             shown.map(({ source, name, icon, account }) => {
               const allowed = isAllowed(rule, source.id);
               const policy = filterOf(rule, source.id);
@@ -134,7 +146,7 @@ export class SourcesScreen extends Screen {
             title: query ? "No accounts match" : "No sources yet",
             message: query
               ? "Try another name."
-              : `Connect a source, then choose here whether ${capabilityName[capability]} may read it.`,
+              : "Connect a source, then choose here whether an assistant may use it.",
             symbol: "source",
           }),
     );

@@ -1,0 +1,9 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "portal": "The remediation banner describes the affected collector and reads its sync status. It does not request a sync when a Mac privacy setting changes.",
+    "ios": "SourcePermissionHealthView opens permission guidance for the affected source. It does not submit a sync when the Mac grants access.",
+    "android": "SourceAttentionSection identifies the computer that needs permission. It has no automatic sync on return from Mac System Settings.",
+    "linux-windows": "The permission card in problems.ts has an explicit retry button and reads collection health from the library. It never infers a successful sync from a local access check."
+  }
+}

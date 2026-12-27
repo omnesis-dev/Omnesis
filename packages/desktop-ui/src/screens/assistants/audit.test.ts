@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LibraryApi, type LibraryEvent } from "../../library/api.js";
 import { StubApprovals } from "../../testing/approvals-stub.js";
 import { openTestApp, type TestApplication } from "../../testing/harness.js";
@@ -173,6 +173,22 @@ const activityRows = (): string[] =>
   rows().filter((name) => /^audit-(exchange|direct|review|activity)-/.test(name));
 
 describe("the list", () => {
+  it("says that there is no activity, or none of one kind", async () => {
+    exchanges();
+    library.on("GET", "/admin/privacy/direct/sessions", { sessions: [] });
+    library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [] });
+    library.on("GET", "/admin/watch/agents/activity", { items: [], pageInfo: {} });
+    await open();
+    expect(ui.get("audit-none").props).toMatchObject({
+      title: "No activity recorded",
+      message: "Questions, direct reads and watch activity appear here as assistants use Omnesis.",
+    });
+    await ui.act("audit-kind", "select", "answer");
+    expect(ui.get("audit-none").props.title).toBe("Nothing has left your library");
+    await ui.act("audit-kind", "select", "direct");
+    expect(ui.get("audit-none").props.title).toBe("No direct reads recorded");
+  });
+
   it("shows answers, direct reads and watches together, the newest first", async () => {
     await open();
     expect(activityRows()).toEqual([
@@ -182,7 +198,8 @@ describe("the list", () => {
       "audit-activity-call:9",
     ]);
     expect(ui.get("audit-exchange-t1").props).toMatchObject({
-      title: "Desk helper asked",
+      title: "When does the ferry leave?",
+      subtitle: "Desk helper",
       status: { kind: "ready", label: "Shared, details removed" },
     });
     expect(ui.get("audit-direct-s1").props.subtitle).toBe("Grouped by time · 2 calls");
@@ -205,9 +222,9 @@ describe("the list", () => {
     );
     await open();
     const subtitle = (id: string) => ui.get(`audit-exchange-${id}`).props.subtitle;
-    expect(subtitle("t1")).toBe("“When does the ferry leave?”\nLaptop");
-    expect(subtitle("t2")).toBe("“When does the ferry leave?”\nStudio · About a watch that fired");
-    expect(subtitle("t3")).toBe("“When does the ferry leave?”");
+    expect(subtitle("t1")).toBe("Desk helper · Laptop");
+    expect(subtitle("t2")).toBe("Desk helper · Studio · About a watch that fired");
+    expect(subtitle("t3")).toBe("Desk helper");
   });
 
   it("narrows by kind, outcome and assistant at once, without asking the library", async () => {
@@ -333,17 +350,83 @@ describe("the list", () => {
 });
 
 describe("one question", () => {
+  const steps = () =>
+    ui
+      .all()
+      .filter(({ kind }) => kind === "timelineItem")
+      .map(({ props }) => props);
+
+  it("shows an answer that the owner kept, with nothing beyond their own machine", async () => {
+    const kept = {
+      ...exchange,
+      outcome: "not_shared",
+      userDecision: "denied",
+      sharedAt: null,
+      sharedAnswer: null,
+      sharedCitations: [],
+      reductions: [],
+    };
+    exchanges(kept);
+    record(kept, events.slice(0, 3));
+    await open();
+    await ui.act("audit-exchange-t1");
+    expect(ui.page.props.title).toBe("Not shared");
+    expect(ui.get("audit-decision").props.text).toBe("You chose not to share. Nothing was shared.");
+    expect(steps().map(({ group }) => group)).toEqual([undefined, "Your machine", "Your machine"]);
+    expect(steps()[2]!.status).toEqual({ kind: "off", label: "Not shared" });
+    expect(ui.text()).toContain("This draft has not left your library.");
+    expect(ui.find("audit-shared-answer")).toBeUndefined();
+  });
+
+  it("does not call an answer received while it waits to be collected", async () => {
+    const ready = { ...exchange, outcome: "ready", sharedAt: null, reductions: [] };
+    exchanges(ready);
+    record(ready, events.slice(0, 4));
+    await open();
+    await ui.act("audit-exchange-t1");
+    expect(steps().at(-1)).toMatchObject({
+      title: "The answer was released",
+      group: "Released, waiting to be collected",
+    });
+  });
+
+  it("gives the privacy check no outcome when there was no answer to check", async () => {
+    const failed = {
+      ...exchange,
+      outcome: "failed",
+      failure: { stage: "answer_generation", message: "The model stopped." },
+      draftAnswer: null,
+      sharedAnswer: null,
+      sharedAt: null,
+      review: null,
+      reductions: [],
+    };
+    exchanges(failed);
+    record(failed, events.slice(0, 2));
+    await open();
+    await ui.act("audit-exchange-t1");
+    expect(steps()[1]).toMatchObject({ status: { kind: "failed" } });
+    expect(steps()[2]!.status).toBeUndefined();
+  });
+
   it("tells what stayed, what the check removed and what left", async () => {
     await open();
     await ui.act("audit-exchange-t1");
     const { page } = ui;
     expect(page.props.title).toBe("Shared with Desk helper, details removed");
     expect(ui.get("audit-question").props.text).toBe("When does the ferry leave?");
-    const groups = ui
-      .all()
-      .filter(({ kind }) => kind === "timelineItem")
-      .map(({ props }) => props.group);
-    expect([...new Set(groups)]).toEqual(["Asked", "Inside your library", "Left your library"]);
+    const items = steps();
+    expect(items.map(({ group, inside }) => [group, inside])).toEqual([
+      [undefined, undefined],
+      ["Your machine", true],
+      ["Your machine", true],
+      ["Left your machine", undefined],
+      ["Left your machine", undefined],
+    ]);
+    expect(items[2]).toMatchObject({
+      title: "Privacy check",
+      status: { kind: "ready", label: "Shared, details removed" },
+    });
     expect(ui.get("audit-comparison").props.lines).toMatchObject([
       { kind: "removed" },
       { kind: "added", spans: [{ text: "At noon" }, { text: ".", highlight: true }] },
@@ -483,7 +566,7 @@ describe("a direct session", () => {
     await ui.act("audit-direct-s1");
   });
 
-  it("lists its calls in order and reads a record only when it is opened", async () => {
+  it("lists its calls in order and shows a record when it is opened", async () => {
     const calls = ui.all().flatMap(({ name }) => (name?.startsWith("direct-call-") ? name : []));
     expect(calls).toEqual(["direct-call-k1", "direct-call-k2"]);
     expect(ui.get("direct-call-k2").props).toMatchObject({
@@ -493,11 +576,56 @@ describe("a direct session", () => {
     library.on("GET", "/admin/privacy/direct/events/k1", {
       event: { payload: { args: { q: "ferry" }, result: "timetable" } },
     });
+    expect(ui.text()).not.toContain("timetable");
     await ui.act("direct-raw-k1");
     expect(ui.text()).toContain("timetable");
+    const asked = library.to("GET", "/admin/privacy/direct/events/k1").length;
     await ui.act("direct-raw-k1");
     await ui.act("direct-raw-k1");
-    expect(library.to("GET", "/admin/privacy/direct/events/k1")).toHaveLength(1);
+    expect(library.to("GET", "/admin/privacy/direct/events/k1")).toHaveLength(asked);
+  });
+
+  it("reads the records of the first calls only, until another is opened", async () => {
+    app.nav.back();
+    const read = () =>
+      library.requests.filter(({ path }) => path.startsWith("/admin/privacy/direct/events/long"));
+    const calls = Array.from({ length: 30 }, (_, at) => call(`long${at}`, at, "ok"));
+    library.on("GET", "/admin/privacy/direct/sessions/s1/events", { events: calls });
+    for (const { id } of calls) {
+      library.on("GET", `/admin/privacy/direct/events/${id}`, {
+        event: { payload: { args: { query: "ferry" } } },
+      });
+    }
+    await ui.settle();
+    await ui.act("audit-direct-s1");
+    await vi.waitFor(() => expect(read()).toHaveLength(20));
+    await ui.act("direct-raw-long25");
+    await vi.waitFor(() => expect(read()).toHaveLength(21));
+  });
+
+  it("says what each call looked for and found, and claims nothing for a refused one", async () => {
+    app.nav.back();
+    const found = [{ documentId: "d1", title: "Budget notes" }, { documentId: "d2" }];
+    library.on("GET", "/admin/privacy/direct/events/k1", {
+      event: {
+        payload: { args: { query: "ferry" }, result: { kind: "search.results", results: found } },
+      },
+    });
+    library.on("GET", "/admin/privacy/direct/events/k2", {
+      event: { payload: { args: { query: "tides" }, outcome: "refused" } },
+    });
+    await ui.settle();
+    await ui.act("audit-direct-s1");
+    expect(ui.get("direct-call-k1").props).toMatchObject({
+      title: "Searched for “ferry”",
+      subtitle: "2 results",
+    });
+    expect(ui.get("direct-call-k2").props).toMatchObject({
+      title: "Search",
+      subtitle: "tides",
+      status: { kind: "off", label: "Refused" },
+    });
+    expect(ui.get("direct-delete").props.style).toBe("flat");
   });
 
   it("says when a record was too large to keep", async () => {

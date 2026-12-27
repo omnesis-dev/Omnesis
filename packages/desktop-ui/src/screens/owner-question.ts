@@ -2,13 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { friendlyDate } from "../app/friendly-date.js";
+import { friendlyDate, midSentence } from "../app/friendly-date.js";
 import { Screen } from "../app/navigator.js";
 import { plainFailure } from "../app/plain-failure.js";
 import { isAbort, query } from "../library/api.js";
 import { typedOwner, type OwnerChoice, type OwnerQuestion } from "../library/owner-question.js";
 import { ui, type Children, type UiNode } from "../runtime/element.js";
 import { openPerson } from "./links.js";
+import { avatar } from "./people/avatar.js";
 import type { App } from "../app/app.js";
 
 const SEARCH_DELAY_MS = 250;
@@ -46,6 +47,7 @@ export function ownerQuestionCard(app: App, question: OwnerQuestion): Children {
     {
       name: "owner-question",
       kind: "attention",
+      symbol: "person",
       title: candidate === undefined ? "Who are you in your library?" : `Is ${candidate} you?`,
       message:
         "Saying who you are lets Omnesis tell your own messages apart and answer questions about what you sent.",
@@ -191,11 +193,11 @@ export class OwnerChooserScreen extends Screen {
         title: candidate.canonicalName,
         subtitle: [
           count === 1 ? "1 document" : `${formats.number(count)} documents`,
-          seen && `last seen ${seen}`,
+          seen && `last seen ${midSentence(seen)}`,
         ]
           .filter(Boolean)
           .join(" · "),
-        icon: { symbol: "person" },
+        icon: avatar(candidate.canonicalName),
         disabled: this.#question.saving,
         onActivate: () => this.#app.run(this.#choose(candidate)),
       });

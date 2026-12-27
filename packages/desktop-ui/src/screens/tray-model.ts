@@ -20,6 +20,8 @@ export interface TrayFacts {
   /** Every enabled source has finished its last collection. */
   readonly synced: boolean;
   readonly items: number | undefined;
+  /** How many sources the library has, once it said so. */
+  readonly sources: number | "checking" | "failed";
   readonly enabled: number;
   /** Sources only this computer collects. */
   readonly own: number;
@@ -32,6 +34,7 @@ export interface TrayFacts {
 export const trayCommands = [
   "open",
   "status",
+  "sources",
   "ask",
   "search",
   "tell",
@@ -60,6 +63,7 @@ export function trayModel(facts: TrayFacts, words: Words, formats: Formats): Tra
     items: [
       { id: "open", title: "Open Omnesis" },
       { id: "status", title: label, disabled: target === undefined, sectionStart: true },
+      ...(open ? [{ id: "sources" as const, title: sourceSummary(facts, formats) }] : []),
       { id: "ask", title: "Ask Omnesis…", disabled: !open, sectionStart: true },
       { id: "search", title: "Search Anything…", disabled: !open },
       { id: "tell", title: "Tell Omnesis…", disabled: !open },
@@ -114,6 +118,14 @@ function status(
   if (facts.items === undefined) return plain("ready", summary);
   const noun = facts.items === 1 ? "item" : "items";
   return plain("ready", `${summary} · ${formats.number(facts.items)} ${noun}`);
+}
+
+function sourceSummary({ sources, enabled }: TrayFacts, formats: Formats): string {
+  if (sources === "checking") return "Checking sources…";
+  if (sources === "failed") return "Source count unavailable";
+  if (sources === 0) return "No sources added";
+  const count = sources === 1 ? "1 source" : `${formats.number(sources)} sources`;
+  return `${count} · ${formats.number(enabled)} enabled`;
 }
 
 /** Says what keeps running, because closing the application does not stop the library. */

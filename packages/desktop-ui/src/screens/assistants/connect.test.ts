@@ -59,12 +59,15 @@ async function openGuide(kind: AgentKind): Promise<void> {
   await ui.act("assistant-connect");
   await ui.act(`connect-assistant-${kind}`);
 }
-const waiting = (): void =>
+const waiting = (clientName: string): void =>
   void library.on("GET", "/portal/api/access/pending", {
-    pendingRequests: [{ id: "q1", clientName: "claude-code", expiresAt: soon }],
+    pendingRequests: [{ id: "q1", clientName, expiresAt: soon }],
   });
-async function openConnectionRequest(answer: object = found()): Promise<void> {
-  waiting();
+async function openConnectionRequest(
+  answer: object = found(),
+  clientName = "claude-code",
+): Promise<void> {
+  waiting(clientName);
   library.on("GET", REQUEST, answer).on("POST", DECISION, {});
   await open();
   await ui.act("approval-connection-q1");
@@ -78,6 +81,29 @@ describe("the steps to connect an assistant", () => {
     expect(ui.calls).toContainEqual({
       method: "copyText",
       params: { text: `claude mcp add --transport http --scope user omnesis ${MCP}` },
+    });
+  });
+
+  it("leads through ChatGPT’s own pages with the library’s address", async () => {
+    await openGuide("chatgpt");
+    expect(ui.get("copy-mcp-address").props.text).toBe(MCP);
+    const shown = ui.all().flatMap(({ name, props }) => name ?? (props.text as string) ?? []);
+    const at = (what: string) => shown.findIndex((item) => item.startsWith(what));
+    const order = [
+      "Open ChatGPT plugins",
+      "assistant-plugins-link",
+      "Name it Omnesis",
+      "copy-mcp-address",
+      "Select I understand",
+      "assistant-requirements-link",
+    ].map(at);
+    expect(order).not.toContain(-1);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    expect(ui.text()).not.toMatch(/\b[12]\. /);
+    await ui.act("assistant-plugins-link");
+    expect(ui.calls).toContainEqual({
+      method: "openUrl",
+      params: { url: "https://chatgpt.com/plugins" },
     });
   });
 
@@ -127,7 +153,7 @@ describe("the steps to connect an assistant", () => {
     await openGuide("claudeCode");
     library.on("GET", REQUEST, found());
     library.on("POST", LOOKUP, () => {
-      waiting();
+      waiting("claude-code");
       return found();
     });
     await ui.act("assistant-comparison-code", "change", " KQ7M-0O1I ");
@@ -307,7 +333,29 @@ describe("an assistant that asks to connect", () => {
     await vi.waitFor(() => expect(states()).toEqual(["done", "done", "done"]), {
       timeout: 20_000,
     });
+    expect(ui.get("assistant-connection-status").props.items).toMatchObject([
+      { title: "Permission saved" },
+      { title: "The assistant signed in" },
+      {
+        title: "It reached your library",
+        detail: expect.stringContaining("confirms a connection, not an answer"),
+      },
+    ]);
+    await ui.settle();
   }, 30_000);
+
+  it("says where ChatGPT keeps Omnesis once it may use the library", async () => {
+    await openConnectionRequest(found({ clientName: "ChatGPT" }), "ChatGPT");
+    await ui.act("connection-access", "change", "level:l2");
+    await ui.act("assistant-allow");
+    expect(ui.get("assistant-connection-status").props.items).toMatchObject([
+      { state: "done" },
+      { state: "active" },
+      { title: "Ask it something", detail: expect.stringContaining("mention @Omnesis") },
+    ]);
+    await ui.act("assistant-personal-plugins-link");
+    expect(ui.calls.at(-1)).toMatchObject({ method: "openUrl" });
+  });
 });
 
 describe("a security hold", () => {

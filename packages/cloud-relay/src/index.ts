@@ -78,6 +78,7 @@ export {
 export type { GatewayKeySessionOptions } from "./gateway-key-client.js";
 
 export {
+  connectPreferredGateway,
   directCandidateSchema,
   directCandidatesSchema,
   privateDirectAddress,

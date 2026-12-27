@@ -216,7 +216,7 @@ describe("Windows CI coverage", () => {
     const hermesSetup = job.steps.find(({ id }) => id === "hermes");
     expect(hermesSetup.if).toContain("!cancelled()");
     expect(hermesSetup.if).toContain("steps.native_bindings.outcome == 'success'");
-    for (const step of job.steps.filter(({ uses }) => uses))
+    for (const step of job.steps.filter(({ uses }) => uses && !uses.startsWith("./")))
       expect(step.uses).toMatch(/@[0-9a-f]{40}$/u);
     expect(job.steps.find(({ uses }) => uses?.startsWith("actions/checkout@")).with).toEqual({
       ref: "${{ github.sha }}",
@@ -266,7 +266,9 @@ describe("Windows CI coverage", () => {
     const config = workflow();
     expect(config.permissions).toEqual({ contents: "read" });
     expect(config.jobs.windows["runs-on"]).toBe("windows-latest");
-    for (const step of config.jobs.windows.steps.filter(({ uses }) => uses)) {
+    for (const step of config.jobs.windows.steps.filter(
+      ({ uses }) => uses && !uses.startsWith("./"),
+    )) {
       expect(step.uses).toMatch(/@[0-9a-f]{40}$/u);
     }
     const checkout = config.jobs.windows.steps.find(({ uses }) =>

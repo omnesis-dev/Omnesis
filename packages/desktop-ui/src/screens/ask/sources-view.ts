@@ -78,7 +78,7 @@ export function sourcesView(
             subtitle: record.title ? table : undefined,
             icon: source?.icon ?? { symbol: "database" },
             ...when,
-            ...(document ? { onActivate: () => openDocument(app, document) } : {}),
+            ...(document ? { onActivate: () => openDocument(app, document, record) } : {}),
           },
           record.keyFields?.map((field, index) =>
             ui.text({
@@ -104,12 +104,13 @@ export function sourcesView(
           title,
           icon: source?.icon ?? { symbol: "document" },
           ...when,
-          onActivate: () => openDocument(app, ref.documentId),
+          onActivate: () => openDocument(app, ref.documentId, ref),
           actions:
             original !== undefined &&
             ui.button({
               name: `chat-document-source-${item.key}`,
               title: source ? `Open in ${source.name}` : "Open the original",
+              tooltip: source ? `Open in ${source.name}` : "Open the original",
               symbol: "external",
               style: "flat",
               iconOnly: true,
