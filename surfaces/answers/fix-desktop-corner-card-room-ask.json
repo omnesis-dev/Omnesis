@@ -1,0 +1,8 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "portal": "Each of them replaces its list of conversations with the first page on every refresh, so one deleted elsewhere already leaves.",
+    "phones": "Each of them replaces its list of conversations with the first page on every refresh, so one deleted elsewhere already leaves.",
+    "macos": "Each of them replaces its list of conversations with the first page on every refresh, so one deleted elsewhere already leaves."
+  }
+}
