@@ -78,6 +78,16 @@ Running a retained version while a newer app remains installed leaves an explici
 installation prerequisite; login-item enabled status alone does not clear it.
 Actual signed handoff, Finder move/replacement/Trash and next-login behavior need
 packaged qualification; pure metadata and owned-process tests do not prove them.
+
+During startup, Setup retries unavailable checks for up to 15 seconds before
+showing a warning. Confirmed denials appear immediately. Sources needing Full
+Disk Access share a settings button while each source is checked separately.
+If an access check fails, **Setup → Give Access** still offers the settings
+declared by the local source. Return to Omnesis to recheck access.
+After a denied check becomes readable, the access page requests a sync once
+and offers **Retry sync** if the request fails. A readable check only confirms
+access. The **Sources** page reports collection progress.
+
 The source access coach asks only for descriptor-declared scopes. Opening System
 Settings or restarting collection never grants access, and a readable source root
 does not clear a retained error for an unreadable descendant.
