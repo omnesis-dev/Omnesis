@@ -20,12 +20,12 @@ final class DesktopSourceContentPassTests: XCTestCase {
         ]
         try await DrawnPage.answer(
             page(library), library.store, "source-read-again", press: "source-settings-read-again",
-            says: choices, answers: ["source-resync-from-scratch", "source-resync-cancel"]
+            says: choices, answers: ["source-read-again-from-scratch", "source-read-again-cancel"]
         )
         XCTAssertEqual(posts(library), [], "Choosing starts nothing, and Cancel is there")
         try await DrawnPage.answer(
             page(library), library.store, "source-read-again-pdfs", press: "source-settings-read-again",
-            says: ["Nothing is deleted."], answers: ["source-resync-pdfs", "source-resync-start"]
+            says: ["Nothing is deleted."], answers: ["source-read-again-pdfs", "source-read-again-start"]
         ) { !self.posts(library).isEmpty }
         let sent = try XCTUnwrap(library.fixture.requests.last { $0.httpMethod == "POST" })
         XCTAssertEqual(sent.url?.path, "/admin/sources/\(Self.id)/resync")

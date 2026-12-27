@@ -50,8 +50,8 @@ enum DesktopSourceResync: Hashable {
     /// Names one stable control per choice.
     var identifier: String {
         switch self {
-        case .everything(let mode): "source-resync-\(mode.rawValue)"
-        case .only(let content): "source-resync-\(content.rawValue)"
+        case .everything(let mode): "source-read-again-\(mode.rawValue)"
+        case .only(let content): "source-read-again-\(content.rawValue)"
         }
     }
 
@@ -89,14 +89,14 @@ struct DesktopSourceResyncSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                     .buttonStyle(DesktopButtonStyle()).keyboardShortcut(.cancelAction)
-                    .accessibilityIdentifier("source-resync-cancel")
+                    .accessibilityIdentifier("source-read-again-cancel")
                 if let selected {
                     Button(selected.deletes ? selected.title : PictureCopy.readAllConfirm, role: selected.deletes ? .destructive : nil) {
                         dismiss()
                         start(selected)
                     }
                     .buttonStyle(DesktopButtonStyle(primary: !selected.deletes))
-                    .accessibilityIdentifier("source-resync-start")
+                    .accessibilityIdentifier("source-read-again-start")
                 }
             }
         }
