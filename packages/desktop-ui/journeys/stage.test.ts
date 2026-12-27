@@ -24,6 +24,8 @@ class FakeApplication implements Input {
   readonly dead = new Set<string>();
   state = "normal";
   active = true;
+  /** When the title bar was clicked. */
+  readonly raised: number[] = [];
   scrolled = 0;
   /** How often someone looked at what is shown. */
   looks = 0;
@@ -78,7 +80,10 @@ class FakeApplication implements Input {
 
   async click(x: number, y: number): Promise<void> {
     await Promise.resolve();
-    if (y < BAR) this.active = true;
+    if (y < BAR) {
+      this.active = true;
+      this.raised.push(Date.now());
+    }
     const inside = ({ bounds }: { bounds?: SeenNode["bounds"] }): boolean =>
       bounds !== undefined &&
       x >= bounds.x &&
@@ -355,6 +360,16 @@ describe("the journey stage", () => {
     await stage.close();
     application.state = "maximized";
     await stage.returned();
+  });
+
+  it("never clicks the title bar twice as one double-click", async () => {
+    for (let turn = 0; turn < 2; turn++) {
+      application.state = "maximized";
+      application.active = false;
+      await stage.close();
+    }
+    const [first, second] = application.raised;
+    expect(second! - first!).toBeGreaterThan(500);
   });
 
   it("follows the notifications of the desktop around the window", async () => {

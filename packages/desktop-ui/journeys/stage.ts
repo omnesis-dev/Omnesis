@@ -16,6 +16,8 @@ const OPENINGS = 5;
 const SCROLLS = 25;
 /** A place in the title bar of a window that fills the screen, counted from the top. */
 const TITLE_BAR = 20;
+/** Two clicks on a title bar within the desktop's double-click time change the size of the window. */
+const DOUBLE_CLICK_MS = 1_000;
 /** A click this close to the window's end could land on the taskbar below it. */
 const EDGE = 16;
 /** How long a click may take to show that it did something. A computer can stall for some seconds. */
@@ -56,6 +58,9 @@ export class Stage {
   readonly #reactionMs: number;
   /** Clicks that worked, but took long to show it. */
   readonly slow: string[] = [];
+  #raisedAt = 0;
+  /** The size the window had when its owner last closed it. */
+  #closedAs = "not closed";
   #picture = 0;
   #ended = false;
 
@@ -103,12 +108,15 @@ export class Stage {
    * Keys go to the window in front. A desktop can keep a program it did not expect behind, and Windows
    * leaves no window in front once the icon's menu is gone. The owner then clicks the title bar.
    */
-  async #bringForward(): Promise<void> {
+  async #bringForward(): Promise<Snapshot["window"]> {
     const { window } = await this.#automation.snapshot();
-    if (!window.active)
+    if (!window.active) {
+      await delay(Math.max(0, this.#raisedAt + DOUBLE_CLICK_MS - Date.now()));
       await this.#input.click((window.screenWidth / 2) * window.scale, TITLE_BAR * window.scale);
-    await this.#until("The window is not in front.", ({ window }) =>
-      window.active ? true : undefined,
+      this.#raisedAt = Date.now();
+    }
+    return this.#until("The window is not in front.", ({ window }) =>
+      window.active ? window : undefined,
     );
   }
 
@@ -129,7 +137,7 @@ export class Stage {
 
   /** Closes the window as its owner does, which leaves the application running. */
   async close(): Promise<void> {
-    await this.#bringForward();
+    this.#closedAs = (await this.#bringForward()).state;
     await this.#input.press("alt+F4");
     await this.#until("The window stayed.", ({ window }) =>
       window.state === "hidden" ? true : undefined,
@@ -138,8 +146,9 @@ export class Stage {
 
   /** Waits until the closed window is back in front of its owner, over the whole screen as it was. */
   async returned(): Promise<void> {
-    await this.#until("The window did not come back as it was.", ({ window }) =>
-      window.state === "maximized" && window.active ? true : undefined,
+    await this.#until(
+      `The window did not come back as it was. It was ${this.#closedAs} when it closed.`,
+      ({ window }) => (window.state === "maximized" && window.active ? true : undefined),
     );
   }
 
@@ -508,7 +517,10 @@ export class Stage {
         const names = snapshot.nodes
           .filter((node) => shown(node, snapshot.nodes))
           .flatMap((node) => node.name ?? []);
-        throw new Error(`${failure} Shown: ${names.join(", ")}`);
+        const { state, active } = snapshot.window;
+        throw new Error(
+          `${failure} Window: ${state}${active ? "" : ", not in front"}. Shown: ${names.join(", ")}`,
+        );
       }
       await delay(LOOK_MS);
     }

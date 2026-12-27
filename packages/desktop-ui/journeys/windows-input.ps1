@@ -177,10 +177,11 @@ public static class Desk
         return false;
     }
 
+    // Null once the menu is gone.
     public static int[] EntryPlace(IntPtr menu, int item)
     {
         Area area;
-        if (!GetMenuItemRect(IntPtr.Zero, menu, (uint)item, out area)) throw new Win32Exception();
+        if (!GetMenuItemRect(IntPtr.Zero, menu, (uint)item, out area)) return null;
         return new[] { (area.Left + area.Right) / 2, (area.Top + area.Bottom) / 2 };
     }
 
@@ -234,8 +235,8 @@ function Select-Entry([string]$title) {
   for ($turn = 0; $turn -lt 5; $turn++) {
     $menu = [Desk]::OpenTrayMenu()
     $entry = Get-Entries $menu | Where-Object { $_.title -ceq $title -and $_.enabled } | Select-Object -First 1
-    if ($entry) {
-      $place = [Desk]::EntryPlace($menu, $entry.at)
+    $place = if ($entry) { [Desk]::EntryPlace($menu, $entry.at) }
+    if ($place) {
       # A menu that opens under a resting pointer waits for it to move.
       [Desk]::Move($place[0] - 8, $place[1])
       Start-Sleep -Milliseconds 30
