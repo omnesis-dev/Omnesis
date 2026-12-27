@@ -17,6 +17,20 @@ public struct DesktopConnection: Codable, Equatable, Sendable {
     /// the background service sends Safari captures to while no window is open.
     public let capture: CaptureRoute?
 
+    /// The first status can precede registration. Only fill missing IDs, never
+    /// substitute a credential, endpoint, capture route or already known ID.
+    public func completesRegistration(of previous: DesktopConnection) -> Bool {
+        guard self != previous, deviceId?.isEmpty != true, collectorDeviceId?.isEmpty != true else { return false }
+        return self == DesktopConnection(
+            url: previous.url,
+            token: previous.token,
+            deviceId: previous.deviceId ?? deviceId,
+            collectorDeviceId: previous.collectorDeviceId ?? collectorDeviceId,
+            certificatePEM: previous.certificatePEM,
+            capture: previous.capture
+        )
+    }
+
     public struct CaptureRoute: Codable, Equatable, Sendable {
         public let url: URL
         public let fingerprint: String

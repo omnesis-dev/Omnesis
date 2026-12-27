@@ -36,8 +36,7 @@ extension Journey {
         try see(result(written))
     }
 
-    /// Waits until the application knows this Mac's collector, which starts some time after the library
-    /// opened. The window starts over at that moment and closes the page that was open.
+    /// Waits for this Mac's collector to register and the setup checks to complete.
     func settle() throws {
         try open("devices")
         try see(text("This Mac"), within: Self.work)

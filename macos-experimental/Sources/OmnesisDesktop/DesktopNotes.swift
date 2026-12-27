@@ -91,13 +91,32 @@ final class DesktopNotesModel {
         NotesClient(baseURL: api.connection.url, token: api.connection.token, session: api.session)
     }
 
-    func load(context: DesktopAPIContext, refreshOlder: Bool = false) async {
+    /// A missing first page must offer a retry instead of leaving the composer above placeholders.
+    private static func firstPage(_ client: NotesClient, timeout: Duration) async throws -> NotesHistoryPage {
+        try await withThrowingTaskGroup(of: NotesHistoryPage.self) { group in
+            group.addTask { try await client.history() }
+            group.addTask {
+                try await Task.sleep(for: timeout)
+                throw URLError(.timedOut)
+            }
+            defer { group.cancelAll() }
+            guard let page = try await group.next() else { throw CancellationError() }
+            return page
+        }
+    }
+
+    func load(context: DesktopAPIContext, refreshOlder: Bool = false, firstPageTimeout: Duration = .seconds(12)) async {
         guard context.notes === self, context.isCurrent, !refreshing, !loadingMore else { return }
         refreshing = true
         defer { refreshing = false }
         let started = revision
         do {
-            var page = try await context.perform { try await Self.client($0).history() }
+            let awaitingFirstPage = !loaded || failure != nil
+            var page = try await context.perform { api in
+                let client = Self.client(api)
+                if awaitingFirstPage { return try await Self.firstPage(client, timeout: firstPageTimeout) }
+                return try await client.history()
+            }
             guard started == revision, context.isCurrent, !Task.isCancelled else { return }
             var entries = page.entries
             var seen = Set(entries.map(\.id))
@@ -127,7 +146,7 @@ final class DesktopNotesModel {
             notes = entries
             failure = nil
         } catch {
-            guard started == revision, context.isCurrent, !DesktopPlainFailure.isCancellation(error) else { return }
+            guard started == revision, context.isCurrent, !Task.isCancelled else { return }
             if notes.isEmpty { failure = DesktopPlainFailure.message(error, fallback: "Your notes could not be loaded.") }
         }
         loaded = true
@@ -286,7 +305,9 @@ struct DesktopNotesView: View {
         }
         .task(id: context?.id) {
             guard let context else { return }
-            await model.load(context: context, refreshOlder: true)
+            // The first read belongs to the library. Navigating away and back while it's
+            // in flight must not cancel it and leave the new view waiting for the next poll.
+            await context.run { scope in await model.load(context: scope, refreshOlder: true) }?.value
             while !Task.isCancelled, context.isCurrent {
                 do { try await Task.sleep(for: model.refreshInterval) } catch { break }
                 await model.load(context: context)
