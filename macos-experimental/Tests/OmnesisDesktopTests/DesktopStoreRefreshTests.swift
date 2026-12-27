@@ -126,6 +126,66 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertEqual(refreshes, 1, "An old library request cannot trigger recovery on a replacement library")
     }
 
+    func testRegistrationKeepsTheOpenPageAndDraftUntilTheCollectorChanges() throws {
+        let bridge = RuntimeBridge()
+        let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, nativeOwnerVerified: true)
+        let client = try api()
+        store.state = DesktopState(
+            phase: .ready, mode: "home", connection: client.connection, encrypted: true, installationId: "desktop-0000000000000001"
+        )
+        store.api = client
+        let context = try XCTUnwrap(store.apiContext)
+        let epoch = store.apiContextEpoch
+        let descriptor = try JSONDecoder().decode(DesktopDescriptor.self, from: Data(
+            #"{"id":"fixture","name":"Folder","description":"A test folder","hasAuthFlow":false,"hasDiscover":false}"#.utf8
+        ))
+        let flow = store.sourceDraft(descriptor, api: client)
+        flow.params["folder"] = "Unfinished folder"
+        context.notes.draft = "In progress"
+
+        func status(_ collector: String?) throws -> BridgeEnvelope {
+            var connection = ["url": "http://localhost", "token": "fixture-token", "deviceId": "app"]
+            connection["collectorDeviceId"] = collector
+            let result: [String: Any] = [
+                "phase": "ready", "mode": "home", "encrypted": true,
+                "installationId": "desktop-0000000000000001", "connection": connection,
+            ]
+            let data = try JSONSerialization.data(withJSONObject: ["version": 1, "ok": true, "result": result])
+            return try JSONDecoder().decode(BridgeEnvelope.self, from: data)
+        }
+
+        for collector in [nil, "first", "first"] {
+            try bridge.onEnvelope?(status(collector))
+            XCTAssertEqual(store.api?.connection.deviceId, "app")
+            XCTAssertEqual(store.api?.connection.collectorDeviceId, collector)
+            XCTAssertTrue(store.apiContext === context)
+            XCTAssertEqual(store.apiContextEpoch, epoch)
+            XCTAssertTrue(flow === store.sourceDraft(descriptor, api: client))
+            XCTAssertEqual(flow.params["folder"], "Unfinished folder")
+            XCTAssertEqual(context.notes.draft, "In progress")
+        }
+
+        store.state = try XCTUnwrap(status("replacement").result)
+        XCTAssertFalse(context.isCurrent)
+        XCTAssertTrue(context.notes.draft.isEmpty)
+        XCTAssertNil(store.api)
+    }
+
+    func testRegistrationCannotReplaceTransportOrAuthority() throws {
+        let before = try api().connection
+        let next = try api(collectorDeviceId: "fixture").connection
+        XCTAssertTrue(next.completesRegistration(of: before))
+        XCTAssertFalse(before.completesRegistration(of: next))
+        for (field, value) in [
+            ("token", "rotated-token"), ("url", "http://localhost:18000"), ("certificatePEM", "replacement"),
+        ] {
+            var properties = ["url": "http://localhost", "token": "fixture-token", "collectorDeviceId": "fixture"]
+            properties[field] = value
+            let changed = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: properties))
+            XCTAssertFalse(changed.completesRegistration(of: before))
+        }
+    }
+
     func testLaterNativeOwnerLossKeepsOnlyPreviouslyVerifiedSameLibraryReads() throws {
         let bridge = RuntimeBridge()
         let store = DesktopStore(
