@@ -51,13 +51,14 @@ export async function discoverDesktopHomes(
     { openBrowser: (url) => options.ui.openBrowser(url, options.signal) },
   );
   options.signal.throwIfAborted();
-  if (authorization.expiresAt * 1000 <= Date.now()) throw new Error("Account sign-in expired");
+  const expiresAt = authorization.expiresAt * 1000 - authorization.clockOffsetMs;
+  if (expiresAt <= Date.now()) throw new Error("Account sign-in expired");
   const homes = await (dependencies.list ?? listAccountGateways)({
     relay,
     token: authorization.discoveryToken,
     signal: options.signal,
   });
   options.signal.throwIfAborted();
-  if (authorization.expiresAt * 1000 <= Date.now()) throw new Error("Account sign-in expired");
+  if (expiresAt <= Date.now()) throw new Error("Account sign-in expired");
   return homes.length === 0 ? { kind: "no-home" } : { kind: "homes", homes };
 }

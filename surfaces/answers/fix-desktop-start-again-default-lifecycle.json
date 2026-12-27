@@ -1,0 +1,6 @@
+{
+  "journeys": ["lifecycle"],
+  "owed": {
+    "macos": "With Erase chosen, the removal page still warns that other devices wait until Omnesis is set up again (RemovalView.swift). They lose the library, and only a backup brings it back."
+  }
+}

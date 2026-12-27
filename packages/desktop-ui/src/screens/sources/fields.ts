@@ -43,6 +43,13 @@ export const settingShape = (field: SettingField): FieldShape => ({
 
 const isPath = ({ kind, entry }: FieldShape): boolean => kind === "path" || entry === "path";
 
+/** An example folder, written the way this computer writes it when it is the one that reads it. */
+function example(app: App, { field, local }: FieldOptions): string | undefined {
+  const text = field.placeholder ?? undefined;
+  const windows = local === true && app.hello.platform === "windows";
+  return windows && isPath(field) && text?.startsWith("~/") ? text.replaceAll("/", "\\") : text;
+}
+
 /** One field of any form a source declares: its settings, its sign-in questions, its import. */
 export function sourceField(app: App, options: FieldOptions): UiNode {
   const { name, field, value, onChange } = options;
@@ -85,7 +92,7 @@ export function sourceField(app: App, options: FieldOptions): UiNode {
     name,
     label: field.required === false ? `${label} (optional)` : label,
     value: String(value),
-    placeholder: field.placeholder ?? undefined,
+    placeholder: example(app, options),
     help: list ? (help ?? "One for each line.") : help,
     error: options.error,
     input: list

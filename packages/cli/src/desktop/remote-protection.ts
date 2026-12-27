@@ -19,13 +19,33 @@ const protectionSchema = z.object({
     atRest: z.enum(["encrypted", "unprotected", "unavailable"]),
   }),
 });
+/** The library gave no answer at all, which says nothing about how it is stored. */
+class SilentLibrary extends Error {
+  constructor(cause?: unknown) {
+    super("The protected home library did not answer", { cause });
+  }
+}
+/** What the paired transport answers in the library's place when it cannot reach it. */
+const UNREACHED = new Set([502, 503, 504]);
+
 /** The authenticated request stays on the independently approved, TLS-pinned paired transport. */
 export async function readDesktopRemoteProtection(
   transport: DesktopSessionTransport,
   pairing: DesktopPairing,
   signal: AbortSignal,
-  fetcher: typeof fetch = fetch,
+  fetcher?: typeof fetch,
 ): Promise<DesktopRemoteProtection> {
+  const protection = await askProtection(transport, pairing, signal, fetcher);
+  return protection === "silent" ? "unavailable" : protection;
+}
+
+/** `silent` when the library could not be asked, as opposed to an answer that proves nothing. */
+export async function askProtection(
+  transport: DesktopSessionTransport,
+  pairing: DesktopPairing,
+  signal: AbortSignal,
+  fetcher?: typeof fetch,
+): Promise<DesktopRemoteProtection | "silent"> {
   signal.throwIfAborted();
   const base = pairedBase(transport);
   try {
@@ -35,8 +55,10 @@ export async function readDesktopRemoteProtection(
     );
     return result.success ? result.data.storageProtection.atRest : "unavailable";
   } catch (error) {
-    if (signal.aborted || ownedProcessCleanupReceipt(error) !== undefined) throw error;
-    return "unavailable";
+    const silent = error instanceof SilentLibrary;
+    const reason = silent ? (error.cause ?? error) : error;
+    if (signal.aborted || ownedProcessCleanupReceipt(reason) !== undefined) throw reason;
+    return silent ? "silent" : "unavailable";
   }
 }
 
@@ -58,9 +80,12 @@ async function requestPaired(
     redirect: "error",
     headers: { authorization: `Bearer ${pairing.token}` },
     signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+  }).catch((cause: unknown) => {
+    throw new SilentLibrary(cause);
   });
   if (!response.ok || !response.body) {
     await response.body?.cancel();
+    if (UNREACHED.has(response.status)) throw new SilentLibrary();
     throw new Error("The protected home library is unavailable");
   }
   const reader = response.body.getReader(),
@@ -69,7 +94,9 @@ async function requestPaired(
   try {
     for (;;) {
       signal.throwIfAborted();
-      const next = await reader.read();
+      const next = await reader.read().catch((cause: unknown) => {
+        throw new SilentLibrary(cause);
+      });
       if (next.done) break;
       bytes += next.value.byteLength;
       if (bytes > 65_536) throw new Error("The home protection response is too large");
@@ -121,6 +148,24 @@ export async function probeDesktopRemoteProtection(
   }
 }
 
+/**
+ * Resolves once the library is no longer known to be encrypted. An answer that says anything else
+ * counts at once. Silence is asked about again first: a request lost on the way must not stop the
+ * collector, which can send nothing either while its library is silent.
+ */
+export async function untilProtectionLost(
+  ask: () => Promise<DesktopRemoteProtection | "silent">,
+  pause: (ms: number) => Promise<unknown>,
+): Promise<void> {
+  for (let silences = 0; silences < 3;) {
+    await pause(silences === 0 ? 5_000 : 1_000);
+    const protection = await ask();
+    if (protection === "silent") silences++;
+    else if (protection === "encrypted") silences = 0;
+    else return;
+  }
+}
+
 /** A lost proof stops collection; reconnect admission must obtain fresh evidence before another child starts. */
 export async function watchDesktopRemoteProtection(
   profile: DesktopProfile,
@@ -129,14 +174,10 @@ export async function watchDesktopRemoteProtection(
   const connection = await openCollectorProtection(profile, signal);
   if (!connection) return;
   try {
-    while (!signal.aborted) {
-      await delay(5_000, undefined, { signal });
-      if (
-        (await readDesktopRemoteProtection(connection.transport, connection.pairing, signal)) !==
-        "encrypted"
-      )
-        return;
-    }
+    await untilProtectionLost(
+      () => askProtection(connection.transport, connection.pairing, signal),
+      (ms) => delay(ms, undefined, { signal }),
+    );
   } finally {
     await connection.transport.close();
   }

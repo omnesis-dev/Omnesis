@@ -2,7 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, test, vi } from "vitest";
-import { readDesktopRemoteProtection } from "./remote-protection.js";
+import {
+  askProtection,
+  readDesktopRemoteProtection,
+  untilProtectionLost,
+} from "./remote-protection.js";
 import type { DesktopPairing } from "./enrollment.js";
 const pairing: DesktopPairing = {
   kind: "collector",
@@ -72,4 +76,40 @@ test("offline or refused requests fail closed and cancellation cannot yield stal
     ),
   ).rejects.toThrow("paired transport");
   expect(fetcher).toHaveBeenCalledOnce();
+});
+
+/** Answers in turn, and says how long the watch paused before each question. */
+async function watch(...answers: Awaited<ReturnType<Parameters<typeof untilProtectionLost>[0]>>[]) {
+  const pauses: number[] = [];
+  const left = [...answers];
+  await untilProtectionLost(
+    async () => left.shift()!,
+    async (ms) => pauses.push(ms),
+  );
+  return { pauses, left };
+}
+
+test("a request lost on the way is asked again and does not end the proof", async () => {
+  const { pauses, left } = await watch("encrypted", "silent", "silent", "encrypted", "unprotected");
+  expect(left).toEqual([]);
+  expect(pauses).toEqual([5_000, 5_000, 1_000, 1_000, 5_000]);
+});
+
+test("an answer that is not encrypted ends the proof at once, and so does lasting silence", async () => {
+  expect((await watch("unprotected", "encrypted")).left).toEqual(["encrypted"]);
+  expect((await watch("unavailable", "encrypted")).left).toEqual(["encrypted"]);
+  expect((await watch("silent", "silent", "silent", "encrypted")).left).toEqual(["encrypted"]);
+});
+
+test("only a library that could not be asked is silent; a refusal is an answer", async () => {
+  const cut = new ReadableStream({ pull: (stream) => stream.error(new Error("invented-cut")) });
+  for (const [answer, expected] of [
+    [() => Promise.reject(new Error("invented-offline")), "silent"],
+    [() => Promise.resolve(new Response("", { status: 502 })), "silent"],
+    [() => Promise.resolve(new Response(cut)), "silent"],
+    [() => Promise.resolve(new Response("", { status: 401 })), "unavailable"],
+    [() => Promise.resolve(new Response("not json")), "unavailable"],
+  ] as const) {
+    expect(await askProtection(transport, pairing, signal(), answer)).toBe(expected);
+  }
 });

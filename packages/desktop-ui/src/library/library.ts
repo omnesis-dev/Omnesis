@@ -50,6 +50,8 @@ export const deviceRow = z.looseObject({
   pairedAt: z.number().nullish(),
   revokedAt: z.number().nullish(),
   needsPairing: z.boolean().nullish(),
+  /** Null until the device has opened its connection and said what it can do. */
+  protocolVersion: z.number().nullish(),
   capabilities: z.looseObject({ sourceSettings: z.boolean().nullish() }).nullish().catch(null),
 });
 export type DeviceRow = z.infer<typeof deviceRow>;

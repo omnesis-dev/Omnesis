@@ -1,6 +1,0 @@
-{
-  "journeys": ["lifecycle/updates"],
-  "notNeeded": {
-    "macos": "The shared application could start several update checks at once, one for each change of the session. In the Mac app a check starts only when no request is pending (requests.canPoll in DesktopStore.swift, considerScheduledCheck)."
-  }
-}

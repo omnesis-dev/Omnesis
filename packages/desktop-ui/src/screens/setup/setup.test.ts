@@ -192,6 +192,32 @@ describe("setup", () => {
     expect(ui.find("runtime-error")).toBeUndefined();
   });
 
+  it("keeps saying why a refused sign-in ended above the choice it was started from", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    await ui.act("find-library");
+    const message = "Your account could not connect. Check your internet connection and try again.";
+    lifecycle.answers.set("connect", () => ({ phase: "error", message }));
+    await ui.act("join-sign-in");
+    await ui.settle();
+    expect(ui.get("runtime-error").props.title).toBe(message);
+    expect(ui.get("join-choice")).toBeDefined();
+    lifecycle.answers.set("connect", () => new Promise(() => {}));
+    await ui.act("join-sign-in");
+    expect(ui.find("runtime-error")).toBeUndefined();
+  });
+
+  it("keeps saying why an account was refused above the form", async () => {
+    const { ui, lifecycle } = await open(accountRequired);
+    await ui.act("account-terms", "change", true);
+    const message = "That invitation code was not accepted. Check the code and try again.";
+    lifecycle.answers.set("connect", () => ({ phase: "error", message }));
+    await ui.act("connect-account");
+    await ui.settle();
+    expect(ui.get("runtime-error").props.title).toBe(message);
+    expect(ui.get("account-terms").props.value).toBe(true);
+    expect(ui.get("connect-account").props.disabled).toBe(false);
+  });
+
   it("offers to create a library when the account has none", async () => {
     const { ui, lifecycle } = await open({
       phase: "chooseHome",
