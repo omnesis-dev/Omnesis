@@ -42,6 +42,8 @@ import { installFindBackground } from "./find-background.js";
 import { installOmniboxBackground } from "./omnibox-background.js";
 import { installNotesBackground } from "./notes-background.js";
 import { installSignInBackground } from "./sign-in-background.js";
+import { GATEWAY_ROUTE_KEY, GatewayRoute } from "./gateway-route.js";
+import { loadPairing } from "./pairing-record.js";
 import { PAIRING_ATTEMPT_KEY, resolvePairingAttempt } from "./pairing-attempt.js";
 import {
   chromeLocalStore,
@@ -174,22 +176,44 @@ function serializePairingWork<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * A `FetchLike` over the real `fetch` that omits the body for GET requests —
+ * A `FetchLike` over a real `fetch` that omits the body for GET requests —
  * the push module's `FetchLike` types `body` as a required string, but a real
  * GET (the capture-policy read) must not carry one.
  */
-const realFetch: FetchLike = (input, init) => {
-  const hasBody = init.method !== "GET" && init.method !== "HEAD" && init.body !== "";
-  return fetch(input, {
-    method: init.method,
-    // A browser's paired credential must never borrow a logged-in portal session.
-    credentials: "omit",
-    headers: init.headers,
-    ...(hasBody ? { body: init.body } : {}),
-    ...(init.signal ? { signal: init.signal } : {}),
-    ...(init.redirect ? { redirect: init.redirect } : {}),
-  }) as unknown as Promise<FetchLikeResponse>;
-};
+function fetchLikeOver(send: (input: string, init: RequestInit) => Promise<Response>): FetchLike {
+  return (input, init) => {
+    const hasBody = init.method !== "GET" && init.method !== "HEAD" && init.body !== "";
+    return send(input, {
+      method: init.method,
+      // A browser's paired credential must never borrow a logged-in portal session.
+      credentials: "omit",
+      headers: init.headers,
+      ...(hasBody ? { body: init.body } : {}),
+      ...(init.signal ? { signal: init.signal } : {}),
+      ...(init.redirect ? { redirect: init.redirect } : {}),
+    }) as unknown as Promise<FetchLikeResponse>;
+  };
+}
+const realFetch = fetchLikeOver((input, init) => fetch(input, init));
+
+/**
+ * The one way requests reach the paired gateway, at whichever of its addresses
+ * is in use. Pairing alone uses {@link realFetch}: a code is redeemed at the
+ * address the user entered and nowhere else.
+ */
+const gatewayRoute = new GatewayRoute({
+  pairing: loadPairing,
+  read: async () => (await chrome.storage.local.get(GATEWAY_ROUTE_KEY))[GATEWAY_ROUTE_KEY],
+  write: (record) =>
+    record === null
+      ? chrome.storage.local.remove(GATEWAY_ROUTE_KEY)
+      : chrome.storage.local.set({ [GATEWAY_ROUTE_KEY]: record }),
+  fetch: (input, init) => fetch(input, init),
+  // Chrome host match patterns cover every port of a host.
+  permitted: (origin) =>
+    chrome.permissions.contains({ origins: [`https://${new URL(origin).hostname}/*`] }),
+});
+const routedFetch = fetchLikeOver(gatewayRoute.fetch);
 
 async function buildClient(): Promise<PushClient | null> {
   const config = await loadConfig();
@@ -198,7 +222,7 @@ async function buildClient(): Promise<PushClient | null> {
   return new PushClient({
     gatewayUrl: config.gatewayUrl,
     token: config.token,
-    fetch: realFetch,
+    fetch: routedFetch,
     store: chromeLocalStore,
     // One request per event bounds how long network work can delay a fresh
     // capture acknowledgement on the shared durable-queue lane.
@@ -232,7 +256,7 @@ const LEGACY_DENYLIST_KEY = "omnesis.capture.denylist.v1";
 const LEGACY_PAUSE_KEY = "omnesis.capture.pause.v1";
 
 function policyClient(config: ExtensionConfig): CapturePolicyClient {
-  return new CapturePolicyClient(config.gatewayUrl, config.token, realFetch);
+  return new CapturePolicyClient(config.gatewayUrl, config.token, routedFetch);
 }
 
 async function requirePairedConfig(): Promise<ExtensionConfig> {
@@ -241,14 +265,6 @@ async function requirePairedConfig(): Promise<ExtensionConfig> {
     throw new Error("Pair this browser before changing its capture settings");
   }
   return config;
-}
-
-function gatewayHostOf(config: ExtensionConfig): string {
-  try {
-    return new URL(config.gatewayUrl).hostname;
-  } catch {
-    return "";
-  }
 }
 
 /**
@@ -288,6 +304,7 @@ function refreshPolicy(
     try {
       const editsBefore = adoptedEdits;
       const policy = await policyClient(config).read();
+      await learnAddresses(config, policy);
       const current = await loadConfig();
       if (!current || `${current.gatewayUrl}\0${current.deviceId}` !== pairing) return fallback;
       // An edit adopted while this read was out holds settings at least as new.
@@ -306,10 +323,17 @@ function refreshPolicy(
   return promise;
 }
 
+/** Take the gateway's addresses from a policy, and let the portal on each of them reach the extension. */
+async function learnAddresses(config: ExtensionConfig, policy: WebCapturePolicy): Promise<void> {
+  await gatewayRoute.learn(config, policy);
+  runEvent(signInBackground.sync());
+}
+
 /** Replace the copy with the policy a gateway edit just returned. */
-function adoptPolicy(policy: WebCapturePolicy): Promise<void> {
+async function adoptPolicy(config: ExtensionConfig, policy: WebCapturePolicy): Promise<void> {
   adoptedEdits += 1;
-  return writeCachedPolicy(chromeLocalStore, policy, Date.now());
+  await learnAddresses(config, policy);
+  await writeCachedPolicy(chromeLocalStore, policy, Date.now());
 }
 
 /** Answer a page's "may I capture this URL?" probe from the policy. */
@@ -321,7 +345,7 @@ async function judgeEligibility(url: string): Promise<CaptureEligibilityResponse
   const policy = await currentPolicy();
   if (!policy) return { eligible: false, reason: "no-policy", skipPasswordForms: true };
   const verdict = judgeCaptureUrl(policy, url, {
-    gatewayHost: gatewayHostOf(config),
+    gatewayHosts: await gatewayRoute.hosts(),
     now: Date.now(),
   });
   const skipPasswordForms = policy.rules.skipPasswordForms;
@@ -359,7 +383,7 @@ async function migrateLegacyCaptureSettings(): Promise<void> {
       throw error;
     }
   }
-  if (policy) await adoptPolicy(policy);
+  if (policy) await adoptPolicy(config, policy);
   await chrome.storage.local.remove([LEGACY_DENYLIST_KEY, LEGACY_PAUSE_KEY]);
 }
 
@@ -511,7 +535,7 @@ const screenshots = createScreenshotScheduler({
       const policy = await currentPolicy();
       if (!policy || !screenshotsEnabled(policy)) return false;
       const verdict = judgeCaptureUrl(policy, request.normalizedUrl, {
-        gatewayHost: gatewayHostOf(config),
+        gatewayHosts: await gatewayRoute.hosts(),
         now: Date.now(),
         externalId: request.externalId,
       });
@@ -584,7 +608,7 @@ async function handleCapture(
     }
     const externalId = await hashText(emission.normalizedUrl);
     const verdict = judgeCaptureUrl(policy, emission.normalizedUrl, {
-      gatewayHost: gatewayHostOf(config),
+      gatewayHosts: await gatewayRoute.hosts(),
       now: Date.now(),
       externalId,
     });
@@ -679,10 +703,11 @@ async function handlePauseMessage(
   msg: Extract<PopupToSwMessage, { type: "resume" | "set-pause" }>,
 ): Promise<void> {
   await serializeQueueWork(async () => {
-    const client = policyClient(await requirePairedConfig());
+    const config = await requirePairedConfig();
+    const client = policyClient(config);
     const policy =
       msg.type === "set-pause" ? await client.setPause(msg.until) : await client.clearPause();
-    await adoptPolicy(policy);
+    await adoptPolicy(config, policy);
     await refreshBadge();
   });
 }
@@ -700,6 +725,7 @@ async function handleCheckNow(): Promise<void> {
   // is suspended. Reconcile explicitly so Repair has one service-worker-owned
   // path for permission state and dynamic content-script registration.
   await reconcilePermissionWork(permissionCoordinator.reconcile());
+  runEvent(gatewayRoute.goBack({ now: true }));
   // Reachability has no queue mutation and must never sit ahead of a capture
   // waiting to become durable. Build the client inside the probe lane so a
   // pairing transition queued ahead of us cannot leave this check using an old
@@ -723,7 +749,7 @@ async function handleCheckNow(): Promise<void> {
 async function refreshGatewayVersion(): Promise<void> {
   const config = await loadConfig();
   if (!config) return;
-  const version = await readGatewayVersion(config.gatewayUrl, realFetch);
+  const version = await readGatewayVersion(config.gatewayUrl, routedFetch);
   if (version === null || version === config.gatewayVersion) return;
   await serializePairingWork(async () => {
     try {
@@ -843,6 +869,7 @@ function handlePairingState(
               signInBackground.clear(),
             ]);
             await clearConfig();
+            await gatewayRoute.clear();
             await clearPushQueue(chromeLocalStore);
             await clearPushObservability(chromeLocalStore);
             await clearPendingHandoffs(chrome.storage.local);
@@ -867,6 +894,7 @@ function handlePairingState(
             signInBackground.clear(),
           ]);
           await clearConfig();
+          await gatewayRoute.clear();
           await clearPushQueue(chromeLocalStore);
           await clearPushObservability(chromeLocalStore);
           await clearPushServerState(chromeLocalStore);
@@ -927,15 +955,16 @@ function mutateExclusions(
   msg: Extract<OptionsToSwMessage, { type: "add-excluded-domain" | "remove-excluded-domain" }>,
 ): Promise<{ purged: number }> {
   return serializeQueueWork(async () => {
-    const client = policyClient(await requirePairedConfig());
+    const config = await requirePairedConfig();
+    const client = policyClient(config);
     if (msg.type === "add-excluded-domain") {
       const domain = normalizeCaptureDomain(msg.input);
       if (!domain) throw new Error("Not a valid domain");
       const { policy, purged } = await client.addExcludedDomain(domain, msg.purge === true);
-      await adoptPolicy(policy);
+      await adoptPolicy(config, policy);
       return { purged };
     }
-    await adoptPolicy(await client.removeExcludedDomain(msg.domain));
+    await adoptPolicy(config, await client.removeExcludedDomain(msg.domain));
     return { purged: 0 };
   });
 }
@@ -943,8 +972,9 @@ function mutateExclusions(
 /** Switch page screenshots for every paired browser and adopt the policy the gateway returns. */
 function setScreenshots(enabled: boolean): Promise<void> {
   return serializeQueueWork(async () => {
-    const client = policyClient(await requirePairedConfig());
-    await adoptPolicy(await client.setScreenshots(enabled));
+    const config = await requirePairedConfig();
+    const client = policyClient(config);
+    await adoptPolicy(config, await client.setScreenshots(enabled));
   });
 }
 
@@ -967,6 +997,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     runEvent(
       (async () => {
         try {
+          runEvent(gatewayRoute.goBack());
           // A stale settings copy is refreshed on the drain cadence, so an
           // exclusion or pause made in another browser reaches this one.
           await currentPolicy();
@@ -1030,6 +1061,9 @@ chrome.tabs?.onRemoved?.addListener((tabId) => {
   runEvent(screenshots.closed(tabId));
   runEvent(signInBackground.tabClosed(tabId));
 });
+
+// A network that just came up may be the one a better address is on.
+globalThis.addEventListener?.("online", () => runEvent(gatewayRoute.goBack({ now: true })));
 
 chrome.permissions.onAdded.addListener((permissions) => {
   runEvent(reconcilePermissionWork(permissionCoordinator.handleAdded(permissions)));
@@ -1107,10 +1141,13 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
 });
 runEvent(refreshBadge());
 
-const notesBackground = installNotesBackground();
-const findBackground = installFindBackground();
+const notesBackground = installNotesBackground(gatewayRoute.fetch);
+const findBackground = installFindBackground(gatewayRoute.fetch);
 const omniboxBackground = installOmniboxBackground(findBackground);
 
-const notesEditBackground = installNotesEditBackground(findBackground.ensureRead);
-const signInBackground = installSignInBackground();
+const notesEditBackground = installNotesEditBackground(
+  findBackground.ensureRead,
+  gatewayRoute.fetch,
+);
+const signInBackground = installSignInBackground(() => gatewayRoute.origins());
 runEvent(pairingReady.then(() => signInBackground.sync()));

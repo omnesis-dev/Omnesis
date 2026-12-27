@@ -64,7 +64,7 @@ describe("pause", () => {
 describe("skipped path segments", () => {
   const at = (path: string) =>
     judgeCaptureUrl(policy(), `https://shop.example.org${path}`, {
-      gatewayHost: "omnesis.example.net",
+      gatewayHosts: ["omnesis.example.net"],
       now: NOW,
     }).allowed;
   it("match whole segments only, case-insensitively, after decoding", () => {
@@ -97,7 +97,7 @@ describe("pathIsSecretLink", () => {
 });
 
 describe("judgeCaptureUrl", () => {
-  const context = { gatewayHost: "gateway.example.ts.net", now: NOW };
+  const context = { gatewayHosts: ["gateway.example.ts.net"], now: NOW };
 
   it("allows an ordinary page under an empty policy", () => {
     expect(judgeCaptureUrl(policy(), "https://blog.example.org/post/1", context)).toEqual({
@@ -473,7 +473,7 @@ const CREDENTIAL_PAGES = [
 ];
 
 describe("the path corpus", () => {
-  const context = { gatewayHost: "omnesis.example.net", now: NOW };
+  const context = { gatewayHosts: ["omnesis.example.net"], now: NOW };
   it.each(ORDINARY_PAGES)("captures the ordinary page %s", (url) => {
     expect(judgeCaptureUrl(policy(), url, context)).toEqual({ allowed: true });
   });

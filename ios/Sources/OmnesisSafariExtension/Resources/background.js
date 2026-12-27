@@ -13,6 +13,30 @@
   }
 
   // ../packages/providers/web/src/capture-policy.ts
+  var MAX_GATEWAY_ADDRESSES = 8;
+  function gatewayAddressesOf(policy) {
+    const listed = policy.gatewayAddresses;
+    if (!Array.isArray(listed)) return [];
+    const found = /* @__PURE__ */ new Map();
+    for (const entry of listed) {
+      if (typeof entry !== "object" || entry === null) continue;
+      const { origin, via } = entry;
+      if (typeof origin !== "string" || via !== "direct" && via !== "relay") continue;
+      if (!isNamedHttpsOrigin(origin) || found.has(origin)) continue;
+      found.set(origin, { origin, via });
+      if (found.size === MAX_GATEWAY_ADDRESSES) break;
+    }
+    return [...found.values()];
+  }
+  function isNamedHttpsOrigin(origin) {
+    try {
+      const url = new URL(origin);
+      const host = url.hostname;
+      return url.protocol === "https:" && url.origin === origin && /^[a-z0-9.-]+$/.test(host) && host.includes(".") && !/^[\d.]+$/.test(host) && !host.endsWith(".localhost");
+    } catch {
+      return false;
+    }
+  }
   function screenshotsEnabled(policy) {
     return policy.screenshots?.enabled === true && policy.screenshots.available !== false;
   }
@@ -300,7 +324,11 @@
       return { allowed: false, reason: "invalid-url" };
     }
     const host = comparableHost(parsed.hostname);
-    if (hostIsOwned(host, [context.gatewayHost])) return { allowed: false, reason: "gateway-host" };
+    const gatewayHosts = [
+      ...context.gatewayHosts,
+      ...gatewayAddressesOf(policy).map(({ origin }) => new URL(origin).hostname)
+    ];
+    if (hostIsOwned(host, gatewayHosts)) return { allowed: false, reason: "gateway-host" };
     if (hostIsOwned(host, policy.excludedDomains)) {
       return { allowed: false, reason: "excluded-domain" };
     }
@@ -2452,7 +2480,7 @@
       const policy = await currentPolicy();
       if (!policy) return { eligible: false, reason: "no-policy", skipPasswordForms: true };
       const verdict = judgeCaptureUrl(policy, url, {
-        gatewayHost: await loadGatewayHost(),
+        gatewayHosts: [await loadGatewayHost()],
         now: now()
       });
       const skipPasswordForms = policy.rules.skipPasswordForms;
@@ -2485,7 +2513,7 @@
         }
         const externalId = await hashText(emission.normalizedUrl);
         const verdict = judgeCaptureUrl(policy, emission.normalizedUrl, {
-          gatewayHost: await loadGatewayHost(),
+          gatewayHosts: [await loadGatewayHost()],
           now: now(),
           externalId
         });
@@ -2546,7 +2574,7 @@
         const policy = await currentPolicy();
         if (!policy || !screenshotsEnabled(policy)) return false;
         const verdict = judgeCaptureUrl(policy, request.normalizedUrl, {
-          gatewayHost: await loadGatewayHost(),
+          gatewayHosts: [await loadGatewayHost()],
           now: now(),
           externalId: request.externalId
         });

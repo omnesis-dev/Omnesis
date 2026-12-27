@@ -15,9 +15,10 @@ import {
 
 import { NOTES_EDIT_STATE_KEY, NOTES_PAGE_KEY } from "./notes-edit-service.js";
 import { NOTES_TOKEN_KEY } from "./notes-credential.js";
+import type { GatewayRoute } from "./gateway-route.js";
 
 /** Only extension-owned surfaces may invoke this worker's create-only notes credential. */
-export function installNotesBackground(): {
+export function installNotesBackground(gatewayFetch: GatewayRoute["fetch"]): {
   clear(): Promise<void>;
   message(
     message: unknown,
@@ -60,7 +61,7 @@ export function installNotesBackground(): {
         });
       }
     },
-    fetch: (input, init) => fetch(input, init),
+    fetch: gatewayFetch,
   });
   const detached = (task: Promise<unknown>): void => {
     void task.catch(() => undefined);

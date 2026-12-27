@@ -8,6 +8,7 @@ import type { CaptureStatus } from "./status.js";
 function status(over: Partial<CaptureStatus>): CaptureStatus {
   return {
     paired: true,
+    viaRelay: false,
     gatewayUrl: "https://gateway.example.com",
     gatewayVersion: null,
     extensionVersion: null,

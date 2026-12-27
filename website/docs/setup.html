@@ -1520,6 +1520,19 @@ omnesis.example.com {
           <em>Grant HTTPS page access</em>, then reload open pages. Unpairing removes both the
           extension's token and its page access.
         </p>
+        <p id="browser-extension-addresses">
+          <strong>When the gateway has several addresses.</strong> The extension learns the
+          gateway's other addresses from the gateway: a Tailscale name, or the address on the
+          Omnesis relay. That includes one the gateway gets long after the browser was paired, so
+          there is nothing to pair again. When the address in use cannot be reached, the extension
+          moves to one that answers, and it goes back once a better one answers again: a direct
+          address before the relay, and the address you paired with first. The popup then shows the
+          address you paired with, followed by <em>through the Omnesis relay</em> while the relay
+          carries the connection. It uses only addresses the gateway itself lists and whose
+          certificate Chrome trusts, and never captures the portal at any of them. An address the
+          gateway gets while the browser cannot reach it at all is learned the next time it can, and
+          one the gateway stops listing remains a fallback for a day.
+        </p>
         <p>
           <strong>When the gateway is unreachable.</strong> Pages waiting to upload survive browser
           restarts and are retried automatically, within a fixed amount of local storage. If a long

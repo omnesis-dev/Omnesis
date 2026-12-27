@@ -16,6 +16,7 @@ import {
   PERMISSION_RECONCILE_ALARM,
   RETRY_DRAIN_ALARM,
 } from "./alarm-names.js";
+import { GATEWAY_ROUTE_KEY } from "./gateway-route.js";
 import { capturePairingId } from "./handoff-storage.js";
 import { PAIRING_ATTEMPT_KEY } from "./pairing-attempt.js";
 import { PAIRING_KEY, PROFILE_LABEL_KEY } from "./storage.js";
@@ -2727,5 +2728,141 @@ describe("MV3 background page screenshots", () => {
       policy: WebCapturePolicy;
     };
     expect(cached.policy.screenshots).toEqual({ enabled: true });
+  });
+});
+
+describe("a gateway with more than one address", () => {
+  const PAIRED = "https://gateway.example.com";
+  const RELAY = "https://g-example.relay.example.com";
+  const LISTED = [
+    { origin: PAIRED, via: "direct" as const },
+    { origin: RELAY, via: "relay" as const },
+  ];
+  const popup = popupSender;
+
+  /** Both addresses reach one gateway; a request to an address that is down gets no connection. */
+  function gateway() {
+    const state = {
+      down: new Set<string>(),
+      listed: LISTED as WebCapturePolicy["gatewayAddresses"],
+      health: { status: "ok", version: "9.8.7" } as Record<string, unknown>,
+    };
+    const pages: Array<{ origin: string; body: string }> = [];
+    const paths: string[] = [];
+    const send = vi.fn(async (input: string, init: RequestInit = {}) => {
+      const { origin, pathname } = new URL(input);
+      if (state.down.has(origin)) throw new TypeError("Failed to fetch");
+      paths.push(`${origin}${pathname}`);
+      if (pathname === "/health") return Response.json(state.health);
+      if (pathname === "/web-capture-policy") {
+        return Response.json(policyBody({ gatewayAddresses: state.listed }));
+      }
+      const body = typeof init.body === "string" ? init.body : "";
+      const { documents } = JSON.parse(body || "{}") as { documents?: unknown[] };
+      if (documents?.length) pages.push({ origin, body });
+      return Response.json({ ingested: documents?.length ?? 0, deleted: 0 });
+    });
+    return { state, pages, paths, fetch: send as unknown as typeof fetch };
+  }
+
+  const page = (normalizedUrl: string): CaptureEmission => ({
+    kind: "re-extract",
+    normalizedUrl,
+    title: "Example",
+    text: `Fictional text of ${normalizedUrl}`,
+    contentHash: TEST_CONTENT_HASH,
+    visitedAt: "2026-01-01T00:00:00.000Z",
+    dwellMs: 5_000,
+    contentChanged: true,
+  });
+  const read = async (listener: MessageListener, url: string) =>
+    sendMessage(listener, await boundCapture(page(url)), {
+      id: "extension-test",
+      tab: { id: 7, url },
+    });
+
+  it("an install paired before addresses were known learns them and keeps its pairing", async () => {
+    const fake = gateway();
+    fake.state.health = {
+      ...fake.state.health,
+      experimental: true,
+      capabilities: { browserNotes: { min: 1, max: 1 }, browserFeatures: { min: 1, max: 1 } },
+    };
+    const pairing = `${PAIRED}\u00000d0e0f10-1111-4222-8333-444455556666`;
+    const notes = { pairing, token: "notes-token" };
+    const { listener, storage } = await startBackground(fake.fetch, {
+      "omnesis.notes.state.v1": {
+        pairing,
+        supported: true,
+        automatic: true,
+        experimental: true,
+        queue: [],
+      },
+      "omnesis.notes.token.v1": notes,
+    });
+    expect(storage[GATEWAY_ROUTE_KEY]).toBeUndefined();
+    await sendMessage(listener, { type: "check-now" }, popup);
+    expect(JSON.parse(String(storage[GATEWAY_ROUTE_KEY]))).toMatchObject({
+      active: PAIRED,
+      addresses: LISTED,
+    });
+
+    fake.state.down.add(PAIRED);
+    await read(listener, "https://journal.example.net/one");
+    await vi.waitFor(() => expect(fake.pages).toHaveLength(1), { timeout: 5_000 });
+    expect(fake.pages[0]!.origin).toBe(RELAY);
+    expect(JSON.parse(String(storage[PAIRING_KEY]))).toMatchObject({ gatewayUrl: PAIRED });
+    expect(storage["omnesis.token.v1"]).toBe("token");
+    expect(storage[QUEUE_STORAGE_KEY]).toBe("[]");
+    expect(storage["omnesis.notes.token.v1"]).toEqual(notes);
+  });
+
+  it("does not capture the portal at any address the gateway has or had", async () => {
+    const fake = gateway();
+    const { listener } = await startBackground(fake.fetch);
+    const eligible = (url: string) =>
+      sendMessage(
+        listener,
+        { type: "capture-eligibility", url },
+        { id: "extension-test", tab: { id: 7, url } },
+      );
+    const portal = `${RELAY}/portal/search`;
+    await expect(eligible(portal)).resolves.toMatchObject({ eligible: true });
+    await sendMessage(listener, { type: "check-now" }, popup);
+    await expect(eligible(portal)).resolves.toMatchObject({
+      eligible: false,
+      reason: "gateway-host",
+    });
+    fake.state.listed = [];
+    await sendMessage(listener, { type: "check-now" }, popup);
+    await expect(eligible(portal)).resolves.toMatchObject({
+      eligible: false,
+      reason: "gateway-host",
+    });
+  });
+
+  it("forgets every address when the browser is unpaired", async () => {
+    const fake = gateway();
+    const { listener, storage } = await startBackground(fake.fetch);
+    await sendMessage(listener, { type: "check-now" }, popup);
+    expect(storage[GATEWAY_ROUTE_KEY]).toBeDefined();
+    await sendMessage(listener, { type: "unpair" }, optionsSender);
+    expect(storage[GATEWAY_ROUTE_KEY]).toBeUndefined();
+  });
+
+  it("redeems a pairing code only at the address that was entered", async () => {
+    const fake = gateway();
+    const { listener } = await startBackground(fake.fetch);
+    await sendMessage(listener, { type: "check-now" }, popup);
+    fake.state.down.add(PAIRED);
+    fake.paths.length = 0;
+    await expect(
+      sendMessage(
+        listener,
+        { type: "pair-browser", gatewayUrl: PAIRED, pairingCode: "fresh-code" },
+        optionsSender,
+      ),
+    ).resolves.toMatchObject({ ok: false });
+    expect(fake.paths.filter((path) => path.endsWith("/devices/pair"))).toEqual([]);
   });
 });

@@ -185,6 +185,41 @@ describe("GET /web-capture-policy", () => {
   });
 });
 
+describe("the gateway's other addresses", () => {
+  const address = "https://omnesis.example.org";
+
+  beforeEach(() => {
+    app = createServer(db, undefined, {
+      ...stores,
+      configDir: directory,
+      publicAddress: {
+        baseUrl: () => address,
+        mcpResourceUrls: () => [],
+      } as unknown as NonNullable<Parameters<typeof createServer>[2]>["publicAddress"],
+    });
+  });
+
+  test("are told to a paired browser, and an edit repeats them", async () => {
+    const listed = [{ origin: address, via: "direct" }];
+    expect((await policyFor(browserToken)).gatewayAddresses).toEqual(listed);
+    const edit = await call("/web-capture-policy/pause", browserToken, { method: "DELETE" });
+    expect(((await edit.json()) as WebCapturePolicy).gatewayAddresses).toEqual(listed);
+  });
+
+  test("are never told to someone who is not paired", async () => {
+    await policyFor(browserToken);
+    for (const path of ["/health", "/web-capture-policy"]) {
+      expect(await (await call(path, null)).text()).not.toContain("omnesis.example.org");
+    }
+  });
+
+  test("are refused as pages, also from a browser that does not know them", async () => {
+    await policyFor(browserToken);
+    await pushPages(`${address}/portal/search`, "https://journal.example.net/post");
+    expect(webDocUrls()).toEqual(["https://journal.example.net/post"]);
+  });
+});
+
 describe("page screenshots", () => {
   test("are off by default and switched on and off for every browser by one edit", async () => {
     expect((await policyFor(browserToken)).screenshots).toEqual({ enabled: false });

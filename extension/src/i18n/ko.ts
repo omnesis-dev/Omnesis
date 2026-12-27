@@ -194,6 +194,7 @@ export const ko: ExtensionCatalog = {
   "chrome.popup.hostExcluded": "{host}은(는) 제외되었습니다.",
   "chrome.popup.excludeHost": "{host} 제외",
   "chrome.popup.excludeFailed": "{host}을(를) 제외할 수 없습니다: {error}",
+  "chrome.popup.viaRelay": "Omnesis relay를 통해 연결",
   "chrome.popup.stateUnpaired": "페어링 안 됨",
   "chrome.popup.statePaused": "일시중지됨",
   "chrome.popup.stateNotSyncing": "동기화 안 함",

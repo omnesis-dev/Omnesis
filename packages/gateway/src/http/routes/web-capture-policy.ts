@@ -28,9 +28,9 @@ import type { RouteApp } from "./types.js";
  * second round trip.
  */
 export function mountWebCapturePolicyRoutes(app: RouteApp, policy: WebCapturePolicyService): void {
-  app.get("/web-capture-policy", scope.writeAny(), (c) => {
+  app.get("/web-capture-policy", scope.writeAny(), async (c) => {
     enforceWriteScopeForSourceType(c.get("auth").scopes, WEB_SOURCE_ID);
-    return c.json(policy.read());
+    return c.json(await policy.readFresh());
   });
 
   app.post(

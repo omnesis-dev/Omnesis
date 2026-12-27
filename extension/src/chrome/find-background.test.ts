@@ -94,7 +94,7 @@ describe("Find worker entrypoints", () => {
         ),
       );
     });
-    const background = installFindBackground();
+    const background = installFindBackground((input, init) => fetch(input, init));
     expect(commandListener).not.toHaveBeenCalled();
     expect(open).not.toHaveBeenCalled();
     expect(

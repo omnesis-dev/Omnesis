@@ -137,6 +137,16 @@ against a real gateway with a stand-in for the app.
   synced. The popup and the toolbar badge render one composed status (`status.ts`) so they never
   disagree.
 
+- **The gateway's addresses.** `gatewayUrl` in the pairing never changes: it names the pairing
+  wherever data is keyed by it, and every service builds its requests on it.
+  `chrome/gateway-route.ts` is the one place that sends them to another address of the same
+  gateway. It learns those from `gatewayAddresses` in the capture policy, never from a page or a
+  message, and keeps them with the address in use under `omnesis.gateway.route.v1`. Only a request
+  that gets no connection moves to another address; an HTTP answer stands, whatever its status, but
+  for a 404 from a name that no longer serves the gateway. An address is asked for `/health`
+  without a credential before the token goes to it. One it no longer lists stays a
+  fallback for a day, since the gateway lists only the ways it sees working. Every host ever listed stays excluded from
+  capture until the browser is unpaired. The Safari build has none of it: the app picks the address.
 - **Sign-ins that end on `localhost`.** See the next section.
 
 ## Bringing a sign-in back to the portal
@@ -147,7 +157,8 @@ in its address. While the gateway's portal says it is waiting for such a sign-in
 hands it that address and turns the failed tab into `sign-in.html`, which says how it ended.
 
 `chrome/portal-bridge.ts` runs in the portal of the paired gateway and nowhere else: it is
-registered for `<gatewayUrl>/portal/*` when the browser is paired and removed when it is unpaired.
+registered for `/portal/*` at each address the gateway lists when the browser is paired and removed
+when it is unpaired.
 It speaks with the page by `window.postMessage`, always to the page's exact origin, and both sides
 check `event.source` and `event.origin`. Every message carries `source: "omnesis-sign-in"` and the
 `id` the portal chose for that sign-in (at most 128 characters).
@@ -178,8 +189,8 @@ no warning of its own: Chrome shows the one `tabs` already carries.
 
 What it does not do:
 
-- It answers only at the address the browser is paired with. It knows no other address of the
-  gateway, and in a portal opened at one it is silent.
+- It answers only at the address the browser is paired with and the others the gateway lists. In a
+  portal opened at any other address, such as an IP address, it is silent.
 - With no portal to take the address (closed, reloaded, or replaced by the sign-in itself), the
   failed page stays as it is, for the person to copy.
 - The Safari build has none of it; on iPhone the app itself brings sign-ins back.
@@ -193,6 +204,7 @@ npx tsc --build extension && npx tsc -p extension/tsconfig.tests.json --noEmit
 npm run test:e2e -- packages/collector/src/e2e/browser-capture.e2e.test.ts     # push module under Node vs a real gateway
 npm run test:e2e -- packages/collector/src/e2e/browser-extension.e2e.test.ts   # the built extension in headless Chromium
 npm run test:e2e -- packages/collector/src/e2e/browser-sign-in-return.e2e.test.ts  # a sign-in brought back to the portal
+npm run test:e2e -- packages/collector/src/e2e/browser-addresses.e2e.test.ts   # moving between a gateway's addresses
 ```
 
 The headless suite builds with `OMNESIS_EXTENSION_TEST_BUILD=1`, which applies

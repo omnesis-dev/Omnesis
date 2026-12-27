@@ -34,6 +34,7 @@ import { PairingQrService } from "./http/services/PairingQrService.js";
 import { mountTailscaleRoutes } from "./http/routes/tailscale.js";
 import { mountRemoteAccessRoutes } from "./http/routes/remote-access.js";
 import { AddressChecks } from "./remote-access/address-check.js";
+import { BrowserAddresses } from "./remote-access/browser-addresses.js";
 import { SignInAddresses } from "./remote-access/sign-in-addresses.js";
 import { HostAccess } from "./remote-access/host-access.js";
 import { HostTailscaleService } from "./remote-access/host-tailscale.js";
@@ -2077,6 +2078,38 @@ export function createServer(
   // sources/auth, /oauth/callback, /devices/pair).
   const configStore = opts?.configStore;
   const addressChecks = new AddressChecks();
+  const signInAddresses = mcpAddresses
+    ? new SignInAddresses({
+        addresses: mcpAddresses,
+        checks: addressChecks,
+        // A container's port is not the one its host publishes.
+        ownOrigins: () =>
+          opts?.port && !opts.inContainer
+            ? (opts.publiclyTrustedPairingHosts?.() ?? []).map(
+                (host) => new URL(`https://${host}:${opts.port}`).origin,
+              )
+            : [],
+      })
+    : undefined;
+  const tailnetAddress = () => {
+    const origin = opts?.tailscaleEmbed?.tailnetOrigin();
+    return origin ? { origin, trusted: opts!.tailscaleEmbed!.tailnetCertificateTrusted() } : null;
+  };
+  const browserAddresses = signInAddresses
+    ? new BrowserAddresses({
+        addresses: signInAddresses,
+        tailnet: tailnetAddress,
+        relay: async () => {
+          const status = await opts?.cloudRelayManagement?.status();
+          if (!status?.publicOrigin) return null;
+          const { state } = status.certificate;
+          return {
+            origin: status.publicOrigin,
+            trusted: state === "valid" || state === "expiring",
+          };
+        },
+      })
+    : undefined;
   mountAdminRoutes(app, {
     managedInstallation,
     db,
@@ -2124,21 +2157,7 @@ export function createServer(
     backgroundJobs: opts?.backgroundJobs,
     pairingTtlMs: opts?.timings?.pairingTtlMs,
     publicBaseUrl: () => opts?.publicAddress?.baseUrl(),
-    ...(mcpAddresses
-      ? {
-          signInAddresses: new SignInAddresses({
-            addresses: mcpAddresses,
-            checks: addressChecks,
-            // A container's port is not the one its host publishes.
-            ownOrigins: () =>
-              opts?.port && !opts.inContainer
-                ? (opts.publiclyTrustedPairingHosts?.() ?? []).map(
-                    (host) => new URL(`https://${host}:${opts.port}`).origin,
-                  )
-                : [],
-          }),
-        }
-      : {}),
+    ...(signInAddresses ? { signInAddresses } : {}),
     signInAnywhere: () => labFeatureEnabled(db, "signInAnywhere"),
     isOnThisComputer: (deviceId) => getDevice(db, deviceId)?.capabilities.hostname === hostname(),
     resolveCollectorDeviceId,
@@ -2163,12 +2182,7 @@ export function createServer(
       : {}),
     ...(opts?.tailscaleEmbed
       ? {
-          tailnetPairingAddress: () => {
-            const origin = opts.tailscaleEmbed!.tailnetOrigin();
-            return origin
-              ? { origin, trusted: opts.tailscaleEmbed!.tailnetCertificateTrusted() }
-              : null;
-          },
+          tailnetPairingAddress: tailnetAddress,
         }
       : {}),
     advertisedPairingHost: opts?.advertisedPairingHost,
@@ -2285,6 +2299,7 @@ export function createServer(
     documentService,
     ownedDomains: getOwnedWebDomains,
     screenshotsAvailable: () => previewService !== undefined,
+    ...(browserAddresses ? { gatewayAddresses: browserAddresses } : {}),
     onChanged: () => statusCache.bump(),
   });
   webCapturePolicyRef.current = webCapturePolicy;
