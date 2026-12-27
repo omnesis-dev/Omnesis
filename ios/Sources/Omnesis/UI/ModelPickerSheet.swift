@@ -131,16 +131,17 @@ struct ModelPickerSheet: View {
             .sheet(isPresented: $showAddSheet) {
                 AddBackendSheet(presets: overview.presets, onAdd: add).omnesisColorScheme()
             }
-            .modifier(RemoteImageModelConfirmation(
-                option: $remoteImageOption,
-                recipient: { ModelManagement.imageCopiesRecipient($0, overview: overview) ?? $0.detail },
-                onConfirm: { apply($0) }
-            ))
             .task(id: cap.role) {
                 // Previews/snapshots seed `recent` directly; only fetch when empty.
                 if recent.isEmpty { recent = await onLoadRecent(cap.role) }
             }
         }
+        // On the stack: an alert of its first page never shows while a provider's page covers it.
+        .modifier(RemoteImageModelConfirmation(
+            option: $remoteImageOption,
+            recipient: { ModelManagement.imageCopiesRecipient($0, overview: overview) ?? $0.detail },
+            onConfirm: { apply($0) }
+        ))
         .tint(Theme.accent)
         .presentationDragIndicator(.visible)
     }
