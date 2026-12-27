@@ -55,6 +55,8 @@ final class AccountProgressPresentationTests: XCTestCase {
         let offered = try XCTUnwrap(store.accountProgress)
         XCTAssertNil(store.interaction, "A browser step is shown on the page, never as a prompt to answer")
 
+        // The renderer exercises the view in both appearances. Make one local choice.
+        var choseLocalSignIn = false
         try await DesktopSnapshotRenderer.render(
             DesktopOnboardingView().environment(store),
             name: "account-progress-sign-in",
@@ -68,7 +70,11 @@ final class AccountProgressPresentationTests: XCTestCase {
             let code = try DesktopAccessibilityDriver.element("account-step-code", in: host)
             XCTAssertEqual(code.accessibilityTextValue() ?? code.accessibilityLabel(), "ABCD-EFGH")
             XCTAssertTrue(try DesktopAccessibilityDriver.element("account-step-copy-code", in: host).isAccessibilityEnabled())
-            try DesktopAccessibilityDriver.press("account-step-local", in: host)
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("account-step-local", in: host).isAccessibilityEnabled())
+            if !choseLocalSignIn {
+                try DesktopAccessibilityDriver.press("account-step-local", in: host)
+                choseLocalSignIn = true
+            }
             XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: host).contains { $0.accessibilityIdentifier() == "connect-account" })
         }
 
