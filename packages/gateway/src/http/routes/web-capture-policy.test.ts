@@ -25,6 +25,7 @@ import { SCOPE_ADMIN, SCOPE_READ, SCOPE_WRITE_ALL, SourceType, writeScope } from
 import { SourceId, type Scope } from "@omnesis/types";
 import { MAX_CAPTURED_TEXT_CHARS } from "@omnesis/provider-web/redact-secrets";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { fixedPublicAddress } from "../../public-address.js";
 import { createServer } from "../../server.js";
 import { DocumentPreviewStore } from "../../previews/store.js";
 import { AnalyticsDb } from "../../analytics-db.js";
@@ -189,14 +190,14 @@ describe("the gateway's other addresses", () => {
   const address = "https://omnesis.example.org";
 
   beforeEach(() => {
-    app = createServer(db, undefined, {
+    const server = createServer(db, undefined, {
       ...stores,
       configDir: directory,
-      publicAddress: {
-        baseUrl: () => address,
-        mcpResourceUrls: () => [],
-      } as unknown as NonNullable<Parameters<typeof createServer>[2]>["publicAddress"],
+      publicAddress: fixedPublicAddress(address),
     });
+    // The server keeps files open in its config directory until it is closed.
+    onTestFinished(() => server.close());
+    app = server;
   });
 
   test("are told to a paired browser, and an edit repeats them", async () => {
