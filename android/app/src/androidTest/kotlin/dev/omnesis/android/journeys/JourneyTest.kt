@@ -59,9 +59,20 @@ abstract class JourneyTest {
     protected fun launchAtPhoneSetup() {
         val pairing = gateway.mintPairing("Journey Android ${UUID.randomUUID().toString().take(8)}")
         DebugPairingSeed.offer(gateway.url, pairing.code, gateway.fingerprint)
+        openApp()
+        waitFor(hasText("Connection verified"), "the seeded pairing never reached phone setup", PAIRING_TIMEOUT_MS)
+    }
+
+    /** Closes the app and opens it again, still paired, where it starts. */
+    protected fun reopen() {
+        scenario?.close()
+        openApp()
+        waitForTag("agentComposer")
+    }
+
+    private fun openApp() {
         val intent = Intent(ApplicationProvider.getApplicationContext(), MainActivity::class.java)
         scenario = ActivityScenario.launch(intent)
-        waitFor(hasText("Connection verified"), "the seeded pairing never reached phone setup", PAIRING_TIMEOUT_MS)
     }
 
     protected fun launchPaired() {

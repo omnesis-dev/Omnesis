@@ -37,6 +37,20 @@ canonical upstream source where the complete text lives.
 
 ---
 
+## Image description eval captions
+
+`evals/image-captions/set.json` contains captions from
+[Localized Narratives](https://google.github.io/localized-narratives/) by Jordi
+Pont-Tuset, Jasper Uijlings, Soravit Changpinyo, Radu Soricut and Vittorio
+Ferrari, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The
+captions are unchanged; the entries were selected, and grouping and scoring
+fields added. The photos they describe, from
+[Open Images](https://storage.googleapis.com/openimages/web/index.html) (listed
+as CC BY 2.0), are not included; each entry names its source. This developer
+tool is not part of the published packages.
+
+---
+
 ## Transcription vocabulary common-word evidence
 
 `packages/gateway/src/transcribe/vocabulary/common-words-data.ts` contains an

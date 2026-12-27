@@ -165,8 +165,7 @@ class PictureJourneyTest : JourneyTest() {
         shows("Two spoked wheels lean against a brick wall.")
         shows("Written by AI (scripted-vision). It can be wrong.")
 
-        scenario?.close()
-        launch()
+        reopen()
         type("agentComposer", "Is there a photo of a bicycle?")
         tap("agentSendButton")
         shows("This photo may show it.", timeoutMs = 60_000)
@@ -183,6 +182,9 @@ class PictureJourneyTest : JourneyTest() {
         assertFalse("a gateway that describes nothing offers to do it again", onScreen(hasText("Describe all again")))
         tapNode(hasText("Image search"))
         tapNode(hasText("Clear assignment"))
+        // Clearing leads back to the list of models.
+        goes("Clear assignment")
+        tapNode(hasText("Image search"))
         shows("6 small copies kept. Choose a model to search them.")
     }
 
