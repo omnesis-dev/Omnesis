@@ -673,9 +673,10 @@ final class DesktopSourcesPageTests: XCTestCase {
                     let element = try DesktopAccessibilityDriver.element("source-auth-way-\(row + 1)", in: hosting)
                     XCTAssertEqual(element.accessibilityRole() == .button, row != current, "\(name) \(row)")
                 }
-                for text in ["Your gateway", "Omnesis sign-in page", "Skipped last time", "Using this one", "Paste it yourself"] {
+                for text in ["Your gateway", "Omnesis sign-in page", "Skipped last time", "Paste it yourself"] {
                     XCTAssertTrue(try DesktopAccessibilityDriver.contains(text, in: hosting), text)
                 }
+                XCTAssertEqual(try DesktopAccessibilityDriver.contains("Using this one", in: hosting), !pasting, name)
                 XCTAssertEqual(try DesktopAccessibilityDriver.contains("This Mac", in: hosting), via == "page")
                 let shown = Set(try DesktopAccessibilityDriver.elements(in: hosting).compactMap { $0.accessibilityIdentifier() })
                 XCTAssertEqual(shown.contains("source-auth-open"), pasting)
