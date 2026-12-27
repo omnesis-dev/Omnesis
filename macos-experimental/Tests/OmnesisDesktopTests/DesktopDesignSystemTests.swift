@@ -135,9 +135,21 @@ final class DesktopDesignSystemTests: XCTestCase {
         window.makeKeyAndOrderFront(nil)
         for mode in [DesktopAppearance.light, .dark, .light, .system] {
             defaults.set(mode.rawValue, forKey: DesktopAppearance.storageKey)
-            // This host reads the preference at the scene boundary. The Window scene
-            // consumes it in the app, where it also owns the toolbar and native title.
             try await wait { observation.preference == mode.colorScheme }
+            if let scheme = mode.colorScheme {
+                let expected: NSAppearance.Name = scheme == .light ? .aqua : .darkAqua
+                // Simulate macOS resetting the window after a scene refresh.
+                window.appearance = nil
+                try await wait {
+                    window.appearance?.bestMatch(from: [.aqua, .darkAqua]) == expected &&
+                        observation.scheme == scheme && observation.preference == scheme
+                }
+            } else {
+                try await wait {
+                    let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                    return window.appearance == nil && observation.scheme == (dark ? .dark : .light)
+                }
+            }
         }
     }
 
