@@ -15,8 +15,8 @@ import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import * as ts from "typescript";
+import { isEntryScript } from "../lib/is-entry-script.mjs";
 import { parseArguments } from "./arguments.mjs";
 import { assembleApp } from "./assemble-app.mjs";
 import { nestedCodeBundles, TOOL_IDENTIFIERS } from "./distribute.mjs";
@@ -143,7 +143,7 @@ export async function prepareMacosJourneys({ runtime, shellApp, output }) {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isEntryScript(import.meta.url)) {
   const flags = parseArguments(process.argv.slice(2), {
     values: ["runtime", "shell-app", "out"],
     required: ["runtime", "shell-app", "out"],
