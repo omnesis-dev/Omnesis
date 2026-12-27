@@ -369,6 +369,7 @@ fun TaskHistoryContent(
     history: TaskHistoryState,
     zone: ZoneId = ZoneId.systemDefault(),
     onUndo: (() -> Unit)? = null,
+    onOpenEvidence: ((String) -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     Column(
@@ -406,6 +407,14 @@ fun TaskHistoryContent(
             events.isEmpty() -> Text("No changes recorded yet.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
             else -> events.forEachIndexed { index, event ->
                 HistoryRow(event, zone, onUndo?.takeIf { event.seq == history.autoAppliedUndoSeq })
+                if (onOpenEvidence != null) {
+                    event.evidence.distinct().forEachIndexed { position, id ->
+                        val title = history.task.documents.firstOrNull { it.id == id }?.title
+                        TextButton(onClick = { onOpenEvidence(id) }) {
+                            Text(title?.takeIf(String::isNotBlank) ?: "View source ${position + 1}", color = c.accent)
+                        }
+                    }
+                }
                 if (index < events.lastIndex) HorizontalDivider(color = c.borderLight)
             }
         }

@@ -20,7 +20,7 @@ import { createServer } from "../../server.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
 import { createOpenLoop } from "../storage/open-loops.js";
-import { proposeTaskChange } from "../storage/tasks.js";
+import { autoApplyTaskChange, proposeTaskChange } from "../storage/tasks.js";
 import { createMutableClock } from "../virtual-clock.js";
 import type { StatusCache } from "../../http/services/StatusCache.js";
 import type Database from "better-sqlite3";
@@ -93,6 +93,49 @@ afterEach(() => {
 });
 
 describe("/tasks", () => {
+  test("today includes automatic changes to finished tasks, with only the latest undoable", async () => {
+    const { task, receipt } = await addTask("File the sketch");
+    const change = { reason: "Receipt recorded", evidence: ["doc_fixture"], runId: "run_fixture" };
+    const edit = autoApplyTaskChange(
+      db,
+      task.id,
+      {
+        ...change,
+        kind: "edit",
+        fields: { title: "File the final sketch" },
+        basedOnSeq: receipt.undoSeq,
+      },
+      clock(),
+    );
+    if (!edit.applied) throw new Error("edit refused");
+    const done = autoApplyTaskChange(
+      db,
+      task.id,
+      { ...change, kind: "complete", basedOnSeq: edit.seq },
+      clock(),
+    );
+    if (!done.applied) throw new Error("completion refused");
+    expect(await view("today")).toMatchObject({
+      automaticChangeCount: 2,
+      automaticChanges: [
+        {
+          id: task.id,
+          title: "File the final sketch",
+          undoSeq: done.seq,
+          event: {
+            seq: done.seq,
+            change: "complete",
+            note: change.reason,
+            evidence: change.evidence,
+          },
+        },
+        { id: task.id, undoSeq: done.seq, event: { seq: edit.seq, change: "edit" } },
+      ],
+    });
+    clock.set(clock() + 86400000);
+    expect(await view("today")).toMatchObject({ automaticChangeCount: 0, automaticChanges: [] });
+  });
+
   test("creation and edits save document references, validate them atomically and support undo", async () => {
     upsertDocuments(
       db,

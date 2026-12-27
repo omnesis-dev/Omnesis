@@ -395,3 +395,67 @@ it("keeps task actions and capture available while explaining inactive note proc
   expect(host.querySelector('a[href="/portal/capture"]')).not.toBeNull();
   expect(host.querySelector(".tasks-row")).not.toBeNull();
 });
+
+describe("automatic changes", () => {
+  const event = {
+    seq: 41,
+    at: "2030-01-02T10:00:00Z",
+    kind: "auto_applied",
+    change: "complete",
+    note: "The printer confirmed delivery.",
+    evidence: ["delivery/receipt"],
+  };
+
+  it("keeps Today's digest optional on gateways without recent changes", async () => {
+    await mount({ experimental: true });
+    expect(host.querySelector(".tasks-automatic")).toBeNull();
+  });
+
+  it("discloses the newest changes with reasons, evidence and only the available undo", async () => {
+    api.listTasks.mockResolvedValueOnce({
+      counts: COUNTS,
+      tasks: [],
+      automaticChangeCount: 3,
+      automaticChanges: [
+        { id: "order a", title: "Order print proofs", event, undoSeq: 41 },
+        { id: "order a", title: "Order print proofs", event: { ...event, seq: 37, change: "edit" }, undoSeq: 41 },
+      ],
+    });
+    api.undoTask.mockResolvedValue({ receipt: { text: "Undone" } });
+    await mount({ experimental: true });
+    const digest = host.querySelector("details.tasks-automatic");
+    expect(digest?.hasAttribute("open")).toBe(false);
+    expect(digest?.querySelector("summary")?.textContent).toContain("Changes by Omnesis today (3)");
+    expect(digest?.textContent).toContain("Showing the latest 2 of 3 changes.");
+    expect(digest?.textContent).toContain("The printer confirmed delivery.");
+    expect(digest?.textContent).toContain("Marked done by Omnesis");
+    expect(digest?.textContent).toContain("Updated by Omnesis");
+    expect(digest?.querySelector(".tasks-history-task")?.getAttribute("href")).toBe("/portal/tasks?task=order%20a");
+    const link = digest?.querySelector('a[href="/portal/doc/delivery%2Freceipt"]');
+    await act(async () => click(link ?? null));
+    expect(router.navigate).toHaveBeenCalledWith("/portal/doc/delivery%2Freceipt");
+    expect(digest?.querySelectorAll(".tasks-history-undo")).toHaveLength(1);
+    const undo = digest?.querySelector(".tasks-history-undo") ?? null;
+    await act(async () => {
+      click(undo);
+      click(undo);
+    });
+    await settle();
+    expect(api.undoTask).toHaveBeenCalledTimes(1);
+    expect(api.undoTask).toHaveBeenCalledWith(41);
+    expect(host.querySelector(".tasks-automatic")).toBeNull();
+  });
+
+  it("also links evidence in an individual task's history after the undo window", async () => {
+    api.getTask.mockResolvedValueOnce({ history: [event], undoSeq: null });
+    await mount();
+    const venue = row("Book the venue walkthrough");
+    await act(async () => click(venue.querySelector(".tasks-row-main")));
+    const historyButton = [...venue.querySelectorAll("button")].find((button) => button.textContent === "History");
+    await act(async () => click(historyButton ?? null));
+    await settle();
+    expect(venue.querySelector(".tasks-history")?.textContent).toContain("The printer confirmed delivery.");
+    expect(venue.querySelector(".tasks-history a")?.getAttribute("href")).toBe("/portal/doc/delivery%2Freceipt");
+    expect(venue.querySelector(".tasks-history-undo")).toBeNull();
+  });
+});

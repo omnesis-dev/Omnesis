@@ -173,6 +173,16 @@ struct TaskHistoryContent: View {
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            ForEach(Array(event.evidence.enumerated()), id: \.offset) { index, documentId in
+                let title = detail.task.documents.first { $0.id == documentId }?.title ?? "View source \(index + 1)"
+                NavigationLink {
+                    DocumentDetailView(documentId: documentId, presetTitle: title)
+                } label: {
+                    Label(title, systemImage: "doc.text")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
             if let source = TaskJournal.eventSource(event) {
                 if let conversationId = event.conversationId, let onOpenConversation {
                     Button {
@@ -219,10 +229,10 @@ struct TaskHistoryContent: View {
 }
 
 @available(iOS 17.0, *)
-#Preview("TaskHistoryContent – applied by Omnesis") {
+#Preview("TaskHistoryContent – evidence and Undo") {
     NavigationStack {
         TaskHistoryContent(
-            detail: TaskDetail(task: PreviewMocks.taskCarried, history: PreviewMocks.taskHistoryAutoApplied, undoSeq: 52),
+            detail: TaskDetail(task: PreviewMocks.taskDoneToday, history: PreviewMocks.taskHistoryAutoApplied, undoSeq: 52),
             today: "2026-10-14",
             onOpenConversation: { _ in },
             onUndo: { _ in }

@@ -12135,6 +12135,7 @@ final class PreviewSnapshotTests: XCTestCase {
                 model: .fixture(
                     tasks: PreviewMocks.tasksToday,
                     counts: PreviewMocks.tasksTodayCounts,
+                    automaticChanges: PreviewMocks.automaticTaskChanges,
                     now: PreviewMocks.tasksNow
                 ),
                 experimental: true
@@ -12146,6 +12147,14 @@ final class PreviewSnapshotTests: XCTestCase {
         }
         .environment(AppStore.preview())
         snapshot(view, name: "310a-tasks-today-experimental", size: CGSize(width: 393, height: 1500))
+    }
+
+    func testTasksAutomaticChanges() {
+        let model = TasksModel.fixture(tasks: [], automaticChanges: PreviewMocks.automaticTaskChanges)
+        let view = NavigationStack {
+            TaskChangeSummary(model: model, page: model.page(.today), expanded: true)
+        }
+        snapshot(view.environment(AppStore.preview()), name: "tasks-automatic-changes")
     }
 
     /// The Undo toast of the last change pinned at the bottom of Today.
@@ -12413,9 +12422,10 @@ final class PreviewSnapshotTests: XCTestCase {
     func testTaskHistory() {
         let view = NavigationStack {
             TaskHistoryContent(
-                detail: TaskDetail(task: PreviewMocks.taskCarried, history: PreviewMocks.taskHistory, undoSeq: 41),
+                detail: TaskDetail(task: PreviewMocks.taskDoneToday, history: PreviewMocks.taskHistoryAutoApplied, undoSeq: 52),
                 today: "2026-10-14",
-                onOpenConversation: { _ in }
+                onOpenConversation: { _ in },
+                onUndo: { _ in }
             )
             .navigationTitle("History")
             .navigationBarTitleDisplayMode(.inline)
