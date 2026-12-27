@@ -451,9 +451,22 @@ class ImapFlowAdapter implements ImapClient {
   }
 }
 
+/**
+ * The response codes (RFC 5530, RFC 9051) with which a server turns a login
+ * away though the password is right: too many connections of this account, a
+ * mailbox in use, or a login service that is down. imapflow marks every
+ * refused login as a failed authentication, whatever the server's reason.
+ */
+const REFUSED_FOR_NOW = new Set(["LIMIT", "UNAVAILABLE", "INUSE", "SERVERBUG"]);
+
 export function mapImapError(error: unknown): Error {
   if (error instanceof SyncError) return error;
   const code = errorCode(error);
+  if (REFUSED_FOR_NOW.has(serverResponseCode(error))) {
+    return new SyncError("transient", "IMAP server is not taking this login right now", {
+      cause: error,
+    });
+  }
   if (
     code === "AUTHENTICATIONFAILED" ||
     (typeof error === "object" &&
@@ -494,6 +507,11 @@ export function mapImapError(error: unknown): Error {
     return new SyncError("transient", "IMAP server throttled the connection", { cause: error });
   }
   return error instanceof Error ? error : new Error(String(error));
+}
+
+function serverResponseCode(error: unknown): string {
+  if (typeof error !== "object" || error === null || !("serverResponseCode" in error)) return "";
+  return String(error.serverResponseCode).toUpperCase();
 }
 
 function errorCode(error: unknown): string {

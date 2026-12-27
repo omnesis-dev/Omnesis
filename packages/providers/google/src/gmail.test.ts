@@ -382,7 +382,7 @@ describe("GmailSource", () => {
       expect(result.documents).toHaveLength(1);
       expect(result.documents[0].externalId).toBe("gap-msg");
       const listArg = (gmail.users.messages.list as any).mock.calls[0][0];
-      expect(listArg.q).toContain("after:2026/05/30");
+      expect(listArg.q).toContain("after:2026/05/29");
       const out = result.cursor as any;
       expect(out.phase).toBe("incremental");
       expect(out.recoverAfter).toBeUndefined();
@@ -1454,6 +1454,28 @@ describe("GmailSource", () => {
       expect(listCall.q).toContain("after:2024/06/15");
       expect(listCall.q).toContain("-in:spam -in:trash");
     });
+
+    test.each([
+      ["2024-06-15T00:00:00Z", "after:2024/06/14"],
+      ["2024-06-15T07:59:59Z", "after:2024/06/14"],
+      ["2024-01-01T03:00:00Z", "after:2023/12/31"],
+      ["2024-06-15T12:00:00Z", "after:2024/06/15"],
+    ])(
+      "asks for every message after a cutoff at %s, by Pacific days",
+      async (dataCutoff, after) => {
+        gmail.users.messages.list = vi.fn(() =>
+          Promise.resolve({ data: { messages: [], nextPageToken: undefined } }),
+        );
+
+        await createGmailSource(gmail, { dataCutoff }).sync(null);
+
+        const { q } = (gmail.users.messages.list as any).mock.calls[0][0];
+        expect(q).toContain(after);
+        const [year, month, day] = /after:(\d+)\/(\d+)\/(\d+)/.exec(q)!.slice(1).map(Number);
+        const midnightPacific = Date.UTC(year!, month! - 1, day!, 8);
+        expect(midnightPacific).toBeLessThanOrEqual(Date.parse(dataCutoff));
+      },
+    );
 
     test("does not include `after:` when no cutoff is set", async () => {
       gmail.users.messages.list = vi.fn(() =>

@@ -115,6 +115,10 @@ export interface Lifecycle {
   close(): Promise<void>;
 }
 
+/** Whether setup shows one of the pages the owner starts a step from. */
+export const startsSetup = ({ phase }: LifecycleState): boolean =>
+  phase === "welcome" || phase === "chooseHome" || phase === "accountRequired";
+
 /** Opening a library needs verified encryption here and where the library is kept. */
 export const canOpenLibrary = (state: LifecycleState): boolean =>
   state.retired !== true &&

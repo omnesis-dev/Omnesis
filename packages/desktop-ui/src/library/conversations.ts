@@ -137,8 +137,9 @@ export class Conversations extends Model {
       const fresh = new Set(answer.conversations.map((row) => row.id));
       const last = answer.conversations.at(-1);
       const known = this.#rows ?? [];
-      // Pages read before stay below the first one, from where it ends.
-      const end = known.findIndex((row) => row.id === last?.id);
+      // Pages read before stay below the first one, from where it ends, while there are more.
+      const more = answer.nextCursor != null;
+      const end = more ? known.findIndex((row) => row.id === last?.id) : -1;
       const older = end < 0 ? [] : known.slice(end + 1).filter((row) => !fresh.has(row.id));
       this.#rows = [...answer.conversations, ...older];
       if (older.length === 0) this.#cursor = answer.nextCursor ?? undefined;

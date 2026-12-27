@@ -15,6 +15,7 @@ import {
 import { refusal, type StubRequest } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
 import { showAddSource } from "../links.js";
+import type { Hello } from "../../protocol/host.js";
 import type { App } from "../../app/app.js";
 
 vi.mock("node:timers/promises", () => import("../../testing/timers.js"));
@@ -40,8 +41,8 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function open(type = ""): Promise<void> {
-  ({ app, ui } = await openTestApp(collectingState));
+async function open(type = "", hello: Partial<Hello> = {}): Promise<void> {
+  ({ app, ui } = await openTestApp(collectingState, hello));
   showAddSource(app, type);
   await ui.settle();
 }
@@ -226,6 +227,24 @@ describe("a source on a computer", () => {
     expect(added()).toMatchObject([{ params: { roots: "/home/maya/Garden\n/home/maya/Kitchen" } }]);
   });
 
+  it("writes an example folder the way the computer that reads it does", async () => {
+    library.devices.push(computer(THERE, "Studio"));
+    const mail = { ...folder, placeholder: "~/Mail/example" };
+    const devices = [
+      { id: HERE, name: "Desk" },
+      { id: THERE, name: "Studio" },
+    ];
+    library.kinds = [kind("notes", "Notes", { params: [mail], devices })];
+    const shown = () => ui.get("source-param-folder").props.placeholder;
+    await open("notes", { platform: "windows" });
+    expect(shown()).toBe("~\\Mail\\example");
+    await ui.act("source-setup-computer", "change", THERE);
+    expect(shown()).toBe("~/Mail/example");
+    await app.close();
+    await open("notes");
+    expect(shown()).toBe("~/Mail/example");
+  });
+
   it("shows beside the field what the computer says is wrong with it", async () => {
     library.kinds = [kind("notes", "Notes", { params: [folder] })];
     library.on("POST", "/admin/sources/validate-param", {
@@ -285,6 +304,19 @@ describe("a source on a computer", () => {
     library.devices = [computer(HERE, "Desk")];
     await pass(ui, 5_000);
     expect(ui.find("source-setup-continue")).toBeDefined();
+  });
+
+  it("shows the form once the computer said which settings it can apply", async () => {
+    const settings = [{ name: "depth", kind: "number", label: "Depth" }];
+    library.kinds = [kind("notes", "Notes", { settings })];
+    library.devices = [computer(HERE, "Desk", { protocolVersion: null, capabilities: {} })];
+    await open("notes");
+    expect(ui.find("source-setup-unavailable")).toBeUndefined();
+    expect(ui.find("source-setup-continue")).toBeUndefined();
+    library.devices = [computer(HERE, "Desk", { protocolVersion: 2 })];
+    await pass(ui, 5_000);
+    expect(ui.find("source-setup-continue")).toBeDefined();
+    expect(ui.find("source-setup-settings")).toBeDefined();
   });
 
   it("applies the settings chosen while adding, and checks them first", async () => {

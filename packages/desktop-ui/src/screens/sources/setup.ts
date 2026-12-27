@@ -43,9 +43,11 @@ export class SourceSetupScreen extends Screen {
     this.own(app.library.subscribe(() => this.#flow.follow()));
     this.own(() => this.#pairing?.dispose());
     void app.library.descriptors.refresh();
+    if (this.#flow.unknownComputer) void app.library.refresh();
     this.every(UNAVAILABLE_MS, async () => {
-      const { descriptor, deviceId } = this.#flow;
-      if (deviceId !== undefined || (descriptor && hasGuide(descriptor))) return;
+      const { descriptor, deviceId, unknownComputer } = this.#flow;
+      if ((deviceId !== undefined && !unknownComputer) || (descriptor && hasGuide(descriptor)))
+        return;
       // A computer that just came on, or just joined, is not in the last lists that were read.
       await Promise.all([app.library.refresh(), app.library.descriptors.refresh()]);
     });
@@ -170,6 +172,8 @@ export class SourceSetupScreen extends Screen {
         ? ui.skeleton({ shape: "rows", count: 3 })
         : this.#unknown();
     }
+    // Settings that turned up later would push Connect from under the pointer.
+    if (flow.unknownComputer) return ui.skeleton({ shape: "rows", count: 3 });
     const local = deviceId === thisCollector(app);
     const elsewhere = !target && !local && thisCollector(app) !== undefined;
     const failure =

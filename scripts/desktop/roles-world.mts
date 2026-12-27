@@ -323,6 +323,10 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
       async protect() {
         await confirmPasskeyHere(kept(), owner);
       },
+      async ignoreConfirmation() {
+        // Taken here, so that confirming the next change never finds this page.
+        await page(kept().publicOrigin);
+      },
       async confirm() {
         await owner.page.goto(await page(kept().publicOrigin));
         await clickFirst(owner.page, ["Confirm with passkey"]);

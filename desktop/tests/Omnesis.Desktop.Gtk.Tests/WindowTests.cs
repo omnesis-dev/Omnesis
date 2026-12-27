@@ -85,6 +85,44 @@ public sealed class WindowTests
         kit.Window.Destroy();
     }
 
+    [Fact]
+    public void ACardInTheCornerLeavesTheEndOfThePageReachable()
+    {
+        (Kit kit, GtkViewFactory factory) = Open();
+        ViewTree tree = new(factory, (_, _, _) => 0);
+        tree.Applied += kit.PatchApplied;
+        tree.RootChanged += view => kit.Toasts.SetChild(((GtkView?)view)?.Widget);
+        string text = string.Join(@"\n", Enumerable.Repeat("A line of the page.", 80));
+        tree.Apply(JsonNode.Parse("""
+            [
+              {"op":"create","node":1,"kind":"window","parent":0,"slot":"children","index":0,"props":{"title":"Omnesis","layout":"library"}},
+              {"op":"create","node":3,"kind":"pageStack","parent":1,"slot":"children","index":0,"events":["back"],"props":{}},
+              {"op":"create","node":4,"kind":"page","parent":3,"slot":"children","index":0,"props":{"title":"Access"}},
+              {"op":"create","node":5,"kind":"text","parent":4,"slot":"children","index":0,"props":{"text":"LINES"}},
+              {"op":"create","node":6,"kind":"button","parent":4,"slot":"children","index":1,"props":{"title":"Last"}},
+              {"op":"create","node":7,"kind":"statusCard","parent":4,"slot":"corner","index":0,"events":["close"],"props":{"kind":"info","title":"Update available"}}
+            ]
+            """.Replace("LINES", text))!.AsArray(), 0);
+        Run();
+        Gtk.Widget last = Named("Last");
+        Gtk.ScrolledWindow scroller = (Gtk.ScrolledWindow)last.GetAncestor(Gtk.ScrolledWindow.GetGType())!;
+        Gtk.Adjustment position = scroller.GetVadjustment()!;
+        double End() => position.GetUpper() - position.GetPageSize();
+        position.SetValue(End());
+        Run();
+        Assert.True(last.ComputeBounds(kit.Window, out Graphene.Rect button));
+        Assert.True(Named("Update available").ComputeBounds(kit.Window, out Graphene.Rect card));
+        Assert.True(button.GetY() + button.GetHeight() <= card.GetY(), $"the button ends at {button.GetY() + button.GetHeight()}, the card starts at {card.GetY()}");
+
+        double covered = End();
+        tree.Apply([new JsonObject { ["op"] = "remove", ["node"] = 7 }], 0);
+        Run();
+        Assert.True(End() < covered, "the room for the card stays when it is gone");
+        kit.Window.Destroy();
+
+        Gtk.Widget Named(string words) => All(kit.Window).First(each => each is Gtk.Label label && label.GetText() == words);
+    }
+
     /// <remarks>
     /// GTK never forgets all of the listeners that a button with a named action adds to the containers around
     /// it. With one on every page, a dialog took half a minute to open after a few hundred pages.

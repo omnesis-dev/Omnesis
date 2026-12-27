@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import { relayOrigin } from "./network.js";
+import { CLOCK_SKEW_MS, relayOrigin } from "./network.js";
 import { readBoundedJson } from "./google-credentials.js";
 import { signInProofSchema } from "./device-enrollment.js";
 import { connectShortUrlSchema } from "./connect-short-url.js";
@@ -143,7 +143,14 @@ export async function listenForCompletion(): Promise<LoopbackCompletion> {
   };
 }
 
-/** Interactive sign-in returns short-lived discovery authority only; no account cookie is saved on the desktop. */
+/** How long the relay keeps a desktop sign-in open. */
+const LIFETIME_MS = 300_000;
+
+/**
+ * Interactive sign-in returns short-lived discovery authority only; no account cookie is saved on
+ * the desktop. The returned `expiresAt` is by the relay's clock, which runs `clockOffsetMs` ahead
+ * of this computer's.
+ */
 export async function authorizeAccountDesktop(
   options: {
     relayUrl: string;
@@ -163,7 +170,7 @@ export async function authorizeAccountDesktop(
 ) {
   const relay = relayOrigin(options.relayUrl),
     verifier = randomBytes(32).toString("base64url");
-  const signal = AbortSignal.any([options.signal, AbortSignal.timeout(300_000)]);
+  const signal = AbortSignal.any([options.signal, AbortSignal.timeout(LIFETIME_MS)]);
   // Without a listener the sign-in still works; it just can't join without approval.
   const loopback = await (dependencies.listen ?? listenForCompletion)().catch(() => undefined);
   try {
@@ -207,8 +214,13 @@ async function authorize(
   loopback?.expect(operation.operationId);
   let complete = false;
   try {
-    if (operation.expiresAt * 1000 <= Date.now() || operation.expiresAt * 1000 > started + 301_000)
-      throw new Error("Invalid account sign-in expiry");
+    // The relay names the expiry by its own clock, which this computer's may differ from. The
+    // sign-in runs for its lifetime from the moment it began here.
+    const clockOffsetMs = operation.expiresAt * 1000 - (started + LIFETIME_MS);
+    if (Math.abs(clockOffsetMs) > CLOCK_SKEW_MS)
+      throw new Error(
+        `Invalid account sign-in expiry: the relay's clock and this computer's differ by ${Math.round(Math.abs(clockOffsetMs) / 1000)}s`,
+      );
     const launch = new URL(operation.authorizeUrl);
     if (
       launch.origin !== relay.origin ||
@@ -239,7 +251,7 @@ async function authorize(
     );
     for (;;) {
       signal.throwIfAborted();
-      if (operation.expiresAt * 1000 <= Date.now())
+      if (started + LIFETIME_MS <= Date.now())
         throw new Error("Omnesis account sign-in expired; try again");
       const completion = loopback?.completion();
       const result = z.union([approvedSchema, pendingSchema]).parse(
@@ -251,11 +263,14 @@ async function authorize(
         }),
       );
       signal.throwIfAborted();
-      if (result.expiresAt * 1000 <= Date.now() || result.expiresAt > operation.expiresAt)
+      if (
+        result.expiresAt * 1000 - clockOffsetMs <= Date.now() ||
+        result.expiresAt > operation.expiresAt
+      )
         throw new Error("Invalid account sign-in expiry");
       if (result.status === "approved") {
         complete = true;
-        return result;
+        return { ...result, clockOffsetMs };
       }
       await beforeAbort(
         () => (dependencies.wait ?? ((signal) => delay(1000, undefined, { signal })))(signal),

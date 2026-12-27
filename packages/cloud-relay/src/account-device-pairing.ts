@@ -66,6 +66,7 @@ export async function pairAccountDevice(
         token: discovery.discoveryToken,
         accountId: discovery.accountId,
         expiresAt: discovery.expiresAt,
+        clockOffsetMs: discovery.clockOffsetMs,
         signal,
         select: options.selectGateway,
         confirmSingleGateway: options.confirmSingleGateway,

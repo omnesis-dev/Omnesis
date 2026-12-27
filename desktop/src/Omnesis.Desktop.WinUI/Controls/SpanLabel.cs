@@ -28,7 +28,7 @@ internal sealed class SpanLabel
     public SpanLabel(Action<string> openLink, bool selectable = true, string ramp = "BodyRichTextBlockStyle", TextTone? tone = null)
     {
         this.openLink = openLink;
-        Element = new RichTextBlock { IsTextSelectionEnabled = selectable, TextWrapping = TextWrapping.WrapWholeWords, IsTabStop = false };
+        Element = new RichTextBlock { IsTextSelectionEnabled = selectable, TextWrapping = TextWrapping.Wrap, IsTabStop = false };
         Element.Type(ramp, tone);
         Element.Blocks.Add(paragraph);
         Element.ActualThemeChanged += (_, _) => Highlight();

@@ -9,6 +9,7 @@ import {
   waitsForLocalLibrary,
   type LibraryLocation,
   type LifecycleState,
+  startsSetup,
 } from "../../app/lifecycle.js";
 import { setupSteps, setupTitle, type AccountProgress } from "../../app/progress.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -144,9 +145,9 @@ class SetupScreen extends Screen {
     if (state.pending) return "pending";
     if (busy && this.#answered) return "connecting";
     if (needsPairingRepair(state)) return failure ? "failure" : "pairingRepair";
-    // On the first pages the choice stays readable and a failure sits above it.
+    // Where the owner starts a step, the page stays readable and a failure sits above it.
     const first = state.phase === "welcome" || state.phase === "chooseHome";
-    const saysWhy = first || state.phase === "error" || state.pendingSignIn;
+    const saysWhy = startsSetup(state) || state.phase === "error" || state.pendingSignIn;
     if (failure && !saysWhy) return "failure";
     if (this.#joining && first) return "join";
     switch (state.phase) {
