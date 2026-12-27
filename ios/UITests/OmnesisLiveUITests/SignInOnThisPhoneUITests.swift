@@ -35,6 +35,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         }
         let config = try JSONDecoder().decode(Config.self, from: data)
         gateway = JourneyGateway(url: config.gatewayURL, token: config.apiToken, fingerprint: config.tlsFingerprint)
+        try gateway.waitForTransport()
         try removeSource()
         app = XCUIApplication()
         app.launchEnvironment["DEMO_PLAIN_GLASS"] = "1"

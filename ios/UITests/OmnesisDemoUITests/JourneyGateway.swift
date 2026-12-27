@@ -224,11 +224,41 @@ struct JourneyGateway {
         try request("POST", path, body: body)
     }
 
+    /// The simulator can stall before the first TLS handshake for over a minute.
+    /// Probe only the pinned health endpoint. Never replay a setup mutation.
+    func waitForTransport() throws {
+        let started = Date()
+        try Self.probeTransport {
+            _ = try request("GET", "/health", body: nil, authorized: false, timeout: 15)
+        }
+        let waited = Date().timeIntervalSince(started)
+        if waited >= 1 {
+            NSLog("[live-e2e] UI transport ready after %.1fs", waited)
+        }
+    }
+
+    /// Match the live transport suites' four-minute budget. A withheld completion
+    /// can trip the semaphore even before URLSession reports its own timeout.
+    static func probeTransport(_ probe: () throws -> Void) throws {
+        for _ in 0 ..< 16 {
+            do {
+                try probe()
+                return
+            } catch JourneyGatewayError.timedOut {
+                continue
+            } catch let error as URLError where error.code == .timedOut {
+                continue
+            }
+        }
+        throw JourneyGatewayError.timedOut("/health")
+    }
+
     func request(
         _ method: String,
         _ path: String,
         body: [String: Any]?,
-        authorized: Bool = true
+        authorized: Bool = true,
+        timeout: TimeInterval = 45
     ) throws
         -> [String: Any] {
         guard let endpoint = URL(string: path, relativeTo: url) else {
@@ -236,7 +266,7 @@ struct JourneyGateway {
         }
         var request = URLRequest(url: endpoint)
         request.httpMethod = method
-        request.timeoutInterval = 30
+        request.timeoutInterval = min(30, timeout)
         if authorized {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -249,7 +279,7 @@ struct JourneyGateway {
             delegate: PinnedLeafDelegate(fingerprint: fingerprint),
             delegateQueue: nil
         )
-        defer { session.finishTasksAndInvalidate() }
+        defer { session.invalidateAndCancel() }
 
         var outcome: Result<(Data, URLResponse), Error>?
         let done = DispatchSemaphore(value: 0)
@@ -261,7 +291,7 @@ struct JourneyGateway {
             }
             done.signal()
         }.resume()
-        guard done.wait(timeout: .now() + 45) == .success, let outcome else {
+        guard done.wait(timeout: .now() + timeout) == .success, let outcome else {
             throw JourneyGatewayError.timedOut(path)
         }
         let (data, response) = try outcome.get()

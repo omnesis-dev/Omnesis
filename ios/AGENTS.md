@@ -403,6 +403,9 @@ the vectors every client shares, `wire-fixtures/sign-in-return.json`.
 When that port is taken, or the person asks for another way, the app starts over
 with the challenge's `otherWay`; a sign-in that then ends on the gateway brings
 nothing back, and the record closes the sheet.
+Before each test, the runner probes `/health` with the fixture's pinned leaf,
+retrying only transport timeouts for up to four minutes. Source removal and
+pairing start after that probe succeeds and are never replayed by the probe.
 Screenshots land in `/tmp/omnesis-snapshots/live-*.png`.
 
 ## Apple Health against the simulator's HealthKit
