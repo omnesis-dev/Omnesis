@@ -76,6 +76,14 @@ internal sealed partial class Tray : IDisposable
         if (added) Shell(1, data);
     }
 
+    /// <summary>Takes the message at the icon back.</summary>
+    public void Silence()
+    {
+        clicked = null;
+        // Windows removes a message that is replaced by an empty one.
+        if (added) Shell(1, NewData(0x10));
+    }
+
     public void Dispose()
     {
         Hide();

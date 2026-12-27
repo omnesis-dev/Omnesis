@@ -20,6 +20,7 @@ import {
   issueAuthorizationCode,
   listAccessOverview,
   lookupPrincipalAccessToken,
+  preflightOAuthTokenExchange,
   refreshPrincipalAccessToken,
   registerOAuthClient,
   reissueExecutionDeviceTokens,
@@ -113,17 +114,20 @@ function decide(approvalId: string, selection: AuthorizationDecisionSelection, n
 function complete(pending: { browserHandle: string }, clientId: string, now: number) {
   const issued = issueAuthorizationCode(db, pending.browserHandle, now);
   if (!issued.ok || issued.value.status !== "approved") throw new Error("code not issued");
-  const exchanged = exchangeAuthorizationCode(
+  const input = {
+    code: issued.value.code,
+    clientId,
+    redirectUri: REDIRECT,
+    codeVerifier: VERIFIER,
+    resource: RESOURCE,
+  };
+  const admitted = preflightOAuthTokenExchange(
     db,
-    {
-      code: issued.value.code,
-      clientId,
-      redirectUri: REDIRECT,
-      codeVerifier: VERIFIER,
-      resource: RESOURCE,
-    },
+    { grantType: "authorization_code", ...input },
     now + 1,
   );
+  if (!admitted.ok) throw new Error(`exchange not admitted: ${admitted.error}`);
+  const exchanged = exchangeAuthorizationCode(db, input, now + 1);
   if (!exchanged.ok) throw new Error(`exchange failed: ${exchanged.error}`);
   return exchanged.value;
 }
@@ -422,7 +426,8 @@ describe("new-connection", () => {
     db.prepare("DELETE FROM sources WHERE id = ?").run("files:fictional");
     const levelId = grantSummary(first.principalId)!.levelId!;
 
-    const pending = pendingAuthorization(registerClient("orbit desk"), NOW + 10);
+    const clientId = registerClient("orbit desk");
+    const pending = pendingAuthorization(clientId, NOW + 10);
     expect(
       decide(
         pending.id,
@@ -442,6 +447,20 @@ describe("new-connection", () => {
       kind: "new-principal",
       rules: scoped,
     });
+    expect(complete(pending, clientId, NOW + 13).accessToken).toBeTruthy();
+  });
+
+  test("a connection revoked before its sign-in finished is refused without a write", () => {
+    const clientId = registerClient("orbit desk");
+    const pending = pendingAuthorization(clientId);
+    expect(decide(pending.id, { kind: "connect", rules: DIRECT_RULES }, NOW + 1)).toMatchObject({
+      ok: true,
+    });
+    const [principal] = listAccessOverview(db, NOW + 2).principals;
+    revokeAccessPrincipal(db, principal!.id, "portal-token", NOW + 2);
+    expect(() => complete(pending, clientId, NOW + 3)).toThrow(
+      "exchange not admitted: inactive-grant",
+    );
   });
 
   test("an existing level whose revision a policy edit advanced refuses the revision shown before it", () => {

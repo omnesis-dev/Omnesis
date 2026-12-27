@@ -23,6 +23,8 @@ fi
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 mkdir -p "$folder"
 folder="$(cd "$folder" && pwd)"
+# What reads these paths on Windows does not know the shell's own form of them.
+if command -v cygpath >/dev/null; then folder="$(cygpath -ml "$folder")"; fi
 export OMNESIS_CONFIG_DIR="${OMNESIS_CONFIG_DIR:-$folder/gateway}"
 export OMNESIS_GATEWAY_PORT="${OMNESIS_GATEWAY_PORT:-17740}"
 case "$OMNESIS_GATEWAY_PORT" in

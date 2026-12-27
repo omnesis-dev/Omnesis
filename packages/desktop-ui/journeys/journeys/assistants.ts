@@ -1,8 +1,34 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { VisitingAssistant } from "../assistant.js";
+import { AskingAssistant, VisitingAssistant } from "../assistant.js";
 import type { Journey } from "../journey.js";
+import type { Stage } from "../stage.js";
+
+/** Creates an access level, whose name must not be taken by an earlier run that stopped halfway. */
+export async function createLevel(
+  stage: Stage,
+  name: string,
+  choose?: () => Promise<void>,
+): Promise<string> {
+  await stage.click("sidebar-place-assistants");
+  await stage.click("access-level-create");
+  await stage.fill("access-level-name", name);
+  await choose?.();
+  await stage.click("access-level-save");
+  await stage.gone("access-level-save");
+  await stage.click("sidebar-place-assistants");
+  return stage.titled("level-", name);
+}
+
+export async function deleteLevel(stage: Stage, level: string): Promise<void> {
+  await stage.click("sidebar-place-assistants");
+  const menu = level.replace("level-", "level-menu-");
+  await stage.click(menu);
+  await stage.click(menu, { part: "delete" });
+  await stage.click("level-delete-confirm", { part: "confirm" });
+  await stage.gone(level);
+}
 
 export const assistantsJourneys: readonly Journey[] = [
   {
@@ -11,25 +37,15 @@ export const assistantsJourneys: readonly Journey[] = [
     areas: ["assistants/levels"],
     starts: "library",
     async run(stage) {
-      // The name must not be taken by an earlier run that stopped halfway.
       const name = `Notes only ${Date.now() % 100_000}`;
-      await stage.click("sidebar-place-assistants");
-      await stage.click("access-level-create");
-      await stage.fill("access-level-name", name);
-      await stage.click("assistant-access-notes");
-      await stage.click("assistant-access-answer");
-      await stage.gone("assistant-access-answer-options");
-      await stage.picture("rules");
-      await stage.click("access-level-save");
-      await stage.gone("access-level-save");
-      await stage.click("sidebar-place-assistants");
-      const level = await stage.titled("level-", name);
+      const level = await createLevel(stage, name, async () => {
+        await stage.click("assistant-access-notes");
+        await stage.click("assistant-access-answer");
+        await stage.gone("assistant-access-answer-options");
+        await stage.picture("rules");
+      });
       await stage.picture("created");
-      const menu = level.replace("level-", "level-menu-");
-      await stage.click(menu);
-      await stage.click(menu, { part: "delete" });
-      await stage.click("level-delete-confirm", { part: "confirm" });
-      await stage.gone(level);
+      await deleteLevel(stage, level);
     },
   },
   {
@@ -145,6 +161,48 @@ export const assistantsJourneys: readonly Journey[] = [
       await stage.click("sidebar-place-assistants");
       await stage.see("access-level-create");
       await stage.picture("refused");
+    },
+  },
+  {
+    id: "answer-approved",
+    title: "Read what an assistant would receive, approve it, then find it in Audit and delete it",
+    areas: ["assistants/approvals", "assistants/activity"],
+    starts: "library",
+    async run(stage) {
+      const name = `Renewals ${Date.now() % 100_000}`;
+      await stage.see("sidebar-place-assistants");
+      const assistant = await AskingAssistant.asks(name);
+      await stage.click("sidebar-approvals");
+      await stage.front(`${name} is waiting`);
+      await stage.see("held-answer-question");
+      await stage.read(/NS-4827-ALPHA/u);
+      if ((await assistant.standing()).received)
+        throw new Error("The assistant received the answer before its owner approved it.");
+      await stage.picture("held");
+      await stage.click("held-answer-approve");
+      await stage.gone("held-answer-approve");
+      const { status, received } = await assistant.standing();
+      if (status !== "released" || !received) throw new Error(`The approved answer is ${status}.`);
+
+      await stage.click("sidebar-place-audit");
+      await stage.click("audit-kind", { part: "answer" });
+      const row = `audit-exchange-${assistant.task}`;
+      await stage.see(row);
+      await stage.picture("audit");
+      await stage.click(row);
+      await stage.see("audit-story");
+      await stage.read(/Left your machine/u);
+      await stage.picture("story");
+      await stage.click("audit-actions");
+      await stage.click("audit-actions", { part: "delete" });
+      await stage.click("audit-delete-confirm", { part: "cancel" });
+      if (!(await assistant.isKept())) throw new Error("It was deleted without an answer.");
+      await stage.click("audit-actions");
+      await stage.click("audit-actions", { part: "delete" });
+      await stage.click("audit-delete-confirm", { part: "confirm" });
+      await stage.see("audit-kind");
+      await stage.gone(row);
+      if (await assistant.isKept()) throw new Error("The library still keeps the question.");
     },
   },
 ];

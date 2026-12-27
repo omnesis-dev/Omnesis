@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import type { Journey } from "../journey.js";
+import type { PlainJourney } from "../journey.js";
 
-export const sourcesJourneys: readonly Journey[] = [
+export const sourcesJourneys: readonly PlainJourney[] = [
   {
     id: "source",
     title: "Open a source from the table and look at its settings",
@@ -113,6 +113,36 @@ export const sourcesJourneys: readonly Journey[] = [
       await saveAndCheck(changed);
       await stage.fill(interval, before);
       await saveAndCheck(before);
+    },
+  },
+  {
+    id: "history-import",
+    title: "Try to bring in the older history of a source from a backup that is not there",
+    areas: ["sources/history"],
+    starts: "library",
+    async run(stage) {
+      await stage.click("sidebar-place-sources");
+      await stage.click("sources-table", {
+        part: await stage.part("sources-table", "WhatsApp Messages"),
+      });
+      await stage.read(/^Recently collected$/u);
+      await stage.click("source-settings-history");
+      await stage.click("history-backupKind");
+      await stage.click("history-backupKind", { part: "android" });
+      await stage.gone("history-backupPath");
+      await stage.fill("history-androidBackupPath", "/nowhere/msgstore.db.crypt15");
+      await stage.fill("history-androidKeySecret", "0".repeat(64));
+      await stage.picture("details");
+      await stage.click("history-import-start");
+      // Nothing was imported, and the owner learns that instead of waiting.
+      await stage.see("history-import-again", 30_000);
+      await stage.picture("stopped");
+      await stage.click("history-import-again");
+      const { props } = await stage.see("history-androidBackupPath");
+      if (props?.["value"] !== "/nowhere/msgstore.db.crypt15")
+        throw new Error("The details have to be entered again.");
+      const secret = await stage.see("history-androidKeySecret");
+      if (secret.props?.["value"]) throw new Error("The key was kept after it was sent.");
     },
   },
   {

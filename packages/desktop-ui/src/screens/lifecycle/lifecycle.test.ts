@@ -415,6 +415,16 @@ describe("updates", () => {
     expect(commands().filter((command) => command === "updateFinish")).toHaveLength(1);
   });
 
+  it("reads the state and checks once, however often it is considered meanwhile", async () => {
+    const { app, commands } = await open(home);
+    const count = (name: string) => commands().filter((command) => command === name).length;
+    const [reads, checks] = [count("updateStatus"), count("updateCheck")];
+    expect(reads).toBe(1);
+    const tomorrow = Date.now() + 25 * 3_600_000;
+    await Promise.all([1, 2, 3].map(() => app.updates.consider(tomorrow)));
+    expect([count("updateStatus"), count("updateCheck")]).toEqual([reads, checks + 1]);
+  });
+
   it("checks daily while the window is not in use, and an hour after a failure", async () => {
     let fails = false;
     const { app, ui, commands } = await open(home, undefined, {
@@ -568,10 +578,14 @@ describe("recovery key", () => {
     const code = join(folder, "code.txt");
     ui.results.set("saveFile", [file]);
     await ui.act("recovery-save-file");
-    await vi.waitFor(() => expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1 }));
+    const saved = (step: string) =>
+      vi.waitFor(() => expect(ui.get(step).props.status).toEqual({ kind: "ready" }));
+    await saved("recovery-step-file");
+    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ version: 1 });
     ui.results.set("saveFile", [code]);
     await ui.act("recovery-save-code");
-    await vi.waitFor(() => expect(readFileSync(code, "utf8")).toBe("MAPLE-RIVER-0042\n"));
+    await saved("recovery-step-code");
+    expect(readFileSync(code, "utf8")).toBe("MAPLE-RIVER-0042\n");
     if (process.platform !== "win32") expect(statSync(code).mode & 0o777).toBe(0o600);
     await ui.act("recovery-separate", "change", true);
     await vi.waitFor(() => expect(ui.get("recovery-confirm").props.disabled).toBeFalsy());

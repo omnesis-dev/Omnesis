@@ -26,7 +26,12 @@ internal static class Trouble
         {
             // One control that fails is no reason to take the window away. The shared code holds the state.
             failure.Handled = true;
-            Report(failure.Exception?.ToString() ?? failure.Message);
+            string problem = failure.Exception?.ToString() ?? failure.Message;
+#if AUTOMATION
+            // XAML hands an error of its own on as a bare number, without the call it came from.
+            if (failure.Exception?.StackTrace is null) problem = $"{problem}\n{DateTime.UtcNow:HH:mm:ss.fff}\n{Environment.StackTrace}";
+#endif
+            Report(problem);
         };
         AppDomain.CurrentDomain.UnhandledException += (_, failure) => Report($"{failure.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, failure) => Report($"{failure.Exception}");
