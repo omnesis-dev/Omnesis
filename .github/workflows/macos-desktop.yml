@@ -92,7 +92,7 @@ jobs:
       - name: Build pinned desktop analytics library
         run: node scripts/desktop/build-analytics.mjs --cache "$RUNNER_TEMP/desktop-analytics"
       - name: Save pinned desktop analytics build
-        if: ${{ steps.analytics-cache.outputs.cache-hit != 'true' }}
+        if: ${{ github.ref == 'refs/heads/main' && steps.analytics-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
