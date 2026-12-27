@@ -251,6 +251,8 @@ targets:
       - package: SwiftASN1
       - package: SwiftDraw
     settings:
+      base:
+        OMNESIS_APP_DISPLAY_NAME: Omnesis
       configs:
         Release:
           # Archives must sign every embedded bundle with its App Store

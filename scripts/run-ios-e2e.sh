@@ -191,7 +191,7 @@ for attempt in 1 2; do
   xcodebuild test \
     -project Omnesis.xcodeproj \
     -scheme Omnesis OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture \
-    OMNESIS_SHARE_DISPLAY_NAME=OmnesisFixture -parallel-testing-enabled NO \
+    OMNESIS_APP_DISPLAY_NAME=NotesQA OMNESIS_SHARE_DISPLAY_NAME=NotesQA -parallel-testing-enabled NO \
     -destination "$DEST" \
     "${PACKAGE_FLAGS[@]}" \
     -resultBundlePath "$RESULT_DIR/live.xcresult" \

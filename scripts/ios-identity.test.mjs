@@ -114,6 +114,8 @@ describe("iOS build identities", () => {
         watch,
       );
     }
+    expect(targetSetting("Omnesis", "OMNESIS_APP_DISPLAY_NAME")).toBe("Omnesis");
+    expect(plistValue("ios/Info.plist", "CFBundleDisplayName")).toBe("$(OMNESIS_APP_DISPLAY_NAME)");
     expect(plistValue("ios/Info.plist", "CFBundleIdentifier")).toBe("$(PRODUCT_BUNDLE_IDENTIFIER)");
     expect(plistValue("ios/Info-Demo.plist", "CFBundleIdentifier")).toBe(
       "$(PRODUCT_BUNDLE_IDENTIFIER)",
@@ -1145,7 +1147,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         fi
         [[ "$1" == test ]]
         [[ "$*" == *"OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture"* ]]
-        [[ "$*" == *"OMNESIS_SHARE_DISPLAY_NAME=OmnesisFixture"* ]]
+        [[ "$*" == *"OMNESIS_APP_DISPLAY_NAME=NotesQA OMNESIS_SHARE_DISPLAY_NAME=NotesQA"* ]]
         while [[ "$1" != -resultBundlePath ]]; do shift; done
         bundle="$2"
         attempt="$(( $(grep -c '^test:' "$TEST_CALLS" || true) + 1 ))"

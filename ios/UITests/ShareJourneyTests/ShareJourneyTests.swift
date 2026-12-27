@@ -16,7 +16,7 @@ final class ShareJourneyTests: XCTestCase {
         let send = sender.buttons["Share sample " + sample]
         XCTAssertTrue(send.waitForExistence(timeout: 20))
         send.tap()
-        let choice = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'OmnesisFixture'")).firstMatch
+        let choice = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'NotesQA'")).firstMatch
         if !choice.waitForExistence(timeout: 4) || !choice.isHittable {
             let more = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'")).firstMatch
             if more.waitForExistence(timeout: 3) {
