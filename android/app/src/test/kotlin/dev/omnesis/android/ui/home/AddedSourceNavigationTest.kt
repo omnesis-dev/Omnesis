@@ -14,6 +14,7 @@ import dagger.hilt.android.testing.HiltTestApplication
 import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -115,5 +116,20 @@ class AddedSourceNavigationTest {
         harness.waitUntil { shows("Which computer should read Example Tasks?") }
         back()
         harness.waitUntil { shows("Example Journal") }
+    }
+
+    @Test
+    fun aWaitingDecisionOpensOnlyOnceTheSetupIsClosed() {
+        tap("Example Tasks")
+        harness.waitUntil { shows("Which computer should read Example Tasks?") }
+        harness.gateway.heldApprovalId = "approval-held"
+        harness.background()
+        harness.foreground()
+        harness.waitUntil { harness.viewModel.pendingApprovalToPresent.value != null }
+        assertEquals(emptyList<String>(), harness.approvalsOpened)
+        assertTrue(shows("Which computer should read Example Tasks?"))
+
+        back()
+        harness.waitUntil { harness.currentApprovalId == "approval-held" }
     }
 }

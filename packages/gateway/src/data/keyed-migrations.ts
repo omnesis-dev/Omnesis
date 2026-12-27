@@ -25,6 +25,7 @@
 import { createHash } from "node:crypto";
 import {
   addRealtimeCallingLabFeature,
+  addSignInAnywhereLabFeature,
   addSourceFiltersLabFeature,
   initializeLabFlags,
 } from "../lab/store.js";
@@ -405,6 +406,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
       "store the names each record's mentions carry, for searches of the filter people picker",
     invalidatesSourceCursors: false,
     up: createDocumentFilterNamesTable,
+  },
+  {
+    key: "2026-12-26-sign-in-anywhere-lab",
+    description: "add the explicit Sign in from any device Lab opt-in",
+    invalidatesSourceCursors: false,
+    up: addSignInAnywhereLabFeature,
   },
   {
     key: "2026-12-26-document-captions",

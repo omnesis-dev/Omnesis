@@ -72,7 +72,8 @@ final class SignInAgainFlow: SignInHost {
 
     /// Finds the source's sign-in on its computer and starts it.
     func start() async {
-        guard offer == nil else { return }
+        guard offer == nil, !hasLeft else { return }
+        SetupInProgress.begin(self)
         stage = .working(AddSourceCopy.starting)
         do {
             let offers = try await gateway.sourceOffers()
@@ -103,6 +104,7 @@ final class SignInAgainFlow: SignInHost {
     /// Leaves the flow, and stops a sign-in that is still running.
     func leave() {
         hasLeft = true
+        SetupInProgress.end(self)
         signIn?.cancel()
     }
 

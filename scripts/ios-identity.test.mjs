@@ -977,7 +977,13 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
    * `failed` is a test failure (exit 65) and `passed` succeeds. Without it the
    * gateway fails to start. `discoveryFailsAt` makes that readiness wait fail.
    */
-  function runWrapper({ destination, simulatorFails = false, discoveryFailsAt, xcodebuild } = {}) {
+  function runWrapper({
+    destination,
+    simulatorFails = false,
+    discoveryFailsAt,
+    xcodebuild,
+    screens = 0,
+  } = {}) {
     const fixture = mkdtempSync(join(tmpdir(), "ios-e2e-startup-"));
     try {
       const scripts = join(fixture, "scripts");
@@ -1008,8 +1014,13 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
           exit 0
         fi
         if [[ "$1" == */native-e2e-pair.mjs ]]; then
-          echo "pair:$5" >> "$TEST_CALLS"
+          echo "pair:$5:$7" >> "$TEST_CALLS"
           exit 0
+        fi
+        if [[ "$1" == */xcodebuild-ui-tests.mjs ]]; then
+          while [[ "$1" != -scheme ]]; do shift; done
+          echo "screens:$2" >> "$TEST_CALLS"
+          exit "\${TEST_SCREENS_STATUS:-0}"
         fi
         echo "prepare:$*" >> "$TEST_CALLS"
         ${simulatorFails ? "exit 70" : 'echo "00000000-0000-0000-0000-000000000017"'}
@@ -1054,6 +1065,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       `,
       );
       executable(join(bin, "curl"), `echo '{"items":[{"id":"person"}]}'`);
+      executable(join(bin, "openssl"), "echo 'sha256 Fingerprint=AB:CD:12'");
       executable(
         join(bin, "xcodebuild"),
         `
@@ -1101,6 +1113,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         OMNESIS_CONFIG_DIR: config,
         OMNESIS_SYNTH_READY_TIMEOUT: "300",
         TEST_CALLS: calls,
+        TEST_SCREENS_STATUS: String(screens),
       };
       delete env.OMNESIS_E2E_DEST;
       delete env.OMNESIS_E2E_DISABLE_ICON_FETCH;
@@ -1193,8 +1206,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     "start:300",
     "grant-photos:00000000-0000-0000-0000-000000000017:com.example.Omnesis",
     "full-access",
-    // The live tests use a genuinely paired owner phone.
-    "pair:ios",
+    // The live tests use a genuinely paired owner phone, which pins the certificate.
+    "pair:ios:abcd12",
     "fixture:seed",
   ];
 
@@ -1204,6 +1217,9 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     expect(result.calls).toEqual([
       ...beforeTests,
       "test:passed",
+      "results",
+      "verify",
+      "screens:OmnesisLiveUITests",
       "results",
       "verify",
       "stop:300",
@@ -1220,6 +1236,9 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "test:lost",
       discovered,
       "test:passed",
+      "results",
+      "verify",
+      "screens:OmnesisLiveUITests",
       "results",
       "verify",
       "stop:300",
@@ -1248,6 +1267,16 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     expect(result.calls).toEqual([...beforeTests, "test:failed", "stop:300", "fixture:stop"]);
   });
 
+  it("fails when the app's screens fail", () => {
+    const result = runWrapper({ xcodebuild: ["passed"], screens: 65 });
+    expect(result.status).toBe(65);
+    expect(result.calls.slice(-3)).toEqual([
+      "screens:OmnesisLiveUITests",
+      "stop:300",
+      "fixture:stop",
+    ]);
+  });
+
   it("fails without a second test run when the destination does not come back", () => {
     const result = runWrapper({ xcodebuild: ["lost", "passed"], discoveryFailsAt: 2 });
     expect(result.status).toBe(71);
@@ -1267,7 +1296,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     expect(job.steps.indexOf(upload)).toBeGreaterThan(
       job.steps.findIndex((step) => step.name === "lane [ios-live-e2e]"),
     );
-    expect(upload.if).toBe("failure()");
+    expect(upload.if).toBe("failure() || cancelled()");
     expect(upload["continue-on-error"]).toBe(true);
     expect(upload.with.path).toBe("${{ env.OMNESIS_CONFIG_DIR }}/logs/*.log");
     expect(upload.with["retention-days"]).toBe(7);
@@ -1358,6 +1387,7 @@ function bootstrap(failedFeature = "") {
       'if [[ "$2" == privacy ]]; then echo "$4-$5:$3:$6" >> "$TEST_CALLS"; fi',
     );
     executable(join(bin, "sqlite3"), "exit 0");
+    executable(join(bin, "openssl"), "echo 'sha256 Fingerprint=AB:CD:12'");
     executable(join(bin, "xcodebuild"), 'echo xcodebuild >> "$TEST_CALLS"; exit 59');
     const result = spawnSync("bash", [join(scripts, "run-ios-e2e.sh")], {
       env: {

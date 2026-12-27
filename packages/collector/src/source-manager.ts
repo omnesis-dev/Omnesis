@@ -539,6 +539,16 @@ export class SourceManager {
     await task;
   }
 
+  /**
+   * Try again to run the sources `pattern` names that this host could not set
+   * up. Without a pattern, all of them.
+   */
+  async retryUnhostedSources(pattern = "all"): Promise<void> {
+    await this.reconciler.retryUnhosted(
+      this.engine.unhostedMatching(pattern).map((entry) => entry.sourceId),
+    );
+  }
+
   // ---------------------------------------------------------------------------
   // API operations (called by HTTP endpoints)
   // ---------------------------------------------------------------------------

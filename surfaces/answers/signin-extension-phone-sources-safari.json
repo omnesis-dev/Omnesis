@@ -1,0 +1,6 @@
+{
+  "journeys": ["phone-sources/safari"],
+  "notNeeded": {
+    "macos": "The Safari bundle was rebuilt only because the extension's shared text catalogue gained strings for the Chrome sign-in page. Nothing in Safari shows them, on iPhone or Mac."
+  }
+}

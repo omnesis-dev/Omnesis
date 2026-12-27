@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "notNeeded": {
+    "linux-windows": "The Mac app reads its copy of the credentials guide in DesktopAPI.swift. The shared application reads the same fields in packages/desktop-ui/src/library/descriptors.ts and packages/desktop-ui/src/screens/sources/credentials.ts; its session with the library is unchanged."
+  }
+}

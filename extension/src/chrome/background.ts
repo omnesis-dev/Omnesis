@@ -41,6 +41,7 @@ import { installNotesEditBackground } from "./notes-edit-background.js";
 import { installFindBackground } from "./find-background.js";
 import { installOmniboxBackground } from "./omnibox-background.js";
 import { installNotesBackground } from "./notes-background.js";
+import { installSignInBackground } from "./sign-in-background.js";
 import { PAIRING_ATTEMPT_KEY, resolvePairingAttempt } from "./pairing-attempt.js";
 import {
   chromeLocalStore,
@@ -839,6 +840,7 @@ function handlePairingState(
               findBackground.clear(),
               Promise.resolve(omniboxBackground.clear()),
               notesEditBackground.clear(),
+              signInBackground.clear(),
             ]);
             await clearConfig();
             await clearPushQueue(chromeLocalStore);
@@ -862,6 +864,7 @@ function handlePairingState(
             findBackground.clear(),
             Promise.resolve(omniboxBackground.clear()),
             notesEditBackground.clear(),
+            signInBackground.clear(),
           ]);
           await clearConfig();
           await clearPushQueue(chromeLocalStore);
@@ -881,6 +884,7 @@ function handlePairingState(
         }
       }),
     );
+    runEvent(signInBackground.sync());
     if (!config) {
       return releaseCapturePermission();
     }
@@ -958,6 +962,7 @@ function runEvent(task: Promise<unknown>): void {
 chrome.alarms.onAlarm.addListener((alarm) => {
   notesBackground.alarm(alarm.name);
   findBackground.alarm(alarm.name);
+  signInBackground.alarm(alarm.name);
   if (alarm.name === PERIODIC_DRAIN_ALARM || alarm.name === RETRY_DRAIN_ALARM) {
     runEvent(
       (async () => {
@@ -1021,13 +1026,18 @@ chrome.windows?.onFocusChanged?.addListener((windowId) => {
 chrome.tabs?.onUpdated?.addListener((tabId, change) => {
   if (change.url !== undefined) runEvent(screenshots.navigated(tabId, change.url));
 });
-chrome.tabs?.onRemoved?.addListener((tabId) => runEvent(screenshots.closed(tabId)));
+chrome.tabs?.onRemoved?.addListener((tabId) => {
+  runEvent(screenshots.closed(tabId));
+  runEvent(signInBackground.tabClosed(tabId));
+});
 
 chrome.permissions.onAdded.addListener((permissions) => {
   runEvent(reconcilePermissionWork(permissionCoordinator.handleAdded(permissions)));
+  runEvent(signInBackground.sync());
 });
 chrome.permissions.onRemoved.addListener((permissions) => {
   runEvent(reconcilePermissionWork(permissionCoordinator.handleRemoved(permissions)));
+  runEvent(signInBackground.sync());
 });
 
 chrome.runtime.onMessage.addListener(
@@ -1035,6 +1045,7 @@ chrome.runtime.onMessage.addListener(
     notesBackground.message(message, sender, sendResponse) ||
     findBackground.message(message, sender, sendResponse) ||
     notesEditBackground.message(message, sender, sendResponse) ||
+    signInBackground.message(message, sender, sendResponse) ||
     routeBackgroundMessage(message, sender, sendResponse, {
       runtimeId: chrome.runtime.id ?? "",
       popupUrl: chrome.runtime.getURL("popup.html"),
@@ -1101,3 +1112,5 @@ const findBackground = installFindBackground();
 const omniboxBackground = installOmniboxBackground(findBackground);
 
 const notesEditBackground = installNotesEditBackground(findBackground.ensureRead);
+const signInBackground = installSignInBackground();
+runEvent(pairingReady.then(() => signInBackground.sync()));

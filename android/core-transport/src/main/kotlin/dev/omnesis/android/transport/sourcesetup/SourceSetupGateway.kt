@@ -22,6 +22,20 @@ import okhttp3.HttpUrl
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.time.Duration
 
+/** What becomes of a sign-in in this phone's browser when the provider sends it back. */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class SignInReturnOptions(
+    /** A redirect to `localhost` is caught: the app listens on that address. */
+    @EncodeDefault
+    val localhost: String = "caught",
+    /** The app opens a sign-in through the provider's registered sign-in page. */
+    @EncodeDefault
+    val page: Boolean = true,
+    /** The ways already tried, as [SignInChallenge.otherWay] gave them. */
+    val skip: List<String>? = null,
+)
+
 /** What a request to start a sign-in carries. */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -36,6 +50,8 @@ data class SignInRequest(
     /** The kinds of step this app draws. */
     @EncodeDefault
     val renders: List<String> = RENDERED_STEPS,
+    @EncodeDefault
+    val returns: SignInReturnOptions = SignInReturnOptions(),
 ) {
     companion object {
         val RENDERED_STEPS = listOf("redirect", "code", "qr", "fields", "widget", "wait")
@@ -73,10 +89,14 @@ interface SourceSetupGateway {
 
     suspend fun startSignIn(request: SignInRequest): String
     suspend fun signIn(flowId: String): SignInRecord
-    suspend fun sendSignInCode(flowId: String, code: String)
+
+    /** [scope] is what the provider's redirect said was granted, from a client that caught it. */
+    suspend fun sendSignInCode(flowId: String, code: String, scope: String? = null)
     suspend fun answerSignIn(flowId: String, challengeId: String, answer: Map<String, String>)
     suspend fun sendWidgetResult(flowId: String, token: String, metadata: JsonObject)
-    suspend fun cancelSignIn(flowId: String)
+
+    /** Stops a sign-in; [refused] when the provider ended it, and not the person in this app. */
+    suspend fun cancelSignIn(flowId: String, refused: SignInReturn.Refused? = null)
 
     /** Has the computer load the sign-in it just renewed. */
     suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String)
@@ -162,8 +182,8 @@ class SourceSetupClient(
     override suspend fun signIn(flowId: String): SignInRecord =
         SignInRecord.from(http.getPrivateJson(flow(flowId))) ?: throw GatewayException.Decoding("sign-in record without a state")
 
-    override suspend fun sendSignInCode(flowId: String, code: String) {
-        send(flow(flowId, "code"), texts("code" to code))
+    override suspend fun sendSignInCode(flowId: String, code: String, scope: String?) {
+        send(flow(flowId, "code"), texts(listOfNotNull("code" to code, scope?.let { "scope" to it }).toMap()))
     }
 
     override suspend fun answerSignIn(flowId: String, challengeId: String, answer: Map<String, String>) {
@@ -186,8 +206,8 @@ class SourceSetupClient(
         )
     }
 
-    override suspend fun cancelSignIn(flowId: String) {
-        send(flow(flowId, "cancel"), JsonObject(emptyMap()))
+    override suspend fun cancelSignIn(flowId: String, refused: SignInReturn.Refused?) {
+        send(flow(flowId, "cancel"), if (refused == null) JsonObject(emptyMap()) else texts("reason" to if (refused.denied) "denied" else "failed"))
     }
 
     override suspend fun finishSigningInAgain(deviceId: String, providerType: String, accountId: String) {

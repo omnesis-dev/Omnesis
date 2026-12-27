@@ -6,12 +6,18 @@ import {
   PERIODIC_DRAIN_ALARM,
   PERMISSION_RECONCILE_ALARM,
   RETRY_DRAIN_ALARM,
+  SIGN_IN_EXPIRY_ALARM,
 } from "./alarm-names.js";
 
 describe("extension alarm identities", () => {
-  it("keeps periodic, retry, and permission schedules independent", () => {
+  it("keeps periodic, retry, permission, and sign-in schedules independent", () => {
     expect(
-      new Set([PERIODIC_DRAIN_ALARM, RETRY_DRAIN_ALARM, PERMISSION_RECONCILE_ALARM]).size,
-    ).toBe(3);
+      new Set([
+        PERIODIC_DRAIN_ALARM,
+        RETRY_DRAIN_ALARM,
+        PERMISSION_RECONCILE_ALARM,
+        SIGN_IN_EXPIRY_ALARM,
+      ]).size,
+    ).toBe(4);
   });
 });

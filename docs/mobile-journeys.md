@@ -24,6 +24,12 @@ something on screen.
 | Pictures                | On a gateway of its own, from nothing chosen to off again: image search (the question before pictures leave the gateway, Cancel, the count), image descriptions (a failed picture and _Try these again_, _Describe all again_), older pictures (Stop, _Try again_, the question before a whole source is read again), a resync of _Only PDFs_ that fails, is tried again and is stopped, a picture found by what it shows, opened and cited in an answer, then both models cleared. Each tap is followed by a check of what the screen then says.                                                   |
 | Choose a language       | Android only. Opens Settings, taps _Language_, picks French, then goes back to the phone's own language. It passes when Settings redraws in French with French shown as the choice, and then in the first language again.                                                                                                                                                                                                                                                                                                                                                                           |
 
+Signing in to a source leaves the app for a browser, so its tests are apart
+from these: `android/sign-in-tests/` drives the app and the emulator's own
+Chrome from a separate process, against the fixture gateway of
+`scripts/run-android-e2e.sh`, and the Android lane runs them after the
+journeys.
+
 The gateway serves the `e2e-minimal` universe (`evals/universes/e2e-minimal/`,
 see `docs/universes.md`), a corpus small enough for a hosted runner to embed in
 a few minutes; the searched document is its Granola note _Acme Q3 Planning_.

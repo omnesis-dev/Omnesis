@@ -307,7 +307,9 @@ function parseDeclaredConfig(
   // configuration can also arrive from a hand-edited file that no form saw.
   const hostIssues = hostConfigIssues(schema, value, nodePathProbe);
   if (hostIssues.length > 0) {
-    return { ok: false, error: `${where}: ${formatConfigIssues(hostIssues)}` };
+    // Worded for the owner, who reads it beside the source: each message
+    // already names its setting by its label and the value at fault.
+    return { ok: false, error: hostIssues.map((issue) => issue.message).join("; ") };
   }
   // A source receives its paths resolved. What is stored stays as the operator
   // typed it; what the factory opens is what the checks above just confirmed.

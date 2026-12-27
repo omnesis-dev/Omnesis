@@ -117,6 +117,33 @@ describe("SyncDispatcher.triggerSync", () => {
   });
 });
 
+describe("SyncDispatcher.tickSource", () => {
+  test.each(["syncing", "disabled"] as const)(
+    "does not run a source that became %s while its credential was read",
+    async (state) => {
+      const source = makeSource("vault-notes:acct", "vault:acct");
+      const status = makeStatus("vault-notes:acct", "vault:acct");
+      const credential = Promise.withResolvers<ConnectionState>();
+      const provider = {
+        id: "vault:acct",
+        name: "vault",
+        credentialState: () => credential.promise,
+        renewableCredential: true,
+        sources: [source],
+      } as unknown as RegisteredProvider;
+      const runSync = vi.fn(async () => undefined);
+      const dispatcher = new SyncDispatcher(makeRegistry({ statuses: [status] }), runSync);
+
+      const tick = dispatcher.tickSource(source, provider);
+      status.state = state;
+      credential.resolve({ status: "connected" });
+      await tick;
+
+      expect(runSync).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("SyncDispatcher.triggerSync with restart", () => {
   function hostedSource(state: SourceStatus["state"], onResync?: () => void) {
     const source = makeSource("chat-synth:acct", "chat:acct");

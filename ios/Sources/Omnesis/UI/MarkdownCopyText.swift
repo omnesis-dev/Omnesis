@@ -5,7 +5,7 @@ import Foundation
 
 /// Completed Markdown only: unlike the streaming display cache, this parser
 /// never supplies synthetic closing delimiters to create a copyable value.
-enum MarkdownCopyContent {
+public enum MarkdownCopyContent {
     static func isPlainFence(_ language: String) -> Bool {
         ["", "text", "plain", "plaintext", "txt"].contains(language.lowercased())
     }
@@ -23,7 +23,8 @@ enum MarkdownCopyContent {
         return (try? AttributedString(markdown: raw, options: options)) ?? AttributedString(raw)
     }
 
-    static func values(in raw: String) -> [String] {
+    /// The text of each code span in `raw`, in order.
+    public static func values(in raw: String) -> [String] {
         var values: [String] = []
         var current: String?
         let parsed = inline(raw)

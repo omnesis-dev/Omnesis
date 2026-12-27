@@ -67,7 +67,10 @@ fun QrScannerPreview(
                 }
                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                 providerFuture.addListener({
-                    val provider = providerFuture.get()
+                    // A phone whose camera cannot start still pairs with a code typed or pasted.
+                    val provider = runCatching { providerFuture.get() }
+                        .onFailure { Log.w(TAG, "The camera is not available", it) }
+                        .getOrNull() ?: return@addListener
                     val preview = CameraPreview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }

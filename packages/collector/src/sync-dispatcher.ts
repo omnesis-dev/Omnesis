@@ -151,6 +151,10 @@ export class SyncDispatcher {
       );
       return;
     }
+    // Reading the credential can take a while, and a trigger may have started a
+    // run, or the owner paused the source, in the meantime.
+    const { state } = this.registry.getStatus(source.id) ?? {};
+    if (state === undefined || state === "syncing" || state === "disabled") return;
     if (credential.status === "unknown") {
       // Not a finding about the credential — a failure to read it. Syncing
       // anyway costs one failed round at worst; parking would turn a locked
@@ -195,10 +199,10 @@ export class SyncDispatcher {
   /**
    * The pattern's matches among sources configured here that failed to
    * instantiate. Kept out of `resolveSourcePattern` on purpose: every caller
-   * of that resolves ids in order to *act* on them, and there is nothing to
-   * act on here — only something to report.
+   * of that resolves ids in order to sync them, and these have no instance to
+   * sync — only a failure to report, or a set-up to try again.
    */
-  private resolveUnhostedPattern(pattern: string): Array<{ sourceId: string; error: string }> {
+  resolveUnhostedPattern(pattern: string): Array<{ sourceId: string; error: string }> {
     const normalized = normalizePattern(pattern);
     return this.registry
       .unhostedEntries()

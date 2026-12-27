@@ -89,12 +89,12 @@ function visitCallback(path: string): Promise<void> {
 
 const tmpDirs: string[] = [];
 
-async function makeConfigDir(): Promise<string> {
+async function makeConfigDir(extra: Record<string, string> = {}): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "omnesis-notion-auth-"));
   tmpDirs.push(dir);
   await writeFile(
     join(dir, "notion-credentials.json"),
-    JSON.stringify({ client_id: "notion-client", client_secret: "notion-secret" }),
+    JSON.stringify({ client_id: "notion-client", client_secret: "notion-secret", ...extra }),
   );
   return dir;
 }
@@ -246,6 +246,7 @@ describe("connecting a workspace through the typed session", () => {
     answer?: (challenge: AskableChallenge) => Promise<{ code: string; state?: string }>;
     accountId?: string;
     publicBaseUrl?: string;
+    returnTo?: AuthSession["returnTo"];
     flowId?: string;
   }) {
     const shown: AuthChallenge[] = [];
@@ -255,6 +256,7 @@ describe("connecting a workspace through the typed session", () => {
       flowId: options.flowId ?? "flow-1",
       accountId: options.accountId,
       publicBaseUrl: options.publicBaseUrl,
+      returnTo: options.returnTo,
       supplied: {},
       host: { ...fakeProviderHost(), configDir: options.configDir },
       canShow: () => true,
@@ -301,6 +303,54 @@ describe("connecting a workspace through the typed session", () => {
     expect(caught).toBeInstanceOf(AuthFailure);
     return caught as AuthFailure;
   }
+
+  const SIGN_IN_PAGE = "https://signin.example.com/return";
+
+  const GATEWAY_RETURN = "https://gateway.example.net/oauth/callback";
+
+  test.each([
+    { returnTo: { via: "page", page: SIGN_IN_PAGE } as const, address: SIGN_IN_PAGE },
+    { returnTo: { via: "gateway", redirectUri: GATEWAY_RETURN } as const, address: GATEWAY_RETURN },
+  ])("ends where the host chose: $address", async ({ returnTo, address }) => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => tokenResponse(grant));
+    vi.stubGlobal("fetch", fetchMock);
+    const { session, asked } = scriptedSession({
+      configDir: await makeConfigDir(),
+      publicBaseUrl: "https://gateway.example.com",
+      returnTo,
+      flowId: "flow-7",
+      answer: async () => ({ code: "delivered-code" }),
+    });
+
+    const result = await authenticate(session);
+
+    expect(result.accounts[0]?.accountId).toBe("workspace-1");
+    expect(asked[0]).toMatchObject({ kind: "redirect", via: returnTo.via });
+    const url = new URL((asked[0] as { url: string }).url);
+    expect(url.searchParams.get("redirect_uri")).toBe(address);
+    // The gateway finds the sign-in by this id.
+    expect(url.searchParams.get("state")).toBe("flow-7");
+    expect(JSON.parse(String(fetchMock.mock.calls[0]![1].body))).toMatchObject({
+      redirect_uri: address,
+    });
+  });
+
+  test("ends on localhost when the host chose it over the gateway's address", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => tokenResponse(grant)),
+    );
+    const { session, asked } = scriptedSession({
+      configDir: await makeConfigDir(),
+      publicBaseUrl: "https://gateway.example.com",
+      returnTo: { via: "loopback" },
+      answer: async () => ({ code: "pasted-code" }),
+    });
+
+    await authenticate(session);
+
+    expect(asked[0]).toMatchObject({ kind: "redirect", via: "loopback" });
+  });
 
   test("asks the gateway branch to authorize, then stores the workspace's tokens", async () => {
     const configDir = await makeConfigDir();

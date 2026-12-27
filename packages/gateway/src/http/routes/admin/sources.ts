@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { sourcePermissionsRequestSchema } from "@omnesis/core";
+import {
+  presentReturnAddresses,
+  RETURN_ADDRESSES_FIELD,
+  sourcePermissionsRequestSchema,
+  type SerializedProviderCredentialsSpec,
+} from "@omnesis/core";
 import { z } from "zod";
 import {
   buildPage,
@@ -112,6 +117,23 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     }
   };
 
+  /** Writes every return address into a provider's setup steps, where that is offered. */
+  const presentCredentials = async () => {
+    const origins = deps.signInAnywhere?.()
+      ? ((await deps.signInAddresses?.toRegister()) ?? [])
+      : null;
+    return (spec: unknown) =>
+      presentReturnAddresses(spec as SerializedProviderCredentialsSpec, origins);
+  };
+  /** The same for a source's descriptor, which carries its provider's setup. */
+  const presentDescriptor = async () => {
+    const present = await presentCredentials();
+    return (descriptor: Record<string, unknown>) =>
+      descriptor.credentials
+        ? { ...descriptor, credentials: present(descriptor.credentials) }
+        : descriptor;
+  };
+
   // ── Block 1.11: sources core ──
 
   app.get("/admin/sources/descriptors", scope.admin(), async (c) => {
@@ -134,8 +156,10 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         // is one fetch per source per deploy. Failed fetches return null
         // and we drop the icon entirely — the portal then renders the
         // Lucide-derived `sourceIcon(d.id)` fallback.
+        const present = await presentDescriptor();
         const items = await Promise.all(
-          (result.descriptors as Array<Record<string, unknown>>).map(async (d) => {
+          (result.descriptors as Array<Record<string, unknown>>).map(async (reported) => {
+            const d = present(reported);
             const icon = (d.icon ?? {}) as Record<string, unknown>;
             const url = typeof icon.url === "string" ? icon.url : undefined;
             const embedded = typeof icon.imageDataUri === "string" ? icon.imageDataUri : undefined;
@@ -234,8 +258,10 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     // Apply icon normalisation once per merged descriptor (memoised by
     // url inside normalizeIcon, so re-rasterising across collectors that
     // advertise the same icon is free).
+    const present = await presentDescriptor();
     const items = await Promise.all(
-      Array.from(byDescriptorId.values()).map(async ({ descriptor: declared, devices }) => {
+      Array.from(byDescriptorId.values()).map(async ({ descriptor: reported, devices }) => {
+        const declared = present(reported);
         // Omnesis's own settings for the source, beside the ones it declares,
         // so an add form can offer both without knowing either. Only for a
         // collector that declares its settings: that one applies them before
@@ -269,8 +295,10 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         const result = await wsServer!.sendCommand(deviceId, "credentials.status", {}, 10_000);
         // Credentials list is one row per provider — small and capped.
         // Wrap entries as Page<T>; keep `hostname` as sibling metadata.
+        const present = await presentCredentials();
+        const entries = result.entries.map((entry) => ({ ...entry, spec: present(entry.spec) }));
         return {
-          ...buildPage(result.entries, { hasMore: false, limit: result.entries.length }),
+          ...buildPage(entries, { hasMore: false, limit: entries.length }),
           hostname: result.hostname,
         };
       },
@@ -284,6 +312,8 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
     async (c) => {
       const fileKey = c.req.param("fileKey");
       const { deviceId: requested, fields } = c.req.valid("json");
+      // While the feature is off the guide lists no addresses, so none are saved.
+      if (!deps.signInAnywhere?.()) delete fields[RETURN_ADDRESSES_FIELD];
       return wsProxy(c, requested, resolveCollectorDeviceId, wsServer, (deviceId) =>
         wsServer!.sendCommand(deviceId, "credentials.set", { fileKey, fields }, 10_000),
       );

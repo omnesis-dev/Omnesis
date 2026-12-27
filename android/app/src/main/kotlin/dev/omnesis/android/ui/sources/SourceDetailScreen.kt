@@ -156,7 +156,7 @@ fun SourceDetailScreen(
         onSetUp = { detail?.let { onSetUp(it.type) } },
         onSignInAgain = detail?.signIn
             ?.takeIf { detail.needsSignIn || signInAgain.offers.any { it.id == detail.type && it.hasAuthFlow } }
-            ?.let { group -> { signInAgain.open(group, detail.signInNames, onChange = vm::load) } },
+            ?.let { group -> { signInAgain.open(group, detail.signInNames) } },
     )
     val spec = detail?.admin?.historyImport
     if (importing && spec != null) {
@@ -169,7 +169,7 @@ fun SourceDetailScreen(
             onDismiss = { importing = false },
         )
     }
-    SignInAgainHost(signInAgain)
+    SignInAgainHost(signInAgain, onChange = vm::load)
 }
 
 /** A new sign-in settles these states, whatever the catalogue says. */

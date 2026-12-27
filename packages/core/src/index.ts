@@ -679,7 +679,10 @@ export {
   expandGatewayOriginToken,
   publicBaseUrlFromAdminConfig,
   expandSpecTokens,
+  stepBody,
+  stepChoice,
 } from "./credentials-tokens.js";
+export * from "./return-addresses.js";
 
 export {
   OMNESIS_SECRET_SERVICE,
@@ -1547,6 +1550,7 @@ export { browserUrlIdentity } from "./url-normalize.js";
 export type { BrowserUrlIdentitySpec } from "./url-normalize.js";
 
 export { oauthCallbackHost } from "./oauth-callback-host.js";
+export { createPkcePair } from "./pkce.js";
 
 export { SPEECH_TO_SPEECH_MODEL, speechToSpeechAssignment } from "./models/speech-to-speech.js";
 export { CLI_COMMAND_ENV, operatorCommand } from "./operator-command.js";

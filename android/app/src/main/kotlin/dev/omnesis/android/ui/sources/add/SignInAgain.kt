@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,6 +32,7 @@ import dev.omnesis.android.designsystem.theme.OmSpacing
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.session.SessionManager
+import dev.omnesis.android.session.SignInBrowser
 import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.sourcesetup.ListedSource
 import dev.omnesis.android.transport.sourcesetup.SourceOffer
@@ -57,13 +59,20 @@ data class AttentionNames(val sources: Map<String, String> = emptyMap(), val dev
 
 /** Signing in again to an account from any screen that shows it needs it. */
 @HiltViewModel
-class SignInAgainViewModel @Inject constructor(private val session: SessionManager) : ViewModel() {
-    var flow by mutableStateOf<SignInAgainFlow?>(null)
-        private set
+class SignInAgainViewModel @Inject constructor(
+    private val session: SessionManager,
+    private val browser: SignInBrowser,
+    private val keeper: SetupKeeper,
+    private val savedState: SavedStateHandle,
+) : ViewModel() {
+    private val setup = keeper.open<SignInAgainFlow>(savedState)
+    val flow: SignInAgainFlow? get() = setup.flow
+
+    /** Whether an account's sources were renewed since [changeSeen]. */
+    val hasChanged: Boolean get() = setup.hasChanged
 
     /** The names of the sources the open sign-in feeds. */
-    var sourceNames by mutableStateOf("")
-        private set
+    val sourceNames: String get() = savedState[SOURCE_NAMES] ?: ""
 
     /** What the connected computers offer; empty until it has been read. */
     var offers by mutableStateOf<List<SourceOffer>>(emptyList())
@@ -76,24 +85,40 @@ class SignInAgainViewModel @Inject constructor(private val session: SessionManag
         viewModelScope.launch { offers = runCatching { session.sourceSetup().sourceOffers() }.getOrDefault(emptyList()) }
     }
 
-    fun open(group: SignInAgainGroup, names: AttentionNames, onChange: () -> Unit) {
+    fun open(group: SignInAgainGroup, names: AttentionNames) {
         if (flow != null) return
-        sourceNames = names.sources(group.sourceIds)
-        flow = SignInAgainFlow(group, names.device(group.deviceId), session.sourceSetup(), viewModelScope, session.afterScreen(), onChange)
-            .also { it.start() }
+        savedState[SOURCE_NAMES] = names.sources(group.sourceIds)
+        val setup = setup
+        setup.flow = SignInAgainFlow(group, names.device(group.deviceId), session.sourceSetup(), setup.scope, session.afterScreen(), browser) {
+            setup.hasChanged = true
+        }.also { it.start() }
+    }
+
+    fun changeSeen() {
+        setup.hasChanged = false
     }
 
     fun close() {
         flow?.leave()
-        flow = null
+        setup.flow = null
     }
 
-    override fun onCleared() = close()
+    override fun onCleared() = keeper.release(setup, SignInAgainFlow::leave)
+
+    private companion object {
+        const val SOURCE_NAMES = "source_names"
+    }
 }
 
-/** The sign-in [vm] has open, over whatever screen asked for it. */
+/** The sign-in [vm] has open, over whatever screen asked for it. [onChange] is called when it renewed an account's sources. */
 @Composable
-internal fun SignInAgainHost(vm: SignInAgainViewModel) {
+internal fun SignInAgainHost(vm: SignInAgainViewModel, onChange: () -> Unit) {
+    LaunchedEffect(vm.hasChanged) {
+        if (vm.hasChanged) {
+            onChange()
+            vm.changeSeen()
+        }
+    }
     val flow = vm.flow ?: return
     AccessFullscreenDialog(onDismissRequest = vm::close) {
         SignInAgainContent(flow, vm.sourceNames, vm.widgetHost, onClose = vm::close)
@@ -165,8 +190,8 @@ private fun RetryButton(flow: SignInAgainFlow) {
 internal fun SourceAttentionHost(attention: SourceAttention, names: AttentionNames, vm: SignInAgainViewModel, onChange: () -> Unit) {
     val hasSignIns = attention.lapsed.isNotEmpty() || attention.expiring.isNotEmpty()
     LaunchedEffect(hasSignIns) { if (hasSignIns) vm.loadOffers() }
-    SourceAttentionSection(attention, names, vm.offers.associate { it.provider.id to it.provider.name }) { vm.open(it, names, onChange) }
-    SignInAgainHost(vm)
+    SourceAttentionSection(attention, names, vm.offers.associate { it.provider.id to it.provider.name }) { vm.open(it, names) }
+    SignInAgainHost(vm, onChange)
 }
 
 /**

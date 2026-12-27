@@ -5,6 +5,8 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { isEntryScript } from "../lib/is-entry-script.mjs";
 
+// Usage: verify-ios-e2e-results.mjs <report> [--capture <source> <fixture>] <suite source>...
+
 /** Verify each selected XCTest class independently, including intentional opt-in skips. */
 export function verifyIOSE2EResults(report, suites) {
   if (!Array.isArray(report.testNodes)) throw new Error("Missing XCTest test tree");
@@ -36,30 +38,29 @@ export function verifyIOSE2EResults(report, suites) {
 }
 
 if (isEntryScript(import.meta.url)) {
-  const [reportPath, captureSource, captureFixture, ...gatewaySources] = process.argv.slice(2);
+  const [reportPath, ...rest] = process.argv.slice(2);
+  const [captureSource, captureFixture] = rest[0] === "--capture" ? rest.splice(0, 3).slice(1) : [];
   const names = (source) =>
     [...readFileSync(source, "utf8").matchAll(/^\s*func (test\w*)\s*\(/gm)].map(
       (match) => match[1],
     );
-  let captureEnabled = false;
-  try {
-    const fixture = JSON.parse(readFileSync(captureFixture, "utf8"));
-    if (typeof fixture.enabled !== "boolean") throw new Error("Invalid capture opt-in");
-    captureEnabled = fixture.enabled;
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  const messages = verifyIOSE2EResults(JSON.parse(readFileSync(reportPath, "utf8")), {
-    ...Object.fromEntries(
-      gatewaySources.map((source) => [
-        basename(source, ".swift"),
-        { names: names(source), result: "Passed" },
-      ]),
-    ),
-    RealtimeAudioCaptureDeviceTests: {
+  const suites = Object.fromEntries(
+    rest.map((source) => [basename(source, ".swift"), { names: names(source), result: "Passed" }]),
+  );
+  if (captureSource) {
+    let captureEnabled = false;
+    try {
+      const fixture = JSON.parse(readFileSync(captureFixture, "utf8"));
+      if (typeof fixture.enabled !== "boolean") throw new Error("Invalid capture opt-in");
+      captureEnabled = fixture.enabled;
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+    suites.RealtimeAudioCaptureDeviceTests = {
       names: names(captureSource),
       result: captureEnabled ? "Passed" : "Skipped",
-    },
-  });
+    };
+  }
+  const messages = verifyIOSE2EResults(JSON.parse(readFileSync(reportPath, "utf8")), suites);
   for (const message of messages) console.log(message);
 }

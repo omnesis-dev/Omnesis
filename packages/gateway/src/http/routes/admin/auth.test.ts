@@ -48,6 +48,10 @@ function cleanupDb(path: string) {
   }
 }
 
+/** Collectors always count as online; none has said yet what sources it offers. */
+const fakeWs = () =>
+  ({ sendCommand, isConnected: () => true, connectionEpoch: () => 0 }) as unknown as DeviceWsServer;
+
 function mintToken(scopes: readonly Scope[]): string {
   const dev = createDevice(db, { name: `test-${randomUUID()}`, kind: "cli" });
   return createToken(db, dev.id, scopes).token;
@@ -62,14 +66,25 @@ function startFlow(state: AuthFlow["state"]): AuthFlow {
   return flow;
 }
 
-function postCode(flowId: string, code: string): Promise<Response> {
+function postCode(flowId: string, code: string, scope?: string): Promise<Response> {
   return app.request(`/admin/auth-flows/${encodeURIComponent(flowId)}/code`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${ADMIN_TOKEN}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify({ code }),
+    body: JSON.stringify({ code, scope }),
+  });
+}
+
+function postCancel(flowId: string, body?: string): Promise<Response> {
+  return app.request(`/admin/auth-flows/${encodeURIComponent(flowId)}/cancel`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${ADMIN_TOKEN}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    body,
   });
 }
 
@@ -143,12 +158,10 @@ beforeEach(() => {
   ADMIN_TOKEN = mintToken([SCOPE_ADMIN, SCOPE_READ]);
   authFlows = new AuthFlowRegistry();
   sendCommand = vi.fn().mockResolvedValue({ ok: true });
-  // `isConnected` always-true so the collector-device resolver treats any
-  // collector created by a test as online.
   app = createServer(db, dbPath, {
     writeGate: directWriteGate(db),
     authFlows,
-    wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+    wsServer: fakeWs(),
   });
 });
 
@@ -306,7 +319,7 @@ describe("POST /admin/auth-flows", () => {
     app = createServer(db, dbPath, {
       writeGate: directWriteGate(db),
       authFlows,
-      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+      wsServer: fakeWs(),
       publicAddress: fixedPublicAddress("https://gw.example.com:7600"),
     });
     createDevice(db, { name: `collector-${randomUUID()}`, kind: "collector" });
@@ -326,7 +339,7 @@ describe("POST /admin/auth-flows", () => {
     app = createServer(db, dbPath, {
       writeGate: directWriteGate(db),
       authFlows,
-      wsServer: { sendCommand, isConnected: () => true } as unknown as DeviceWsServer,
+      wsServer: fakeWs(),
       publicAddress: {
         baseUrl: () => address,
         mcpResourceUrls: () => [],
@@ -350,6 +363,56 @@ describe("POST /admin/auth-flows", () => {
     expect(res.status).toBe(200);
     const [, , payload] = sendCommand.mock.calls[0] as [string, string, Record<string, unknown>];
     expect(payload.publicBaseUrl).toBeUndefined();
+  });
+});
+
+describe("a client that catches the provider's redirect itself", () => {
+  test.each([
+    ["denied", "access_denied"],
+    ["failed", "an error the gateway has no words for"],
+  ])(
+    "its %s sign-in ends the flow the way the gateway's own address does",
+    async (reason, error) => {
+      const flow = startFlow("awaiting-user");
+      const res = await postCancel(flow.id, JSON.stringify({ reason }));
+      expect(res.status).toBe(200);
+      expect(authFlows.get(flow.id)).toMatchObject({
+        state: "error",
+        errorDetail: { code: "denied" },
+      });
+      expect(sendCommand).toHaveBeenCalledWith(
+        COLLECTOR_DEVICE_ID,
+        "auth.cancel",
+        { flowId: flow.id, reason: "denied", detail: friendlyOauthError(error) },
+        expect.any(Number),
+      );
+    },
+  );
+
+  test.each([undefined, "{}", "not json", JSON.stringify({ reason: "cancelled" })])(
+    "a cancel with the body %j is the person's own",
+    async (body) => {
+      const flow = startFlow("awaiting-user");
+      expect((await postCancel(flow.id, body)).status).toBe(200);
+      expect(authFlows.get(flow.id)?.errorDetail?.code).toBe("user-cancelled");
+      expect(sendCommand).toHaveBeenCalledWith(
+        COLLECTOR_DEVICE_ID,
+        "auth.cancel",
+        { flowId: flow.id },
+        expect.any(Number),
+      );
+    },
+  );
+
+  test("the scope it read is passed on with the code", async () => {
+    const flow = startFlow("awaiting-user");
+    expect((await postCode(flow.id, "caught-code", "read,profile")).status).toBe(200);
+    expect(sendCommand).toHaveBeenCalledWith(
+      COLLECTOR_DEVICE_ID,
+      "auth.code",
+      { flowId: flow.id, code: "caught-code", scope: "read,profile" },
+      expect.any(Number),
+    );
   });
 });
 

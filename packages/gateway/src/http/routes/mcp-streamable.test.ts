@@ -575,6 +575,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
+      signInAnywhere: false,
     };
     const direct = service(undefined, [], (id) => flags[id]);
     vi.spyOn(direct, "instructions").mockImplementation(
@@ -609,6 +610,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
+      signInAnywhere: false,
     };
     const direct = service(undefined, [], (id) => flags[id]);
     let resolveOld!: (instructions: string) => void;
@@ -644,6 +646,7 @@ describe("gateway-hosted Streamable HTTP MCP", () => {
       watches: false,
       recordings: false,
       realtimeCalling: false,
+      signInAnywhere: false,
     };
     const direct = service(undefined, [], (id) => flags[id]);
     let rejectOld!: (error: Error) => void;
