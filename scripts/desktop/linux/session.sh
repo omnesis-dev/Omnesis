@@ -30,5 +30,5 @@ xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" \
       [[ -S $OMNESIS_JOURNEYS_PANEL ]] && break
       sleep 0.1
     done
-    [[ -S $OMNESIS_JOURNEYS_PANEL ]] || { echo "The panel did not start." >&2; exit 1; }
+    [[ -S $OMNESIS_JOURNEYS_PANEL ]] || { echo "The tray panel has no socket after ten seconds." >&2; exit 1; }
     "$@"' "$(dirname "${BASH_SOURCE[0]}")/panel.py" "$@"
