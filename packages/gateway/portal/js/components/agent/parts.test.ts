@@ -20,7 +20,7 @@ it("ships the same Swing frames in the standalone client builds", () => {
   expect([sheet.readUInt32BE(16), sheet.readUInt32BE(20)]).toEqual([720, 936]);
   for (const path of [
     "packages/gateway/portal/img/omnesis-swing.png",
-    "ios/Resources/omnesis-swing.png",
+    "ios/Resources/Swing.xcassets/omnesis-swing.imageset/omnesis-swing.png",
     "android/app/src/main/res/drawable-nodpi/omnesis_swing.png",
   ]) {
     expect(readFileSync(new URL(path, root)).equals(sheet), path).toBe(true);

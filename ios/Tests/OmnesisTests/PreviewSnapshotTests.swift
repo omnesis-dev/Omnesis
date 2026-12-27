@@ -891,7 +891,7 @@ final class PreviewSnapshotTests: XCTestCase {
             var blue: CGFloat = 0
             XCTAssertTrue(expected.getRed(&red, green: &green, blue: &blue, alpha: nil))
             for point in [CGPoint(x: 4, y: 12), CGPoint(x: 4, y: 76), CGPoint(x: 4, y: 300), CGPoint(x: 4, y: 760)] {
-                let pixel = try notesCanvasPixel(image, at: point)
+                let pixel = try renderedPixel(image, at: point)
                 for (index, component) in [red, green, blue].enumerated() {
                     XCTAssertLessThanOrEqual(
                         abs(Int(pixel[index]) - Int((component * 255).rounded())),
@@ -903,7 +903,7 @@ final class PreviewSnapshotTests: XCTestCase {
         }
     }
 
-    private func notesCanvasPixel(_ image: UIImage, at point: CGPoint) throws -> [UInt8] {
+    private func renderedPixel(_ image: UIImage, at point: CGPoint) throws -> [UInt8] {
         let bounds = CGRect(x: point.x * image.scale, y: point.y * image.scale, width: 1, height: 1)
         let crop = try XCTUnwrap(image.cgImage?.cropping(to: bounds))
         var bytes = [UInt8](repeating: 0, count: 4)
@@ -5343,6 +5343,13 @@ final class PreviewSnapshotTests: XCTestCase {
         let atlas = try XCTUnwrap(UIImage(named: "omnesis-swing")?.cgImage)
         XCTAssertEqual(atlas.width, 720)
         XCTAssertEqual(atlas.height, 936)
+        let mark = AgentSwing(size: 24, color: .blue).sprite(96)
+        let rendered = try XCTUnwrap(ImageRenderer(content: mark).uiImage)
+        let ring = try renderedPixel(rendered, at: CGPoint(x: 12, y: 4))
+        XCTAssertGreaterThan(ring[2], 128)
+        XCTAssertGreaterThan(ring[3], 128)
+        let center = try renderedPixel(rendered, at: CGPoint(x: 12, y: 12))
+        XCTAssertEqual(center[3], 0)
         let view = HStack(spacing: 12) {
             AgentSwing(size: 18, color: Theme.brandLogo).sprite(0)
             AgentSwing(size: 24, color: Theme.brandLogo).sprite(80)

@@ -91,10 +91,8 @@ final class DesktopLoadingTests: XCTestCase {
     }
 
     func testAskSwingInLightAndDark() async throws {
-        let url = try XCTUnwrap(Bundle.main.url(forResource: "omnesis-swing", withExtension: "png"))
-        let atlas = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)))
-        XCTAssertEqual(atlas.pixelsWide, 720)
-        XCTAssertEqual(atlas.pixelsHigh, 936)
+        let atlas = try XCTUnwrap(NSImage(named: "omnesis-swing"))
+        XCTAssertEqual(atlas.size, CGSize(width: 720, height: 936))
         try await DesktopSnapshotRenderer.render(
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
                 AskActivityIndicator(label: "Opening conversation…")

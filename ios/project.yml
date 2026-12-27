@@ -171,7 +171,7 @@ targets:
     sources:
       - path: Sources/Omnesis
       - path: Resources/Assets.xcassets
-      - path: Resources/omnesis-swing.png
+      - path: Resources/Swing.xcassets
       - path: Resources/BrandSymbols.xcassets
       - path: Resources/Fonts
       - path: Resources/Localizable.xcstrings
@@ -243,7 +243,7 @@ targets:
       - path: Tests/OmnesisTests/Fixtures/cloud-ui-gateway.json
         buildPhase: resources
       - path: Resources/Assets.xcassets
-      - path: Resources/omnesis-swing.png
+      - path: Resources/Swing.xcassets
       - path: Resources/BrandSymbols.xcassets
       - path: Resources/Fonts
       - path: Resources/Localizable.xcstrings

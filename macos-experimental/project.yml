@@ -28,7 +28,7 @@ targets:
     sources:
       - path: Sources/OmnesisDesktop
       - path: Resources
-      - path: ../ios/Resources/omnesis-swing.png
+      - path: ../ios/Resources/Swing.xcassets
     dependencies:
       - package: DesktopCore
         product: DesktopCore
