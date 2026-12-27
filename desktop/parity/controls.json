@@ -51,6 +51,7 @@
     "starting-title": "starting-progress",
     "account-step-*": "account-steps",
     "account-step-copy-code": "account-step-code",
+    "account-step-local": "account-step-reopen",
     "account-terms-unavailable-explanation": "account-terms-unavailable",
     "invitation-code-label": "invitation-code",
     "setup-step-*": "setup-progress",
@@ -84,6 +85,10 @@
     "update-confirm": "update-go-back"
   },
   "macosOnly": [
+    {
+      "reason": "The Mac app can request a fresh service status while waiting for its collector identity. The shared desktop checklist opens Devices and refreshes automatically.",
+      "controls": ["setup-check-collector"]
+    },
     {
       "reason": "The shared settings leave the collecting page out while the library is closed. On macOS it stays reachable, and says to start Omnesis first.",
       "controls": ["collecting-stopped"]
