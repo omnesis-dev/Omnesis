@@ -13,6 +13,7 @@ import {
   isSecureUrl,
   LifecycleError,
   lifecycleState,
+  startsSetup,
   type Lifecycle,
   type LifecycleInteraction,
   type LifecycleState,
@@ -54,6 +55,8 @@ export class Session extends Model {
   #failure: string | undefined;
   /** The failure shown is that of a routine check, which the next one that works takes back. */
   #checkFailed = false;
+  /** The error the state reports is the answer to something the owner started. */
+  #refused = false;
   #interaction: LifecycleInteraction | undefined;
   #account: AccountProgress | undefined;
   #connected: AccountProgress | undefined;
@@ -168,6 +171,8 @@ export class Session extends Model {
     this.#failure = undefined;
     try {
       this.#apply(await this.#run(name, params));
+      // The state behind a refused step takes the owner back to the page they started it from.
+      if (this.#refused) await this.#poll();
     } catch (error) {
       const cancelled = error instanceof LifecycleError && error.code === "CANCELLED";
       if (!cancelled) this.fail(error);
@@ -282,10 +287,13 @@ export class Session extends Model {
       this.#host.record(state.message);
     }
     if (state.phase !== "error" && previous?.phase === "error") {
-      // A sign-in that is still to be finished keeps the reason the last attempt ended.
-      if (!state.pendingSignIn) this.#failure = undefined;
+      // A sign-in that is still to be finished keeps the reason the last attempt ended, and so does
+      // the page a refused step was started from.
+      const keeps = state.pendingSignIn || (polled && this.#refused && startsSetup(state));
+      if (!keeps) this.#failure = undefined;
       else if (previous.message) this.#failure ??= failureText(previous.message);
     }
+    this.#refused = state.phase === "error" && (!polled || this.#refused);
     if (!(polled && this.#outlasts(state))) this.#follow(state);
     this.changed();
   }

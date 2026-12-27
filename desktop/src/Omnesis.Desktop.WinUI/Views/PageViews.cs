@@ -123,6 +123,7 @@ internal sealed class PageView : WinView<PageProps>
     /// <summary>The width of a page meant for reading, with its margins. A footer never gets wider.</summary>
     public const double ReadingWidth = 784;
     private const double WideWidth = 1064;
+    private const double CornerMargin = 24;
     private readonly PageEvents events;
     private readonly Kit kit;
     private readonly Grid frame = new();
@@ -233,7 +234,8 @@ internal sealed class PageView : WinView<PageProps>
         Grid.SetRow(corner.Panel, Array.IndexOf(rows, body));
         corner.Panel.HorizontalAlignment = HorizontalAlignment.Right;
         corner.Panel.VerticalAlignment = VerticalAlignment.Bottom;
-        corner.Panel.Margin = new Thickness(24);
+        corner.Panel.Margin = new Thickness(CornerMargin);
+        corner.Panel.SizeChanged += (_, _) => MakeRoom();
         frame.Children.Add(corner.Panel);
 
         scroller.SizeChanged += (_, size) =>
@@ -348,7 +350,7 @@ internal sealed class PageView : WinView<PageProps>
         limit.Child = null;
         centre.Children.Clear();
         ((StackingPanel)children.Panel).LastFills = !scrolling;
-        column.Padding = new Thickness(0, 0, 0, scrolling ? 32 : 0);
+        MakeRoom();
         if (scrolling)
         {
             limit.Child = column;
@@ -365,6 +367,13 @@ internal sealed class PageView : WinView<PageProps>
 
         foreach (WinView child in children.Children) Prepare(child);
         FillHeight();
+    }
+
+    /// <summary>The end of a page can be scrolled out from under the card that lies over it.</summary>
+    private void MakeRoom()
+    {
+        double card = corner.Panel.ActualHeight;
+        column.Padding = new Thickness(0, 0, 0, scrolls != true ? 0 : card > 0 ? card + (2 * CornerMargin) : 32);
     }
 
     /// <summary>Keeps the field being typed in above a footer that has just taken some of the page's height.</summary>
