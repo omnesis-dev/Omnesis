@@ -47,7 +47,7 @@ final class PictureJourneyUITests: JourneyUITestCase {
         question.buttons["Send copies and use"].tap()
         expect("0 of 3 pictures searchable")
         try stage.holdEmbedding(false)
-        expectAll("3 pictures searchable")
+        expectAll("3 pictures searchable on your gateway, from all sources")
     }
 
     func test2DescriptionsCountUpAndTheOneThatFailedIsTriedAgain() throws {

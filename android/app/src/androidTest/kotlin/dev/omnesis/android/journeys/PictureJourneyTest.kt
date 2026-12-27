@@ -68,7 +68,7 @@ class PictureJourneyTest : JourneyTest() {
         inDialog("Send copies and use")
         shows("0 of 3 pictures searchable")
         stage.holdEmbedding(false)
-        showsAll("3 pictures searchable")
+        showsAll("3 pictures searchable on your gateway, from all sources")
     }
 
     @Test
