@@ -47,6 +47,7 @@ function setup(kind: "cli" | "collector" = "cli") {
   const identity = {
     status: "approved" as const,
     discoveryToken: "discovery-only",
+    clockOffsetMs: 0,
     accountId,
     expiresAt: vectors.clock + 300,
   };

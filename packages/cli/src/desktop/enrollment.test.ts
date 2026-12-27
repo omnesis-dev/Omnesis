@@ -93,6 +93,7 @@ test("forwards browser launch, connect code, choice and comparison through nativ
       status: "approved",
       accountId: "a".repeat(64),
       discoveryToken: "fictional-discovery",
+      clockOffsetMs: 0,
       expiresAt: 1,
     };
   });

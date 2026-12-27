@@ -59,7 +59,9 @@ export class RemovalScreen extends Screen {
                 : `${words.ThisComputer} keeps your library`,
               message: joined
                 ? `Both options affect only ${words.thisComputer}.`
-                : "Your other devices can’t search or ask until you set Omnesis up again.",
+                : this.#erase
+                  ? "Your other devices lose it too. Only a backup can bring it back."
+                  : "Your other devices can’t search or ask until you set Omnesis up again.",
             }),
           ]
         : []),

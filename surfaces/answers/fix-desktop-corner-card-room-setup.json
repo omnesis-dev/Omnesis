@@ -1,0 +1,6 @@
+{
+  "journeys": ["setup"],
+  "notNeeded": {
+    "phones": "A phone keeps a refused sign-in as a phase of its own until the person tries again; nothing polls it away."
+  }
+}

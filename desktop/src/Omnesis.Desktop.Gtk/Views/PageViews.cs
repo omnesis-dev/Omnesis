@@ -185,6 +185,7 @@ internal sealed class PageView : GtkView<PageProps>
         corner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.Float() };
         corner.Box.SetHalign(Gtk.Align.End);
         corner.Box.SetValign(Gtk.Align.End);
+        corner.Changed += () => MainLoop.Soon(MakeRoom);
         // It lies over what the page shows, never over what is written or decided below it.
         Gtk.Overlay content = Gtk.Overlay.New();
         content.SetChild(body);
@@ -337,6 +338,19 @@ internal sealed class PageView : GtkView<PageProps>
 
         PlaceActions();
         FillHeight();
+    }
+
+    /// <summary>The end of a page can be scrolled out from under the card that lies over it.</summary>
+    private void MakeRoom()
+    {
+        int height = 0;
+        if (corner.Children.Count > 0)
+        {
+            corner.Box.Measure(Gtk.Orientation.Horizontal, -1, out _, out int width, out _, out _);
+            corner.Box.Measure(Gtk.Orientation.Vertical, width, out _, out height, out _, out _);
+        }
+
+        clamp.SetMarginBottom(height);
     }
 
     /// <summary>Keeps the field being typed in above a footer that has just taken some of the page's height.</summary>

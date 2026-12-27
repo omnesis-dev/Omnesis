@@ -557,7 +557,7 @@ describe("the commands of a source", () => {
     await choose("notes:local", "sync");
     expect(library.to("POST", "/admin/sources/notes:local/sync")).toHaveLength(1);
     await choose("notes:local", "pause");
-    expect(state("notes:local")).toBe("Paused");
+    expect(row("notes:local").cells[1]!.status).toMatchObject({ kind: "paused", label: "Paused" });
     expect(menu("notes:local")).toContain("resume");
     await choose("notes:local", "resume");
     await pass(ui, 5_000);

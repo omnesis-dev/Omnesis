@@ -635,7 +635,7 @@ export default defineSource({
         // machine hosting this source indexes its own disk, not this one's.
         scope: "member",
         required: true,
-        placeholder: process.platform === "win32" ? "~\\Documents" : "~/Documents",
+        placeholder: "~/Documents",
       },
     ),
     exclude: configSchema.list(configSchema.string({ label: "Glob pattern" }), {

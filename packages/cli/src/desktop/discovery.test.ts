@@ -17,6 +17,7 @@ function fixture() {
   const authorization = {
     status: "approved" as const,
     discoveryToken: "fictional-discovery",
+    clockOffsetMs: 0,
     accountId: "a".repeat(64),
     expiresAt: Math.floor(Date.now() / 1000) + 300,
   };

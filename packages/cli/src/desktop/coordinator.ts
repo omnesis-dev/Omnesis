@@ -730,8 +730,11 @@ export class DesktopCoordinator {
           signal: context.signal,
           ui,
         })
-        .catch(() => {
+        .catch((error: unknown) => {
           context.signal.throwIfAborted();
+          log.warn(
+            `Finding the account's libraries failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
           throw new DesktopAccountFailure(undefined);
         });
       ui.finish();
