@@ -802,13 +802,15 @@ final class DesktopStore {
         }
         if let id = envelope.id { requests.completed(id: id) }
         let automaticApply = command == "updateApply" && installingAutomatically
-        if automaticApply {
-            installingAutomatically = false
-            if envelope.ok != true {
-                // A cancelled download may already have recorded a verified candidate.
-                update = nil
-                updateStatusRequested = false
-            }
+        if automaticApply { installingAutomatically = false }
+        if envelope.ok == false, command == "updateApply" || command == "updateApplyCurrent" {
+            // Cancellation or a failed switch may already have advanced the journal.
+            // Read the new action without replaying the switch or losing its error.
+            update = nil
+            updateStatusRequested = false
+            updateStatusAttempts = 0
+            updateStatusNeedsRetry = false
+            relaunchAfterUpdate = false
         }
         if envelope.ok == true, command == "restart", envelope.result?.canOpenLibrary == true {
             restartGeneration += 1
@@ -920,6 +922,7 @@ final class DesktopStore {
             } else { interaction = prompt }
         }
         if let next = envelope.state ?? envelope.result {
+            if state.phase == .error, next.phase != .error, failure == state.message { failure = nil }
             state = next
             if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
             let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil
