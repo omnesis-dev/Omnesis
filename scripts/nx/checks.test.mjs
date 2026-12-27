@@ -261,6 +261,7 @@ describe("Nx change selection", () => {
       "scripts/android-logic.sh": "android-logic",
       "scripts/android-render.sh": "android-render",
       "scripts/run-android-e2e.sh": "android-e2e",
+      "scripts/ci/android-sign-in-e2e.sh": "android-e2e",
     };
     for (const [file, bundle] of Object.entries(bridges)) {
       expect(behavioralBundles([file])).toEqual([bundle]);

@@ -85,6 +85,7 @@ export const sources = {
   "sources.settings.savedResyncRefused": "保存しました。ソースは再読み込みされませんでした: {reason}",
   "sources.settings.changedElsewhere": "開いた後で設定が変更されました。現在の値を表示しています。変更を適用するにはもう一度保存してください。",
   "sources.creds.required": "{label}は必須です",
+  "sources.creds.optional": "{label}（任意）",
   "sources.creds.invalidFormat": "{label}の形式が正しくありません",
   "sources.creds.estMinutes": {
     "other": "所要時間の目安: 約{count}分。"

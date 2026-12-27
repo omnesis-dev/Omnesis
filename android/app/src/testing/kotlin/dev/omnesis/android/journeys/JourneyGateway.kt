@@ -6,6 +6,7 @@ package dev.omnesis.android.journeys
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.omnesis.android.transport.tls.LeafCertPinner
 import java.net.URI
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,9 +22,10 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 /**
- * The synthetic gateway a journey drives the app against.
+ * The synthetic gateway a journey drives the app against. The tests of this module and of
+ * `:sign-in-tests` compile it.
  *
- * `scripts/run-mobile-journeys.sh android` boots it on the host and passes its
+ * The script that runs the tests boots it on the host and passes its
  * address as the emulator reaches it (`10.0.2.2`), its admin token and its TLS
  * leaf fingerprint as instrumentation arguments. The token belongs to that
  * throwaway gateway only. The helper talks to the gateway directly to set a
@@ -77,6 +79,19 @@ class JourneyGateway private constructor(
         }
     }
 
+    /** Removes a source and waits until nothing of it is left; one that is not there is fine. */
+    fun removeSource(id: String) {
+        val path = "$url/admin/sources"
+        fun JsonObject.lists(name: String) = this[name]?.jsonArray.orEmpty().any { it.jsonObject["id"]?.jsonPrimitive?.content == id }
+        fun inventory() = request(Request.Builder().url(path).get())
+        if (inventory().lists("items")) request(Request.Builder().url("$path/${URLEncoder.encode(id, "UTF-8")}").delete())
+        val deadline = System.currentTimeMillis() + 60_000
+        while (inventory().let { it.lists("items") || it.lists("pendingRemovals") }) {
+            check(System.currentTimeMillis() < deadline) { "$id was not removed" }
+            Thread.sleep(500)
+        }
+    }
+
     data class Pairing(val code: String, val payload: String)
 
     private fun post(path: String, body: JsonObject): JsonObject =
@@ -104,7 +119,7 @@ class JourneyGateway private constructor(
         fun fromInstrumentationArguments(): JourneyGateway {
             val args = InstrumentationRegistry.getArguments()
             fun required(name: String): String = checkNotNull(args.getString(name)?.takeIf(String::isNotBlank)) {
-                "Instrumentation argument $name is missing. Run the journeys through scripts/run-mobile-journeys.sh android."
+                "Instrumentation argument $name is missing. Run these tests through scripts/run-mobile-journeys.sh or scripts/run-android-e2e.sh."
             }
             return JourneyGateway(
                 url = required("journeyGatewayUrl").trimEnd('/'),

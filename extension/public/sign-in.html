@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Omnesis</title>
+    <link rel="stylesheet" href="ui.css" />
+    <style>
+      body {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+      }
+      main {
+        max-width: 420px;
+        text-align: center;
+      }
+      main img {
+        width: 56px;
+        height: 56px;
+      }
+      main h1 {
+        margin: var(--space-4) 0 var(--space-2);
+        font-size: var(--text-title);
+      }
+      main p {
+        margin: 0;
+        color: var(--text-secondary);
+        font-size: var(--text-lg);
+      }
+    </style>
+  </head>
+  <body>
+    <main role="status">
+      <img src="icons/icon-128.png" alt="" />
+      <h1 id="title"></h1>
+      <p id="detail"></p>
+    </main>
+    <script type="module" src="sign-in.js"></script>
+  </body>
+</html>

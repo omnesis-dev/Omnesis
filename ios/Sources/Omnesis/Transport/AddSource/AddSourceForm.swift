@@ -116,10 +116,44 @@ extension SourceFormField {
 }
 
 extension SourceCredentialsSpec {
+    /// The fields the person fills in.
+    var shownFields: [Field] {
+        fields.filter { !$0.hidden }
+    }
+
+    /// What the fields start with, by name.
+    var defaults: [String: String] {
+        Dictionary(fields.map { ($0.name, $0.defaultValue ?? "") }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// The field chosen on `step`, when there is more than one value to choose from.
+    func choice(on step: Step) -> Field? {
+        fields.first { $0.name == step.choose && $0.options.count > 1 }
+    }
+
+    /// The text of `step`, showing the value chosen on it.
+    func text(of step: Step, with values: [String: String]) -> String {
+        guard let field = choice(on: step), let usual = field.defaultValue, !usual.isEmpty,
+              let chosen = values[field.name], !chosen.isEmpty else { return step.body }
+        return step.body.replacingOccurrences(of: "`\(usual)`", with: "`\(chosen)`")
+    }
+
+    /// What to send: the shown fields as typed, the hidden ones that have a value.
+    func answers(from values: [String: String]) -> [String: String] {
+        fields.reduce(into: [:]) { answers, field in
+            let value = values[field.name] ?? ""
+            if !field.hidden {
+                answers[field.name] = value.trimmed
+            } else if !value.isEmpty {
+                answers[field.name] = value
+            }
+        }
+    }
+
     /// What is wrong with the pasted credentials, by field name.
     func problems(in values: [String: String]) -> [String: String] {
         var problems: [String: String] = [:]
-        for field in fields {
+        for field in shownFields {
             let value = (values[field.name] ?? "").trimmed
             if value.isEmpty {
                 problems[field.name] = AddSourceCopy.paramRequired(field.label)

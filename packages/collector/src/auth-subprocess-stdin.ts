@@ -15,6 +15,7 @@
  */
 
 import { parseAuthSubprocessInbound } from "./auth-subprocess-protocol.js";
+import type { ReturnChoice } from "@omnesis/core";
 import type { Readable } from "node:stream";
 
 /** Default wait for the parent's `init` line before giving up on a flow id. */
@@ -89,6 +90,8 @@ export interface StdinReceiver {
    * stream-end rules as `flowId()`.
    */
   publicBaseUrl(): Promise<string | undefined>;
+  /** Where this sign-in ends, when the parent chose, and what leads to the next way. */
+  returnChoice(): Promise<ReturnChoice | undefined>;
   /**
    * Which challenge kinds the client that started this flow can draw.
    *
@@ -186,6 +189,7 @@ export function createStdinReceiver(
     accountId?: string;
     credentials?: Record<string, string>;
     publicBaseUrl?: string;
+    returnChoice?: ReturnChoice;
     renders?: string[];
   }
   let settleInit: (init: InitFields) => void;
@@ -222,6 +226,10 @@ export function createStdinReceiver(
         accountId: message.accountId,
         credentials: message.credentials,
         publicBaseUrl: message.publicBaseUrl,
+        returnChoice: message.returnTo && {
+          returnTo: message.returnTo,
+          ...(message.otherWay ? { otherWay: message.otherWay } : {}),
+        },
         renders: message.renders,
       });
       return;
@@ -363,6 +371,7 @@ export function createStdinReceiver(
     accountId: () => initPromise.then((init) => init.accountId),
     credentials: () => initPromise.then((init) => init.credentials),
     publicBaseUrl: () => initPromise.then((init) => init.publicBaseUrl),
+    returnChoice: () => initPromise.then((init) => init.returnChoice),
     renders: () => initPromise.then((init) => init.renders),
     receiveAnswer: (id: string) => {
       if (aborted) return Promise.reject(new AnswerUnavailable(aborted.reason, aborted.message));

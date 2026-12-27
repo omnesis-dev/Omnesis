@@ -38,7 +38,7 @@ export function matches(pattern, path) {
 }
 
 export const isTest = (path) =>
-  /\.test\.[cm]?[jt]s$|\.test-support\.|\.d\.ts$|\/(?:tests?|testFixtures|testing|androidTest\w*|bin|obj|Generated|vendor)\//i.test(
+  /\.test\.[cm]?[jt]s$|\.test-support\.|\.d\.ts$|\/(?:(?:[\w-]+-)?tests?|testFixtures|testing|androidTest\w*|bin|obj|Generated|vendor)\//i.test(
     path,
   );
 

@@ -7,6 +7,7 @@ import { build } from "esbuild";
 import { describe, expect, it } from "vitest";
 import { NOTES_TOKEN_KEY } from "./chrome/notes-credential.js";
 import { NOTES_STATE_KEY } from "./chrome/notes-service.js";
+import { SIGN_IN_STATE_KEY } from "./chrome/sign-in-messages.js";
 import { CONFIG_KEY, PAIRING_KEY, TOKEN_KEY } from "./chrome/storage.js";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -40,6 +41,13 @@ describe("bundle boundaries", () => {
     expect(content).not.toContain(NOTES_TOKEN_KEY);
     // The legacy combined record holds the token too; only the worker migrates it.
     expect(content).not.toContain(CONFIG_KEY);
+  }, 30_000);
+
+  it("keeps every stored record out of the script that runs in the gateway's portal", async () => {
+    const portal = await bundle("portal-content.ts");
+    for (const key of [PAIRING_KEY, TOKEN_KEY, NOTES_TOKEN_KEY, CONFIG_KEY, SIGN_IN_STATE_KEY]) {
+      expect(portal).not.toContain(key);
+    }
   }, 30_000);
 
   it("keeps the token in the worker bundle where uploads happen", async () => {

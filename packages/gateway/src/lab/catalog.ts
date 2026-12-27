@@ -51,6 +51,15 @@ export const LAB_FEATURES = [
       '<path d="M5 3h4l2 5-3 2a15 15 0 0 0 6 6l2-3 5 2v4a2 2 0 0 1-2 2A18 18 0 0 1 3 5a2 2 0 0 1 2-2Z"/>',
     ),
   },
+  {
+    id: "signInAnywhere",
+    name: "Sign in from any device",
+    description:
+      "Finish signing in to Google, Notion, Strava and other sources from whatever device you are using, without copying an address back. Setup guides then list a few more addresses to add at the provider.",
+    iconSvg: icon(
+      '<rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M3 12h10m-3-3 3 3-3 3"/>',
+    ),
+  },
 ] as const;
 
 export type LabFeatureId = (typeof LAB_FEATURES)[number]["id"];

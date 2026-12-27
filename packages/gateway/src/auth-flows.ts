@@ -236,6 +236,8 @@ export type CodeDeliveryResult =
 export class AuthFlowRegistry {
   private flows = new Map<string, AuthFlow>();
   private subscribers = new Map<string, Set<Subscriber>>();
+  /** Flows of an install that offers signing in from any device. */
+  private readonly fromAnyDevice = new WeakSet<AuthFlow>();
   private readonly ttlMs: number;
   private readonly onExpire?: (flow: AuthFlow) => void | Promise<void>;
 
@@ -244,7 +246,13 @@ export class AuthFlowRegistry {
     this.onExpire = opts?.onExpire;
   }
 
-  start(opts: { sourceType: SourceType; deviceId: DeviceId; accountId?: AccountId }): AuthFlow {
+  start(opts: {
+    sourceType: SourceType;
+    deviceId: DeviceId;
+    accountId?: AccountId;
+    /** Lets the client catch the provider's redirect itself, or try another way back. */
+    fromAnyDevice?: boolean;
+  }): AuthFlow {
     const flow: AuthFlow = {
       id: randomUUID(),
       sourceType: opts.sourceType,
@@ -255,6 +263,7 @@ export class AuthFlowRegistry {
       updatedAt: Date.now(),
     };
     this.flows.set(flow.id, flow);
+    if (opts.fromAnyDevice) this.fromAnyDevice.add(flow);
     return flow;
   }
 
@@ -366,6 +375,20 @@ export class AuthFlowRegistry {
     }
   }
 
+  /**
+   * `event` with what a client may do about a redirect. Only the gateway knows
+   * whether this install offers it, so nothing a collector says about it counts.
+   */
+  private offered(flow: AuthFlow, event: AuthFlowEvent): AuthFlowEvent {
+    if (event.challenge?.kind !== "redirect") return event;
+    const { otherWay, catchable: _catchable, ...challenge } = event.challenge;
+    if (!this.fromAnyDevice.has(flow)) return { ...event, challenge };
+    return {
+      ...event,
+      challenge: { ...challenge, ...(otherWay ? { otherWay } : {}), catchable: true },
+    };
+  }
+
   // ── subscribe / emit ────────────────────────────────────────────────────
 
   /** Subscribe to events for a flow. Returns an unsubscribe function. */
@@ -391,10 +414,11 @@ export class AuthFlowRegistry {
    * - `complete` events with ok=true set `state="completed"` + `resolvedAccountId`.
    * - `complete` events with ok=false set `state="error"` + `errorMessage`.
    */
-  ingestEvent(flowId: string, event: AuthFlowEvent): AuthFlow | null {
+  ingestEvent(flowId: string, reported: AuthFlowEvent): AuthFlow | null {
     const flow = this.get(flowId);
     if (!flow) return null;
     if (flow.state === "completed" || flow.state === "error") return flow;
+    const event = this.offered(flow, reported);
 
     if (event.type === "url" && event.url) {
       flow.authUrl = event.url;

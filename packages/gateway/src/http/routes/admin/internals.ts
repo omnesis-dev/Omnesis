@@ -126,6 +126,15 @@ export interface AdminRoutesDeps {
    * `localhost:3003` fallback.
    */
   publicBaseUrl?: () => string | undefined;
+  /** Whether a collector runs on the computer this gateway runs on. */
+  isOnThisComputer?: (deviceId: DeviceId) => boolean;
+  /** The Lab opt-in for signing in to a provider from any device. */
+  signInAnywhere?: () => boolean;
+  /** The gateway's addresses a provider's sign-in can end on. */
+  signInAddresses?: Pick<
+    import("../../../remote-access/sign-in-addresses.js").SignInAddresses,
+    "toRegister" | "forClient"
+  >;
   /**
    * SHA-256 fingerprint (lowercase hex, no colons) of the TLS leaf cert
    * the gateway is currently serving. Echoed in `/admin/devices/pair` so

@@ -85,6 +85,7 @@ export const sources = {
   "sources.settings.savedResyncRefused": "저장되었습니다. 소스를 다시 읽지 못했습니다: {reason}",
   "sources.settings.changedElsewhere": "설정을 연 후에 값이 변경되었습니다. 현재 값을 표시합니다. 변경 사항을 적용하려면 다시 저장하세요.",
   "sources.creds.required": "{label}은(는) 필수 항목입니다",
+  "sources.creds.optional": "{label}(선택 사항)",
   "sources.creds.invalidFormat": "{label}의 형식이 올바르지 않습니다",
   "sources.creds.estMinutes": {
     "other": "예상 시간: 약 {count}분."

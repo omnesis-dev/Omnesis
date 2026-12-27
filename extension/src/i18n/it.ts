@@ -477,4 +477,18 @@ export const it: ExtensionCatalog = {
     "Impossibile verificare le note non inviate. Riprova a disabbinare.",
   "chrome.notes.unpairConfirm":
     "Disabbinare elimina le bozze, le modifiche non salvate e le note non inviate di questo browser. Le note salvate restano in Omnesis. Disabbinare?",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "Accesso quasi completato…",
+  "chrome.signIn.finishingDetail": "Omnesis sta collegando il tuo account.",
+  "chrome.signIn.slow": "Torna a Omnesis",
+  "chrome.signIn.slowDetail":
+    "L’accesso è stato consegnato. La scheda di Omnesis mostra com’è andata.",
+  "chrome.signIn.done": "Accesso effettuato",
+  "chrome.signIn.closeTab": "Puoi chiudere questa scheda.",
+  "chrome.signIn.refused": "Accesso rifiutato",
+  "chrome.signIn.failed": "L’accesso non è stato completato",
+  "chrome.signIn.retryDetail":
+    "Torna alla scheda di Omnesis per riprovare. Puoi chiudere questa scheda.",
+  "chrome.signIn.over": "Questo accesso è terminato",
 };

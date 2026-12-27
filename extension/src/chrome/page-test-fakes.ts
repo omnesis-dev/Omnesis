@@ -65,7 +65,7 @@ export function pairedStorage(overrides: Record<string, unknown> = {}): Record<s
 }
 
 /** Parse one of the shipped pages; `window` supplies the `Event` class its nodes accept. */
-export function loadPage(name: "popup.html" | "options.html"): {
+export function loadPage(name: "popup.html" | "options.html" | "sign-in.html"): {
   document: Document;
   window: { Event: typeof Event };
 } {

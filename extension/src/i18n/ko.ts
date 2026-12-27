@@ -433,4 +433,16 @@ export const ko: ExtensionCatalog = {
     "보내지 않은 메모를 확인할 수 없습니다. 페어링 해제를 다시 시도하세요.",
   "chrome.notes.unpairConfirm":
     "페어링을 해제하면 이 브라우저의 초안, 저장하지 않은 편집 내용, 보내지 않은 메모가 삭제됩니다. 저장된 메모는 Omnesis에 남습니다. 페어링을 해제할까요?",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "로그인을 마무리하는 중…",
+  "chrome.signIn.finishingDetail": "Omnesis가 계정을 연결하고 있습니다.",
+  "chrome.signIn.slow": "Omnesis로 돌아가세요",
+  "chrome.signIn.slowDetail": "로그인을 전달했습니다. 결과는 Omnesis 탭에 표시됩니다.",
+  "chrome.signIn.done": "로그인되었습니다",
+  "chrome.signIn.closeTab": "이 탭을 닫아도 됩니다.",
+  "chrome.signIn.refused": "로그인이 거부되었습니다",
+  "chrome.signIn.failed": "로그인을 마치지 못했습니다",
+  "chrome.signIn.retryDetail": "Omnesis 탭으로 돌아가 다시 시도하세요. 이 탭은 닫아도 됩니다.",
+  "chrome.signIn.over": "이 로그인은 종료되었습니다",
 };

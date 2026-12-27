@@ -85,6 +85,7 @@ export const sources = {
   "sources.settings.savedResyncRefused": "已保存。未重新读取数据源：{reason}",
   "sources.settings.changedElsewhere": "打开之后这些设置已被更改。现显示当前值；请再次保存以应用你的更改。",
   "sources.creds.required": "{label}为必填项",
+  "sources.creds.optional": "{label}（可选）",
   "sources.creds.invalidFormat": "{label}格式无效",
   "sources.creds.estMinutes": {
     "other": "预计用时：约 {count} 分钟。"

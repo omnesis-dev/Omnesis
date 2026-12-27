@@ -224,14 +224,13 @@ struct SourceCredentialsSpec: Decodable, Equatable {
         var secret: Bool?
         var pattern: String?
         var patternHint: String?
+        /// Sent back with its default as it is, and never shown.
+        var hidden = false
+        /// The values to choose from, on the step that names this field.
+        var options: [SourceFormField.Option] = []
 
         var id: String {
             name
-        }
-
-        private enum CodingKeys: String, CodingKey {
-            case name, label, placeholder, secret, pattern, patternHint
-            case defaultValue = "default"
         }
     }
 
@@ -239,6 +238,9 @@ struct SourceCredentialsSpec: Decodable, Equatable {
         var title: String
         var body: String
         var url: String?
+        /// The field whose value is chosen on this step. `body` shows the
+        /// field's default as code, where the chosen value goes.
+        var choose: String?
     }
 
     struct Guide: Decodable, Equatable {
@@ -271,9 +273,45 @@ struct SourceCredentialsSpec: Decodable, Equatable {
         copy.wizard.intro = expand(wizard.intro)
         copy.wizard.why = expand(wizard.why)
         copy.wizard.steps = wizard.steps.map { step in
-            Step(title: expand(step.title), body: expand(step.body), url: step.url.map(expand))
+            var step = step
+            step.title = expand(step.title)
+            step.body = expand(step.body)
+            step.url = step.url.map(expand)
+            return step
         }
         return copy
+    }
+}
+
+extension SourceCredentialsSpec.Field {
+    private enum CodingKeys: String, CodingKey {
+        case name, label, placeholder, secret, pattern, patternHint, hidden, options
+        case defaultValue = "default"
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decode(String.self, forKey: .name)
+        label = values.readable(String.self, .label) ?? name
+        placeholder = values.readable(String.self, .placeholder)
+        defaultValue = values.readable(String.self, .defaultValue)
+        secret = values.readable(Bool.self, .secret)
+        pattern = values.readable(String.self, .pattern)
+        patternHint = values.readable(String.self, .patternHint)
+        hidden = values.readable(Bool.self, .hidden) ?? false
+        options = values.readableList(SourceFormField.Option.self, .options)
+    }
+}
+
+extension SourceCredentialsSpec.Step {
+    private enum CodingKeys: String, CodingKey { case title, body, url, choose }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        body = try values.decode(String.self, forKey: .body)
+        url = values.readable(String.self, .url)
+        choose = values.readable(String.self, .choose)
     }
 }
 

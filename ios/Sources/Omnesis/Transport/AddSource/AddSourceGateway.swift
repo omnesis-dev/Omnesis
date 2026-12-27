@@ -17,6 +17,24 @@ struct SignInRequest: Encodable, Equatable {
     var credentials: [String: String]?
     /// The kinds of step this app draws.
     var renders = ["redirect", "code", "qr", "fields", "widget", "wait"]
+    var returns = Returns()
+
+    /// Where a sign-in may end for this phone to notice.
+    struct Returns: Encodable, Equatable {
+        /// The app listens on the loopback address the provider sends people to.
+        var localhost = "caught"
+        /// A sign-in page can open the app.
+        var page = true
+        /// The gateway's own words for the ways to leave out, as a challenge gave them.
+        var skip: [String]?
+    }
+}
+
+/// What the provider sent the browser back with instead of a code.
+enum SignInCancelReason: String {
+    /// The person said no there.
+    case denied
+    case failed
 }
 
 /// A new source, for every account it covers.
@@ -46,10 +64,12 @@ protocol AddSourceGateway: Sendable {
 
     func startSignIn(_ request: SignInRequest) async throws -> String
     func signIn(flowId: String) async throws -> SignInRecord
-    func sendSignInCode(flowId: String, code: String) async throws
+    /// `scope` is what the provider said it granted, when it said so beside the code.
+    func sendSignInCode(flowId: String, code: String, scope: String?) async throws
     func answerSignIn(flowId: String, challengeId: String, answer: [String: String]) async throws
     func sendWidgetResult(flowId: String, token: String, metadata: JSONValue) async throws
-    func cancelSignIn(flowId: String) async throws
+    /// Stops the sign-in; without a reason, the person left it.
+    func cancelSignIn(flowId: String, reason: SignInCancelReason?) async throws
     /// Has the computer load the sign-in it just renewed.
     func finishSigningInAgain(deviceId: String, providerType: String, accountId: String) async throws
 
@@ -168,8 +188,12 @@ extension AdminClient: AddSourceGateway {
         try await read("GET", flowPath(flowId))
     }
 
-    func sendSignInCode(flowId: String, code: String) async throws {
-        try await send("POST", flowPath(flowId, "/code"), ["code": code])
+    func sendSignInCode(flowId: String, code: String, scope: String?) async throws {
+        struct Body: Encodable {
+            let code: String
+            let scope: String?
+        }
+        try await send("POST", flowPath(flowId, "/code"), Body(code: code, scope: scope))
     }
 
     func answerSignIn(flowId: String, challengeId: String, answer: [String: String]) async throws {
@@ -188,8 +212,8 @@ extension AdminClient: AddSourceGateway {
         try await send("POST", flowPath(flowId, "/widget-result"), Body(token: token, metadata: metadata))
     }
 
-    func cancelSignIn(flowId: String) async throws {
-        _ = try await dispatch(method: "POST", path: flowPath(flowId, "/cancel"), body: nil)
+    func cancelSignIn(flowId: String, reason: SignInCancelReason?) async throws {
+        try await send("POST", flowPath(flowId, "/cancel"), reason.map { ["reason": $0.rawValue] } ?? [:])
     }
 
     func finishSigningInAgain(deviceId: String, providerType: String, accountId: String) async throws {

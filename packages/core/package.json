@@ -24,6 +24,8 @@
     "./release-check": "./src/subpath/release-check.ts",
     "./portal-fleet-update": "./src/subpath/portal-fleet-update.ts",
     "./credentials-tokens": "./src/subpath/credentials-tokens.ts",
+    "./sign-in-return": "./src/subpath/sign-in-return.ts",
+    "./sign-in-catcher": "./src/subpath/sign-in-catcher.ts",
     "./push": "./src/push/index.ts",
     "./mobile-permission-health": "./src/subpath/mobile-permission-health.ts",
     "./runtime-node": "./src/subpath/runtime-node.ts",

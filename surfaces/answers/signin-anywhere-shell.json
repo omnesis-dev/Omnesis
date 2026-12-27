@@ -1,0 +1,7 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "A phone puts the provider's page over the application, so a waiting decision must not open on top of it. Here that page is in a browser tab or window of its own.",
+    "linux-windows": "A phone puts the provider's page over the application, so a waiting decision must not open on top of it. Here that page is in a browser tab or window of its own."
+  }
+}
