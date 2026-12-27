@@ -177,7 +177,7 @@ import {
 } from "./scheduler/tasks/transcription-vocabulary.js";
 import { appleRuntimes } from "./apple/native-runtimes.js";
 import { availableNativeOcr, OcrService } from "./ocr/index.js";
-import { IMAGE_CAPTIONS_SPEND_MECHANISM } from "./image-captions/prompt.js";
+import { IMAGE_CAPTIONS_SPEND_MECHANISM, CAPTION_TIMEOUT_MS } from "./image-captions/prompt.js";
 import { ImageCaptionService } from "./image-captions/service.js";
 import { allowsRemoteModels, vetCloudCaptioner } from "./image-captions/vet-cloud.js";
 import { ImageSearchService } from "./image-search/service.js";
@@ -2526,7 +2526,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         assignmentValue: () => inferenceRegistry.assignmentValue("image-captioner") ?? null,
         // A local vision model on a small machine can take minutes over one picture.
         load: (resolved) =>
-          loadImageCaptioner(resolved, { timeoutMs: 180_000, health: inferenceRegistry.health }),
+          loadImageCaptioner(resolved, {
+            timeoutMs: CAPTION_TIMEOUT_MS,
+            health: inferenceRegistry.health,
+          }),
         getBackendApiKey: (key) => inferenceRegistry.getBackendApiKey(key),
         describeExisting: () =>
           configStore.get().inference?.imageCaptions?.describeExisting ?? true,

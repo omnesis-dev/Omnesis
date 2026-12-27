@@ -12,10 +12,17 @@
 export const IMAGE_CAPTIONS_SPEND_MECHANISM = "image-captions";
 
 /** Kept beside each description, so those an earlier prompt produced can be told apart. */
-export const CAPTION_PROMPT_VERSION = 1;
+export const CAPTION_PROMPT_VERSION = 2;
 
 /** Room for a model that thinks before it writes; the reply itself is cut at {@link MAX_CAPTION_CHARS}. */
 export const CAPTION_MAX_TOKENS = 1_024;
+
+/**
+ * How long one picture may take. A model that thinks regardless uses all of
+ * {@link CAPTION_MAX_TOKENS}, which takes over three minutes on a processor
+ * that describes two pictures at once.
+ */
+export const CAPTION_TIMEOUT_MS = 300_000;
 
 /** Four long sentences and a few words read from the picture. */
 export const MAX_CAPTION_CHARS = 1_200;
@@ -24,7 +31,7 @@ const NOTHING = "NOTHING";
 
 export const CAPTION_PROMPT = `Describe the attached picture so that its owner can find it later by searching for words.
 
-Write one to four short, factual sentences in English, as plain text on one line: what is shown, the setting, and any details that set it apart. If the picture contains clearly legible text that matters, such as a sign, a title or a label, quote the important part in its own language.
+Write one to four short, factual sentences in English, as plain text on one line. Say first what kind of picture it is, such as a photo, a screenshot, a receipt or a whiteboard, and what it shows; then the setting and any details that set it apart. Count the people, animals or main objects one by one before you give a number, and write "several" when you are not sure. If the picture contains clearly legible text that matters, such as a sign, a title or a label, quote the important part in its own language; if it does not, leave text out of the description.
 
 Describe only what is visible. Do not guess who people are, where or when it was taken, or what it means.
 
@@ -52,6 +59,7 @@ export function readCaption(reply: string): string {
     .replace(/!?\[([^[\]]*)\]\([^()]*\)/g, "$1")
     .replace(/^[^\S\n]*(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
     .replace(/(\*\*|__|`)/g, "")
+    .replace(/\\([_*#[\]`~])/g, "$1")
     .replace(/<\/?[a-z][^<>]*>/gi, " ")
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ")
     .replace(/\s+/g, " ")
