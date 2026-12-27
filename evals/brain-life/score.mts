@@ -166,6 +166,9 @@ export function score(db: ReturnType<typeof database>, replay: Replay, answers: 
       found: signals.filter((t) => t.rank >= 0).length,
       allLinks: targets.length,
       negatives: replay.trace.length - signals.length,
+      requiredPositive: signals.filter((t) => t.required.includes(t.key)).length,
+      requiredNegative: replay.trace.filter((t) => !signals.includes(t) && t.required.length)
+        .length,
       negativeTriggers: replay.trace.filter((t) => !signals.includes(t) && t.targets.length).length,
     },
     retrieval: {

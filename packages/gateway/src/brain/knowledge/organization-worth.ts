@@ -86,7 +86,7 @@ export async function lowWorthOrganizationSources(
           excluded: deps.getSettings().excludedSources,
           tasks: deps.service?.tasksEnabled() ?? true,
         })
-      ).length
+      ).some((m) => m.reason !== "possible_reply")
     )
       low[id] = revision;
   }

@@ -349,10 +349,17 @@ similar subjects. Missing dates and similar names still leave ambiguity.
 
 The lookup is local and bounded. A migration queues existing non-root nodes.
 A title or meaning change queues the node again. A maintenance pass prepares
-up to 12 records, with up to 48 hashed terms per record, giving priority to the
+up to eight batches of 12 records, with up to 48 hashed terms per record, giving priority to the
 title and unsettled claims. A queue ticket prevents an older computation from
 replacing newer work. Common terms matching more than 32 nodes are skipped.
 The index can lag and does not guarantee that every connection will be found.
+
+An open question with a reference code can also match a code-free reply
+by its subject and language suggesting a response. In that case the model can
+see a `possibleReplies` hint on an admitted source. This weaker match does
+not bypass the discovery score or reserve page work. A competing code prevents
+this fallback. A unique code in a terse subject can surface a question even
+without a second shared word.
 
 Up to four matches per source can become durable discovery targets. A frontier
 can show the source and claim IDs with `linked_evidence`, `open_question` or

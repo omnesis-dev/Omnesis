@@ -160,6 +160,30 @@ async function wiki(id = "project", ref = "source:input", text = "The workshop b
 }
 
 describe("knowledge coordinator", () => {
+  it.each([0, 0.9])(
+    "preserves the gate for ambiguous same-subject replies at worth %s",
+    async (worth) => {
+      source("proposal", "p1", "The Halcyon workshop booking HAL482 is pending.");
+      await wiki(
+        "halcyon-workshop",
+        "source:proposal",
+        "The Halcyon workshop booking HAL482 is pending.",
+      );
+      db.prepare("DELETE FROM knowledge_changes").run();
+      source("halcyon workshop", "reply", "Confirmed.");
+      await engine.tick();
+      score = worth;
+      const batch = batchFor("halcyon workshop");
+      const view = await engine.next(batch.id, batch.runId);
+      if (worth === 0) expect(view.done).toBe(true);
+      else
+        expect(view.items[0]?.possibleReplies).toEqual([
+          { nodeId: "halcyon-workshop", claimId: "fact" },
+        ]);
+      expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toEqual([]);
+    },
+  );
+
   it("routes a terse confirmation before a low worth judgement and keeps the repair after discovery", async () => {
     source("proposal", "p1", "The Halcyon workshop booking HAL482 is pending.");
     await wiki(

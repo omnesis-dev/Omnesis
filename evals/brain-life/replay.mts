@@ -39,7 +39,7 @@ export function validate(episodes: Episode[]) {
   }
 }
 
-export function database() {
+export function database(): Database.Database {
   const db = new Database(":memory:");
   db.exec(`CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT NOT NULL,content_hash TEXT NOT NULL,content TEXT NOT NULL,title TEXT NOT NULL,source_created_at TEXT,source_updated_at TEXT);
  CREATE VIRTUAL TABLE shelf USING fts5(id UNINDEXED,title,content,tokenize='unicode61');
@@ -104,7 +104,13 @@ export function populate(db: Db, episodes: Episode[], full = true) {
   const match = (doc: Entry) =>
     matchWorldChanges(db, { id: doc.id, revision: digest(doc.body), tasks: true, excluded: [] });
   const routed = new Map<string, Set<string>>();
-  const trace: Array<{ key: string; id: string; targets: string[]; rank: number }> = [];
+  const trace: Array<{
+    key: string;
+    id: string;
+    targets: string[];
+    required: string[];
+    rank: number;
+  }> = [];
   // Clock order across arcs. No target may use a future page or future text.
   for (const { e, doc, j } of cases
     .flatMap(({ e, docs }) => docs.map((doc, j) => ({ e, doc, j })))
@@ -126,8 +132,10 @@ export function populate(db: Db, episodes: Episode[], full = true) {
       );
       pending();
     } else {
-      const targets = match(doc).map((m) => m.nodeId);
-      trace.push({ key: e.key, id: doc.id, targets, rank: targets.indexOf(e.key) });
+      const matches = match(doc);
+      const required = matches.filter((m) => m.reason !== "possible_reply").map((m) => m.nodeId);
+      const targets = matches.map((m) => m.nodeId);
+      trace.push({ key: e.key, id: doc.id, targets, required, rank: targets.indexOf(e.key) });
       for (const target of targets) {
         const set = routed.get(target) ?? new Set<string>();
         set.add(doc.id);

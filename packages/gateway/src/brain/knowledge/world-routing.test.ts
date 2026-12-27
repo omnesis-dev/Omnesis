@@ -74,7 +74,8 @@ it("rebuilds existing pages in bounded batches, drops common keys and cannot acc
   expect([index(), index(), index(), index(), index()]).toEqual([12, 12, 12, 11, 0]);
   expect(
     db.prepare("SELECT count(*) AS n FROM knowledge_cues WHERE node_id='p1'").get(),
-  ).toMatchObject({ n: expect.any(Number) });
+  ).toMatchObject({ n: 5 });
+  expect(matchWorldChanges(db, input).map((m) => m.nodeId)).toEqual(["p0"]);
 });
 it("fences hidden inputs, exclusions, code collisions, withdrawn pages and obsolete source revisions", () => {
   seed();

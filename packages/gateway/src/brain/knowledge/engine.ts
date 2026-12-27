@@ -119,6 +119,7 @@ export interface KnowledgeFrontierView {
     inputFingerprint: string;
     pendingClaimIds: string[];
     pendingClaimIdsOmitted?: boolean;
+    possibleReplies?: Array<{ nodeId: string; claimId: string }>;
     reconciliation?: Array<{ sourceId: string; claimId: string; reason: string }>;
     inputVersions: Record<string, string | number>;
     depth: number;
@@ -633,6 +634,7 @@ export class KnowledgeEngine {
           )
             continue;
         }
+        let possibleReplies: Array<{ nodeId: string; claimId: string }> = [];
         if (item.status !== "offered") {
           const payloadGeneration = decisionPayloadErasureGeneration(this.deps.db);
           const source = item.nodeId.startsWith("source:")
@@ -703,14 +705,18 @@ export class KnowledgeEngine {
               excluded: this.deps.getSettings().excludedSources,
               tasks: this.deps.service.tasksEnabled(),
             });
-            if (matches.length)
+            possibleReplies = matches
+              .filter((m) => m.reason === "possible_reply")
+              .map(({ nodeId, claimId }) => ({ nodeId, claimId }));
+            const required = matches.filter((m) => m.reason !== "possible_reply");
+            if (required.length)
               await this.deps.writeGate["knowledge.discoveryTargets"](
                 {
                   runFence: { batchId, runId },
                   sourceId: source.id,
                   sourceRevision: revision,
-                  nodeIds: matches.map((m) => m.nodeId),
-                  routes: matches,
+                  nodeIds: required.map((m) => m.nodeId),
+                  routes: required,
                 },
                 this.deps.clock(),
               );
@@ -873,6 +879,7 @@ export class KnowledgeEngine {
           ...(item.nodeId.startsWith("source:")
             ? {
                 source: excerpt!,
+                ...(possibleReplies.length ? { possibleReplies } : {}),
                 completionRequirements: {
                   requiredPhases: requiredKnowledgeDiscoveryPhases(
                     this.deps.db,

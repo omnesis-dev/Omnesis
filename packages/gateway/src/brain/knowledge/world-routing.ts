@@ -24,7 +24,7 @@ export interface ReconciliationMatch {
   claimId: string;
   revision: number;
   kind: KnowledgeNodeKind;
-  reason: "linked_evidence" | "open_question" | "subject_update";
+  reason: "linked_evidence" | "open_question" | "subject_update" | "possible_reply";
 }
 
 interface ClaimRow {
@@ -36,8 +36,13 @@ interface ClaimRow {
   valid_until: number | null;
 }
 
+const referenceCode = (term: string) => term.length >= 5 && /\d/.test(term) && /\p{L}/u.test(term);
 const signals =
   /\b(?:await(?:ing|s)?|pending|expected|unconfirmed|scheduled|proposed|planned|unknown|unresolved|unclear|not yet|no evidence|does not establish|remain[s]? open|en attente|à confirmer)\b/iu;
+// A state-bearing reply is worth inspecting even when the sender
+// drops the ticket number. A shared subject alone is not enough.
+const response =
+  /\b(?:i|we|our|us|you|your|remain[s]?|still|now|waiting|signed|approved|confirmed|accepted|agreed|permission|decision|receipt|resolved|pending|outstanding|updated|revised|replacement|instead|cancelled|no longer|yet|désormais|nous|vous|toujours|attente)\b/iu;
 const transition =
   /\b(?:approved|confirmed|accepted|declined|rejected|completed|cancelled|canceled|postponed|rescheduled|moved|corrected|replaced|reversed|submitted|resolved|final|closed|paid|refunded|shipped|delivered|annulé|confirmé|terminé|reporté)\b/iu;
 const structural = new Set(["part-of-thread", "replies-to", "contains"]);
@@ -93,6 +98,7 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
     const body = cueTerms(source.body);
     const terms = new Set([...title, ...body]);
     const termsInTitle = new Set(title);
+    const suppliedCode = [...terms].some(referenceCode);
     const termLookup = db.prepare<[string], { node_id: string }>(
       "SELECT node_id FROM knowledge_cues WHERE term=? LIMIT 33",
     );
@@ -101,8 +107,8 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       const hits = termLookup.all(cueKey(term));
       // Common terms must not turn a newsletter into an all-library review.
       if (hits.length > 32) continue;
-      for (const { node_id: id } of hits)
-        votes.set(id, (votes.get(id) ?? 0) + (termsInTitle.has(term) ? 2 : 1));
+      const weight = referenceCode(term) && hits.length === 1 ? 4 : termsInTitle.has(term) ? 2 : 1;
+      for (const { node_id: id } of hits) votes.set(id, (votes.get(id) ?? 0) + weight);
     }
     const lexical = [...votes]
       .filter(([, n]) => n >= 3)
@@ -154,13 +160,26 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
         const scope = periods(n.title);
         if (!direct && years.size && scope.size && ![...scope].some((y) => years.has(y))) continue;
         const claimTerms = cueTerms(c.text);
-        const identifiers = claimTerms.filter(
-          (t) => t.length >= 5 && /\d/.test(t) && /\p{L}/u.test(t),
-        );
-        if (!direct && identifiers.length && !identifiers.some((t) => terms.has(t))) continue;
+        const identifiers = claimTerms.filter(referenceCode);
+        const matchedCode = identifiers.some((t) => terms.has(t));
+        // Silence about a reference is different from naming another one.
+        // Surface a narrowly scoped title match for inspection on an already
+        // admitted source. Never let it reserve work or bypass the worth gate.
+        const missingCode = !direct && identifiers.length > 0 && !matchedCode;
+        if (
+          missingCode &&
+          ((!changed && !response.test(source.body)) ||
+            suppliedCode ||
+            !open ||
+            exact < 2 ||
+            exact !== title.length ||
+            !title.every((t) => claimTerms.includes(t)))
+        )
+          continue;
         const common = shared(claimTerms, terms);
         const code = common.some((t) => t.length >= 5 && /\d/.test(t));
         const sameSubject =
+          (open && matchedCode && termsInTitle.size === 1) ||
           exact >= 2 ||
           (subject >= 2 && common.length >= 2) ||
           common.length >= 4 ||
@@ -179,6 +198,7 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
         )
           continue;
         const score =
+          (missingCode ? -100 : 0) +
           Number(contemporaneous) +
           Number(direct) * 20 +
           Number(open) * 10 +
@@ -193,7 +213,13 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
               claimId: c.id,
               revision: n.revision,
               kind: n.kind,
-              reason: direct ? "linked_evidence" : open ? "open_question" : "subject_update",
+              reason: missingCode
+                ? "possible_reply"
+                : direct
+                  ? "linked_evidence"
+                  : open
+                    ? "open_question"
+                    : "subject_update",
             },
           };
       }
