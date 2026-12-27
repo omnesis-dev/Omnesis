@@ -7,6 +7,7 @@ import {
   renderReadOnlyRetrievalPlaybook,
   renderTemporalRetrievalGuidance,
 } from "@omnesis/agent";
+import { planRecall, reconcileRecall } from "./recall-guidance.js";
 import {
   buildSystemPrompt,
   renderSourceRestrictedAnswerSection,
@@ -41,6 +42,26 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
       if (experimental) expect(prompt).toContain("exact statements actually returned");
     },
   );
+
+  test("offers the same recall strategy as the offline reader only to owner conversations with the Brain", () => {
+    const owner = { experimental: true, memoryWrites: true, brainEnabled: true };
+    const text = buildSystemPrompt(owner);
+    expect(text).toContain("knowledge_recall");
+    expect(text).toContain("alreadyRead");
+    expect(text).toContain(planRecall);
+    expect(text).toContain(reconcileRecall);
+    for (const partial of [
+      { audience: "subagent" as const },
+      { knowledgeReads: false },
+      { memoryWrites: false },
+      { brainEnabled: false },
+    ]) {
+      const prompt = buildSystemPrompt({ ...owner, ...partial });
+      expect(prompt).not.toContain("knowledge_recall");
+      expect(prompt).not.toContain(planRecall);
+      expect(prompt).not.toContain(reconcileRecall);
+    }
+  });
 
   test("keeps loop tool summaries consistent with navigation and snapshot authority", () => {
     const prompt = buildSystemPrompt({ experimental: true });

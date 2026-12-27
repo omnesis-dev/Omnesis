@@ -183,8 +183,13 @@ function personAnnotationSummary(db: Database.Database, args: unknown): string {
   const id = summaryField(args, "id");
   return id ? summaryExcerpt(getPersonAnnotation(db, id)?.claimText ?? "") : "";
 }
-function temporalAnnotationSummary(db: Database.Database, args: unknown): string {
+function temporalAnnotationSummary(
+  db: Database.Database,
+  args: unknown,
+  fence?: BrainSourceFence,
+): string {
   const id = summaryField(args, "annotationId");
+  if (id && fence?.excludedTemporalAnnotations([id]).size) return "";
   return id ? summaryExcerpt(getTemporalAnnotationById(db, id)?.sentence ?? "") : "";
 }
 function documentTitleSummary(db: Database.Database, id: string): string {
@@ -1102,6 +1107,7 @@ function loopToModelJson(
     ledger: boolean;
     matchedBy?: readonly string[];
     temporalAnnotations?: boolean;
+    excludedSources?: readonly string[];
   },
 ): unknown {
   return {
@@ -1141,9 +1147,11 @@ function loopToModelJson(
     // their echoes minimal.
     ...(opts.temporalAnnotations
       ? {
-          temporalAnnotations: listTemporalAnnotationsForLoop(db, loop.id).map(
-            loopTemporalAnnotationHint,
-          ),
+          temporalAnnotations: listTemporalAnnotationsForLoop(
+            db,
+            loop.id,
+            opts.excludedSources,
+          ).map(loopTemporalAnnotationHint),
         }
       : {}),
     // How reconcile surfaced this loop — identity tags (`person:…`,
@@ -1428,12 +1436,14 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         surface(loopId, loop, ["semantic"]);
       }
 
+      const excludedSources = deps.sourceFence?.entries() ?? [];
       const loops = order.slice(0, limit).map((id) => {
         const e = seen.get(id)!;
         return loopToModelJson(db, e.loop, {
           ledger: false,
           matchedBy: e.tags,
           temporalAnnotations: true,
+          excludedSources,
         });
       });
 
@@ -1472,7 +1482,11 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       if (!loop) return notFound("open loop", parsed.data.id);
       return ok(
         "open_loop.fetched",
-        loopToModelJson(db, loop, { ledger: true, temporalAnnotations: true }),
+        loopToModelJson(db, loop, {
+          ledger: true,
+          temporalAnnotations: true,
+          excludedSources: deps.sourceFence?.entries() ?? [],
+        }),
       );
     },
   };
@@ -3074,6 +3088,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
                 probe.endMs,
                 OVERLAP_PROBE_MAX_SPAN_MS,
                 OVERLAP_CANDIDATE_LIMIT,
+                deps.sourceFence?.entries(),
               );
         }
         if (overlapping.length > 0 || loopDeadlineCandidates.length > 0) {
@@ -3283,11 +3298,15 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
     schema: temporalAnnotationUpdateSchema,
     mutates: true,
     summarize: (args) =>
-      summaryExcerpt(summaryField(args, "sentence") ?? temporalAnnotationSummary(db, args)),
+      summaryExcerpt(
+        summaryField(args, "sentence") ?? temporalAnnotationSummary(db, args, deps.sourceFence),
+      ),
     async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = temporalAnnotationUpdateSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const a = parsed.data;
+      if (deps.sourceFence?.excludedTemporalAnnotations([a.annotationId]).size)
+        return notFound("temporal annotation", a.annotationId);
       const standing = getTemporalAnnotationById(db, a.annotationId);
       if (standing === null) return notFound("temporal annotation", a.annotationId);
       // The add tool's evidence requirement, carried through edits: setting
@@ -3376,6 +3395,9 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         patch.evidence = [{ docId: a.evidence.docId, quote: a.evidence.quote }];
       }
       ctx.abortSignal?.throwIfAborted();
+      // Verification above may have yielded across an exclusion change.
+      if (deps.sourceFence?.excludedTemporalAnnotations([a.annotationId]).size)
+        return notFound("temporal annotation", a.annotationId);
       const existed = await writeGate.updateTemporalAnnotation(a.annotationId, patch, clock());
       if (!existed) return notFound("temporal annotation", a.annotationId);
       log.info(`Brain run ${runId} updated temporal annotation ${a.annotationId}`);
@@ -3397,10 +3419,12 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "Deterministic temporal projections are read-only and cannot be targeted.",
     schema: temporalAnnotationDeleteSchema,
     mutates: true,
-    summarize: (args) => temporalAnnotationSummary(db, args),
+    summarize: (args) => temporalAnnotationSummary(db, args, deps.sourceFence),
     async invoke(rawArgs): Promise<ToolResult> {
       const parsed = temporalAnnotationDeleteSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
+      if (deps.sourceFence?.excludedTemporalAnnotations([parsed.data.annotationId]).size)
+        return notFound("temporal annotation", parsed.data.annotationId);
       const existed = await writeGate.invalidateTemporalAnnotation(
         parsed.data.annotationId,
         clock(),

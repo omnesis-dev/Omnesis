@@ -61,6 +61,11 @@ const RESERVED_TARGETS = new Set([SEEDED_STATE_MANIFEST, SEEDED_STATE_MARKER, IN
 // log likewise only says what changed since a persisted HNSW graph was saved,
 // and no graph file crosses the boundary: the target builds its own.
 const REBUILT_TABLES = new Set([
+  // Hashes can disclose which words occur on which pages. A clone builds
+  // its own index, with fresh tickets and no imported source-to-claim hints.
+  "knowledge_cue_pending",
+  "knowledge_cues",
+  "knowledge_routing_hints",
   "chunks_fts",
   "chunks_fts_changes",
   "chunks_fts_config",
@@ -481,6 +486,9 @@ const SENSITIVE_COLUMNS = new Map([
   ["source_devices", new Set(["config_override"])],
 ]);
 const SAFE_ROW_FILTERS = new Map([
+  // The nodes above were copied with triggers absent. Leave just the cue
+  // migration outstanding so the gateway queues them on first boot.
+  ["applied_migrations", `"key" <> '2026-12-27-knowledge-reconciliation-cues'`],
   // A clone must assess outcomes under its own active decision policy.
   ["knowledge_outcome_assessments", "0"],
   ["knowledge_outcome_assessment_sources", "0"],

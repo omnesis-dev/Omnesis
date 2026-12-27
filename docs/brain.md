@@ -51,6 +51,43 @@ notes instead share the ordinary `agent` assignment. Each note gets a separate
 bounded session and needs no open chat. Brain agent and the entailment verifier each follow Agent unless explicitly overridden. An override never changes chat or note processing. Evidence invalidation
 and privacy cleanup continue when autonomous synthesis is stopped.
 
+### Finding originals from a question
+
+For an owner conversation the gateway moves page matching to a reader and
+allows 200 ms for its hint. A direct name match keeps priority. With the Brain
+enabled, a message which names no page exactly can surface up to two possible
+pages from distinctive claim terms, including pages beyond the newest 500.
+A pending index entry or an outdated projection cannot supply this hint.
+If lookup fails, ordinary search remains available.
+
+A backup retains pages and their citations. Desktop restore queues fresh lookup
+entries from these records. Seeded clones regenerate the index on first boot.
+Neither path imports hashed terms, pending tickets or source-to-claim hints.
+Suggestions can be incomplete until the Brain processes the local queue.
+
+With the Brain enabled and knowledge reads allowed, the owner's chat can call
+`knowledge_recall` with a question, up to two short search phrases and a read
+limit. It searches the original documents through the ordinary search port,
+can follow reference numbers from the leading results and reads candidates
+through `fetch_many`. This preserves the session's citation checks, including
+the exact-quote requirement for partial reads. A quotation from a recalled
+record must match the version and passage read in this turn. Follow-up reads
+can extend that coverage. If the source changed, open it again. A search hit alone never counts
+as a citation. If any lookup sees an incomplete scan, the batch keeps that
+warning even when another lookup finishes later. A targeted follow-up can
+supply up to eight original IDs in `alreadyRead` so a missing link gets
+space in the next read. The first read defaults to six originals and each
+invocation allows at most eight. Ordinary search and analytics remain necessary for filters,
+exhaustive work, calculations and follow-up. Generated pages, tracked outcome
+mirrors and the agent's own conversations are excluded as original witnesses.
+
+A page read with `knowledge_fetch({id, question})` can instead start from a
+known page. It ranks claim groups before cutting off the pointer list, keeping
+enclosing context and contrary evidence together. A question can change which
+pointers the agent sees. It cannot grant additional verified authority. If the
+group does not fit, check the originals. The historical lens still requires
+source checks.
+
 ### Which facts reach a turn
 
 Local chat refreshes a selection from the owner's profile for each message,
@@ -347,7 +384,8 @@ favours questions, disputed or unsupported claims, and language indicating
 a change of state. Identifiers, years and known time bounds help separate
 similar subjects. Missing dates and similar names still leave ambiguity.
 
-The lookup is local and bounded. A migration queues existing non-root nodes.
+The lookup is local and bounded. A migration queues existing nodes except the
+root and observations. Withdrawn nodes lose their entries as the queue drains.
 A title or meaning change queues the node again. A maintenance pass prepares
 up to eight batches of 12 records, with up to 48 hashed terms per record, giving priority to the
 title and unsettled claims. A queue ticket prevents an older computation from
@@ -359,7 +397,10 @@ by its subject and language suggesting a response. In that case the model can
 see a `possibleReplies` hint on an admitted source. This weaker match does
 not bypass the discovery score or reserve page work. A competing code prevents
 this fallback. A unique code in a terse subject can surface a question even
-without a second shared word.
+without a second shared word. The index normalizes common ticket separators,
+preserving leading zeros and qualifiers. A weak match needs an unambiguous
+winner. A possible reversal or out-of-period lead can still be worth showing
+to a reader without causing a mandatory review.
 
 Up to four matches per source can become durable discovery targets. A frontier
 can show the source and claim IDs with `linked_evidence`, `open_question` or
@@ -464,7 +505,8 @@ any source of it is installed. Every consumer reads the list live
   fenced the same way; the datum neighbourhood, the morning brief's citations and
   maintenance seeds exclude them. When a temporal annotation combines
   permitted and excluded evidence, its whole entry is withheld, including
-  its sentence and dates. The displayed counts cover the remaining items.
+  its sentence and dates, inline hints, and prompts to refile it. Filtering
+  precedes pagination and the displayed counts cover the remaining items.
 - **Citation.** Every tool call of a background run is refused with
   `excluded_source` when its arguments name an excluded document, as an id, a
   list entry, an object key or a `source:<id>` reference in text; arguments too

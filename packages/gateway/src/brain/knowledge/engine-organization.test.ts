@@ -34,7 +34,7 @@ beforeEach(() => {
   db = new Database(":memory:");
   db.pragma("foreign_keys=ON");
   db.exec(
-    "CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT,content_hash TEXT,metadata TEXT)",
+    "CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT,content_hash TEXT,metadata TEXT,title TEXT DEFAULT '',content TEXT DEFAULT '',source_created_at TEXT)",
   );
   db.exec("CREATE TABLE people(id TEXT PRIMARY KEY,is_self BOOLEAN DEFAULT FALSE)");
   createBriefsStorageTables(db);
@@ -99,7 +99,11 @@ function outcome(id: string, importance: number, docs: string[], considered = tr
     VALUES(?,'fixture','open',0.9,?,?,?,?)`,
   ).run(id, importance, `Outcome ${id}`, now - DAY, now - DAY);
   for (const doc of docs) {
-    db.prepare("INSERT INTO documents VALUES(?,?,?,'{}')").run(doc, `source-${doc}`, "v1");
+    db.prepare("INSERT INTO documents(id,source_id,content_hash,metadata) VALUES(?,?,?,'{}')").run(
+      doc,
+      `source-${doc}`,
+      "v1",
+    );
     if (considered)
       recordKnowledgeCoverage(
         db,
@@ -186,7 +190,9 @@ describe("starting subject organization cohorts", () => {
     // A completed cohort reopened by a published search gap.
     const docs = ["retry-a", "retry-b"];
     for (const doc of docs) {
-      db.prepare("INSERT INTO documents VALUES(?,?,?,'{}')").run(doc, `source-${doc}`, "v1");
+      db.prepare(
+        "INSERT INTO documents(id,source_id,content_hash,metadata) VALUES(?,?,?,'{}')",
+      ).run(doc, `source-${doc}`, "v1");
       recordKnowledgeCoverage(
         db,
         {
@@ -233,7 +239,9 @@ describe("starting subject organization cohorts", () => {
 describe("screening organization cohorts by current discovery worth", () => {
   function evidence(ids: string[]) {
     for (const id of ids) {
-      db.prepare("INSERT INTO documents VALUES(?,?,?,'{}')").run(id, `source-${id}`, "v1");
+      db.prepare(
+        "INSERT INTO documents(id,source_id,content_hash,metadata) VALUES(?,?,?,'{}')",
+      ).run(id, `source-${id}`, "v1");
       recordKnowledgeCoverage(
         db,
         {

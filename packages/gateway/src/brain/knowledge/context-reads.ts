@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { renderKnowledgePageDirectory } from "./page-directory.js";
+import { namedPagesNote, renderKnowledgePageDirectory } from "./page-directory.js";
 import { renderKnowledgeRootContext } from "./root-context.js";
 import type { ReadPort } from "../../scheduler/read-port.js";
 
@@ -12,5 +12,6 @@ import type { ReadPort } from "../../scheduler/read-port.js";
 export const KNOWLEDGE_CONTEXT_READS = {
   knowledgeRootContext: renderKnowledgeRootContext,
   knowledgePageDirectory: renderKnowledgePageDirectory,
+  knowledgePageNote: namedPagesNote,
 };
 export type KnowledgeContextReads = ReadPort<typeof KNOWLEDGE_CONTEXT_READS>;

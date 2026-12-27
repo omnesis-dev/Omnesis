@@ -136,7 +136,14 @@ describe("external self memory evidence boundaries", () => {
       const result = resolveSelfMemory(db, true, authorization(action));
       expect(result.annotationIds).toEqual([action === "share" ? "selected-fact" : "other-fact"]);
       expect(result.selfMemory).not.toContain("unknown-fact");
-      expect(resolveSelfMemory(db, true).annotationIds).toHaveLength(3);
+      // The owner sees one standing preference by default. All three
+      // match a targeted request, subject to the same evidence filters.
+      expect(resolveSelfMemory(db, true).annotationIds).toEqual(["unknown-fact"]);
+      const focus = { query: "Fictional fact" };
+      expect(resolveSelfMemory(db, true, undefined, focus).annotationIds).toHaveLength(3);
+      expect(resolveSelfMemory(db, true, authorization(action), focus).annotationIds).toEqual(
+        result.annotationIds,
+      );
     },
   );
 

@@ -116,7 +116,10 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
               "cite_record instead. No citation was recorded.",
           };
         }
-        const observed = deps.port.requiresCitationRead
+        const needsRead =
+          deps.port.requiresCitationRead ||
+          deps.citationReads?.requiresRead(ctx, fetched.ref.documentId);
+        const observed = needsRead
           ? (deps.citationReads?.resolveDetailed(ctx, fetched, args.quote) ?? {
               ok: false as const,
               reason: "unread" as const,

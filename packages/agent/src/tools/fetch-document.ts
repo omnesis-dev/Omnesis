@@ -73,6 +73,24 @@ export function documentPagingNote(maxChars: number | undefined): string {
     : ` A body longer than ${maxChars} characters returns its first ${maxChars} with contentRange.truncated and contentRange.nextOffset; read the rest by fetching again with contentOffset set to nextOffset.`;
 }
 
+// A chunk is a position hint. Find a distinctive literal passage on the
+// current read, or keep the normal first page. Bound the amount of text a
+// tool call can scan, including repeated lines or giant single-line bodies.
+function locatePassage(text: string, limit: number, snippet?: string): number {
+  if (!snippet || text.length <= limit || limit < 256) return 0;
+  const anchor = snippet.slice(0, Math.min(1400, Math.floor(limit * 0.75))).trim();
+  if (anchor.length < 24) return 0;
+  const prefix = text.slice(0, 262144);
+  const match = prefix.indexOf(anchor);
+  if (match < 0 || prefix.indexOf(anchor, match + 1) >= 0) return 0;
+  const desired = Math.max(
+    0,
+    Math.min(text.length - limit, match - Math.floor((limit - anchor.length) / 2)),
+  );
+  const offset = instantSafeEnd(text, 0, desired);
+  return offset > 0 && /[\uDC00-\uDFFF]/.test(text[offset]!) ? offset - 1 : offset;
+}
+
 export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle {
   return {
     name: "fetch_document",
@@ -105,6 +123,7 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
       try {
         const r = await deps.port.fetch(args.documentId, {
           includeNeighbors: args.includeNeighbors ?? false,
+          ...(ctx.knowledgeFocus ? { knowledgeFocus: ctx.knowledgeFocus } : {}),
         });
         if (!r) {
           return {
@@ -115,6 +134,7 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
         }
         let document = r.document;
         let full = true;
+        let offset = args.contentOffset ?? 0;
         let observed: string | undefined;
         if (
           document &&
@@ -122,11 +142,16 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
           "content" in document &&
           typeof document.content === "string"
         ) {
-          const offset = args.contentOffset ?? 0;
           const limit =
             args.maxContentChars ??
             deps.defaultMaxContentChars ??
             (args.contentOffset === undefined ? document.content.length : 65536);
+          if (args.contentOffset === undefined)
+            offset = locatePassage(
+              document.content,
+              limit,
+              ctx.recallSnippets?.get(args.documentId),
+            );
           // A page boundary inside an instant would leave its clock without
           // its offset; such a page ends before the instant instead.
           observed = document.content.slice(
@@ -148,12 +173,19 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
               },
             };
         }
-        deps.citationReads?.record(
+        const recorded = deps.citationReads?.record(
           ctx,
           r,
           full,
-          full ? undefined : { offset: args.contentOffset ?? 0, length: observed?.length ?? 0 },
+          full ? undefined : { offset, length: observed?.length ?? 0 },
         );
+        if (ctx.recallSnippets !== undefined && !recorded)
+          return {
+            kind: "error",
+            code: "recall_unavailable",
+            message:
+              "Could not record an authorized recall read. Fetch this document with fetch_many.",
+          };
         // Port's `document` is typed as `unknown` so adapters can return
         // any shape; the protocol's `docBodySchema` is permissive
         // (passthrough on extra fields, every field optional except `id`).

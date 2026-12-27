@@ -47,6 +47,8 @@ export function fitKnowledgeFrontierItem(
     maintenanceGoal: item.maintenanceGoal,
     maintenanceTask: item.maintenanceTask,
     completionRequirements: item.completionRequirements,
+    ...(item.reconciliation?.length ? { reconciliation: item.reconciliation } : {}),
+    ...(item.possibleReplies?.length ? { possibleReplies: item.possibleReplies } : {}),
     ...(item.recoverableNavigation
       ? {
           recoverableNavigation: {
@@ -73,6 +75,12 @@ export function fitKnowledgeFrontierItem(
         }
       : {}),
   };
+  // Keep routing context for long sources too. If the cap cannot fit
+  // even these leads, the source and pending claim ids take precedence.
+  if (compact.possibleReplies && JSON.stringify(compact).length > remaining)
+    delete compact.possibleReplies;
+  if (compact.reconciliation && JSON.stringify(compact).length > remaining)
+    delete compact.reconciliation;
   while (
     compact.recoverableNavigation?.candidates.length &&
     JSON.stringify(compact).length > remaining

@@ -101,6 +101,7 @@ const groups: Record<
     // The verdicts of a batch go with its frontier.
     "knowledge_claim_outcomes",
     "knowledge_conversion_deferrals",
+    "knowledge_cue_pending",
     "knowledge_decision_input_subjects",
     "knowledge_decision_inputs",
     "knowledge_decision_privacy",
@@ -114,6 +115,7 @@ const groups: Record<
     "knowledge_owner_withdraw_guard",
     "knowledge_owner_write_guard",
     "knowledge_projection_cleanup",
+    "knowledge_routing_hints",
     "knowledge_work",
     "membership_inventory_items",
     "membership_inventory_pages",
@@ -146,6 +148,8 @@ const groups: Record<
     "canonicalization_state",
     "catalog_table_stats",
     "conversation_evidence_projections",
+    // Hashed words still reveal membership. Recompute from imported pages locally.
+    "knowledge_cues",
     "knowledge_temporal_document_epochs",
     "knowledge_temporal_epoch_reset",
     "link_reconcile_state",

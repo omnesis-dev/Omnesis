@@ -443,3 +443,47 @@ it("reflection requires all current sources in this attempt, without widening ma
   expect(f.settled).toHaveBeenCalledOnce();
   expect(await fixture().invoke("observation_note", args)).toMatchObject({ kind: "structured" });
 });
+
+it("allows fetch validation to reject an oversized list without reading bodies", async () => {
+  const [wrapped] = withKnowledgeSourceReadReceipts(
+    db,
+    [
+      {
+        name: "fetch_many",
+        description: "fixture",
+        schema: z.object({ documents: z.array(z.object({ documentId: z.string() })).max(1) }),
+        async invoke() {
+          return { kind: "error", code: "invalid_args", message: "too many" };
+        },
+      },
+    ],
+    { requireObservationReads: true },
+  );
+  const spy = vi.spyOn(db, "prepare");
+  try {
+    expect(
+      await wrapped!.invoke(
+        { documents: Array.from({ length: 17 }, () => ({ documentId: "doc" })) },
+        context,
+      ),
+    ).toMatchObject({ code: "invalid_args" });
+    expect(spy.mock.calls.filter(([sql]) => sql.includes("SELECT content,"))).toHaveLength(0);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+it("takes at most one before and one after snapshot per distinct requested document", async () => {
+  const single = fetched(body);
+  if (single.kind !== "document.batch") throw Error("Invalid fixture");
+  const f = fixture({
+    fetch: async () => ({ ...single, items: [...single.items, ...single.items] }),
+  });
+  const spy = vi.spyOn(db, "prepare");
+  try {
+    await f.invoke("fetch_many", { documents: [{ documentId: "doc" }, { documentId: "doc" }] });
+    expect(spy.mock.calls.filter(([sql]) => sql.includes("SELECT content,"))).toHaveLength(2);
+  } finally {
+    spy.mockRestore();
+  }
+});

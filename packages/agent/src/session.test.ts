@@ -122,13 +122,42 @@ describe("AgentSession", () => {
     });
     const captured: AgentEvent[] = [];
     session.subscribe((event) => captured.push(event));
-    await session.send("what is the observatory?", { modelNote: "Open wiki:observatory first." })
-      .completion;
+    await session.send("what is the observatory?", {
+      modelNote: Promise.resolve("Open wiki:observatory first."),
+    }).completion;
     await session.send("thanks").completion;
 
     expect(seen).toEqual(["what is the observatory?\n\nOpen wiki:observatory first.", "thanks"]);
     expect(JSON.stringify(session.historySnapshot())).not.toContain("wiki:observatory");
     expect(JSON.stringify(captured)).not.toContain("wiki:observatory");
+  });
+
+  it("does not send after cancellation while a page hint is pending", async () => {
+    const gate = Promise.withResolvers<string>();
+    let calls = 0;
+    const session = new AgentSession({
+      sessionId: "S",
+      backend: {
+        name: "stub",
+        model: "stub",
+        runTurn() {
+          calls++;
+          throw Error("unexpected");
+        },
+      },
+      tools: [],
+      systemPrompt: "test",
+    });
+    const controller = new AbortController();
+    const { completion } = session.send("hold", {
+      modelNote: gate.promise,
+      signal: controller.signal,
+    });
+    expect(session.busy).toBe(true);
+    controller.abort();
+    gate.resolve("never show");
+    expect((await completion).stopReason).toBe("canceled");
+    expect(calls).toBe(0);
   });
 
   it("includes an empty assistant in a live snapshot before the first delta", async () => {

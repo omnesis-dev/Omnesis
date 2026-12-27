@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { beforeEach, afterEach, expect, it } from "vitest";
+import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { createLabTable, setLabFlag } from "../../lab/store.js";
 import {
   createKnowledgeTables,
   saveKnowledgeNode,
@@ -27,7 +28,10 @@ beforeEach(() => {
   createKnowledgeTables(db);
   save();
 });
-afterEach(() => db.close());
+afterEach(() => {
+  db.close();
+  vi.unstubAllEnvs();
+});
 function save(overrides: Partial<SaveKnowledgeNodeInput> = {}) {
   const id = overrides.id ?? "orientation";
   const result = saveKnowledgeNode(
@@ -170,6 +174,9 @@ it("binds nested support proof even when the root dependency semantic revision s
 });
 
 it("retains existing verified field support without granting new authority", () => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  createLabTable(db);
+  setLabFlag(db, "tasks", true);
   save({ id: "detail", kind: "loop", canonicalFields: { colour: "blue" } });
   save({
     markdown:
@@ -178,6 +185,11 @@ it("retains existing verified field support without granting new authority", () 
   });
   const captured = captureKnowledgeRootContext(db);
   expect(captured.support).toHaveLength(1);
+  expect(isCapturedKnowledgeRootSupportCurrent(db, captured)).toBe(true);
+  setLabFlag(db, "tasks", false);
+  expect(captureKnowledgeRootContext(db).support).toEqual([]);
+  expect(isCapturedKnowledgeRootSupportCurrent(db, captured)).toBe(false);
+  setLabFlag(db, "tasks", true);
   expect(isCapturedKnowledgeRootSupportCurrent(db, captured)).toBe(true);
   save({ id: "detail", kind: "loop", canonicalFields: { colour: "green" } });
   expect(isCapturedKnowledgeRootSupportCurrent(db, captured)).toBe(false);

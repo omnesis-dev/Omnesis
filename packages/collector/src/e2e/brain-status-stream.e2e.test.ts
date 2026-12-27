@@ -54,6 +54,12 @@ const CREATOR = note({
   content:
     "Atlas-web builds nightly on Harbor CI. Failures in the integration stage are usually runner timeouts on runner pool east. Approval of the ember switchover EMB937 is pending.",
 });
+const ambiguousReply = email({
+  externalId: "atlas-acknowledgement",
+  title: "Atlas build",
+  content: "Approved.",
+});
+const delivered: unknown[] = [];
 const STATUS_PREFIX = "Harbor CI status:";
 const STREAM = [
   ["status-101", "atlas-web nightly build #101 failed", "failed at the integration stage"],
@@ -80,7 +86,7 @@ const section = (id: string, sourceId: string, heading: string) =>
 const logShaped = (supportId: string, creatorId: string) =>
   [
     `<claim id="overview" refs="source:${supportId} source:${creatorId}">`,
-    "Atlas-web builds nightly on Harbor CI, on runner pool east. Approval of the ember switchover EMB937 is pending.",
+    "The Atlas-web build runs nightly on Harbor CI, on runner pool east. Approval of the ember switchover EMB937 is pending.",
     "</claim>",
     "",
     section("mar-2", supportId, "2 March build results"),
@@ -110,6 +116,7 @@ function existingPage(steps: readonly ToolStep[]): boolean | undefined {
 const maintain = knowledgePuppet({
   plan(item, ctx, steps) {
     if (item.source) {
+      if (item.source.title === ambiguousReply.title) delivered.push(item.possibleReplies);
       if (item.source.title !== CREATOR.title) return { calls: [] };
       const exists = existingPage(steps);
       if (exists === undefined) return { calls: [call("knowledge_list", { kind: "wiki" })] };
@@ -294,6 +301,19 @@ it("queues one consolidation review for a log-shaped page and keeps a routine st
   expect(pageWork()).toBe(workBefore);
   // Still exactly one consolidation request for the page.
   expect(queuedLines()).toHaveLength(1);
+
+  // The scheduler consumes the first frontier before the model ever
+  // sees it. With neither the ticket nor a thread link this is only a
+  // suggestion. It must survive that preflight without queuing a repair.
+  await bench.push(ambiguousReply);
+  await bench.drainUntilQuiet({ timeoutMs: 120_000 });
+  const ambiguousId = await bench.docId(ambiguousReply.externalId);
+  expect(delivered).toContainEqual([{ nodeId: pageId, claimId: "overview" }]);
+  expect(
+    bench.sql
+      .prepare("SELECT 1 FROM knowledge_discovery_targets WHERE source_id=?")
+      .get(ambiguousId),
+  ).toBeUndefined();
 
   // Same classifier policy. This time the subject answers a standing
   // question and the puppet proposes NO discovery targets.

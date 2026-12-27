@@ -123,6 +123,15 @@ export interface ToolContext {
   sessionId: string;
   messageId: string;
   abortSignal?: AbortSignal;
+  /** Host-selected focus for an authorized maintained-page fetch. It changes
+   * the order of supporting pointers, never document access or citation scope. */
+  knowledgeFocus?: { question: string; asOf?: number };
+  /** Search-assisted fetches only. Locate text inside the authorized current
+   * document. Never display or grant citation rights to a cached snippet. */
+  recallSnippets?: ReadonlyMap<string, string>;
+  /** Stage a receipt until the owner-facing recall batch passes its final
+   * cancellation and permission checks. Never accepted from tool input. */
+  deliverRecallRead?: (commit: () => void) => void;
   /**
    * Who this turn speaks for, when the boundary that opened the session could
    * say. Tools that scope what they return by audience read it. Unset for

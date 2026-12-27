@@ -185,6 +185,75 @@ describe("maintained knowledge read boundary", () => {
     seedLink("doc-memory", "references", "loop-mirror");
   }
 
+  test("screens generated copies before a bounded original search and avoids unused graph and memory overlays", async () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    try {
+      seed();
+      insertGatewayAuthoredDocument({
+        id: "draft",
+        sourceId: OMNESIS_CHAT_SOURCE_ID,
+        content: "draft",
+      });
+      const copies = Array.from({ length: 24 }, (_, i) => ({
+        documentId: i % 2 ? "wiki-mirror" : "draft",
+        sourceId: i % 2 ? "brain-knowledge" : OMNESIS_CHAT_SOURCE_ID,
+      }));
+      const search = vi.fn(
+        async ({ limit }: { limit: number }, grant?: { sourceIds: string[] }) => ({
+          timing: { totalMs: 1 },
+          results: [...copies, { documentId: "doc-memory", sourceId: "files:test" }]
+            .filter((row) => !grant || grant.sourceIds.includes(row.sourceId))
+            .slice(0, limit)
+            .map((row) => ({
+              ...row,
+              documentType: "file",
+              title: "Draft",
+              chunkText: "Draft",
+              refCount: 2,
+              score: 1,
+            })),
+        }),
+      );
+      const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+      const result = await port.search({ query: "Draft", limit: 16, originalsOnly: true });
+      expect(result.results.map((r) => r.documentId)).toEqual(["doc-memory"]);
+      expect(search).toHaveBeenCalledWith(
+        expect.objectContaining({ cognitiveProjection: false }),
+        expect.objectContaining({ sourceIds: ["files:test"] }),
+        expect.objectContaining({ agentContext: false }),
+      );
+      const row = result.results[0]!;
+      for (const key of [
+        "refCount",
+        "annotations",
+        "openLoops",
+        "temporalAnnotations",
+        "breadcrumb",
+        "provenance",
+      ])
+        expect(row).not.toHaveProperty(key);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test("original search cannot widen a source grant even when no sources remain", async () => {
+    seed();
+    const search = vi.fn(async () => ({ timing: { totalMs: 1 }, results: [] }));
+    const port = createGatewaySearchPort(
+      { search } as unknown as SearchPipeline,
+      undefined,
+      db,
+      restrictedAuthorization("allowlist", ["brain-knowledge"]),
+    );
+    await port.search({ query: "Draft", originalsOnly: true });
+    expect(search).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ sourceIds: ["\u0000omnesis:no-authorized-source"] }),
+      expect.anything(),
+    );
+  });
+
   test("search excludes projections before ranking and withholds loop overlays", async () => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     try {

@@ -73,6 +73,7 @@ import { recheckObservations } from "../observations/recheck.js";
 import { buildMorningBriefSendTool } from "../observations/morning-brief.js";
 import { morningBriefSent } from "../storage/morning-brief-items.js";
 import { createBrainSourceFence, type BrainSourceFence } from "../source-exclusion.js";
+import { KnowledgeDependencyReceipts } from "../knowledge/dependency-receipts.js";
 import { readDigestInputs } from "./digest-inputs.js";
 import { PersonProfileReads } from "./person-profile-reads.js";
 import {
@@ -924,11 +925,13 @@ export async function createCognitionRuntime(
             run,
           ),
         );
+      const dependencyReceipts = new KnowledgeDependencyReceipts();
       if (deps.knowledge) {
         tools.push(
           ...withGrantedMutationsOnly(
             buildKnowledgeTools(deps.knowledge.service, {
               runId: run.id,
+              dependencyReceipts,
               sourceFence,
               personProfileReads,
               incompleteRetrievalBoundary: () => incompleteRetrievalBoundary,
@@ -1009,7 +1012,7 @@ export async function createCognitionRuntime(
           () => labFeatureEnabled(deps.db, "tasks"),
         ),
         sourceFence,
-        existingPageCitations(deps.db),
+        existingPageCitations(deps.db, dependencyReceipts),
       );
     },
     buildOwnTools: (runId) => [

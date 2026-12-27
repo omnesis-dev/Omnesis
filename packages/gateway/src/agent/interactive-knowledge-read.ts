@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { MAX_KNOWLEDGE_FOCUS_CHARS } from "../brain/knowledge/document-context-focus.js";
 import {
   claimInstant,
   historicalKnowledgeContext,
@@ -13,6 +14,15 @@ import type { ToolResult } from "@omnesis/core";
 const readArgs = z.strictObject({
   id: z.string().min(1).max(256),
   editing: z.boolean().optional(),
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_KNOWLEDGE_FOCUS_CHARS)
+    .optional()
+    .describe(
+      "Question or distinctive terms to prioritize complete groups of claim evidence on a long page. Omit when editing.",
+    ),
   asOf: claimInstant
     .optional()
     .describe(
@@ -59,13 +69,15 @@ export function adaptInteractiveKnowledgeReads(
         "reference without a claim selector, or the documentId of its search hit. Normal reads return " +
         "the same document.batch result as fetch_many, including qualified knowledgeContext " +
         "and a turn-bound citation read. Follow knowledgeContext.answerPolicy: mode=verified_support permits answering only from exact returned verifiedSupport, preserving its qualifications, without reopening originals; cite this fetched maintained document, not unread originals. Missing policy or mode=source_checks requires supporting-source checks even when verifiedSupport is nonempty. Newest/current-status questions and conflicts still need later-evidence checks. This does not read cited original documents. " +
+        "Pass question to prioritize its matching claims and their evidence together, including disputes. A focused list can omit other claims. " +
         "For historical questions pass asOf (integer epoch milliseconds) to group currently readable sources by claim validity. This does not recover old revisions. " +
         "Other record kinds use fetch_loop or scoped people/document/search tools.",
       async invoke(rawArgs, context) {
         const parsed = readArgs.safeParse(rawArgs);
         if (
           !parsed.success ||
-          (parsed.data.asOf !== undefined && parsed.data.editing) ||
+          ((parsed.data.asOf !== undefined || parsed.data.question !== undefined) &&
+            parsed.data.editing) ||
           !tool.schema.safeParse({ id: parsed.data.id, editing: parsed.data.editing }).success
         )
           return {
@@ -79,13 +91,16 @@ export function adaptInteractiveKnowledgeReads(
         if (!documentId) return unavailable();
         // Alias resolution itself restricts to wiki/root, applies authorization,
         // and never falls back to a raw canonical row or an arbitrary source ID.
-        const result = await fetchMany.invoke({ documents: [{ documentId }] }, context);
+        const { question, asOf } = parsed.data;
+        const result = await fetchMany.invoke(
+          { documents: [{ documentId }] },
+          question ? { ...context, knowledgeFocus: { question, asOf } } : context,
+        );
         if (
           result.kind !== "document.batch" ||
           !result.items.some((item) => item.kind === "document")
         )
           return unavailable();
-        const { asOf } = parsed.data;
         if (asOf === undefined) return result;
         // The ordinary read owns the citation snapshot. Only narrow its
         // already-visible pointers, with no fallback to canonical history.

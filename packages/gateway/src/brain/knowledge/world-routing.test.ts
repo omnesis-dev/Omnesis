@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { readKnowledgeSourceRevision } from "./source-revision.js";
 import { createKnowledgeTables, saveKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import {
@@ -108,4 +113,394 @@ it("rolls back the full discovery selection after a concurrent page edit", () =>
 it("normalizes width variants, segments scripts and limits unique terms", () => {
   expect(cueTerms("ＧＨ７２３ GH723 確認")).toEqual(["gh723", "確認"]);
   expect(cueTerms(Array.from({ length: 512 }, (_, i) => "term" + i).join(" "))).toHaveLength(64);
+});
+
+function receive(title: string, content: string, at = "2026-03-15") {
+  db.prepare("UPDATE documents SET title=?,content=?,source_created_at=? WHERE id='mail'").run(
+    title,
+    content,
+    at,
+  );
+  return matchWorldChanges(db, input);
+}
+
+function assertClaim(id: string, title: string, text: string) {
+  saveKnowledgeNode(
+    db,
+    {
+      id,
+      kind: "wiki",
+      title,
+      expectedRevision: 0,
+      inputVersions: { "source:first": "old" },
+      markdown: `<claim id="state" refs="source:first">${text}</claim>`,
+    },
+    1,
+  );
+}
+
+it("keeps distinct ticket suffixes, leading zeroes and neighbouring tickets apart across separators", () => {
+  seed("desired", "Frosted panels", "WQ-0812");
+  seed("prefix", "Frosted panels", "WQ-081");
+  seed("sibling", "Frosted panels", "WQ-0813");
+  seed("suffix", "Frosted panels", "WQ-0812-A");
+  seed("other", "Frosted panels", "WQ-812");
+  index();
+  for (const title of [
+    "WQ0812",
+    "ＷＱ０８１２",
+    "Frosted panels WQ‑0812",
+    "WQ/0812",
+    "Re: WQ_0812",
+  ])
+    expect(
+      receive(title, "Confirmed.").map((m) => m.nodeId),
+      title,
+    ).toEqual(["desired"]);
+  expect(receive("Frosted panels WQ-0812-B", "Confirmed.")).toEqual([]);
+  expect(receive("WQ-0812-A", "Approved.").map((m) => m.nodeId)).toEqual(["suffix"]);
+});
+
+it("uses the ticket in the subject over a quoted earlier case", () => {
+  seed();
+  seed("parallel", "Cobalt glasshouse", "GH724");
+  index();
+  expect(
+    receive(
+      "Re: Cobalt glasshouse GH724",
+      "Confirmed today.\n> Prior request GH723 still pending.",
+    ).map((m) => m.nodeId),
+  ).toEqual(["parallel"]);
+  expect(receive("Re: Cobalt glasshouse GH725", "> Previous confirmation GH723.")).toEqual([]);
+});
+
+it("carries the subject's reference to a claim which omits it", () => {
+  assertClaim("one", "Blue clay PX-3091", "Blue clay appointment pending.");
+  assertClaim("two", "Blue clay PX-3092", "Blue clay appointment pending.");
+  index();
+  expect(receive("PX3091", "Confirmed.").map((m) => m.nodeId)).toEqual(["one"]);
+  expect(receive("Blue clay PX-3093", "Confirmed.")).toEqual([]);
+});
+
+it("keeps a precise reference visible beyond a long preface, within the evidence budget", () => {
+  seed();
+  index();
+  const prefix = Array.from(
+    { length: 90 },
+    (_, i) => "word" + String.fromCodePoint(0x4e00 + i),
+  ).join(" ");
+  expect(receive("Receipt", prefix + " GH723 now confirmed.").map((m) => m.nodeId)).toEqual([
+    "case",
+  ]);
+  expect(receive("Receipt", ".".repeat(4100) + " GH723 now confirmed.")).toEqual([]);
+});
+
+it("separates explicit replies from pronouns or status vocabulary in unrelated prose", () => {
+  seed();
+  index();
+  for (const content of [
+    "I keep a spare brush for the library.",
+    "The sculpture is still in the lobby.",
+    "Our members saw an example at the gallery last week.",
+  ])
+    expect(receive("Cobalt glasshouse", content), content).toEqual([]);
+  for (const content of [
+    "Confirmed.",
+    "We have agreed to move the reservation.",
+    "Revised invoice received. Our deposit is still missing.",
+  ])
+    expect(receive("Cobalt glasshouse", content), content).toMatchObject([
+      { reason: "possible_reply" },
+    ]);
+});
+
+it("does not pick a winner for a subject shared by several unanswered tickets", () => {
+  seed();
+  seed("alternate", "Cobalt glasshouse", "GH822");
+  index();
+  expect(receive("Cobalt glasshouse", "Confirmed.")).toEqual([]);
+  expect(receive("Cobalt glasshouse", "We signed for GH822.").map((m) => m.nodeId)).toEqual([
+    "alternate",
+  ]);
+});
+
+it("keeps a different year separate and a late correction with the right identifier", () => {
+  seed("current", "Cobalt glasshouse 2026", "GH723");
+  seed("previous", "Cobalt glasshouse 2025", "GH801");
+  index();
+  expect(receive("Cobalt glasshouse 2024", "Confirmed.")).toEqual([]);
+  expect(receive("Cobalt glasshouse 2026", "Confirmed.")).toMatchObject([
+    { nodeId: "current", reason: "possible_reply" },
+  ]);
+  expect(receive("GH723", "The date was corrected.", "2026-06-02")).toMatchObject([
+    { nodeId: "current", reason: "open_question" },
+  ]);
+});
+
+it("keeps an out-of-period subject match advisory until identity is corroborated", () => {
+  seed("recurring", "Cobalt glasshouse", "");
+  index();
+  expect(receive("Cobalt glasshouse", "Confirmed.", "2026-04-01")).toMatchObject([
+    { reason: "possible_reply" },
+  ]);
+});
+
+it.each([
+  "Confirmée.",
+  "Annulé.",
+  "Aprobado.",
+  "Bestätigt.",
+  "Confermato.",
+  "予約はキャンセルされました。",
+  "已经确认。",
+])("recognizes a state change on an asserted claim, including %s", (content) => {
+  assertClaim(
+    "existing",
+    "Cobalt glasshouse",
+    "Cobalt glasshouse reservation GH723 is for Tuesday.",
+  );
+  index();
+  expect(receive("GH723", content)).toMatchObject([
+    { nodeId: "existing", reason: "subject_update" },
+  ]);
+});
+
+it("does not make a historical claim a new target after its support is removed", () => {
+  seed();
+  index();
+  db.exec(
+    "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES ('fixture:1');",
+  );
+  expect(matchWorldChanges(db, input)).toEqual([]);
+  db.exec(
+    "DELETE FROM removed_sources; INSERT OR REPLACE INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at) VALUES ('first','old',1,1)",
+  );
+  expect(matchWorldChanges(db, input)).toEqual([]);
+});
+
+it("prioritizes a unique reference before the lexical candidate cap", () => {
+  for (let i = 0; i < 26; i++)
+    seed("common" + i, "Annual rehearsal weekend clay workshop", "WR" + (600 + i));
+  seed("important", "Museum kiln", "AR718");
+  while (index()) {
+    /* consume bounded batches */
+  }
+  expect(
+    receive("Annual rehearsal weekend clay workshop AR718", "Confirmed.").map((m) => m.nodeId),
+  ).toEqual(["important"]);
+});
+
+it("recognizes labelled numeric references and does not conflate suffixes with longer numbers", () => {
+  seed("numeric", "Stencil shipment", "#0012367");
+  seed("similar", "Stencil shipment", "#0012368");
+  seed("split", "Stencil shipment", "RK-847-03");
+  seed("longer", "Stencil shipment", "RK84703");
+  index();
+  expect(receive("#0012368", "Received.").map((m) => m.nodeId)).toEqual(["similar"]);
+  expect(receive("Stencil shipment #0012369", "Received.")).toEqual([]);
+  expect(receive("RK847-03", "Confirmed.").map((m) => m.nodeId)).toEqual(["split"]);
+  expect(receive("RK84703", "Confirmed.").map((m) => m.nodeId)).toEqual(["longer"]);
+});
+
+it("does not force a match on a reference buried in quoted history", () => {
+  seed();
+  index();
+  expect(receive("Other business", "Our deadline is now Friday.\n> GH723 confirmed")).toEqual([]);
+  expect(
+    receive("Other business", "Here are some examples of past reservations: GH723, GH701."),
+  ).toEqual([]);
+});
+
+it("accepts a correction explicitly bridging the year boundary", () => {
+  seed("current", "Cobalt glasshouse 2026", "GH723");
+  index();
+  expect(
+    receive("Cobalt glasshouse 2027 GH723", "Your 2026 booking was rescheduled."),
+  ).toMatchObject([{ nodeId: "current", reason: "open_question" }]);
+  expect(receive("Cobalt glasshouse 2027 GH723", "Another session.")).toEqual([]);
+});
+
+it("uses the live reply graph for a terse response, but never to force a conflicting ticket", () => {
+  const dir = mkdtempSync(join(tmpdir(), "omnesis-knowledge-routing-"));
+  const store = createFreshTestDatabase(join(dir, "graph.db"));
+  try {
+    const put =
+      store.prepare(`INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+   VALUES (?1,'provider',?2,?1,?3,?4,?1,'{}','2025-10-02','2025-10-02','2025-10-02','2025-10-02')`);
+    put.run({ 1: "origin", 2: "material:one", 3: "Workshop CAX376", 4: "Waiting for approval" });
+    put.run({ 1: "response", 2: "material:two", 3: "Re: workshop", 4: "Yes." });
+    put.run({ 1: "sibling", 2: "material:two", 3: "Workshop CAX379", 4: "Approved." });
+    const link =
+      store.prepare(`INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,target_doc_id,resolved_at,created_at)
+     VALUES (?,?,'origin','origin','origin','2025-10-02','2025-10-02')`);
+    link.run("response", "replies-to");
+    link.run("sibling", "part-of-thread");
+    saveKnowledgeNode(
+      store,
+      {
+        id: "cax",
+        kind: "wiki",
+        title: "Workshop approval",
+        expectedRevision: 0,
+        inputVersions: { "source:origin": readKnowledgeSourceRevision(store, "origin")! },
+        markdown: '<claim id="ask" refs="source:origin">Waiting for approval of CAX376.</claim>',
+        claims: [{ id: "ask", modality: "question" }],
+      },
+      1,
+    );
+    function check(id: string, excluded: string[] = []) {
+      return matchWorldChanges(store, {
+        id,
+        excluded,
+        revision: readKnowledgeSourceRevision(store, id)!,
+        tasks: true,
+      });
+    }
+    expect(check("response")).toMatchObject([{ nodeId: "cax", reason: "linked_evidence" }]);
+    expect(check("response", ["material:one"])).toEqual([]);
+    expect(check("sibling")).toEqual([]);
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it("does not spend on a shared subject and a single common status word", () => {
+  seed("open", "Cobalt glasshouse", "");
+  index();
+  expect(receive("Cobalt glasshouse", "The keys are still in the drawer.")).toEqual([]);
+  expect(
+    receive("Cobalt glasshouse", "We have confirmed the glasshouse reservation for cobalt."),
+  ).toMatchObject([{ nodeId: "open", reason: "open_question" }]);
+});
+
+it("offers a terse reversal of a current statement for inspection without forcing a review", () => {
+  assertClaim("existing", "Cobalt glasshouse", "The cobalt glasshouse is booked for Friday.");
+  index();
+  expect(receive("Cobalt glasshouse", "Cancelled.")).toMatchObject([
+    { nodeId: "existing", reason: "possible_reply" },
+  ]);
+});
+
+it("prefers the claim explicitly naming the ticket to a neighboring generic question", () => {
+  saveKnowledgeNode(
+    db,
+    {
+      id: "multiple",
+      kind: "wiki",
+      title: "Slate arches FF598",
+      inputVersions: {},
+      expectedRevision: 0,
+      markdown:
+        '<claim id="first" refs="">Are slate arches ready for the annual rehearsal?</claim>\n\n<claim id="right" refs="">Did FF598 close?</claim>',
+      claims: [
+        { id: "first", modality: "question", epistemicStatus: "unsupported" },
+        { id: "right", modality: "question", epistemicStatus: "unsupported" },
+      ],
+    },
+    1,
+  );
+  index();
+  expect(receive("Slate arches FF598", "The annual rehearsal is ready.")).toMatchObject([
+    { nodeId: "multiple", claimId: "right" },
+  ]);
+});
+
+it("keeps an archive of example references from dominating an unrelated subject", () => {
+  seed();
+  index();
+  expect(
+    receive(
+      "Garden exhibition catalogue",
+      "You are invited to attend the annual show. Our examples include GH723 and GH724.",
+    ),
+  ).toEqual([]);
+});
+
+it("never spends the cue budget on observations and clears a withdrawn node's postings", () => {
+  const observe = (revision: number) =>
+    saveKnowledgeNode(
+      db,
+      {
+        id: "note",
+        kind: "observation",
+        ownerId: "note",
+        title: "Cobalt glasshouse",
+        expectedRevision: revision,
+        markdown: "Glasshouse visit",
+        inputVersions: {},
+      },
+      1,
+    );
+  observe(0);
+  observe(1);
+  migrateKnowledgeCues(db);
+  expect(index()).toBe(0);
+  seed();
+  expect(index()).toBe(1);
+  expect(db.prepare("SELECT 1 FROM knowledge_cues WHERE node_id='case'").get()).toBeTruthy();
+  db.exec(
+    `UPDATE knowledge_nodes SET meaning_hash='withdrawn',fields_json='{"withdrawn":true}' WHERE id='case'`,
+  );
+  expect(index()).toBe(1);
+  expect(db.prepare("SELECT 1 FROM knowledge_cues WHERE node_id='case'").get()).toBeUndefined();
+});
+
+it("disambiguates a precise ticket after checking live permissions and independent evidence", () => {
+  seed();
+  seed("second", "Weather station");
+  db.prepare(
+    "INSERT INTO documents VALUES ('other','exhibit:2','old','Question','Followup','2026-03-01')",
+  ).run();
+  db.prepare(
+    "UPDATE knowledge_dependencies SET target_id='other' WHERE node_id='second' AND target_kind='source'",
+  ).run();
+  index();
+  // Two different applications have issued the same number.
+  expect(receive("GH-723", "Approved.")).toEqual([]);
+  // The hidden source must not silently suppress the other ticket.
+  expect(matchWorldChanges(db, { ...input, excluded: ["exhibit"] }).map((m) => m.nodeId)).toEqual([
+    "case",
+  ]);
+  db.prepare("UPDATE knowledge_nodes SET kind='loop' WHERE id='second'").run();
+  expect(matchWorldChanges(db, { ...input, tasks: false }).map((m) => m.nodeId)).toEqual(["case"]);
+  db.prepare("UPDATE knowledge_nodes SET fields_json=? WHERE id='second'").run(
+    JSON.stringify({ withdrawn: true }),
+  );
+  expect(matchWorldChanges(db, input).map((m) => m.nodeId)).toEqual(["case"]);
+});
+
+it("matches all active representations of the same evidence when the ticket is the only text", () => {
+  seed();
+  seed("mirror", "Venue diary");
+  index();
+  expect(
+    receive("GH-723", "Approved.")
+      .map((m) => m.nodeId)
+      .sort(),
+  ).toEqual(["case", "mirror"]);
+});
+
+it("indexes a newly included reference when only the boundary of a claim moves", () => {
+  const publish = (expanded: boolean) =>
+    saveKnowledgeNode(
+      db,
+      {
+        id: "card",
+        title: "Desk",
+        kind: "wiki",
+        expectedRevision: Number(expanded),
+        inputVersions: { "source:first": "old" },
+        markdown: expanded
+          ? '<claim id="fact" refs="source:first">Processing pending. Ticket MK-640.</claim>'
+          : '<claim id="fact" refs="source:first">Processing pending.</claim> Ticket MK-640.',
+      },
+      expanded ? 2 : 1,
+    );
+  publish(false);
+  index();
+  expect(receive("MK-640", "Approved.")).toEqual([]);
+  publish(true);
+  expect(index()).toBe(1);
+  expect(receive("MK-640", "Approved.").map((m) => m.nodeId)).toEqual(["card"]);
 });

@@ -29,6 +29,7 @@ import {
   transitionObservation,
 } from "../storage/observations.js";
 import { readCognitionNotes } from "../storage/notes.js";
+import { createBrainSourceFence } from "../source-exclusion.js";
 import {
   claimDueCognitionRuns,
   completeCognitionRun,
@@ -1612,6 +1613,46 @@ describe("Brain tools", () => {
       const result = await findTool(tools, name).invoke(args, CTX);
       expect(result, name).toMatchObject({ kind: "error", code: "not_found" });
     }
+  });
+
+  test("hides a grounded time entry from task views, summaries, overlap probes and mutations when its source is excluded", async () => {
+    upsertDocuments(db, [sourceDoc("time", "Private delivery window")]);
+    const loop = await createLoop();
+    const first = await findTool(tools, "temporal_annotation_add").invoke(
+      { when: "2026-08-14", sentence: "Private delivery window", loopIds: [loop] },
+      CTX,
+    );
+    const annotationId = structured(first).data.id as string;
+    db.prepare(
+      "INSERT INTO temporal_annotation_evidence(annotation_id,position,document_id,quote) VALUES(?,0,?,?)",
+    ).run(annotationId, docIdByExternal(db, "time"), "Private delivery window");
+    let excluded = ["gmail-test"];
+    const background = buildTools({ sourceFence: createBrainSourceFence(db, () => excluded) });
+    const fetch = () => findTool(background, "open_loop_fetch").invoke({ id: loop }, CTX);
+    expect(structured(await fetch()).data.temporalAnnotations).toEqual([]);
+    const search = structured(
+      await findTool(background, "open_loop_search").invoke({ query: "venue" }, CTX),
+    );
+    expect(search.data.loops).toMatchObject([{ id: loop, temporalAnnotations: [] }]);
+    for (const name of ["temporal_annotation_update", "temporal_annotation_delete"]) {
+      const entry = findTool(background, name);
+      expect(entry.summarize?.({ annotationId })).not.toContain("Private delivery window");
+      expect(
+        await entry.invoke(
+          { annotationId, ...(name.endsWith("update") ? { sentence: "Moved" } : {}) },
+          CTX,
+        ),
+      ).toMatchObject({ kind: "error", code: "not_found" });
+    }
+    const added = await findTool(background, "temporal_annotation_add").invoke(
+      { when: "2026-08-14", sentence: "Independent event" },
+      CTX,
+    );
+    expect(structured(added).resultType).toBe("temporal_annotation.added");
+    excluded = [];
+    expect(structured(await fetch()).data.temporalAnnotations).toMatchObject([
+      { id: annotationId, sentence: "Private delivery window" },
+    ]);
   });
 
   test("temporal_annotation_add refuses with overlap candidates, then honours force", async () => {

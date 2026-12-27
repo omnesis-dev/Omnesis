@@ -21,6 +21,7 @@
  */
 
 import { sourceIdAddresses } from "@omnesis/types";
+import { OPEN_LOOP_SOURCE_ID } from "./open-loop-source/source-meta.js";
 import type Database from "better-sqlite3";
 
 /** True when one of `excluded` addresses `sourceId`. */
@@ -106,33 +107,51 @@ export function createBrainSourceFence(
   };
 }
 
-/** Bounded by one temporal page. The evidence table can contain grounding
- * documents absent from the public links. An analytics-only projection cannot
- * be attributed synchronously, so restricted readers omit its interpretation. */
+/** Correlated to the candidate annotation e.id, before any LIMIT. Each arm
+ * looks up just that annotation's links. Grounding can name documents absent
+ * from the public links. Missing and analytics-only projections cannot be
+ * attributed synchronously, so restricted readers omit their interpretations. */
+export function temporalAnnotationInclusionSql(excluded: readonly string[]): {
+  sql: string;
+  params: string[];
+} {
+  if (!excluded.length) return { sql: "1", params: [] };
+  const allowed = brainSourceInclusionSql(excluded, "d.source_id");
+  const loops = isBrainExcludedSource(excluded, OPEN_LOOP_SOURCE_ID)
+    ? "SELECT NULL FROM temporal_annotation_loops a WHERE a.annotation_id=e.id"
+    : `SELECT l.doc_id FROM temporal_annotation_loops a
+       CROSS JOIN open_loop_docs l ON l.loop_id=a.loop_id WHERE a.annotation_id=e.id`;
+  return {
+    sql: `NOT EXISTS (
+      SELECT 1 FROM (
+        SELECT a.document_id AS doc FROM temporal_annotation_evidence a WHERE a.annotation_id=e.id
+        UNION ALL
+        SELECT a.document_id FROM temporal_annotation_documents a WHERE a.annotation_id=e.id
+        UNION ALL
+        SELECT p.document_id FROM temporal_annotation_projections a
+          LEFT JOIN document_temporal_projections p ON p.id=a.projection_id WHERE a.annotation_id=e.id
+        UNION ALL
+        ${loops}
+      ) s LEFT JOIN documents d ON d.id=s.doc
+      WHERE d.id IS NULL OR NOT (${allowed.sql})
+    )`,
+    params: allowed.params,
+  };
+}
+
+/** Check one bounded page of backlinks in a single query. */
 function hiddenTemporalAnnotations(
   db: Database.Database,
   excluded: readonly string[],
   ids: readonly string[],
 ): Set<string> {
   if (ids.length === 0 || excluded.length === 0) return new Set();
-  const allowed = brainSourceInclusionSql(excluded, "d.source_id");
+  const allowed = temporalAnnotationInclusionSql(excluded);
   const rows = db
     .prepare<(string | number)[], { id: string }>(
       `
-    WITH page(id) AS MATERIALIZED (SELECT value FROM json_each(?)),
-      sources(id,doc) AS (
-        SELECT page.id,e.document_id FROM page CROSS JOIN temporal_annotation_evidence e ON e.annotation_id=page.id
-        UNION ALL
-        SELECT page.id,e.document_id FROM page CROSS JOIN temporal_annotation_documents e ON e.annotation_id=page.id
-        UNION ALL
-        SELECT page.id,p.document_id FROM page CROSS JOIN temporal_annotation_projections a ON a.annotation_id=page.id
-          LEFT JOIN document_temporal_projections p ON p.id=a.projection_id
-        UNION ALL
-        SELECT page.id,l.doc_id FROM page CROSS JOIN temporal_annotation_loops a ON a.annotation_id=page.id
-          CROSS JOIN open_loop_docs l ON l.loop_id=a.loop_id
-      )
-      SELECT DISTINCT s.id FROM sources s LEFT JOIN documents d ON d.id=s.doc
-      WHERE d.id IS NULL OR NOT (${allowed.sql})
+    WITH page(id) AS MATERIALIZED (SELECT DISTINCT value FROM json_each(?))
+    SELECT e.id FROM page e WHERE NOT (${allowed.sql})
     `,
     )
     .all(JSON.stringify(ids), ...allowed.params);

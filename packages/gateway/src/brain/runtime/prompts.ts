@@ -760,6 +760,8 @@ function buildDataRunPrompt(
     deps.db,
     payload.docId,
     TEMPORAL_PROMPT_BLOCK_MAX,
+    null,
+    deps.cfg.excludedSources,
   );
   if (invalidated.length > 0) {
     deps.onTemporalRefilePresented?.(invalidated.map((e) => e.id));
@@ -782,6 +784,7 @@ function buildDataRunPrompt(
     deps.db,
     payload.docId,
     TEMPORAL_PROMPT_BLOCK_MAX,
+    deps.cfg.excludedSources,
   );
   if (ungrounded.length > 0) {
     parts.push(
@@ -1573,7 +1576,7 @@ function buildSweepRunPrompt(run: ClaimedCognitionRun, deps: CognitionRunPromptD
   );
   const horizonPrime =
     payload.temporalAnnotationPrimeDays !== undefined
-      ? buildTemporalAnnotationHorizonPrime(deps.db, now, payload.temporalAnnotationPrimeDays)
+      ? buildTemporalAnnotationHorizonPrime(deps, now, payload.temporalAnnotationPrimeDays)
       : "";
   if (horizonPrime) parts.push(horizonPrime);
   parts.push(
@@ -1629,9 +1632,19 @@ const HORIZON_PRIME_MAX_ENTRIES = 30;
  * re-deriving the future out of raw corpus scans. Empty string when the
  * window holds nothing.
  */
-function buildTemporalAnnotationHorizonPrime(db: Db, now: number, days: number): string {
+function buildTemporalAnnotationHorizonPrime(
+  deps: CognitionRunPromptDeps,
+  now: number,
+  days: number,
+): string {
   const endMs = now + days * 24 * 3_600_000;
-  const entries = queryTemporalAnnotationOverlap(db, now, endMs, HORIZON_PRIME_MAX_ENTRIES + 1);
+  const entries = queryTemporalAnnotationOverlap(
+    deps.db,
+    now,
+    endMs,
+    HORIZON_PRIME_MAX_ENTRIES + 1,
+    deps.cfg.excludedSources,
+  );
   if (entries.length === 0) return "";
   const truncated = entries.length > HORIZON_PRIME_MAX_ENTRIES;
   const lines = entries.slice(0, HORIZON_PRIME_MAX_ENTRIES).map((e) => {

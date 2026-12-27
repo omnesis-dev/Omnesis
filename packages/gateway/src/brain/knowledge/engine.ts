@@ -58,6 +58,7 @@ import { KnowledgeUpkeep } from "./engine-upkeep.js";
 import { isolatedKnowledgeRetry } from "./work-retry.js";
 import { KnowledgeStorageError } from "./types.js";
 import { knowledgeSelectionReads, type KnowledgeSelectionReads } from "./selection-reads.js";
+import type { ReconciliationMatch } from "./world-routing.js";
 import type { KnowledgeService } from "./service.js";
 import type { KnowledgeWriteGate } from "./writer.js";
 import type { ResolvedBrainSettings } from "../config.js";
@@ -227,6 +228,53 @@ export class KnowledgeEngine {
         )
         .get(id, ...inclusion.params) ?? null
     );
+  }
+  /** The batch is the driver. Stale generations and unrelated sources
+   * must neither exhaust the hint limit nor fetch a whole source body. */
+  private reconciliationHints(
+    id: string,
+    versions: Record<string, string | number>,
+    pending: string[],
+  ) {
+    const inclusion = brainSourceInclusionSql(
+      this.deps.getSettings().excludedSources,
+      "d.source_id",
+    );
+    const tasks = this.deps.service.tasksEnabled();
+    return this.deps.db
+      .prepare<unknown[], { sourceId: string; claimId: string; reason: string }>(
+        `
+      SELECT h.source_id AS sourceId,h.claim_id AS claimId,h.reason
+      FROM json_each(?) v
+      CROSS JOIN knowledge_routing_hints h ON h.source_id=substr(v.key,8)
+        AND h.source_revision=v.value AND h.node_id=?
+      CROSS JOIN documents d ON d.id=h.source_id
+      WHERE substr(v.key,1,7)='source:' AND h.node_revision=?
+        AND h.claim_id IN (SELECT value FROM json_each(?))
+        AND ${knowledgeSourceRevisionSql()}=h.source_revision AND ${inclusion.sql}
+        AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions r WHERE r.document_id=d.id AND r.deleted=1)
+      LIMIT 16`,
+      )
+      .all(
+        JSON.stringify(versions),
+        id,
+        Number(versions["node:" + id]),
+        JSON.stringify(pending),
+        ...inclusion.params,
+      )
+      .filter(
+        (h) =>
+          (tasks || !taskDocumentHidden(this.deps.db, h.sourceId)) &&
+          isKnowledgeEvidenceReadable(this.deps.db, h.sourceId),
+      );
+  }
+  private matchChanges(id: string, revision: string) {
+    return knowledgeSelectionReads(this.deps).knowledgeMatchChanges({
+      id,
+      revision,
+      excluded: this.deps.getSettings().excludedSources,
+      tasks: this.deps.service.tasksEnabled(),
+    });
   }
   private sourceExcerpt(id: string): SourceInput | null {
     const source = this.source(id);
@@ -634,7 +682,7 @@ export class KnowledgeEngine {
           )
             continue;
         }
-        let possibleReplies: Array<{ nodeId: string; claimId: string }> = [];
+        let matches: ReconciliationMatch[] = [];
         if (item.status !== "offered") {
           const payloadGeneration = decisionPayloadErasureGeneration(this.deps.db);
           const source = item.nodeId.startsWith("source:")
@@ -699,15 +747,7 @@ export class KnowledgeEngine {
           // cannot silently drop it. Only the agent can decide its meaning.
           if (source) {
             const revision = String(item.inputVersions[item.nodeId]);
-            const matches = await knowledgeSelectionReads(this.deps).knowledgeMatchChanges({
-              id: source.id,
-              revision,
-              excluded: this.deps.getSettings().excludedSources,
-              tasks: this.deps.service.tasksEnabled(),
-            });
-            possibleReplies = matches
-              .filter((m) => m.reason === "possible_reply")
-              .map(({ nodeId, claimId }) => ({ nodeId, claimId }));
+            matches = await this.matchChanges(source.id, revision);
             const required = matches.filter((m) => m.reason !== "possible_reply");
             if (required.length)
               await this.deps.writeGate["knowledge.discoveryTargets"](
@@ -843,6 +883,14 @@ export class KnowledgeEngine {
             inputFingerprint: item.inputFingerprint,
             excluded,
           });
+        // Preflight consumes the first offer without showing it to the
+        // model. Weak leads are deliberately ephemeral. Recompute them on
+        // delivery and resume, under the current visibility and version.
+        if (!preflight && item.status === "offered" && item.nodeId.startsWith("source:"))
+          matches = await this.matchChanges(
+            item.nodeId.slice(7),
+            String(item.inputVersions[item.nodeId]),
+          );
         const excerpt = item.nodeId.startsWith("source:")
           ? this.sourceExcerpt(item.nodeId.slice(7))
           : null;
@@ -851,24 +899,21 @@ export class KnowledgeEngine {
           progressed = true;
           continue;
         }
+        const possibleReplies =
+          excerpt && excerpt.sourceRevision === item.inputVersions[item.nodeId]
+            ? matches
+                .filter(
+                  (m) =>
+                    m.reason === "possible_reply" &&
+                    (m.kind !== "loop" || this.deps.service.tasksEnabled()),
+                )
+                .map(({ nodeId, claimId }) => ({ nodeId, claimId }))
+            : [];
         const pendingClaimIds = pendingMaintenanceClaimIds(this.deps.db, item);
-        const hints = excerpt
-          ? []
-          : this.deps.db
-              .prepare<
-                [string, number],
-                { sourceId: string; sourceRevision: string; claimId: string; reason: string }
-              >(
-                "SELECT source_id sourceId, source_revision sourceRevision, claim_id claimId, reason FROM knowledge_routing_hints WHERE node_id=? AND node_revision=? LIMIT 16",
-              )
-              .all(item.nodeId, Number(item.inputVersions["node:" + item.nodeId]))
-              .filter(
-                (h) =>
-                  item.inputVersions[sourceKey(h.sourceId)] === h.sourceRevision &&
-                  pendingClaimIds.includes(h.claimId) &&
-                  this.source(h.sourceId)?.sourceRevision === h.sourceRevision,
-              )
-              .map(({ sourceId, claimId, reason }) => ({ sourceId, claimId, reason }));
+        const hints =
+          excerpt || !pendingClaimIds.length
+            ? []
+            : this.reconciliationHints(item.nodeId, item.inputVersions, pendingClaimIds);
         const candidate: KnowledgeFrontierView["items"][number] = {
           id: item.nodeId,
           pendingClaimIds,

@@ -36,6 +36,7 @@
  */
 
 import { containsNormalizedForContent } from "../../brain/quote-match.js";
+import { temporalAnnotationInclusionSql } from "../../brain/source-exclusion.js";
 import type Database from "better-sqlite3";
 import type { TemporalPrecision } from "@omnesis/core";
 type Db = Database.Database;
@@ -680,7 +681,9 @@ export function queryTemporalAnnotationOverlap(
   startMs: number,
   endMs: number,
   limit = 50,
+  excluded: readonly string[] = [],
 ): TemporalAnnotation[] {
+  const allowed = temporalAnnotationInclusionSql(excluded);
   const rows = db
     .prepare(
       `SELECT ${ANNOTATION_COLUMNS}
@@ -688,10 +691,11 @@ export function queryTemporalAnnotationOverlap(
         WHERE e.invalidated_at IS NULL
           AND e.interval_start_ms <= ?
           AND e.interval_end_ms   >= ?
+          AND ${allowed.sql}
         ORDER BY e.interval_start_ms
         LIMIT ?`,
     )
-    .all(endMs, startMs, limit) as AnnotationRow[];
+    .all(endMs, startMs, ...allowed.params, limit) as AnnotationRow[];
   return rows.map(rowToAnnotation);
 }
 
@@ -714,7 +718,9 @@ export function queryTemporalAnnotationReconcileCandidates(
   endMs: number,
   maxSpanMs: number,
   limit = 8,
+  excluded: readonly string[] = [],
 ): TemporalAnnotation[] {
+  const allowed = temporalAnnotationInclusionSql(excluded);
   const rows = db
     .prepare(
       `SELECT ${ANNOTATION_COLUMNS}
@@ -724,10 +730,11 @@ export function queryTemporalAnnotationReconcileCandidates(
           AND (e.interval_end_ms - e.interval_start_ms) <= ?
           AND e.interval_start_ms <= ?
           AND e.interval_end_ms   >= ?
+          AND ${allowed.sql}
         ORDER BY (e.interval_end_ms - e.interval_start_ms) ASC, e.interval_start_ms ASC
         LIMIT ?`,
     )
-    .all(maxSpanMs, endMs, startMs, limit) as AnnotationRow[];
+    .all(maxSpanMs, endMs, startMs, ...allowed.params, limit) as AnnotationRow[];
   return rows.map(rowToAnnotation);
 }
 
@@ -757,16 +764,22 @@ export function getTemporalAnnotationsByIds(db: Db, ids: readonly string[]): Tem
  * drops a deleted loop's rows, so this never returns entries for a vanished
  * loop. Drives the loop→deadline surface. Runs on a read-only handle.
  */
-export function listTemporalAnnotationsForLoop(db: Db, loopId: string): TemporalAnnotation[] {
+export function listTemporalAnnotationsForLoop(
+  db: Db,
+  loopId: string,
+  excluded: readonly string[] = [],
+): TemporalAnnotation[] {
+  const allowed = temporalAnnotationInclusionSql(excluded);
   const rows = db
     .prepare(
       `SELECT ${ANNOTATION_COLUMNS}
          FROM temporal_annotations e
          JOIN temporal_annotation_loops l ON l.annotation_id = e.id
         WHERE l.loop_id = ? AND e.invalidated_at IS NULL
+          AND ${allowed.sql}
         ORDER BY e.interval_start_ms ASC, e.id ASC`,
     )
-    .all(loopId) as AnnotationRow[];
+    .all(loopId, ...allowed.params) as AnnotationRow[];
   return rows.map(rowToAnnotation);
 }
 
@@ -1002,10 +1015,12 @@ export function listTemporalAnnotationsAwaitingRefile(
   docId: string,
   limit: number,
   excludePresentedRunId: string | null = null,
+  excluded: readonly string[] = [],
 ): InvalidatedTemporalAnnotation[] {
+  const allowed = temporalAnnotationInclusionSql(excluded);
   return db
     .prepare<
-      [string, string, string | null, string | null, number],
+      [string, string, string | null, string | null, ...string[], number],
       {
         id: string;
         sentence: string;
@@ -1030,10 +1045,18 @@ export function listTemporalAnnotationsAwaitingRefile(
                OR EXISTS (SELECT 1 FROM cognition_runs r
                            WHERE r.id = e.refile_presented_run AND r.status <> 'completed'))
           AND (? IS NULL OR e.refile_presented_run IS NULL OR e.refile_presented_run <> ?)
+          AND ${allowed.sql}
         ORDER BY e.invalidated_at DESC, e.id DESC
         LIMIT ?`,
     )
-    .all(docId, docId, excludePresentedRunId, excludePresentedRunId, Math.max(1, limit))
+    .all(
+      docId,
+      docId,
+      excludePresentedRunId,
+      excludePresentedRunId,
+      ...allowed.params,
+      Math.max(1, limit),
+    )
     .map((r) => ({
       id: r.id,
       sentence: r.sentence,
@@ -1084,10 +1107,12 @@ export function listUngroundedTemporalAnnotationsForDoc(
   db: Db,
   docId: string,
   limit: number,
+  excluded: readonly string[] = [],
 ): InvalidatedTemporalAnnotation[] {
+  const allowed = temporalAnnotationInclusionSql(excluded);
   return db
     .prepare<
-      [string, string, number],
+      [string, string, ...string[], number],
       {
         id: string;
         sentence: string;
@@ -1107,10 +1132,11 @@ export function listUngroundedTemporalAnnotationsForDoc(
           )
           AND NOT EXISTS (SELECT 1 FROM temporal_annotation_evidence v
                            WHERE v.annotation_id = e.id AND v.broken_at IS NULL)
+          AND ${allowed.sql}
         ORDER BY e.interval_start_ms ASC, e.id ASC
         LIMIT ?`,
     )
-    .all(docId, docId, Math.max(1, limit))
+    .all(docId, docId, ...allowed.params, Math.max(1, limit))
     .map((r) => ({
       id: r.id,
       sentence: r.sentence,

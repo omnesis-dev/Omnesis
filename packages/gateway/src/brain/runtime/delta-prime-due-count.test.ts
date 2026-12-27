@@ -115,9 +115,13 @@ describe("readDueSoonDeltaPrime dueLoopCount", () => {
     expect(count()).toBe(2);
   });
 
-  test("counts only within the primeMaxLoops cap", () => {
+  test("counts every obligation and discloses exactly what the prompt cap omitted", () => {
     for (let i = 0; i < 5; i++) loop(`due${i}`, { deadline: cognitionSpendDay(NOW) });
-    expect(count(cfg({ primeMaxLoops: 3 }))).toBe(3);
+    const capped = readDueSoonDeltaPrime(db, { now: NOW, cfg: cfg({ primeMaxLoops: 3 }) });
+    expect(capped.dueLoopCount).toBe(5);
+    expect(capped.omittedDueCount).toBe(2);
+    expect(capped.text.match(/Task due\d/g)).toHaveLength(3);
+    expect(capped.text).toContain("2 additional due or overdue loops omitted");
     expect(count(cfg({ primeMaxLoops: 12 }))).toBe(5);
   });
 });

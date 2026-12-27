@@ -48,7 +48,7 @@ export function database(): Database.Database {
   return db;
 }
 type Db = ReturnType<typeof database>;
-export function populate(db: Db, episodes: Episode[], full = true) {
+export function populate(db: Db, episodes: Episode[], full: boolean | "records" = true) {
   validate(episodes);
   const hash = createHash("sha256");
   const put = db.prepare("INSERT INTO documents VALUES(?,?,?,?,?,?,?)");
@@ -69,6 +69,7 @@ export function populate(db: Db, episodes: Episode[], full = true) {
         add(row);
         original++;
       }
+      if (full === "records") return;
       for (const { events, summary } of history()) {
         for (const row of events) add(row);
         summaries.run(summary.date, JSON.stringify(summary));

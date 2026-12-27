@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { labFeatureEnabled } from "../../lab/store.js";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
 import { claimWindow } from "./evidence-chronology.js";
 import {
@@ -243,7 +244,12 @@ export class KnowledgeReferenceReader {
         (selected[0].modality !== "question" &&
           ["active", "undated"].includes(claimWindow(selected[0], this.at)) &&
           !read.dependencies.some(
-            (dep) => dep.claimId === selected[0]!.id && dep.relation === "contradicts",
+            // A child's interpretation carries every enclosing claim's
+            // relation map. Even a context-only task ID must stay hidden.
+            (dep) =>
+              dep.claimId === selected[0]!.id &&
+              (dep.relation === "contradicts" ||
+                (dep.ref.startsWith("loop:") && !labFeatureEnabled(this.db, "tasks"))),
           ))) &&
       (!requiresContextualProof(node.kind) || selected[0]?.verifier === CONTEXTUAL_VERIFIER) &&
       ((node.kind !== "doc_annotation" && node.kind !== "person_annotation") ||

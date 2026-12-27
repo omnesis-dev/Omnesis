@@ -29,6 +29,7 @@ import {
 import { hostTimeZone, normalizeTimeZone, utcOffsetLabel } from "@omnesis/core";
 import { type AnalyticsCatalogEntry } from "@omnesis/source-sdk";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
+import { planRecall, reconcileRecall } from "./recall-guidance.js";
 import { CITATION_GROUNDING } from "./citation-grounding.js";
 import type { SupportedLocale } from "@omnesis/core/i18n";
 
@@ -395,6 +396,14 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
   // Read-only loop tools + inline loop/annotation connections are experimental:
   // the background Brain (and its open loops) only exist then, and stay
   // behind the experimental gate on every client.
+  const recallBullet =
+    input.brainEnabled && input.knowledgeReads !== false && input.memoryWrites
+      ? "\n- **`knowledge_recall({ question, subjects?, limit?, alreadyRead? })`** — for a focused question or comparison, search and read likely originals in one call. Supply up to two short phrases. " +
+        planRecall +
+        " " +
+        reconcileRecall +
+        " On a targeted follow-up, pass the document ids you have already read in `alreadyRead` and request only the missing evidence."
+      : "";
   const loopToolsBullets =
     (input.brainEnabled ?? input.experimental) &&
     input.tasksEnabled !== false &&
@@ -521,7 +530,7 @@ ${traceConnectionsBullet(input.graphContext)}
 - **\`annotate_many({ annotations: [ { documentId, quote?, quoteAuthor?, note? }, … ] })\`** — mark the **documents** whose information you used in your answer; this is the **only** way a document lands on the Timeline panel. Copy each \`documentId\` from a document result (\`search_many\`, \`fetch_many\`, \`lookup_document_by_url\`, or \`trace_connections\`) — never pass a raw \`run_sql\` row value. If an item returns an error, resolve its canonical id and retry it before answering. Record every citation for the answer in one call (1–16 annotations). See the **Timeline** section below for when and how.
 - **\`cite_record(reference, snapshot)\`** — the structured twin of \`annotate\` for a single analytics **row**. When a fact in your answer traces to one specific row a \`run_sql\` query returned, cite that row: pass the row's \`reference\` exactly as it appeared in the query result's \`rowIdentities[i]\` (only non-null entries are citable — aggregates and joins have no row identity) plus the row's column values you saw as \`snapshot\`. The cited record appears on the same Timeline at its real event time. A row from a timeless table (no event time) cannot be cited.
 - **\`plan(add?, complete?)\`** — show the user a small TODO list of what you're about to do. Use this **instead of prose narration** when a question needs more than one sequential step. See the **Plan panel** section below.
-- **\`spawn_subagent({ title?, task })\`** — launch a generic read-only worker in its own fresh context for one substantial, self-contained branch, then collect it with \`join_subagents\`. See **When to delegate to a sub-agent** below.${watchToolsBullets}${temporalToolBullet}${messageCountToolBullet}${loopToolsBullets}
+- **\`spawn_subagent({ title?, task })\`** — launch a generic read-only worker in its own fresh context for one substantial, self-contained branch, then collect it with \`join_subagents\`. See **When to delegate to a sub-agent** below.${watchToolsBullets}${temporalToolBullet}${messageCountToolBullet}${loopToolsBullets}${recallBullet}
 
 ${retrievalPlaybook}
 

@@ -6,14 +6,19 @@ import { buildBuiltinTools } from "./registry.js";
 import { CitationReads } from "./citation-reads.js";
 import { createFetchManyTool } from "./fetch-many.js";
 import { createAnnotateManyTool } from "./annotate-many.js";
+import type { ToolContext } from "../backend.js";
 import type { DocumentPort } from "./types.js";
 
 const ctx = { sessionId: "session", messageId: "turn" };
-function fixture(limit = 512, content = "Prism assembly is complete. Calibration is planned.") {
+function fixture(
+  limit = 512,
+  content = "Prism assembly is complete. Calibration is planned.",
+  requiresCitationRead = true,
+) {
   let version = "one";
   let visible = true;
   const port: DocumentPort = {
-    requiresCitationRead: true,
+    requiresCitationRead,
     async fetch(id) {
       if (!visible) return null;
       const documentId = id === "wiki:prism" ? "page" : id;
@@ -31,10 +36,12 @@ function fixture(limit = 512, content = "Prism assembly is complete. Calibration
   const citationReads = new CitationReads(limit);
   return {
     port,
+    citationReads,
     fetch: createFetchManyTool({ port, citationReads }),
     cite: createAnnotateManyTool({ port, citationReads }),
-    change: () => {
+    change: (body?: string) => {
       version = "two";
+      if (body !== undefined) content = body;
     },
     hide: () => {
       visible = false;
@@ -45,7 +52,7 @@ async function cite(
   f: ReturnType<typeof fixture>,
   documentId: string,
   quote?: string,
-  context = ctx,
+  context: ToolContext = ctx,
 ) {
   const result = await f.cite.invoke(
     { annotations: [{ documentId, ...(quote ? { quote } : {}) }] },
@@ -54,6 +61,168 @@ async function cite(
   if (result.kind !== "annotate.batch") throw Error("Unexpected result");
   return result.items[0];
 }
+
+it("binds recalled owner citations to delivered spans while leaving ordinary search-only citations unchanged", async () => {
+  const f = fixture(512, undefined, false);
+  const tools = buildBuiltinTools({
+    ports: {
+      document: f.port,
+      search: {
+        async search({ query }) {
+          return { query, durationMs: 0, results: [] };
+        },
+      },
+    },
+    citationReads: f.citationReads,
+  });
+  const owner = {
+    ...f,
+    fetch: tools.find((t) => t.name === "fetch_many")!,
+    cite: tools.find((t) => t.name === "annotate_many")!,
+  };
+  const pending: (() => void)[] = [];
+  const recall: ToolContext = {
+    ...ctx,
+    caller: { kind: "operator" },
+    abortSignal: new AbortController().signal,
+    // Empty hints still mean the first page came from recall.
+    recallSnippets: new Map(),
+    deliverRecallRead: (commit) => pending.push(commit),
+  };
+  const nextTool = { ...ctx, abortSignal: new AbortController().signal };
+  const args = { documents: [{ documentId: "original", maxContentChars: 27 }] };
+  expect(await owner.fetch.invoke(args, recall)).toMatchObject({ items: [{ kind: "document" }] });
+  expect(f.citationReads.snapshot(ctx)).toEqual([]);
+  expect(await cite(owner, "original", "Prism assembly", nextTool)).toMatchObject({
+    code: "citation_read_required",
+  });
+  pending[0]!();
+  expect(f.citationReads.snapshot(ctx)).toEqual([
+    { documentId: "original", version: "one", full: false, spans: [{ offset: 0, length: 27 }] },
+  ]);
+  expect(await cite(owner, "original", "Prism assembly", nextTool)).toMatchObject({
+    kind: "annotate.recorded",
+  });
+  for (const quote of [undefined, " ", "Prism maintenance is complete.", "Calibration is planned."])
+    expect(await cite(owner, "original", quote, nextTool)).toMatchObject({
+      code: "citation_read_required",
+    });
+  expect(await cite(owner, "unrelated", undefined, nextTool)).toMatchObject({
+    kind: "annotate.recorded",
+  });
+  // Ordinary explicit paging adds coverage without dropping the check.
+  await owner.fetch.invoke(
+    { documents: [{ documentId: "original", contentOffset: 28 }] },
+    nextTool,
+  );
+  expect(await cite(owner, "original", "Calibration is planned.", nextTool)).toMatchObject({
+    kind: "annotate.recorded",
+  });
+  expect(await cite(owner, "original", undefined, nextTool)).toMatchObject({
+    code: "citation_read_required",
+  });
+  f.change("Prism assembly is complete. Calibration was cancelled.");
+  expect(await cite(owner, "original", "Prism assembly", nextTool)).toMatchObject({
+    code: "citation_read_required",
+  });
+  await owner.fetch.invoke({ documents: [{ documentId: "original" }] }, nextTool);
+  pending[0]!(); // A duplicate callback must not overwrite the newer read.
+  expect(await cite(owner, "original", undefined, nextTool)).toMatchObject({
+    kind: "annotate.recorded",
+  });
+  expect(await cite(owner, "original", "Calibration was cancelled.", nextTool)).toMatchObject({
+    kind: "annotate.recorded",
+  });
+  expect(await cite(owner, "original", "Calibration is planned.", nextTool)).toMatchObject({
+    code: "citation_read_required",
+  });
+  f.hide();
+  expect(await cite(owner, "original", "Prism assembly", nextTool)).toMatchObject({
+    code: "document_not_found",
+  });
+});
+
+it("keeps canonical recall checks after eviction and isolates a fresh read in another turn", async () => {
+  const f = fixture(1, undefined, false);
+  const recall = { ...ctx, recallSnippets: new Map<string, string>() };
+  await f.fetch.invoke({ documents: [{ documentId: "wiki:prism" }] }, recall);
+  expect(await cite(f, "page")).toMatchObject({ kind: "annotate.recorded" });
+  expect(await cite(f, "page", "Invented quote")).toMatchObject({ code: "citation_read_required" });
+  f.change();
+  expect(await cite(f, "wiki:prism")).toMatchObject({ code: "citation_read_required" });
+  await f.fetch.invoke({ documents: [{ documentId: "other" }] }, ctx);
+  expect(await cite(f, "page", "Prism assembly")).toMatchObject({ code: "citation_read_required" });
+  for (const separate of [
+    { ...ctx, messageId: "next" },
+    { ...ctx, sessionId: "another" },
+  ]) {
+    expect(f.citationReads.snapshot(separate)).toEqual([]);
+    expect(f.citationReads.requiresRead(separate, "page")).toBe(false);
+    await f.fetch.invoke(
+      { documents: [{ documentId: "page", contentOffset: 28 }] },
+      { ...separate, recallSnippets: new Map() },
+    );
+    expect(await cite(f, "page", "Prism assembly", separate)).toMatchObject({
+      code: "citation_read_required",
+    });
+    expect(await cite(f, "page", "Calibration is planned.", separate)).toMatchObject({
+      kind: "annotate.recorded",
+    });
+    f.citationReads.forgetTurn(separate);
+    expect(f.citationReads.snapshot(separate)).toEqual([]);
+    expect(f.citationReads.requiresRead(separate, "page")).toBe(false);
+  }
+  expect(f.citationReads.requiresRead(ctx, "page")).toBe(true);
+});
+
+it("cannot publish an abandoned recall or return a body without a verifiable snapshot", async () => {
+  const f = fixture(512, undefined, false);
+  const pending: (() => void)[] = [];
+  const request = { documents: [{ documentId: "original" }] };
+  const recall: ToolContext = {
+    ...ctx,
+    recallSnippets: new Map(),
+    deliverRecallRead: (commit) => pending.push(commit),
+  };
+  expect(
+    await f.fetch.invoke(request, { ...recall, abortSignal: AbortSignal.abort() }),
+  ).toMatchObject({ items: [{ kind: "error", code: "recall_unavailable" }] });
+  expect(pending).toHaveLength(0);
+  await f.fetch.invoke(request, recall);
+  f.citationReads.forgetTurn(ctx);
+  pending[0]!();
+  expect(f.citationReads.snapshot(ctx)).toEqual([]);
+  expect(f.citationReads.requiresRead(ctx, "original")).toBe(false);
+  const port: DocumentPort = {
+    fetch: async (documentId) => ({
+      ref: { documentId, sourceId: "fixture", sourceType: "fixture" },
+      document: { id: documentId, content: "Private draft" },
+    }),
+  };
+  const fetch = createFetchManyTool({ port, citationReads: f.citationReads });
+  const denied = await fetch.invoke(request, recall);
+  expect(denied).toMatchObject({ items: [{ kind: "error", code: "recall_unavailable" }] });
+  expect(JSON.stringify(denied)).not.toContain("Private draft");
+  expect(await fetch.invoke(request, ctx)).toMatchObject({ items: [{ kind: "document" }] });
+});
+
+it("refuses further recall bodies at capacity without evicting live protections", async () => {
+  const f = fixture(1, undefined, false);
+  const recall = { ...ctx, recallSnippets: new Map<string, string>() };
+  for (let i = 0; i < 256; i++) {
+    const result = await f.port.fetch(String(i));
+    expect(f.citationReads.record(recall, result!, true)).toBe(true);
+  }
+  const request = { documents: [{ documentId: "overflow" }] };
+  expect(await f.fetch.invoke(request, recall)).toMatchObject({
+    items: [{ code: "recall_unavailable" }],
+  });
+  expect(await cite(f, "0")).toMatchObject({ code: "citation_read_required" });
+  expect(await cite(f, "255")).toMatchObject({ kind: "annotate.recorded" });
+  f.citationReads.forgetTurn(ctx);
+  expect(await f.fetch.invoke(request, recall)).toMatchObject({ items: [{ kind: "document" }] });
+});
+
 it("requires an actual explicit read, not annotate's hidden fetch or a wiki's references", async () => {
   const f = fixture();
   expect(await cite(f, "original")).toMatchObject({
@@ -343,4 +512,50 @@ it("preserves the compatibility resolver and fails closed without receipt or quo
     full: true,
   });
   expect(reads.resolve(ctx, result, "text")).toBeNull();
+});
+
+it("records only the located span when reading a long document around a search hit", async () => {
+  const excerpt = "The control arm must be calibrated after installation.";
+  const text =
+    "First line omitted. " + "x".repeat(3000) + "\n" + excerpt + " End. " + "z".repeat(2800);
+  const f = fixture(512, text);
+  const response = await f.fetch.invoke(
+    { documents: [{ documentId: "original", maxContentChars: 512 }] },
+    { ...ctx, recallSnippets: new Map([["original", excerpt]]) },
+  );
+  expect(response).toMatchObject({
+    kind: "document.batch",
+    items: [
+      {
+        document: {
+          content: expect.stringContaining(excerpt),
+          contentRange: { truncated: true, returnedCharacters: 512 },
+        },
+      },
+    ],
+  });
+  expect(await cite(f, "original", excerpt)).toMatchObject({ kind: "annotate.recorded" });
+  expect(await cite(f, "original", "First line omitted.")).toMatchObject({ kind: "error" });
+  expect(await cite(f, "original")).toMatchObject({ kind: "error" });
+  f.change();
+  expect(await cite(f, "original", excerpt)).toMatchObject({ kind: "error" });
+});
+
+it("never inserts stale snippet text and gives explicit paging priority", async () => {
+  const line = "The register changed at the second inspection.";
+  const text = "Existing first paragraph. " + "x".repeat(1500) + line;
+  for (const [snippet, offset] of [
+    [line, 0],
+    ["The police report was never filed.", undefined],
+  ] as const) {
+    const f = fixture(512, text);
+    const response = await f.fetch.invoke(
+      { documents: [{ documentId: "original", maxContentChars: 512, contentOffset: offset }] },
+      { ...ctx, recallSnippets: new Map([["original", snippet]]) },
+    );
+    expect(response).toMatchObject({
+      kind: "document.batch",
+      items: [{ document: { content: text.slice(0, 512) } }],
+    });
+  }
 });

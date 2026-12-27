@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { labFeatureEnabled } from "../../lab/store.js";
 import { systemClock } from "../storage/types.js";
 import { chronologyGuidance, selectKnowledgeChronology } from "./evidence-chronology.js";
+import { focusClaimGroups } from "./document-context-focus.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import {
   knowledgeAnswerGuidance,
@@ -30,7 +32,7 @@ export function readKnowledgeNodeDocumentContext(
     !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_nodes'").get()
   )
     return undefined;
-  const id = projectionId(db, nodeId);
+  const id = projectionId(db, nodeId, "direct");
   if (!id) return undefined;
   const context = readKnowledgeDocumentContext(db, id, options);
   return context ? { ...context, documentId: id } : undefined;
@@ -39,14 +41,15 @@ const PROVENANCE_LIMIT = 32;
 const NAVIGATION_LIMIT = 16;
 
 /** Resolve only a readable, current corpus projection; never fall back to raw canonical text. */
-function projectionId(db: Db, nodeId: string): string | null {
-  if (
-    !db
-      .prepare(
-        "SELECT 1 FROM knowledge_nodes WHERE id=? AND json_extract(fields_json,'$.withdrawn') IS NOT 1",
-      )
-      .get(nodeId)
-  )
+function projectionId(db: Db, nodeId: string, path: "direct" | "nested"): string | null {
+  const node = db
+    .prepare<[string], { kind: string }>(
+      "SELECT kind FROM knowledge_nodes WHERE id=? AND json_extract(fields_json,'$.withdrawn') IS NOT 1",
+    )
+    .get(nodeId);
+  // An authorized direct read has its own gate. Its nested links can point
+  // at a task that is no longer available at the time of this read.
+  if (!node || (path === "nested" && node.kind === "loop" && !labFeatureEnabled(db, "tasks")))
     return null;
   const row = db
     .prepare<[string, string, string], { id: string }>(
@@ -140,39 +143,34 @@ export function readFreshKnowledgeDocumentContext(
   );
 }
 
-function buildKnowledgeDocumentContext(
+function pointer(db: Db, id: string) {
+  if (!isKnowledgeDocumentReadable(db, id)) return null;
+  return (
+    db
+      .prepare<
+        [string],
+        {
+          documentId: string;
+          title: string;
+          sourceCreatedAt: string | null;
+          sourceUpdatedAt: string | null;
+        }
+      >(
+        "SELECT id AS documentId,substr(title,1,300) AS title,substr(source_created_at,1,64) AS sourceCreatedAt,substr(source_updated_at,1,64) AS sourceUpdatedAt FROM documents WHERE id=?",
+      )
+      .get(id) ?? null
+  );
+}
+
+function readProvenance(
   db: Db,
-  node: {
-    id: string;
-    kind: string;
-    revision: number;
-    validity: string;
-    text_length: number;
-  },
-  options: KnowledgeAnswerOptions,
+  node: { id: string; validity: string },
+  characters: number,
+  focus?: ReturnType<typeof focusClaimGroups>,
 ) {
-  const at = options.asOf ?? options.now ?? systemClock();
-  const pointer = (id: string) => {
-    if (!isKnowledgeDocumentReadable(db, id)) return null;
-    return (
-      db
-        .prepare<
-          [string],
-          {
-            documentId: string;
-            title: string;
-            sourceCreatedAt: string | null;
-            sourceUpdatedAt: string | null;
-          }
-        >(
-          "SELECT id AS documentId,substr(title,1,300) AS title,substr(source_created_at,1,64) AS sourceCreatedAt,substr(source_updated_at,1,64) AS sourceUpdatedAt FROM documents WHERE id=?",
-        )
-        .get(id) ?? null
-    );
-  };
   const dependencies = db
     .prepare<
-      [string, number],
+      (string | number)[],
       {
         claim_id: string;
         ref: string | null;
@@ -190,17 +188,21 @@ function buildKnowledgeDocumentContext(
         valid_until: number | null;
       }
     >(
-      "SELECT c.id AS claim_id,d.ref,d.relation,d.input_version_json,substr(c.text,1,500) AS claim_text,length(c.text) AS text_length,c.verification,c.verifier,c.epistemic_status,c.modality,c.support_logic,substr(c.attribution,1,300) AS attribution,c.valid_from,c.valid_until FROM knowledge_claims c LEFT JOIN knowledge_dependencies d ON c.node_id=d.node_id AND c.id=d.claim_id WHERE c.node_id=? ORDER BY c.id,d.ref LIMIT ?",
+      `SELECT c.id AS claim_id,d.ref,d.relation,d.input_version_json,substr(c.text,1,500) AS claim_text,length(c.text) AS text_length,c.verification,c.verifier,c.epistemic_status,c.modality,c.support_logic,substr(c.attribution,1,300) AS attribution,c.valid_from,c.valid_until FROM
+      ${focus ? "json_each(?) ranked CROSS JOIN knowledge_claims c ON c.id=ranked.value" : "knowledge_claims c"}
+      LEFT JOIN knowledge_dependencies d ON c.node_id=d.node_id AND c.id=d.claim_id WHERE c.node_id=? ORDER BY ${focus ? "ranked.key" : "c.id"},d.ref LIMIT ?`,
     )
-    .all(node.id, PROVENANCE_LIMIT + 1);
+    .all(...(focus ? [JSON.stringify(focus.ids)] : []), node.id, PROVENANCE_LIMIT + 1);
   const provenance = dependencies.slice(0, PROVENANCE_LIMIT).flatMap((dependency) => {
     try {
       if (dependency.ref === null) return [];
       const ref = parseClaimReference(dependency.ref);
       const resolved = resolveKnowledgeReference(db, ref);
       const id =
-        resolved.targetKind === "source" ? resolved.targetId : projectionId(db, resolved.targetId);
-      const target = id ? pointer(id) : null;
+        resolved.targetKind === "source"
+          ? resolved.targetId
+          : projectionId(db, resolved.targetId, "nested");
+      const target = id ? pointer(db, id) : null;
       if (!target) return [];
       return [
         {
@@ -236,7 +238,7 @@ function buildKnowledgeDocumentContext(
       verificationScope: "claim_text" | "page_context" | null;
     }
   > = [];
-  let remainingClaimCharacters = Math.min(4000, node.text_length);
+  let remainingClaimCharacters = Math.min(4000, characters);
   for (const dependency of dependencies.slice(0, PROVENANCE_LIMIT)) {
     if (
       (dependency.ref !== null &&
@@ -274,6 +276,32 @@ function buildKnowledgeDocumentContext(
       validUntil: dependency.valid_until,
     });
   }
+  return {
+    claims,
+    items: provenance,
+    limit: PROVENANCE_LIMIT,
+    truncated: focus
+      ? focus.truncated ||
+        focus.ids.length !== claims.length ||
+        claims.some((claim) => claim.incomplete)
+      : dependencies.length > PROVENANCE_LIMIT,
+  };
+}
+
+function buildKnowledgeDocumentContext(
+  db: Db,
+  node: {
+    id: string;
+    kind: string;
+    revision: number;
+    validity: string;
+    text_length: number;
+  },
+  options: KnowledgeAnswerOptions,
+) {
+  const at = options.asOf ?? options.now ?? systemClock();
+  const pointers = readProvenance(db, node, node.text_length);
+  const { claims, items: provenance } = pointers;
   const { verifiedSupport, truncated: supportTruncated } = readQualifiedKnowledgeSupport(
     db,
     node.id,
@@ -294,8 +322,8 @@ function buildKnowledgeDocumentContext(
     )
     .all(node.id, node.id, NAVIGATION_LIMIT + 1);
   const navigation = links.slice(0, NAVIGATION_LIMIT).flatMap((link) => {
-    const id = projectionId(db, link.from_id === node.id ? link.to_id : link.from_id);
-    const target = id ? pointer(id) : null;
+    const id = projectionId(db, link.from_id === node.id ? link.to_id : link.from_id, "nested");
+    const target = id ? pointer(db, id) : null;
     return target
       ? [
           {
@@ -306,12 +334,6 @@ function buildKnowledgeDocumentContext(
         ]
       : [];
   });
-  const pointers = {
-    claims,
-    items: provenance,
-    limit: PROVENANCE_LIMIT,
-    truncated: dependencies.length > PROVENANCE_LIMIT,
-  };
   const chronological =
     options.asOf !== undefined ||
     claims.some(
@@ -347,5 +369,71 @@ function buildKnowledgeDocumentContext(
       limit: NAVIGATION_LIMIT,
       truncated: links.length > NAVIGATION_LIMIT,
     },
+  };
+}
+
+/**
+ * Owner-only presentation in the original authorized read transaction.
+ * The question can surface pointers outside the ordinary page budget, but
+ * may only narrow the exact statements that read already qualified. Replaying
+ * a citation needs the same document snapshot regardless of the question.
+ */
+export function focusKnowledgeDocumentContext(
+  db: Db,
+  context: ReturnType<typeof buildKnowledgeDocumentContext>,
+  focus: { question: string; asOf?: number },
+) {
+  if (context.kind !== "wiki" && context.kind !== "root") return context;
+  const at = focus.asOf ?? systemClock();
+  const selected = focusClaimGroups(db, context.nodeId, focus.question, at, PROVENANCE_LIMIT);
+  const provenance = readProvenance(
+    db,
+    { id: context.nodeId, validity: context.validity },
+    4000,
+    selected,
+  );
+  const verifiedSupport =
+    focus.asOf === undefined
+      ? context.verifiedSupport.filter((view) =>
+          provenance.claims.some(
+            (claim) => !claim.incomplete && view.ref === `wiki:${context.nodeId}#claim:${claim.id}`,
+          ),
+        )
+      : [];
+  for (const claim of provenance.claims) {
+    if (verifiedSupport.some((view) => view.ref === `wiki:${context.nodeId}#claim:${claim.id}`))
+      claim.verification = "verified";
+  }
+  const policy = {
+    asOf: focus.asOf,
+    allowVerifiedAnswers:
+      context.answerPolicy.mode === "verified_support" &&
+      focus.asOf === undefined &&
+      !selected.missingReference &&
+      !selected.omittedMatch &&
+      provenance.claims.length === selected.ids.length &&
+      !provenance.claims.some(
+        (claim) => claim.incomplete || claim.epistemicStatus === "disputed",
+      ) &&
+      !provenance.items.some((item) => item.relation === "contradicts"),
+  };
+  return {
+    ...context,
+    answerPolicy: knowledgeAnswerPolicy(verifiedSupport, policy),
+    verifiedSupport,
+    supportCoverage: {
+      ...context.supportCoverage,
+      truncated: context.supportCoverage.truncated || provenance.truncated,
+    },
+    provenance,
+    chronology: selectKnowledgeChronology(provenance, at, focus.asOf !== undefined),
+    guidance:
+      "This summary prioritizes question matches. Other claims or oversized groups may be omitted. Absence cannot establish a negative. Use fetch_many on the relevant provenance.items documents for source checks. " +
+      (selected.missingReference
+        ? "At least one requested identifier lacks a matching group here. Check the exact identifiers in original documents. "
+        : "") +
+      knowledgeAnswerGuidance(verifiedSupport, policy) +
+      " " +
+      chronologyGuidance,
   };
 }

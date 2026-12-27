@@ -1,6 +1,6 @@
 # A decade with Sacha Bellamy
 
-This is an offline extension of the [fictional household](../universes/sacha-bellamy/README.md). It never connects to a gateway. Its two questions are whether a later record reaches the right page, and whether a reader can reconstruct a decision when similar but irrelevant evidence is present.
+This is an offline extension of the [fictional household](../universes/sacha-bellamy/README.md). It asks whether a later record reaches the right page and whether a reader can reconstruct a decision when similar but irrelevant evidence is present. A second suite starts with just a question. All runs use invented data. The optional gateway adapter boots an isolated test instance.
 
 ## Reproduce
 
@@ -21,7 +21,7 @@ npx tsx evals/brain-life/run.mts dry "$scratch" two
 npx tsx evals/brain-life/run.mts live "$scratch" two
 ```
 
-Each pass invokes Codex once in an ephemeral read-only session with user configuration, shell, plugins, apps, web search and hooks disabled. Each directory accepts one live attempt. Pass two requires a first result, an identical corpus digest and a different input digest. To score an existing output again on the matching checkout, use `rescore` instead of `live`. Never delete an attempt marker to retry an expensive pass.
+Each seeded pass invokes Codex once in an ephemeral read-only session with user configuration, shell, plugins, apps, web search and hooks disabled. Each directory accepts one live attempt. Pass two requires a first result, an identical corpus digest and a different input digest. To score an existing output again on the matching checkout, use `rescore` instead of `live`. Never delete an attempt marker to retry an expensive pass.
 
 ## What is in the corpus
 
@@ -64,3 +64,59 @@ All 171 procedural controls passed. Both passes returned all 160 answers. The fi
 The broad match traded precision for recall. It surfaced 29 additional needed records alongside 62 nonbinding distractors, about one relevant suggestion in three. The controls already include each distractor, so the model token comparison does not price all of this extra noise in an uncontrolled inbox. On the 128 jointly complete cases, correct citations held at 127, correct dispositions moved from 122 to 120 and strict successes from 101 to 100. The evidence supports better coverage, not better reasoning on the same evidence. The two turns used 143,587 tokens in total. No separate model judge was used.
 
 The compact listing of the same 160 initial pages used 25,957 UTF-8 JSON bytes compared with 104,333 for full rows. The new index had 2,925 cue rows. This measures payload size, not storage savings or end-to-end latency.
+
+## Unseeded questions
+
+The question suite includes 128 questions about the original and expanded records. A second set adds 232 individually written records across 16 overlapping stories with 120 questions at successive points in time. The development splits contain 100 and 87 questions. Reserve the other 28 and 33 for independent evaluation. The splits have disjoint required records within each suite. Do not inspect held-out questions to design search rules.
+
+An item can require multiple specific records, conditional reasoning, two distinct identities, the state of an earlier plan or an explicit admission of missing information. There are 531 literal evidence anchors across the two suites. The dated suite only adds a document when it arrives and removes it at deletion, even for a question about the past. Future documents cannot influence the term frequencies used to rank earlier searches. The original time on a delayed document stays intact.
+
+### Run without a model
+
+```sh
+scratch="$(mktemp -d)"
+npx tsx evals/brain-life/cold.mts "$scratch/basic" dev - records 6
+npx tsx evals/brain-life/cold.mts "$scratch/history" stream-dev - records 6
+npm run test:unit:vitest -- evals/universes/sacha-bellamy/_build/memory-cold.test.mjs evals/universes/sacha-bellamy/_build/memory-stream.test.mjs
+```
+
+Each run produces `direct.json` and `recall.json`. Keep these private scratch files out of Git. Direct search makes a single request with the original question. Recall calls the actual owner tool, optionally using planned phrases. Both open the resulting documents through the production batch reader with a maximum of 2,048 characters per document. The harness checks the returned span and version against the citation receipt. A candidate in the search results, a selected document and a visible answer-bearing passage are separate measurements. Search and read times exclude model calls, ingestion and the time to open the index.
+
+- `records` runs SQLite full-text search over original and narrative records. Its input is 24,966 records for the static suite. The timeline uses dated native records plus the evolving stories.
+- `fts` adds raw wearable readings and other high-volume events to the static suite.
+- `gateway` ingests a fixed sample of 3,000 static documents through a fresh local test gateway, then uses its search pipeline and keyword index. Sampling keeps individually authored cases and low-volume channels, then fills the remainder by stable hash. It never looks at the questions. Raw documents for this adapter are from the same local fixture projection as the other arms.
+- `hybrid` additionally requires the pinned local test embedder started with `scripts/test-embedder.sh` and an explicit loopback `OMNESIS_TEST_EMBEDDER_PORT`. Both the vector graph and keyword index must cover every chunk. The adapter fails if a search falls back to one lane.
+
+### Optional model stages
+
+The `plan` stage receives just questions. The `follow` stage sees first-pass evidence and can ask for up to two searches. The `answer` stage sees the question, a cutoff if present, and records labelled A through H. Only the separate `grade` stage receives the references. Each live invocation below spends model capacity. Use `dry` first, changing only the mode to `live` for the paid attempt.
+
+```sh
+npx tsx evals/brain-life/cold-model.mts dry plan "$scratch/plan" dev
+# After the corresponding live run
+npx tsx evals/brain-life/cold.mts "$scratch/questions" dev "$scratch/plan/plan.json" records 6
+packet="$scratch/questions/recall.json"
+npx tsx evals/brain-life/cold-model.mts dry follow "$scratch/follow" "$packet"
+# Optional second round, capped at eight distinct reads in total
+npx tsx evals/brain-life/cold.mts "$scratch/more" dev "$scratch/plan/plan.json" records 6 "$scratch/follow/plan.json"
+npx tsx evals/brain-life/cold-model.mts dry answer "$scratch/answer" "$packet"
+npx tsx evals/brain-life/cold-model.mts dry grade "$scratch/grade" "$packet" "$scratch/answer/answer.json"
+```
+
+For independent requests, append one question ID to each plan, follow or answer command and use a subdirectory with that exact ID under the stage directory. This is mandatory on dated inputs. After all individual attempts, `collect` rechecks each fingerprint and combines them without inference. For example, given the private `history` packet from above, read the IDs from its `packets[].probe.id` field. For each ID, run the first line in both modes. Then run the second line once.
+
+```sh
+npx tsx evals/brain-life/cold-model.mts dry answer "$scratch/reads/$id" "$scratch/history/recall.json" "$id"
+npx tsx evals/brain-life/cold-model.mts collect answer "$scratch/reads" "$scratch/history/recall.json"
+```
+
+A single response per item is required. The judge uses the same model family in a separate session and checks claims, uncertainty, numbers and the cited text against authored references. It can make mistakes. The original `strict` score also requires the right action (answer, clarify or abstain), every required passage in view and quotes from the right documents with no unmatched excerpt after case and whitespace normalization. `fullProof` adds coverage of every literal anchor. `acceptedProof` additionally enforces the production quote validator on the delivered text. A proof check does not establish entailment. Alternative evidence can make an otherwise valid answer miss a prescribed anchor.
+
+### Development observations
+
+These are debugging comparisons, with frozen inputs within each comparison. Results from different pools are not directly comparable.
+
+- After the first two seeded runs, a third invocation returned an empty list. Requiring a response per item in the output schema made the fourth run usable. All 320 relevant arrivals reached the right page and 20 distractors were suggested, none mandatory. Strict successes reached 129 of 160. Explicitly supplied cues and a tolerant reader still make this an easier task than a new question.
+- On the full static text index, complete retrieval rose from 27 to 48 of 92 answerable cases, then 50 with two planned phrases. In an early isolated keyword gateway sample, direct search completed 28 and recall completed 59. A separate judge credited 73 of 100 responses but only 47 passed the original strict checks. A reader instruction change on the same packets yielded 74 and 51. Five and then four responses had an unmatched quotation.
+- On the 24,966-record index with the same first-pass phrases, six reads completed 56 of 92. Always reading eight reached 62 in 800 reads. Targeted follow-ups reached 64 in 682 reads. They cost another planning call, so fewer reads do not establish lower total cost.
+- The first dated trial retrieved complete evidence for 37 of 81 supported requests directly and 38 with recall. Its plan was generated in one batch before independent planning was introduced. Separate reader sessions returned 86 usable IDs for 87 questions. The judge credited 43, of which 26 met the original strict checks. The reader sometimes copied formatting instructions into the quoted text. Newer runs require separate label and quote fields and constrain each independent response to its input ID.

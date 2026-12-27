@@ -4,7 +4,7 @@
 import { expandOneHop } from "../../domain/DocumentGraphService.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
-import { cueKey, cueTerms } from "./cue-index.js";
+import { cueKey, isRoutingReference, routingTerms } from "./cue-index.js";
 import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
@@ -27,6 +27,20 @@ export interface ReconciliationMatch {
   reason: "linked_evidence" | "open_question" | "subject_update" | "possible_reply";
 }
 
+interface RankedMatch {
+  priority: number;
+  score: number;
+  match: ReconciliationMatch;
+  /** A bare reference needs a single readable evidence set. */
+  reliesOn?: string;
+}
+
+function byRelevance(a: RankedMatch, b: RankedMatch): number {
+  return (
+    b.priority - a.priority || b.score - a.score || a.match.nodeId.localeCompare(b.match.nodeId)
+  );
+}
+
 interface ClaimRow {
   id: string;
   text: string;
@@ -36,18 +50,54 @@ interface ClaimRow {
   valid_until: number | null;
 }
 
-const referenceCode = (term: string) => term.length >= 5 && /\d/.test(term) && /\p{L}/u.test(term);
+// Use Unicode word edges. ASCII boundaries miss a trailing accented
+// character and admit fragments inside words in other scripts.
 const signals =
-  /\b(?:await(?:ing|s)?|pending|expected|unconfirmed|scheduled|proposed|planned|unknown|unresolved|unclear|not yet|no evidence|does not establish|remain[s]? open|en attente|à confirmer)\b/iu;
-// A state-bearing reply is worth inspecting even when the sender
-// drops the ticket number. A shared subject alone is not enough.
-const response =
-  /\b(?:i|we|our|us|you|your|remain[s]?|still|now|waiting|signed|approved|confirmed|accepted|agreed|permission|decision|receipt|resolved|pending|outstanding|updated|revised|replacement|instead|cancelled|no longer|yet|désormais|nous|vous|toujours|attente)\b/iu;
+  /(?<!\p{L})(?:await(?:ing|s)?|pending|expected|unconfirmed|scheduled|proposed|planned|unknown|unresolved|unclear|not yet|no evidence|does not establish|remains? open|en attente|à confirmer|pendientes?|ausstehend|in attesa)(?!\p{L})|待确认|待確認|保留中/iu;
 const transition =
-  /\b(?:approved|confirmed|accepted|declined|rejected|completed|cancelled|canceled|postponed|rescheduled|moved|corrected|replaced|reversed|submitted|resolved|final|closed|paid|refunded|shipped|delivered|annulé|confirmé|terminé|reporté)\b/iu;
+  /(?<!\p{L})(?:approved|confirmed|accepted|declined|rejected|completed|cancelled|canceled|postponed|rescheduled|moved|corrected|replaced|reversed|submitted|resolved|closed|paid|refunded|shipped|delivered|agreed|signed|renewed|returned|updated|revised|published|(?:annul|confirm|termin|report|valid|approuv|refus)ée?s?|(?:aprobad|confirmad|cancelad|rechazad)[oa]s?|(?:confermat|annullat|approvat)[oaie]|bestätigt|genehmigt|abgesagt|storniert|verschoben)(?!\p{L})|キャンセル|確認済|確定|取消|确认|確認|批准|已完成/iu;
+
+// A reply with no identifier can suggest a read. Require a concise outcome
+// or corroboration across independent signals. A pronoun, "still", or the
+// same two words in the subject cannot by itself schedule any work.
+function replySignals(body: string) {
+  const changed = transition.test(body);
+  const uncertain =
+    /(?<!\p{L})(?:outstanding|unresolved|pending|uncertain|unconfirmed|not yet|waiting for|no longer|to follow|provisional|unchanged|en attente|in attesa|pendiente|ausstehend|missing|unable)(?!\p{L})/iu.test(
+      body,
+    );
+  const attributed =
+    /(?<!\p{L})(?:from|told|says|sent|message|wrote|called|texted|reported|confirmed by|según|selon|laut)(?!\p{L})/iu.test(
+      body,
+    );
+  const score =
+    Number(changed) +
+    Number(uncertain) +
+    Number(
+      /(?<!\p{L})(?:receipt|reply|acknowledged|thank you|thanks|decision|update|checked|tested|noted|received|acknowledge|merci|gracias|grazie|danke)(?!\p{L})/iu.test(
+        body,
+      ),
+    ) +
+    Number(
+      /(?<!\p{L})(?:i|we|my|our|me|je|nous|yo|nosotros|io|noi|ich|wir)(?!\p{L})/iu.test(body),
+    ) +
+    Number(
+      /(?<!\p{L})(?:still|stays?|same|remains?|carry on|instead|now|original|toujours|désormais|ancora|todavía|weiterhin)(?!\p{L})/iu.test(
+        body,
+      ),
+    ) +
+    Number(/(?<!\p{L})(?:i|we)['’](?:ve|ll|re|m)(?!\p{L})/iu.test(body));
+  return {
+    changed,
+    strong: score >= 2 || (changed && body.trim().split(/\s+/u, 6).length <= 5),
+    uncertain,
+    attributed,
+  };
+}
 const structural = new Set(["part-of-thread", "replies-to", "contains"]);
 const shared = (a: string[], b: Set<string>) => a.filter((term) => b.has(term));
-const periods = (text: string) => new Set(text.match(/\b(?:19|20)\d{2}\b/g) ?? []);
+const periods = (text: string) =>
+  new Set(text.match(/(?<![\p{L}\p{N}])(?<!\p{L}[-_/‐])(?:19|20)\d{2}(?![\p{L}\p{N}])/gu) ?? []);
 
 /** Candidate generation only. A match can require review but never grants
  * evidence authority, rewrites a claim, or resolves a user-owned task. */
@@ -60,7 +110,7 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
         [string, string],
         { title: string; body: string; sourceId: string; at: string | null }
       >(
-        `SELECT title,substr(content,1,4096) body,source_id sourceId,source_created_at at FROM documents d WHERE id=? AND ${knowledgeSourceRevisionSql()}=?`,
+        `SELECT substr(title,1,4096) title,substr(content,1,4096) body,source_id sourceId,source_created_at at FROM documents d WHERE id=? AND ${knowledgeSourceRevisionSql()}=?`,
       )
       .get(input.id, input.revision);
     if (
@@ -94,11 +144,20 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
         linked.set(ref.node_id, ids);
       }
     }
-    const title = cueTerms(source.title);
-    const body = cueTerms(source.body);
+    const title = routingTerms(source.title);
+    const unquoted = source.body.replace(/^[ \t]*>.*$/gmu, "");
+    const body = routingTerms(unquoted);
     const terms = new Set([...title, ...body]);
     const termsInTitle = new Set(title);
-    const suppliedCode = [...terms].some(referenceCode);
+    const subjectCodes = title.filter(isRoutingReference);
+    // Quoted history can contain an older ticket. When the subject
+    // identifies a matter, do not force reviews of all the quoted ones.
+    const supplied = new Set(subjectCodes.length ? subjectCodes : body.filter(isRoutingReference));
+    // One request can have a page, a task and an annotation. A count of
+    // index entries cannot tell us how many distinct matters they name.
+    const precise = new Set<string>();
+    const witnesses = new Map<string, Set<string>>();
+    const identityHits = new Set<string>();
     const termLookup = db.prepare<[string], { node_id: string }>(
       "SELECT node_id FROM knowledge_cues WHERE term=? LIMIT 33",
     );
@@ -107,16 +166,27 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       const hits = termLookup.all(cueKey(term));
       // Common terms must not turn a newsletter into an all-library review.
       if (hits.length > 32) continue;
-      const weight = referenceCode(term) && hits.length === 1 ? 4 : termsInTitle.has(term) ? 2 : 1;
+      if (supplied.has(term) && hits.length <= 4 && identityHits.size + hits.length <= 16) {
+        precise.add(term);
+        for (const hit of hits) identityHits.add(hit.node_id);
+      }
+      const weight = precise.has(term) ? 4 : termsInTitle.has(term) ? 2 : 1;
       for (const { node_id: id } of hits) votes.set(id, (votes.get(id) ?? 0) + weight);
     }
     const lexical = [...votes]
       .filter(([, n]) => n >= 3)
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .sort(
+        (a, b) =>
+          Number(identityHits.has(b[0])) - Number(identityHits.has(a[0])) ||
+          b[1] - a[1] ||
+          a[0].localeCompare(b[0]),
+      )
       .slice(0, 16)
       .map(([id]) => id);
     const candidates = new Set([...Array.from(linked.keys()).slice(0, 16), ...lexical]);
-    const matches: Array<{ score: number; match: ReconciliationMatch }> = [];
+    if (!candidates.size) return [];
+    const response = replySignals(unquoted);
+    const matches: RankedMatch[] = [];
     const node = db.prepare<
       [string],
       { kind: KnowledgeNodeKind; title: string; revision: number; ownerId: string | null }
@@ -132,9 +202,15 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       { target_id: string; source_id: string | null }
     >(`SELECT k.target_id,d.source_id FROM knowledge_dependencies k LEFT JOIN documents d ON d.id=k.target_id
       WHERE k.node_id=? AND k.claim_id=? AND k.target_kind='source' LIMIT 65`);
+    const readable = new Map<string, boolean>();
+    function live(id: string): boolean {
+      if (!readable.has(id)) readable.set(id, isKnowledgeEvidenceReadable(db, id));
+      return readable.get(id)!;
+    }
     const eventAt = Date.parse(source.at ?? "");
-    const changed = transition.test(source.title + " " + source.body.slice(0, 1000));
+    const changed = response.changed || transition.test(source.title);
     const years = periods(source.title);
+    const mentionedYears = periods(unquoted);
     for (const id of candidates) {
       const n = node.get(id);
       if (
@@ -144,48 +220,64 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
         isHistoricalKnowledgeOwner(db, { ...n, id, canonicalFields: {} }, 0)
       )
         continue;
-      const anchors = cueTerms(n.title);
+      const anchors = routingTerms(n.title);
       const exact = shared(anchors, termsInTitle).length;
       const subject = shared(anchors, terms).length;
-      let best: { score: number; match: ReconciliationMatch } | undefined;
+      const anchorCodes = anchors.filter(isRoutingReference);
+      const scope = periods(n.title);
+      let best: RankedMatch | undefined;
       for (const c of claims.all(id)) {
         const direct = !!linked.get(id)?.has(c.id);
         const open =
           c.modality === "question" || c.epistemic_status !== "asserted" || signals.test(c.text);
         if (!open && !changed) continue;
-        // The document timestamp can be much later than the event. Treat
-        // it as a ranking signal only, particularly for corrections.
+        // A late document may correct an earlier event. Preserve a link
+        // or matching ticket, but downgrade a text-only match outside
+        // the claim interval to a suggestion.
         const contemporaneous =
-          eventAt >= (c.valid_from ?? -Infinity) && eventAt < (c.valid_until ?? Infinity);
-        const scope = periods(n.title);
-        if (!direct && years.size && scope.size && ![...scope].some((y) => years.has(y))) continue;
-        const claimTerms = cueTerms(c.text);
-        const identifiers = claimTerms.filter(referenceCode);
-        const matchedCode = identifiers.some((t) => terms.has(t));
-        // Silence about a reference is different from naming another one.
-        // Surface a narrowly scoped title match for inspection on an already
-        // admitted source. Never let it reserve work or bypass the worth gate.
-        const missingCode = !direct && identifiers.length > 0 && !matchedCode;
-        if (
-          missingCode &&
-          ((!changed && !response.test(source.body)) ||
-            suppliedCode ||
-            !open ||
-            exact < 2 ||
-            exact !== title.length ||
-            !title.every((t) => claimTerms.includes(t)))
-        )
-          continue;
+          (c.valid_from === null || eventAt >= c.valid_from) &&
+          (c.valid_until === null || eventAt < c.valid_until);
+        const claimTerms = routingTerms(c.text);
+        const explicit = claimTerms.filter(isRoutingReference);
+        const identifiers = explicit.length ? explicit : anchorCodes;
+        const matchedCode = identifiers.some((t) => supplied.has(t));
+        const reference = identifiers.find((t) => precise.has(t));
+        const preciseCode = !!reference && (subjectCodes.length > 0 || changed || response.strong);
+        // A thread can carry distinct tickets. An explicit reference wins
+        // over a topic match, even when two documents share a thread.
+        if (identifiers.length && supplied.size && !matchedCode) continue;
+        if (!direct && years.size && scope.size && ![...scope].some((y) => years.has(y))) {
+          if (!matchedCode || !changed || ![...scope].some((y) => mentionedYears.has(y))) continue;
+        }
         const common = shared(claimTerms, terms);
-        const code = common.some((t) => t.length >= 5 && /\d/.test(t));
         const sameSubject =
-          (open && matchedCode && termsInTitle.size === 1) ||
           exact >= 2 ||
           (subject >= 2 && common.length >= 2) ||
           common.length >= 4 ||
-          (code && common.length >= 2);
-        if (!direct && !sameSubject) continue;
-        if (!direct && !open && ((!code && exact < 2) || common.length < 2)) continue;
+          (matchedCode && common.length >= 2);
+        if (!direct && !sameSubject && !preciseCode) continue;
+        const bodyOverlap = body.filter((t) => claimTerms.includes(t));
+        const advisory =
+          !direct &&
+          !matchedCode &&
+          (identifiers.length > 0 || !contemporaneous || bodyOverlap.length < 2);
+        if (advisory) {
+          if (exact < 2 || exact !== title.length || !title.every((t) => claimTerms.includes(t)))
+            continue;
+          const repeatedSubject = bodyOverlap.filter((t) => termsInTitle.has(t)).length;
+          if (
+            !response.strong &&
+            !(response.uncertain && repeatedSubject > 0) &&
+            !(response.attributed && repeatedSubject > 0 && bodyOverlap.length >= 2)
+          )
+            continue;
+        } else if (
+          !direct &&
+          !open &&
+          !preciseCode &&
+          ((!matchedCode && exact < 2) || common.length < 2)
+        )
+          continue;
         const sources = support.all(id, c.id);
         if (
           sources.length > 64 ||
@@ -193,40 +285,56 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
             (s) =>
               s.target_id === input.id ||
               !s.source_id ||
-              isBrainExcludedSource(input.excluded, s.source_id),
+              isBrainExcludedSource(input.excluded, s.source_id) ||
+              !live(s.target_id),
           )
         )
           continue;
-        const score =
-          (missingCode ? -100 : 0) +
-          Number(contemporaneous) +
-          Number(direct) * 20 +
-          Number(open) * 10 +
-          Number(code) * 4 +
-          exact * 2 +
-          common.length;
-        if (!best || best.score < score)
-          best = {
-            score,
-            match: {
-              nodeId: id,
-              claimId: c.id,
-              revision: n.revision,
-              kind: n.kind,
-              reason: missingCode
-                ? "possible_reply"
-                : direct
-                  ? "linked_evidence"
-                  : open
-                    ? "open_question"
-                    : "subject_update",
-            },
-          };
+        if (preciseCode && reference) {
+          const evidence = witnesses.get(reference) ?? new Set<string>();
+          // Distinct claims on the same node can share this backing set.
+          // With no source, never coalesce independent owners by accident.
+          evidence.add(
+            JSON.stringify(
+              sources.length ? [...new Set(sources.map((s) => s.target_id))].sort() : { id },
+            ),
+          );
+          witnesses.set(reference, evidence);
+        }
+        // A long subject can contribute dozens of common terms. Keep
+        // identity and direct links strictly ahead of lexical similarity.
+        const candidate: RankedMatch = {
+          ...(!direct && !sameSubject && reference ? { reliesOn: reference } : {}),
+          priority: direct ? 4 : matchedCode ? (explicit.length ? 3 : 2) : advisory ? 0 : 1,
+          score: Number(contemporaneous) + Number(open) * 10 + exact * 2 + common.length,
+          match: {
+            nodeId: id,
+            claimId: c.id,
+            revision: n.revision,
+            kind: n.kind,
+            reason: advisory
+              ? "possible_reply"
+              : direct
+                ? "linked_evidence"
+                : open
+                  ? "open_question"
+                  : "subject_update",
+          },
+        };
+        if (!best || byRelevance(candidate, best) < 0) best = candidate;
       }
       if (best) matches.push(best);
     }
+    matches.sort(byRelevance);
+    // Tied suggestions on indistinguishable subjects would hand the
+    // model an arbitrary ticket. Keep only an unambiguous best hint.
+    const hints = matches.filter((m) => m.match.reason === "possible_reply");
     return matches
-      .sort((a, b) => b.score - a.score || a.match.nodeId.localeCompare(b.match.nodeId))
+      .filter(
+        (m) =>
+          (!m.reliesOn || witnesses.get(m.reliesOn)?.size === 1) &&
+          (m.match.reason !== "possible_reply" || (m === hints[0] && m.score !== hints[1]?.score)),
+      )
       .slice(0, 4)
       .map(({ match }) => match);
   })();

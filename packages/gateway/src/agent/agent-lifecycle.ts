@@ -58,7 +58,6 @@ import {
   KNOWLEDGE_CONTEXT_READS,
   type KnowledgeContextReads,
 } from "../brain/knowledge/context-reads.js";
-import { namedPagesNote } from "../brain/knowledge/page-directory.js";
 import { directReadPort } from "../scheduler/read-port.js";
 import { resolveGatewayLocale } from "../i18n/index.js";
 import {
@@ -502,7 +501,16 @@ export function createAgentService(
           budget: deps.getProfileBudget?.() ?? BRAIN_DEFAULTS.annotations.personProfile,
         }).selfMemory,
       ),
-    namedPagesNote: knowledgeReads ? (message) => namedPagesNote(db, message) : undefined,
+    namedPagesNote: knowledgeReads
+      ? async (message, owner) => {
+          const suggest = owner && labFeatureEnabled(db, "brain");
+          const note = await knowledgeContextReads.knowledgePageNote(
+            message.slice(0, 8192),
+            suggest,
+          );
+          return suggest && !labFeatureEnabled(db, "brain") ? "" : note;
+        }
+      : undefined,
     ports: createGatewayAgentPorts(deps),
     // Function form so today's date, the live analytics catalog, and the
     // configured-source list are all fresh on every session-create.

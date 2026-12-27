@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { namedPagesNote, pagesNamedIn, renderKnowledgePageDirectory } from "./page-directory.js";
 import { KNOWLEDGE_PROVIDER_ID } from "./source-meta.js";
@@ -151,4 +152,47 @@ describe("pages a message names", () => {
     expect(note).toContain('{"title":"Omnesis","ref":"wiki:product"}');
     expect(namedPagesNote(db, "what's for dinner?")).toBe("");
   });
+});
+
+it("suggests an authorized older page by the wording of a claim without echoing the claim", () => {
+  page("night", "Field trip", 100);
+  page("other", "Other shared calendar", 200, "wiki", false);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  const query = "Is the observatory open this Saturday?";
+  expect(namedPagesNote(db, query)).toBe("");
+  expect(namedPagesNote(db, "observatory", true)).toBe("");
+  expect(namedPagesNote(db, query, true)).toContain("Possible maintained pages");
+  expect(namedPagesNote(db, query, true)).toContain("wiki:night");
+  expect(namedPagesNote(db, query, true)).not.toContain("wiki:other");
+  expect(namedPagesNote(db, query, true)).not.toContain("opens Saturday");
+  db.prepare("UPDATE knowledge_nodes SET title='Outdated' WHERE id='night'").run();
+  expect(namedPagesNote(db, query, true)).toBe("");
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  expect(namedPagesNote(db, query, true)).toContain("wiki:night");
+  db.prepare("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='evidence'").run();
+  expect(namedPagesNote(db, query, true)).toBe("");
+});
+
+it("uses the cue index beyond the recent name scan and rechecks the projection revision", () => {
+  page("older", "Cerulean tide study", 1);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  db.transaction(() => {
+    for (let i = 0; i < 502; i++) page("newer" + i, "Calendar " + i, i + 2);
+  })();
+  const query = "What happened with the Cerulean tide study?";
+  expect(pagesNamedIn(db, query)).toEqual([]);
+  expect(namedPagesNote(db, query, true)).toContain("wiki:older");
+  db.prepare("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='older'").run();
+  expect(namedPagesNote(db, query, true)).toBe("");
+});
+
+it("keeps a precise lead when another copy is unprojected or belongs to a non-wiki owner", () => {
+  page("night", "Observatory request MW-840", 100);
+  page("delayed", "Instrument order MW-840", 200, "wiki", false);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  const request = "What happened to MW840?";
+  expect(namedPagesNote(db, request, true)).toContain("wiki:night");
+  db.prepare("UPDATE knowledge_nodes SET kind='loop' WHERE id='delayed'").run();
+  expect(namedPagesNote(db, request, true)).toContain("wiki:night");
+  expect(namedPagesNote(db, request, true)).not.toContain("wiki:delayed");
 });

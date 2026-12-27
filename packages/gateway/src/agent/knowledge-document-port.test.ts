@@ -28,6 +28,7 @@ import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.
 import { getKnowledgeNode } from "../brain/knowledge/storage-read.js";
 import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { CONTEXTUAL_VERIFIER } from "../brain/knowledge/claim-context.js";
+import { ledgerScans, recordStatements } from "../brain/knowledge/test-utils.js";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID } from "../brain/knowledge/source-meta.js";
 import { buildKnowledgeDocumentInput } from "../brain/knowledge/mirror.js";
 import { KnowledgeService } from "../brain/knowledge/service.js";
@@ -366,6 +367,9 @@ it("keeps corpus authorization and read-size limits effective for aliases", asyn
   )!;
   const restricted = createGatewayDocumentPort(db, undefined, undefined, authorization);
   expect(await restricted.fetch("wiki:overview")).toBeNull();
+  expect(
+    await restricted.fetch("wiki:overview", { knowledgeFocus: { question: "observatory" } }),
+  ).toBeNull();
   expect(await restricted.fetch("projection-overview")).toBeNull();
   await expect(
     createGatewayDocumentPort(db, undefined, { maxStoredDocumentBytes: 1 }).fetch("wiki:overview"),
@@ -415,6 +419,17 @@ it("bounds inspected pointers and deduplicates claim excerpts independently from
   expect(body.knowledgeContext.provenance.truncated).toBe(true);
   expect(body.knowledgeContext.navigation.items).toHaveLength(16);
   expect(body.knowledgeContext.navigation.truncated).toBe(true);
+  // A focused view must not present a partial group of 36 as joint support.
+  const focused = await createGatewayDocumentPort(db).fetch("wiki:overview", {
+    knowledgeFocus: { question: "observatory" },
+  });
+  expect(focused?.document).toMatchObject({
+    knowledgeContext: {
+      answerPolicy: { mode: "source_checks" },
+      chronology: { unavailable: "incomplete_coverage" },
+      provenance: { items: [], claims: [], truncated: true },
+    },
+  });
 });
 
 it("marks provenance stale when its observed source version changed even though the source remains readable", async () => {
@@ -463,6 +478,70 @@ function projectedLoop(id: string, docs = ["evidence"], reconcile = false) {
   const projection = buildKnowledgeDocumentInput(node);
   document(`projection-${id}`, projection.sourceId, projection.content, projection.metadata, id);
 }
+
+it.each(["supports", "context"] as const)(
+  "hides nested task pointers (%s), navigation and inherited answer authority after a Tasks opt-out",
+  async (relation) => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "tasks", true);
+    projectedLoop("observatory-task", ["evidence"], true);
+    const node = saveKnowledgeNode(
+      db,
+      {
+        id: "booking",
+        kind: "wiki",
+        expectedRevision: 0,
+        title: "Opening",
+        markdown:
+          '<claim id="status" refs="source:evidence loop:observatory-task#field:state">Saturday planning remained open. <claim id="detail" refs="source:evidence">The observatory opens Saturday.</claim></claim>',
+        inputVersions: { "source:evidence": "v1", "loop:observatory-task#field:state": 1 },
+        claims: [{ id: "status", relations: { "loop:observatory-task#field:state": relation } }],
+      },
+      20,
+    ).node;
+    db.prepare(
+      "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='booking'",
+    ).run(CONTEXTUAL_VERIFIER);
+    const projection = buildKnowledgeDocumentInput(node);
+    document("booking-page", projection.sourceId, projection.content, projection.metadata, node.id);
+    link("observatory-task", "booking");
+    const port = createGatewayDocumentPort(db);
+    const read = (question?: string) =>
+      port.fetch("wiki:booking", question ? { knowledgeFocus: { question } } : {});
+    const enabled = await read();
+    expect(enabled?.document).toMatchObject({
+      knowledgeContext: {
+        answerPolicy: { mode: "verified_support" },
+        verifiedSupport: [
+          { ref: "wiki:booking#claim:status" },
+          { ref: "wiki:booking#claim:detail" },
+        ],
+        navigation: { items: [{ documentId: "projection-observatory-task" }] },
+      },
+    });
+    setLabFlag(db, "tasks", false);
+    for (const question of [undefined, "Saturday"]) {
+      const hidden = await read(question);
+      expect(JSON.stringify(hidden?.document)).not.toContain("observatory-task");
+      expect(hidden?.document).toMatchObject({
+        knowledgeContext: {
+          answerPolicy: { mode: "source_checks" },
+          verifiedSupport: [],
+          navigation: { items: [] },
+          provenance: {
+            claims: expect.arrayContaining([
+              expect.objectContaining({ id: "status", incomplete: true }),
+            ]),
+            ...(question ? { truncated: true } : {}),
+          },
+        },
+      });
+      expect(hidden?.readSnapshot?.version).not.toBe(enabled?.readSnapshot?.version);
+    }
+    setLabFlag(db, "tasks", true);
+    expect((await read())?.readSnapshot).toEqual(enabled?.readSnapshot);
+  },
+);
 
 it("preserves bounded joint provenance through loop tool protocol and model serialization", async () => {
   const docs = ["evidence"];
@@ -1363,6 +1442,268 @@ it("opens a maintained page from its search hit's document id, and nothing else"
   expect(reads.snapshot(other)).toEqual([]);
   expect(documentPort.knowledgePageRef?.("evidence")).toBeNull();
   expect(documentPort.knowledgePageRef?.("projection-overview")).toBe("wiki:overview");
+});
+
+it("brings a buried claim and its joint and contrary evidence into one read without widening citations", async () => {
+  document("premise", "notes", "The café only permits ticket holders.");
+  document("objection", "notes", "The café may close for painting.");
+  const node = saveKnowledgeNode(
+    db,
+    {
+      id: "facilities",
+      kind: "wiki",
+      title: "Facilities",
+      expectedRevision: 0,
+      markdown: [
+        ...Array.from(
+          { length: 38 },
+          (_, i) =>
+            `<claim id="a${i}" refs="source:evidence">The observatory opens Saturday for group ${i}.</claim>`,
+        ),
+        '<claim id="tail" refs="source:evidence source:premise source:objection">The café opens to ticket holders on Saturday.</claim>',
+      ].join("\n"),
+      inputVersions: { "source:evidence": "v1", "source:premise": "v1", "source:objection": "v1" },
+      claims: [{ id: "tail", relations: { "source:objection": "contradicts" } }],
+    },
+    10,
+  ).node;
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+    CONTEXTUAL_VERIFIER,
+  );
+  const projection = buildKnowledgeDocumentInput(node);
+  document(
+    "facilities-mirror",
+    projection.sourceId,
+    projection.content,
+    projection.metadata,
+    node.id,
+  );
+  const port = createGatewayDocumentPort(db);
+  const reads = new CitationReads();
+  const tools = buildBuiltinTools({
+    citationReads: reads,
+    ports: { document: port, search: { search: vi.fn() } },
+  });
+  const service = new KnowledgeService({
+    db,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => resolveBrainSettings(),
+    clock: () => 100,
+    log: createLogger("knowledge-read-test"),
+  });
+  const adapter = adaptInteractiveKnowledgeReads(
+    buildKnowledgeTools(service, { runId: "focus" }),
+    tools,
+    true,
+    port.knowledgePageRef,
+  ).find((entry) => entry.name === "knowledge_fetch")!;
+  const plain = await adapter.invoke({ id: "facilities" }, context);
+  const before = reads.snapshot(context);
+  expect(serializeToolResultForModel(plain)).not.toContain('"claimId":"tail"');
+  const identity = { ...context, messageId: "focused" };
+  const recorder = recordStatements(db);
+  const focused = toolResultSchema.parse(
+    await adapter
+      .invoke(
+        {
+          id: "facilities-mirror",
+          question: "Who can enter the cafe?",
+        },
+        identity,
+      )
+      .finally(recorder.stop),
+  );
+  expect(
+    ledgerScans(db, recorder.statements, ["knowledge_claims", "knowledge_dependencies"]),
+  ).toEqual([]);
+  expect(focused).toMatchObject({
+    kind: "document.batch",
+    items: [
+      {
+        document: {
+          knowledgeContext: {
+            answerPolicy: { mode: "source_checks" },
+            verifiedSupport: [],
+            provenance: {
+              truncated: true,
+              claims: [{ id: "tail", supportLogic: "all" }],
+              items: [
+                { documentId: "evidence", relation: "supports" },
+                { documentId: "objection", relation: "contradicts" },
+                { documentId: "premise", relation: "supports" },
+              ],
+            },
+            chronology: {
+              timeline: [
+                { claimId: "tail", reason: "conflict", supportItems: [0, 2], conflictItems: [1] },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  });
+  expect(serializeToolResultForModel(focused).length).toBeLessThan(
+    serializeToolResultForModel(plain).length / 2,
+  );
+  expect(reads.snapshot(identity)).toEqual(before);
+  expect(reads.snapshot(identity).map((read) => read.documentId)).toEqual(["facilities-mirror"]);
+  expect(reads.resolveDetailed(identity, (await port.fetch("wiki:facilities"))!)).toEqual({
+    ok: true,
+  });
+  expect(reads.resolveDetailed(identity, (await port.fetch("premise"))!)).toMatchObject({
+    ok: false,
+    reason: "unread",
+  });
+  const historical = { ...context, messageId: "focused-history" };
+  expect(
+    toolResultSchema.parse(
+      await adapter.invoke({ id: "wiki:facilities", question: "cafe", asOf: 0 }, historical),
+    ),
+  ).toMatchObject({
+    kind: "document.batch",
+    items: [
+      {
+        document: {
+          knowledgeContext: {
+            answerPolicy: { mode: "source_checks", asOf: 0 },
+            verifiedSupport: [],
+            chronology: {
+              asOf: 0,
+              timeline: [
+                {
+                  claimId: "tail",
+                  reason: "unknown_interval",
+                  supportItems: [0, 2],
+                  conflictItems: [1],
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  });
+  expect(reads.snapshot(historical)).toEqual(before);
+  db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='premise'");
+  expect(await adapter.invoke({ id: "facilities", question: "cafe" }, identity)).toMatchObject({
+    kind: "error",
+  });
+});
+
+it("withholds the fast path for an incomplete focus even with a qualified statement in view", async () => {
+  page(
+    "ledgers",
+    [
+      ...Array.from(
+        { length: 24 },
+        (_, i) => `<claim id="c${i}" refs="source:evidence">Saturday booking ${i}.</claim>`,
+      ),
+      '<claim id="z" refs="source:evidence">Saturday booking for the amphitheatre.</claim>',
+    ].join("\n"),
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+    CONTEXTUAL_VERIFIER,
+  );
+  const port = createGatewayDocumentPort(db);
+  const broad = await port.fetch("wiki:ledgers", { knowledgeFocus: { question: "Saturday" } });
+  expect(broad?.document).toMatchObject({
+    knowledgeContext: {
+      answerPolicy: { mode: "source_checks" },
+      verifiedSupport: expect.arrayContaining([
+        expect.objectContaining({ ref: "wiki:ledgers#claim:c0" }),
+      ]),
+      provenance: { truncated: true },
+    },
+  });
+  // Claim z has recorded verification, but is outside the normal page read's
+  // qualified set. Surfacing its evidence must never broaden that permission.
+  const targeted = await port.fetch("wiki:ledgers", {
+    knowledgeFocus: { question: "amphitheatre" },
+  });
+  expect(targeted?.document).toMatchObject({
+    knowledgeContext: {
+      answerPolicy: { mode: "source_checks" },
+      verifiedSupport: [],
+      provenance: { claims: [{ id: "z" }], items: [{ claimId: "z", documentId: "evidence" }] },
+    },
+  });
+});
+
+it("selects evidence at the requested time before clipping and keeps earlier authority separate", async () => {
+  page(
+    "periods",
+    Array.from(
+      { length: 38 },
+      (_, i) =>
+        `<claim id="period${String(i).padStart(2, "0")}" refs="source:evidence">Saturday bookings for shift ${i}.</claim>`,
+    ).join("\n"),
+  );
+  db.prepare(
+    `UPDATE knowledge_claims SET verification='verified',verifier=?,
+    valid_from=CAST(substr(id,-2) AS INTEGER),valid_until=CAST(substr(id,-2) AS INTEGER)+1`,
+  ).run(CONTEXTUAL_VERIFIER);
+  const result = await createGatewayDocumentPort(db).fetch("wiki:periods", {
+    knowledgeFocus: { question: "Saturday bookings", asOf: 36 },
+  });
+  expect(result?.document).toMatchObject({
+    knowledgeContext: {
+      answerPolicy: { mode: "source_checks", asOf: 36 },
+      verifiedSupport: [],
+      chronology: {
+        timeline: expect.arrayContaining([
+          expect.objectContaining({ claimId: "period36", window: "active" }),
+        ]),
+      },
+      provenance: {
+        truncated: true,
+        items: expect.arrayContaining([expect.objectContaining({ claimId: "period36" })]),
+      },
+    },
+  });
+});
+
+it("retains enclosing claims and only the original verified exceptions when focused", async () => {
+  page(
+    "nested",
+    '<claim id="parent" refs="source:evidence">Only on Saturdays. <claim id="child" refs="source:evidence">Telescope access.</claim></claim>\n<claim id="other" refs="source:evidence">Parking.</claim>',
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+    CONTEXTUAL_VERIFIER,
+  );
+  for (const allowVerifiedAnswers of [true, false]) {
+    const port = createGatewayDocumentPort(db, undefined, { allowVerifiedAnswers });
+    const result = await port.fetch("wiki:nested", { knowledgeFocus: { question: "Telescope" } });
+    expect(result?.document).toMatchObject({
+      knowledgeContext: {
+        answerPolicy: { mode: allowVerifiedAnswers ? "verified_support" : "source_checks" },
+        verifiedSupport: [{ ref: "wiki:nested#claim:parent" }, { ref: "wiki:nested#claim:child" }],
+        provenance: {
+          claims: expect.arrayContaining([
+            expect.objectContaining({ id: "child" }),
+            expect.objectContaining({ id: "parent" }),
+          ]),
+        },
+      },
+    });
+  }
+});
+
+it("treats a matching phrase as a lead when a requested reference was not found", async () => {
+  page("tickets");
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+    CONTEXTUAL_VERIFIER,
+  );
+  const port = createGatewayDocumentPort(db);
+  const result = await port.fetch("wiki:tickets", {
+    knowledgeFocus: { question: "Saturday access with QR-0371" },
+  });
+  expect(result?.document).toMatchObject({
+    knowledgeContext: {
+      answerPolicy: { mode: "source_checks" },
+      provenance: { claims: [{ id: "opening" }] },
+    },
+  });
 });
 
 it("selects bounded historical evidence in source order, preserving joint supports and conflicts", async () => {

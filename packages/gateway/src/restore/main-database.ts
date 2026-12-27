@@ -11,6 +11,7 @@ import {
   sqliteFileLooksPlaintext,
   type EncryptedSqliteDatabase,
 } from "../sqlite-encryption.js";
+import { migrateKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { LATEST_SCHEMA_VERSION, runMigrations } from "../data/migrations.js";
@@ -50,7 +51,7 @@ export function inspectRestoredMainDatabase(input: RestoredMainSource): Restored
   let source: EncryptedSqliteDatabase | undefined;
   try {
     source = openSource(input);
-    validateInput(source);
+    validateInput(source, "source");
     if (source.pragma("user_version", { simple: true }) !== LATEST_SCHEMA_VERSION)
       throw new Error("Unsupported backup schema");
     const count = (table: "sources" | "documents" | "devices") =>
@@ -109,8 +110,8 @@ export function reconcileRestoredMainDatabase(
       migratePlaintext: false,
     });
     target.pragma("trusted_schema = OFF");
-    validateInput(source);
-    validateInput(target);
+    validateInput(source, "source");
+    validateInput(target, "target");
     // This first adapter refuses older schemas before mutation. Migrations must
     // be added explicitly; opening the backup never invokes its SQL triggers.
     if (
@@ -231,6 +232,10 @@ export function reconcileRestoredMainDatabase(
           // Rebuild local epoch seeds and invalidate imported conversation seals with
           // trusted revision/invalidation triggers active; no foreign proof is reused.
           runPostMigrationSchemaSetup(db);
+          // Node inserts ran without triggers and the target has already run
+          // the cue migration. Queue fresh local tickets after reconstruction.
+          // The Brain builds the derived terms only when enabled again.
+          migrateKnowledgeCues(db);
           // What reads the library's size right after the restore must find all of it.
           seedSourceStats(db);
           // An answer still open was drafted from the library being replaced.
@@ -285,7 +290,7 @@ export function reconcileRestoredMainDatabase(
   }
 }
 
-function validateInput(db: EncryptedSqliteDatabase): void {
+function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): void {
   const definitions = db
     .prepare<[], { name: string; sql: string | null }>(
       "SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
@@ -304,8 +309,23 @@ function validateInput(db: EncryptedSqliteDatabase): void {
   }
   const tables = definitions.map(({ name }) => name);
   for (const name of tables) desktopRestoreTablePolicy(name);
-  if (JSON.stringify(tables) !== JSON.stringify(desktopRestoreReviewedTables()))
-    throw new Error("The backup database schema is incomplete");
+  const expected = desktopRestoreReviewedTables();
+  if (JSON.stringify(tables) !== JSON.stringify(expected)) {
+    // An immediately preceding backup at the same keyed schema version lacks
+    // exactly these three tables. No rows from them are ever read. Refuse any
+    // partial set or a backup that says it has already installed the index.
+    const cues = new Set(["knowledge_cues", "knowledge_cue_pending", "knowledge_routing_hints"]);
+    if (
+      side !== "source" ||
+      JSON.stringify(tables) !== JSON.stringify(expected.filter((name) => !cues.has(name))) ||
+      db
+        .prepare(
+          "SELECT 1 FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues'",
+        )
+        .get()
+    )
+      throw new Error("The backup database schema is incomplete");
+  }
   if (db.pragma("integrity_check", { simple: true }) !== "ok")
     throw new Error("The backup database is damaged");
 }

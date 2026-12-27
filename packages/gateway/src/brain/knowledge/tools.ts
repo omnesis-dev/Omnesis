@@ -410,6 +410,8 @@ export function buildKnowledgeTools(
     relatedKnowledge?: KnowledgeMirrorSearch;
     /** A background run's excluded sources, whose documents its saves never show the verifier. */
     sourceFence?: BrainSourceFence;
+    /** Shared only with this run's citation fence so it sees the same editing snapshot. */
+    dependencyReceipts?: KnowledgeDependencyReceipts;
   },
 ): ToolHandle[] {
   const nodeKinds = service.tasksEnabled()
@@ -426,7 +428,7 @@ export function buildKnowledgeTools(
     context.personProfileReads ?? new PersonProfileReads(service.deps.db),
   );
   const verificationMemo = new KnowledgeVerificationMemo();
-  const dependencyReceipts = new KnowledgeDependencyReceipts();
+  const dependencyReceipts = context.dependencyReceipts ?? new KnowledgeDependencyReceipts();
   const frontierEditing = new FrontierEditingReceipts(() =>
     decisionPayloadErasureGeneration(service.deps.db),
   );
@@ -1151,13 +1153,21 @@ export function buildKnowledgeTools(
     const batchId = context.batchId;
     const temporalContext = async (documentId: string, present = true) => {
       service.reference(`source:${documentId}`);
+      const excluded = context.sourceFence?.entries();
       const entries = listTemporalAnnotationsAwaitingRefile(
         service.deps.db,
         documentId,
         11,
         context.runId,
+        excluded,
       );
       const invalidated = entries.slice(0, 10);
+      const ungrounded = listUngroundedTemporalAnnotationsForDoc(
+        service.deps.db,
+        documentId,
+        10,
+        excluded,
+      );
       if (present && invalidated.length && context.markTemporalPresented)
         await context.markTemporalPresented(
           invalidated.map((entry) => entry.id),
@@ -1166,7 +1176,7 @@ export function buildKnowledgeTools(
       return {
         invalidated,
         hasMoreInvalidated: entries.length > 10,
-        ungrounded: listUngroundedTemporalAnnotationsForDoc(service.deps.db, documentId, 10),
+        ungrounded,
       };
     };
     tools.push(
@@ -1323,6 +1333,7 @@ export function buildKnowledgeTools(
               input.id.startsWith("source:") ? input.id.slice(7) : input.id,
               1,
               context.runId,
+              context.sourceFence?.entries(),
             ).length
           )
             throw new KnowledgeStorageError(

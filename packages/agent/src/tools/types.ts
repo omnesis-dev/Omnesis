@@ -32,7 +32,7 @@ import type {
   TemporalQueryResult,
 } from "@omnesis/core";
 
-import type { ToolCaller } from "../backend.js";
+import type { ToolCaller, ToolContext } from "../backend.js";
 
 // ─── search_documents ─────────────────────────────────────────────────────
 
@@ -44,6 +44,9 @@ export interface SearchPortInput {
    * filter syntax. No tool argument exposes it to the model.
    */
   literal?: boolean;
+  /** Internal retrieval over original records only. Omit graph and memory
+   * overlays on candidates that will be read through the document port. */
+  originalsOnly?: boolean;
   filters?: SearchPortFilters;
   limit?: number;
   /**
@@ -138,7 +141,7 @@ export interface DocumentPort {
   knowledgePageRef?(documentId: string): string | null;
   fetch(
     documentId: string,
-    opts?: { includeNeighbors?: boolean },
+    opts?: { includeNeighbors?: boolean; knowledgeFocus?: ToolContext["knowledgeFocus"] },
   ): Promise<DocumentPortResult | null>;
 }
 

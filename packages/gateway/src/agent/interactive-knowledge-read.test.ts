@@ -168,10 +168,14 @@ it("describes the qualified-support exception without granting original-source c
 
 it.each([
   { asOf: 42, editing: true },
+  { question: "planning", editing: true },
+  { question: "  " },
+  { question: "p".repeat(641) },
+  { question: 12 },
   { asOf: 42.5 },
   { asOf: 8640000000000001 },
   { asOf: "yesterday" },
-])("rejects historical/edit combinations or impossible instants %j", async (fields) => {
+])("rejects invalid focused or historical reads before reaching the port %j", async (fields) => {
   const f = setup();
   expect(await f.tool.invoke({ id: "page", ...fields }, identity)).toMatchObject({
     kind: "error",
@@ -179,4 +183,22 @@ it.each([
   });
   expect(f.raw).not.toHaveBeenCalled();
   expect(f.document.fetch).not.toHaveBeenCalled();
+});
+
+it("passes a question only as host context, scoped to this individual read", async () => {
+  const f = setup();
+  expect(f.tool.schema.safeParse({ id: "page", question: "p".repeat(640) }).success).toBe(true);
+  const batch = f.registry.find((tool) => tool.name === "fetch_many")!;
+  const args = { documents: [{ documentId: "wiki:page", question: "secret" }] };
+  expect(batch.schema.parse(args)).toEqual({ documents: [{ documentId: "wiki:page" }] });
+  await Promise.all([
+    f.tool.invoke({ id: "page", question: "  delivery  " }, identity),
+    batch.invoke(args, identity),
+  ]);
+  expect(f.document.fetch).toHaveBeenCalledWith("wiki:page", {
+    includeNeighbors: false,
+    knowledgeFocus: { question: "delivery" },
+  });
+  expect(f.document.fetch).toHaveBeenCalledWith("wiki:page", { includeNeighbors: false });
+  expect(f.raw).not.toHaveBeenCalled();
 });

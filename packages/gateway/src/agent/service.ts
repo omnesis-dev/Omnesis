@@ -44,6 +44,7 @@ import {
   type VoiceAgentSession,
   type ConversationTurnReceipt,
 } from "./voice-session.js";
+import { recallTool } from "./knowledge-recall.js";
 import { adaptInteractiveKnowledgeReads } from "./interactive-knowledge-read.js";
 import { withoutKnowledgeReadTools } from "./knowledge-read-policy.js";
 import { withLabTools, type LabEnabled } from "./lab-tools.js";
@@ -241,7 +242,7 @@ export interface AgentServiceDeps {
    * A model-only note for a conversation turn whose message names maintained
    * pages, telling the agent to open them first; empty when none is named.
    */
-  namedPagesNote?: (message: string) => string;
+  namedPagesNote?: (message: string, suggest: boolean) => string | Promise<string>;
   /** Current authorized facts for a local turn, kept out of message history. */
   profileSection?: (message: string) => string;
   /**
@@ -871,6 +872,30 @@ interface LiveSessionEntry {
   };
 }
 
+// A busy reader must not hold up an interactive turn. Missed hints fall
+// back to the normal search tools, with no user text in diagnostic logs.
+async function pageNoteForTurn(
+  read: (message: string) => string | Promise<string>,
+  text: string,
+  original = "",
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const note = await Promise.race([
+      read(text),
+      new Promise<string>((resolve) => {
+        timer = setTimeout(() => resolve(""), 200);
+      }),
+    ]);
+    return [original, note].filter(Boolean).join("\n\n");
+  } catch {
+    log.warn("Named pages unavailable for this turn");
+    return original;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class AgentService {
   private readonly controls: ConversationControls;
   private readonly backendFactory: (role: CapabilityRole) => ChatBackend | null;
@@ -880,6 +905,7 @@ export class AgentService {
   private readonly citationReads = new CitationReads();
   private readonly profileSection: AgentServiceDeps["profileSection"];
   private readonly namedPagesNote: AgentServiceDeps["namedPagesNote"];
+  private readonly recallSearch: ToolPorts["search"];
   private readonly documentPort: DocumentPort;
   private readonly searchRecordPort: ToolPorts["record"];
   private readonly systemPrompt:
@@ -1150,6 +1176,7 @@ export class AgentService {
     });
     this.tools = this.knowledgeReads ? tools : withoutKnowledgeReadTools(tools);
     this.documentPort = deps.ports.document;
+    this.recallSearch = deps.ports.search;
     this.searchRecordPort = deps.ports.record;
     this.systemPrompt = deps.systemPrompt;
     this.externalAnswerScope = deps.externalAnswerScope;
@@ -1759,6 +1786,21 @@ export class AgentService {
       ...this.buildOwnerTools(`interactive_${sessionId}`, taskTools, evidenceTools),
       ...(profile === "interactive" ? [this.controls.clarificationTool(sessionId)] : []),
     ];
+
+    const fetchMany = base.find((tool) => tool.name === "fetch_many");
+    if (
+      fetchMany &&
+      this.knowledgeReads &&
+      this.labEnabled("brain") &&
+      this.documentPort.supportsKnowledgeAliases
+    ) {
+      base.push(
+        ...withLabTools(
+          [recallTool(this.recallSearch, fetchMany, () => this.labEnabled("brain"))],
+          this.labEnabled,
+        ),
+      );
+    }
 
     // A voice answer is spoken, never rendered, so the Timeline the citation
     // tools populate has no viewer. Withholding them removes several model
@@ -3410,15 +3452,14 @@ export class AgentService {
     let started: ReturnType<AgentSession["send"]>;
     try {
       // A hint only: a failure to name pages must never fail the user's send.
-      let modelNote = opts.modelNote ?? "";
-      try {
-        const namedNote = this.namedPagesNote?.(text) ?? "";
-        if (namedNote) modelNote = [modelNote, namedNote].filter(Boolean).join("\n\n");
-      } catch (err) {
-        log.warn(
-          `named pages note failed for session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
+      const modelNote =
+        this.namedPagesNote && this.knowledgeReads
+          ? pageNoteForTurn(
+              (message) => this.namedPagesNote!(message, entry.session.caller?.kind === "operator"),
+              text,
+              opts.modelNote,
+            )
+          : opts.modelNote;
       started = entry.session.send(text, {
         signal: opts.signal,
         ...(opts.backend ? { backend: opts.backend } : {}),
@@ -3457,6 +3498,7 @@ export class AgentService {
     // passes the rejection through so callers still observe the failure.
     // Persistence already happened in the branches above.
     const settled = completion.finally(() => {
+      this.citationReads.forgetTurn({ sessionId, messageId: started.messageId });
       // The durable transcript is authoritative once the parent turn settles.
       // Child lifecycle cards are intentionally transient and must not leak
       // into a later turn that happens to reuse this session.
@@ -3836,9 +3878,15 @@ export class AgentService {
       pendingEvents.push(event);
     });
     try {
-      await finalizer.send(buildEvidencePacket(input.query, input.result.findings), {
+      const turn = finalizer.send(buildEvidencePacket(input.query, input.result.findings), {
         signal: input.signal,
-      }).completion;
+      });
+      await turn.completion.finally(() =>
+        this.citationReads.forgetTurn({
+          sessionId: input.sessionId,
+          messageId: turn.messageId,
+        }),
+      );
       if (!input.isCurrent()) {
         return {
           sessionId: input.sessionId,

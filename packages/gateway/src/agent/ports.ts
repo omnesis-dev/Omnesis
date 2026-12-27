@@ -31,11 +31,14 @@ import {
   parseSourceKey,
   recordReference,
 } from "@omnesis/core";
+import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
+import { listDocumentSourceIds } from "../indexer/indexable-documents.js";
 import { taskDocumentHidden } from "../lab/document-policy.js";
 import { labFeatureEnabled } from "../lab/store.js";
 import { readSourceEvidenceAuthority } from "../sources/evidence-authority.js";
 import { readFreshKnowledgeProjection } from "../brain/knowledge/projection-read.js";
 import {
+  focusKnowledgeDocumentContext,
   readFreshKnowledgeDocumentContext,
   knowledgePageRefForDocument,
   readKnowledgeDocumentContext,
@@ -168,16 +171,18 @@ export function createGatewaySearchPort(
       if (parsed) rejectUnsupportedRestrictedFilters(parsed.tokens);
       const requestedFilters = parsed ? mergeFilters(parsed.filters, input.filters) : input.filters;
       let permitted = authorization && db ? permittedSourceIds(db, authorization) : null;
-      if (!knowledgeReads && db && !authorization?.scopePolicies.length) {
+      const originals = input.originalsOnly === true;
+      if (originals && !db) throw Error("Original record search needs the database");
+      if (db && (originals || (!knowledgeReads && !authorization?.scopePolicies.length))) {
         // Pass the boundary before ranking so withheld mirrors cannot crowd
         // original documents out of a capped candidate set.
-        const sources = db
-          .prepare<[], { source_id: string }>("SELECT DISTINCT source_id FROM documents")
-          .all();
+        // One indexed seek per distinct source, including gateway records
+        // with no registered source. A full DISTINCT walks the whole corpus.
+        const exclude = originals ? isCognitionAuthoredDocument : isKnowledgeReadSource;
         permitted = new Set(
-          sources
-            .map((row) => row.source_id)
-            .filter((id) => !isKnowledgeReadSource(id) && (!permitted || permitted.has(id))),
+          listDocumentSourceIds(db).filter(
+            (id) => !exclude(id) && (!permitted || permitted.has(id)),
+          ),
         );
       }
       const currentConversationId = input.currentConversationId;
@@ -202,7 +207,7 @@ export function createGatewaySearchPort(
             // never sets this, so its behaviour is unchanged. The pipeline re-gates
             // on experimental defensively.
             cognitiveProjection:
-              !knowledgeReads || authorization?.restricted || !db
+              originals || !knowledgeReads || authorization?.restricted || !db
                 ? false
                 : labFeatureEnabled(db, "brain") && labFeatureEnabled(db, "tasks"),
           },
@@ -218,11 +223,13 @@ export function createGatewaySearchPort(
                       ...(!knowledgeReads ? { excludedSourceIds: KNOWLEDGE_READ_SOURCE_IDS } : {}),
                     }
                   : {}),
-                ...(!authorization?.restricted ? { graphContext: "unrestricted" as const } : {}),
+                ...(!originals && !authorization?.restricted
+                  ? { graphContext: "unrestricted" as const }
+                  : {}),
               }
             : undefined,
           {
-            agentContext: !authorization?.restricted,
+            agentContext: !originals && !authorization?.restricted,
             ...(signal ? { signal } : {}),
             excludeExternalDocuments: currentConversationId
               ? [
@@ -248,9 +255,12 @@ export function createGatewaySearchPort(
         .filter(
           (item) =>
             (!permitted || permitted.has(item.sourceId)) &&
+            (!originals || !isCognitionAuthoredDocument(item.sourceId, item.documentType)) &&
             (!db || !taskDocumentHidden(db, item.documentId)),
         )
-        .map((item) => searchResultToDocRef(item, syncStatus, !authorization?.restricted));
+        .map((item) =>
+          searchResultToDocRef(item, syncStatus, !originals && !authorization?.restricted),
+        );
       // Resolve after async retrieval too: ingestion may have created the
       // conversation while the search was waiting for its worker or embedder.
       // V2 resolves the same exclusion within its graph read snapshot.
@@ -270,12 +280,12 @@ export function createGatewaySearchPort(
       // the public /search route — so portal / iOS search payloads stay lean.
       // Graph context replaces it: the facts on the leading hits cover the
       // same neighbours, and the prompt describes only one of the two.
-      if (db && !authorization?.restricted && !pipeline.agentSearchV2Enabled) {
+      if (!originals && db && !authorization?.restricted && !pipeline.agentSearchV2Enabled) {
         attachBreadcrumbs(db, results, ownConversationDocId, knowledgeReads);
       }
       // Durable memory is generally available; loop and temporal connections
       // remain experimental. Restricted callers receive no memory overlays.
-      if (db && !authorization?.restricted) {
+      if (!originals && db && !authorization?.restricted) {
         attachDocConnections(db, results, knowledgeReads);
       }
       return {
@@ -525,7 +535,7 @@ export function createGatewayDocumentPort(
       options?.knowledgeReads === false ? null : knowledgePageRefForDocument(db, documentId),
     async fetch(
       documentId: string,
-      opts?: { includeNeighbors?: boolean },
+      opts?: Parameters<DocumentPort["fetch"]>[1],
     ): Promise<DocumentPortResult | null> {
       return db.transaction(() => {
         if (options?.knowledgeReads === false && documentId.startsWith("wiki:")) return null;
@@ -633,22 +643,20 @@ export function createGatewayDocumentPort(
                   allowVerifiedAnswers: options?.allowVerifiedAnswers,
                 })
             : undefined;
-        const result: DocumentPortResult = {
-          ref,
-          document: {
-            id: row.id,
-            sourceId: row.sourceId,
-            title: row.title,
-            content: row.content,
-            sourceEvidenceAuthority: readSourceEvidenceAuthority(db, row.id, row.content),
-            metadata,
-            sourceCreatedAt: row.sourceCreatedAt,
-            updatedAt: row.updatedAt,
-            ...(!authorization?.restricted && options?.knowledgeReads !== false
-              ? { knowledgeContext }
-              : {}),
-          },
+        const document = {
+          id: row.id,
+          sourceId: row.sourceId,
+          title: row.title,
+          content: row.content,
+          sourceEvidenceAuthority: readSourceEvidenceAuthority(db, row.id, row.content),
+          metadata,
+          sourceCreatedAt: row.sourceCreatedAt,
+          updatedAt: row.updatedAt,
+          ...(!authorization?.restricted && options?.knowledgeReads !== false
+            ? { knowledgeContext }
+            : {}),
         };
+        const result: DocumentPortResult = { ref, document };
         const pageAuthority = knowledgePageReadAuthority(db, knowledgeContext, {
           title: row.title,
           content: row.content,
@@ -662,6 +670,18 @@ export function createGatewayDocumentPort(
             .update(JSON.stringify([readKnowledgeSourceRevision(db, row.id), result.document]))
             .digest("hex"),
         };
+        // Preserve the ordinary authorized page receipt. A focus is a reading
+        // guide only and does not register a read of any original it mentions.
+        if (knowledgeContext && opts?.knowledgeFocus) {
+          result.document = {
+            ...document,
+            knowledgeContext: focusKnowledgeDocumentContext(
+              db,
+              knowledgeContext,
+              opts.knowledgeFocus,
+            ),
+          };
+        }
         // Honor includeNeighbors: a bounded 1-hop expansion via the one
         // shared walker — compact DocRefs, bodies dropped, ordered
         // most-structural-first (newest within a type). `neighborsTruncated`

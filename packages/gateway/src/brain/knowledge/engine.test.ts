@@ -174,12 +174,24 @@ describe("knowledge coordinator", () => {
       await engine.tick();
       score = worth;
       const batch = batchFor("halcyon workshop");
-      const view = await engine.next(batch.id, batch.runId);
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
       if (worth === 0) expect(view.done).toBe(true);
-      else
-        expect(view.items[0]?.possibleReplies).toEqual([
-          { nodeId: "halcyon-workshop", claimId: "fact" },
-        ]);
+      else {
+        // The preflight is consumed by the driver. The first and resumed
+        // model-visible calls must still see the hints without a second gate.
+        const expense = decisions;
+        for (let page = 0; page < 2; page++) {
+          const offered = await engine.next(batch.id, batch.runId);
+          expect(offered.items[0]?.possibleReplies).toEqual([
+            { nodeId: "halcyon-workshop", claimId: "fact" },
+          ]);
+        }
+        expect(decisions).toBe(expense);
+        db.prepare("DELETE FROM knowledge_nodes WHERE id=?").run("halcyon-workshop");
+        expect(
+          (await engine.next(batch.id, batch.runId)).items[0]?.possibleReplies,
+        ).toBeUndefined();
+      }
       expect(db.prepare("SELECT * FROM knowledge_discovery_targets").all()).toEqual([]);
     },
   );
@@ -206,6 +218,17 @@ describe("knowledge coordinator", () => {
         .prepare("SELECT node_id FROM knowledge_discovery_targets WHERE source_id=?")
         .all("HAL482-workshop"),
     ).toEqual([{ node_id: "halcyon-workshop" }]);
+    // Older receipts sort before this revision and used to fill the
+    // delivery limit before any of them was checked against the batch.
+    for (let i = 0; i < 20; i++) {
+      const stale = "000-obsolete-" + i;
+      db.prepare(
+        "INSERT INTO knowledge_discovery_targets VALUES('HAL482-workshop',?,'halcyon-workshop',0)",
+      ).run(stale);
+      db.prepare(
+        "INSERT INTO knowledge_routing_hints VALUES('HAL482-workshop',?,'halcyon-workshop',1,'fact','subject_update')",
+      ).run(stale);
+    }
     await engine.completeSource(batch.id, batch.runId, offered!.id, offered!.inputFingerprint);
     const repair = (await engine.next(batch.id, batch.runId)).items.find(
       (i) => i.id === "halcyon-workshop",

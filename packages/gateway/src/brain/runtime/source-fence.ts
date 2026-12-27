@@ -25,11 +25,12 @@
 
 import { parseClaimMarkup, type ParsedClaim } from "../knowledge/claims.js";
 import {
-  getKnowledgeClaims,
   getKnowledgeDependencies,
-  getKnowledgeNode,
+  getKnowledgeNodeContent,
+  readStoredKnowledgeClaims,
 } from "../knowledge/storage-read.js";
 import { applyWikiEdits, type WikiEditOp } from "../knowledge/wiki-edit.js";
+import type { KnowledgeDependencyReceipts } from "../knowledge/dependency-receipts.js";
 import type { DocRef, EventTrail, TemporalQueryResult, TrailEvent } from "@omnesis/core";
 import type { EntityContextResult, SqlPort, ToolHandle, ToolPorts } from "@omnesis/agent";
 import type { BrainSourceFence } from "../source-exclusion.js";
@@ -38,6 +39,22 @@ import type Database from "better-sqlite3";
 
 /** The error code a fenced tool call answers with. */
 export const EXCLUDED_SOURCE_ERROR_CODE = "excluded_source";
+
+/** A backlink on a readable document or person may have other, hidden
+ * grounding. Check all the hints on one port result together. */
+function fenceTimeHints<T extends Pick<DocRef, "temporalAnnotations">>(
+  rows: readonly T[],
+  fence: BrainSourceFence,
+): T[] {
+  const hidden = fence.excludedTemporalAnnotations(
+    rows.flatMap((row) => row.temporalAnnotations?.map((hint) => hint.annotationId) ?? []),
+  );
+  return rows.map((row) => {
+    if (!hidden.size || !row.temporalAnnotations) return row;
+    const visible = row.temporalAnnotations.filter((hint) => !hidden.has(hint.annotationId));
+    return { ...row, temporalAnnotations: visible.length ? visible : undefined };
+  });
+}
 
 /**
  * Drop nested references to excluded documents from one search or fetch hit.
@@ -150,13 +167,25 @@ function fenceEntityContext(
       ? !unattributed.has(doc.documentId)
       : !fence.excludesSource(doc.sourceId),
   );
+  const hidden = fence.excludedTemporalAnnotations(
+    result.temporalAnnotations.map((hint) => hint.annotationId),
+  );
+  const temporalAnnotations = result.temporalAnnotations.filter(
+    (hint) => !hidden.has(hint.annotationId),
+  );
   const removed = result.documents.length - documents.length;
-  return removed === 0
+  const removedTimes = result.temporalAnnotations.length - temporalAnnotations.length;
+  return removed === 0 && removedTimes === 0
     ? result
     : {
         ...result,
         documents,
-        counts: { ...result.counts, documents: Math.max(0, result.counts.documents - removed) },
+        temporalAnnotations,
+        counts: {
+          ...result.counts,
+          documents: Math.max(0, result.counts.documents - removed),
+          temporalAnnotations: Math.max(0, result.counts.temporalAnnotations - removedTimes),
+        },
       };
 }
 
@@ -194,7 +223,7 @@ export function fenceReadPorts(
           .filter((ref) => !fence.excludesSource(ref.sourceId))
           .slice(0, limit ?? Number.POSITIVE_INFINITY)
           .map((ref) => scrubDocRef(ref, fence));
-        return { ...result, results: kept };
+        return { ...result, results: fenceTimeHints(kept, fence) };
       },
     },
     document: {
@@ -211,14 +240,21 @@ export function fenceReadPorts(
         const result = await ports.document.fetch(documentId, opts);
         if (!result) return result;
         if (fence.excludesSource(result.ref.sourceId)) return null;
+        const [ref, ...neighbors] = fenceTimeHints(
+          [
+            result.ref,
+            ...(result.neighbors ?? []).filter(
+              (neighbor) => !fence.excludesSource(neighbor.sourceId),
+            ),
+          ],
+          fence,
+        );
         return {
           ...result,
-          ref: scrubDocRef(result.ref, fence),
+          ref: scrubDocRef(ref!, fence),
           ...(result.neighbors
             ? {
-                neighbors: result.neighbors
-                  .filter((neighbor) => !fence.excludesSource(neighbor.sourceId))
-                  .map((neighbor) => scrubDocRef(neighbor, fence)),
+                neighbors: neighbors.map((neighbor) => scrubDocRef(neighbor, fence)),
               }
             : {}),
         };
@@ -231,8 +267,20 @@ export function fenceReadPorts(
       async lookup(url, signal) {
         const fence = current();
         const result = await port.lookup(url, signal);
-        if (!fence || !result.ref || !fence.excludesSource(result.ref.sourceId)) return result;
-        return { url: result.url, durationMs: result.durationMs };
+        if (!fence || !result.ref) return result;
+        if (fence.excludesSource(result.ref.sourceId))
+          return { url: result.url, durationMs: result.durationMs };
+        return { ...result, ref: scrubDocRef(fenceTimeHints([result.ref], fence)[0]!, fence) };
+      },
+    };
+  }
+  if (ports.person) {
+    const port = ports.person;
+    fenced.person = {
+      async lookup(input, signal) {
+        const fence = current();
+        const result = await port.lookup(input, signal);
+        return fence ? { ...result, results: fenceTimeHints(result.results, fence) } : result;
       },
     };
   }
@@ -444,30 +492,44 @@ function carriedUnchanged(
  */
 export function existingPageCitations(
   db: Database.Database,
+  receipts: Pick<KnowledgeDependencyReceipts, "editingRead">,
 ): (toolName: string, args: unknown) => CallCitations {
+  // Read revision, claims and relations in one SQLite snapshot. Validity of
+  // descendants cannot change which citations the proposed edit carries.
+  const current = db.transaction((id: string, revision: unknown) => {
+    const stored = getKnowledgeNodeContent(db, id);
+    if (!stored || stored.revision !== revision) return null;
+    const dependencies = getKnowledgeDependencies(db, id);
+    return { stored, dependencies, claims: readStoredKnowledgeClaims(db, id, dependencies) };
+  });
   return (toolName, args) => {
     if (toolName !== "knowledge_save" && toolName !== "knowledge_edit") return NO_CITATIONS;
     const node = (args as { node?: Record<string, unknown> } | null)?.node;
     if (typeof node?.id !== "string") return NO_CITATIONS;
-    const stored = getKnowledgeNode(db, node.id);
-    // A new page, or a call against another revision, carries nothing through.
-    if (!stored || stored.revision !== node.expectedRevision) return NO_CITATIONS;
+    // An omitted edit revision binds to the complete editing read, never the
+    // latest DB revision. Missing, superseded and evicted reads confer nothing.
+    const base = toolName === "knowledge_edit" ? receipts.editingRead(node.id) : undefined;
+    if (
+      toolName === "knowledge_edit" &&
+      (!base || (node.expectedRevision !== undefined && base.revision !== node.expectedRevision))
+    )
+      return NO_CITATIONS;
+    const snapshot = current(node.id, base?.revision ?? node.expectedRevision);
+    if (!snapshot || (base && base.markdown !== snapshot.stored.markdown)) return NO_CITATIONS;
+    const { dependencies } = snapshot;
     let claims: ParsedClaim[];
     try {
       const markdown =
         toolName === "knowledge_save"
           ? node.markdown
-          : applyWikiEdits(stored.markdown, node.edits as WikiEditOp[]).markdown;
+          : applyWikiEdits(snapshot.stored.markdown, node.edits as WikiEditOp[]).markdown;
       // The tool refuses what cannot be parsed or applied; nothing is carried through it.
       if (typeof markdown !== "string") return NO_CITATIONS;
       claims = parseClaimMarkup(markdown).claims;
     } catch {
       return NO_CITATIONS;
     }
-    const storedClaims = new Map(
-      getKnowledgeClaims(db, stored.id).map((claim) => [claim.id, claim]),
-    );
-    const dependencies = getKnowledgeDependencies(db, stored.id);
+    const storedClaims = new Map(snapshot.claims.map((claim) => [claim.id, claim]));
     const relations = new Map(
       dependencies.map((dependency) => [
         `${dependency.claimId}\n${dependency.ref}`,

@@ -16,6 +16,12 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { inspectWindowsPrivatePathSync } from "@omnesis/core";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  cueKey,
+  prepareKnowledgeCues,
+  publishKnowledgeCues,
+} from "../../packages/gateway/src/brain/knowledge/cue-index.js";
+import { saveKnowledgeNode } from "../../packages/gateway/src/brain/knowledge/storage.js";
 import { createBriefsStorageTables } from "../../packages/gateway/src/brain/storage/schema.js";
 import { runSchemaSetup } from "../../packages/gateway/src/data/schema.js";
 import { createDatabase, upsertDocuments } from "../../packages/gateway/src/db.js";
@@ -117,6 +123,22 @@ function fixture() {
     artifact: join(root, "artifact"),
     state: join(root, "state"),
   };
+}
+
+function currentSeedTables(source) {
+  return source
+    .prepare(
+      "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
+    .pluck()
+    .all()
+    .map((name) =>
+      seededStateTableSpec(
+        name,
+        source.prepare("SELECT name FROM pragma_table_info(?)").pluck().all(name),
+      ),
+    )
+    .filter(Boolean);
 }
 
 function spec(paths, tables = ["documents"]) {
@@ -495,19 +517,7 @@ describe("seeded-state artifacts", () => {
       }),
     ).toMatchObject({ deleted: true });
     expect(source.prepare("SELECT COUNT(*) AS n FROM tokens").get().n).toBe(1);
-    const tables = source
-      .prepare(
-        "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
-      )
-      .pluck()
-      .all()
-      .map((name) =>
-        seededStateTableSpec(
-          name,
-          source.prepare("SELECT name FROM pragma_table_info(?)").pluck().all(name),
-        ),
-      )
-      .filter(Boolean);
+    const tables = currentSeedTables(source);
     expect(tables).toContain("forgotten_devices");
     expect(tables).toContain("source_device_archives");
     source.close();
@@ -667,6 +677,84 @@ describe("seeded-state artifacts", () => {
       ]);
     } finally {
       booted.close();
+    }
+  });
+
+  it("regenerates wiki cues on first boot without exporting word hashes, queue tickets or routing hints", () => {
+    const paths = fixture();
+    const sourcePath = join(paths.root, "wiki.db");
+    const source = createDatabase(sourcePath);
+    const migration = "2026-12-27-knowledge-reconciliation-cues";
+    const excluded = ["knowledge_cues", "knowledge_cue_pending", "knowledge_routing_hints"];
+    try {
+      saveKnowledgeNode(
+        source,
+        {
+          id: "garden",
+          kind: "wiki",
+          title: "Walled garden",
+          markdown: '<claim id="open" refs="">When is the gate delivery?</claim>',
+          expectedRevision: 0,
+          inputVersions: {},
+          claims: [{ id: "open", modality: "question", epistemicStatus: "unsupported" }],
+        },
+        100,
+      );
+      source.exec(`
+        UPDATE knowledge_cue_pending SET ticket=9000;
+        INSERT INTO knowledge_cues VALUES('foreign-hash','garden');
+      `);
+      const tables = currentSeedTables(source);
+      for (const name of excluded) {
+        expect(tables).not.toContain(name);
+        expect(() =>
+          createSeededStateArtifact(spec(paths, [name]), join(paths.root, name)),
+        ).toThrow(/must be rebuilt/);
+      }
+      createSeededStateArtifact(
+        {
+          ...spec(paths),
+          schemaVersion: LATEST_SCHEMA_VERSION,
+          databases: [{ source: sourcePath, target: "omnesis.db", tables }],
+          expected: { rowCounts: { "omnesis.db": { knowledge_nodes: 1 } } },
+        },
+        paths.artifact,
+      );
+    } finally {
+      source.close();
+    }
+    installSeededStateArtifact(
+      paths.artifact,
+      paths.state,
+      installOptions(paths, { maxSchemaVersion: LATEST_SCHEMA_VERSION }),
+    );
+    const path = join(paths.state, "omnesis.db");
+    const raw = openFixtureDatabase(path, { readonly: true });
+    for (const name of excluded)
+      expect(
+        raw.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name),
+      ).toBeUndefined();
+    const stamped = (db) =>
+      db.prepare("SELECT 1 FROM applied_migrations WHERE key=?").pluck().get(migration);
+    expect(stamped(raw)).toBeUndefined();
+    raw.close();
+    const installed = createDatabase(path);
+    try {
+      expect(stamped(installed)).toBe(1);
+      expect(installed.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
+      expect(installed.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+      const tickets = prepareKnowledgeCues(installed);
+      expect(tickets.map((row) => row.id)).toEqual(["garden"]);
+      expect(tickets[0].ticket).not.toBe(9000);
+      expect(publishKnowledgeCues(installed, tickets)).toBe(1);
+      expect(
+        installed
+          .prepare("SELECT node_id FROM knowledge_cues WHERE term=?")
+          .pluck()
+          .get(cueKey("delivery")),
+      ).toBe("garden");
+    } finally {
+      installed.close();
     }
   });
 

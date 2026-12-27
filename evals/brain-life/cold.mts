@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { episodes } from "./cases.js";
+import { database, populate } from "./replay.mjs";
+import { counts, retrieve, type ColdPacket, type Plan } from "./recall.mjs";
+import { questions, replayTimeline } from "./stream-replay.mjs";
+import type { SearchPort } from "@omnesis/agent";
+
+const [root, split = "dev", planFile, engine = "fts", budget = "6", followFile] =
+  process.argv.slice(2);
+if (!root || !isAbsolute(root))
+  throw Error("Pass absolute private scratch path, question set and optional plan");
+if (!["fts", "records", "gateway", "hybrid"].includes(engine) || !/^[1-8]$/.test(budget))
+  throw Error("Pass fts|records|gateway|hybrid and a read limit of 1–8");
+const selected = questions(split);
+const load = (file: string | undefined): Plan =>
+  file && file !== "-" ? JSON.parse(readFileSync(file, "utf8")) : {};
+const plan = load(planFile),
+  follow = load(followFile);
+const strategies = ["direct", "recall"] as const;
+mkdirSync(root, { mode: 0o700, recursive: true });
+const save = (
+  strategy: string,
+  run: { packets: ColdPacket[]; corpus: string; added?: number; removed?: number },
+) => {
+  const summary = counts(run.packets);
+  writeFileSync(
+    join(root, strategy + ".json"),
+    JSON.stringify({ engine, budget, split, summary, ...run }),
+    { mode: 0o600, flag: "wx" },
+  );
+  process.stdout.write(
+    JSON.stringify({ strategy, summary, added: run.added, removed: run.removed }) + "\n",
+  );
+};
+if (split.startsWith("stream-")) {
+  if (engine !== "records") throw Error("Incremental replay requires the records engine");
+  for (const strategy of strategies)
+    save(strategy, await replayTimeline(selected, strategy, plan, Number(budget), follow));
+} else {
+  const db = database();
+  try {
+    const replay = populate(db, episodes, engine === "records" ? "records" : true);
+    const run = async (port?: SearchPort) => {
+      for (const strategy of strategies) {
+        const packets = await retrieve(
+          db,
+          replay,
+          selected,
+          strategy,
+          plan,
+          Number(budget),
+          port,
+          follow,
+        );
+        save(strategy, { corpus: replay.fingerprint, packets });
+      }
+    };
+    if (engine === "gateway" || engine === "hybrid") {
+      const { withGateway } = await import("./gateway.mjs");
+      await withGateway(db, engine, run);
+    } else await run();
+  } finally {
+    db.close();
+  }
+}

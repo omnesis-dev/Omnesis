@@ -29,6 +29,7 @@ import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { listOrganizationAdmissions } from "./organization.js";
 import { getKnowledgeClaims } from "./storage-read.js";
 import { buildKnowledgeTools } from "./tools.js";
+import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 
 const log = createLogger("test:knowledge-excluded-sources");
 const DAY = 86_400_000;
@@ -342,10 +343,11 @@ describe("brain.excludedSources page citations", () => {
   /** The background run's knowledge tools, fenced as the Brain fences them. */
   async function fencedTools(pageId = "workshop") {
     const sourceFence = createBrainSourceFence(db, () => settings.excludedSources);
+    const dependencyReceipts = new KnowledgeDependencyReceipts();
     const tools = fenceExcludedDocumentArguments(
-      buildKnowledgeTools(service, { runId: "run", sourceFence }),
+      buildKnowledgeTools(service, { runId: "run", sourceFence, dependencyReceipts }),
       sourceFence,
-      existingPageCitations(db),
+      existingPageCitations(db, dependencyReceipts),
     );
     const call = (name: string, args: unknown) =>
       tools.find((tool) => tool.name === name)!.invoke(args, invocation);
@@ -380,29 +382,45 @@ describe("brain.excludedSources page citations", () => {
     expect(verified).toEqual([]);
   });
 
-  it("keeps an unchanged claim on an excluded document without reading it again", async () => {
+  it("refuses an implicit-revision edit to a hidden claim even if the arguments name no source", async () => {
     const call = await fencedTools();
-    expect(await call("knowledge_reference", { ref: "source:mail-update" })).toMatchObject({
-      kind: "structured",
-    });
     const result = await call("knowledge_edit", {
       node: {
         id: "workshop",
-        expectedRevision: 1,
-        edits: [
-          {
-            op: "replace_text",
-            old: '<claim id="day" refs="source:mail">',
-            new: '<claim id="day" refs="source:mail-update">',
-          },
-          { op: "replace_text", old: "begins Friday", new: "begins Saturday" },
-        ],
+        edits: [{ op: "replace_text", old: "north hall", new: "south hall" }],
       },
     });
-    expect(result).toMatchObject({ kind: "structured" });
-    expect(verified.join("\n")).toContain("Saturday");
-    expect(verified.join("\n")).not.toContain("north hall");
+    expect(result).toMatchObject({ kind: "error", code: "excluded_source" });
+    expect(verified).toEqual([]);
+    expect(service.fetch("workshop", true)).toMatchObject({ revision: 1, markdown: PAGE });
   });
+
+  it.each([undefined, 1])(
+    "keeps an unchanged claim without rereading an excluded document (revision %s)",
+    async (expectedRevision) => {
+      const call = await fencedTools();
+      expect(await call("knowledge_reference", { ref: "source:mail-update" })).toMatchObject({
+        kind: "structured",
+      });
+      const result = await call("knowledge_edit", {
+        node: {
+          id: "workshop",
+          expectedRevision,
+          edits: [
+            {
+              op: "replace_text",
+              old: '<claim id="day" refs="source:mail">',
+              new: '<claim id="day" refs="source:mail-update">',
+            },
+            { op: "replace_text", old: "begins Friday", new: "begins Saturday" },
+          ],
+        },
+      });
+      expect(result).toMatchObject({ kind: "structured" });
+      expect(verified.join("\n")).toContain("Saturday");
+      expect(verified.join("\n")).not.toContain("north hall");
+    },
+  );
 
   it("never shows the verifier an unverified claim it carries through on an excluded document", async () => {
     // Saved while the verifier was unavailable, before the session was excluded.

@@ -65,3 +65,30 @@ it("keeps complete recovery pointers within a compact frontier budget", () => {
   );
   expect(item.recoverableNavigation.candidates).toHaveLength(32);
 });
+
+it("retains advisory leads while compacting a long source and can drop them under a hard cap", () => {
+  const item = {
+    id: "source:letter",
+    inputVersions: { "source:letter": "v1" },
+    inputFingerprint: "fp",
+    depth: 0,
+    pendingClaimIds: [],
+    possibleReplies: [{ nodeId: "orchard", claimId: "arrival" }],
+    source: {
+      id: "letter",
+      title: "Orchard delivery",
+      contentHash: "v1",
+      sourceRevision: "v1",
+      sourceCreatedAt: null,
+      sourceUpdatedAt: null,
+      content: "b".repeat(10000),
+    },
+  };
+  const compact = fitKnowledgeFrontierItem(item, 3000, true)!;
+  expect(compact.possibleReplies).toEqual(item.possibleReplies);
+  expect(compact.fetchRequired?.id).toBe("letter");
+  const smaller = fitKnowledgeFrontierItem(item, JSON.stringify(compact).length - 1, true)!;
+  expect(smaller.fetchRequired?.id).toBe("letter");
+  expect(smaller.possibleReplies).toBeUndefined();
+  expect(item.possibleReplies).toHaveLength(1);
+});

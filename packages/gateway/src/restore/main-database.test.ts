@@ -15,7 +15,11 @@ import {
 import { runSchemaSetup } from "../data/schema.js";
 import * as migrations from "../data/migrations.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
-import { createDatabase } from "../db.js";
+import { createDatabase, upsertDocuments } from "../db.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
+import { buildKnowledgeDocumentInput } from "../brain/knowledge/mirror.js";
+import { suggestedPages } from "../brain/knowledge/page-directory.js";
+import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import { registerKnowledgeEvidence } from "../brain/knowledge/storage-evidence.js";
 import { upsertConversationDocument } from "../sources/omnesis-chat/document-writer.js";
@@ -484,6 +488,84 @@ test("real encrypted empty current schema has exactly the reviewed ordinary tabl
   expect(
     inspectRestoredMainDatabase({ sourcePath: join(dir, "empty.db"), sourceKey: destinationKey }),
   ).toMatchObject({ devices: 0, sources: 0, documents: 0 });
+});
+
+const removeCueTables = `
+  DROP TRIGGER knowledge_cues_new;
+  DROP TRIGGER knowledge_cues_changed;
+  DROP TRIGGER knowledge_cues_delete;
+  DROP TABLE knowledge_cue_pending;
+  DROP TABLE knowledge_cues;
+  DROP TABLE knowledge_routing_hints;
+`;
+
+test.each(["current", "pre-cue"])(
+  "rebuilds wiki lookup from %s restored claims without importing routing hints or pending tickets",
+  (schema) => {
+    const input = source as unknown as Db;
+    const { node } = saveKnowledgeNode(
+      input,
+      {
+        id: "archive",
+        kind: "wiki",
+        title: "Archive plans",
+        markdown:
+          '<claim id="contents" refs="source:doc-invented">Invented private content</claim>',
+        expectedRevision: 0,
+        inputVersions: { "source:doc-invented": "fixture" },
+      },
+      100,
+    );
+    upsertDocuments(input, [buildKnowledgeDocumentInput(node)]);
+    source.exec(`
+    UPDATE knowledge_cue_pending SET ticket=9000;
+    INSERT INTO knowledge_cues VALUES('foreign-hash','archive');
+    INSERT INTO knowledge_discovery_targets VALUES('doc-invented','fixture','archive',100);
+    INSERT INTO knowledge_routing_hints VALUES('doc-invented','fixture','archive',1,'contents','foreign-hint');
+  `);
+    if (schema === "pre-cue") {
+      source.exec(removeCueTables);
+      source.exec(
+        "DELETE FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues'",
+      );
+    }
+    const options = closeFixtureInputs();
+    expect(inspectRestoredMainDatabase(options)).toMatchObject({ documents: 2 });
+    reconcileFixture(options);
+    const db = result();
+    try {
+      expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+      expect(db.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
+      expect(db.prepare("SELECT node_id FROM knowledge_discovery_targets").all()).toEqual([
+        { node_id: "archive" },
+      ]);
+      const local = db as unknown as Db;
+      expect(suggestedPages(local, "private content")).toEqual([]);
+      const pending = prepareKnowledgeCues(local);
+      expect(pending.map((row) => row.id)).toEqual(["archive"]);
+      expect(pending[0]?.ticket).not.toBe(9000);
+      expect(publishKnowledgeCues(local, pending)).toBe(1);
+      expect(suggestedPages(local, "private content")).toEqual([
+        { ref: "wiki:archive", title: "Archive plans" },
+      ]);
+      expect(prepareKnowledgeCues(local)).toEqual([]);
+    } finally {
+      db.close();
+    }
+  },
+);
+
+test.each(["partial", "marked complete"])("refuses a damaged cue schema (%s)", (condition) => {
+  if (condition === "partial") {
+    source.exec("DROP TABLE knowledge_routing_hints");
+    source.exec(
+      "DELETE FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues'",
+    );
+  } else source.exec(removeCueTables);
+  const options = closeFixtureInputs();
+  expect(() => inspectRestoredMainDatabase(options)).toThrow("schema is incomplete");
+  expect(() => reconcileRestoredMainDatabase(options)).toThrow("could not be reconciled");
+  expect(existsSync(options.destinationPath)).toBe(false);
 });
 
 test("real source-owned conversation seals and temporal epochs are rebuilt with fresh local authority", () => {

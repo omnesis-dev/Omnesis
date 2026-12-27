@@ -1401,6 +1401,9 @@ const searchBatchResult = z.object({
 });
 const documentBatchResult = z.object({
   kind: z.literal("document.batch"),
+  // Search-assisted reads carry the least certain scan boundary observed
+  // during retrieval. Direct fetches have no dependence on a ranked index.
+  coverage: retrievalCoverageSchema.optional(),
   items: z.array(documentBatchItem),
 });
 const annotateBatchResult = z.object({

@@ -1,0 +1,191 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import "./synth-env.js";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { z } from "zod";
+import {
+  BrainBench,
+  call,
+  collectToolSteps,
+  sourceInterpretations,
+  waitFor,
+  type ConversationContext,
+} from "./brain-bench/index.js";
+
+// Only the request and a different booking name the venue. The correction
+// shares a reference with the request but no words with the initial lookup.
+const request = {
+  externalId: "stage-hire-request",
+  title: "Glazebridge RXT813",
+  content: "Glazebridge RXT813 reserves the portable stage for Tuesday at the south gate.",
+  ageDays: 4,
+};
+const other = {
+  externalId: "lighting-hire-request",
+  title: "Glazebridge RXT814",
+  content: "Glazebridge RXT814 has the lighting desk ready for Friday at the main office.",
+  ageDays: 3,
+};
+const correction = {
+  externalId: "stage-hire-change",
+  title: "RXT813",
+  content: "RXT813 moved to Thursday at the loading bay. The south gate is closed for resurfacing.",
+  ageDays: 1,
+};
+const first = "Where and when do I collect the Glazebridge stage?";
+const again = "Which original Glazebridge records remain?";
+const disabled = "Check the Glazebridge booking once more.";
+
+const batch = z.object({
+  kind: z.literal("document.batch"),
+  items: z.array(
+    z.object({
+      kind: z.literal("document"),
+      ref: z.object({ documentId: z.string() }),
+      document: z.object({ title: z.string(), content: z.string() }),
+    }),
+  ),
+});
+
+// Read the actual model-visible results in whatever order the search engine
+// returned. Neither the initial lookup nor the puppet knows a gateway ID.
+function plan({ history, message }: ConversationContext) {
+  const calls = [call("knowledge_recall", { question: "Glazebridge", limit: 4 })];
+  const recalled = batch.safeParse(collectToolSteps(history)[0]?.result);
+  if (message.includes(first) && recalled.success) {
+    const annotations = recalled.data.items
+      .filter(({ document }) => [request.title, correction.title].includes(document.title))
+      .map(({ ref, document }) => ({ documentId: ref.documentId, quote: document.content }));
+    const adjacent = recalled.data.items.find((item) => item.document.title === other.title);
+    if (adjacent)
+      annotations.push({
+        documentId: adjacent.ref.documentId,
+        quote: "The stage is ready for collection today.",
+      });
+    if (annotations.length) calls.push(call("annotate_many", { annotations }));
+  }
+  return {
+    calls,
+    finalText: message.includes(first) ? "Glazebridge RXT813 moved to Thursday." : "Checked.",
+  };
+}
+
+let bench: BrainBench;
+beforeAll(async () => {
+  vi.stubEnv("OMNESIS_CHAT_DEBOUNCE_MS", "0");
+  bench = await BrainBench.start({
+    experimental: true,
+    labFeatures: { brain: true, tasks: false, watches: false },
+    universe: "e2e-minimal",
+    syncSources: false,
+    brain: { bootstrap: { enabled: false }, mergeAdjudication: { enabled: false } },
+    behaviors: { dynamic: sourceInterpretations({ sources: [] }) },
+    agent: { behaviors: [{ messageContains: "Glazebridge", plan }] },
+  });
+}, 240_000);
+
+afterAll(async () => {
+  try {
+    await bench?.destroy();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}, 60_000);
+
+async function turn(text: string) {
+  const { sessionId } = await bench.harness.gatewayJson<{ sessionId: string }>("/agent/sessions", {
+    method: "POST",
+    body: JSON.stringify({ timeZone: "UTC" }),
+  });
+  await bench.harness.gatewayJson(`/agent/sessions/${sessionId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+  const last = await waitFor("a complete conversation puppet turn", async () => {
+    const call = bench.conversationCalls.findLast((c) => c.context.message.includes(text));
+    if (!call || call.emitted.kind !== "final") return null;
+    const controls = await bench.harness.gatewayJson<{ busy: boolean }>(
+      `/agent/sessions/${sessionId}/controls`,
+    );
+    return controls.busy ? null : call;
+  });
+  return { sessionId, steps: collectToolSteps(last.context.history) };
+}
+
+async function indexed(text: string, ids: string[]) {
+  return waitFor(`keyword index visibility of ${text}`, async () => {
+    await bench.harness.refreshSearchSnapshot();
+    const { results } = await bench.harness.gatewayJson<{ results: Array<{ documentId: string }> }>(
+      "/search",
+      {
+        method: "POST",
+        body: JSON.stringify({ text, limit: 12 }),
+      },
+    );
+    const seen = results.map((r) => r.documentId);
+    return ids.every((id) => seen.includes(id)) ? seen : null;
+  });
+}
+
+test("a cold recall follows a ticket to its correction, cites only read originals and respects deletion and Lab opt-out", async () => {
+  await bench.pushAll([request, other, correction]);
+  const originalId = await bench.docId(request.externalId);
+  const otherId = await bench.docId(other.externalId);
+  const changedId = await bench.docId(correction.externalId);
+  await indexed("RXT813", [originalId, changedId]);
+  expect(await indexed("Glazebridge", [originalId, otherId])).not.toContain(changedId);
+
+  const { steps, sessionId } = await turn(first);
+  expect(steps.map((s) => s.name)).toEqual(["knowledge_recall", "annotate_many"]);
+  const found = batch.parse(steps[0]!.result);
+  expect(found.items.map((item) => item.ref.documentId).sort()).toEqual(
+    [originalId, otherId, changedId].sort(),
+  );
+  expect(steps[1]!.result).toMatchObject({
+    kind: "annotate.batch",
+    items: expect.arrayContaining([
+      expect.objectContaining({
+        kind: "annotate.recorded",
+        documentId: originalId,
+        quote: request.content,
+      }),
+      expect.objectContaining({
+        kind: "annotate.recorded",
+        documentId: changedId,
+        quote: correction.content,
+      }),
+      expect.objectContaining({ kind: "error", code: "citation_read_required" }),
+    ]),
+  });
+
+  // Wait for the separate conversation projection. A search hit and even a
+  // successful fetch of the adjacent booking must not create a citation edge.
+  const chat = await bench.docId(sessionId);
+  const cited = bench.sql.prepare<[string], { id: string }>(
+    "SELECT target_doc_id AS id FROM document_links WHERE source_doc_id=? AND link_type='cited'",
+  );
+  expect(
+    await waitFor("two durable source citations", () => {
+      const edges = cited.all(chat);
+      return edges.length >= 2 ? edges.map((r) => r.id).sort() : null;
+    }),
+  ).toEqual([originalId, changedId].sort());
+
+  // The answer is itself indexed. A fresh turn must never recycle that
+  // echo, or an old index hit, as the deleted original.
+  await indexed("Glazebridge", [chat]);
+  await bench.deleteDoc(changedId);
+  const second = await turn(again);
+  const survivors = batch.parse(second.steps[0]!.result).items;
+  expect(survivors.map((item) => item.ref.documentId).sort()).toEqual([originalId, otherId].sort());
+  expect(JSON.stringify(survivors)).not.toContain("Thursday");
+
+  await bench.harness.gatewayJson("/admin/lab/brain", {
+    method: "PUT",
+    body: JSON.stringify({ enabled: false }),
+  });
+  expect((await turn(disabled)).steps).toMatchObject([
+    { name: "knowledge_recall", result: { kind: "error", code: "unknown_tool" } },
+  ]);
+}, 240_000);

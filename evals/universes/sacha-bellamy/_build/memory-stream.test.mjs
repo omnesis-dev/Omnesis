@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { expect, it, vi } from "vitest";
+import { episodes } from "../../../brain-life/cases.ts";
+import { inventory } from "../../../brain-life/history.ts";
+import { probes } from "../../../brain-life/queries/index.ts";
+import { expected } from "../../../brain-life/recall.mts";
+import { database, populate } from "../../../brain-life/replay.mts";
+import * as stream from "../../../brain-life/stream/index.ts";
+import { questions, replayTimeline } from "../../../brain-life/stream-replay.mts";
+
+function visible(doc, now) {
+  return (
+    Date.parse(doc.arrived ?? doc.at) <= now && (!doc.deleted || now < Date.parse(doc.deleted))
+  );
+}
+
+// Preserve the split even if the same fact is queried at multiple snapshots.
+// Fail by id or count, without printing a held-out prompt or reference answer.
+it("keeps the static and dated question banks complete with no shared evidence across splits", () => {
+  const ids = new Set();
+  const sources = [new Set(), new Set()];
+  for (const [prefix, bank, sizes, anchors] of [
+    ["", probes, [100, 28], 301],
+    ["stream-", stream.streamQuestions, [87, 33], 230],
+  ]) {
+    let total = 0;
+    const byQuestion = new Map();
+    for (const [i, name] of ["dev", "holdout"].entries()) {
+      const selected = questions(prefix + name);
+      expect(selected.length).toBe(sizes[i]);
+      expect(selected.map((p) => p.id)).toEqual(
+        bank.filter((q) => !!q.holdout === !!i).map((q) => q.id),
+      );
+      for (const p of selected) {
+        expect(ids.has(p.id), p.id).toBe(false);
+        ids.add(p.id);
+        expect(!!p.question.trim() && !!p.answer.trim(), p.id).toBe(true);
+        expect(p.evidence.length === 0, p.id).toBe(p.kind === "absent");
+        expect(byQuestion.get(p.question) ?? i, p.id).toBe(i);
+        byQuestion.set(p.question, i);
+        for (const { key, anchor } of p.evidence) {
+          sources[i].add(key);
+          expect(anchor.trim().length, p.id).toBeGreaterThan(0);
+          total++;
+        }
+      }
+    }
+    expect(total).toBe(anchors);
+  }
+  expect(sources[0].intersection(sources[1]).size).toBe(0);
+  expect(() => questions("stream")).toThrow(/Unknown/);
+});
+
+it("resolves every static anchor to its actual episode body or native source row", () => {
+  const db = database();
+  try {
+    const replay = populate(db, episodes, false);
+    const native = new Map([...inventory()].map((d) => [d.id, d.body]));
+    const read = db.prepare("SELECT content FROM documents WHERE id=?");
+    for (const p of probes) {
+      const resolved = expected(replay, p);
+      expect(resolved.length, p.id).toBe(p.evidence.length);
+      for (const [i, { id, anchor }] of resolved.entries()) {
+        const { key, part } = p.evidence[i];
+        expect(p.evidence[i].anchor === anchor, p.id).toBe(true);
+        const body = part === "native" ? native.get(key) : read.get(id)?.content;
+        expect(body?.includes(anchor), p.id).toBe(true);
+        if (part === "native") expect(id, p.id).toBe(key);
+        else expect(episodes.find((e) => e.key === key)?.[part] === body, p.id).toBe(true);
+      }
+    }
+  } finally {
+    db.close();
+  }
+}, 30000);
+
+it("retains literal, visible support at each authored snapshot, including questions that lose their answer", () => {
+  const docs = new Map(stream.streamDocuments.map((d) => [d.id, d]));
+  expect(docs.size).toBe(232);
+  expect(stream.streamDocuments.length).toBe(docs.size);
+  expect(stream.streamDocuments.filter((d) => d.arrived).length).toBe(10);
+  expect(stream.streamDocuments.filter((d) => d.deleted).length).toBe(8);
+  let previous = 0;
+  for (const doc of docs.values()) {
+    for (const stamp of [doc.at, doc.arrived, doc.deleted]) {
+      if (stamp !== undefined) expect(new Date(stamp).toISOString(), doc.id).toBe(stamp);
+    }
+    const arrival = Date.parse(doc.arrived ?? doc.at);
+    expect(arrival, doc.id).toBeGreaterThanOrEqual(previous);
+    if (doc.arrived) expect(arrival, doc.id).toBeGreaterThan(Date.parse(doc.at));
+    if (doc.deleted) expect(Date.parse(doc.deleted), doc.id).toBeGreaterThan(arrival);
+    if (doc.replyTo) {
+      const parent = docs.get(doc.replyTo);
+      expect(parent && parent.at < doc.at && parent.thread === doc.thread, doc.id).toBe(true);
+    }
+    previous = arrival;
+  }
+  previous = 0;
+  const prior = new Map();
+  let lost = 0,
+    repeated = 0;
+  for (const q of stream.streamQuestions) {
+    const now = Date.parse(q.asOf);
+    expect(new Date(now).toISOString(), q.id).toBe(q.asOf);
+    expect(now, q.id).toBeGreaterThanOrEqual(previous);
+    previous = now;
+    for (const e of q.evidence) {
+      const d = docs.get(e.id);
+      expect(d && visible(d, now) && d.body.includes(e.anchor), q.id).toBe(true);
+    }
+    const earlier = prior.get(q.question);
+    if (earlier) {
+      repeated++;
+      expect(earlier.asOf < q.asOf && earlier.answer !== q.answer, q.id).toBe(true);
+      if (q.kind === "absent" && earlier.evidence.some((e) => !visible(docs.get(e.id), now)))
+        lost++;
+    }
+    prior.set(q.question, q);
+  }
+  expect(repeated).toBe(30);
+  expect(lost).toBe(4);
+});
+
+it("searches only the then-visible corpus, including unselected hits and exact arrival and deletion boundaries", async () => {
+  // One deliberately unique search term avoids assertions about how well
+  // natural-language questions rank. Reach the real FTS index at both edges.
+  const marker = {
+    id: "event-window",
+    channel: "notes",
+    title: "A rehearsal",
+    body: "The paper marionette is named velvetthimble.",
+    at: "2026-01-02T13:05:00.000Z",
+    arrived: "2026-02-02T13:05:00.000Z",
+    deleted: "2026-03-02T13:05:00.000Z",
+  };
+  const docs = [...stream.streamDocuments, marker];
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  for (const d of inventory()) {
+    if (/^\d{4}-\d{2}-\d{2}/u.test(d.at) && Number.isFinite(Date.parse(d.at))) byId.set(d.id, d);
+  }
+  const edges = [marker.arrived, marker.deleted]
+    .flatMap((t) => [new Date(Date.parse(t) - 1).toISOString(), t])
+    .map((asOf, i) => ({
+      id: "edge-" + i,
+      asOf,
+      question: "velvetthimble",
+      kind: "absent",
+      answer: "",
+      evidence: [],
+    }));
+  const ordered = [...questions("stream-dev"), ...questions("stream-holdout"), ...edges].sort(
+    (a, b) => a.asOf.localeCompare(b.asOf),
+  );
+  const wrapper = vi.spyOn(stream, "streamDocuments", "get").mockReturnValue(docs);
+  try {
+    const { packets, added, removed } = await replayTimeline(ordered, "recall", {}, 3);
+    const last = Date.parse(ordered.at(-1).asOf);
+    expect(added).toBe(
+      [...byId.values()].filter((d) => Date.parse(d.arrived ?? d.at) <= last).length,
+    );
+    expect(removed).toBe(9);
+    expect(packets.length).toBe(ordered.length);
+    const authored = new Map(stream.streamQuestions.map((q) => [q.id, q.evidence]));
+    let unselected = 0;
+    for (const [i, { hits, lookups, ids, input, reachable, gold }] of packets.entries()) {
+      const p = ordered[i];
+      const candidates = new Set(hits.flat());
+      const now = Date.parse(p.asOf);
+      expect(input.id).toBe(p.id);
+      expect(input.asOf).toBe(p.asOf);
+      expect(input.question === p.question, p.id).toBe(true);
+      expect(Object.keys(input).sort()).toEqual(["asOf", "id", "packet", "question"]);
+      expect(hits.length).toBe(lookups.length);
+      const required = authored.get(p.id) ?? [];
+      expect(gold.length, p.id).toBe(required.length);
+      for (const [j, { id, anchor }] of gold.entries()) {
+        expect(required[j].id === id && required[j].anchor === anchor, p.id).toBe(true);
+      }
+      expect(reachable).toEqual(gold.map((e) => candidates.has(e.id)));
+      for (const id of candidates) {
+        const source = byId.get(id);
+        expect(source && visible(source, now), p.id).toBe(true);
+        if (!ids.includes(id)) unselected++;
+      }
+      expect(input.packet.length).toBe(ids.length);
+      for (const [j, id] of ids.entries()) {
+        const d = byId.get(id);
+        const row = input.packet[j];
+        expect(candidates.has(id), p.id).toBe(true);
+        expect(row.length).toBe(4);
+        expect(row[0]).toBe(String.fromCharCode(65 + j));
+        expect(row[1] === d.at && row[2] === d.title && d.body.includes(row[3]), p.id).toBe(true);
+      }
+      if (edges.includes(p)) {
+        const inWindow = p.asOf >= marker.arrived && p.asOf < marker.deleted;
+        expect(candidates.has(marker.id), p.id).toBe(inWindow);
+        expect(ids.includes(marker.id), p.id).toBe(inWindow);
+      }
+    }
+    expect(unselected).toBeGreaterThan(0);
+  } finally {
+    wrapper.mockRestore();
+  }
+}, 30000);

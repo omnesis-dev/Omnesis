@@ -186,7 +186,7 @@ export interface SendOptions {
    * Context the host adds for the model on this turn only, after the user's
    * text. It is never broadcast, shown, or kept in the conversation's history.
    */
-  modelNote?: string;
+  modelNote?: string | Promise<string>;
 }
 
 export type Subscriber = (event: AgentEvent) => void;
@@ -566,13 +566,18 @@ export class AgentSession {
         // leaves a coherent transcript. The backend still receives the
         // pre-turn snapshot per TurnInput's contract.
         this.history.push(userTurn);
+        const modelNote =
+          typeof opts.modelNote === "string" || !opts.modelNote
+            ? opts.modelNote
+            : await opts.modelNote;
+        turn.abortController.signal.throwIfAborted();
         const stream = (opts.backend ?? this.backend).runTurn(
           {
             sessionId: this.sessionId,
             messageId: turn.messageId,
             history: priorHistory,
-            userMessage: opts.modelNote ? `${text}\n\n${opts.modelNote}` : text,
-            ...(opts.modelNote ? { modelNote: opts.modelNote } : {}),
+            userMessage: modelNote ? `${text}\n\n${modelNote}` : text,
+            ...(modelNote ? { modelNote } : {}),
             tools: this.tools,
             timeZone: this.zone,
             caller: this.speaksFor,

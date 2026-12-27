@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
+import { infer, model } from "./luna.mjs";
 import { longitudinal } from "./longitudinal.mjs";
 import { episodes } from "./cases.js";
 import { database, populate } from "./replay.mjs";
@@ -15,9 +15,9 @@ if (
   !["dry", "live", "rescore"].includes(mode) ||
   !root ||
   !isAbsolute(root) ||
-  !["one", "two"].includes(pass ?? "")
+  !/^([a-z][a-z0-9-]{0,24})$/.test(pass ?? "")
 )
-  throw Error("Use dry|live|rescore /absolute/scratch/path one|two");
+  throw Error("Use dry|live|rescore /absolute/scratch/path pass-name");
 const dir = join(root, pass!);
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const db = database();
@@ -27,7 +27,6 @@ if (controls.failed) throw Error(JSON.stringify(controls.failures));
 const input = prompt(replay);
 const fingerprint = createHash("sha256").update(input).digest("hex");
 const corpus = replay.fingerprint;
-const model = "gpt-6-luna";
 const answerPath = join(dir, "answer.json");
 const schemaPath = join(dir, "response-schema.json");
 const record = join(dir, "attempt.json");
@@ -56,47 +55,19 @@ if (mode === "live") {
     if (first.corpus !== corpus || first.fingerprint === fingerprint)
       throw Error("Expected the same life and a revised intervention");
   }
-  save(schemaPath, schema);
+  save(schemaPath, {
+    ...schema,
+    properties: {
+      answers: {
+        ...schema.properties.answers,
+        minItems: episodes.length,
+        maxItems: episodes.length,
+      },
+    },
+  });
   // Exclusive creation precedes spawn. On interruption use rescore, never retry.
   save(record, { model, corpus, fingerprint }, true);
-  const run = spawnSync(
-    "codex",
-    [
-      "exec",
-      "--ignore-user-config",
-      "--disable",
-      "shell_tool",
-      "--disable",
-      "unified_exec",
-      "--disable",
-      "plugins",
-      "--disable",
-      "hooks",
-      "--disable",
-      "apps",
-      "--ephemeral",
-      "--skip-git-repo-check",
-      "--sandbox",
-      "read-only",
-      "-c",
-      'web_search="disabled"',
-      "-c",
-      'model_reasoning_effort="medium"',
-      "-m",
-      model,
-      "--json",
-      "--output-schema",
-      schemaPath,
-      "-o",
-      answerPath,
-      "-",
-    ],
-    { cwd: dir, input, encoding: "utf8", timeout: 3600000, maxBuffer: 32 * 1024 * 1024 },
-  );
-  writeFileSync(join(dir, "events.jsonl"), run.stdout ?? "", { mode: 0o600 });
-  writeFileSync(join(dir, "stderr.log"), run.stderr ?? "", { mode: 0o600 });
-  if (run.status !== 0)
-    throw Error("Model attempt failed. Inspect private log. Automatic retries disabled.");
+  infer(dir, input);
 }
 if (mode !== "dry" && load(record).fingerprint !== fingerprint)
   throw Error("Inputs changed since this attempt");
@@ -133,3 +104,9 @@ process.stdout.write(
     usage,
   }) + "\n",
 );
+if (
+  mode !== "dry" &&
+  (answers.length !== episodes.length || result.synthesis.unique !== episodes.length)
+) {
+  throw Error("Incomplete model response. Missing entries were recorded as failures.");
+}

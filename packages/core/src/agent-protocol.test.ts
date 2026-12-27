@@ -956,3 +956,15 @@ describe("provider failure detail", () => {
     ).toEqual({ status: 404 });
   });
 });
+
+it("carries scan uncertainty on search-assisted reads and accepts older document batches", () => {
+  const batch = { kind: "document.batch", items: [] };
+  const coverage = {
+    status: "unknown",
+    corpusBoundary: null,
+    publishedThrough: null,
+    notice: "Scan uncertain",
+  };
+  expect(toolResultSchema.parse(batch)).toEqual(batch);
+  expect(toolResultSchema.parse({ ...batch, coverage })).toEqual({ ...batch, coverage });
+});

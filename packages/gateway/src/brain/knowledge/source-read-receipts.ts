@@ -75,8 +75,13 @@ export function withKnowledgeSourceReadReceipts(
         `SELECT content,${knowledgeSourceRevisionSql()} AS revision FROM documents d WHERE id=?`,
       )
       .get(id);
-  const record = (id: string, revision: string, text: string, generation: number) => {
-    const current = snapshot(id);
+  const record = (
+    id: string,
+    revision: string,
+    text: string,
+    generation: number,
+    current = snapshot(id),
+  ) => {
     if (
       refreshPrivacy() === generation &&
       current?.revision === revision &&
@@ -94,6 +99,7 @@ export function withKnowledgeSourceReadReceipts(
     text: string,
     rawRange: unknown,
     generation: number,
+    current: NonNullable<ReturnType<typeof snapshot>>,
   ) => {
     const parsed = contentRange.safeParse(rawRange);
     if (!parsed.success) return;
@@ -107,7 +113,6 @@ export function withKnowledgeSourceReadReceipts(
       prior.content.slice(range.offset, end) !== text
     )
       return;
-    const current = snapshot(id);
     if (
       refreshPrivacy() !== generation ||
       current?.revision !== prior.revision ||
@@ -203,14 +208,16 @@ export function withKnowledgeSourceReadReceipts(
         }
         // Fetch results lack a required content hash. Capture it BEFORE the read,
         // then require exact returned spans and unchanged generation on return.
-        const requested = tool.name === "fetch_many" ? fetchArgs.safeParse(args) : undefined;
-        const before = new Map(
-          requested?.success
-            ? requested.data.documents.map(
-                ({ documentId }) => [documentId, snapshot(documentId)] as const,
-              )
-            : [],
+        // Check the real tool's bounds before loading any body. Several
+        // slices of one document share a single before/after snapshot pair.
+        const requested =
+          tool.name === "fetch_many" && tool.schema.safeParse(args).success
+            ? fetchArgs.safeParse(args)
+            : undefined;
+        const ids = new Set(
+          requested?.success ? requested.data.documents.map((d) => d.documentId) : [],
         );
+        const before = new Map([...ids].map((id) => [id, snapshot(id)] as const));
         const result = await tool.invoke(args, context);
         if (tool.name === "knowledge_next_frontier" && result.kind === "structured") {
           const parsed = frontierView.safeParse(result.data);
@@ -293,18 +300,25 @@ export function withKnowledgeSourceReadReceipts(
               record(parsed.data.ref.slice(7), parsed.data.revision, parsed.data.text, generation);
           }
         }
-        if (tool.name === "fetch_many" && result.kind === "document.batch")
+        if (tool.name === "fetch_many" && result.kind === "document.batch") {
+          const after = new Map<string, ReturnType<typeof snapshot>>();
           for (const item of result.items) {
             if (item.kind !== "document") continue;
-            const prior = before.get(item.ref.documentId);
-            if (
-              prior &&
-              item.document.id === item.ref.documentId &&
-              item.document.content === prior.content
-            )
-              record(item.ref.documentId, prior.revision, item.document.content, generation);
+            const id = item.ref.documentId;
+            const prior = before.get(id);
+            if (!prior) continue;
+            if (!after.has(id)) after.set(id, snapshot(id));
+            const current = after.get(id);
+            if (!current) continue;
+            if (item.document.id === item.ref.documentId && item.document.content === prior.content)
+              record(
+                item.ref.documentId,
+                prior.revision,
+                item.document.content,
+                generation,
+                current,
+              );
             else if (
-              prior &&
               item.document.id === item.ref.documentId &&
               typeof item.document.content === "string"
             )
@@ -314,8 +328,10 @@ export function withKnowledgeSourceReadReceipts(
                 item.document.content,
                 item.document.contentRange,
                 generation,
+                current,
               );
           }
+        }
         return result;
       },
     };
