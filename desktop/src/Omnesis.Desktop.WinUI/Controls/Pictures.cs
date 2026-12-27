@@ -5,7 +5,6 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Omnesis.Desktop.Shared.Client;
 using Windows.Graphics.Imaging;
@@ -14,7 +13,7 @@ using Windows.Storage.Streams;
 namespace Omnesis.Desktop.WinUI.Controls;
 
 /// <summary>Decodes assets, once for each size and colour they are drawn in.</summary>
-internal static partial class Pictures
+internal static class Pictures
 {
     private static readonly ConditionalWeakTable<Asset, Dictionary<(int Size, string? Color), ImageSource>> Cache = [];
 
@@ -44,7 +43,7 @@ internal static partial class Pictures
     {
         SvgImageSource source = new() { RasterizePixelWidth = size, RasterizePixelHeight = size };
         byte[] data = asset.Data;
-        if (color is not null) data = Encoding.UTF8.GetBytes(Tint(Encoding.UTF8.GetString(data), color));
+        if (color is not null) data = Encoding.UTF8.GetBytes(VectorTint.Apply(Encoding.UTF8.GetString(data), color));
         Read(data, async stream => await source.SetSourceAsync(stream));
         return source;
     }
@@ -95,17 +94,4 @@ internal static partial class Pictures
             Console.Error.WriteLine($"A picture could not be read: {error.Message}");
         }
     }
-
-    private static string Tint(string svg, string color)
-    {
-        string painted = Paint().Replace(svg, match => match.Groups[2].Value is "none" or "transparent" ? match.Value : $"{match.Groups[1].Value}{color}");
-        // A shape without a fill of its own takes the one of the root.
-        return Root().Replace(painted, match => match.Value.Contains("fill=", StringComparison.Ordinal) ? match.Value : $"<svg fill=\"{color}\"", 1);
-    }
-
-    [GeneratedRegex("((?:fill|stroke|stop-color)\\s*(?:=\\s*[\"']|:)\\s*)([^\"';}]+)")]
-    private static partial Regex Paint();
-
-    [GeneratedRegex("<svg(?=[^>]*>)[^>]*?(?=\\s)", RegexOptions.Singleline)]
-    private static partial Regex Root();
 }

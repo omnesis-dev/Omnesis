@@ -5,7 +5,7 @@ import { z } from "zod";
 import { isAbort, LibraryRefusal, pathPart } from "../../library/api.js";
 import { OwnerError, plainFailure } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
-import { deviceInSentence, deviceName, sourceName } from "./identity.js";
+import { deviceInSentence, hereOrThere, deviceName, sourceName } from "./identity.js";
 import { askWhatToRead, contentsOf, type Content, type Reading } from "./read-again.js";
 import { sourcePolicy, type SourcePolicy } from "./policy.js";
 import type { App } from "../../app/app.js";
@@ -106,22 +106,23 @@ export class SourceActions extends Model {
   /** Resolves to whether that device no longer collects it. */
   async detach(source: SourceRow, deviceId: string): Promise<boolean> {
     const app = this.#app;
+    const where = hereOrThere(app, deviceId);
     const agreed = await app.nav.confirm({
       name: "source-detach",
       title: `Stop collecting ${this.#name(source)} on ${deviceInSentence(app, deviceId)}?`,
       message:
         source.multiDeviceMode === "partitioned"
-          ? "What this computer contributed is deleted. The other computers keep collecting. Your originals are not touched."
+          ? "What it contributed is deleted. The other computers keep collecting. Your originals are not touched."
           : "What it already collected stays in your library. The other computers keep collecting.",
-      action: "Stop collecting there",
+      action: where === "here" ? "Stop Collecting Here" : "Stop Collecting There",
       destructive: true,
     });
     if (!agreed) return false;
     return this.#perform({
       source,
       working: "Stopping…",
-      done: "Stopped there",
-      failure: `Couldn’t stop collecting ${this.#name(source)} there`,
+      done: `Stopped ${where}`,
+      failure: `Couldn’t stop collecting ${this.#name(source)} ${where}`,
       run: ({ id }) =>
         this.#send("DELETE", `/admin/sources/${pathPart(id)}/members/${pathPart(deviceId)}`),
     });
@@ -166,12 +167,12 @@ export class SourceActions extends Model {
           ? [
               {
                 id: "from-scratch",
-                title: "Delete and start over",
+                title: "Delete and Start Over",
                 style: "destructive",
               } as const,
             ]
           : []),
-        { id: "in-place", title: "Update what’s here", style: "suggested" },
+        { id: "in-place", title: "Update What’s Here", style: "suggested" },
       ],
       "source-read-again",
     );

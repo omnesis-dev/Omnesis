@@ -232,6 +232,14 @@ internal static class Focus
         return focused == widget || focused.IsAncestor(widget) ? focused : null;
     }
 
+    /// <summary>Gives a widget the keyboard without making it a stop for the Tab key.</summary>
+    public static void Rest(Gtk.Widget widget)
+    {
+        widget.SetFocusable(true);
+        widget.GrabFocus();
+        widget.SetFocusable(false);
+    }
+
     /// <summary>Takes the keyboard focus once, now or as soon as the widget is on screen.</summary>
     public static void WhenShown(Gtk.Widget widget, Action take)
     {

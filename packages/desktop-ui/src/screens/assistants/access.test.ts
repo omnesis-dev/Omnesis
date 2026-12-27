@@ -42,6 +42,28 @@ describe("the assistants page", () => {
     await open();
     expect(ui.get("level-l1").props.title).toBe("Everyday");
     expect(ui.get("connection-c1").props.title).toBe("Desk helper");
+    expect(ui.get("connection-c1").props.status).toEqual({ kind: "ready", label: "Connected" });
+  });
+
+  it("says in one line each what a level lets out", async () => {
+    await open();
+    expect(ui.get("level-term-l1-answer").props).toMatchObject({
+      title: "Answers",
+      subtitleSpans: [
+        { text: "Reviewed by " },
+        { text: "Balanced", link: "p1" },
+        { text: " · All sources" },
+      ],
+    });
+    expect(ui.get("level-term-l1-direct").props).toMatchObject({
+      title: "Originals",
+      value: "Blocked",
+    });
+  });
+
+  it("does not call a connection connected that nothing ever signed in to", async () => {
+    access({ principals: [connection("c1", "Desk helper", "l1", { credentials: [] })] });
+    await open();
     expect(ui.get("connection-c1").props.status).toBeUndefined();
   });
 
@@ -91,7 +113,9 @@ describe("an access level", () => {
     await type("access-level-name", "Travel");
     expect(ui.get("access-level-save").props.disabled).toBe(true);
     await ui.act("assistant-access-sources");
+    expect(ui.get("level-sources-list").props.title).toMatch(/^0 of \d+ allowed$/);
     await ui.act("assistant-access-sources-notes:one", "change", true);
+    expect(ui.get("level-sources-list").props.title).toMatch(/^1 of \d+ allowed$/);
     app.nav.back();
     await ui.settle();
     await ui.act("access-level-save");
@@ -114,7 +138,56 @@ describe("an access level", () => {
     await open();
     await ui.act("access-level-create");
     await type("access-level-name", "everyday");
-    expect(ui.get("access-level-problem").props.text).toContain("already uses this name");
+    expect(ui.get("access-level-name").props.error).toContain("already uses this name");
+    await type("access-level-name", "Travel");
+    expect(ui.get("access-level-name").props.error).toBeUndefined();
+  });
+
+  it("says what each permission lets out, and asks for sources once for both ways of reading", async () => {
+    await open();
+    await ui.act("access-level-create");
+    expect(ui.get("assistant-access-direct").props).toMatchObject({
+      title: "Read original documents",
+      subtitle: expect.stringContaining("without a privacy check"),
+    });
+    await ui.act("assistant-access-direct", "change", true);
+    expect(ui.find("assistant-access-sources")).toBeDefined();
+    await ui.act("assistant-access-separate-sources", "change", true);
+    expect(ui.find("assistant-access-sources")).toBeUndefined();
+    expect(ui.get("assistant-access-answer-sources").props.title).toBe("For asking questions");
+    expect(ui.get("assistant-access-direct-sources").props.title).toBe("For reading documents");
+    await ui.act("assistant-access-direct-sources");
+    expect(ui.page.props.title).toBe("Which sources for reading documents?");
+  });
+
+  it("chooses where answers may be approved, and what is shown there", async () => {
+    library.on("PATCH", `${LEVELS}/l1`, {});
+    await open();
+    await ui.act("access-level-l1");
+    await ui.act("assistant-access-approval-cards", "change", false);
+    await ui.act("assistant-access-approval-terminal", "change", false);
+    expect(ui.find("assistant-access-approval-show")).toBeUndefined();
+    await ui.act("assistant-access-approval-terminal", "change", true);
+    await ui.act("assistant-access-approval-show", "change", "link");
+    await ui.act("access-level-review");
+    expect(ui.text()).toContain("Questions in the terminal, with a link");
+    await ui.act("access-level-save");
+    expect(library.to("PATCH", `${LEVELS}/l1`)[0]?.body).toMatchObject({
+      rules: [{ agentAppApprovals: { cards: false, terminal: true, show: "link" } }],
+    });
+  });
+
+  it("asks in chat apps and in the terminal alike, with a link when the owner prefers one", async () => {
+    const agentAppApprovals = { cards: true, terminal: true, show: "link" };
+    access({ levels: [level("l1", "Everyday", { rules: [answerRule({ agentAppApprovals })] })] });
+    await open();
+    await ui.act("access-level-l1");
+    expect(ui.get("assistant-access-approval-cards").props.value).toBe(true);
+    expect(ui.get("assistant-access-approval-terminal").props.value).toBe(true);
+    expect(ui.get("assistant-access-approval-show").props).toMatchObject({
+      title: "What to show",
+      value: "link",
+    });
   });
 
   it("saves only what was reviewed, bound to the revision that was opened", async () => {
@@ -181,7 +254,7 @@ describe("an access level", () => {
     await ui.act("assistant-access-sources-notes:one", "change", false);
     app.nav.back();
     await ui.settle();
-    expect(ui.get("access-level-problem").props.text).toContain("Watches need Answer");
+    expect(ui.get("access-level-problem").props.text).toContain("Watches need “Ask questions”");
     await ui.act("assistant-access-watches", "change", "off");
     await ui.act("access-level-review");
     await ui.act("access-level-save");
@@ -218,6 +291,12 @@ describe("an access level", () => {
     expect(shown("notes:one").value).toBe(true);
     expect(shown("old:gone").value).toBe(false);
     expect(shown("old:kept").value).toBe(true);
+    // Neither button is offered once it would change nothing.
+    expect(ui.get("assistant-access-sources-allow-all").props.disabled).toBe(true);
+    await ui.act("assistant-access-sources-block-all");
+    expect(shown("notes:one").value).toBe(false);
+    expect(ui.get("assistant-access-sources-block-all").props.disabled).toBe(true);
+    expect(ui.get("assistant-access-sources-allow-all").props.disabled).toBeFalsy();
   });
 
   it("is deleted only while nothing uses it, after asking", async () => {

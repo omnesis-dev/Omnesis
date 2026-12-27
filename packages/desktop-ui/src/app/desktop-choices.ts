@@ -46,6 +46,9 @@ export async function forgetOpenAtLogin(app: App): Promise<void> {
 
 export async function chooseOpenAtLogin(app: App, enabled: boolean): Promise<void> {
   await app.call("setOpenAtLogin", { enabled });
+  // Chosen before the library first opened, it is not decided again then.
+  const installation = app.session.state?.installationId;
+  if (installation) app.preferences.set(DECIDED, installation);
   await app.readiness.refreshComputer();
   // Some systems let only the owner turn it back on, on their own page.
   if (enabled && app.readiness.opensAtLogin === false)

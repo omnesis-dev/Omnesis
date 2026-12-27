@@ -243,7 +243,7 @@ export class SearchScreen extends Screen {
     const first = firstSource(app, "Add a source, and everything in it can be found here.");
     if (first && !this.#shown && !this.#searching) {
       return ui.page(
-        { title: "Search" },
+        { title: "Search", width: "wide" },
         ui.empty(
           {
             name: "search-no-sources",
@@ -300,9 +300,8 @@ export class SearchScreen extends Screen {
       trailing: [
         ui.button({
           name: "library-search-sources",
-          title: selected.length > 0 ? "Choose Sources" : "All Sources",
-          symbol: selected.length > 0 ? "more" : "filter",
-          iconOnly: selected.length > 0,
+          title: "Sources",
+          symbol: "filter",
           style: "pill",
           tooltip: "Choose which sources to search",
           onActivate: () =>
@@ -321,6 +320,18 @@ export class SearchScreen extends Screen {
             style: "link",
             onActivate: () => this.#clearSources(),
           }),
+        ui.button({
+          name: "library-search-diagnostics",
+          title: "Diagnostics",
+          symbol: "performance",
+          style: "pill",
+          selected: this.#diagnostics,
+          tooltip: "Show how the search was read and why each result ranks where it does",
+          onActivate: () => {
+            this.#diagnostics = !this.#diagnostics;
+            this.changed();
+          },
+        }),
       ],
     });
   }
@@ -473,12 +484,12 @@ export class SearchScreen extends Screen {
         ),
         this.#pictureMatches(shown),
         notices.length > 0 && this.#syntax(),
-        this.#diagnosticsRow(shown),
+        this.#explained(shown),
       ];
     }
     return [
       this.#pictureMatches(shown),
-      this.#diagnosticsRow(shown),
+      this.#explained(shown),
       ui.group(
         {
           key: "results",
@@ -543,43 +554,31 @@ export class SearchScreen extends Screen {
     const { preview } = result;
     const snippet = repeatsTitle(result) ? [] : snippetSpans(result.chunkText ?? "", query);
     const scores = this.#diagnostics ? scoreLine(result.scoreBreakdown) : "";
+    const date = friendlyDate(this.#app.formats, result.sourceCreatedAt);
     const subtitle: Span[] = [
-      { text: [name, result.author].filter(Boolean).join(" · "), tone: "secondary" },
-      ...(snippet.length > 0 ? [{ text: "\n" }, ...snippet] : []),
+      ...(snippet.length > 0 ? [...snippet, { text: "\n" }] : []),
+      { text: [name, date, result.author].filter(Boolean).join(" · "), tone: "tertiary" },
       ...(scores ? [{ text: `\n${scores}`, tone: "tertiary" as const }] : []),
     ];
     return ui.row({
       name: `search-document-${result.documentId}`,
       title: result.title || "Untitled",
       subtitleSpans: subtitle,
-      maxLines: scores ? 5 : 3,
+      maxLines: scores ? 5 : 4,
       icon,
-      value: friendlyDate(this.#app.formats, result.sourceCreatedAt),
       ...(result.imageMatch ? { badge: "Matched by image" } : {}),
-      onActivate: () => openDocument(this.#app, result.documentId),
+      onActivate: () => openDocument(this.#app, result.documentId, result),
       trailing: this.#pictures.thumbnail(preview, result.title, result.imageMatch ? 84 : 64),
     });
   }
 
-  #diagnosticsRow({ answer }: Shown): Children {
-    return [
-      ui.group(
-        { key: "diagnostics" },
-        ui.checkRow({
-          name: "library-search-diagnostics",
-          title: "Show search diagnostics",
-          value: this.#diagnostics,
-          onChange: (value) => {
-            this.#diagnostics = value;
-            this.changed();
-          },
-        }),
-      ),
+  #explained({ answer }: Shown): Children {
+    return (
       this.#diagnostics &&
-        searchDiagnostics(answer, answer.results.length, {
-          formats: this.#app.formats,
-          timeZone: this.#app.hello.timeZone,
-        }),
-    ];
+      searchDiagnostics(answer, answer.results.length, {
+        formats: this.#app.formats,
+        timeZone: this.#app.hello.timeZone,
+      })
+    );
   }
 }

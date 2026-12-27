@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { connect } from "node:net";
 import { App, type AppOptions } from "../app/app.js";
 import {
   LifecycleError,
+  type LibraryConnection,
   type LibraryLocation,
   type Lifecycle,
   type LifecycleInteraction,
@@ -11,6 +13,7 @@ import {
 } from "../app/lifecycle.js";
 import { UiRuntime } from "../runtime/runtime.js";
 import { nodes, type NodeDefinition, type NodeKind } from "../protocol/nodes.js";
+import type { Duplex } from "node:stream";
 import type { Hello, HostCallName } from "../protocol/host.js";
 import type { JsonObject, PatchOperation, ToApplication } from "../protocol/messages.js";
 
@@ -51,6 +54,12 @@ export class FakeLifecycle implements Lifecycle {
     }
     this.place = { ...this.place, path: folder ?? "/srv/home", isDefault: folder === null };
     return Promise.resolve(this.place);
+  }
+
+  /** Reaches a library that answers in the clear on this computer, as every library of a test does. */
+  reach(connection: LibraryConnection): Promise<Duplex> {
+    const { hostname, port } = new URL(connection.capture?.url ?? connection.url);
+    return Promise.resolve(connect(Number(port), hostname));
   }
 
   close(): Promise<void> {

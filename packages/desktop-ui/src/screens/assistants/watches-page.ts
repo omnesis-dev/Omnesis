@@ -554,7 +554,7 @@ export class WatchScreen extends Screen {
                     group: app.formats.date(at),
                     icon: single ? iconOfItem(single) : { symbol: "watch" },
                     status: firingStatus(app, firing, name),
-                    ...(single ? { onActivate: () => openDocument(app, single.id) } : {}),
+                    ...(single ? { onActivate: () => openDocument(app, single.id, single) } : {}),
                   },
                   single &&
                     this.#pictures.draw(single.id, single.title || "Untitled", TIMELINE_PICTURE),
@@ -564,7 +564,7 @@ export class WatchScreen extends Screen {
                         key: document.id,
                         title: document.title || "Untitled",
                         icon: this.#pictures.icon(document.id, iconOfItem(document)),
-                        onActivate: () => openDocument(app, document.id),
+                        onActivate: () => openDocument(app, document.id, document),
                       }),
                     ),
                 );

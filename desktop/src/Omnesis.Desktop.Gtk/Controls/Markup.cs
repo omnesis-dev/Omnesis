@@ -14,10 +14,11 @@ internal static class Markup
     private const char JoinSpace = '\u202f';
 
     /// <param name="colorOf">Looks a colour of the style sheet up in the current appearance.</param>
-    public static string From(IReadOnlyList<Span> spans, Func<string, string> colorOf)
+    /// <param name="highlight">The colour behind highlighted words.</param>
+    public static string From(IReadOnlyList<Span> spans, Func<string, string> colorOf, string highlight = "palette_accent")
     {
         StringBuilder markup = new();
-        foreach (Span span in spans) Append(markup, span, colorOf);
+        foreach (Span span in spans) Append(markup, span, colorOf, highlight);
         return markup.ToString();
     }
 
@@ -44,7 +45,7 @@ internal static class Markup
         return escaped.ToString();
     }
 
-    private static void Append(StringBuilder markup, Span span, Func<string, string> colorOf)
+    private static void Append(StringBuilder markup, Span span, Func<string, string> colorOf, string highlight)
     {
         bool citation = span.Citation == true;
         List<string> attributes = [];
@@ -52,7 +53,7 @@ internal static class Markup
         if (span.Italic == true) attributes.Add("style=\"italic\"");
         if (span.Strike == true) attributes.Add("strikethrough=\"true\"");
         if (span.Code == true) attributes.Add($"font_family=\"monospace\" size=\"92%\" background=\"{colorOf("palette_selected")}\"");
-        if (span.Highlight == true) attributes.Add($"background=\"{colorOf("palette_accent")}\" background_alpha=\"16%\"");
+        if (span.Highlight == true) attributes.Add($"background=\"{colorOf(highlight)}\" background_alpha=\"{(highlight == "palette_accent" ? 16 : 28)}%\"");
         if (citation) attributes.Add($"size=\"70%\" rise=\"3pt\" weight=\"bold\" underline=\"none\" background=\"{colorOf("palette_accent")}\" background_alpha=\"10%\"");
         if (span.Tone is { } tone && Tones.ColorOf(tone) is { } name) attributes.Add($"foreground=\"{colorOf(name)}\"");
 
@@ -101,6 +102,9 @@ internal sealed class SpanLabel
 
     public Gtk.Label Label { get; }
 
+    /// <summary>The style sheet's colour behind highlighted words.</summary>
+    public string HighlightColor { get; init; } = "palette_accent";
+
     public void Show(IReadOnlyList<Span> next)
     {
         spans = next;
@@ -110,7 +114,7 @@ internal sealed class SpanLabel
     /// <summary>Draws the same spans again, in colours that may have changed.</summary>
     public void Refresh()
     {
-        string markup = Markup.From(spans, appearance.ColorOf);
+        string markup = Markup.From(spans, appearance.ColorOf, HighlightColor);
         if (markup == shown) return;
         shown = markup;
         Label.SetMarkup(markup);

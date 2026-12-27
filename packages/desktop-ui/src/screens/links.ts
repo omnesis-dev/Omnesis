@@ -4,7 +4,7 @@
 import { askScreen } from "./ask/index.js";
 import { approvalsScreen } from "./assistants/index.js";
 import { CollectingScreen, ConnectDeviceScreen } from "./devices/index.js";
-import { documentScreen, searchScreen } from "./library/index.js";
+import { documentScreen, searchScreen, type KnownDocument } from "./library/index.js";
 import { notesScreen } from "./notes/index.js";
 import { personScreen } from "./people/index.js";
 import { settingsScreen, type SettingsSection } from "./settings/index.js";
@@ -15,9 +15,9 @@ import type { App } from "../app/app.js";
  * How a page opens something that belongs to another area. Opening an item keeps the page it was
  * opened from behind it; going to a place starts that place.
  */
-/** One document, at one message or other item in it when that is named. */
-export const openDocument = (app: App, id: string, item?: string): void =>
-  app.nav.push(documentScreen(app, id, item));
+/** One document. What the page it is opened from knows of it shows until the document is read. */
+export const openDocument = (app: App, id: string, known?: KnownDocument): void =>
+  app.nav.push(documentScreen(app, id, known));
 export const openPerson = (app: App, id: string): void => app.nav.push(personScreen(app, id));
 export const openSource = (app: App, id: string): void => app.nav.push(sourceScreen(app, id));
 export const openApprovals = (app: App): void => app.nav.push(approvalsScreen(app));

@@ -102,14 +102,14 @@ export const libraryJourneys: readonly Journey[] = [
   },
   {
     id: "note",
-    title: "Tell Omnesis something, find it in the list and delete it",
+    title: "Tell Omnesis something from the keyboard, find it in the list and delete it",
     areas: ["notes"],
     starts: "library",
     async run(stage) {
       const text = "The spare key is in the blue drawer";
       await stage.click("sidebar-place-notes");
       await stage.fill("notes-composer", text);
-      await stage.click("notes-save");
+      await stage.press("ctrl+Return");
       const note = await stage.titled("notes-note-", text);
       await stage.picture("saved");
       await stage.click(note, { part: "menu" });

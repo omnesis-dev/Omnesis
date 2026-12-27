@@ -17,6 +17,8 @@ export { relaunchButton } from "./updates.js";
 export const updatesScreen = (app: App): Screen => new UpdatesScreen(app);
 /** Replacing this computer's library with a saved backup. */
 export const restoreScreen = (app: App): Screen => new RestoreScreen(app, new RestoreFlow(app));
+/** Whether a page is the one that replaces this computer's library with a backup. */
+export const restores = (screen: Screen): boolean => screen instanceof RestoreScreen;
 /** The key that opens backups when this computer's own key is lost. */
 export const recoveryScreen = (app: App): Screen => new RecoveryScreen(app);
 /** Stopping Omnesis here for good, with or without its data. */

@@ -148,8 +148,15 @@ export const icon = shape("Icon", {
   darkBackground: optional(string, "Replaces background on a dark surface."),
   template: optional(boolean, "Draw the image in the surrounding text colour."),
   badge: optional(boolean, "Place the icon on a rounded square."),
+  tile: optional(
+    boolean,
+    "The image is a filled square of its own: draw it at the full size of a badge, with the badge's rounded corners, and nothing behind it.",
+  ),
   tint: optional(iconTint, "Draw the symbol alone in this colour of the palette."),
-  monogram: optional(string, "Initials of a person, in white on a disc of the background colour."),
+  monogram: optional(
+    string,
+    "Initials of a person, in white on a disc of the background colour. With a tint, the number of a step, in that colour on a pale disc of it.",
+  ),
 });
 export type Icon = ShapeOf<(typeof icon)["fields"]>;
 
@@ -178,6 +185,10 @@ export const option = shape("Option", {
   group: optional(string),
   disabled: optional(boolean),
   badge: optional(string),
+  destructive: optional(
+    boolean,
+    "Choosing it leads to a loss: its title is in the danger colour while it is chosen.",
+  ),
 });
 export type Option = ShapeOf<(typeof option)["fields"]>;
 

@@ -32,8 +32,8 @@ export function recordUnexplained(to: (error: unknown) => void): void {
 export function plainFailure(error: unknown, fallback: string): string {
   if (error instanceof OwnerError || error instanceof PasskeyError) return error.message;
   if (error instanceof LibraryRefusal) {
-    if (error.status === 401) return "This computer is no longer signed in to your library.";
-    if (error.status === 403) return "This computer does not have permission to do that.";
+    if (error.status === 401) return "You’re no longer signed in to your library.";
+    if (error.status === 403) return "You don’t have permission to do that here.";
     if (error.status === 429) return "Too many requests. Wait a little before trying again.";
     record(error);
     return fallback;

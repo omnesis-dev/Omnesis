@@ -95,7 +95,14 @@ export class DocumentAccess extends Screen {
   }
 
   render(): UiNode {
-    return ui.page({ title: "Who can read this?", width: "reading" }, this.#content());
+    return ui.page(
+      {
+        title: "Who can read this?",
+        subtitle: "Only you can see this check.",
+        width: "reading",
+      },
+      this.#content(),
+    );
   }
 
   #content(): Children {

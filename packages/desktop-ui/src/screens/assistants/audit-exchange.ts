@@ -37,6 +37,7 @@ import {
   modelText,
   stepText,
   stepTitle,
+  outcomeStatus,
   outcomeTitle,
   sameCitations,
   stepStatus,
@@ -46,7 +47,7 @@ import {
 } from "./audit-wording.js";
 import { revealLinks } from "./held-answer.js";
 import { openPolicy } from "./policy-page.js";
-import { facts, Loaded, OwnerMessage, quoted, Trouble } from "./shared.js";
+import { labelled, Loaded, OwnerMessage, quoted, Trouble } from "./shared.js";
 import { openWatch } from "./watches-page.js";
 import type { App } from "../../app/app.js";
 import type { Citation } from "../../library/approvals.js";
@@ -54,7 +55,8 @@ import type { Citation } from "../../library/approvals.js";
 const CHECKING_MS = 2_000;
 const WAITING_MS = 5_000;
 
-const INSIDE = "Inside your library";
+/** The heading over what happened before anything left, and the band those steps share. */
+const INSIDE = { group: "Your machine", inside: true } as const;
 
 type Clock = (at: number | null | undefined) => string | undefined;
 
@@ -199,7 +201,10 @@ export class ExchangeScreen extends Screen {
     const name = callerName(exchange.externalAgent);
     const shared = exchange.outcome === "shared" || exchange.outcome === "shared_with_reductions";
     const left = shared || story.released !== undefined || story.afterRelease.length > 0;
-    const outside = shared ? "Left your library" : "Released, waiting to be collected";
+    const outside =
+      shared || story.afterRelease.length > 0
+        ? "Left your machine"
+        : "Released, waiting to be collected";
     return ui.timeline(
       { name: "audit-story", label: "What happened to this question" },
       ui.timelineItem(
@@ -207,11 +212,10 @@ export class ExchangeScreen extends Screen {
           key: "asked",
           title: `${name} asked`,
           time: at(story.askedAt),
-          group: "Asked",
           icon: iconOf(app, exchange.externalAgent),
         },
         quoted("audit-question", exchange.question),
-        facts("audit-caller", undefined, [
+        labelled("audit-caller", [
           ["Assistant", exchange.externalAgent.displayName],
           exchange.externalAgent.connectionName
             ? ["Connection", exchange.externalAgent.connectionName]
@@ -234,7 +238,7 @@ export class ExchangeScreen extends Screen {
           },
           this.#released(story.released, shared),
         ),
-      loaded && story.afterRelease.map((event) => this.#recorded(event, at, outside)),
+      loaded && story.afterRelease.map((event) => this.#recorded(event, at, { group: outside })),
     );
   }
 
@@ -267,7 +271,7 @@ export class ExchangeScreen extends Screen {
               ? "Omnesis is writing an answer"
               : "Omnesis wrote an answer",
           time: at(step.event?.createdAt),
-          group: INSIDE,
+          ...INSIDE,
           icon: { symbol: "sparkle" },
           ...(failed
             ? { status: { kind: "failed", label: "Failed" } }
@@ -279,17 +283,21 @@ export class ExchangeScreen extends Screen {
       );
     }
     const failed = checkFailed(exchange);
+    // Without an answer there was nothing to check, or there is nothing to check yet.
+    const checked =
+      !generationFailed(exchange) &&
+      (exchange.outcome !== "checking" || draftOf(exchange) !== undefined);
     return ui.timelineItem(
       {
         key: step.key,
         title: "Privacy check",
         time: at(step.event?.createdAt ?? exchange.resolvedAt),
-        group: INSIDE,
+        ...INSIDE,
         icon: { symbol: "privacy" },
         ...(failed
           ? { status: { kind: "failed", label: "Failed" } }
-          : exchange.outcome === "checking" && draftOf(exchange) !== undefined
-            ? { status: { kind: "working" } }
+          : checked
+            ? { status: outcomeStatus(exchange.outcome) }
             : {}),
       },
       this.#check(step.event, failed),
@@ -426,14 +434,14 @@ export class ExchangeScreen extends Screen {
     return draftAnswer ? draftCitations : undefined;
   }
 
-  #recorded(event: AuditEvent, at: Clock, group: string): UiNode {
+  #recorded(event: AuditEvent, at: Clock, place: { group: string; inside?: true }): UiNode {
     const status = stepStatus(event);
     return ui.timelineItem(
       {
         key: event.id,
         title: stepTitle(event),
         time: at(event.createdAt),
-        group,
+        ...place,
         ...(status ? { status } : {}),
       },
       this.#details(event, true),

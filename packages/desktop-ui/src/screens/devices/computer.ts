@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type UiNode } from "../../runtime/element.js";
+import { numberedCard } from "../numbered.js";
 import { CodePairingScreen } from "./code-pairing.js";
-import { numbered } from "./numbered.js";
 import { DeviceScreen } from "./device-screen.js";
 import type { App } from "../../app/app.js";
 import type { Screen } from "../../app/navigator.js";
@@ -22,8 +22,8 @@ export class ComputerScreen extends DeviceScreen {
     return ui.page(
       { name: "connect-computer", title: "Connect another computer", width: "reading" },
       this.waiting(),
-      numbered([
-        "Install and open Omnesis on the other computer, and choose to sign in.",
+      numberedCard([
+        "Install and open Omnesis on the other computer, and say that you already have a library.",
         "Use the same Omnesis account, and choose whether to collect from that computer.",
         "If a request appears here, check that the codes match before you approve it.",
       ]),

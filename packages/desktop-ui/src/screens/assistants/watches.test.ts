@@ -139,7 +139,10 @@ describe("one watch", () => {
       .all()
       .filter(({ kind, props }) => kind === "row" && String(props.title).startsWith("Photo"))
       .map(({ props }) => (props.icon as { asset?: string }).asset);
-    expect(icons).toEqual([expect.stringContaining("/documents/d2/preview"), undefined]);
+    expect(icons.map((asset) => asset?.includes("/documents/d2/preview") ?? false)).toEqual([
+      true,
+      false,
+    ]);
   });
 
   it("leaves its page once removed, and offers no other way to stop it than a pause", async () => {

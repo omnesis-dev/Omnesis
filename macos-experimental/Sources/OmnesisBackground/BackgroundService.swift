@@ -81,7 +81,13 @@ final class BackgroundService {
             if let captured { try await attachOrigin(captured) }
         }
         guard !closing, preparationGate.accepts(operation) else { throw CancellationError() }
-        control = try DesktopBackgroundControlServer(binding: prepared.2.binding, released: {
+        control = try DesktopBackgroundControlServer(binding: prepared.2.binding, displaced: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, !closing else { return }
+                freezeStarts()
+                DesktopApplicationTermination.request()
+            }
+        }, released: {
             Task { @MainActor in DesktopApplicationTermination.request() }
         }) { [weak self] request, peer, deadline in
             guard let self else { throw DesktopBackgroundLaunchProtocol.Failure.invalidFrame }

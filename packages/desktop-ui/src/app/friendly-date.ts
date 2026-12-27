@@ -55,6 +55,10 @@ export function friendlyDate(
   });
 }
 
+/** "Today, 14:05" inside a sentence. Names of days and months keep their capital. */
+export const midSentence = (date: string): string =>
+  date.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase());
+
 /** A calendar date as text ("2026", "2026-03", "2026-03-14") at the precision it was written in. */
 export function calendarDate(formats: Formats, value: string): string {
   const match = /^(\d{4})(?:-(\d{2}))?(?:-(\d{2}))?$/.exec(value);

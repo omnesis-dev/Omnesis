@@ -947,6 +947,181 @@ test("trigger-kept document counts travel with the restored documents and filter
   }
 });
 
+test("a library whose assistants asked questions keeps their history and ends the open ones", () => {
+  const far = 9_999_999_999_999;
+  target
+    .prepare(
+      "INSERT INTO answer_workflows(id,owner_id,name,created_at,expires_at) VALUES('workflow','fictional-owner','Invented workflow',1,?)",
+    )
+    .run(far);
+  const conversation = target.prepare(
+    "INSERT INTO answer_conversations(id,workflow_id,owner_id,active_task_id,created_at,updated_at) VALUES(?,'workflow','fictional-owner',?,1,1)",
+  );
+  const task = target.prepare(
+    "INSERT INTO answer_tasks(id,workflow_id,conversation_id,owner_id,client_request_id,request_fingerprint,question,status,candidate_answer,approval_id,created_at) VALUES(?,'workflow',?,'fictional-owner',?,'fixture','Invented question?',?,?,?,1)",
+  );
+  for (const [id, status, candidate, approval] of [
+    ["released", "released", null, null],
+    ["running", "running", null, null],
+    ["held", "approval_required", "Invented held answer", "approval"],
+  ] as const) {
+    conversation.run(`conversation-${id}`, status === "released" ? null : id);
+    task.run(id, `conversation-${id}`, `request-${id}`, status, candidate, approval);
+    target
+      .prepare(
+        "INSERT INTO answer_audit_events(id,conversation_id,task_id,owner_id,event_type,display_json,created_at) VALUES(?,?,?,'fictional-owner','request','{}',1)",
+      )
+      .run(`audit-${id}`, `conversation-${id}`, id);
+  }
+  target
+    .prepare(
+      "INSERT INTO answer_releases(id,task_id,owner_id,answer,created_at) VALUES('release','released','fictional-owner','Invented answer',1)",
+    )
+    .run();
+  target
+    .prepare(
+      "INSERT INTO answer_approvals(id,task_id,candidate_digest,candidate_answer,policy_revision,created_at,expires_at) VALUES('approval','held','fixture','Invented held answer','fixture',1,?)",
+    )
+    .run(far);
+  reconcile();
+  const db = result();
+  try {
+    expect(db.pragma("foreign_key_check")).toEqual([]);
+    expect(
+      db.prepare("SELECT id,status,candidate_answer FROM answer_tasks ORDER BY id").all(),
+    ).toEqual([
+      { id: "held", status: "denied", candidate_answer: null },
+      { id: "released", status: "released", candidate_answer: null },
+      { id: "running", status: "failed", candidate_answer: null },
+    ]);
+    expect(db.prepare("SELECT status FROM answer_approvals").pluck().get()).toBe("expired");
+    expect(
+      db
+        .prepare(
+          "SELECT task_id,json_extract(display_json,'$.text') text FROM answer_audit_events WHERE event_type IN ('failed','denied') ORDER BY task_id",
+        )
+        .all(),
+    ).toEqual([
+      { task_id: "held", text: "A backup was restored before the user decided." },
+      { task_id: "running", text: "A backup was restored before this answer completed." },
+    ]);
+    expect(db.prepare("SELECT answer FROM answer_releases").pluck().get()).toBe("Invented answer");
+    expect(
+      db
+        .prepare("SELECT count(*) FROM answer_audit_events WHERE event_type='request'")
+        .pluck()
+        .get(),
+    ).toBe(3);
+    expect(
+      db
+        .prepare("SELECT count(*) FROM answer_conversations WHERE active_task_id IS NOT NULL")
+        .pluck()
+        .get(),
+    ).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+test("a library with fired watches and reviewed claims restores without their finished work", () => {
+  target
+    .prepare(
+      "INSERT INTO answer_workflows(id,owner_id,name,created_at,expires_at) VALUES('workflow','fictional-owner','Invented workflow',1,9999999999999)",
+    )
+    .run();
+  target
+    .prepare(
+      "INSERT INTO subscriptions(id,integration_device_id,owner_id,workflow_id,client_request_id,request_fingerprint,status,created_at,updated_at) VALUES('subscription',?,'fictional-owner','workflow','request-invented','fixture','active',1,1)",
+    )
+    .run(ownerId);
+  target.pragma("foreign_keys = OFF");
+  insertFixture(target, "subscription_revisions", {
+    subscription_id: "subscription",
+    revision: 1,
+    workflow_id: "workflow",
+  });
+  insertFixture(target, "subscription_firings", {
+    id: "firing",
+    subscription_id: "subscription",
+    revision: 1,
+    workflow_id: "workflow",
+    index_event_key: "event",
+    status: "delivered",
+  });
+  insertFixture(target, "subscription_deliveries", {
+    id: "delivery",
+    firing_id: "firing",
+    subscription_id: "subscription",
+    revision: 1,
+    integration_device_id: ownerId,
+    workflow_id: "workflow",
+    status: "delivered",
+  });
+  insertFixture(target, "subscription_firing_outcomes", {
+    firing_id: "firing",
+    delivery_id: "delivery",
+    subscription_id: "subscription",
+    status: "completed",
+  });
+  // One cited document came back with the backup, the other was newer than it.
+  for (const document_id of ["doc-invented", "doc-newer-than-backup"])
+    insertFixture(target, "subscription_firing_evidence", { firing_id: "firing", document_id });
+  source.pragma("foreign_keys = OFF");
+  insertFixture(source, "knowledge_batches", { id: "batch", status: "completed" });
+  insertFixture(source, "knowledge_frontier", {
+    batch_id: "batch",
+    node_id: "node",
+    input_fingerprint: "fixture",
+    status: "changed",
+  });
+  insertFixture(source, "knowledge_claim_outcomes", {
+    batch_id: "batch",
+    node_id: "node",
+    input_fingerprint: "fixture",
+    claim_id: "claim",
+    status: "changed",
+  });
+  reconcile();
+  const db = result();
+  try {
+    expect(db.pragma("foreign_key_check")).toEqual([]);
+    expect(
+      db.prepare("SELECT document_id FROM subscription_firing_evidence").pluck().all(),
+    ).toEqual(["doc-invented"]);
+    expect(db.prepare("SELECT status FROM subscription_firings").pluck().get()).toBe("blocked");
+    for (const table of ["subscription_firing_outcomes", "knowledge_claim_outcomes"])
+      expect(db.prepare(`SELECT count(*) FROM ${table}`).pluck().get()).toBe(0);
+  } finally {
+    db.close();
+  }
+});
+
+/** Insert one row, filling the required columns the case does not care about. */
+function insertFixture(
+  db: EncryptedSqliteDatabase,
+  table: string,
+  values: Record<string, string | number>,
+): void {
+  const required = (
+    db.pragma(`table_info(${table})`) as Array<{
+      name: string;
+      type: string;
+      notnull: number;
+      dflt_value: string | null;
+    }>
+  ).filter((column) => column.notnull === 1 && column.dflt_value === null);
+  const row: Record<string, string | number> = {
+    ...Object.fromEntries(
+      required.map(({ name, type }) => [name, type === "INTEGER" ? 1 : "{}"] as const),
+    ),
+    ...values,
+  };
+  const names = Object.keys(row);
+  db.prepare(
+    `INSERT INTO ${table}(${names.join(",")}) VALUES(${names.map(() => "?").join(",")})`,
+  ).run(...Object.values(row));
+}
+
 test("late foreign-key validation discards every staging file and preserves both encrypted inputs", () => {
   source.pragma("foreign_keys = OFF");
   source

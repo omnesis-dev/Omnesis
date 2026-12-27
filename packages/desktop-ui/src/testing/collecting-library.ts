@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { readyState, StubLibrary } from "./library-stub.js";
+import { HERE, readyState, StubLibrary } from "./library-stub.js";
+import { pictureOf } from "./source-pictures.js";
 import type { LifecycleState } from "../app/lifecycle.js";
 
 type Row = Record<string, unknown>;
 
-/** This computer and another one that collect for the library. */
-export const HERE = "computer-here";
+export { HERE };
+/** Another computer that collects for the library. */
 export const THERE = "computer-there";
 
 export const collectingState: LifecycleState = {
   ...readyState,
   installationId: "installation-1",
-  connection: { ...readyState.connection!, collectorDeviceId: HERE },
 };
 
 /** A library kept on another computer, which this one adds to. */
@@ -49,6 +49,7 @@ export const kind = (id: string, name: string, more: Row = {}): Row => ({
   name,
   description: `Items from ${name}`,
   devices: [{ id: HERE, name: "Desk" }],
+  icon: pictureOf(id),
   ...more,
 });
 

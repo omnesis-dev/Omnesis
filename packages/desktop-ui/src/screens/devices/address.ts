@@ -25,8 +25,19 @@ export type AddressState =
   | { readonly state: "waiting"; readonly message: string }
   | { readonly state: "missing"; readonly message: string };
 
-/** Whether new devices can use the library's secure address, from what its account reports. */
-export function addressState(status: Relay, connection: string, where: string): AddressState {
+/**
+ * Whether new devices can use the library's secure address, from what its account reports.
+ *
+ * @param elsewhere The computer that keeps the library, unless it is this one.
+ */
+export function addressState(
+  status: Relay,
+  connection: string,
+  thisComputer: string,
+  elsewhere?: string,
+): AddressState {
+  const where = elsewhere ?? thisComputer;
+  const review = `Review remote access in Setup${elsewhere === undefined ? "" : ` on ${elsewhere}`}.`;
   const { certificate, tunnel, publicMcp } = status;
   const linked = status.enabled === true && status.account?.linked !== false;
   const direct = new URL(connection);
@@ -47,13 +58,13 @@ export function addressState(status: Relay, connection: string, where: string): 
   if (broken) {
     return {
       state: "missing",
-      message: `Omnesis couldn’t secure the address of ${where}. Review remote access in Setup there.`,
+      message: `Omnesis couldn’t secure the address of ${where}. ${review}`,
     };
   }
   if (!usable && publicMcp?.lastError) {
     return {
       state: "missing",
-      message: `The secure address isn’t responding. Review remote access in Setup on ${where}.`,
+      message: `The secure address isn’t responding. ${review}`,
     };
   }
   if (certificate?.state && !secured) {
@@ -75,7 +86,6 @@ export async function readAddress(app: App, signal: AbortSignal): Promise<Addres
   const { api } = app.library;
   const status = await api.json("GET", "/admin/cloud-relay", relay, { signal });
   const { mode, homeName } = app.session.state ?? {};
-  const where =
-    mode === "joined" ? (homeName ?? "the computer that keeps it") : app.words.thisComputer;
-  return addressState(status, api.connection.url, where);
+  const elsewhere = mode === "joined" ? (homeName ?? "the computer that keeps it") : undefined;
+  return addressState(status, api.connection.url, app.words.thisComputer, elsewhere);
 }
