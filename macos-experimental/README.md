@@ -50,7 +50,8 @@ Answer and Direct can use the same filters or separate ones.
 With an empty library, **Sources → Pick one to start** highlights sources you
 can pair with a QR code, including WhatsApp. On Macs with the Safari extension,
 **Sources → Add a source → Web Pages** offers Safari setup alongside browser
-extension installation and pairing.
+extension installation and pairing. After connecting a new source from the
+catalog, **Done** returns to the page where you opened the catalog.
 
 In **Sources**, **More connections** suggests missing connections. A paired phone
 or browser counts even when offline. The assistant suggestion appears only when

@@ -161,7 +161,8 @@ struct DesktopAddSourcePage: View {
             } else if let source = choice.added.first {
                 DesktopSourceDetailDestination(source: source, health: health, live: live).environment(store)
             } else if let api = store.api {
-                SourceSetupView(flow: store.sourceDraft(choice.descriptor, api: api)).environment(store).id(ObjectIdentifier(api))
+                SourceSetupView(flow: store.sourceDraft(choice.descriptor, api: api), fromCatalog: true)
+                    .environment(store).id(ObjectIdentifier(api))
             }
         }
     }

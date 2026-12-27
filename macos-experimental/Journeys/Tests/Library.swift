@@ -67,9 +67,8 @@ extension Journey {
         try see("source-setup-added", within: Self.work)
         picture("added")
         try click(app.buttons["Done"].firstMatch)
-        // The page to add another one stays in front of the list.
-        try click(app.toolbars.buttons["Back"].firstMatch)
         try see(source)
+        XCTAssertFalse(element("add-source-search").exists)
         picture("sources")
     }
 
