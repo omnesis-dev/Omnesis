@@ -6,6 +6,17 @@ import { SyncError } from "@omnesis/types";
 import { mapImapError } from "./client.js";
 
 describe("mapImapError", () => {
+  it.each(["LIMIT", "UNAVAILABLE", "INUSE"])(
+    "a login turned away with [%s] is tried again and does not ask for the password",
+    (serverResponseCode) => {
+      const error = Object.assign(new Error("Command failed"), {
+        authenticationFailed: true,
+        serverResponseCode,
+      });
+      expect(mapImapError(error)).toMatchObject({ kind: "transient" });
+    },
+  );
+
   it("maps credential rejection without exposing server text", () => {
     const error = Object.assign(new Error("LOGIN failed for account@example.com"), {
       authenticationFailed: true,

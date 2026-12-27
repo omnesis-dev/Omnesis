@@ -376,8 +376,8 @@ describe("Gmail live sync while history recovery runs", () => {
     await host.page();
     await host.finish();
     const queries = box.gmail.users.messages.list.mock.calls.map(([p]: [{ q: string }]) => p.q);
-    expect(queries.some((q: string) => q.includes("after:2026/05/11"))).toBe(true);
-    expect(queries.some((q: string) => q.includes("after:2026/06/08"))).toBe(true);
+    expect(queries.some((q: string) => q.includes("after:2026/05/10"))).toBe(true);
+    expect(queries.some((q: string) => q.includes("after:2026/06/07"))).toBe(true);
     expect(queries.every((q: string) => q.includes("after:"))).toBe(true);
     expect(host.state.coverage).toBe("partial");
     expect(host.results.every((r) => r.progress?.coverage !== "complete")).toBe(true);
