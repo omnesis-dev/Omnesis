@@ -1,5 +1,11 @@
 # @omnesis/watch
 
+## 0.10.6
+
+### Patch Changes
+
+- @omnesis/types@0.10.6
+
 ## 0.10.5
 
 ### Patch Changes

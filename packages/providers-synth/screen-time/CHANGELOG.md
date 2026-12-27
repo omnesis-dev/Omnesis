@@ -1,5 +1,14 @@
 # @omnesis/provider-screen-time-synth
 
+## 0.10.6
+
+### Patch Changes
+
+- @omnesis/core@0.10.6
+  - @omnesis/providers-synth-common@0.10.6
+  - @omnesis/provider-screen-time@0.10.6
+  - @omnesis/source-sdk@0.10.6
+
 ## 0.10.5
 
 ### Patch Changes
