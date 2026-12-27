@@ -1,6 +1,0 @@
-{
-  "journeys": ["lifecycle"],
-  "notNeeded": {
-    "macos": "RestoreBackupView.swift keeps its progress in the footer of the sheet, outside the part that scrolls, so it is always in view."
-  }
-}
