@@ -140,6 +140,8 @@ export class HttpCompleter implements CompleteCapability {
   private readonly modelControls?: ModelControls;
   private readonly modelBehavior?: ModelBehaviorValues;
   private readonly protocol: ReasoningWireProtocol;
+  /** The server refused a request only because it asked for no thinking. */
+  private refusesWithoutThinking = false;
 
   constructor(opts: {
     baseUrl: string;
@@ -192,11 +194,16 @@ export class HttpCompleter implements CompleteCapability {
     if (this.protocol === "responses") {
       return this.completeViaResponses(responsesInput(prompt, images), maxTokens, opts?.signal);
     }
-    const reasoningFields = modelReasoningRequestFields(
+    let reasoningFields = modelReasoningRequestFields(
       this.modelControls,
       this.modelBehavior,
       "chat-completions",
     );
+    const withoutThinking =
+      opts?.withoutThinking === true &&
+      !this.refusesWithoutThinking &&
+      Object.keys(reasoningFields).length === 0;
+    if (withoutThinking) reasoningFields = { reasoning_effort: "none" };
 
     // Preferred shape — accepted by the vast majority of chat models.
     const primary: Record<string, unknown> = {
@@ -214,6 +221,15 @@ export class HttpCompleter implements CompleteCapability {
     const reasoningBudget = Math.max(maxTokens, REASONING_RETRY_TOKENS);
 
     let res = await this.post(primary, opts?.signal);
+
+    // Servers that do not know the field, and models that always think, refuse it.
+    if (withoutThinking && (res.status === 400 || res.status === 422)) {
+      reasoningFields = {};
+      delete primary.reasoning_effort;
+      await res.body?.cancel().catch(() => {});
+      res = await this.post(primary, opts?.signal);
+      if (res.ok) this.refusesWithoutThinking = true;
+    }
 
     // Reasoning models (OpenAI o-series, GPT-5, …) reject `max_tokens` and a
     // non-default `temperature` with a 400. Retry once with the shape they

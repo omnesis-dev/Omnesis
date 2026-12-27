@@ -84,6 +84,8 @@
     "test:e2e:portal": "node scripts/run-check.mjs portal",
     "briefs:backtest": "tsx evals/briefs/src/backtest/run.ts",
     "eval:watch": "tsx evals/watch/run.ts",
+    "caption-eval": "tsx evals/image-captions/src/run.ts",
+    "caption-eval:search": "tsx evals/image-captions/src/search.ts",
     "search-eval:prepare": "tsx evals/search/src/prepare.ts",
     "search-eval:run": "tsx evals/search/src/run.ts",
     "search-eval:report": "tsx evals/search/src/report.ts",
