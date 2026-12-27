@@ -355,6 +355,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.click("connect-device-ios");
       await stage.see("passkey-message", WORK_MS);
       await stage.picture("asks");
+      await elsewhere.ignoreConfirmation();
       await stage.click("passkey-cancel");
       await stage.read(/^Your passkey is needed for this change\. Nothing was changed\.$/u);
       await stage.gone("phone-pairing-qr");

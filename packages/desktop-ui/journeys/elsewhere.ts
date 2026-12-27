@@ -34,6 +34,8 @@ export interface Elsewhere {
   interrupt(meanwhile: () => Promise<void>): Promise<void>;
   /** The owner makes their passkey the key to changes of the library on the other computer. */
   protect(): Promise<void>;
+  /** Leaves the page the application opened to ask for the passkey, without confirming there. */
+  ignoreConfirmation(): Promise<void>;
   /** Confirms a change with the passkey on the page the application opened. */
   confirm(): Promise<void>;
   /** Resolves once the page the application opened shows the owner's account with that library in it. */
