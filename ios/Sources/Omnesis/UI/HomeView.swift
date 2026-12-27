@@ -384,7 +384,10 @@ struct HomeView: View {
                     settingsDestination = store.statusSnapshot?.modelHealth?.needsAttention == true
                         ? .models(initialRole: nil) : .root
                 },
-                onSelectDestination: closeCapture,
+                onSelectDestination: {
+                    store.homeDestinationChosen()
+                    closeCapture()
+                },
                 onOpenApproval: openApproval
             )
         } content: {
