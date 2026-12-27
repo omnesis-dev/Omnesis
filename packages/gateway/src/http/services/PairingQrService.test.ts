@@ -1493,6 +1493,15 @@ describe("the address Tailscale publishes from the gateway's computer", () => {
     expect(plan.addresses.find((a) => a.host === "172.18.0.2")?.usable).toBe(false);
   });
 
+  it("names a refused host once when the page is open at another of its ports", async () => {
+    const { addresses } = await service("ios", {
+      serveOrigin: async () => null,
+    }).pairingAddresses({ ...input, requestHost: "100.101.102.103", requestPort: "8443" });
+    const listed = addresses.filter((a) => a.host === "100.101.102.103");
+    expect(listed).toHaveLength(1);
+    expect(listed[0]?.usable).toBe(false);
+  });
+
   describe("for a browser extension", () => {
     const declared = "https://omnesis.example.com";
     const relay = { origin: "https://gw-fictional.relay.example.net", ready: true };
@@ -1513,6 +1522,28 @@ describe("the address Tailscale publishes from the gateway's computer", () => {
       expect(await pairing.browserTrustedOrigins(input, refusing)).toContain(relay.origin);
       const atRelay = { requestHost: new URL(relay.origin).hostname, requestPort: "443" };
       expect((await pairing.browserTrustedOrigins(atRelay, refusing))[0]).toBe(relay.origin);
+    });
+
+    it("is sent first to the trusted address its owner has open", async () => {
+      const pairing = service("browser", {}, [declared]);
+      const atServe = { requestHost: name, requestPort: "8443" };
+      const atDeclared = { requestHost: new URL(declared).hostname, requestPort: "443" };
+      expect((await pairing.browserTrustedOrigins(atServe, refusing))[0]).toBe(serve);
+      expect((await pairing.browserTrustedOrigins(atDeclared, refusing))[0]).toBe(declared);
+    });
+
+    it("is told why each other address fails: the container's own, or the certificate", async () => {
+      const { addresses } = await service("browser", {
+        inContainer: true,
+        hostNames: ["192.168.1.20"],
+        identities: [{ address: "172.18.0.2", label: "LAN", kind: "lan", offLan: false }],
+      }).pairingAddresses({ ...input, browser: refusing });
+      const reasonAt = (host: string) => {
+        const found = addresses.find((a) => a.host === host);
+        return found && !found.usable ? found.reason : undefined;
+      };
+      expect(reasonAt("172.18.0.2")).toMatch(/container/iu);
+      expect(reasonAt("192.168.1.20")).toMatch(/certificate/iu);
     });
 
     it("is not sent to a declared address that presents the gateway's own certificate", async () => {
