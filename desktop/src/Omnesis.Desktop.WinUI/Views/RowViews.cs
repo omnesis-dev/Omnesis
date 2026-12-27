@@ -508,7 +508,7 @@ internal static class OptionContent
         IconImage icon = chosen is null ? new(kit.Assets, 14, 28, tile: true) : new(kit.Assets, 16, 20);
         icon.Show(option.Icon);
         StackPanel words = new() { VerticalAlignment = VerticalAlignment.Center };
-        words.Children.Add(new TextBlock { Text = option.Title, TextWrapping = TextWrapping.WrapWholeWords });
+        words.Children.Add(new TextBlock { Text = option.Title, TextWrapping = TextWrapping.Wrap });
         if (option.Detail is not null)
         {
             TextBlock detail = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);

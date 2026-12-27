@@ -15,8 +15,8 @@ internal sealed partial class RowCard : SettingsCard
     private const int IconSize = 28;
     private const double LineHeight = 52;
     private readonly IconImage icon;
-    private readonly TextBlock title = new() { TextWrapping = TextWrapping.WrapWholeWords };
-    private readonly TextBlock subtitle = new() { TextWrapping = TextWrapping.WrapWholeWords, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock title = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock subtitle = new() { TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StatusMark sign = new(showsLabel: false);
     private readonly ProgressBar progress = new() { Maximum = 1, Margin = new Thickness(0, 6, 0, 2) };
     private bool hasIcon;

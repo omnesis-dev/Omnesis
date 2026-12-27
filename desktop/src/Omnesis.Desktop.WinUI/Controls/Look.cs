@@ -78,7 +78,7 @@ internal static class Look
     {
         TextBlock text = new()
         {
-            TextWrapping = wrap ? TextWrapping.WrapWholeWords : TextWrapping.NoWrap,
+            TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap,
             TextTrimming = wrap && maxLines == 0 ? TextTrimming.None : TextTrimming.CharacterEllipsis,
             MaxLines = maxLines,
         };

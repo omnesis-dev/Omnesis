@@ -1,0 +1,6 @@
+{
+  "journeys": ["desktop-controls"],
+  "notNeeded": {
+    "gtk": "Its labels already break a long word (Pango WordChar), and the column beside an answer is never narrower than 280 pixels, so the title keeps its room beside the time."
+  }
+}
