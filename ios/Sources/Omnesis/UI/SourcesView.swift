@@ -28,7 +28,10 @@ struct SourcesView: View {
 
     var body: some View {
         NavigationStack {
-            content
+            // The stack keeps one identity while `content` switches layouts. Without it each switch starts `.task`
+            // again, and behind a pushed screen, where SwiftUI cancels it at once, the cancelled read switches the
+            // layout back and the two repeat for as long as the screen is covered.
+            ZStack { content }
                 .background(Theme.bgPrimary.ignoresSafeArea())
                 .navigationTitle("Sources")
                 .navigationBarTitleDisplayMode(.inline)
@@ -52,6 +55,7 @@ struct SourcesView: View {
                 }
                 .task {
                     if store.sources.isEmpty, store.internalSources.isEmpty { await store.refreshSources() }
+                    guard !Task.isCancelled else { return }
                     await store.refreshGatewayStats()
                 }
         }
