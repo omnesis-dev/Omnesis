@@ -375,7 +375,10 @@ final class PictureWireTests: XCTestCase {
     }
 
     private func passes(_ json: String) throws -> [SourceContentPass] {
-        let row = #"{"id":"drive:maya","type":"drive","accountId":"maya","deviceId":"dev_mac","config":{},"enabled":true,"createdAt":1,"updatedAt":1,"contentPasses":\#(json)}"#
+        let row = #"""
+        {"id":"drive:maya","type":"drive","accountId":"maya","deviceId":"dev_mac","config":{},
+         "enabled":true,"createdAt":1,"updatedAt":1,"contentPasses":\#(json)}
+        """#
         return try JSONDecoder().decode(SourceRecord.self, from: Data(row.utf8)).contentPasses
     }
 
