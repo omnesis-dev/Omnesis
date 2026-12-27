@@ -49,7 +49,7 @@ final class ShareJourneyTests: XCTestCase {
         guard config.gatewayURL.host == "localhost" else { throw JourneyGatewayError.missingConfiguration }
         let gateway = JourneyGateway(url: config.gatewayURL, token: config.apiToken, fingerprint: config.tlsFingerprint.lowercased())
         func history() throws -> [[String: Any]] {
-            try XCTUnwrap(gateway.request("GET", "/notes/history", body: nil)["entries"] as? [[String: Any]])
+            try XCTUnwrap(gateway.read("/notes/history")["entries"] as? [[String: Any]])
         }
         func receipt(for annotation: String) async throws -> [String: Any] {
             let notes = try history().filter { $0["text"] as? String == annotation }
@@ -59,10 +59,10 @@ final class ShareJourneyTests: XCTestCase {
             XCTAssertEqual(note["deviceId"] as? String, config.deviceId)
             let id = try XCTUnwrap(note["id"] as? String)
             let path = "/notes/share/" + id
-            var receipt = try gateway.request("GET", path, body: nil)
+            var receipt = try gateway.read(path)
             for _ in 0 ..< 120 where receipt["status"] as? String == "pending" {
                 try await Task.sleep(for: .milliseconds(250))
-                receipt = try gateway.request("GET", path, body: nil)
+                receipt = try gateway.read(path)
             }
             XCTAssertNotEqual(receipt["status"] as? String, "pending")
             let items = try XCTUnwrap(receipt["items"] as? [[String: Any]])

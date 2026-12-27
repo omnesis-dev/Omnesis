@@ -224,41 +224,32 @@ struct JourneyGateway {
         try request("POST", path, body: body)
     }
 
-    /// The simulator can stall before the first TLS handshake for over a minute.
-    /// Probe only the pinned health endpoint. Never replay a setup mutation.
-    func waitForTransport() throws {
-        let started = Date()
-        try Self.probeTransport {
-            _ = try request("GET", "/health", body: nil, authorized: false, timeout: 15)
-        }
-        let waited = Date().timeIntervalSince(started)
-        if waited >= 1 {
-            NSLog("[live-e2e] UI transport ready after %.1fs", waited)
+    /// A loaded simulator can withhold TLS completions for over a minute, even
+    /// after earlier requests succeeded. Only the live fixture's reads may retry.
+    func read(_ path: String) throws -> [String: Any] {
+        try Self.readWithTimeoutRecovery(path) {
+            try request("GET", path, body: nil)
         }
     }
 
-    /// Match the live transport suites' four-minute budget. A withheld completion
-    /// can trip the semaphore even before URLSession reports its own timeout.
-    static func probeTransport(_ probe: () throws -> Void) throws {
-        for _ in 0 ..< 16 {
+    static func readWithTimeoutRecovery(_ path: String, _ read: () throws -> [String: Any]) throws -> [String: Any] {
+        for _ in 0 ..< 4 {
             do {
-                try probe()
-                return
+                return try read()
             } catch JourneyGatewayError.timedOut {
                 continue
             } catch let error as URLError where error.code == .timedOut {
                 continue
             }
         }
-        throw JourneyGatewayError.timedOut("/health")
+        throw JourneyGatewayError.timedOut(path)
     }
 
     func request(
         _ method: String,
         _ path: String,
         body: [String: Any]?,
-        authorized: Bool = true,
-        timeout: TimeInterval = 45
+        authorized: Bool = true
     ) throws
         -> [String: Any] {
         guard let endpoint = URL(string: path, relativeTo: url) else {
@@ -266,7 +257,7 @@ struct JourneyGateway {
         }
         var request = URLRequest(url: endpoint)
         request.httpMethod = method
-        request.timeoutInterval = min(30, timeout)
+        request.timeoutInterval = 30
         if authorized {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -291,7 +282,7 @@ struct JourneyGateway {
             }
             done.signal()
         }.resume()
-        guard done.wait(timeout: .now() + timeout) == .success, let outcome else {
+        guard done.wait(timeout: .now() + 45) == .success, let outcome else {
             throw JourneyGatewayError.timedOut(path)
         }
         let (data, response) = try outcome.get()

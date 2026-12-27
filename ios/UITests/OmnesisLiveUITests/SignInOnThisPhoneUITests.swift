@@ -35,7 +35,6 @@ final class SignInOnThisPhoneUITests: XCTestCase {
         }
         let config = try JSONDecoder().decode(Config.self, from: data)
         gateway = JourneyGateway(url: config.gatewayURL, token: config.apiToken, fingerprint: config.tlsFingerprint)
-        try gateway.waitForTransport()
         try removeSource()
         app = XCUIApplication()
         app.launchEnvironment["DEMO_PLAIN_GLASS"] = "1"
@@ -223,7 +222,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     /// Closes the decisions that wait for the owner. The app opens them by
     /// itself once it is in front, over whatever is being tapped by then.
     private func putOffDecisions() {
-        let waiting = try? gateway.request("GET", "/admin/watch/pending-decisions", body: nil)["total"] as? Int
+        let waiting = try? gateway.read("/admin/watch/pending-decisions")["total"] as? Int
         let close = app.buttons["Close"]
         for index in 0 ..< (waiting ?? 0) {
             guard close.waitForExistence(timeout: index == 0 ? Self.patience : 10) else { return }
@@ -331,7 +330,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     // MARK: - The gateway and the provider
 
     private func hasSource() throws -> Bool {
-        let items = try gateway.request("GET", "/admin/sources", body: nil)["items"] as? [[String: Any]] ?? []
+        let items = try gateway.read("/admin/sources")["items"] as? [[String: Any]] ?? []
         return items.contains { $0["id"] as? String == Self.sourceId }
     }
 
@@ -349,7 +348,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
 
     /// The question of the sign-in that is open now.
     private func openChallenge() throws -> [String: Any] {
-        let reply = try gateway.request("GET", "/admin/auth-flows", body: nil)
+        let reply = try gateway.read("/admin/auth-flows")
         let flows = (reply["items"] ?? reply["flows"]) as? [[String: Any]] ?? []
         let open = flows.filter { !["completed", "error"].contains($0["state"] as? String) }
         let pending = open.compactMap { $0["pendingChallenge"] as? [String: Any] }
