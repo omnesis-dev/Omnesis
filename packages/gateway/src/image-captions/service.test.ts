@@ -553,7 +553,7 @@ describe("a backend that fails", () => {
     await quiet();
     expect(model.calls).toHaveLength(0);
     // Two failures in a row are reported; the first alone is not.
-    (service as unknown as { wake(): void }).wake();
+    pauseOver();
     await reaches("unavailable");
     expect(service.status().reason).toMatch(/low on storage/);
     diskFull = false;

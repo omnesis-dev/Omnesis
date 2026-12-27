@@ -140,8 +140,8 @@ export class HttpCompleter implements CompleteCapability {
   private readonly modelControls?: ModelControls;
   private readonly modelBehavior?: ModelBehaviorValues;
   private readonly protocol: ReasoningWireProtocol;
-  /** The server refused a request only because it asked for no thinking. */
-  private refusesWithoutThinking = false;
+  /** Whether the server takes a request that asks for no thinking, once one has told. */
+  private takesWithoutThinking: boolean | undefined;
 
   constructor(opts: {
     baseUrl: string;
@@ -201,7 +201,7 @@ export class HttpCompleter implements CompleteCapability {
     );
     const withoutThinking =
       opts?.withoutThinking === true &&
-      !this.refusesWithoutThinking &&
+      this.takesWithoutThinking !== false &&
       Object.keys(reasoningFields).length === 0;
     if (withoutThinking) reasoningFields = { reasoning_effort: "none" };
 
@@ -223,12 +223,19 @@ export class HttpCompleter implements CompleteCapability {
     let res = await this.post(primary, opts?.signal);
 
     // Servers that do not know the field, and models that always think, refuse it.
-    if (withoutThinking && (res.status === 400 || res.status === 422)) {
+    // From one that took it before, a refusal is about something else.
+    if (withoutThinking && res.ok) {
+      this.takesWithoutThinking = true;
+    } else if (
+      withoutThinking &&
+      this.takesWithoutThinking === undefined &&
+      (res.status === 400 || res.status === 422)
+    ) {
       reasoningFields = {};
       delete primary.reasoning_effort;
       await res.body?.cancel().catch(() => {});
       res = await this.post(primary, opts?.signal);
-      if (res.ok) this.refusesWithoutThinking = true;
+      if (res.ok) this.takesWithoutThinking = false;
     }
 
     // Reasoning models (OpenAI o-series, GPT-5, …) reject `max_tokens` and a

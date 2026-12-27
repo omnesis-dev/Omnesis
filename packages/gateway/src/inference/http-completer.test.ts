@@ -425,6 +425,16 @@ describe("HttpCompleter.complete — withoutThinking", () => {
     },
   );
 
+  it("sends a later refusal once from a server that took it before", async () => {
+    let refuses = false;
+    const bodies = answering(() => (refuses ? 422 : 200));
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    await completer.complete("query", quiet);
+    refuses = true;
+    await expect(completer.complete("query", quiet)).rejects.toThrow();
+    expect(bodies.map((body) => body.reasoning_effort)).toEqual(["none", "none"]);
+  });
+
   it("still reaches a model that takes neither that nor max_tokens", async () => {
     const bodies = answering((body) => ("max_tokens" in body ? 400 : 200));
     const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
