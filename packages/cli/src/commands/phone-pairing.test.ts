@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { phonePairingLines, showPhonePairing } from "./phone-pairing.js";
+import { phonePairingLines, showPhonePairing, urlForOtherMachine } from "./phone-pairing.js";
 import type { PairingAddressPlan } from "@omnesis/core";
 
 vi.mock("qrcode-terminal", () => ({ default: { generate: vi.fn() } }));
@@ -270,5 +270,39 @@ describe("showPhonePairing", () => {
     ).resolves.toBe(local.gatewayUrl);
     expect(body(request, 1)).toMatchObject({ gatewayUrl: local.gatewayUrl, trustMode: "auto" });
     expect(plain(output)).toContain("legacy-payload");
+  });
+});
+
+describe("urlForOtherMachine", () => {
+  beforeEach(() => vi.stubEnv("OMNESIS_TOKEN", `omn_${"a".repeat(32)}`));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const plan = (recommendedUrl: string | null): Response =>
+    Response.json({ platform: null, addresses: [], recommendedUrl, awayFromHome: null });
+
+  it.each(["https://localhost:7600", "https://127.0.0.1:7600", "https://[::1]:7600"])(
+    "replaces %s, which names nothing on another machine, with the gateway's recommendation",
+    async (cliUrl) => {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(plan(trustedName.gatewayUrl)));
+      expect(await urlForOtherMachine("ABCDEF0123", cliUrl)).toBe(trustedName.gatewayUrl);
+    },
+  );
+
+  it("keeps an address other machines can use without asking", async () => {
+    const request = vi.fn();
+    vi.stubGlobal("fetch", request);
+    expect(await urlForOtherMachine("ABCDEF0123", local.gatewayUrl)).toBe(local.gatewayUrl);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it("keeps its own address when the gateway recommends none or cannot say", async () => {
+    const own = "https://localhost:7600";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(plan(null)));
+    expect(await urlForOtherMachine("ABCDEF0123", own)).toBe(own);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    expect(await urlForOtherMachine("ABCDEF0123", own)).toBe(own);
   });
 });

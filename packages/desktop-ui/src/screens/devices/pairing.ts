@@ -17,7 +17,12 @@ const ADDRESS_MS = 5_000;
 const DEVICES_MS = 2_000;
 const SECOND_MS = 1_000;
 
-const pending = z.object({ pairingCode: z.string(), expiresAt: z.number() });
+const pending = z.object({
+  pairingCode: z.string(),
+  expiresAt: z.number(),
+  // On a browser's code: the address its extension can use, when the library knows one.
+  browserCertificate: z.looseObject({ gatewayUrl: z.string().nullish() }).nullish(),
+});
 const plan = z.object({
   addresses: z.array(
     // Only an address with a role of its own, such as the relay's, names a kind.
@@ -159,13 +164,16 @@ export class DevicePairing extends Model {
     };
     const send = (headers: Readonly<Record<string, string>>) =>
       api.json(change.method, change.path, pending, { body: change.body, headers });
-    const { pairingCode, expiresAt } = renewal
+    const { pairingCode, expiresAt, browserCertificate } = renewal
       ? await send({})
       : await withPasskey(api, change, passkeyPrompt(this.#app), send);
     this.#issued = pairingCode;
     if (signal.aborted) this.#withdraw();
     signal.throwIfAborted();
-    if (!scanned) return { code: pairingCode, expiresAt, address, modules: undefined };
+    if (!scanned) {
+      const entered = browserCertificate?.gatewayUrl ?? address;
+      return { code: pairingCode, expiresAt, address: entered, modules: undefined };
+    }
     const { addresses } = await api.json("POST", "/admin/devices/pair-addresses", plan, {
       body: { pairingCode },
       signal,

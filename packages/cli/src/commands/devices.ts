@@ -81,7 +81,7 @@ import {
   GATEWAY_REQUEST_URL,
 } from "../utils.js";
 import { forgetDeviceFromCli } from "./device-forget.js";
-import { showPhonePairing } from "./phone-pairing.js";
+import { showPhonePairing, urlForOtherMachine } from "./phone-pairing.js";
 
 export interface DeviceCorpusCredential {
   credentialLabel?: string;
@@ -799,7 +799,7 @@ const devicesPairCommand = defineCommand({
       for (const line of pairInstructionLines(
         kind,
         result.pairingCode,
-        GATEWAY_URL,
+        await instructionUrl(kind, result),
         result.browserCertificate,
       )) {
         console.log(line);
@@ -1976,7 +1976,7 @@ const devicesRepairCommand = defineCommand({
             pairingCode: result.pairingCode,
             gatewayUrlFlag,
           })
-        : (gatewayUrlFlag ?? GATEWAY_URL);
+        : (gatewayUrlFlag ?? (await instructionUrl(dev.kind, result)));
 
     for (const line of repairInstructionLines(
       dev.kind,
@@ -2294,6 +2294,15 @@ function integrationRedeemLines(code: string, gatewayUrl: string): string[] {
   ];
 }
 
+/** The gateway address to print for a code that no phone scans. */
+async function instructionUrl(
+  kind: DeviceKind,
+  minted: { pairingCode: string; browserCertificate?: BrowserCertificateVerdict },
+): Promise<string> {
+  if (kind === "browser") return minted.browserCertificate?.gatewayUrl ?? GATEWAY_URL;
+  return urlForOtherMachine(minted.pairingCode, GATEWAY_URL);
+}
+
 export function pairInstructionLines(
   kind: DeviceKind,
   code: string,
@@ -2389,7 +2398,9 @@ export interface BrowserCertificateVerdict {
   title: string | null;
   message: string | null;
   remedy: string | null;
-  docsUrl: string;
+  /** The address to enter in the extension, when the gateway knows one Chrome trusts. */
+  gatewayUrl?: string | null;
+  docsUrl: string | null;
 }
 
 const BROWSER_EXTENSION_DOCS_URL = "https://omnesis.dev/docs/setup#browser-extension";
@@ -2427,9 +2438,11 @@ export function browserCertificateLines(verdict: BrowserCertificateVerdict | und
       ...(verdict.title ? [`${c.yellow}${c.bold}Note: ${verdict.title}.${c.reset}`] : []),
       ...(verdict.message ? [`${c.yellow}${verdict.message}${c.reset}`] : []),
       ...(verdict.remedy ? [`${c.dim}${verdict.remedy}${c.reset}`] : []),
-      `${c.dim}See ${docs}${c.reset}`,
+      ...(verdict.docsUrl ? [`${c.dim}See ${verdict.docsUrl}${c.reset}`] : []),
     ];
   }
+  // The address printed above is already one the certificate covers.
+  if (verdict.gatewayUrl) return [];
   const names = verdict.names.length > 0 ? ` (${verdict.names.join(", ")})` : "";
   return [
     `${c.dim}Enter the gateway URL by a name the certificate covers${names}: ${docs}${c.reset}`,

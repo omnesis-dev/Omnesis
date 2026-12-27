@@ -341,8 +341,10 @@
         </div>
         <p>
           The self-signed certificate is fine for the CLI and the phone apps. Browsers are the
-          reason to replace it: the portal shows a warning, and the
-          <a href="#browser-extension">browser extension</a> cannot pair through it at all.
+          reason to replace it: where they meet it, the portal shows a warning, and the
+          <a href="#browser-extension">browser extension</a> cannot pair at all. They do not meet it
+          at the gateway's Omnesis address or at an address Tailscale serves, which have a trusted
+          certificate of their own.
         </p>
         <p>
           Agents are the other reason. OpenClaw and Hermes pin the gateway's fingerprint and connect
@@ -756,17 +758,21 @@
             device.
           </li>
           <li>
-            Enable MagicDNS and HTTPS certificates for the tailnet. On a native gateway, run
-            <code>omnesis tls provision</code> (see <a href="#certificates">Certificates</a>). For a
+            Enable MagicDNS and HTTPS certificates for the tailnet. Then give the gateway a
+            Tailscale address with a trusted certificate, in one of two ways. If
+            <a href="#tailscale-on-this-computer">Tailscale on this computer</a> already serves the
+            gateway, it has one and there is nothing more to do. Otherwise, on a native gateway, run
+            <code>omnesis tls provision</code> (see <a href="#certificates">Certificates</a>); for a
             Docker gateway, run the installer again on the host, which issues the certificate there
             (see <a href="install#docker-tls">TLS in Docker</a>).
           </li>
           <li>
             Pair the phone from <strong>Settings → Devices → Pair device</strong> in the portal, or
-            with <code>omnesis devices pair --kind ios</code> (or <code>--kind android</code>). With
-            the certificate in place, the QR code carries the gateway's Tailscale name, and the
-            portal and the CLI say that it works at home and away. An iPhone is never given the
-            Tailscale IP: iOS refuses the gateway's certificate there.
+            with <code>omnesis devices pair --kind ios</code> (or <code>--kind android</code>). The
+            QR code carries the gateway's Tailscale name, and the portal and the CLI say that it
+            works at home and away while Tailscale is connected on the phone. Addresses on your home
+            network stay on the list. An iPhone is never given the Tailscale IP: iOS refuses the
+            gateway's certificate there.
           </li>
           <li>
             Turn off Wi-Fi on the phone and open Omnesis to check that it reaches the gateway over
@@ -776,8 +782,9 @@
         </ol>
         <p>
           A phone already paired with a LAN address pairs again with the Tailscale name. So does a
-          phone paired by the self-signed certificate's fingerprint: the Tailscale certificate
-          replaces it, and <code>omnesis tls provision</code> lists the paired phones when it does.
+          phone paired by the self-signed certificate's fingerprint once
+          <code>omnesis tls provision</code> replaces that certificate; the command lists the paired
+          phones when it does.
         </p>
 
         <h3 id="public-domain">From the Internet</h3>
@@ -1311,8 +1318,10 @@ omnesis.example.com {
         </p>
         <div class="callout warn">
           <p>
-            The extension needs a certificate the browser trusts: the public certificate on its
-            Omnesis address, Tailscale or mkcert, from
+            The extension needs an address with a certificate the browser trusts: the gateway's
+            Omnesis address, one
+            <a href="#tailscale-on-this-computer">Tailscale on this computer</a> serves, or one
+            covered by a Tailscale or mkcert certificate from
             <a href="#certificates">Certificates</a>. Its background worker cannot click through a
             certificate warning the way a tab can, so against the self-signed certificate, pairing
             and uploads fail; the popup reports the gateway as unreachable and keeps captures
@@ -1341,19 +1350,21 @@ omnesis.example.com {
           </div>
         </div>
         <p>
-          The code comes with the gateway's verdict on the certificate the extension will meet at
-          the address you minted it from. The gateway's Omnesis address and its Tailscale addresses
-          have a trusted certificate even while its own is self-signed; minted from another address,
-          the code comes with a note naming the one to enter. With no trusted address and a
-          self-signed, expired or not-yet-valid certificate, the CLI, the portal and the phone apps
-          show a warning that the extension cannot connect, with the fix: re-run the installer on
-          the gateway host with Tailscale up, or run <code>omnesis tls provision</code> there on a
-          native install. A mkcert certificate gets a note that only browsers on machines trusting
-          its authority can connect, and a certificate you supplied a note that Chrome must trust
-          its issuer. The code is issued either way. With <code>--json</code>, the record's
+          The code comes with the address to enter: one the gateway knows a browser trusts. That is
+          the address you made the code from when it is such an address, and otherwise its Omnesis
+          address or a Tailscale one, even while the gateway's own certificate is self-signed. A
+          Tailscale address opens only on a computer connected to your Tailscale network. When the
+          gateway has no address a browser trusts and its own certificate is self-signed, expired or
+          not yet valid, the CLI, the portal and the phone apps warn that the extension cannot
+          connect, with the fix: re-run the installer on the gateway host with Tailscale up, or run
+          <code>omnesis tls provision</code> there on a native install. A mkcert certificate gets a
+          note that only browsers on machines trusting its authority can connect, and a certificate
+          you supplied a note that Chrome must trust its issuer. The code is issued either way. With
+          <code>--json</code>, the record's <code>browserCertificate.gatewayUrl</code> is the
+          address to enter, or null when the gateway knows of none;
           <code>browserCertificate.status</code> is <code>untrusted</code> when the extension cannot
-          connect, and <code>trusted</code>, <code>local-ca</code> or
-          <code>unknown</code> otherwise.
+          connect, and <code>trusted</code>, <code>local-ca</code> or <code>unknown</code>
+          otherwise.
         </p>
         <p>
           On the extension's Options page, enter the gateway URL and pairing code, then choose

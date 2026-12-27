@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import {
+  classifyPairingHost,
   discoverNetworkIdentities,
+  pairingHost,
   swapHost,
   type AwayFromHomeHint,
   type NetworkIdentity,
@@ -199,6 +201,18 @@ function sameOrigin(a: string, b: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The address to print in a command another machine will run. This CLI often
+ * reaches the gateway at `localhost`, which names nothing on another machine;
+ * then the gateway's own recommendation for the code stands in. Without one,
+ * `cliUrl` is printed, beside the note that says to replace it.
+ */
+export async function urlForOtherMachine(pairingCode: string, cliUrl: string): Promise<string> {
+  if (classifyPairingHost(pairingHost(new URL(cliUrl))) !== "loopback") return cliUrl;
+  const plan = await fetchPairingAddressPlan(pairingCode).catch(() => null);
+  return plan?.recommendedUrl ?? cliUrl;
 }
 
 /** The gateway's address plan for a code; null when the gateway predates the route. */

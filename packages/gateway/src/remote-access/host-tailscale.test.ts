@@ -418,6 +418,18 @@ describe("HostTailscaleService", () => {
       });
     });
 
+    test("a plain HTTP serve holds its port but is no address of this gateway", async () => {
+      const { host } = service({
+        "status --json": running,
+        "serve status --json": serving({ 443: { "/": GATEWAY } }, [], { 443: { HTTP: true } }),
+      });
+      expect(await host.status()).toMatchObject({
+        port: 8443,
+        servesGateway: false,
+        taken: [{ port: 443, target: GATEWAY }],
+      });
+    });
+
     test("a serve still running in a terminal holds its port", async () => {
       const { host } = service({
         "status --json": running,

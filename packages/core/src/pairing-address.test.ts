@@ -169,11 +169,22 @@ describe("judgePairingAddress", () => {
   test("a refused Tailscale IP names the trusted Tailscale name when there is one", () => {
     const verdict = judgePairingAddress("https://100.101.102.103:7600", {
       ...context("ios"),
-      trustedTailnetName: "studio.tail-example.ts.net",
+      trustedTailnetHost: "studio.tail-example.ts.net",
     });
     expect(verdict).toMatchObject({
       usable: false,
-      reason: expect.stringContaining("covers the name studio.tail-example.ts.net"),
+      reason: expect.stringContaining("Use its Tailscale name, studio.tail-example.ts.net,"),
+    });
+  });
+
+  test("a Tailscale name refused at one port points at the port where it is trusted", () => {
+    const verdict = judgePairingAddress("https://studio.tail-example.ts.net:7600", {
+      ...context("ios"),
+      trustedTailnetHost: "studio.tail-example.ts.net:8443",
+    });
+    expect(verdict).toMatchObject({
+      usable: false,
+      reason: expect.stringContaining("Use studio.tail-example.ts.net:8443 instead"),
     });
   });
 

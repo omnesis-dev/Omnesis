@@ -29,12 +29,17 @@
  * for its names, so an untrusted certificate of the gateway's own is not the
  * last word there: the extension can be pointed at the proxy instead.
  *
- * Neither is it where the gateway also answers at an address of its own with a
- * publicly trusted certificate, such as this computer's Tailscale name:
- * `withTrustedOrigins` settles the verdict for the address the client offers.
+ * Neither is it where the gateway also answers at an address with a publicly
+ * trusted certificate, such as this computer's Tailscale name:
+ * `withTrustedOrigins` settles the verdict and the address to enter.
  */
 
-import { assertNever, type TlsLifecycleSnapshot, type TlsOwnership } from "@omnesis/core";
+import {
+  assertNever,
+  isTailnetName,
+  type TlsLifecycleSnapshot,
+  type TlsOwnership,
+} from "@omnesis/core";
 
 /** Where the extension's pairing setup is documented. */
 export const BROWSER_EXTENSION_DOCS_URL = "https://omnesis.dev/docs/setup#browser-extension";
@@ -68,7 +73,14 @@ export interface BrowserExtensionCertificate {
   message: string | null;
   /** The concrete fix; null when there is nothing to do here. */
   remedy: string | null;
-  docsUrl: string;
+  /**
+   * The address to enter in the extension: one Chrome trusts, the one the
+   * client uses when that is one. Null when the gateway knows of none, where
+   * the client's own address is as good as any.
+   */
+  gatewayUrl: string | null;
+  /** How to set up a certificate the extension accepts; null when an address it can use is named. */
+  docsUrl: string | null;
 }
 
 export interface BrowserExtensionTrustContext {
@@ -137,6 +149,7 @@ export function browserExtensionTrust(
     certificate: ownership,
     names: served.names,
     proxiedHosts,
+    gatewayUrl: null,
     docsUrl: BROWSER_EXTENSION_DOCS_URL,
   };
   const reason = untrustedReason(served);
@@ -201,38 +214,44 @@ export function browserExtensionTrust(
 }
 
 /**
- * The verdict once the gateway's other publicly trusted addresses are known.
- *
- * `requestHost` is the host and port the client reached the gateway by, which
- * is the address it tells the user to enter. It only selects among
- * `trustedOrigins`, so a request naming any other host changes nothing.
+ * The verdict once the addresses Chrome trusts are known, best first
+ * (`PairingQrService.browserTrustedOrigins`), for a client that reached the
+ * gateway at `requestOrigin`. That only selects among `trustedOrigins`: a
+ * request naming any other host changes nothing.
  */
 export function withTrustedOrigins(
   own: BrowserExtensionCertificate,
   trustedOrigins: readonly string[],
-  requestHost: string,
+  requestOrigin: string,
 ): BrowserExtensionCertificate {
-  const reached = trustedOrigins
-    .map((origin) => new URL(origin))
-    .find((u) => u.host === requestHost);
-  if (reached) {
+  const best = trustedOrigins[0];
+  if (best === undefined) return own;
+  if (trustedOrigins.includes(requestOrigin)) {
     return {
       ...own,
       status: "trusted",
       reason: null,
-      names: [reached.hostname],
+      names: [new URL(requestOrigin).hostname],
       title: null,
       message: null,
       remedy: null,
+      gatewayUrl: requestOrigin,
     };
   }
-  if (own.reason === null || trustedOrigins.length === 0) return own;
-  const addresses = trustedOrigins.map((origin) => `\`${origin}\``).join(" or ");
+  if (own.status === "trusted") return { ...own, gatewayUrl: best };
+  const viaTailscale = isTailnetName(new URL(best).hostname);
   return {
     ...own,
     status: "unknown",
-    title: "Pair the Chrome extension at this gateway's trusted address",
-    message: `Chrome refuses the gateway's own certificate, but this gateway also answers at ${addresses} with a certificate Chrome trusts.`,
-    remedy: `Enter ${addresses} as the gateway URL in the extension, not another address of this gateway. A Tailscale address opens only where Tailscale can reach it.`,
+    title: "Use this gateway address in the Chrome extension",
+    message: `Enter \`${best}\` as the gateway URL in the extension. Chrome does not accept every address of this gateway, but it accepts this one.${
+      viaTailscale
+        ? " It opens only on a computer that is connected to your Tailscale network."
+        : ""
+    }`,
+    // Nothing is broken, so there is no fix, and no certificate to set up.
+    remedy: null,
+    docsUrl: null,
+    gatewayUrl: best,
   };
 }

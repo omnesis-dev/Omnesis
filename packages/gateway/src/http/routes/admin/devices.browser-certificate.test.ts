@@ -18,7 +18,7 @@ import { createFreshTestDatabase } from "../../../testing/fresh-database.js";
 import { createServer } from "../../../server.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../../data/repositories/TokenRepository.js";
-import type { TlsLifecycleSnapshot, TlsOwnership } from "@omnesis/core";
+import type { PairingAddressPlan, TlsLifecycleSnapshot, TlsOwnership } from "@omnesis/core";
 import type { HostTailscale } from "../../../remote-access/host-tailscale.js";
 import type { CloudRelayManagement } from "@omnesis/cloud-relay";
 import type { TailscaleEmbedService } from "../../../tailscale-embed/service.js";
@@ -47,6 +47,10 @@ function hostTailscale(servesGateway: boolean): HostTailscale {
     taken: [],
   };
 }
+
+vi.mock("../../../remote-access/network-discovery.js", () => ({
+  discoverGatewayNetworkIdentities: async () => [],
+}));
 
 let db: Database.Database;
 let dbPath: string;
@@ -226,7 +230,9 @@ describe("POST /admin/devices/pair — a browser code where the gateway has othe
     const { browserCertificate } = await pair(served(), "browser");
     expect(browserCertificate).toMatchObject({
       status: "unknown",
-      remedy: expect.stringContaining(SERVED),
+      message: expect.stringContaining(SERVED),
+      remedy: null,
+      gatewayUrl: SERVED,
     });
   });
 
@@ -259,15 +265,70 @@ describe("POST /admin/devices/pair — a browser code where the gateway has othe
     expect(body.browserCertificate).toMatchObject({ status: "untrusted" });
   });
 
-  test("a trusted own certificate, or another kind of code, asks Tailscale nothing", async () => {
-    const app = ownedServer(db, dbPath, {
-      tlsLifecycle: lifecycle(snapshot("tailscale")),
-      port: 7600,
-    });
-    hostStatus.mockClear();
-    await pair(app, "browser");
+  test("a code that is not a browser's asks Tailscale nothing", async () => {
     await pair(served(), "cli");
     expect(hostStatus).not.toHaveBeenCalled();
+  });
+
+  // The phone apps show the plan's recommended address under the same code.
+  async function plan(
+    app: ReturnType<typeof createServer>,
+    kind: DeviceKind,
+    origin: string,
+  ): Promise<PairingAddressPlan> {
+    const { pairingCode } = await pair(app, kind, origin);
+    const res = await app.request(`${origin}/admin/devices/pair-addresses`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ pairingCode }),
+    });
+    expect(res.status).toBe(200);
+    return (await res.json()) as PairingAddressPlan;
+  }
+
+  test.each([SERVED, "https://gateway.example.ts.net:7600", "https://192.0.2.10:7600"])(
+    "from %s, the addresses offered with the code are only the trusted one",
+    async (origin) => {
+      const { recommendedUrl, addresses } = await plan(served(), "browser", origin);
+      expect(recommendedUrl).toBe(SERVED);
+      expect(addresses.filter((a) => a.usable).map((a) => a.gatewayUrl)).toEqual([SERVED]);
+      // The gateway's own port on the same name is left out rather than listed as refused.
+      const refused = origin.includes("192.0.2.10") ? [origin] : [];
+      expect(addresses.filter((a) => !a.usable)).toEqual(
+        refused.map((gatewayUrl) =>
+          expect.objectContaining({
+            gatewayUrl,
+            reason: expect.stringContaining("Chrome refuses"),
+          }),
+        ),
+      );
+    },
+  );
+
+  test("with no trusted address, a browser code keeps every address", async () => {
+    hostStatus.mockResolvedValue(hostTailscale(false));
+    const { addresses } = await plan(served(), "browser", "https://192.0.2.10:7600");
+    expect(addresses.find((a) => a.host === "192.0.2.10")?.usable).toBe(true);
+  });
+
+  test("an mkcert gateway recommends the trusted address and keeps the others", async () => {
+    const app = ownedServer(db, dbPath, {
+      tlsLifecycle: lifecycle(snapshot("mkcert")),
+      port: 7600,
+    });
+    const { recommendedUrl, addresses } = await plan(app, "browser", "https://192.0.2.10:7600");
+    expect(recommendedUrl).toBe(SERVED);
+    expect(addresses.find((a) => a.host === "192.0.2.10")?.usable).toBe(true);
+  });
+
+  test("a collector's code leads with the trusted address and keeps the others", async () => {
+    const { recommendedUrl, addresses } = await plan(
+      served(),
+      "collector",
+      "https://192.0.2.10:7600",
+    );
+    expect(recommendedUrl).toBe(SERVED);
+    expect(addresses.find((a) => a.host === "192.0.2.10")?.usable).toBe(true);
   });
 
   test.each([

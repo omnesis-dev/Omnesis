@@ -77,6 +77,7 @@ describe("browserExtensionTrust", () => {
   test("a Tailscale certificate is trusted and needs no message", () => {
     expect(browserExtensionTrust(snapshot("tailscale"), native)).toEqual({
       status: "trusted",
+      gatewayUrl: null,
       certificate: "tailscale",
       reason: null,
       names: ["gateway.example.com"],
@@ -170,47 +171,67 @@ describe("browserExtensionTrust", () => {
 
 describe("withTrustedOrigins", () => {
   const served = "https://gateway.example.ts.net:8443";
+  const local = "https://localhost:7600";
   const selfSigned = browserExtensionTrust(
     snapshot("self-signed", { selfSigned: true, names: ["localhost"] }),
     native,
   );
 
-  test("the client offering a trusted address gets no warning, and that address's name", () => {
-    expect(withTrustedOrigins(selfSigned, [served], "gateway.example.ts.net:8443")).toMatchObject({
+  test("a client at a trusted address gets no warning, and that address to enter", () => {
+    expect(withTrustedOrigins(selfSigned, [served], served)).toMatchObject({
       status: "trusted",
       reason: null,
       names: ["gateway.example.ts.net"],
       title: null,
       message: null,
       remedy: null,
+      gatewayUrl: served,
     });
   });
 
-  test.each(["localhost:7600", "gateway.example.ts.net:7600", "gateway.example.ts.net"])(
+  test.each([local, "https://gateway.example.ts.net:7600", "https://gateway.example.ts.net"])(
     "a client at %s is told the trusted address to enter",
-    (host) => {
-      const verdict = withTrustedOrigins(selfSigned, [served], host);
-      expect(verdict).toMatchObject({ status: "unknown", reason: "self-signed" });
-      expect(verdict.remedy).toContain(served);
-      expect(`${verdict.title} ${verdict.message}`).not.toContain("cannot connect");
+    (origin) => {
+      const verdict = withTrustedOrigins(selfSigned, [served], origin);
+      expect(verdict).toMatchObject({
+        status: "unknown",
+        reason: "self-signed",
+        gatewayUrl: served,
+      });
+      expect(verdict.message).toContain(`\`${served}\``);
+      expect(verdict).toMatchObject({ remedy: null, docsUrl: null });
+      expect(verdict.message).toContain("connected to your Tailscale network");
+      const words = `${verdict.title} ${verdict.message}`;
+      expect(words).not.toMatch(/cannot connect|tls provision|installer/u);
     },
   );
 
-  test("with several trusted addresses, all are named", () => {
+  test("with several trusted addresses, only the best is named", () => {
     const relay = "https://gw-fictional.relay.example.net";
-    const verdict = withTrustedOrigins(selfSigned, [relay, served], "localhost:7600");
-    expect(verdict.remedy).toContain(`\`${relay}\` or \`${served}\``);
+    const verdict = withTrustedOrigins(selfSigned, [relay, served], local);
+    expect(verdict.gatewayUrl).toBe(relay);
+    expect(verdict.message).toContain(relay);
+    expect(verdict.message).not.toContain(served);
+    // It opens anywhere, so Tailscale has no part in it.
+    expect(verdict.message).not.toContain("Tailscale");
   });
 
   test("no trusted address leaves the gateway's own verdict", () => {
-    expect(withTrustedOrigins(selfSigned, [], "gateway.example.ts.net:8443")).toBe(selfSigned);
+    expect(withTrustedOrigins(selfSigned, [], served)).toBe(selfSigned);
+    expect(selfSigned.gatewayUrl).toBeNull();
   });
 
-  test("an mkcert note stands, except for a client at a trusted address", () => {
+  test("a publicly trusted certificate keeps its verdict and names the address it covers", () => {
+    const own = browserExtensionTrust(snapshot("tailscale"), native);
+    expect(withTrustedOrigins(own, [served], local)).toEqual({ ...own, gatewayUrl: served });
+  });
+
+  test("an mkcert gateway is pointed at the address Chrome trusts without its root", () => {
     const mkcert = browserExtensionTrust(snapshot("mkcert"), native);
-    expect(withTrustedOrigins(mkcert, [served], "localhost:7600")).toBe(mkcert);
-    expect(withTrustedOrigins(mkcert, [served], "gateway.example.ts.net:8443").status).toBe(
-      "trusted",
-    );
+    expect(withTrustedOrigins(mkcert, [served], local)).toMatchObject({
+      status: "unknown",
+      gatewayUrl: served,
+    });
+    expect(withTrustedOrigins(mkcert, [served], served).status).toBe("trusted");
   });
 });

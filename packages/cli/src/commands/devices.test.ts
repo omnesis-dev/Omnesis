@@ -688,6 +688,13 @@ describe("browserCertificateLines — one rendering per verdict", () => {
     expect(out).not.toContain("WARNING");
   });
 
+  it("a trusted verdict that names its address adds nothing under it", () => {
+    const names = ["gateway.example.com"];
+    expect(browserCertificateLines({ ...base, names }).join("\n")).toContain(names[0]);
+    const gatewayUrl = "https://gateway.example.com:8443";
+    expect(browserCertificateLines({ ...base, names, gatewayUrl })).toEqual([]);
+  });
+
   it("an untrusted certificate is a warning, framed so it stands out", () => {
     const lines = browserCertificateLines({
       ...base,

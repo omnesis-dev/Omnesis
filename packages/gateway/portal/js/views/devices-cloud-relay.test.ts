@@ -19,7 +19,6 @@ const apiMocks = vi.hoisted(() => ({
   forgetDevice: vi.fn(),
   getDeviceForgetImpact: vi.fn(async () => ({ sources: [], fingerprint: "fictional-impact" })),
   getFleetDoctor: vi.fn(async () => ({ devices: [] })),
-  getNetworkIdentities: vi.fn(async () => ({ items: [] })),
   getDoctorReport: vi.fn(),
   listDevices: vi.fn(async () => ({ items: [] as unknown[] })),
   getAccessOverview: vi.fn(async () => ({ levels: [] })),
