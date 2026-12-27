@@ -306,6 +306,19 @@ describe("a source on a computer", () => {
     expect(ui.find("source-setup-continue")).toBeDefined();
   });
 
+  it("shows the form once the computer said which settings it can apply", async () => {
+    const settings = [{ name: "depth", kind: "number", label: "Depth" }];
+    library.kinds = [kind("notes", "Notes", { settings })];
+    library.devices = [computer(HERE, "Desk", { protocolVersion: null, capabilities: {} })];
+    await open("notes");
+    expect(ui.find("source-setup-unavailable")).toBeUndefined();
+    expect(ui.find("source-setup-continue")).toBeUndefined();
+    library.devices = [computer(HERE, "Desk", { protocolVersion: 2 })];
+    await pass(ui, 5_000);
+    expect(ui.find("source-setup-continue")).toBeDefined();
+    expect(ui.find("source-setup-settings")).toBeDefined();
+  });
+
   it("applies the settings chosen while adding, and checks them first", async () => {
     library.kinds = [
       kind("notes", "Notes", {

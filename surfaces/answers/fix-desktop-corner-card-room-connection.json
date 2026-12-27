@@ -1,0 +1,6 @@
+{
+  "journeys": ["connection"],
+  "notNeeded": {
+    "macos": "The added field only tells the add form when a computer has said which settings it can apply. The Mac form offers no settings while adding a source, so nothing appears late there."
+  }
+}

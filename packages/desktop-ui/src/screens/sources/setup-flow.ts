@@ -166,6 +166,12 @@ export class SetupFlow extends Model {
       .toSorted((a, b) => Number(b.id === local) - Number(a.id === local));
   }
 
+  /** A computer just set up is listed a moment before it says which settings it can apply. */
+  get unknownComputer(): boolean {
+    const device = this.#library.devices?.find(({ id }) => id === this.#deviceId);
+    return this.target === undefined && device?.protocolVersion === null;
+  }
+
   /** Goes on as far as possible without the owner once the library said what there is. */
   follow(): void {
     if (this.#deviceId === undefined) this.#deviceId = this.hosts[0]?.id;
