@@ -32,6 +32,7 @@ import {
   type ResolvedAssignment,
 } from "@omnesis/core";
 import { readStoredCaptions } from "../data/document-captions.js";
+import { InsufficientStorageError } from "../http/errors.js";
 import { isBackendFault } from "../image-search/dialects.js";
 import { IMAGE_CAPTIONER_BACKEND_REASON } from "../inference/registry.js";
 import {
@@ -604,6 +605,9 @@ function recipientOf(resolved: ResolvedAssignment): string | null {
 /** What happened and what to do, for a settings page; the exact error goes to the log. */
 function plainReason(error: unknown): string {
   if (error instanceof InferenceUrlPolicyError) return REMOTE_NOT_ALLOWED;
+  if (error instanceof InsufficientStorageError) {
+    return "This gateway is low on storage, so new pictures wait. Descriptions already written stay.";
+  }
   const status = httpStatus(error);
   if (status === 401 || status === 403) {
     return "The image description model's service refused the key. Check it under Settings → Models.";

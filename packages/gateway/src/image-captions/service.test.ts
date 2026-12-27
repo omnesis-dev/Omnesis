@@ -11,6 +11,7 @@ import {
   upsertDocuments,
 } from "../data/repositories/DocumentRepository.js";
 import { readDocumentCaption } from "../data/document-captions.js";
+import { InsufficientStorageError } from "../http/errors.js";
 import { probeImage } from "../image-search/dialects.js";
 import { DocumentPreviewStore } from "../previews/store.js";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
@@ -133,7 +134,7 @@ function begin(): void {
     load: () => model,
     describeExisting: () => describeExisting,
     assertDiskSpace: () => {
-      if (diskFull) throw new Error("The disk is almost full");
+      if (diskFull) throw new InsufficientStorageError("Storage limit reached.");
     },
   });
   service.start();
@@ -477,6 +478,10 @@ describe("a backend that fails", () => {
     begin();
     await quiet();
     expect(model.calls).toHaveLength(0);
+    // Two failures in a row are reported; the first alone is not.
+    (service as unknown as { wake(): void }).wake();
+    await reaches("unavailable");
+    expect(service.status().reason).toMatch(/low on storage/);
     diskFull = false;
     service.configChanged();
     await settled();
