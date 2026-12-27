@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.ui.agent
 
+import android.os.Looper
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.test.assertIsDisplayed
@@ -28,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -100,7 +102,11 @@ class ComposerClearsOnSendTest {
         compose.onNodeWithTag("agentComposer").assertTextEquals("")
 
         sessionAnswer.countDown()
-        compose.waitUntil(5_000) { coordinator.state.value.chat.turns.isEmpty() }
+        compose.waitUntil(5_000) {
+            // The refusal resumes the coordinator on the main looper, which only runs when idled.
+            shadowOf(Looper.getMainLooper()).idle()
+            coordinator.state.value.chat.turns.isEmpty()
+        }
         compose.waitForIdle()
         compose.onNodeWithTag("agentComposer").assertTextEquals(question)
     }
