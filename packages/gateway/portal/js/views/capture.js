@@ -12,6 +12,7 @@ import { Loading } from "../components/loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { readCaptureDraft, writeCaptureDraft, clearCaptureDraft } from "../lib/capture-draft.js";
 import { t } from "../lib/i18n.js";
+import { formatTime } from "../lib/locale-format.js";
 import { navigate } from "../lib/router.js";
 import { createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getStatus, patchNoteEntry } from "../api.js";
 import { SharedItems } from "../components/shared-items.js";
@@ -172,7 +173,7 @@ export function CaptureView({ day, experimental = false } = {}) {
             class="capture-input"
             placeholder=${t("content.capture.placeholder")}
             aria-label=${t("content.capture.noteAria")}
-            rows="5"
+            rows="3"
             value=${text}
             readonly=${saving}
             onInput=${(e) => {
@@ -222,6 +223,18 @@ function noteMutationErrorMessage(err, action) {
     default:
       return action === "delete" ? t("content.capture.errDelete") : t("content.capture.errSave");
   }
+}
+
+function captureTime({ capturedAt, capturedTimeZoneId }) {
+  // Keep the clock in the same zone as the day the phone filed the note under.
+  if (capturedTimeZoneId) {
+    try {
+      return formatTime(capturedAt, { timeStyle: "short", timeZone: capturedTimeZoneId });
+    } catch {
+      // An older browser may not recognise a zone supplied by a newer phone.
+    }
+  }
+  return formatTime(capturedAt, { timeStyle: "short" });
 }
 
 /**
@@ -335,34 +348,45 @@ function NoteRow({ entry, onChanged, onRemoved }) {
     `;
   }
   const shared = entry.surface === "ios-share" || entry.surface === "android-share";
+  const attachmentOnly = shared && /^Shared (?:item|\d+ items)$/.test(entry.text);
+  // Older gateways replied to unannotated shares. Keep the reply accessible
+  // without presenting it as the status of the attachment. Never fold changes.
+  const receipt = entry.agent?.receipt;
+  const foldReply = attachmentOnly && entry.agent?.state === "done" &&
+    receipt?.text?.trim() && !receipt.changes?.length;
+  const reply = html`<${NoteAgentReceipt} agent=${entry.agent} />`;
   return html`
     <tr class="note-row" key=${entry.id}>
       <td>
-        ${(!shared || !/^Shared (?:item|\d+ items)$/.test(entry.text)) && html`<p class="note-item-text">${entry.text}</p>`}
-        ${shared && html`<${SharedItems} key=${entry.id} id=${entry.id} />`}
-        ${entry.transcription === "pending" &&
-          // A voice note whose gateway transcript is still to come: the text
-          // is the device's own (or a placeholder) and is due to be replaced.
-          html`
-            <div
-              class="note-item-meta note-item-transcribing"
-              title=${t("content.capture.transcribingTitle")}
-            >
-              <span class="spinner" aria-hidden="true"></span>
-              <span>${t("content.capture.transcribingText")}</span>
-            </div>
-          `}
-        <${NoteAgentReceipt} agent=${entry.agent} />
-        ${entry.updatedAt && entry.updatedAt !== entry.capturedAt &&
-          entry.updatedAt !== entry.transcribedAt &&
-          // The row already files under a day header — a relative
-          // timestamp would repeat it. Only an edit marker carries
-          // new information; the gateway's transcript of a voice note
-          // (`transcribedAt`) is not an edit.
-          html`
-            <div class="note-item-meta"><span>${t("content.capture.editedBadge")}</span></div>
-          `}
-        ${error && html`<div class="privacy-banner error capture-error" role="alert">${error}</div>`}
+        <div class="note-entry">
+          <time datetime=${entry.capturedAt} class="note-time">${captureTime(entry)}</time>
+          <div class="note-body">
+            ${!attachmentOnly && html`<p class="note-item-text">${entry.text}</p>`}
+            ${shared && html`<${SharedItems} key=${entry.id} id=${entry.id} />`}
+            ${entry.transcription === "pending" &&
+              // A voice note whose gateway transcript is still to come: the text
+              // is the device's own (or a placeholder) and is due to be replaced.
+              html`
+                <div
+                  class="note-item-meta note-item-transcribing"
+                  title=${t("content.capture.transcribingTitle")}
+                >
+                  <span class="spinner" aria-hidden="true"></span>
+                  <span>${t("content.capture.transcribingText")}</span>
+                </div>
+              `}
+            ${foldReply ? html`<details class="note-reply">
+              <summary>${t("content.capture.agentReply")}</summary>
+              ${reply}
+            </details>` : reply}
+            ${entry.updatedAt && entry.updatedAt !== entry.capturedAt &&
+              entry.updatedAt !== entry.transcribedAt &&
+              html`
+                <div class="note-item-meta"><span>${t("content.capture.editedBadge")}</span></div>
+              `}
+            ${error && html`<div class="privacy-banner error capture-error" role="alert">${error}</div>`}
+          </div>
+        </div>
       </td>
       <td class="portal-table-actions-col">
         <${RowActionMenu}
@@ -581,7 +605,7 @@ function NoteHistory({ seedDay, lastCapture, experimental }) {
 
   return html`
     <section class="capture-history" aria-label=${t("content.capture.yourNotes")}>
-      <h2 class="capture-history-title">${t("content.capture.yourNotes")}</h2>
+      <h2 class="capture-history-title sr-only">${t("content.capture.yourNotes")}</h2>
       ${seedDay && html`<div class="sources-banner-v2 info capture-seed-banner">
         <span>${t("content.capture.seedBannerPrefix")}<strong>${seedDay}</strong>${t("content.capture.seedBannerSuffix")}</span>
         ${" "}

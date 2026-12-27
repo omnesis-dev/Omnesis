@@ -51,6 +51,7 @@ function Attachment({ id, item, index, working, enrich, submitting }) {
     ${item.hasOriginal && html`<a class="shared-download" download=${item.name} title=${t("content.capture.shared.download")} aria-label=${t("content.capture.shared.download")} href=${"/notes/share/" + encodeURIComponent(id) + "/original/" + index}>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg></a>`}
     ${link && item.status !== "blocked" && !pending && !submitting && html`<${RowActionMenu}
+      triggerContent=${html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4"/></svg>`}
       label=${action} items=${[{ label: action, hint: t("content.capture.shared.hint"), onSelect: () => enrich(index) }]} />`}
   </div>`;
 }

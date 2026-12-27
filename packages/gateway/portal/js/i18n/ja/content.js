@@ -379,6 +379,7 @@ export const content = {
   "content.capture.dayNoteMany": "メモ{count}件",
   "content.capture.shownSuffix": "を表示中",
   "content.capture.viewCombinedNote": "まとめたメモを表示",
+  "content.capture.agentReply": "Omnesis の返信",
   "content.capture.yourNotes": "あなたのメモ",
   "content.capture.seedBannerPrefix": "表示中のメモ: ",
   "content.capture.seedBannerSuffix": "以前。",

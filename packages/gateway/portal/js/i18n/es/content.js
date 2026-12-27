@@ -379,6 +379,7 @@ export const content = {
   "content.capture.dayNoteMany": "{count} notas",
   "content.capture.shownSuffix": " mostradas",
   "content.capture.viewCombinedNote": "Ver nota combinada",
+  "content.capture.agentReply": "Respuesta de Omnesis",
   "content.capture.yourNotes": "Tus notas",
   "content.capture.seedBannerPrefix": "Se muestran notas del ",
   "content.capture.seedBannerSuffix": " y anteriores.",

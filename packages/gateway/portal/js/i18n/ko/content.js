@@ -379,6 +379,7 @@ export const content = {
   "content.capture.dayNoteMany": "메모 {count}개",
   "content.capture.shownSuffix": " 표시",
   "content.capture.viewCombinedNote": "통합 메모 보기",
+  "content.capture.agentReply": "Omnesis 답변",
   "content.capture.yourNotes": "내 메모",
   "content.capture.seedBannerPrefix": "표시 중인 메모: ",
   "content.capture.seedBannerSuffix": " 및 그 이전.",

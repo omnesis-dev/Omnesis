@@ -379,6 +379,7 @@ export const content = {
   "content.capture.dayNoteMany": "Заметок: {count}",
   "content.capture.shownSuffix": " показано",
   "content.capture.viewCombinedNote": "Показать общую заметку",
+  "content.capture.agentReply": "Ответ Omnesis",
   "content.capture.yourNotes": "Ваши заметки",
   "content.capture.seedBannerPrefix": "Показаны заметки за ",
   "content.capture.seedBannerSuffix": " и более ранние.",

@@ -379,6 +379,7 @@ export const content = {
   "content.capture.dayNoteMany": "{count} 条笔记",
   "content.capture.shownSuffix": "（已显示部分）",
   "content.capture.viewCombinedNote": "查看合并笔记",
+  "content.capture.agentReply": "Omnesis 回复",
   "content.capture.yourNotes": "你的笔记",
   "content.capture.seedBannerPrefix": "显示 ",
   "content.capture.seedBannerSuffix": " 及更早的笔记。",

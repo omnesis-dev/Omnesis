@@ -339,6 +339,33 @@ describe("day headings", () => {
 });
 
 describe("note history", () => {
+  test("shows the capture clock and folds only text-only replies on unannotated shares", async () => {
+    const share = { surface: "android-share", text: "Shared 2 items" };
+    const receipt = { text: "Review saved.", changes: [] };
+    const agent = { state: "done", receipt };
+    getNotesHistory.mockResolvedValue({ entries: [
+      noteEntry({ ...share, id: "a", capturedTimeZoneId: "Asia/Tokyo", agent }),
+      noteEntry({ ...share, id: "b", capturedTimeZoneId: "Invalid/Zone", agent: { state: "failed" } }),
+      noteEntry({ ...share, id: "c", text: "Save these", agent }),
+      noteEntry({ ...share, id: "d", agent: { state: "done", receipt: { text: "Updated", changes: [{ text: "Added a task" }] } } }),
+    ], pageInfo: { hasMore: false } });
+    getSharedItems.mockResolvedValue({ items: [{ name: "Sketch.png", status: "no-text" }, { name: "Plan.pdf", status: "ready" }] });
+    await act(async () => {
+      render(null, host);
+      render(h(CaptureView, {}), host);
+    });
+    await act(async () => {});
+    await act(async () => { await Promise.resolve(); });
+    const rows = noteItems();
+    expect(rows[0].querySelector("time")?.textContent).toMatch(/(19|7):00/);
+    expect(rows[0].querySelectorAll(".shared-item")).toHaveLength(2);
+    expect(rows[0].querySelector(".note-reply:not([open]) .note-agent-text")?.textContent).toBe(receipt.text);
+    expect(rows[1].querySelector(".note-agent-failed")).toBeTruthy();
+    expect(rows[2].querySelector(".note-agent-text")?.textContent).toBe(receipt.text);
+    expect(rows[3].querySelector(".note-agent-change")?.textContent).toContain("Added a task");
+    expect(host.querySelectorAll(".note-reply")).toHaveLength(1);
+  });
+
   test("opens individual shared documents and refreshes safely from the attachment menu", async () => {
     getNotesHistory.mockResolvedValue({ entries: [noteEntry({ id: "n1", surface: "ios-share", text: "Shared item" })], pageInfo: { hasMore: false } });
     const item = { name: "example.org", title: "<script>test</script>", kind: "url", status: "ready", documentId: "doc/1", enrich: "full" };
