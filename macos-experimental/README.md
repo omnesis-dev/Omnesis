@@ -253,6 +253,9 @@ ready and encrypted (Finder opens the release instead when the app's folder is n
 writable). An app replaced by hand holds the library until its first launch, which
 offers one Finish Update step that observes the library offline from the runtime
 that last ran it and its encryption markers, then switches versions.
+A failed mount with no attached image does not block another attempt. If an
+installer volume is busy, Omnesis can still quit and tries to close its own
+volume again during the next update.
 Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates
