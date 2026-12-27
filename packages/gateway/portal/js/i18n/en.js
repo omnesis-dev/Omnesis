@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { brainRuns } from "./en/brain-runs.js";
+import { brainRecords } from "./en/brain-records.js";
 import { shell } from "./en/shell.js";
 import { sources } from "./en/sources.js";
 import { settings } from "./en/settings.js";
@@ -82,7 +87,19 @@ export const en = {
   "watches.needsApproval.watch": "This watch is waiting for your approval.",
   "watches.needsApproval.change": "A change to this watch is waiting for your approval.",
 
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "How the Brain works",
+  "brain.index.evidence": "The Brain reads new evidence and can explore older records.",
+  "brain.index.batch": "A batch groups changes or reviews. It can take several runs to finish.",
+  "brain.index.run": "A run is one job. Synthesis runs connect evidence or review existing knowledge.",
+  "brain.index.library": "Inspect what the Brain saved, the claims it made and their sources.",
+  "brain.index.wiki": "A page gathers what the Brain knows about a subject.",
+  "brain.index.loop": "A loop tracks an unresolved question or outcome until it closes.",
+  "brain.index.observation": "An observation is a candidate for the morning brief. Check whether it was sent.",
+  "brain.index.outline": "On this page",
+
   ...sources,
   ...settings,
   ...agent,
@@ -177,7 +194,6 @@ export const en = {
   "brain.activity.intro.observations.title": "Observations",
   "brain.activity.intro.overview.description": "Understand what is happening now, then follow the work behind it.",
   "brain.activity.intro.overview.title": "Brain overview",
-  "brain.activity.intro.runs.description": "Inspect decisions, scheduled work, transcripts, and costs.",
   "brain.activity.intro.runs.title": "Agent runs",
   "brain.activity.latestScores": "Latest scores",
   "brain.activity.loadObservations": "Load more observations",
@@ -199,12 +215,10 @@ export const en = {
   "brain.activity.maintenance.batchId": "Batch {id}",
   "brain.activity.maintenance.batchList": "Maintenance batch list",
   "brain.activity.maintenance.batchSection": "Maintenance batches",
-  "brain.activity.maintenance.batchTitle": "Maintenance batch",
   "brain.activity.maintenance.batches": "Batches",
   "brain.activity.maintenance.batchesError": "Batches could not be loaded.",
   "brain.activity.maintenance.cascadeSentence": {"one": "{number} dependency update awaiting propagation", "other": "{number} dependency updates awaiting propagation"},
   "brain.activity.maintenance.createdAt": "Created {date}",
-  "brain.activity.maintenance.description": "Follow pending evidence into batches, outcomes, and the checks behind each change.",
   "brain.activity.maintenance.details": "Batch details",
   "brain.activity.maintenance.eligible": "Eligible {date}",
   "brain.activity.maintenance.filters": "Maintenance filters",
@@ -238,7 +252,6 @@ export const en = {
   "brain.activity.maintenance.pendingHelp": "Inputs waiting to be grouped into a maintenance batch.",
   "brain.activity.maintenance.pendingInputs": "Pending inputs",
   "brain.activity.maintenance.pendingWork": "Pending work",
-  "brain.activity.maintenance.priorityReasons": "Priority and reasons",
   "brain.activity.maintenance.processing": "Processing document",
   "brain.activity.maintenance.queueUnavailable": "Live queue status is unavailable. Batch history remains readable.",
   "brain.activity.maintenance.readiness": "Readiness",
@@ -263,7 +276,6 @@ export const en = {
   "brain.activity.maintenance.tier.soon": "Soon",
   "brain.activity.maintenance.tierFilter": "Maintenance tier",
   "brain.activity.maintenance.title": "Maintenance",
-  "brain.activity.maintenance.transcript": "View agent transcript ↗",
   "brain.activity.maintenance.truncated": "Additional recorded decisions are not shown in this bounded batch view.",
   "brain.activity.maintenance.updateCount": {"one": "{number} dependency update", "other": "{number} dependency updates"},
   "brain.activity.maintenance.updates": "dependency updates",
@@ -446,7 +458,6 @@ export const en = {
   "brain.activity.time.seconds": "{value}s",
   "brain.activity.time.twoUnits": "{first} {second}",
   "brain.activity.tokens": "Tokens",
-  "brain.activity.tokensToday": "Tokens today",
   "brain.activity.transcript.attempt": "attempt {number}",
   "brain.activity.transcript.empty": "This run produced no transcript events.",
   "brain.activity.transcript.finalAnswer": "Final answer",
@@ -462,7 +473,6 @@ export const en = {
   "brain.diagnostics.confidence.class.verified": "verified",
   "brain.diagnostics.confidence.confidence": "Confidence",
   "brain.diagnostics.confidence.counts": "{labeled} labeled / {total} total",
-  "brain.diagnostics.confidence.description": "Recorded confidence compared with later verification and feedback.",
   "brain.diagnostics.confidence.documentNotes": "Document notes",
   "brain.diagnostics.confidence.empty": "No confidence or feedback data yet",
   "brain.diagnostics.confidence.emptyHelp": "Measurements appear when annotations receive verification or feedback. This report does not change Brain decisions.",
@@ -739,7 +749,6 @@ export const en = {
   "brain.library.dateUnavailable": "Date unavailable",
   "brain.library.deferred": "deferred",
   "brain.library.dependencyUpdates": "Dependency updates",
-  "brain.library.description": "Inspect maintained understanding, claim evidence, and the history behind each entry.",
   "brain.library.discoveryDescription": "Historical admission has its own pace and limits. Inspect discovery for coverage and controls.",
   "brain.library.disputed": "Disputed",
   "brain.library.documentContent": "Document content",

@@ -111,7 +111,8 @@
         location.reload();
       });
       function failed() {
-        if (!fallback.isConnected) return;
+        // Preact can reuse this div as the app shell after removing its id.
+        if (fallback !== document.getElementById("portal-bootstrap")) return;
         fallback.firstElementChild.setAttribute("role", "alert");
         document.getElementById("portal-bootstrap-title").textContent = "Couldn't open Omnesis";
         document.getElementById("portal-bootstrap-message").textContent =

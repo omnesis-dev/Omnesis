@@ -1005,6 +1005,49 @@ extension DesktopAPIContextTests {
         return ["pageInfo": info, "entries": ids.map(note)]
     }
 
+    func testReturningToNotesDuringFirstReadKeepsThatReadAndShowsItsResult() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let store = DesktopStore(startRuntime: false)
+        store.api = pair.apiA
+        store.destination = .notes
+        let history = "GET /notes/history?limit=25"
+        try await pair.configureA([history: ["hold": true, "body": notesPage(["first"])]])
+        let mounted = mount(.notes, store: store)
+        defer { mounted.window.close() }
+        try await DesktopAccessibilityDriver.materializeOwnedApplication()
+        try await wait { try await pair.requestsA().contains { $0.path == "/notes/history" } }
+        store.destination = .ask
+        try await wait { (try? DesktopAccessibilityDriver.element("notes-save", in: mounted.host)) == nil }
+        store.destination = .notes
+        try await wait { (try? DesktopAccessibilityDriver.element("notes-save", in: mounted.host)) != nil }
+        try await pair.releaseA()
+        try await wait { try DesktopAccessibilityDriver.contains("Fictional entry first", in: mounted.host) }
+        let requests = try await pair.requestsA().filter { $0.path == "/notes/history" }
+        XCTAssertEqual(requests.count, 1)
+    }
+
+    func testHeldFirstNotesPageOffersRetryWithoutLosingTheDraft() async throws {
+        let pair = try await ContextHTTPPair.start()
+        defer { pair.stop() }
+        let context = DesktopAPIContext(api: pair.apiA, id: 1)
+        let model = context.notes
+        model.draft = "Unsaved thought"
+        let history = "GET /notes/history?limit=25"
+        try await pair.configureA([history: ["hold": true, "body": notesPage(["held"])]])
+        await model.load(context: context, firstPageTimeout: .milliseconds(500))
+        XCTAssertTrue(model.loaded)
+        XCTAssertFalse(model.refreshing)
+        XCTAssertNotNil(model.failure)
+        try await pair.releaseA()
+        try await pair.configureA([history: ["body": notesPage(["fresh"])]])
+        await model.load(context: context)
+        XCTAssertNil(model.failure)
+        XCTAssertEqual(model.notes.map(\.id), ["fresh"])
+        XCTAssertEqual(model.draft, "Unsaved thought")
+        try await assertNoWrites(pair)
+    }
+
     func testRetryingNotesHistoryRecoversTheListWithoutSubmittingTheDraft() async throws {
         let pair = try await ContextHTTPPair.start()
         defer { pair.stop() }

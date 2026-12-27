@@ -67,7 +67,7 @@ export function KnowledgeHistoryTimeline({ timeline, loading, error, onRefresh, 
     <div class="tl-head">
       <div>
         <div class="debug-card-label">${t("content.knowledge.historyByMonthTitle")}</div>
-        <div class="tl-headline">${t(phase === "interpretation" ? "content.knowledge.headlineRead" : "content.knowledge.headlineReviewed", { considered: fmt(totals.considered), inScope: fmt(inScope) })}</div>
+        ${timeline && html`<div class="tl-headline">${t(phase === "interpretation" ? "content.knowledge.headlineRead" : "content.knowledge.headlineReviewed", { considered: fmt(totals.considered), inScope: fmt(inScope) })}</div>`}
       </div>
       <${Segmented} options=${PHASES} value=${phase} onChange=${onPhaseChange} />
     </div>
@@ -80,7 +80,7 @@ export function KnowledgeHistoryTimeline({ timeline, loading, error, onRefresh, 
     </p>
     ${error && html`<p class="debug-error" role="alert">${error}</p>`}
     ${!timeline && loading ? html`<${Loading} variant="compact" label=${t("content.knowledge.loadingCoverage")} />`
-      : totals.total === 0 ? html`<p class="debug-empty">${t("content.knowledge.noImportedDocs")}</p>`
+      : !timeline ? null : totals.total === 0 ? html`<p class="debug-empty">${t("content.knowledge.noImportedDocs")}</p>`
       : html`
         <${CoverageColumns} months=${months} phase=${phase} />
         <div class="tl-axis">

@@ -209,6 +209,16 @@ test("keeps target native HTTP authority and imports encrypted inert personal da
       "INSERT INTO note_entries(id,day,captured_at,updated_at,received_at,text,from_owner) VALUES('note-invented','2026-01-01','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','Invented old note',1)",
     )
     .run();
+  source.exec(`
+    INSERT INTO note_shares VALUES('note-invented','note-invented','digest');
+    INSERT INTO note_share_items(item_key,note_id,position,day,captured_at,name,mime_type,size,item,secret)
+      VALUES('item','note-invented',0,'2026-01-01','2026-01-01T00:00:00Z','photo.png','image/png',120,'{"kind":"file"}','temporary');
+    INSERT INTO note_share_items(item_key,note_id,position,day,captured_at,name,mime_type,size,item,pending,dirty,result)
+      VALUES('00000000-0000-4000-8000-000000000001','note-invented',1,'2026-01-01','2026-01-01T00:00:00Z','name','text/plain',4,'{"kind":"text","text":"done"}',0,1,'{"status":"ready","text":"done"}');
+    INSERT INTO note_share_removed VALUES('old','2026-01-01'),
+      ('00000000-0000-4000-8000-000000000000','2026-01-01'),
+      ('00000000-0000-4000-8000-000000000001','2026-01-01');
+  `);
   source
     .prepare(
       "INSERT INTO voice_note_transcriptions(note_id,audio,mime_type,saved_text,placeholder,next_attempt_at,created_at) VALUES('note-invented',?,'audio/wav','Invented old note',0,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
@@ -289,6 +299,16 @@ test("keeps target native HTTP authority and imports encrypted inert personal da
     ).toBe("skipped");
     expect(enqueueNewNotes(db as unknown as Db, Date.now())).toBe(0);
     expect(claimDueNote(db as unknown as Db, Date.now())).toBeNull();
+    expect(
+      db
+        .prepare(
+          "SELECT secret,pending,dirty,json_extract(result,'$.status') AS status FROM note_share_items WHERE item_key='item'",
+        )
+        .get(),
+    ).toEqual({ secret: null, pending: 0, dirty: 0, status: "unavailable" });
+    expect(db.prepare("SELECT count(*) FROM note_share_removed").pluck().get()).toBe(1);
+    expect(db.prepare("SELECT dirty FROM note_share_items WHERE position=1").pluck().get()).toBe(1);
+    expect(db.prepare("SELECT count(*) FROM note_shares").pluck().get()).toBe(1);
     expect(db.prepare("SELECT next_attempt_at FROM voice_note_transcriptions").pluck().get()).toBe(
       "9999-12-31T23:59:59.999Z",
     );

@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 Adrien Conrath
+name: OmnesisJourneys
+options:
+  bundleIdPrefix: dev.omnesis.desktop.journeys
+  deploymentTarget:
+    macOS: "14.0"
+  xcodeVersion: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+# The tests start an installed application by its path, so nothing here builds one.
+targets:
+  OmnesisJourneys:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: Tests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.omnesis.desktop.journeys
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  OmnesisJourneys:
+    build:
+      targets:
+        OmnesisJourneys: [test]
+    test:
+      targets:
+        - name: OmnesisJourneys
+          parallelizable: false

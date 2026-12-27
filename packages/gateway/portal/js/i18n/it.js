@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { brainRuns } from "./it/brain-runs.js";
+import { brainRecords } from "./it/brain-records.js";
 import { shell } from "./it/shell.js";
 import { sources } from "./it/sources.js";
 import { settings } from "./it/settings.js";
@@ -80,7 +85,19 @@ export const it = {
   "watches.needsApproval.watch": "Questo monitoraggio attende la tua approvazione.",
   "watches.needsApproval.change": "Una modifica a questo monitoraggio attende la tua approvazione.",
 
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "Come funziona Brain",
+  "brain.index.evidence": "Brain legge i nuovi dati e può esplorare quelli precedenti.",
+  "brain.index.batch": "Un lotto raggruppa modifiche o revisioni. Può richiedere più esecuzioni.",
+  "brain.index.run": "Ogni esecuzione svolge un lavoro. La sintesi collega le prove o riesamina le conoscenze.",
+  "brain.index.library": "Esamina le conoscenze salvate, le affermazioni e le fonti.",
+  "brain.index.wiki": "Ogni pagina raccoglie ciò che Brain sa su un argomento.",
+  "brain.index.loop": "Un impegno segue una questione aperta fino alla sua risoluzione.",
+  "brain.index.observation": "Un’osservazione può entrare nel riepilogo mattutino. Verifica se è stata inviata.",
+  "brain.index.outline": "In questa pagina",
+
   ...sources,
   ...settings,
   ...agent,
@@ -175,7 +192,6 @@ export const it = {
   "brain.activity.intro.observations.title": "Osservazioni",
   "brain.activity.intro.overview.description": "Scopri cosa sta accadendo ora, poi segui il lavoro che lo spiega.",
   "brain.activity.intro.overview.title": "Panoramica del Brain",
-  "brain.activity.intro.runs.description": "Esamina decisioni, lavoro programmato, trascrizioni e utilizzo.",
   "brain.activity.intro.runs.title": "Esecuzioni dell’agente",
   "brain.activity.latestScores": "Punteggi più recenti",
   "brain.activity.loadObservations": "Carica altre osservazioni",
@@ -197,12 +213,10 @@ export const it = {
   "brain.activity.maintenance.batchId": "Gruppo {id}",
   "brain.activity.maintenance.batchList": "Elenco gruppi di manutenzione",
   "brain.activity.maintenance.batchSection": "Gruppi di manutenzione",
-  "brain.activity.maintenance.batchTitle": "Gruppo di manutenzione",
   "brain.activity.maintenance.batches": "Gruppi",
   "brain.activity.maintenance.batchesError": "Impossibile caricare i gruppi.",
   "brain.activity.maintenance.cascadeSentence": {"one": "{number} aggiornamento delle dipendenze in attesa di propagazione", "other": "{number} aggiornamenti delle dipendenze in attesa di propagazione"},
   "brain.activity.maintenance.createdAt": "Creato il {date}",
-  "brain.activity.maintenance.description": "Segui le prove in attesa nei gruppi di elaborazione, nei risultati e nelle verifiche di ogni modifica.",
   "brain.activity.maintenance.details": "Dettagli gruppo",
   "brain.activity.maintenance.eligible": "Disponibile dal {date}",
   "brain.activity.maintenance.filters": "Filtri manutenzione",
@@ -236,7 +250,6 @@ export const it = {
   "brain.activity.maintenance.pendingHelp": "Input in attesa di essere raggruppati per la manutenzione.",
   "brain.activity.maintenance.pendingInputs": "Input in attesa",
   "brain.activity.maintenance.pendingWork": "Lavoro in attesa",
-  "brain.activity.maintenance.priorityReasons": "Priorità e motivi",
   "brain.activity.maintenance.processing": "Elaborazione documento",
   "brain.activity.maintenance.queueUnavailable": "Lo stato attuale della coda non è disponibile. La cronologia dei gruppi rimane leggibile.",
   "brain.activity.maintenance.readiness": "Disponibilità",
@@ -261,7 +274,6 @@ export const it = {
   "brain.activity.maintenance.tier.soon": "A breve",
   "brain.activity.maintenance.tierFilter": "Livello manutenzione",
   "brain.activity.maintenance.title": "Manutenzione",
-  "brain.activity.maintenance.transcript": "Vedi trascrizione dell’agente ↗",
   "brain.activity.maintenance.truncated": "Altre decisioni registrate non sono mostrate in questa vista limitata del gruppo.",
   "brain.activity.maintenance.updateCount": {"one": "{number} aggiornamento delle dipendenze", "other": "{number} aggiornamenti delle dipendenze"},
   "brain.activity.maintenance.updates": "aggiornamenti delle dipendenze",
@@ -444,7 +456,6 @@ export const it = {
   "brain.activity.time.seconds": "{value}s",
   "brain.activity.time.twoUnits": "{first} {second}",
   "brain.activity.tokens": "Token",
-  "brain.activity.tokensToday": "Token di oggi",
   "brain.activity.transcript.attempt": "tentativo {number}",
   "brain.activity.transcript.empty": "Questa esecuzione non ha prodotto eventi nella trascrizione.",
   "brain.activity.transcript.finalAnswer": "Risposta finale",
@@ -460,7 +471,6 @@ export const it = {
   "brain.diagnostics.confidence.class.verified": "verificati",
   "brain.diagnostics.confidence.confidence": "Confidenza",
   "brain.diagnostics.confidence.counts": "{labeled} etichettati / {total} totali",
-  "brain.diagnostics.confidence.description": "Confidenza registrata confrontata con verifiche e feedback successivi.",
   "brain.diagnostics.confidence.documentNotes": "Note sui documenti",
   "brain.diagnostics.confidence.empty": "Nessun dato su confidenza o feedback",
   "brain.diagnostics.confidence.emptyHelp": "Le misurazioni compaiono quando le annotazioni ricevono verifiche o feedback. Questo rapporto non modifica le decisioni del Brain.",
@@ -737,7 +747,6 @@ export const it = {
   "brain.library.dateUnavailable": "Data non disponibile",
   "brain.library.deferred": "rinviato",
   "brain.library.dependencyUpdates": "Aggiornamenti delle dipendenze",
-  "brain.library.description": "Esamina le conoscenze mantenute, le evidenze delle affermazioni e la cronologia di ogni voce.",
   "brain.library.discoveryDescription": "L’ammissione dello storico ha ritmi e limiti propri. Esamina l’esplorazione per la copertura e i controlli.",
   "brain.library.disputed": "Controverso",
   "brain.library.documentContent": "Contenuto del documento",

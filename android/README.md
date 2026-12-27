@@ -175,3 +175,33 @@ a certificate that isn't asks the gateway to hold the request for approval. Set
 `OMNESIS_CLOUD_RELAY_PUBLIC_CERT_CHECK=0` to skip that check for a test gateway in a
 debug build; a release build always checks, and `:app:verifyPlayReleasePolicy` fails if
 it would not.
+
+## Receive a share
+
+On a phone paired as an administrator, use **Share → Omnesis** in another app.
+Review the items, optionally add a note, and tap **Save**. One note can carry up to
+16 items and 32 MiB of files. Choose **Full content** (the default), **Metadata**
+or **Link only** for each link. The first two contact the site. Saving remembers
+an explicit choice for that site. **Settings → Sharing to Omnesis** controls the
+default, resets site choices and shows queued shares.
+
+Android copies granted content into private, no-backup storage. Saving queues a
+WorkManager upload tied to the original gateway and device. A successful receipt
+removes the queued bytes. Tap an attachment in Notes to read its document. Its menu
+offers original downloads when retained and refresh for fully enriched links. Screenshots and standard images are always
+sent for OCR as still images without camera metadata. The gateway discards the
+pixels after processing. QR codes are included as text without opening their links.
+Camera RAW and general archives are skipped. Other supported documents and
+audio can be retained explicitly, including any embedded metadata.
+Contact cards include only selected fields.
+
+The Android tests cover the receiving manifest, foreground composer, content
+grants, privacy controls, queue restart, pairing changes and HTTP contract.
+`ShareScreenshotTest` and `ShareImageScreenshotTest` record the composer, image
+preview, receipt and settings views. `FindingThingsLiveE2ETest` checks retries,
+appending and original retention through the paired synthetic gateway.
+
+Run `scripts/run-mobile-journeys.sh android` on an emulator to drive the system
+chooser, cancellation, offline saving and reconnect, and a mixed batch from
+the test APK with temporary read grants. The journeys check the gateway receipt,
+download permissions, Notes and search. They do not require an OCR model.

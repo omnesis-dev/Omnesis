@@ -604,3 +604,72 @@ jobs:
         timeout-minutes: 2
         if: ${{ always() && steps.production-network.outcome == 'success' }}
         run: scripts/ci/production-network.sh verify
+  # The real application, used the way its owner would from its first window on, against a real library.
+  # Intel is left out: its runner times out on the first question an XCUITest asks (see native-desktop).
+  journeys:
+    name: journeys
+    runs-on: macos-26
+    # Without a kept analytics build, which any change to it or to the runner's image drops, making one
+    # adds 25 minutes.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        run: scripts/ci/production-network.sh isolate
+      - name: Read pinned runtime version
+        id: runtime
+        run: |
+          echo "node=$(python3 -c 'import json; print(json.load(open("scripts/desktop/node-runtime.json"))["version"])')" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.runtime.outputs.node }}
+          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+      - uses: ./.github/actions/restore-npm-cache
+        timeout-minutes: 3
+      - name: Install build dependencies
+        run: scripts/ci/npm-ci.sh
+      - name: Restore pinned desktop analytics build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/desktop-analytics
+            !${{ runner.temp }}/desktop-analytics/sources
+          key: desktop-analytics-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('scripts/desktop/build-analytics.mjs', 'scripts/desktop/analytics-sources.mjs', 'scripts/desktop/analytics-notices.mjs', 'scripts/desktop/analytics-build.json') }}
+      - name: Install XcodeGen
+        timeout-minutes: 5
+        run: bash scripts/desktop/install-xcodegen.sh
+      - name: Install the browser that signs in
+        run: npm exec --workspace packages/collector -- playwright install chromium
+      - name: Build the application the journeys use
+        run: |
+          (cd macos-experimental && xcodegen generate)
+          authority=/usr/local/lib/omnesis-journeys/libTestAuthority.dylib
+          sudo install -d -o "$USER" "${authority%/*}"
+          clang -dynamiclib -Wall -Werror -framework Security -framework CoreFoundation \
+            -install_name "$authority" -o "$authority" macos-experimental/Journeys/TestAuthority.c
+          xcodebuild -quiet -project macos-experimental/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop \
+            -configuration Debug -destination 'platform=macOS' -derivedDataPath macos-experimental/build \
+            -xcconfig macos-experimental/Journeys/TestAuthority.xcconfig build
+      - name: Prepare its runtime
+        run: node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec macos-experimental/build/Build/Products/Debug/OmnesisRuntimeExec
+      - name: Install it with a signature this runner trusts
+        run: node scripts/desktop/prepare-macos-journeys.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos-experimental/build/Build/Products/Debug/Omnesis.app --out /Applications/Omnesis.app
+      - name: Play the journeys
+        run: |
+          (cd macos-experimental/Journeys && xcodegen generate)
+          node --import tsx scripts/desktop/macos-journeys.mts --output "$RUNNER_TEMP/journeys"
+      - name: Upload the pictures, logs and test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: macos-desktop-journeys
+          path: ${{ runner.temp }}/journeys
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        run: scripts/ci/production-network.sh verify

@@ -59,7 +59,7 @@ final class DesktopPrerequisiteMonitor {
                 await power.refresh()
             }
         }
-        let metadataKey = enabled && api != nil ? apiKey : nil
+        let metadataKey = enabled ? api.map { apiKey + ":" + ($0.connection.collectorDeviceId ?? "") } : nil
         if lanes[.metadata]?.key != metadataKey { store.cancelPrerequisiteMetadata() }
         replace(.metadata, key: metadataKey) { [weak store, weak api, intervals] in
             while !Task.isCancelled {

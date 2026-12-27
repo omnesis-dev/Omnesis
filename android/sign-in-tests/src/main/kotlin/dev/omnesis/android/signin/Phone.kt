@@ -185,9 +185,21 @@ class Phone(private val gateway: JourneyGateway) {
      */
     fun pauseApp(isPaused: Boolean) {
         val process = appProcess
-        shell("run-as $APP kill -${if (isPaused) "STOP" else "CONT"} $process")
-        val isStopped = shell("run-as $APP cat /proc/$process/stat").substringAfterLast(") ").startsWith("T")
-        check(isStopped == isPaused) { "the app did not ${if (isPaused) "stop" else "go on"}" }
+        check(process.toIntOrNull() != null) { "Expected one running app process" }
+        val signal = if (isPaused) "STOP" else "CONT"
+        val output = shell("run-as $APP kill -$signal $process")
+        check(output.isEmpty()) { "Could not send $signal: $output" }
+        // Signal delivery is asynchronous. Keep checking the original PID so
+        // a restart or a failed /proc read cannot count as a successful resume.
+        val deadline = SystemClock.elapsedRealtime() + 5_000
+        while (true) {
+            val stat = shell("run-as $APP cat /proc/$process/stat")
+            val state = stat.substringAfterLast(") ", "").firstOrNull()
+            check(stat.startsWith("$process (") && state != null) { "Lost the app process after $signal" }
+            if (if (isPaused) state == 'T' else state in "RSD") return
+            check(SystemClock.elapsedRealtime() < deadline) { "App stayed in state $state after $signal" }
+            SystemClock.sleep(50)
+        }
     }
 
     /** Checks that no page of the browser is left behind the app; one that is closed but not yet cleared away is marked `f`. */

@@ -23,6 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { createShareTables } from "../shares/storage.js";
 import {
   addRealtimeCallingLabFeature,
   addSignInAnywhereLabFeature,
@@ -410,6 +411,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "add the explicit Sign in from any device Lab opt-in",
     invalidatesSourceCursors: false,
     up: addSignInAnywhereLabFeature,
+  },
+  {
+    key: "2026-12-24-note-shares",
+    description: "Store ordered note attachments and pending share extraction work",
+    invalidatesSourceCursors: false,
+    up: createShareTables,
   },
 ];
 

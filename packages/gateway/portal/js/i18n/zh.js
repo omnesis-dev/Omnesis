@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
+import { brainRuns } from "./zh/brain-runs.js";
+import { brainRecords } from "./zh/brain-records.js";
 import { shell } from "./zh/shell.js";
 import { sources } from "./zh/sources.js";
 import { settings } from "./zh/settings.js";
@@ -13,7 +15,19 @@ import { filters } from "./zh/filters.js";
 import { accessFlow } from "./zh/access-flow.js";
 
 export const zh = {
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "Brain 如何工作",
+  "brain.index.evidence": "Brain 阅读新证据，也可以探索历史记录。",
+  "brain.index.batch": "一个批次汇集多项更改或审核，可能需要多次运行才能完成。",
+  "brain.index.run": "一次运行处理一项工作。综合运行会关联证据或复查已有知识。",
+  "brain.index.library": "查看保存的知识、论断及其来源。",
+  "brain.index.wiki": "页面汇集了关于某一主题的知识。",
+  "brain.index.loop": "跟进项会跟踪未决问题，直至解决。",
+  "brain.index.observation": "观察是晨报的候选内容。查看是否已发送。",
+  "brain.index.outline": "本页内容",
+
   ...sources,
   ...settings,
   ...agent,
@@ -171,7 +185,6 @@ export const zh = {
   "brain.activity.intro.observations.title": "观察",
   "brain.activity.intro.overview.description": "了解当前正在发生什么，再追踪背后的工作。",
   "brain.activity.intro.overview.title": "Brain 概览",
-  "brain.activity.intro.runs.description": "查看决策、已计划的工作、运行记录和成本。",
   "brain.activity.intro.runs.title": "Agent 运行",
   "brain.activity.latestScores": "最新分数",
   "brain.activity.loadObservations": "加载更多观察",
@@ -199,14 +212,12 @@ export const zh = {
   "brain.activity.maintenance.batchId": "批次 {id}",
   "brain.activity.maintenance.batchList": "维护批次列表",
   "brain.activity.maintenance.batchSection": "维护批次",
-  "brain.activity.maintenance.batchTitle": "维护批次",
   "brain.activity.maintenance.batches": "批次",
   "brain.activity.maintenance.batchesError": "无法加载批次。",
   "brain.activity.maintenance.cascadeSentence": {
     "other": "{number} 项依赖更新等待传播"
   },
   "brain.activity.maintenance.createdAt": "创建于 {date}",
-  "brain.activity.maintenance.description": "追踪待处理的证据进入批次、产生结果，以及每次变更背后的检查。",
   "brain.activity.maintenance.details": "批次详情",
   "brain.activity.maintenance.eligible": "{date} 起可处理",
   "brain.activity.maintenance.filters": "维护筛选条件",
@@ -240,7 +251,6 @@ export const zh = {
   "brain.activity.maintenance.pendingHelp": "等待归入维护批次的输入。",
   "brain.activity.maintenance.pendingInputs": "待处理输入",
   "brain.activity.maintenance.pendingWork": "待处理工作",
-  "brain.activity.maintenance.priorityReasons": "优先级与原因",
   "brain.activity.maintenance.processing": "正在处理文档",
   "brain.activity.maintenance.queueUnavailable": "无法获取实时队列状态。批次历史仍可查看。",
   "brain.activity.maintenance.readiness": "就绪状态",
@@ -265,7 +275,6 @@ export const zh = {
   "brain.activity.maintenance.tier.soon": "尽快",
   "brain.activity.maintenance.tierFilter": "维护级别",
   "brain.activity.maintenance.title": "维护",
-  "brain.activity.maintenance.transcript": "查看 agent 运行记录 ↗",
   "brain.activity.maintenance.truncated": "此批次视图有数量限制，其余记录的决策未显示。",
   "brain.activity.maintenance.updateCount": {
     "other": "{number} 项依赖更新"
@@ -464,7 +473,6 @@ export const zh = {
   "brain.activity.time.seconds": "{value} 秒",
   "brain.activity.time.twoUnits": "{first} {second}",
   "brain.activity.tokens": "Token",
-  "brain.activity.tokensToday": "今日 token",
   "brain.activity.transcript.attempt": "第 {number} 次尝试",
   "brain.activity.transcript.empty": "此运行没有产生记录事件。",
   "brain.activity.transcript.finalAnswer": "最终回答",
@@ -480,7 +488,6 @@ export const zh = {
   "brain.diagnostics.confidence.class.verified": "已验证",
   "brain.diagnostics.confidence.confidence": "置信度",
   "brain.diagnostics.confidence.counts": "已标注 {labeled} / 共 {total}",
-  "brain.diagnostics.confidence.description": "将记录的置信度与之后的验证和反馈进行比较。",
   "brain.diagnostics.confidence.documentNotes": "文档笔记",
   "brain.diagnostics.confidence.empty": "还没有置信度或反馈数据",
   "brain.diagnostics.confidence.emptyHelp": "批注获得验证或反馈后会出现测量结果。本报告不会改变 Brain 的决策。",
@@ -777,7 +784,6 @@ export const zh = {
   "brain.library.dateUnavailable": "日期不可用",
   "brain.library.deferred": "已推迟",
   "brain.library.dependencyUpdates": "依赖更新",
-  "brain.library.description": "查看持续维护的认知、论断依据以及每个条目背后的历史。",
   "brain.library.discoveryDescription": "历史准入有自己的节奏和限额。请在“发现”中查看覆盖范围和控制项。",
   "brain.library.disputed": "有争议",
   "brain.library.documentContent": "文档内容",

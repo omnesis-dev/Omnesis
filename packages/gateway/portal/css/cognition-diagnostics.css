@@ -67,7 +67,6 @@
 .brain-workbench .brain-discovery .cognition-timeline { margin-top: 0; padding: 0; background: transparent; border: 0; border-radius: 0; }
 .brain-workbench .brain-discovery .tl-chart { height: 110px; }
 .brain-workbench .brain-discovery .tl-headline { font-size: 18px; }
-.brain-workbench .brain-discovery-diagnostics { display: block; }
 .brain-workbench .brain-diagnostic-section { margin-top: 40px; min-width: 0; }
 .brain-workbench .brain-discovery :is(.debug-table th, .debug-table td) { padding: 6px 9px; font-size: 12px; border: 0; }
 .brain-workbench .brain-discovery .debug-table tr { border: 0; }
@@ -93,4 +92,35 @@
   .brain-workbench .brain-family-list button span { font-size: 11px; }
   .brain-workbench .brain-admission-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .brain-workbench .brain-discovery .tl-head { flex-wrap: wrap; gap: 12px; }
+}
+
+.brain-notes-layout { display: flex; align-items: flex-start; gap: 36px; margin-top: 24px; }
+.brain-notes-layout nav { flex: 0 0 22%; position: sticky; top: 12px; max-height: 70vh; overflow: auto; padding-inline-end: 15px; border-inline-end: 1px solid var(--border); }
+.brain-notes-layout nav strong { display: block; margin-bottom: 10px; font-size: 13px; }
+.brain-notes-layout nav button { display: block; text-align: start; background: transparent; border: none; color: var(--text-secondary); padding: 7px 0; font: inherit; font-size: 13px; overflow-wrap: anywhere; }
+.brain-notes-layout nav button:hover { color: var(--accent); cursor: pointer; }
+.brain-notes-layout .brain-notes-reader { min-width: 0; overflow-wrap: anywhere; padding-top: 0; }
+.brain-notes-reader :is(h1,h2,h3) { scroll-margin-top: 24px; }
+.brain-notes-reader :is(h1,h2,h3):focus { outline: 2px solid var(--accent); outline-offset: 3px; }
+.brain-signal-toggle { cursor: pointer; padding: 2px 4px; border: none; color: var(--accent); background: transparent; font: inherit; }
+.brain-signal-toggle:hover { text-decoration: underline; }
+.brain-workbench .cognition-interest-table tbody tr + tr td { border-top: 1px solid var(--border); }
+.brain-workbench .cognition-interest-table tbody tr:hover { background: var(--bg-secondary); }
+.brain-workbench .brain-confidence .brain-diagnostic-toolbar p { max-width: 75ch; line-height: 1.55; }
+.brain-measure { display: flex; align-items: center; justify-content: end; gap: 12px; font-variant-numeric: tabular-nums; }
+.brain-measure meter { width: clamp(50px, 10cqw, 160px); height: 12px; background: transparent; border: 0; }
+.brain-measure meter::-webkit-meter-bar { border: none; background: var(--bg-tertiary); }
+.brain-measure meter::-webkit-meter-optimum-value { background: var(--accent); }
+.brain-measure meter::-moz-meter-bar { background: var(--accent); }
+.brain-discovery .brain-discovery-admission { border-top: 1px solid var(--border); padding-top: 22px; margin-top: 28px; }
+.brain-workbench .brain-discovery-diagnostics { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 28px; }
+@container (max-width: 840px) {
+  .brain-workbench .brain-discovery-diagnostics { display: block; }
+  .brain-notes-layout { display: block; }
+  .brain-notes-layout nav { position: static; max-height: 28vh; margin-bottom: 22px; border: none; }
+}
+@container (max-width: 600px) {
+  .brain-measure meter { display: none; }
+  .brain-workbench .brain-confidence-table :is(th, td) { padding-inline: 4px; }
+  .brain-workbench .brain-confidence-table th { text-transform: none; letter-spacing: 0; white-space: normal; }
 }

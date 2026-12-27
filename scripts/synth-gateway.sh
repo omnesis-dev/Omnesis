@@ -648,9 +648,9 @@ for entry in requests:
 PY
 }
 
-stop() {
-  local pid
-  for f in "${GATEWAY_PID}" "${COLLECTOR_PID}"; do
+stop_processes() {
+  local pid f
+  for f in "$@"; do
     if [[ -f "${f}" ]]; then
       pid="$(cat "${f}" 2>/dev/null || true)"
       if [[ -n "${pid}" ]] && ! kill_pid_tree "${pid}"; then
@@ -659,6 +659,10 @@ stop() {
     fi
     rm -f "${f}"
   done
+}
+
+stop() {
+  stop_processes "$GATEWAY_PID" "$COLLECTOR_PID"
   echo "Stopped. Leaving ${CONFIG_DIR} on disk; rm -rf manually if you want to wipe."
 }
 
@@ -679,6 +683,7 @@ pair() {
 case "${1:-}" in
   start) shift; start "$@" ;;
   stop) stop ;;
+  stop-collector) stop_processes "$COLLECTOR_PID" ;;
   seed) shift; seed_sources "$@" ;;
   seed-privacy) shift; seed_privacy "$@" ;;
   refresh-snapshot) refresh_snapshot ;;
@@ -701,6 +706,7 @@ Commands:
                           for a universe that ships no privacy-requests.json).
   pair                    Mint a portal pairing code (10-minute TTL).
   refresh-snapshot        Advance the gateway's search snapshot to the WAL head.
+  stop-collector          Stop only the synthetic collector, keeping the gateway and data.
   stop                    Kill gateway + collector. Leaves config dir on disk.
 
 Universes live under evals/universes/<name>/. See docs/universes.md.

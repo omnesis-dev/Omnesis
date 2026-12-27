@@ -60,10 +60,11 @@ export function handleMenuKeyNav(event, onClose) {
  * @param {object} props
  * @param {Array<{label: string, onSelect: () => void, danger?: boolean, disabled?: boolean, hint?: string, title?: string, checked?: boolean, icon?: import("preact").ComponentChildren}>} props.items
  * @param {string} [props.label="Actions"]  accessible name for the trigger.
+ * @param {string} [props.triggerTitle] Optional descriptive tooltip for the trigger.
  * @param {import("preact").ComponentChildren} [props.triggerContent] Content for a labelled toolbar menu.
  */
 export function RowActionMenu({
-  items, label = "Actions", className = "row-action-menu", onOpenChange, triggerContent,
+  items, label = "Actions", triggerTitle = label, className = "row-action-menu", onOpenChange, triggerContent,
   triggerClass = "row-action-trigger", popoverClass = "row-action-popover", itemClass = "row-action-item",
 }) {
   const [open, setOpen] = useState(false);
@@ -158,7 +159,7 @@ export function RowActionMenu({
         ref=${triggerRef}
         type="button"
         class=${`btn-tiny ${triggerClass}`}
-        title=${label}
+        title=${triggerTitle}
         aria-label=${label}
         aria-haspopup="menu"
         aria-expanded=${open}

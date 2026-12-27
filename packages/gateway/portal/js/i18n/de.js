@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 // Same keys and placeholders as en.js; see docs/i18n.md for the glossary.
+import { brainRuns } from "./de/brain-runs.js";
+import { brainRecords } from "./de/brain-records.js";
 import { shell } from "./de/shell.js";
 import { sources } from "./de/sources.js";
 import { settings } from "./de/settings.js";
@@ -13,7 +15,19 @@ import { filters } from "./de/filters.js";
 import { accessFlow } from "./de/access-flow.js";
 
 export const de = {
+  ...brainRuns,
+  ...brainRecords,
   ...shell,
+  "brain.index.title": "So arbeitet Brain",
+  "brain.index.evidence": "Brain liest neue Hinweise und kann ältere Einträge durchsuchen.",
+  "brain.index.batch": "Ein Paket bündelt Änderungen oder Prüfungen und kann mehrere Durchläufe erfordern.",
+  "brain.index.run": "Ein Durchlauf erledigt einen Auftrag. Die Synthese verknüpft Belege oder prüft vorhandenes Wissen.",
+  "brain.index.library": "Gespeichertes Wissen, Aussagen und ihre Quellen prüfen.",
+  "brain.index.wiki": "Eine Seite sammelt das Wissen zu einem Thema.",
+  "brain.index.loop": "Ein Loop verfolgt eine offene Frage bis zur Klärung.",
+  "brain.index.observation": "Eine Beobachtung kommt für den Morgenbericht infrage. Hier sehen Sie, ob sie gesendet wurde.",
+  "brain.index.outline": "Auf dieser Seite",
+
   ...sources,
   ...settings,
   ...agent,
@@ -171,7 +185,6 @@ export const de = {
   "brain.activity.intro.observations.title": "Beobachtungen",
   "brain.activity.intro.overview.description": "Verstehen, was gerade geschieht, und dann der Arbeit dahinter folgen.",
   "brain.activity.intro.overview.title": "Brain-Übersicht",
-  "brain.activity.intro.runs.description": "Entscheidungen, geplante Arbeit, Protokolle und Kosten ansehen.",
   "brain.activity.intro.runs.title": "Agentenläufe",
   "brain.activity.latestScores": "Neueste Bewertungen",
   "brain.activity.loadObservations": "Mehr Beobachtungen laden",
@@ -202,7 +215,6 @@ export const de = {
   "brain.activity.maintenance.batchId": "Stapel {id}",
   "brain.activity.maintenance.batchList": "Liste der Wartungsstapel",
   "brain.activity.maintenance.batchSection": "Wartungsstapel",
-  "brain.activity.maintenance.batchTitle": "Wartungsstapel",
   "brain.activity.maintenance.batches": "Stapel",
   "brain.activity.maintenance.batchesError": "Stapel konnten nicht geladen werden.",
   "brain.activity.maintenance.cascadeSentence": {
@@ -210,7 +222,6 @@ export const de = {
     "other": "{number} Abhängigkeitsupdates warten auf Weitergabe"
   },
   "brain.activity.maintenance.createdAt": "Erstellt {date}",
-  "brain.activity.maintenance.description": "Ausstehende Belege in Stapel, Ergebnisse und die Prüfungen hinter jeder Änderung verfolgen.",
   "brain.activity.maintenance.details": "Stapeldetails",
   "brain.activity.maintenance.eligible": "Möglich ab {date}",
   "brain.activity.maintenance.filters": "Wartungsfilter",
@@ -244,7 +255,6 @@ export const de = {
   "brain.activity.maintenance.pendingHelp": "Eingaben, die auf die Gruppierung in einen Wartungsstapel warten.",
   "brain.activity.maintenance.pendingInputs": "Ausstehende Eingaben",
   "brain.activity.maintenance.pendingWork": "Ausstehende Arbeit",
-  "brain.activity.maintenance.priorityReasons": "Priorität und Gründe",
   "brain.activity.maintenance.processing": "Dokument wird verarbeitet",
   "brain.activity.maintenance.queueUnavailable": "Der aktuelle Warteschlangenstatus ist nicht verfügbar. Der Stapelverlauf bleibt lesbar.",
   "brain.activity.maintenance.readiness": "Bereitschaft",
@@ -269,7 +279,6 @@ export const de = {
   "brain.activity.maintenance.tier.soon": "Bald",
   "brain.activity.maintenance.tierFilter": "Wartungsstufe",
   "brain.activity.maintenance.title": "Wartung",
-  "brain.activity.maintenance.transcript": "Agentenprotokoll ansehen ↗",
   "brain.activity.maintenance.truncated": "Weitere erfasste Entscheidungen werden in dieser begrenzten Stapelansicht nicht angezeigt.",
   "brain.activity.maintenance.updateCount": {
     "one": "{number} Abhängigkeitsupdate",
@@ -476,7 +485,6 @@ export const de = {
   "brain.activity.time.seconds": "{value} s",
   "brain.activity.time.twoUnits": "{first} {second}",
   "brain.activity.tokens": "Tokens",
-  "brain.activity.tokensToday": "Tokens heute",
   "brain.activity.transcript.attempt": "Versuch {number}",
   "brain.activity.transcript.empty": "Dieser Lauf hat keine Protokollereignisse erzeugt.",
   "brain.activity.transcript.finalAnswer": "Endantwort",
@@ -492,7 +500,6 @@ export const de = {
   "brain.diagnostics.confidence.class.verified": "verifiziert",
   "brain.diagnostics.confidence.confidence": "Konfidenz",
   "brain.diagnostics.confidence.counts": "{labeled} markiert / {total} gesamt",
-  "brain.diagnostics.confidence.description": "Erfasste Konfidenz im Vergleich zu späterer Verifizierung und Feedback.",
   "brain.diagnostics.confidence.documentNotes": "Dokumentnotizen",
   "brain.diagnostics.confidence.empty": "Noch keine Konfidenz- oder Feedbackdaten",
   "brain.diagnostics.confidence.emptyHelp": "Messwerte erscheinen, wenn Anmerkungen verifiziert oder bewertet werden. Dieser Bericht ändert keine Brain-Entscheidungen.",
@@ -799,7 +806,6 @@ export const de = {
   "brain.library.dateUnavailable": "Datum nicht verfügbar",
   "brain.library.deferred": "zurückgestellt",
   "brain.library.dependencyUpdates": "Abhängigkeitsupdates",
-  "brain.library.description": "Gepflegtes Verständnis, Belege der Aussagen und den Verlauf hinter jedem Eintrag ansehen.",
   "brain.library.discoveryDescription": "Die historische Zulassung hat eigenes Tempo und eigene Limits. Abdeckung und Steuerung finden Sie unter „Entdeckung“.",
   "brain.library.disputed": "Umstritten",
   "brain.library.documentContent": "Dokumentinhalt",

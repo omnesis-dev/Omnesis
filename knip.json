@@ -36,6 +36,8 @@
         "scripts/desktop/test-account-container.mjs",
         "scripts/desktop/roles-interface.mts",
         "scripts/desktop/roles-world.mts",
+        "scripts/desktop/macos-journeys.mts",
+        "scripts/desktop/prepare-macos-journeys.mjs",
         "plugins/omnesis-claude/hooks/register.ts",
         "scripts/release/omnesis-watches/*.engine-test.ts"
       ]
@@ -69,11 +71,20 @@
       "ignoreDependencies": ["openclaw"]
     },
     "packages/source-sdk": {},
+    "packages/attachments": {
+      "entry": [
+        "src/**/*.test.ts",
+        "src/**/fixtures/*.mjs",
+        "src/formats/parser-worker.ts",
+        "src/formats/pdf-worker.ts"
+      ]
+    },
     "packages/gateway": {
       "entry": [
         "src/server.ts",
         "src/workers/*.ts",
         "src/icon-rasterize-worker.ts",
+        "src/share-links/article-worker.ts",
         "src/transcribe/whisper-worker.ts",
         "src/recordings/voices/voice-worker.ts",
         "src/indexer/usearch-validate-subprocess.ts",
@@ -101,7 +112,6 @@
         "src/event-loop-watchdog-worker.ts",
         "src/register-tsx.mjs",
         "src/**/*.test.ts",
-        "src/**/fixtures/*.mjs",
         "src/e2e/brain-bench/codex-fixture.mjs",
         "src/e2e/native-live-fixture.ts",
         "src/e2e/fixtures/transcript-publication-entry.ts",

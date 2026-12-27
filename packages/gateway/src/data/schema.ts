@@ -28,6 +28,7 @@ import { createWorthAnswersTable } from "../worth/answers.js";
 import { createTemporalAnnotationTables } from "../enrichment/temporal-annotations/storage.js";
 import { createDocumentTemporalProjectionTables } from "../enrichment/temporal-projections/document-storage.js";
 import { createNoteEntriesTables } from "../sources/omnesis-notes/storage.js";
+import { createShareTables } from "../shares/storage.js";
 import { createVoiceNoteTables } from "../voice-notes/storage.js";
 import { createRecordingTables } from "../recordings/storage.js";
 import { createNoteAgentTables } from "../brain/note-agent/storage.js";
@@ -1621,6 +1622,7 @@ function runSchemaSetupInTxn(db: Db): void {
   // omnesis-notes: the append-only quick-capture ledger
   // the per-day note documents are projected from.
   createNoteEntriesTables(db);
+  createShareTables(db);
   // Voice notes waiting on the gateway's transcriber (after note_entries,
   // which their rows reference).
   createVoiceNoteTables(db);

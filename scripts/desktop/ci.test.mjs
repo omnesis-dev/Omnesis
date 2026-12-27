@@ -958,3 +958,38 @@ test.runIf(desktopRuntimeHost)("the XcodeGen installer rejects a damaged downloa
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("the assembled application is driven through its journeys on Apple silicon, away from production", () => {
+  const { journeys } = workflow.jobs;
+  expect(journeys["runs-on"]).toBe("macos-26");
+  expect(journeys["continue-on-error"]).toBeUndefined();
+  expect(JSON.stringify(journeys)).not.toContain("secrets.");
+  for (const { uses } of journeys.steps)
+    if (uses && !uses.startsWith("./")) expect(uses).toMatch(/@[a-f0-9]{40}$/u);
+  const order = [
+    "production-network.sh isolate",
+    "npm-ci.sh",
+    "TestAuthority.xcconfig build",
+    "prepare-runtime.mjs",
+    "prepare-macos-journeys.mjs",
+    "macos-journeys.mts",
+    "production-network.sh verify",
+  ].map((part) => journeys.steps.findIndex((step) => step.run?.includes(part)));
+  expect(order).not.toContain(-1);
+  expect(order).toEqual([...order].sort((one, other) => one - other));
+  // The native job alone writes the caches that both read.
+  expect(journeys.steps.some(({ uses }) => /actions\/cache(?:\/save)?@/u.test(uses ?? ""))).toBe(
+    false,
+  );
+});
+
+test("only the journeys' own build trusts another authority than Apple", async () => {
+  const runs = Object.entries(workflow.jobs).flatMap(([name, { steps }]) =>
+    steps.filter(({ run }) => run?.includes("TestAuthority")).map(() => name),
+  );
+  expect(runs).toEqual(["journeys"]);
+  for (const file of ["macos-experimental/project.yml", ".github/workflows/release.yml"])
+    expect(await readFile(new URL(`../../${file}`, import.meta.url), "utf8")).not.toContain(
+      "TestAuthority",
+    );
+});

@@ -18,6 +18,7 @@
       "views/watch-debug.js",
       "views/watch-debug/",
       "lib/debug-tabs.js",
+      "lib/brain-sections.js",
       "lib/sql-editor.js",
       "lib/watch-*.js",
       "lib/knowledge-*.js",

@@ -180,6 +180,30 @@ it("the launcher host rejects an out-of-sequence acknowledgement and joins the o
 }, 30_000);
 
 describe.each(launchers)("%s launcher", (_name, make) => {
+  it("isolates the environment of a third-party helper", async () => {
+    vi.stubEnv("OMNESIS_FIXTURE_PRIVATE", "hidden");
+    try {
+      const result = await make().run(
+        process.execPath,
+        [
+          "-e",
+          "process.stdout.write([process.env.VISIBLE, process.env.OMNESIS_FIXTURE_PRIVATE].join('/'))",
+        ],
+        {
+          timeoutMs: processBudget,
+          cleanEnv: true,
+          env: {
+            VISIBLE: "allowed",
+            ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+          },
+        },
+      );
+      expect(result.exitCode).toBe(0);
+      expect(text(result.stdout)).toBe("allowed/");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
   it("applies environment overrides without changing the gateway environment", async () => {
     const result = await make().run(
       process.execPath,
