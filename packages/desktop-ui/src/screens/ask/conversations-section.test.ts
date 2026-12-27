@@ -95,6 +95,21 @@ it("reads older ones at the end, and offers to try again", async () => {
   expect(library.to("GET", "/agent/conversations")).toHaveLength(working + 2);
 });
 
+it("drops the last one when it was deleted on another computer", async () => {
+  const short = (listed: typeof rows) =>
+    library.on("GET", "/agent/conversations", { conversations: listed, nextCursor: null });
+  short(rows);
+  await open();
+  expect(items()).toHaveLength(3);
+  short(rows.slice(0, 2));
+  await app.library.conversations.refresh();
+  await list.settle();
+  expect(items().map((node) => node.name)).toEqual([
+    "sidebar-conversation-p1",
+    "sidebar-conversation-c1",
+  ]);
+});
+
 it("searches once typing pauses", async () => {
   await open();
   await list.act("sidebar-conversations-search", "search", "gar");
