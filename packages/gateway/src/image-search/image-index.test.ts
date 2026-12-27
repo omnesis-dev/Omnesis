@@ -72,6 +72,16 @@ describe("ImageIndex", () => {
     expect(index.pending(MODEL, 1)[0]!.documentId).toBe("fresh");
   });
 
+  it("lists a picture that arrives once the backlog is done a single time", () => {
+    const first = keep("first", 1);
+    index.pending(MODEL, 8);
+    index.store(MODEL, "first", first.etag, Float32Array.of(1, 0));
+    expect(index.pending(MODEL, 8)).toEqual([]);
+    index.pictureStored("a", keep("a", 2).etag);
+    index.pictureStored("b", keep("b", 3).etag);
+    expect(index.pending(MODEL, 8).map((p) => p.documentId)).toEqual(["b", "a"]);
+  });
+
   it("gives a copy of an embedded picture the same vector without asking the model", () => {
     const first = keep("first", 7);
     index.store(MODEL, "first", first.etag, Float32Array.of(1, 0));
