@@ -525,6 +525,13 @@ describe("a backend that fails", () => {
     model.replies.delete(2);
     model.shown.length = 0;
     service.retryFailed();
+    // The answer to the owner's press already says so.
+    expect(service.details()).toMatchObject({
+      state: "describing",
+      described: 2,
+      failed: 0,
+      waiting: 1,
+    });
     await vi.waitFor(() => expect(textOf(ids[1]!)).toBe("Scene 2 by vision-1."));
     await settled();
     expect(model.shown).toEqual([2]);
@@ -658,6 +665,7 @@ describe("the owner's choices", () => {
     model.gate = new Promise((resolve) => (open = resolve));
     await laterMillisecond();
     service.redescribe();
+    expect(service.details()).toMatchObject({ state: "describing", waiting: 1, again: 1 });
     await vi.waitFor(() => expect(model.active).toBe(1));
     expect(textOf(id)).toBe("Scene 1 by vision-1.");
     expect(service.status()).toMatchObject({ state: "describing", described: 0, images: 1 });

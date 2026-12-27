@@ -223,13 +223,16 @@ export class CaptionState {
       .all(afterId, limit);
   }
 
+  /** A picture asked for again counts as such at once, before {@link markAgain} has reached it. */
   counts(arrivedSince: string | null): CaptionCounts {
+    const asked = this.askedAgain();
+    const state = asked ? `CASE WHEN ${asked.which} THEN 'again' ELSE state END` : "state";
     const byState = new Map(
       this.db
-        .prepare<[], { state: CaptionStateName; n: number }>(
-          "SELECT state, COUNT(*) AS n FROM image_descriptions GROUP BY state",
+        .prepare<string[], { state: CaptionStateName; n: number }>(
+          `SELECT ${state} AS state, COUNT(*) AS n FROM image_descriptions GROUP BY 1`,
         )
-        .all()
+        .all(...(asked?.values ?? []))
         .map(({ state, n }) => [state, n]),
     );
     const of = (state: CaptionStateName) => byState.get(state) ?? 0;
@@ -286,23 +289,29 @@ export class CaptionState {
 
   /** Mark up to `limit` pictures the owner asked for again; false once all are. */
   markAgain(limit: number): boolean {
-    const marking = this.read(AGAIN_MARKING);
-    if (marking === null) return false;
-    const mark = (which: string, ...values: unknown[]) =>
-      this.db
-        .prepare(
-          `UPDATE image_descriptions SET state = 'again', attempts = 0
-            WHERE document_id IN (
-              SELECT document_id FROM image_descriptions WHERE ${which} LIMIT ?)`,
-        )
-        .run(...values, limit);
-    const { changes } =
-      marking === FAILED_ONLY
-        ? mark("state = 'failed'")
-        : mark("state IN ('described', 'nothing', 'failed') AND marked_at <= ?", this.againSince());
+    const asked = this.askedAgain();
+    if (!asked) return false;
+    const { changes } = this.db
+      .prepare(
+        `UPDATE image_descriptions SET state = 'again', attempts = 0
+          WHERE document_id IN (
+            SELECT document_id FROM image_descriptions WHERE ${asked.which} LIMIT ?)`,
+      )
+      .run(...asked.values, limit);
     if (changes > 0) return true;
     this.write(AGAIN_MARKING, null);
     return false;
+  }
+
+  /** The pictures the owner asked for again that are not marked yet; null once all are. */
+  private askedAgain(): { which: string; values: string[] } | null {
+    const marking = this.read(AGAIN_MARKING);
+    if (marking === null) return null;
+    if (marking === FAILED_ONLY) return { which: "state = 'failed'", values: [] };
+    return {
+      which: "state IN ('described', 'nothing', 'failed') AND marked_at <= ?",
+      values: [this.againSince()],
+    };
   }
 
   private read(key: string): string | null {

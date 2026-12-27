@@ -58,11 +58,15 @@ final class PictureWork {
         if let answer = try? await client.olderPictures() { older = answer }
     }
 
-    /// Keep the numbers current while a page shows them.
+    /// Keep the numbers current while a page shows them. Work that starts
+    /// during the long wait shortens it.
     func follow() async {
         while !Task.isCancelled {
             await refresh()
-            try? await Task.sleep(for: .seconds(isMoving ? 5 : 30))
+            let read = ContinuousClock.now
+            repeat {
+                try? await Task.sleep(for: .seconds(1))
+            } while !Task.isCancelled && read.duration(to: .now) < .seconds(isMoving ? 5 : 30)
         }
     }
 
