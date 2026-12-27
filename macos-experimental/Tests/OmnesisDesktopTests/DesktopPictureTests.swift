@@ -218,15 +218,21 @@ final class DesktopPictureTests: XCTestCase {
     func testResyncOffersOnlyWhatTheSourceCanReadOnItsOwn() throws {
         let sources = try JSONDecoder().decode([DesktopSource].self, from: Data(Self.sources.utf8))
         let drive = try XCTUnwrap(sources.first { $0.id == Self.drive })
-        XCTAssertEqual(DesktopSourceResyncButtons.contents(drive).map(\.content), [.pictures, .pdfs])
-        let message = DesktopSourceResyncButtons.message(source: drive, name: "Example Drive")
-        XCTAssertTrue(message.contains(
-            "Only pictures: Reads pictures in Example Drive again and adds the ones that are missing. " + PictureCopy.nothingDeleted
+        XCTAssertEqual(
+            DesktopSourceResync.choices(drive),
+            [.everything(.inPlace), .only(.pictures), .only(.pdfs), .everything(.fromScratch)]
+        )
+        let pictures = DesktopSourceResync.only(.pictures).detail(drive, name: "Example Drive")
+        XCTAssertTrue(pictures.contains(
+            "Reads pictures in Example Drive again and adds the ones that are missing. " + PictureCopy.nothingDeleted
         ))
-        XCTAssertTrue(message.contains(PictureCopy.mayMissInline))
-        XCTAssertTrue(message.contains(PictureCopy.readAllMessage), "Reading its PDFs means reading everything")
+        XCTAssertTrue(pictures.contains(PictureCopy.mayMissInline))
+        XCTAssertTrue(
+            DesktopSourceResync.only(.pdfs).detail(drive, name: "Example Drive").contains(PictureCopy.readAllMessage),
+            "Reading its PDFs means reading everything"
+        )
         let notes = try XCTUnwrap(sources.first { $0.id == "example-notes:maya" })
-        XCTAssertEqual(DesktopSourceResyncButtons.contents(notes), [], "A library that lists none offers none")
+        XCTAssertEqual(DesktopSourceResync.choices(notes), [.everything(.inPlace)], "A library that lists none offers none")
     }
 
     // MARK: Rows

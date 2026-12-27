@@ -14,14 +14,18 @@ final class DesktopSourceContentPassTests: XCTestCase {
 
     func testTheQuestionStartsOnlyWhatIsChosen() async throws {
         let library = try library(passes: "[]")
-        try await DrawnPage.confirm(
-            page(library), library.store, "source-read-again-confirm", press: "source-settings-read-again",
-            says: "Only PDFs: Reads PDFs in Example Drive again and adds the text that is missing."
+        let choices = [
+            "Update what’s here", "Only pictures", "Only PDFs", "Delete and start over",
+            "Reads PDFs in Example Drive again and adds the text that is missing.",
+        ]
+        try await DrawnPage.answer(
+            page(library), library.store, "source-read-again", press: "source-settings-read-again",
+            says: choices, answers: ["source-resync-from-scratch", "source-resync-cancel"]
         )
-        XCTAssertEqual(posts(library), [])
-        try await DrawnPage.confirm(
-            page(library), library.store, "source-read-again-confirm", press: "source-settings-read-again",
-            says: "Nothing is deleted.", answer: "Only PDFs"
+        XCTAssertEqual(posts(library), [], "Choosing starts nothing, and Cancel is there")
+        try await DrawnPage.answer(
+            page(library), library.store, "source-read-again-pdfs", press: "source-settings-read-again",
+            says: ["Nothing is deleted."], answers: ["source-resync-pdfs", "source-resync-start"]
         ) { !self.posts(library).isEmpty }
         let sent = try XCTUnwrap(library.fixture.requests.last { $0.httpMethod == "POST" })
         XCTAssertEqual(sent.url?.path, "/admin/sources/\(Self.id)/resync")

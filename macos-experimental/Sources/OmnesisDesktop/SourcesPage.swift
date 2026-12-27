@@ -146,14 +146,8 @@ struct DesktopSourcesView: View {
                 )).environment(store)
             }
         }
-        .confirmationDialog(
-            "Read \(resyncing.map(name) ?? "this source") again?",
-            isPresented: Binding(get: { resyncing != nil }, set: { if !$0 { resyncing = nil } }),
-            presenting: resyncing
-        ) { source in
-            DesktopSourceResyncButtons(source: source, name: name(source)) { choice in perform(.resync(choice), on: source) }
-        } message: { source in
-            Text(DesktopSourceResyncButtons.message(source: source, name: name(source)))
+        .sheet(item: $resyncing) { source in
+            DesktopSourceResyncSheet(source: source, name: name(source)) { choice in perform(.resync(choice), on: source) }
         }
         .confirmationDialog(
             "Stop collecting \(detaching.map { name($0.source) } ?? "this source") on \(detaching.map { computer($0.deviceId) } ?? "this computer")?",
@@ -756,7 +750,7 @@ struct DesktopSourceMenu {
     }
 
     var canReadAgain: Bool {
-        manual && !DesktopSourceResyncButtons.modes(source).isEmpty
+        manual && !DesktopSourceResync.modes(source).isEmpty
     }
 
     var historyImport: DesktopDescriptor.HistoryImport? {
@@ -780,57 +774,6 @@ struct DesktopSourceActionFailure {
     let action: DesktopSourceAction
     let title: String
     let message: String
-}
-
-/// What to read again: everything, in one of two ways, or one kind of content, which never deletes.
-enum DesktopSourceResync: Equatable {
-    case everything(SourceResyncMode)
-    case only(ResyncContent)
-
-    func start(sourceId: String, admin: AdminClient) async throws {
-        switch self {
-        case .everything(let mode): _ = try await admin.resyncSource(sourceId: sourceId, mode: mode)
-        case .only(let content): _ = try await admin.resyncSource(sourceId: sourceId, content: content)
-        }
-    }
-}
-
-/// The ways to read a source again, offered only as the gateway lists them.
-struct DesktopSourceResyncButtons: View {
-    let source: DesktopSource
-    let name: String
-    let choose: (DesktopSourceResync) -> Void
-
-    static func modes(_ source: DesktopSource) -> [SourceResyncMode] {
-        SourceResyncMode.allCases.filter { (source.resyncModes ?? []).contains($0.rawValue) }
-    }
-
-    static func contents(_ source: DesktopSource) -> [ResyncContentOffer] {
-        modes(source).contains(.inPlace) ? source.resyncContents?.items ?? [] : []
-    }
-
-    static func message(source: DesktopSource, name: String) -> String {
-        let contents = contents(source).map { offer in
-            "\(PictureCopy.only(offer.content)): \(PictureCopy.onlyDetail(offer, source: name))"
-        }
-        return ([everything(source: source, name: name)] + contents).joined(separator: "\n\n")
-    }
-
-    private static func everything(source: DesktopSource, name: String) -> String {
-        modes(source).contains(.fromScratch)
-            ? "Updating keeps everything and search keeps working. Starting over deletes what Omnesis collected from \(name), then imports it again."
-            : "Omnesis reads \(name) again and updates what it already has. Nothing is deleted."
-    }
-
-    var body: some View {
-        let modes = Self.modes(source)
-        if modes.contains(.inPlace) { Button("Update what’s here") { choose(.everything(.inPlace)) } }
-        ForEach(Self.contents(source), id: \.content) { offer in
-            Button(PictureCopy.only(offer.content)) { choose(.only(offer.content)) }
-        }
-        if modes.contains(.fromScratch) { Button("Delete and start over", role: .destructive) { choose(.everything(.fromScratch)) } }
-        Button("Cancel", role: .cancel) {}
-    }
 }
 
 private struct DesktopSourcesRequest: Equatable {
