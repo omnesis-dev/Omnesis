@@ -13,7 +13,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { describe, test, expect, beforeEach, afterEach } from "vitest";
+import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { defineProvider, defineSource } from "@omnesis/source-sdk";
 import { AccountId, ProviderType, SourceType, SyncError } from "@omnesis/types";
 import { SyncEngine } from "./sync-engine.js";
@@ -414,6 +414,44 @@ describe("a source add whose provider fails to instantiate", () => {
     await manager.applySourcesSnapshot([{ id: `${NOTES}:${ACCOUNT}`, enabled: true }]);
     expect(engine.getStatuses().map((s) => s.sourceId)).toEqual([`${NOTES}:${ACCOUNT}`]);
     expect(engine.triggerSync(`${NOTES}:${ACCOUNT}`).triggered).toEqual([`${NOTES}:${ACCOUNT}`]);
+  });
+
+  test("retrying it brings it up once the cause is gone, and starts it", async () => {
+    const id = `${NOTES}:${ACCOUNT}`;
+    const gate: { contextError?: string } = { contextError: "vault database is not readable" };
+    const { manager } = createManager(gate);
+    await manager.applySourcesSnapshot([{ id, enabled: true }]);
+
+    await manager.retryUnhostedSources(id);
+    expect(engine.getStatuses()).toEqual([]);
+    expect(engine.unhostedEntries().map((entry) => entry.sourceId)).toEqual([id]);
+
+    gate.contextError = undefined;
+    await manager.retryUnhostedSources("another-source:operator");
+    expect(engine.getStatuses()).toEqual([]);
+
+    await manager.retryUnhostedSources();
+    expect(engine.unhostedEntries()).toEqual([]);
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ event: "sync.started", sourceId: id }),
+      ),
+    );
+
+    await manager.applySourcesSnapshot([{ id, enabled: true }]);
+    expect(engine.getStatuses().map((status) => status.sourceId)).toEqual([id]);
+  });
+
+  test("a paused source is not retried", async () => {
+    const id = `${NOTES}:${ACCOUNT}`;
+    const gate: { contextError?: string } = { contextError: "vault database is not readable" };
+    const { manager } = createManager(gate);
+    await manager.applySourcesSnapshot([{ id, enabled: true }]);
+    await manager.applySourcesSnapshot([{ id, enabled: false }]);
+    gate.contextError = undefined;
+
+    await manager.retryUnhostedSources();
+    expect(engine.getStatuses()).toEqual([]);
   });
 
   test("removing the source forgets the failure: a later sync-all does not name it", async () => {
