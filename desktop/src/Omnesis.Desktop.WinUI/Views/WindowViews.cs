@@ -465,7 +465,8 @@ internal sealed class ConversationItemView : WinView<ConversationItemProps>, IDe
         content.ColumnDefinitions.Add(new ColumnDefinition());
         more = new MoreMenu(Item, events.Menu);
         more.Button.Width = more.Button.Height = 28;
-        unread.Style = Look.Named("CautionDotInfoBadgeStyle");
+        unread.Style = Look.Named("AttentionDotInfoBadgeStyle");
+        unread.Width = unread.Height = 8;
         AutomationProperties.SetName(unread, "New Answer");
         ToolTipService.SetToolTip(unread, "New Answer");
         AutomationProperties.SetName(pin, "Pinned");
