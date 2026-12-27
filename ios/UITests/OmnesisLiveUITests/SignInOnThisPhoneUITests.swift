@@ -206,7 +206,7 @@ final class SignInOnThisPhoneUITests: XCTestCase {
             if sources.isHittable { sources.tap() }
         }
         let add = app.buttons["sources.add"]
-        XCTAssertTrue(add.waitForExistence(timeout: Self.patience), "the Add a source button never appeared")
+        XCTAssertTrue(add.waitForExistence(timeout: Self.patience), "the Add a source button never appeared:\n\(app.debugDescription)")
         retap(until: app.navigationBars["Add a source"], has: "exists == true", or: "the button did not open Add a source") {
             if add.isHittable { add.tap() }
         }
@@ -276,6 +276,11 @@ final class SignInOnThisPhoneUITests: XCTestCase {
     private func tapLink(_ name: String) {
         let link = link(name)
         tap(link, name)
+        // A link that acted takes its page away.
+        for _ in 0 ..< 2 {
+            if link.waitForNonExistence(timeout: 10) { return }
+            if link.exists, link.isHittable { link.tap() }
+        }
         XCTAssertTrue(
             link.waitForNonExistence(timeout: Self.patience),
             "the sheet did not close after \(name):\n\(app.debugDescription)"
