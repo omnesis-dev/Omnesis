@@ -117,3 +117,27 @@ export function summarize(rows: readonly Row[]) {
     ),
   };
 }
+
+/**
+ * A person's caption as a search: its first twelve words without the "In this
+ * image we can see" of each sentence. Empty when it says too little to search for.
+ */
+export function asSearch(caption: string): string {
+  const words = caption
+    .split(/\.\s+/)
+    .map((sentence) =>
+      sentence
+        .trim()
+        .replace(
+          /^(in|on|at) (this|the) (image|picture|photo|front|foreground|center)( of (the|this) (image|picture|photo))?,?\s*/i,
+          "",
+        )
+        .replace(/^(i|we|you) (can |could )?(also )?(see|observe)( that)?\s*/i, "")
+        .replace(/^(this is|there (is|are))\s*/i, "")
+        .replace(/\.$/, ""),
+    )
+    .join(" ")
+    .split(/\s+/)
+    .filter(Boolean);
+  return words.length < 3 ? "" : words.slice(0, 12).join(" ");
+}

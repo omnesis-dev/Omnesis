@@ -3,7 +3,7 @@
 
 import { describe, expect, test } from "vitest";
 import { listPictures } from "./pictures.js";
-import { loops, measure, summarize } from "./score.js";
+import { asSearch, loops, measure, summarize } from "./score.js";
 
 const sign = {
   id: "drawn-0",
@@ -57,4 +57,19 @@ describe("the pictures", () => {
     expect(new Set([...tune!, ...held!]).size).toBe(listPictures("main").length);
     expect(tune!.length + held!.length).toBe(listPictures("main").length);
   });
+});
+
+describe("a person's caption as a search", () => {
+  test.each([
+    [
+      "In this image we can see two dogs with collars. On the ground there is grass.",
+      "two dogs with collars On the ground there is grass",
+    ],
+    ["In the center of the image, there is a red kite", "a red kite"],
+    [
+      "Hardware store receipt with paint and brushes, total 63.45",
+      "Hardware store receipt with paint and brushes, total 63.45",
+    ],
+    ["In this image we can see a cat.", ""],
+  ])("keeps what it says: %j", (caption, search) => expect(asSearch(caption)).toBe(search));
 });

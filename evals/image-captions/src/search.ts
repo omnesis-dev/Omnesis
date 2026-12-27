@@ -20,7 +20,7 @@ import { parseArgs } from "node:util";
 import { pause, startGateway } from "./gateway.js";
 import { listPictures, loadPicture, type LoadedPicture } from "./pictures.js";
 import { digest, startRecorder } from "./recorder.js";
-import type { Row } from "./score.js";
+import { asSearch, type Row } from "./score.js";
 
 const { values: flags, positionals: runs } = parseArgs({
   allowPositionals: true,
@@ -32,19 +32,6 @@ const { values: flags, positionals: runs } = parseArgs({
     "image-model": { type: "string" },
   },
 });
-
-/** A person's caption as a search: its first words, without "In this image we can see". */
-export function asSearch(caption: string): string {
-  return caption
-    .split(".")[0]!
-    .replace(/^(In|On) (this|the) (image|picture|photo|foreground)[^,]{0,40},?\s*/, "")
-    .replace(/^(I|we|you) (can )?see\s*/i, "")
-    .replace(/^(this is|there (is|are))\s*/i, "")
-    .trim()
-    .split(/\s+/)
-    .slice(0, 12)
-    .join(" ");
-}
 
 const SETTLE_MS = 20_000;
 
@@ -86,7 +73,9 @@ async function main(): Promise<void> {
     for (const [i, picture] of pictures.entries()) await gateway.send(picture, i);
 
     const searches = pictures.flatMap(({ id, group, caption, text }) => [
-      { id, group, kind: "caption", query: asSearch(caption) },
+      ...[asSearch(caption)]
+        .filter(Boolean)
+        .map((query) => ({ id, group, kind: "caption", query })),
       ...(text ?? []).slice(0, 1).map((words) => ({ id, group, kind: "text", query: words })),
     ]);
     const ranks: Record<string, Array<number | null>> = {};
