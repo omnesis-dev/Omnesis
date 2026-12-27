@@ -97,6 +97,8 @@ export class UnsupportedSearchFilterError extends Error {
 }
 
 export interface SearchPort {
+  /** Internal owner recall only. Null invalidates the entire pending batch. */
+  originalSnapshot?(ids: readonly string[]): string | null;
   /**
    * Throws {@link UnsupportedSearchFilterError} when the query carries a
    * filter the implementation refuses for this caller, so the refusal names
@@ -141,7 +143,11 @@ export interface DocumentPort {
   knowledgePageRef?(documentId: string): string | null;
   fetch(
     documentId: string,
-    opts?: { includeNeighbors?: boolean; knowledgeFocus?: ToolContext["knowledgeFocus"] },
+    opts?: {
+      includeNeighbors?: boolean;
+      knowledgeFocus?: ToolContext["knowledgeFocus"];
+      /** Owner recall strips derived annotations and repeat snippets. */ originalsOnly?: boolean;
+    },
   ): Promise<DocumentPortResult | null>;
 }
 

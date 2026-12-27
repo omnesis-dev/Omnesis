@@ -164,9 +164,14 @@ it("searches only the then-visible corpus, including unselected hits and exact a
     expect(packets.length).toBe(ordered.length);
     const authored = new Map(stream.streamQuestions.map((q) => [q.id, q.evidence]));
     let unselected = 0;
-    for (const [i, { hits, lookups, ids, input, reachable, gold }] of packets.entries()) {
+    for (const [
+      i,
+      { hits, connections, lookups, ids, input, reachable, gold },
+    ] of packets.entries()) {
       const p = ordered[i];
-      const candidates = new Set(hits.flat());
+      expect(connections.length).toBeLessThanOrEqual(1);
+      expect(connections.flat().length).toBeLessThanOrEqual(12);
+      const candidates = new Set([...hits.flat(), ...connections.flat()]);
       const now = Date.parse(p.asOf);
       expect(input.id).toBe(p.id);
       expect(input.asOf).toBe(p.asOf);

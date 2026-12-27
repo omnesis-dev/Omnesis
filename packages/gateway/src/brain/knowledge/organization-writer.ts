@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { enqueueCognitionRun, failExhaustedCognitionRun } from "../storage/run-queue.js";
+import { labFeatureEnabled } from "../../lab/store.js";
 import { createKnowledgeBatch, enqueueKnowledgeWork, type KnowledgeFrontierInput } from "./work.js";
 import { abandonKnowledgeBatch, type AbandonKnowledgeBatchInput } from "./work-lifecycle.js";
 import {
@@ -73,7 +74,13 @@ export function startOrganizationBatch(
       },
       now,
     );
-    if (!createOrganizationCohort(db, input, now))
+    // Recheck inside admission. An opt-out can reach the single writer
+    // before a selection made from a Tasks-enabled read snapshot.
+    const admission =
+      input.subjectIntervalMs !== undefined && !labFeatureEnabled(db, "tasks")
+        ? { ...input, subjectIntervalMs: undefined }
+        : input;
+    if (!createOrganizationCohort(db, admission, now))
       throw new KnowledgeStorageError(
         "revision_conflict",
         "Organization cohort changed before admission",

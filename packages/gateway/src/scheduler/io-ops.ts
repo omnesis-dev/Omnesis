@@ -542,6 +542,8 @@ const USER_IO_READS: ReadonlySet<string> = new Set([
   "io.knowledgeRootContext",
   "io.knowledgePageDirectory",
   "io.knowledgePageNote",
+  "io.knowledgeRelatedOriginals",
+  "io.knowledgeOwnerProfile",
 ]);
 
 const COMPUTE_OP_DEFS: readonly IoOpDef[] = [

@@ -390,6 +390,7 @@ it("bounds inspected pointers and deduplicates claim excerpts independently from
       kind: "wiki",
       title: "Overview",
       markdown: `<claim id="opening" refs="${refs.join(" ")}">The observatory opens Saturday.</claim>`,
+      claims: [{ id: "opening", validFrom: 0 }],
       expectedRevision: 0,
       inputVersions,
     },
@@ -420,16 +421,16 @@ it("bounds inspected pointers and deduplicates claim excerpts independently from
   expect(body.knowledgeContext.navigation.items).toHaveLength(16);
   expect(body.knowledgeContext.navigation.truncated).toBe(true);
   // A focused view must not present a partial group of 36 as joint support.
-  const focused = await createGatewayDocumentPort(db).fetch("wiki:overview", {
-    knowledgeFocus: { question: "observatory" },
-  });
-  expect(focused?.document).toMatchObject({
-    knowledgeContext: {
-      answerPolicy: { mode: "source_checks" },
-      chronology: { unavailable: "incomplete_coverage" },
-      provenance: { items: [], claims: [], truncated: true },
-    },
-  });
+  for (const knowledgeFocus of [{ question: "observatory" }, { question: "", asOf: 0 }]) {
+    const focused = await createGatewayDocumentPort(db).fetch("wiki:overview", { knowledgeFocus });
+    expect(focused?.document).toMatchObject({
+      knowledgeContext: {
+        answerPolicy: { mode: "source_checks" },
+        chronology: { unavailable: "incomplete_coverage" },
+        provenance: { items: [], claims: [], truncated: true },
+      },
+    });
+  }
 });
 
 it("marks provenance stale when its observed source version changed even though the source remains readable", async () => {
@@ -1706,6 +1707,163 @@ it("treats a matching phrase as a lead when a requested reference was not found"
   });
 });
 
+function historicalPageReader(documentReadChars?: number) {
+  const port = createGatewayDocumentPort(db);
+  const reads = new CitationReads();
+  const tools = buildBuiltinTools({
+    citationReads: reads,
+    documentReadChars,
+    ports: { document: port, search: { search: vi.fn() } },
+  });
+  const service = new KnowledgeService({
+    db,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => resolveBrainSettings(),
+    clock: () => 100,
+    log: createLogger("knowledge-read-test"),
+  });
+  const adapter = adaptInteractiveKnowledgeReads(
+    buildKnowledgeTools(service, { runId: "historical" }),
+    tools,
+    true,
+  ).find((entry) => entry.name === "knowledge_fetch")!;
+  return { adapter, reads };
+}
+
+it.each([
+  { count: 36, padding: "", budget: "reference" },
+  { count: 11, padding: "Schedule details. ".repeat(21), budget: "excerpt" },
+])(
+  "selects an active historical group before the $budget limit even without a question",
+  async ({ count, padding }) => {
+    document("premise", "notes", "Members can book online.");
+    document("objection", "notes", "Repairs may prevent opening.");
+    const node = saveKnowledgeNode(
+      db,
+      {
+        id: "archive",
+        title: "Visiting arrangements",
+        kind: "wiki",
+        expectedRevision: 0,
+        inputVersions: {
+          "source:evidence": "v1",
+          "source:premise": "v1",
+          "source:objection": "v1",
+        },
+        markdown: [
+          ...Array.from(
+            { length: count },
+            (_, i) => `<claim id="a${i}" refs="source:evidence">Session ${i}. ${padding}</claim>`,
+          ),
+          '<claim id="z_parent" refs="source:premise">Members only. <claim id="z_active" refs="source:evidence source:premise source:objection">The dome is open.</claim></claim>',
+        ].join("\n"),
+        claims: [
+          ...Array.from({ length: count }, (_, i) => ({ id: "a" + i, validUntil: 0 })),
+          {
+            id: "z_active",
+            validFrom: 0,
+            validUntil: 1,
+            relations: { "source:objection": "contradicts" },
+          },
+        ],
+      },
+      10,
+    ).node;
+    const projection = buildKnowledgeDocumentInput(node);
+    document(
+      "archive-mirror",
+      projection.sourceId,
+      projection.content,
+      projection.metadata,
+      node.id,
+    );
+    const { adapter, reads } = historicalPageReader(128);
+    const normal = await adapter.invoke({ id: "archive" }, context);
+    const historical = { ...context, messageId: "dated-page" };
+    const statements = recordStatements(db);
+    const result = toolResultSchema.parse(
+      await adapter.invoke({ id: "archive", asOf: 0 }, historical).finally(statements.stop),
+    );
+    expect(
+      ledgerScans(db, statements.statements, ["knowledge_claims", "knowledge_dependencies"]),
+    ).toEqual([]);
+    expect(result).toMatchObject({
+      kind: "document.batch",
+      items: [
+        {
+          document: {
+            knowledgeContext: {
+              answerPolicy: { mode: "source_checks", asOf: 0 },
+              verifiedSupport: [],
+              provenance: {
+                truncated: true,
+                claims: expect.arrayContaining([
+                  expect.objectContaining({
+                    id: "z_active",
+                    excerpt: "The dome is open.",
+                    truncated: false,
+                  }),
+                  expect.objectContaining({ id: "z_parent", truncated: false }),
+                ]),
+                items: expect.arrayContaining([
+                  expect.objectContaining({ claimId: "z_parent", documentId: "premise" }),
+                  expect.objectContaining({ claimId: "z_active", documentId: "evidence" }),
+                  expect.objectContaining({ claimId: "z_active", documentId: "premise" }),
+                  expect.objectContaining({
+                    claimId: "z_active",
+                    documentId: "objection",
+                    relation: "contradicts",
+                  }),
+                ]),
+              },
+              chronology: {
+                asOf: 0,
+                truncated: true,
+                timeline: expect.arrayContaining([
+                  expect.objectContaining({
+                    claimId: "z_active",
+                    window: "active",
+                    reason: "conflict",
+                    supportItems: [0, 2],
+                    conflictItems: [1],
+                  }),
+                  expect.objectContaining({
+                    claimId: "z_parent",
+                    window: "undated",
+                    reason: "unknown_interval",
+                  }),
+                ]),
+              },
+            },
+          },
+        },
+      ],
+    });
+    expect(reads.snapshot(historical)).toEqual(reads.snapshot(context));
+    expect(reads.snapshot(historical)).toMatchObject([
+      { documentId: "archive-mirror", full: false, spans: [{ offset: 0, length: 128 }] },
+    ]);
+    expect(await adapter.invoke({ id: "archive", asOf: 1 }, historical)).toMatchObject({
+      items: [
+        {
+          document: {
+            knowledgeContext: {
+              chronology: { asOf: 1, unavailable: "incomplete_coverage" },
+              provenance: { claims: [], items: [], truncated: true },
+            },
+          },
+        },
+      ],
+    });
+    expect(await adapter.invoke({ id: "archive" }, context)).toEqual(normal);
+    db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='objection'");
+    expect(await adapter.invoke({ id: "archive", asOf: 0 }, historical)).toMatchObject({
+      kind: "error",
+      code: "knowledge_read_unavailable",
+    });
+  },
+);
+
 it("selects bounded historical evidence in source order, preserving joint supports and conflicts", async () => {
   document("earlier", "notes", "The west dome was booked.");
   document("objection", "notes", "The west dome was under repair.");
@@ -1774,24 +1932,7 @@ it("selects bounded historical evidence in source order, preserving joint suppor
   const current = readKnowledgeDocumentContext(db, "projection-schedule");
   expect(current?.verifiedSupport).toEqual([]);
   expect(current?.chronology?.timeline[0]?.window).toBe("expired");
-  const port = createGatewayDocumentPort(db);
-  const reads = new CitationReads();
-  const tools = buildBuiltinTools({
-    citationReads: reads,
-    ports: { document: port, search: { search: vi.fn() } },
-  });
-  const service = new KnowledgeService({
-    db,
-    writeGate: directKnowledgeGate(db),
-    getSettings: () => resolveBrainSettings(),
-    clock: () => 100,
-    log: createLogger("knowledge-read-test"),
-  });
-  const adapter = adaptInteractiveKnowledgeReads(
-    buildKnowledgeTools(service, { runId: "historical" }),
-    tools,
-    true,
-  ).find((entry) => entry.name === "knowledge_fetch")!;
+  const { adapter, reads } = historicalPageReader();
   const past = await adapter.invoke({ id: "wiki:schedule", asOf: 12 }, context);
   expect(past).toMatchObject({
     kind: "document.batch",

@@ -49,13 +49,13 @@ import { LiveAnswerTranscripts } from "../privacy/answer-live.js";
 import { PrivacyPolicyStore } from "../privacy/policy-store.js";
 import { PrivacyAdminService } from "../privacy/admin-service.js";
 import { PrivacyReviewer } from "../privacy/reviewer.js";
-import { resolveSelfMemory } from "../brain/self-memory.js";
 import { BRAIN_DEFAULTS } from "../brain/config.js";
 import { cognitionSpendDay } from "../brain/storage/spend.js";
 import { toCognitionRunUsage } from "../brain/run-driver.js";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
 import {
   KNOWLEDGE_CONTEXT_READS,
+  readOwnerProfile,
   type KnowledgeContextReads,
 } from "../brain/knowledge/context-reads.js";
 import { directReadPort } from "../scheduler/read-port.js";
@@ -450,6 +450,7 @@ export function createAgentService(
       analyticsDb,
       options.authorization,
       options.scopeReads,
+      options.memoryWrites ? "identity" : "full",
     );
     const sourceTypes = permittedSourceTypes(options.authorization);
     const experimental = restricted ? false : experimentalVisible();
@@ -475,7 +476,7 @@ export function createAgentService(
       brainEnabled: !restricted && labFeatureEnabled(db, "brain"),
       tasksEnabled: !restricted && labFeatureEnabled(db, "tasks"),
       watchesEnabled: !restricted && labFeatureEnabled(db, "watches"),
-      selfMemory: options.memoryWrites ? "" : selfMemory,
+      selfMemory,
       selfPersonId,
       knowledgeRootContext: rootContext + pageDirectory,
       knowledgeReads: knowledgeReads && !options.authorization?.scopePolicies.length,
@@ -494,13 +495,18 @@ export function createAgentService(
     labEnabled: (id) => labFeatureEnabled(db, id),
     backendFactory,
     useBrainKnowledgeMode,
-    profileSection: (query) =>
+    profileSection: async (query, signal) =>
       renderProfileSection(
-        resolveSelfMemory(db, true, undefined, {
+        await readOwnerProfile(
+          knowledgeContextReads,
           query,
-          budget: deps.getProfileBudget?.() ?? BRAIN_DEFAULTS.annotations.personProfile,
-        }).selfMemory,
+          deps.getProfileBudget?.() ?? BRAIN_DEFAULTS.annotations.personProfile,
+          signal,
+        ),
       ),
+    relatedOriginals: knowledgeReads
+      ? (ids) => knowledgeContextReads.knowledgeRelatedOriginals(ids)
+      : undefined,
     namedPagesNote: knowledgeReads
       ? async (message, owner) => {
           const suggest = owner && labFeatureEnabled(db, "brain");

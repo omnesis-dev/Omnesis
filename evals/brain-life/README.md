@@ -120,3 +120,31 @@ These are debugging comparisons, with frozen inputs within each comparison. Resu
 - On the full static text index, complete retrieval rose from 27 to 48 of 92 answerable cases, then 50 with two planned phrases. In an early isolated keyword gateway sample, direct search completed 28 and recall completed 59. A separate judge credited 73 of 100 responses but only 47 passed the original strict checks. A reader instruction change on the same packets yielded 74 and 51. Five and then four responses had an unmatched quotation.
 - On the 24,966-record index with the same first-pass phrases, six reads completed 56 of 92. Always reading eight reached 62 in 800 reads. Targeted follow-ups reached 64 in 682 reads. They cost another planning call, so fewer reads do not establish lower total cost.
 - The first dated trial retrieved complete evidence for 37 of 81 supported requests directly and 38 with recall. Its plan was generated in one batch before independent planning was introduced. Separate reader sessions returned 86 usable IDs for 87 questions. The judge credited 43, of which 26 met the original strict checks. The reader sometimes copied formatting instructions into the quoted text. Newer runs require separate label and quote fields and constrain each independent response to its input ID.
+
+## Dated wiki audit
+
+Can someone reconstruct an important change, including the earlier decision that explains it, by reading the maintained pages? The development stream has 45 dated page checks across 12 topics. There are 255 checks of individual facts, 149 distinct facts, 314 literal evidence anchors and 155 prerequisites. Each of the ten snapshots includes only records already received and still visible. A late report and an event it describes have separate clocks. A withdrawn premise removes the assertion from the next writer input. A remaining original can establish a replacement.
+
+The writer receives no target pages, questions, claims, rubric or expected evidence IDs. It sees the prior reference pages, new records, routing suggestions and original records. An edit list is applied through the actual wiki writer and checked against its stored claims. The offline adapter represents pages as lists of assertions, rebuilds a disposable store for each snapshot and never marks the generated claims verified. It exercises synthesis, routing and claim persistence. It does not simulate the scheduler, discovery threshold, full model tool protocol, entitlement transitions or concurrent edits. The gateway tests exercise those paths.
+
+For the deterministic oracle and negative controls use this command.
+
+```sh
+npm run test:unit:vitest -- evals/universes/sacha-bellamy/_build/memory-wiki.test.mjs
+```
+
+For a **paid, manual** study use one private output tree per writer variant and another per review. The first step can be inspected without inference. For each step run dry before live. Finish steps 1 through 10 in order. Review each step in order with check before grade, again using dry before live. Every live operation starts a fresh session. Retain the attempt marker even if the response fails. Use rescore with the exact same inputs to inspect a saved response without another model call.
+
+```sh
+scratch="$(mktemp -d)"
+npx tsx evals/brain-life/wiki.mts dry "$scratch/pages" 1 full
+# After the first writer result exists
+npx tsx evals/brain-life/wiki-review.mts dry "$scratch/review" 1 check "$scratch/pages"
+```
+
+- `full` uses the current wiki authoring guidance. `compact` uses just the subject and synthesis instructions. `audit` adds a missing-context review. These three variants offer the same originals at each time.
+- `delta` uses the audit instructions, the new arrivals, their immediate replies and threads, related source pairs and the support of affected pages. Text outside the supplied selection cannot be cited. Pair selection uses the same comparison function as the gateway over a wider offline window. The gateway only compares visible excerpts on its current frontier.
+- The fact reader sees what the library says, without the writer policy, sources or claim references. The support reader checks each newly written statement only against its own originals. Both readers use the writer's model family, so correlated errors remain possible. A flag on an unsafe proposition needs review. A denial can mention the exact words of the proposition.
+- `cited` counts whether the required records occur anywhere in the library. `covered` requires a complete statement. `aligned` additionally requires all expected sources on the indicated statements. `grounded` requires those statements to pass their separate support checks. `chain` recursively requires the background facts as well. A different sound proof may miss the strict reference set. A passing fact does not imply that everything else on a page is correct. The denominators count checks at a point in time, including retests of unchanged facts.
+
+In chronological question replay, the default includes structural pointers from the visible reply and channel-scoped thread data. The final argument `off` after an optional follow-up file disables those pointers for comparison. The query budget is held fixed. A follow-up consumes the original read packet, so regenerate it when that packet changes. In one 87-question development run with 81 answerable questions, a single search retrieved every required original for 37. Planned recall retrieved all for 40 at six reads without links and 43 with links. A follow-up allowing eight total reads brought those counts to 46 and 54, respectively. These are retrieval counts. A reader can still misunderstand a complete packet.

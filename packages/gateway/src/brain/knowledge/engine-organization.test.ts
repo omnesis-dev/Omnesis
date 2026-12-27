@@ -3,6 +3,7 @@
 
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createLabTable, labFeatureEnabled, setLabFlag } from "../../lab/store.js";
 import { resolveBrainSettings } from "../config.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import { createKnowledgeTables } from "./storage.js";
@@ -11,6 +12,7 @@ import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery
 import { directKnowledgeGate } from "./writer.js";
 import { KnowledgeOrganization } from "./engine-organization.js";
 import { narrowOrganizationSelection } from "./organization-cohorts.js";
+import { directKnowledgeSelectionReads } from "./selection-reads.js";
 import { createKnowledgeDecisionTable, recordKnowledgeDecision } from "./decision-storage.js";
 import type { DecisionCapability, Logger } from "@omnesis/core";
 import type { KnowledgeEngineDeps } from "./engine.js";
@@ -27,12 +29,16 @@ let info: ReturnType<typeof vi.fn>;
 /** Dependents of each source, standing in for its maintenance region. */
 let dependents: Map<string, string[]>;
 let organization: KnowledgeOrganization;
+let deps: KnowledgeEngineDeps;
 /** Discovery worth levels (0–2) the scripted decision model gives by source title; 2 otherwise. */
 let worth: Map<string, number>;
 
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   db = new Database(":memory:");
   db.pragma("foreign_keys=ON");
+  createLabTable(db);
+  setLabFlag(db, "tasks", true);
   db.exec(
     "CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT,content_hash TEXT,metadata TEXT,title TEXT DEFAULT '',content TEXT DEFAULT '',source_created_at TEXT)",
   );
@@ -57,8 +63,10 @@ beforeEach(() => {
       },
     }),
   } as unknown as DecisionCapability;
-  const deps = {
+  deps = {
     db,
+    service: { tasksEnabled: () => labFeatureEnabled(db, "tasks") },
+    selectionReads: directKnowledgeSelectionReads(db),
     writeGate: directKnowledgeGate(db),
     getSettings: () => settings,
     clock: () => now,
@@ -91,7 +99,10 @@ beforeEach(() => {
     }),
   });
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  db.close();
+});
 
 function outcome(id: string, importance: number, docs: string[], considered = true) {
   db.prepare(
@@ -138,6 +149,175 @@ function cohorts() {
 function logged(): string[] {
   return info.mock.calls.map((call) => String(call[0]));
 }
+function releaseForRetry() {
+  db.exec(`UPDATE knowledge_work SET status='completed';
+    UPDATE knowledge_batches SET status='completed';
+    UPDATE knowledge_organization_cohorts SET status='completed',retrieval_reconsider_at=1;`);
+  now += 60_000;
+}
+
+describe("Tasks opt-out during organization", () => {
+  it("keeps chronological review available without selecting a disabled subject", async () => {
+    outcome("old-matter", 0.95, ["a", "b"]);
+    setLabFlag(db, "tasks", false);
+    const read = vi.spyOn(deps.selectionReads!, "knowledgeOrganizationCohort");
+    expect(await organization.plan()).toBe(1);
+    expect(read.mock.calls[0]![0].subjectIntervalMs).toBeUndefined();
+    expect(cohorts()).toEqual([{ subject: null, members: ["a", "b"] }]);
+    expect(logged().join(" ")).not.toContain("old-matter");
+  });
+
+  it.each(["selection", "admission"] as const)(
+    "rechecks an opt-out that overtakes %s",
+    async (stage) => {
+      outcome("old-matter", 0.95, ["a", "b"]);
+      if (stage === "selection") {
+        const select = deps.selectionReads!.knowledgeOrganizationCohort;
+        vi.spyOn(deps.selectionReads!, "knowledgeOrganizationCohort").mockImplementationOnce(
+          async (options) => {
+            const result = await select(options);
+            expect(result.selection?.subjectLoopId).toBe("old-matter");
+            setLabFlag(db, "tasks", false);
+            return result;
+          },
+        );
+      } else {
+        const start = deps.writeGate["knowledge.startOrganization"];
+        vi.spyOn(deps.writeGate, "knowledge.startOrganization").mockImplementationOnce(
+          async (input, at) => {
+            expect(input.subjectLoopId).toBe("old-matter");
+            setLabFlag(db, "tasks", false);
+            await start(input, at);
+          },
+        );
+      }
+      expect(await organization.plan()).toBe(1);
+      expect(cohorts()).toEqual([{ subject: null, members: ["a", "b"] }]);
+      expect(db.prepare("SELECT COUNT(*) AS n FROM cognition_runs").get()).toEqual({ n: 1 });
+      expect(logged().join(" ")).not.toContain("old-matter");
+    },
+  );
+
+  it("withholds a pending subject reference and interrupts its run after an opt-out", async () => {
+    outcome("old-matter", 0.95, ["a", "b"]);
+    expect(await organization.plan()).toBe(1);
+    const { batchId } = db
+      .prepare<[], { batchId: string }>(
+        "SELECT batch_id AS batchId FROM knowledge_organization_cohorts",
+      )
+      .get()!;
+    expect(organization.view(batchId)?.subject?.loopRef).toBe("loop:old-matter");
+    setLabFlag(db, "tasks", false);
+    expect(organization.view(batchId)?.subject).toBeUndefined();
+    expect(await organization.current(batchId)).toBe(false);
+    expect(organization.view(batchId)).toBeUndefined();
+    expect(db.prepare("SELECT status FROM knowledge_organization_cohorts").get()).toEqual({
+      status: "abandoned",
+    });
+  });
+
+  it("leaves a released subject retry pending while Tasks is off, including an opt-out queued before admission", async () => {
+    outcome("old-matter", 0.95, ["a", "b"]);
+    expect(await organization.plan()).toBe(1);
+    releaseForRetry();
+    setLabFlag(db, "tasks", false);
+    expect(await organization.plan()).toBe(0);
+    setLabFlag(db, "tasks", true);
+    now += 60_000;
+    const start = deps.writeGate["knowledge.startOrganization"];
+    const race = vi
+      .spyOn(deps.writeGate, "knowledge.startOrganization")
+      .mockImplementationOnce(async (input, at) => {
+        expect(input.publicationRetry).toBe(true);
+        setLabFlag(db, "tasks", false);
+        await start(input, at);
+      });
+    expect(await organization.plan()).toBe(0);
+    expect(race).toHaveBeenCalledTimes(1);
+    expect(cohorts()).toHaveLength(1);
+    expect(
+      db.prepare("SELECT retrieval_reconsider_at AS due FROM knowledge_organization_cohorts").get(),
+    ).toEqual({ due: 1 });
+    setLabFlag(db, "tasks", true);
+    now += settings.knowledge.soonDelayMs;
+    expect(await organization.plan()).toBe(1);
+    expect(cohorts().map((row) => row.subject)).toEqual(["old-matter", "old-matter"]);
+    const { batchId } = db
+      .prepare<[], { batchId: string }>(
+        "SELECT batch_id AS batchId FROM knowledge_organization_cohorts WHERE status='pending'",
+      )
+      .get()!;
+    setLabFlag(db, "tasks", false);
+    expect(organization.view(batchId)?.subject).toBeUndefined();
+    expect(await organization.current(batchId)).toBe(false);
+    expect(organization.view(batchId)).toBeUndefined();
+  });
+});
+
+describe("chronological scheduling fairness", () => {
+  function occupy(source: string) {
+    db.exec(
+      "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('busy','other','f','routine','running',1,1)",
+    );
+    db.prepare("INSERT INTO knowledge_batch_regions VALUES('busy',?)").run(`source:${source}`);
+  }
+  it.each([0, 1])(
+    "sheds an oversized region even when only the union exceeds the limit (%i)",
+    async (extra) => {
+      outcome("routine", 0.1, ["a", "b", "c"]);
+      region("a", settings.knowledge.maxVisitedPerSeed - 1 + extra);
+      expect(await organization.plan()).toBe(1);
+      expect(cohorts()).toEqual([{ subject: null, members: ["b", "c"] }]);
+      expect(
+        db.prepare("SELECT node_id FROM knowledge_batch_regions ORDER BY node_id").all(),
+      ).toEqual([{ node_id: "source:b" }, { node_id: "source:c" }]);
+      expect(
+        db.prepare("SELECT status FROM knowledge_discovery_coverage WHERE subject_id='a'").get(),
+      ).toEqual({ status: "considered" });
+    },
+  );
+  it("admits a later pair on the same tick when a busy region blocks the oldest window", async () => {
+    outcome(
+      "routine",
+      0.1,
+      Array.from({ length: 10 }, (_, i) => `doc-${i}`),
+    );
+    occupy("doc-0");
+    expect(await organization.plan()).toBe(1);
+    expect(cohorts()).toEqual([{ subject: null, members: ["doc-8", "doc-9"] }]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM knowledge_work").get()).toEqual({ n: 2 });
+  });
+  it("keeps the exact failed pair on cooldown and retries it once the conflict clears", async () => {
+    outcome("routine", 0.1, ["a", "b"]);
+    occupy("a");
+    expect(await organization.plan()).toBe(0);
+    db.exec("UPDATE knowledge_batches SET status='completed' WHERE id='busy'");
+    now += 60_000;
+    expect(await organization.plan()).toBe(0);
+    now += settings.knowledge.soonDelayMs - 60_000;
+    expect(await organization.plan()).toBe(1);
+    expect(cohorts()).toEqual([{ subject: null, members: ["a", "b"] }]);
+  });
+  it("never shrinks an exact publication retry, and keeps unrelated work moving", async () => {
+    outcome("routine", 0.1, ["a", "b", "c"]);
+    expect(await organization.plan()).toBe(1);
+    releaseForRetry();
+    region("a", settings.knowledge.maxVisitedPerSeed + 1);
+    outcome("other", 0.1, ["d", "e"]);
+    expect(await organization.plan()).toBe(1);
+    expect(cohorts()).toEqual([
+      { subject: null, members: ["a", "b", "c"] },
+      { subject: null, members: ["d", "e"] },
+    ]);
+    expect(
+      db
+        .prepare(
+          "SELECT retrieval_reconsider_at AS due FROM knowledge_organization_cohorts WHERE status='completed'",
+        )
+        .get(),
+    ).toEqual({ due: 1 });
+  });
+});
 
 describe("starting subject organization cohorts", () => {
   it("sheds a source whose maintenance region does not fit and starts the subject with the rest", async () => {

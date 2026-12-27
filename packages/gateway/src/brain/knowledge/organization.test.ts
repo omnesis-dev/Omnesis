@@ -146,6 +146,27 @@ describe("bounded organization reconsideration", () => {
       { kind: "candidate", id: "visible", revision: 1 },
     ]);
   });
+  it("looks up linked candidates without letting unreadable cross-source evidence exhaust the window", () => {
+    db.exec(
+      "INSERT INTO documents VALUES('side','reference:book','Hall','Other planning','v2','2026-01-01','2026-01-01')",
+    );
+    const insert = db.prepare(
+      `INSERT INTO knowledge_candidates(id,identity_key,title,scope,evidence_ids_json,status,created_at,updated_at) VALUES(?,?,'Workshop','Organization',?,'proposed',1,?)`,
+    );
+    for (let i = 0; i < 21; i++) insert.run("c" + i, "key" + i, '["evidence","side"]', i);
+    insert.run("final", "later", '["evidence"]', 22);
+    expect(organizationCandidatesForSource(db, "evidence", ["reference"]).map((c) => c.id)).toEqual(
+      ["final"],
+    );
+    expect(organizationCandidatesForSource(db, "evidence", ["reference:other"])).toHaveLength(20);
+    expect(organizationCandidatesForSource(db, "side", ["reference:book"])).toEqual([]);
+    db.exec(
+      "CREATE TABLE removed_sources(id TEXT PRIMARY KEY); INSERT INTO removed_sources VALUES('reference:book')",
+    );
+    expect(organizationCandidatesForSource(db, "evidence").map((c) => c.id)).toEqual(["final"]);
+    db.exec(`UPDATE knowledge_candidates SET evidence_ids_json='["side"]' WHERE id='final'`);
+    expect(organizationCandidatesForSource(db, "evidence")).toEqual([]);
+  });
   it("privacy-fences candidates and stale queued admissions before background cleanup", () => {
     candidate();
     gated();

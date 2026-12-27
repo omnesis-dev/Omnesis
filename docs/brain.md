@@ -53,8 +53,9 @@ and privacy cleanup continue when autonomous synthesis is stopped.
 
 ### Finding originals from a question
 
-For an owner conversation the gateway moves page matching to a reader and
-allows 200 ms for its hint. A direct name match keeps priority. With the Brain
+For an owner conversation the gateway runs page matching and profile selection
+on a reader worker with one shared 200 ms deadline. An unavailable hint stays
+out of the turn. A direct name match keeps priority. With the Brain
 enabled, a message which names no page exactly can surface up to two possible
 pages from distinctive claim terms, including pages beyond the newest 500.
 A pending index entry or an outdated projection cannot supply this hint.
@@ -69,7 +70,13 @@ With the Brain enabled and knowledge reads allowed, the owner's chat can call
 `knowledge_recall` with a question, up to two short search phrases and a read
 limit. It searches the original documents through the ordinary search port,
 can follow reference numbers from the leading results and reads candidates
-through `fetch_many`. This preserves the session's citation checks, including
+through `fetch_many`. From up to three leading hits the reader can follow
+resolved replies, revisions, thread, event and containment links one step.
+It offers up to four pointers per hit within a separate 150 ms limit. Links do
+not supply evidence. A repeated pointer adds no independent corroboration.
+The batch omits generated memory overlays. If a selected record changes version
+or becomes unavailable during the read, the batch withholds both text and
+citation receipts. This preserves the session's citation checks, including
 the exact-quote requirement for partial reads. A quotation from a recalled
 record must match the version and passage read in this turn. Follow-up reads
 can extend that coverage. If the source changed, open it again. A search hit alone never counts
@@ -93,8 +100,11 @@ source checks.
 Local chat refreshes a selection from the owner's profile for each message,
 including after a conversation resumes. This section stays outside the message
 history. Background runs can also match the documents that prompted the run
-and the labels in the morning calendar. The selection starts with up to 40
-live annotations, applies source visibility, and skips stale records, rejected
+and the labels in the morning calendar. A focused read considers up to 100 live
+annotations. An unfocused summary examines the newest 40. Ranking can use
+active secondary evidence links as well as primary sources, within the first
+128 supplied document IDs. Selection applies source visibility and skips
+removed sources, deleted evidence, stale records, rejected
 or disputed claims and claims outside their validity interval. A restricted
 answer uses its own authorized evidence, and background runs respect
 `brain.excludedSources`.
@@ -373,6 +383,23 @@ source discovery that names an existing page as its target and for a joint
 organization pass, whose cohort is a window of evidence interpreted around the
 same time, not a subject: no section is named for a date, a batch or a cohort.
 
+### Finding connections across a batch
+
+Both maintenance modes ask for an account of each durable subject, including
+the quieter ones. Compare the earlier request, the response and any evidence of
+execution separately. The frontier may suggest pairs of offered documents
+sharing a distinctive reference or multiple uncommon words. The comparison
+uses only visible excerpts and drops out when the frontier budget is full.
+It cannot confer read authority, settle a claim or make the documents about
+the same event.
+
+A joint organization pass also works with Tasks disabled. Each source still
+requires its own decision, followed by a versioned decision for the group.
+The agent can finish a group with no page. A blocked first group no longer
+holds back every later group. A subject tied to Tasks, including a retry,
+is unavailable after opt-out. New groups can shrink to fit the work limits.
+A retry preserves the original evidence set.
+
 ### How new evidence reaches an existing claim
 
 A reply can settle an open question even if the page never cited the reply.
@@ -475,6 +502,12 @@ until the page no longer reads as a log, and ends because that number falls
 each time.
 
 ## Excluded sources
+
+Background candidate lists, proposal matches, decisions and publication omit
+a candidate if any of its evidence comes from an excluded source. The same
+filter applies when a run reads related candidates on the frontier. A later
+settings change can hide an in-flight result even when its write has already
+committed. Existing published pages remain visible under the normal read policy.
 
 `brain.excludedSources` names sources the Brain never processes. An entry is a
 bare source type (`codex`), covering every source of that type, or an exact

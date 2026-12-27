@@ -3,6 +3,12 @@
 
 import { z } from "zod";
 import {
+  MAX_ORIGINAL_SEEDS,
+  MAX_RELATED,
+  type RelatedOriginals,
+  type LinkedOriginal,
+} from "../brain/knowledge/related-originals.js";
+import {
   routingTerms,
   routingReferences,
   isRoutingReference,
@@ -62,6 +68,7 @@ export async function recallDocuments(
   request: Request,
   ctx: ToolContext,
   enabled = () => true,
+  related?: RelatedOriginals,
 ) {
   const { question, subjects = [], limit = 6 } = request;
   let coverage: SearchPortResult["coverage"];
@@ -175,9 +182,27 @@ export async function recallDocuments(
     );
     hit.score = 0.5 * hit.score + 0.5 * Math.max(hit.score, combined);
   }
-  const pool = [...seen.values()].sort(
-    (a, b) => b.score - a.score || a.ref.documentId.localeCompare(b.ref.documentId),
-  );
+  const bestFirst = (a: Candidate, b: Candidate) =>
+    b.score - a.score || a.ref.documentId.localeCompare(b.ref.documentId);
+  const ranked = [...seen.values()].sort(bestFirst);
+  if (related && enabled() && ranked.length && limit > 1) {
+    const seeds = ranked.slice(0, MAX_ORIGINAL_SEEDS);
+    const weights = new Map(seeds.map((hit) => [hit.ref.documentId, hit.score]));
+    const ids = Array.from(weights.keys());
+    const suggestions = await linked(related, ids);
+    ctx.abortSignal?.throwIfAborted();
+    for (const { from, edge, ref } of suggestions.slice(0, MAX_ORIGINAL_SEEDS * MAX_RELATED)) {
+      const origin = weights.get(from);
+      if (!origin || isCognitionAuthoredDocument(ref.sourceId, ref.documentType)) continue;
+      const weight = edge === "replies-to" || edge === "succeeds" ? 0.92 : 0.55;
+      // A structural pointer adds no independent text evidence. Repeated
+      // links must not stack a second search-hit bonus.
+      const known = seen.get(ref.documentId);
+      if (known) known.score = Math.max(known.score, origin * weight);
+      else add(ref, origin * weight);
+    }
+  }
+  const pool = related ? [...seen.values()].sort(bestFirst) : ranked;
   const selected: string[] = [];
   const prior = new Set(request.alreadyRead);
   const bodies = new Set<string>();
@@ -211,12 +236,30 @@ export async function recallDocuments(
   return { ids: selected, coverage, snippets };
 }
 
+// A missing or backlogged graph cannot hold up the original result.
+async function linked(related: RelatedOriginals, ids: string[]): Promise<LinkedOriginal[]> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      related(ids),
+      new Promise<LinkedOriginal[]>((resolve) => {
+        timeout = setTimeout(() => resolve([]), 150);
+      }),
+    ]);
+  } catch {
+    return [];
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 /** Only installed for interactive owner turns. The canonical fetch tool
  * records exactly the returned spans for the ordinary citation protocol. */
 export function recallTool(
   port: SearchPort,
   fetchMany: ToolHandle,
   enabled: () => boolean,
+  related?: RelatedOriginals,
 ): ToolHandle {
   return {
     name: "knowledge_recall",
@@ -238,12 +281,20 @@ export function recallTool(
       };
       if (ctx.caller?.kind !== "operator" || !enabled()) return disabled;
       try {
-        const { ids, coverage, snippets } = await recallDocuments(port, parsed.data, ctx, enabled);
+        const { ids, coverage, snippets } = await recallDocuments(
+          port,
+          parsed.data,
+          ctx,
+          enabled,
+          related,
+        );
         if (!enabled()) return disabled;
         const scan = coverage ? { coverage } : {};
         if (!ids.length) return { kind: "document.batch", items: [], ...scan };
         // A child can finish while another is blocked on a read. Do not
         // publish its body or a receipt until the complete batch is allowed.
+        const snapshot = port.originalSnapshot?.(ids);
+        if (snapshot === null) return disabled;
         const commits: Array<() => void> = [];
         const result = await fetchMany.invoke(
           { documents: ids.map((documentId) => ({ documentId, maxContentChars: 2048 })) },
@@ -258,6 +309,7 @@ export function recallTool(
         ctx.abortSignal?.throwIfAborted();
         if (!enabled()) return disabled;
         if (result.kind !== "document.batch") return result;
+        if (snapshot !== undefined && port.originalSnapshot?.(ids) !== snapshot) return disabled;
         for (const commit of commits) commit();
         return { ...result, ...scan };
       } catch {

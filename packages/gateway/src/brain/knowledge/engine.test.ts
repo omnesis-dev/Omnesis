@@ -1493,7 +1493,7 @@ describe("knowledge coordinator", () => {
 
   it("jointly organizes considered disjoint sources and requires a versioned final disposition", async () => {
     for (const id of ["cohort-a", "cohort-b"]) {
-      source(id);
+      source(id, "v1", "The workshop begins Friday. Reference BK-074.");
       recordKnowledgeCoverage(
         db,
         {
@@ -1512,6 +1512,7 @@ describe("knowledge coordinator", () => {
     expect(batchFor("cohort-b").id).toBe(batch.id);
     const view = await engine.next(batch.id, batch.runId);
     expect(view.organization?.sourceIds).toEqual(["cohort-a", "cohort-b"]);
+    expect(view.compareSources).toEqual([["cohort-a", "cohort-b"]]);
     const completion = {
       id: view.organization!.id,
       batchId: batch.id,

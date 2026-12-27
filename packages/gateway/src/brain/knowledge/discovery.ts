@@ -3,6 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { cognitionAuthoredSqlExclusion } from "../cognition-authored.js";
+import { brainSourceInclusionSql, excludedDocumentIds } from "../source-exclusion.js";
 import { enqueueKnowledgeWork } from "./work.js";
 import { knowledgeWorkParkedSql } from "./work-retry.js";
 import {
@@ -248,39 +249,61 @@ function candidateWriteResult(
 interface CandidateRow extends Omit<KnowledgeCandidate, "evidenceIds"> {
   evidenceJson: string;
 }
-function candidateRow(row: CandidateRow): KnowledgeCandidate {
+function candidateRow(db: Database.Database, row: CandidateRow): KnowledgeCandidate | null {
   const { evidenceJson, ...rest } = row;
-  return { ...rest, evidenceIds: JSON.parse(evidenceJson) as string[] };
+  const evidenceIds = JSON.parse(evidenceJson) as string[];
+  if (evidenceIds.some((id) => !isKnowledgeEvidenceReadable(db, id))) return null;
+  return { ...rest, evidenceIds };
+}
+
+// A candidate's title and scope can repeat any of its sources. Omit the
+// entire row before LIMIT so its id cannot become a background cursor. Walk
+// the candidate's bounded evidence list, probing documents by primary key.
+function candidateQuery(excludedSources: readonly string[]) {
+  const allowed = brainSourceInclusionSql(excludedSources, "d.source_id");
+  const filter = excludedSources.length
+    ? `NOT EXISTS (SELECT 1 FROM json_each(c.evidence_ids_json) e
+         CROSS JOIN documents d ON d.id=e.value WHERE NOT (${allowed.sql}))`
+    : "1";
+  return {
+    sql: `SELECT c.id,c.identity_key AS identityKey,c.title,c.scope,c.evidence_ids_json AS evidenceJson,
+      c.revision,c.status,c.node_id AS nodeId FROM knowledge_candidates c WHERE ${filter}`,
+    params: allowed.params,
+  };
 }
 export function getKnowledgeCandidate(
   db: Database.Database,
   id: string,
+  excludedSources: readonly string[] = [],
 ): KnowledgeCandidate | null {
+  const query = candidateQuery(excludedSources);
   const row = db
-    .prepare<[string], CandidateRow>(
-      `SELECT id,identity_key AS identityKey,title,scope,evidence_ids_json AS evidenceJson,
-    revision,status,node_id AS nodeId FROM knowledge_candidates WHERE id=?`,
-    )
-    .get(id);
-  if (!row) return null;
-  const candidate = candidateRow(row);
-  if (candidate.evidenceIds.some((id) => !isKnowledgeEvidenceReadable(db, id))) return null;
-  return candidate;
+    .prepare<string[], CandidateRow>(`${query.sql} AND c.id=?`)
+    .get(...query.params, id);
+  return row ? candidateRow(db, row) : null;
 }
 /** Cursor advances over scanned identities too, so privacy filtering cannot strand pagination. */
 export function listKnowledgeCandidates(
   db: Database.Database,
   options: { afterId?: string; limit?: number; status?: KnowledgeCandidate["status"] } = {},
+  excludedSources: readonly string[] = [],
 ): { items: KnowledgeCandidate[]; nextCursor: string | null } {
   const limit = Math.max(1, Math.min(100, options.limit ?? 30));
+  const query = candidateQuery(excludedSources);
   const rows = db
-    .prepare<[string, string | null, string | null, number], { id: string }>(
-      "SELECT id FROM knowledge_candidates WHERE id>? AND (? IS NULL OR status=?) ORDER BY id LIMIT ?",
+    .prepare<(string | number | null)[], CandidateRow>(
+      `${query.sql} AND c.id>? AND (? IS NULL OR c.status=?) ORDER BY c.id LIMIT ?`,
     )
-    .all(options.afterId ?? "", options.status ?? null, options.status ?? null, limit);
+    .all(
+      ...query.params,
+      options.afterId ?? "",
+      options.status ?? null,
+      options.status ?? null,
+      limit,
+    );
   return {
-    items: rows.flatMap(({ id }) => {
-      const value = getKnowledgeCandidate(db, id);
+    items: rows.flatMap((row) => {
+      const value = candidateRow(db, row);
       return value ? [value] : [];
     }),
     nextCursor: rows.length === limit ? rows[rows.length - 1]!.id : null,
@@ -301,6 +324,7 @@ export function proposeKnowledgeCandidate(
   input: KnowledgeCandidateInput,
   now: number,
   runFence?: KnowledgeRunFence,
+  excludedSources: readonly string[] = [],
 ): KnowledgeCandidateWriteResult {
   if (
     !input.identityKey.trim() ||
@@ -324,6 +348,8 @@ export function proposeKnowledgeCandidate(
         collection: "wiki_scope",
         revision: input.expectedInventoryRevision,
       });
+    if (excludedDocumentIds(db, excludedSources, ids).size)
+      throw new KnowledgeStorageError("reference_invalid", "Candidate evidence is unavailable");
     for (const id of ids) {
       const sourceRevision = readKnowledgeSourceRevision(db, id);
       if (
@@ -337,7 +363,8 @@ export function proposeKnowledgeCandidate(
       .prepare<[string], { id: string }>("SELECT id FROM knowledge_candidates WHERE identity_key=?")
       .get(input.identityKey);
     if (existing) {
-      const candidate = getKnowledgeCandidate(db, existing.id);
+      // A matching identity may have completely different evidence.
+      const candidate = getKnowledgeCandidate(db, existing.id, excludedSources);
       if (!candidate)
         throw new KnowledgeStorageError("reference_invalid", "Candidate evidence is unavailable");
       return candidateWriteResult(db, candidate, runFence);
@@ -360,6 +387,7 @@ export function settleKnowledgeCandidate(
   },
   now: number,
   runFence?: KnowledgeRunFence,
+  excludedSources: readonly string[] = [],
 ): KnowledgeCandidateWriteResult {
   return db.transaction(() => {
     assertKnowledgeRunFence(db, runFence);
@@ -371,7 +399,7 @@ export function settleKnowledgeCandidate(
         "claim_invalid",
         "Candidate reconsiderAt must be a future timestamp in milliseconds",
       );
-    const candidate = getKnowledgeCandidate(db, input.id);
+    const candidate = getKnowledgeCandidate(db, input.id, excludedSources);
     if (!candidate || candidate.revision !== input.expectedRevision)
       throw new KnowledgeStorageError("revision_conflict", "Candidate changed");
     if (
@@ -465,9 +493,10 @@ export function publishKnowledgeCandidate(
     creationReceipt?: WikiPublicationReceipt;
   },
   now: number,
+  excludedSources: readonly string[] = [],
 ): ReturnType<typeof saveKnowledgeNode> {
   return db.transaction(() => {
-    const candidate = getKnowledgeCandidate(db, input.candidateId);
+    const candidate = getKnowledgeCandidate(db, input.candidateId, excludedSources);
     if (
       !candidate ||
       candidate.revision !== input.expectedCandidateRevision ||

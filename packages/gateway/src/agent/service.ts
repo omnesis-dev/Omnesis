@@ -45,6 +45,7 @@ import {
   type ConversationTurnReceipt,
 } from "./voice-session.js";
 import { recallTool } from "./knowledge-recall.js";
+import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
 import { adaptInteractiveKnowledgeReads } from "./interactive-knowledge-read.js";
 import { withoutKnowledgeReadTools } from "./knowledge-read-policy.js";
 import { withLabTools, type LabEnabled } from "./lab-tools.js";
@@ -69,6 +70,7 @@ import {
   buildEvidencePacket,
   type DeepResearchResult,
 } from "./deep-research.js";
+import type { RelatedOriginals } from "../brain/knowledge/related-originals.js";
 import type { SupportedLocale } from "@omnesis/core/i18n";
 import type { ConversationRetentionCandidate } from "./conversation-retention.js";
 import type { HistoryCleanupOutcome } from "../storage/history-cleanup-types.js";
@@ -223,7 +225,7 @@ function isEvictableLiveProgress(event: WsEvent): boolean {
 
 const log = createLogger("gateway").child("agent");
 
-export interface AgentServiceDeps {
+export interface AgentServiceDeps extends TurnContextReads {
   /** Live persisted Lab gates. Omitted by standalone hosts that own their registry. */
   labEnabled?: LabEnabled;
   /**
@@ -238,13 +240,8 @@ export interface AgentServiceDeps {
   ports: ToolPorts;
   /** Fixed for this service; changing the config requires a restart. */
   useBrainKnowledgeMode?: AgentKnowledgeMode;
-  /**
-   * A model-only note for a conversation turn whose message names maintained
-   * pages, telling the agent to open them first; empty when none is named.
-   */
-  namedPagesNote?: (message: string, suggest: boolean) => string | Promise<string>;
-  /** Current authorized facts for a local turn, kept out of message history. */
-  profileSection?: (message: string) => string;
+  /** Bounded structural pointers for interactive owner recall. */
+  relatedOriginals?: RelatedOriginals;
   /**
    * Sub-agent orchestration config. When omitted, the `spawn_subagent`
    * tool is not wired — a plain agent with no nesting. When present, the
@@ -872,30 +869,6 @@ interface LiveSessionEntry {
   };
 }
 
-// A busy reader must not hold up an interactive turn. Missed hints fall
-// back to the normal search tools, with no user text in diagnostic logs.
-async function pageNoteForTurn(
-  read: (message: string) => string | Promise<string>,
-  text: string,
-  original = "",
-) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    const note = await Promise.race([
-      read(text),
-      new Promise<string>((resolve) => {
-        timer = setTimeout(() => resolve(""), 200);
-      }),
-    ]);
-    return [original, note].filter(Boolean).join("\n\n");
-  } catch {
-    log.warn("Named pages unavailable for this turn");
-    return original;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export class AgentService {
   private readonly controls: ConversationControls;
   private readonly backendFactory: (role: CapabilityRole) => ChatBackend | null;
@@ -903,8 +876,8 @@ export class AgentService {
   readonly useBrainKnowledgeMode: AgentKnowledgeMode;
   private readonly knowledgeReads: boolean;
   private readonly citationReads = new CitationReads();
-  private readonly profileSection: AgentServiceDeps["profileSection"];
-  private readonly namedPagesNote: AgentServiceDeps["namedPagesNote"];
+  private readonly turnReads: TurnContextReads;
+  private readonly relatedOriginals?: RelatedOriginals;
   private readonly recallSearch: ToolPorts["search"];
   private readonly documentPort: DocumentPort;
   private readonly searchRecordPort: ToolPorts["record"];
@@ -1164,10 +1137,13 @@ export class AgentService {
         ...(deps.subagents.deepResearch ? { caps: deps.subagents.deepResearch } : {}),
       });
     }
-    this.namedPagesNote = deps.namedPagesNote;
-    this.profileSection = deps.profileSection;
+    this.relatedOriginals = deps.relatedOriginals;
     this.useBrainKnowledgeMode = deps.useBrainKnowledgeMode ?? "check_stale_claims";
     this.knowledgeReads = this.useBrainKnowledgeMode !== "off";
+    this.turnReads = {
+      profileSection: deps.profileSection,
+      namedPagesNote: this.knowledgeReads ? deps.namedPagesNote : undefined,
+    };
     const tools = buildBuiltinTools({
       citationReads: this.citationReads,
       ports: { ...deps.ports, ...(subagentPort ? { subagent: subagentPort } : {}) },
@@ -1498,7 +1474,7 @@ export class AgentService {
       backend,
       tools: [...tools],
       systemPrompt,
-      systemPromptSection: (text) => this.livePromptSection(sessionId, text),
+      systemPromptSection: () => this.originPromptSection(sessionId),
       initialHistory,
       ...(resumedOrigin?.kind === "daily_brief"
         ? {
@@ -1574,16 +1550,6 @@ export class AgentService {
         : {}),
       eventCursor: this.nextSeq - 1,
     };
-  }
-
-  private livePromptSection(sessionId: string, text: string): string {
-    const origin = this.originPromptSection(sessionId);
-    try {
-      return [this.profileSection?.(text), origin].filter(Boolean).join("\n\n");
-    } catch {
-      log.warn("Current profile unavailable, omitting it for this turn");
-      return origin;
-    }
   }
 
   /**
@@ -1796,7 +1762,14 @@ export class AgentService {
     ) {
       base.push(
         ...withLabTools(
-          [recallTool(this.recallSearch, fetchMany, () => this.labEnabled("brain"))],
+          [
+            recallTool(
+              this.recallSearch,
+              fetchMany,
+              () => this.labEnabled("brain"),
+              this.relatedOriginals,
+            ),
+          ],
           this.labEnabled,
         ),
       );
@@ -1954,7 +1927,7 @@ export class AgentService {
       backend,
       tools: [...this.buildInteractiveTools(sessionId, profile, entry.meta.origin?.kind)],
       systemPrompt,
-      systemPromptSection: (text) => this.livePromptSection(sessionId, text),
+      systemPromptSection: () => this.originPromptSection(sessionId),
       initialHistory: entry.session.historySnapshot(),
       timeZone: entry.session.timeZone,
       caller: entry.session.caller,
@@ -3451,20 +3424,12 @@ export class AgentService {
     });
     let started: ReturnType<AgentSession["send"]>;
     try {
-      // A hint only: a failure to name pages must never fail the user's send.
-      const modelNote =
-        this.namedPagesNote && this.knowledgeReads
-          ? pageNoteForTurn(
-              (message) => this.namedPagesNote!(message, entry.session.caller?.kind === "operator"),
-              text,
-              opts.modelNote,
-            )
-          : opts.modelNote;
       started = entry.session.send(text, {
         signal: opts.signal,
         ...(opts.backend ? { backend: opts.backend } : {}),
         submissionIds: opts.submissionIds,
-        ...(modelNote ? { modelNote } : {}),
+        modelNote: opts.modelNote,
+        prepareContext: prepareTurnContext(this.turnReads, entry.session.caller, text),
       });
     } catch (err) {
       if (this.activeTurnReplays.get(sessionId)?.generation === replayGeneration) {
@@ -3855,7 +3820,7 @@ export class AgentService {
         ...this.buildInteractiveTools(input.sessionId, parentProfile, parent?.meta.origin?.kind),
       ],
       systemPrompt: finalPrompt,
-      systemPromptSection: () => this.livePromptSection(input.sessionId, input.query),
+      systemPromptSection: () => this.originPromptSection(input.sessionId),
       timeZone: parentZone,
       caller: parent?.session.caller,
     });
@@ -3880,6 +3845,12 @@ export class AgentService {
     try {
       const turn = finalizer.send(buildEvidencePacket(input.query, input.result.findings), {
         signal: input.signal,
+        // Focus on the owner's question, never on the private research packet.
+        prepareContext: prepareTurnContext(
+          { profileSection: this.turnReads.profileSection },
+          finalizer.caller,
+          input.query,
+        ),
       });
       await turn.completion.finally(() =>
         this.citationReads.forgetTurn({
@@ -4155,9 +4126,26 @@ export class AgentService {
         this.controls.kick(sessionId);
       }
     };
+    let context: RealtimeAgentSession["context"];
+    try {
+      // The transport opens before there is a transcript. Only standing
+      // facts belong in that snapshot. Spoken turns use their own query.
+      const prepare = prepareTurnContext(
+        { profileSection: this.turnReads.profileSection },
+        entry.session.caller,
+        "",
+      );
+      const standing = prepare ? await prepare(new AbortController().signal) : undefined;
+      if (this.disposing || this.sessions.get(sessionId) !== entry)
+        throw new AgentError("session_busy", "voice call ended");
+      context = entry.session.modelContextSnapshot(standing?.systemPromptSection);
+    } catch (error) {
+      release();
+      throw error;
+    }
     return {
       sessionId,
-      context: entry.session.modelContextSnapshot(),
+      context,
       subscribe: (listener) => entry.session.subscribe(listener),
       run: async (text, backend, signal) => {
         if (closed || signal.aborted || this.disposing)

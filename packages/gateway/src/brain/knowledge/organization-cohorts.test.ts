@@ -4,6 +4,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createBriefsStorageTables } from "../storage/schema.js";
+import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
 import { reconsiderPublishedRetrieval } from "./retrieval-reconsideration.js";
 import { completeOrganizationBatch } from "./organization-writer.js";
 import { recordKnowledgeSourceDeletion, advanceKnowledgeCascade } from "./storage-invalidation.js";
@@ -899,6 +900,41 @@ describe("subject cohorts for important outcomes without a page", () => {
     expect(Object.keys(selection.sourceVersions).sort()).toEqual(["party-rsvp", "party-venue"]);
   });
 
+  it("seeks links of eligible outcomes only but counts a contact's distinct outcomes across the full history", () => {
+    for (let i = 0; i < 65; i++)
+      outcome(
+        `archived-${i}`,
+        0.8,
+        [`old-${i}`],
+        ["frequent", ...(i < 4 ? ["rare"] : [])],
+        "dismissed",
+      );
+    outcome("north", 0.95, ["a"], ["frequent", "rare"]);
+    outcome("south", 0.85, ["b"], ["rare"]);
+    outcome("west", 0.9, ["c"], ["frequent"]);
+    // Two roles on one outcome must still count once toward the six-outcome ceiling.
+    db.exec("INSERT INTO open_loop_people VALUES('north','rare','actor')");
+    const { statements, stop } = recordStatements(db);
+    try {
+      expect(selectSubject()?.sourceVersions).toEqual({ a: "v1", b: "v1" });
+    } finally {
+      stop();
+    }
+    expect(ledgerScans(db, statements, ["open_loop_people", "open_loop_docs"])).toEqual([]);
+    const [sql, args] = [...statements].find(([statement]) =>
+      statement.includes("'person:'||p.person_id"),
+    )!;
+    expect(JSON.parse(String(args[0]))).toHaveLength(3);
+    const plan = queryPlan(db, sql, args);
+    expect(plan).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/SEARCH d .*\(loop_id=\?\)/),
+        expect.stringMatching(/SEARCH p .*\(loop_id=\?\)/),
+        expect.stringMatching(/SEARCH q .*\(person_id=\?\)/),
+      ]),
+    );
+  });
+
   it("skips outcomes a wiki already cites, unimportant or stale ones, and ranks larger matters first", () => {
     // Each excluded matter has two outcomes, so it would outrank the threads if selected.
     outcome("covered", 0.95, ["covered-a", "covered-b"], ["covered-person"]);
@@ -1144,5 +1180,78 @@ describe("publication retries that cannot be admitted", () => {
         skipFingerprints: new Set([selection.inputFingerprint]),
       }),
     ).toBeNull();
+  });
+
+  it("filters retries on cooldown before applying the release lookup limit", () => {
+    const skipped = new Set<string>();
+    for (let i = 0; i < 32; i++) {
+      const blocked = reopened(`retry-${i}`, [`a-${i}`, `b-${i}`], 60 + i);
+      skipped.add(blocked.inputFingerprint);
+    }
+    const next = reopened("available", ["available-a", "available-b"], 99);
+    expect(
+      selectOrganizationCohort(db, {
+        now: 100,
+        intervalMs: 100,
+        retryMs: 500,
+        skipFingerprints: skipped,
+      }),
+    ).toEqual({ ...next, publicationRetry: true });
+  });
+
+  it("can get past eight consecutive blocked windows without increasing cohort size", () => {
+    for (let i = 0; i < 66; i++) evidence(`fresh-${String(i).padStart(2, "0")}`);
+    const skipped = new Set<string>();
+    const read = () =>
+      selectOrganizationCohort(db, {
+        now: 100,
+        intervalMs: 100,
+        retryMs: 500,
+        skipFingerprints: skipped,
+      });
+    for (let i = 0; i < 8; i++) {
+      const blocked = read()!;
+      expect(Object.keys(blocked.sourceVersions)).toHaveLength(8);
+      skipped.add(blocked.inputFingerprint);
+    }
+    expect(read()?.sourceVersions).toEqual({ "fresh-64": "v1", "fresh-65": "v1" });
+  });
+
+  it("tries later windows and a final fresh pair, with the same visibility and active-cohort rules", () => {
+    for (const id of ["a", "b", "c", "d", "e", "excluded", "removed"]) evidence(id);
+    db.prepare("INSERT INTO removed_sources VALUES(?)").run("source-removed");
+    const skipped = new Set<string>();
+    const read = () =>
+      selectOrganizationCohort(db, {
+        now: 100,
+        intervalMs: 100,
+        retryMs: 500,
+        limit: 2,
+        skipFingerprints: skipped,
+        excludedSources: ["source-excluded"],
+      });
+    for (const [a, b] of [
+      ["a", "b"],
+      ["c", "d"],
+      ["d", "e"],
+    ] as const) {
+      const next = read()!;
+      expect(next.sourceVersions).toEqual({ [a]: "v1", [b]: "v1" });
+      skipped.add(next.inputFingerprint);
+    }
+    expect(read()).toBeNull();
+    skipped.clear();
+    const first = read()!;
+    skipped.add(first.inputFingerprint);
+    const later = read()!;
+    admit(100, "first", first);
+    expect(read()).toBeNull();
+    expect(
+      createOrganizationCohort(
+        db,
+        { ...later, id: "other", batchId: "stale", intervalMs: 100, retryMs: 500 },
+        101,
+      ),
+    ).toBe(false);
   });
 });

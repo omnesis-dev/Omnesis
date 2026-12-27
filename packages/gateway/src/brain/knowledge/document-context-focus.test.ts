@@ -101,3 +101,32 @@ it("keeps both references in a comparison when one dominates the page", () => {
     },
   );
 });
+
+it("lets a date use the normal row budget and reserves space for active disputes", () => {
+  withDispatchPage(
+    Array.from({ length: 40 }, (_, i) => `Check shipment ${i}.`),
+    (db) => {
+      db.exec(`UPDATE knowledge_claims SET valid_from=10,valid_until=20;
+             UPDATE knowledge_claims SET epistemic_status='disputed' WHERE id='c39'`);
+      const at = (instant: number) => focusClaimGroups(db, "dispatch", undefined, instant, 32);
+      expect(at(9).ids).toEqual([]);
+      const selected = at(10);
+      expect(selected.ids).toHaveLength(32);
+      expect(selected.ids).toContain("c39");
+      expect(selected.omittedMatch).toBe(true);
+      expect(at(20).ids).toEqual([]);
+    },
+  );
+});
+
+it("skips historical groups that cannot fit their entire excerpt and continues looking", () => {
+  withDispatchPage(
+    [...Array.from({ length: 9 }, (_, i) => `${i}. ${"x".repeat(450)}`), "Final note."],
+    (db) => {
+      db.exec("UPDATE knowledge_claims SET valid_from=10");
+      const selected = focusClaimGroups(db, "dispatch", undefined, 10, 32);
+      expect(selected.ids).toEqual(["c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7", "c9"]);
+      expect(selected.truncated).toBe(true);
+    },
+  );
+});

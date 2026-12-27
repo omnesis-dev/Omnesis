@@ -5,6 +5,7 @@ import { CitationReads } from "@omnesis/agent";
 import { createFetchManyTool } from "../../packages/agent/src/tools/fetch-many.js";
 import { recallTool } from "../../packages/gateway/src/agent/knowledge-recall.js";
 import { cueTerms } from "../../packages/gateway/src/brain/knowledge/cue-index.js";
+import type { RelatedOriginals } from "../../packages/gateway/src/brain/knowledge/related-originals.js";
 import type { SearchPort, ToolContext } from "@omnesis/agent";
 import type { Probe } from "./queries/index.js";
 import type { database, populate } from "./replay.mjs";
@@ -57,6 +58,7 @@ export async function retrieve(
   limit = 6,
   port: SearchPort = lexical(db),
   follow: Plan = {},
+  related?: RelatedOriginals,
 ) {
   // The search engine supplies candidates. Real tool argument validation,
   // excerpt selection and citation receipts run on both arms. Only the
@@ -71,6 +73,14 @@ export async function retrieve(
     const subjects = plan[id] ?? [];
     const lookups: string[] = [];
     const hits: string[][] = [];
+    const connections: string[][] = [];
+    const linked: RelatedOriginals | undefined = related
+      ? async (seeds) => {
+          const pointers = await related(seeds);
+          connections.push(pointers.map((p) => p.ref.documentId));
+          return pointers;
+        }
+      : undefined;
     const counted: SearchPort = {
       search: async (q, s) => {
         const i = lookups.push(q.query) - 1;
@@ -112,7 +122,7 @@ export async function retrieve(
         ? await fetchMany.invoke({ documents }, ctx)
         : { kind: "document.batch" as const, items: [] };
     } else
-      result = await recallTool(counted, fetchMany, () => true).invoke(
+      result = await recallTool(counted, fetchMany, () => true, linked).invoke(
         { question, subjects, limit },
         ctx,
       );
@@ -126,7 +136,7 @@ export async function retrieve(
         if (item.kind !== "document") throw Error("Missing original");
         return item.ref.documentId;
       });
-      const extra = await recallTool(counted, fetchMany, () => true).invoke(
+      const extra = await recallTool(counted, fetchMany, () => true, linked).invoke(
         {
           question: requests[0],
           subjects: requests.slice(1),
@@ -173,7 +183,7 @@ export async function retrieve(
       title,
       body,
     ]);
-    const candidates = new Set(hits.flat());
+    const candidates = new Set([...hits.flat(), ...connections.flat()]);
     const reachable = gold.map(({ id }) => candidates.has(id));
     packets.push({
       probe,
@@ -183,6 +193,7 @@ export async function retrieve(
       ms,
       lookups,
       hits,
+      connections,
       reachable,
       initialReads,
       input: { id, question, ...(probe.asOf ? { asOf: probe.asOf } : {}), packet },
@@ -207,6 +218,7 @@ export function counts(packets: ColdPacket[]) {
     complete: supported.filter((p) => p.ranks.every(Boolean)).length,
     extraReads: packets.reduce((n, p) => n + p.ids.length - p.initialReads, 0),
     reads: packets.reduce((n, p) => n + p.ids.length, 0),
+    expansions: packets.reduce((n, p) => n + p.connections.length, 0),
     searches: packets.reduce((n, p) => n + p.lookups.length, 0),
     chars: JSON.stringify(packets.map((p) => p.input)).length,
     medianMs: times[Math.floor(times.length / 2)] ?? 0,

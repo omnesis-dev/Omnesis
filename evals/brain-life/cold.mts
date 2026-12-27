@@ -9,12 +9,14 @@ import { counts, retrieve, type ColdPacket, type Plan } from "./recall.mjs";
 import { questions, replayTimeline } from "./stream-replay.mjs";
 import type { SearchPort } from "@omnesis/agent";
 
-const [root, split = "dev", planFile, engine = "fts", budget = "6", followFile] =
+const [root, split = "dev", planFile, engine = "fts", budget = "6", followFile, links = "on"] =
   process.argv.slice(2);
 if (!root || !isAbsolute(root))
   throw Error("Pass absolute private scratch path, question set and optional plan");
 if (!["fts", "records", "gateway", "hybrid"].includes(engine) || !/^[1-8]$/.test(budget))
   throw Error("Pass fts|records|gateway|hybrid and a read limit of 1–8");
+if (!["on", "off"].includes(links) || (!split.startsWith("stream-") && links !== "on"))
+  throw Error("Link ablation is only valid on stream runs");
 const selected = questions(split);
 const load = (file: string | undefined): Plan =>
   file && file !== "-" ? JSON.parse(readFileSync(file, "utf8")) : {};
@@ -29,7 +31,14 @@ const save = (
   const summary = counts(run.packets);
   writeFileSync(
     join(root, strategy + ".json"),
-    JSON.stringify({ engine, budget, split, summary, ...run }),
+    JSON.stringify({
+      engine,
+      budget,
+      split,
+      ...(split.startsWith("stream-") ? { links } : {}),
+      summary,
+      ...run,
+    }),
     { mode: 0o600, flag: "wx" },
   );
   process.stdout.write(
@@ -39,7 +48,10 @@ const save = (
 if (split.startsWith("stream-")) {
   if (engine !== "records") throw Error("Incremental replay requires the records engine");
   for (const strategy of strategies)
-    save(strategy, await replayTimeline(selected, strategy, plan, Number(budget), follow));
+    save(
+      strategy,
+      await replayTimeline(selected, strategy, plan, Number(budget), follow, links === "on"),
+    );
 } else {
   const db = database();
   try {

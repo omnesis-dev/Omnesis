@@ -1727,6 +1727,49 @@ describe("Brain run prompts", () => {
     },
   );
 
+  test.each([true, false])(
+    "joint decisions and synthesis survive Tasks off with maintenance rules in system %s",
+    (maintenanceRulesInSystem) => {
+      const run = claimed({
+        kind: "synthesis",
+        payload: {
+          focus: "knowledge-maintenance",
+          batchId: "batch_joint",
+          organizationCohortId: "cohort",
+        },
+      });
+      const system = buildCognitionSystemPrompt({
+        tasksEnabled: false,
+        notesMaxBytes: 4096,
+        ...(maintenanceRulesInSystem
+          ? { workflowInstructions: buildCognitionWorkflowInstructions(run) }
+          : {}),
+      });
+      const prompt = buildCognitionRunPrompt(run, {
+        ...deps(),
+        tasksEnabled: false,
+        maintenanceRulesInSystem,
+      });
+      const all = system + "\n" + prompt;
+      expect(all.match(/including quieter subjects/g)).toHaveLength(1);
+      expect(all).toContain("knowledge_organization_complete");
+      expect(all).toContain("awaiting_more_evidence");
+      expect(all).toContain("organization.readyToComplete=true");
+      expect(all).toContain("targetVersions");
+      expect(all).toContain("considered");
+      expect(all).not.toMatch(
+        /open_loop|task_|tracked outcomes|\b(?:tasks?|loops)\b|loopRef|organization\.subject/i,
+      );
+      const ordinary = buildCognitionRunPrompt(
+        claimed({
+          kind: "synthesis",
+          payload: { focus: "knowledge-maintenance", batchId: "batch_page" },
+        }),
+        { ...deps(), tasksEnabled: false },
+      );
+      expect(ordinary).not.toContain("knowledge_organization_complete");
+    },
+  );
   test("organization cohorts ask for joint durable context and an explicit no-page alternative", () => {
     const prompt = buildCognitionRunPrompt(
       claimed({

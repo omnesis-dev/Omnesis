@@ -6,6 +6,7 @@ import { taskDocumentHidden } from "../../lab/document-policy.js";
 import { cognitionBudgetVerdict } from "../cognition/budget.js";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
+import { evidencePairs } from "./evidence-pairs.js";
 import { unreadablePendingClaimIds } from "./unreadable-support.js";
 import { knowledgeNodeView, type KnowledgeNodeView } from "./node-view.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
@@ -109,6 +110,7 @@ export interface KnowledgeFrontierView {
   batchId: string;
   done: boolean;
   organization?: ReturnType<KnowledgeOrganization["view"]>;
+  compareSources?: string[][];
   candidateDecisions?: Array<{ id: string; revision: number }>;
   /**
    * Before an agent turn only: routine source work waits for the decision
@@ -529,10 +531,23 @@ export class KnowledgeEngine {
       return { batchId, done: true, interrupted: true, items: [] };
     if (!ownsCandidateTurn(this.deps.db, batchId)) return { batchId, done: false, items: [] };
     const organization = this.organization.view(batchId);
-    return fitCandidateDecisions(
+    const maxChars = this.deps.getSettings().knowledge.maxFrontierChars;
+    const fitted = fitCandidateDecisions(
       organization ? { ...result, organization } : result,
-      this.deps.getSettings().knowledge.maxFrontierChars,
+      maxChars,
     );
+    if (opts.preflight || fitted.items.length < 2) return fitted;
+    // Optional comparisons are the first thing to lose under pressure.
+    // Only inspect excerpts the model receives in this exact response.
+    const records = fitted.items.flatMap((item) => (item.source ? [item.source] : []));
+    if (records.length < 2) return fitted;
+    const compareSources = evidencePairs(records);
+    if (!compareSources.length) return fitted;
+    const data = { ...fitted, compareSources };
+    return JSON.stringify({ kind: "structured", resultType: "knowledge_next_frontier", data })
+      .length <= maxChars
+      ? data
+      : fitted;
   }
   private async nextMaintenance(
     batchId: string,
@@ -933,7 +948,11 @@ export class KnowledgeEngine {
                     this.deps.clock(),
                   ),
                 },
-                candidates: organizationCandidatesForSource(this.deps.db, item.nodeId.slice(7)),
+                candidates: organizationCandidatesForSource(
+                  this.deps.db,
+                  item.nodeId.slice(7),
+                  this.deps.getSettings().excludedSources,
+                ),
               }
             : { node: this.nodeView(item.nodeId) }),
           ...(this.roots().has(item.nodeId)

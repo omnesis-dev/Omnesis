@@ -593,6 +593,9 @@ export class KnowledgeService {
         ? await this.deps.writeGate["knowledge.publishCandidate"](
             { ...publication, node },
             this.deps.clock(),
+            // Verification can yield across a settings change. The candidate
+            // may also cite originals absent from the final page.
+            input.sourceFence?.entries(),
           )
         : await this.deps.writeGate["knowledge.save"](node, this.deps.clock());
     await this.deps.mirror?.refresh(result.node.id);

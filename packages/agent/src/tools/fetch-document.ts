@@ -123,6 +123,7 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
       try {
         const r = await deps.port.fetch(args.documentId, {
           includeNeighbors: args.includeNeighbors ?? false,
+          ...(ctx.recallSnippets !== undefined ? { originalsOnly: true } : {}),
           ...(ctx.knowledgeFocus ? { knowledgeFocus: ctx.knowledgeFocus } : {}),
         });
         if (!r) {

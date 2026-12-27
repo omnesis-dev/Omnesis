@@ -92,9 +92,13 @@ export function adaptInteractiveKnowledgeReads(
         // Alias resolution itself restricts to wiki/root, applies authorization,
         // and never falls back to a raw canonical row or an arbitrary source ID.
         const { question, asOf } = parsed.data;
+        // An empty host-only question denotes a date without a text filter.
+        // Caller-supplied questions must be non-empty.
         const result = await fetchMany.invoke(
           { documents: [{ documentId }] },
-          question ? { ...context, knowledgeFocus: { question, asOf } } : context,
+          question !== undefined || asOf !== undefined
+            ? { ...context, knowledgeFocus: { question: question ?? "", asOf } }
+            : context,
         );
         if (
           result.kind !== "document.batch" ||

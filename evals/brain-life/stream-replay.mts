@@ -2,6 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import {
+  MAX_RELATED,
+  type RelatedOriginals,
+} from "../../packages/gateway/src/brain/knowledge/related-originals.js";
 import { inventory } from "./history.js";
 import { database, populate } from "./replay.mjs";
 import { retrieve, lexical, type ColdPacket, type Plan } from "./recall.mjs";
@@ -32,6 +36,7 @@ export async function replayTimeline(
   plan: Plan,
   limit: number,
   follow: Plan = {},
+  structural = true,
 ) {
   const db = database();
   try {
@@ -83,14 +88,60 @@ export async function replayTimeline(
       const d = sensitive.get(id);
       return !d || (observedAt(d) <= until && (!d.deleted || until < Date.parse(d.deleted)));
     };
+    // Respect the same arrival/deletion boundary as ranking, including
+    // resolution of parent ids. A shared thread is scoped to a channel.
+    const related: RelatedOriginals = async (seeds) =>
+      seeds.flatMap((from) => {
+        const seed = sensitive.get(from);
+        if (!seed || !visible(from)) return [];
+        return streamDocuments
+          .filter((d) => d.id !== from && visible(d.id))
+          .flatMap((d) => {
+            const reply = d.replyTo === from || seed.replyTo === d.id;
+            if (!reply && !(seed.thread && seed.thread === d.thread && seed.channel === d.channel))
+              return [];
+            return [
+              {
+                from,
+                edge: reply ? ("replies-to" as const) : ("part-of-thread" as const),
+                ref: {
+                  documentId: d.id,
+                  title: d.title,
+                  ts: Date.parse(d.at),
+                  sourceId: d.channel,
+                  sourceType: "synthetic",
+                },
+              },
+            ];
+          })
+          .sort(
+            (a, b) =>
+              Number(b.edge === "replies-to") - Number(a.edge === "replies-to") ||
+              b.ref.ts - a.ref.ts,
+          )
+          .slice(0, MAX_RELATED);
+      });
     for (const p of selected) {
       tick(Date.parse(p.asOf ?? ""));
-      const [packet] = await retrieve(db, replay, [p], strategy, plan, limit, port, follow);
+      const [packet] = await retrieve(
+        db,
+        replay,
+        [p],
+        strategy,
+        plan,
+        limit,
+        port,
+        follow,
+        structural ? related : undefined,
+      );
       if (
         !packet ||
-        [...packet.hits.flat(), ...packet.ids, ...packet.gold.map((g) => g.id)].some(
-          (id) => !visible(id),
-        )
+        [
+          ...packet.hits.flat(),
+          ...packet.connections.flat(),
+          ...packet.ids,
+          ...packet.gold.map((g) => g.id),
+        ].some((id) => !visible(id))
       )
         throw Error("Snapshot visibility failed for " + p.id);
       packets.push(packet);

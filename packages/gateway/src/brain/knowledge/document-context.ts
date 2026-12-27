@@ -4,7 +4,11 @@
 import { labFeatureEnabled } from "../../lab/store.js";
 import { systemClock } from "../storage/types.js";
 import { chronologyGuidance, selectKnowledgeChronology } from "./evidence-chronology.js";
-import { focusClaimGroups } from "./document-context-focus.js";
+import {
+  CLAIM_EXCERPT_CHARS,
+  focusClaimGroups,
+  PROVENANCE_CHARS,
+} from "./document-context-focus.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import {
   knowledgeAnswerGuidance,
@@ -188,7 +192,7 @@ function readProvenance(
         valid_until: number | null;
       }
     >(
-      `SELECT c.id AS claim_id,d.ref,d.relation,d.input_version_json,substr(c.text,1,500) AS claim_text,length(c.text) AS text_length,c.verification,c.verifier,c.epistemic_status,c.modality,c.support_logic,substr(c.attribution,1,300) AS attribution,c.valid_from,c.valid_until FROM
+      `SELECT c.id AS claim_id,d.ref,d.relation,d.input_version_json,substr(c.text,1,${CLAIM_EXCERPT_CHARS}) AS claim_text,length(c.text) AS text_length,c.verification,c.verifier,c.epistemic_status,c.modality,c.support_logic,substr(c.attribution,1,300) AS attribution,c.valid_from,c.valid_until FROM
       ${focus ? "json_each(?) ranked CROSS JOIN knowledge_claims c ON c.id=ranked.value" : "knowledge_claims c"}
       LEFT JOIN knowledge_dependencies d ON c.node_id=d.node_id AND c.id=d.claim_id WHERE c.node_id=? ORDER BY ${focus ? "ranked.key" : "c.id"},d.ref LIMIT ?`,
     )
@@ -238,7 +242,7 @@ function readProvenance(
       verificationScope: "claim_text" | "page_context" | null;
     }
   > = [];
-  let remainingClaimCharacters = Math.min(4000, characters);
+  let remainingClaimCharacters = Math.min(PROVENANCE_CHARS, characters);
   for (const dependency of dependencies.slice(0, PROVENANCE_LIMIT)) {
     if (
       (dependency.ref !== null &&
@@ -385,13 +389,30 @@ export function focusKnowledgeDocumentContext(
 ) {
   if (context.kind !== "wiki" && context.kind !== "root") return context;
   const at = focus.asOf ?? systemClock();
-  const selected = focusClaimGroups(db, context.nodeId, focus.question, at, PROVENANCE_LIMIT);
-  const provenance = readProvenance(
-    db,
-    { id: context.nodeId, validity: context.validity },
-    4000,
-    selected,
-  );
+  const dateOnly = focus.asOf !== undefined && !focus.question;
+  // Retain the original timeline and item indices when everything fits. A
+  // shortened per-claim preview alone does not justify dropping other dates.
+  const keepOrder =
+    dateOnly &&
+    !context.provenance.truncated &&
+    !context.provenance.claims.some((c) => c.truncated && c.excerpt.length < CLAIM_EXCERPT_CHARS);
+  const selected = keepOrder
+    ? undefined
+    : focusClaimGroups(
+        db,
+        context.nodeId,
+        dateOnly ? undefined : focus.question,
+        at,
+        PROVENANCE_LIMIT,
+      );
+  const provenance = selected
+    ? readProvenance(
+        db,
+        { id: context.nodeId, validity: context.validity },
+        PROVENANCE_CHARS,
+        selected,
+      )
+    : context.provenance;
   const verifiedSupport =
     focus.asOf === undefined
       ? context.verifiedSupport.filter((view) =>
@@ -409,6 +430,7 @@ export function focusKnowledgeDocumentContext(
     allowVerifiedAnswers:
       context.answerPolicy.mode === "verified_support" &&
       focus.asOf === undefined &&
+      selected !== undefined &&
       !selected.missingReference &&
       !selected.omittedMatch &&
       provenance.claims.length === selected.ids.length &&
@@ -428,8 +450,11 @@ export function focusKnowledgeDocumentContext(
     provenance,
     chronology: selectKnowledgeChronology(provenance, at, focus.asOf !== undefined),
     guidance:
-      "This summary prioritizes question matches. Other claims or oversized groups may be omitted. Absence cannot establish a negative. Use fetch_many on the relevant provenance.items documents for source checks. " +
-      (selected.missingReference
+      (dateOnly
+        ? "This is the current summary viewed at the requested event time. "
+        : "This summary prioritizes question matches. ") +
+      "Other claims or oversized groups may be omitted. Absence cannot establish a negative. Use fetch_many on the relevant provenance.items documents for source checks. " +
+      (selected?.missingReference
         ? "At least one requested identifier lacks a matching group here. Check the exact identifiers in original documents. "
         : "") +
       knowledgeAnswerGuidance(verifiedSupport, policy) +

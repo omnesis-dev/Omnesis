@@ -58,7 +58,7 @@ for (const answers of ids) {
   if (stage === "plan") {
     props.subjects = strings;
     intro.push(
-      "Plan search over an English personal archive. Produce exactly two different short keyword phrases in English, 3–7 terms each, at most 160 characters per phrase. The original question is already searched separately.",
+      "Plan search over a multilingual personal archive. Produce exactly two distinct short keyword phrases, 3–7 terms each, at most 160 characters per phrase. The original question is already searched separately. Preserve names, dates and IDs. When languages may differ, include a likely source-language alternative.",
       planRecall,
     );
     inputs = selected
@@ -74,7 +74,7 @@ for (const answers of ids) {
     if (stage === "follow") {
       props.subjects = { ...strings, maxItems: 2 };
       intro.push(
-        "Check whether the records in THIS packet cover each step and constraint in the question. Return an empty subjects list if the answer and its necessary premises are supported, including genuinely documented uncertainty. Otherwise request one or two precise new searches in English, up to 160 characters each, only for missing premises. Use distinguishing names, references or alternate wording learned from the records, not the generic question. Try to find a correction or outcome if there is only a proposal. Do not invent an identifier.",
+        "Check whether the records in THIS packet cover each step and constraint in the question. Return an empty subjects list if the answer and its necessary premises are supported, including genuinely documented uncertainty. Before asking for another read, identify one specific fact that is missing. Ask only if a new record could change the answer. Request one or two precise searches of up to 160 characters each in the likely source languages. Use distinguishing names, references or alternate wording learned from the records, not the generic question. Try to find a correction or outcome if there is only a proposal. Do not invent an identifier.",
       );
       inputs = packets.map((p) => p.input);
     } else if (stage === "answer") {
@@ -120,7 +120,7 @@ for (const answers of ids) {
     }
   }
   if (isolate) props.id = { type: "string", enum: [answers] };
-  const schema = {
+  const arraySchema = {
     type: "object",
     additionalProperties: false,
     required: ["items"],
@@ -144,6 +144,34 @@ for (const answers of ids) {
     const mix = (id: string) => createHash("sha256").update(id).digest("hex");
     inputs.sort((a, b) => mix(a.id).localeCompare(mix(b.id)));
   }
+  // The key set is part of the assignment. Merely constraining array
+  // length allows duplicated verdicts and dropped cases in large batches.
+  const schema =
+    stage === "grade"
+      ? {
+          type: "object",
+          additionalProperties: false,
+          required: ["items"],
+          properties: {
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: inputs.map((x) => x.id),
+              properties: Object.fromEntries(
+                inputs.map((x) => [
+                  x.id,
+                  {
+                    type: "object",
+                    additionalProperties: false,
+                    required: ["verdict", "reason"],
+                    properties: { verdict: props.verdict, reason: props.reason },
+                  },
+                ]),
+              ),
+            },
+          },
+        }
+      : arraySchema;
   const prompt = [...intro, ...inputs.map((v) => JSON.stringify(v))].join("\n");
   if (!inputs.length || prompt.length > 500000) throw Error("Invalid batch");
   const fingerprint = createHash("sha256")
@@ -166,7 +194,10 @@ for (const answers of ids) {
     }
     if (load(join(dir, "attempt.json")).fingerprint !== fingerprint)
       throw Error("Changed after inference");
-    const items = load(join(dir, "answer.json")).items as Array<{
+    const raw = load(join(dir, "answer.json")).items;
+    const items = (
+      stage === "grade" ? inputs.map(({ id }) => ({ id, ...raw[id] })) : raw
+    ) as Array<{
       id: string;
       subjects?: string[];
     }>;
@@ -204,11 +235,7 @@ for (const answers of ids) {
         save("plan.json", Object.fromEntries(usable.map((v) => [v.id, v.subjects])));
     }
     if (stage === "grade" && answers) {
-      const results = coldScore(
-        load(source).packets,
-        load(answers).items,
-        load(join(dir, "answer.json")).items as Grade[],
-      );
+      const results = coldScore(load(source).packets, load(answers).items, items as Grade[]);
       if (mode === "live") save("score.json", results);
       process.stdout.write(JSON.stringify(results.summary) + "\n");
     }

@@ -433,6 +433,21 @@ export function buildKnowledgeTools(
     decisionPayloadErasureGeneration(service.deps.db),
   );
   const publicationReads = new WikiPublicationReads(service.deps.db);
+  const readCandidates = (input: Parameters<typeof listKnowledgeCandidates>[1]) =>
+    listKnowledgeCandidates(service.deps.db, input, context.sourceFence?.entries());
+  // A writer or mirror refresh can yield across a settings change. Check
+  // before returning prose or recording a receipt, but keep the writer's
+  // exact revision rather than adopting a later view of the candidate.
+  const checkCandidateResult = (id: string) => {
+    if (
+      context.sourceFence &&
+      !getKnowledgeCandidate(service.deps.db, id, context.sourceFence.entries())
+    )
+      throw new KnowledgeStorageError(
+        "reference_invalid",
+        "Candidate result unavailable. Inspect current candidates before retrying.",
+      );
+  };
   const wikiValue = new WikiValueCheck(service, context.checkRecord, context.sourceFence);
   const queueLogReview = oneTimePageReview(service, CHRONOLOGICAL_LOG_REVIEW);
   /** Request the one consolidation review a log-shaped page gets, logging when it is queued. */
@@ -549,8 +564,10 @@ export function buildKnowledgeTools(
     )
       fence = placementReads.placementFence(fence);
     const candidate = input.candidateId
-      ? getKnowledgeCandidate(service.deps.db, input.candidateId)
+      ? getKnowledgeCandidate(service.deps.db, input.candidateId, context.sourceFence?.entries())
       : null;
+    if (input.candidateId && !candidate && context.sourceFence)
+      throw new KnowledgeStorageError("reference_invalid", "Page candidate unavailable");
     if (
       node.expectedRevision === 0 &&
       node.kind === "wiki" &&
@@ -679,6 +696,7 @@ export function buildKnowledgeTools(
             outcomeFence,
             verificationMemo,
           );
+    if (candidate) checkCandidateResult(candidate.id);
     if (node.kind === "wiki") relatedKnowledge.noteSaved(result.node.id);
     // Removing claims is bounded per save, so consolidating a long log takes
     // several reviews. A save that shortened the log but left it one queues
@@ -830,7 +848,7 @@ export function buildKnowledgeTools(
           () =>
             reconciliation
               ? reconciliation.read(
-                  () => listKnowledgeCandidates(service.deps.db, input),
+                  () => readCandidates(input),
                   (result) => [
                     ...(input.status === undefined && input.afterId === undefined
                       ? ["candidates"]
@@ -838,7 +856,7 @@ export function buildKnowledgeTools(
                     ...result.items.map((candidate) => `candidate:${candidate.id}`),
                   ],
                 )
-              : listKnowledgeCandidates(service.deps.db, input),
+              : readCandidates(input),
           (result) => {
             publicationReads.candidatesRead(
               result.items.map((candidate) => candidate.id),
@@ -872,7 +890,9 @@ export function buildKnowledgeTools(
           input,
           service.deps.clock(),
           fence,
+          context.sourceFence?.entries(),
         );
+        checkCandidateResult(result.id);
         return reconciliation && fence
           ? reconciliation.accept(result, fence, [`candidate:${result.id}`])
           : result;
@@ -1107,7 +1127,9 @@ export function buildKnowledgeTools(
           { id: `candidate_${randomUUID()}`, ...input, expectedInventoryRevision },
           service.deps.clock(),
           fence,
+          context.sourceFence?.entries(),
         );
+        checkCandidateResult(result.id);
         publicationReads.acceptProposal(result.id, result.creationInventoryRevision);
         return reconciliation && fence
           ? reconciliation.accept(result, fence, [`candidate:${result.id}`])

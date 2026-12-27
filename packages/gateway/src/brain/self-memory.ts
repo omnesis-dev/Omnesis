@@ -21,11 +21,43 @@ import {
   DEFAULT_SELF_MEMORY_MAX_ANNOTATIONS,
 } from "./storage/person-annotations.js";
 import { brainSourceInclusionSql } from "./source-exclusion.js";
+import { KNOWLEDGE_DOCUMENT_TYPE, KNOWLEDGE_SOURCE_ID } from "./knowledge/source-meta.js";
+import { OPEN_LOOP_DOCUMENT_TYPE, OPEN_LOOP_SOURCE_ID } from "./open-loop-source/source-meta.js";
 import { selectProfile, type ProfileContext } from "./profile-selection.js";
 import type { CorpusAuthorization } from "../access/corpus-authorization.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
+
+// The largest configurable active profile has 100 facts. Rank that whole
+// window on a focused read, including on installs without a Brain cue index.
+// A legacy or merged profile can exceed it, so retain a hard read bound.
+const FOCUSED_PROFILE_LIMIT = 100;
+const SECONDARY_LINK_INPUT_LIMIT = 128;
+
+// Probe only secondary links of already eligible annotations. A match
+// changes rank, never the primary grounding pointer or the read set.
+function secondaryEvidenceMatches(
+  db: Db,
+  candidates: readonly { id: string }[],
+  documentIds?: readonly string[],
+) {
+  if (!candidates.length || !documentIds?.length) return undefined;
+  const linked = db
+    .prepare<[string, string], { id: string }>(
+      `
+    SELECT candidate.value AS id FROM json_each(?) candidate
+    WHERE EXISTS (SELECT 1 FROM person_annotation_evidence e
+      WHERE e.annotation_id=candidate.value AND e.position>0 AND e.broken_at IS NULL
+        AND e.evidence_doc_id IN (SELECT value FROM json_each(?)))
+  `,
+    )
+    .all(
+      JSON.stringify(candidates.map((row) => row.id)),
+      JSON.stringify(documentIds.slice(0, SECONDARY_LINK_INPUT_LIMIT)),
+    );
+  return new Set(linked.map((row) => row.id));
+}
 
 export interface ResolvedSelfMemory {
   /** The self person's id when identified + the feature is on, else null. */
@@ -59,13 +91,29 @@ export function resolveSelfMemory(
 ): ResolvedSelfMemory {
   return db.transaction(() => {
     const selfPersonId = enabled ? fetchSelfPersonId(db) : null;
+    const focused = context.documentIds?.length || context.query?.slice(0, 4096).trim();
     const predicates: { sql: string; params: readonly (string | number)[] }[] = [
+      // Mirror knowledgeEvidenceAvailability for every live link, before
+      // LIMIT. Legacy facts can predate the write-time projection check,
+      // and a removal takes effect before its sweep deletes the documents.
+      {
+        sql: `d.source_id NOT IN (?,?)
+          AND COALESCE(json_extract(d.metadata,'$.documentType'),'') NOT IN (?,?)
+          AND NOT EXISTS(SELECT 1 FROM removed_sources r WHERE r.id=d.source_id)
+          AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions r WHERE r.document_id=d.id AND r.deleted=1)`,
+        params: [
+          KNOWLEDGE_SOURCE_ID,
+          OPEN_LOOP_SOURCE_ID,
+          KNOWLEDGE_DOCUMENT_TYPE,
+          OPEN_LOOP_DOCUMENT_TYPE,
+        ],
+      },
       brainSourceInclusionSql(context.excludedSources ?? [], "d.source_id"),
     ];
     if (authorization) predicates.push(authorizedDocumentInclusionSql(db, authorization));
     const candidates = selfPersonId
       ? listLivePersonAnnotationsForPerson(db, selfPersonId, {
-          limit: DEFAULT_SELF_MEMORY_MAX_ANNOTATIONS,
+          limit: focused ? FOCUSED_PROFILE_LIMIT : DEFAULT_SELF_MEMORY_MAX_ANNOTATIONS,
           profileAt: context.now ?? systemClock(),
           evidenceInclusion: {
             sql: predicates.map((p) => `(${p.sql})`).join(" AND "),
@@ -73,7 +121,8 @@ export function resolveSelfMemory(
           },
         })
       : [];
-    const { annotations, selfMemory } = selectProfile(candidates, context);
+    const secondaryMatches = secondaryEvidenceMatches(db, candidates, context.documentIds);
+    const { annotations, selfMemory } = selectProfile(candidates, context, secondaryMatches);
     const evidenceDocumentIds = authorization?.scopePolicies.length
       ? db
           .prepare<[string, string], { evidence_doc_id: string }>(

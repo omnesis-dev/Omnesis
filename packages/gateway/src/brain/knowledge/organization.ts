@@ -24,12 +24,7 @@ export interface OrganizationAdmissionOptions {
   excludedSources?: readonly string[];
 }
 
-/** Revisit already authorized evidence; this does not expand historical consent. */
-export function listOrganizationAdmissions(
-  db: Database.Database,
-  options: OrganizationAdmissionOptions,
-): OrganizationAdmission[] {
-  const limit = Math.max(1, Math.min(100, options.limit));
+function visibility(db: Database.Database, excluded: readonly string[]) {
   // Filter unreadable evidence before LIMIT. Privacy cleanup can be deferred;
   // hidden candidates must not occupy every bounded scheduling slot meanwhile.
   const removed = db
@@ -39,7 +34,7 @@ export function listOrganizationAdmissions(
     .prepare<[], { name: string }>("PRAGMA table_info(documents)")
     .all()
     .some((column) => column.name === "metadata");
-  const included = brainSourceInclusionSql(options.excludedSources ?? [], "oe.source_id");
+  const included = brainSourceInclusionSql(excluded, "oe.source_id");
   const readable = `EXISTS(SELECT 1 FROM documents oe LEFT JOIN knowledge_source_revisions r ON r.document_id=oe.id
     WHERE oe.id=e.value AND COALESCE(r.deleted,0)=0 AND oe.source_id NOT IN (?,?) AND ${included.sql}
     ${metadata ? "AND COALESCE(json_extract(oe.metadata,'$.documentType'),'') NOT IN (?,?)" : ""}
@@ -50,6 +45,16 @@ export function listOrganizationAdmissions(
     ...included.params,
     ...(metadata ? [KNOWLEDGE_DOCUMENT_TYPE, OPEN_LOOP_DOCUMENT_TYPE] : []),
   ];
+  return { readable, evidenceParams };
+}
+
+/** Revisit already authorized evidence; this does not expand historical consent. */
+export function listOrganizationAdmissions(
+  db: Database.Database,
+  options: OrganizationAdmissionOptions,
+): OrganizationAdmission[] {
+  const limit = Math.max(1, Math.min(100, options.limit));
+  const { readable, evidenceParams } = visibility(db, options.excludedSources ?? []);
   // A candidate whose evidence is still in a running batch is being decided by
   // that batch: readmitting it would bump its revision under the run's decision.
   const rows = db
@@ -200,14 +205,20 @@ export function admitKnowledgeOrganization(
 export function organizationCandidatesForSource(
   db: Database.Database,
   sourceId: string,
+  excludedSources: readonly string[] = [],
 ): KnowledgeCandidate[] {
+  const { readable, evidenceParams } = visibility(db, excludedSources);
+  // Frontier construction repeats this per source. Drive the join from its
+  // indexed reverse links, then check every premise only for matching rows.
   const rows = db
-    .prepare<[string], { id: string }>(
-      `SELECT c.id FROM knowledge_candidates c
-    WHERE c.status IN ('proposed','deferred') AND EXISTS
-    (SELECT 1 FROM json_each(c.evidence_ids_json) e WHERE e.value=?) ORDER BY c.updated_at,c.id LIMIT 20`,
+    .prepare<unknown[], { id: string }>(
+      `SELECT c.id FROM knowledge_candidate_sources s
+       CROSS JOIN knowledge_candidates c ON c.id=s.candidate_id
+       WHERE s.document_id=? AND c.status IN ('proposed','deferred')
+         AND NOT EXISTS(SELECT 1 FROM json_each(c.evidence_ids_json) e WHERE NOT (${readable}))
+       ORDER BY c.updated_at,c.id LIMIT 20`,
     )
-    .all(sourceId);
+    .all(sourceId, ...evidenceParams);
   return rows.flatMap(({ id }) => {
     const candidate = getKnowledgeCandidate(db, id);
     return candidate ? [candidate] : [];

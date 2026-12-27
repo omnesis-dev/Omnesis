@@ -187,6 +187,15 @@ export interface SendOptions {
    * text. It is never broadcast, shown, or kept in the conversation's history.
    */
   modelNote?: string | Promise<string>;
+  /**
+   * Private context for this turn. Starts only once the session owns the turn,
+   * with its cancellation signal. Keep system context separate from notes
+   * appended to the user message. Neither is persisted or broadcast.
+   */
+  prepareContext?: (signal: AbortSignal) => Promise<{
+    systemPromptSection?: string;
+    modelNote?: string;
+  }>;
 }
 
 export type Subscriber = (event: AgentEvent) => void;
@@ -355,15 +364,21 @@ export class AgentSession {
     return this.history;
   }
 
+  private turnPrompt(message: string, section?: string): string {
+    return [this.systemPrompt, section, this.systemPromptSection?.(message)]
+      .filter(Boolean)
+      .join("\n\n");
+  }
+
   /** The same model-facing context and wrapped tools used by ordinary turns. */
-  modelContextSnapshot(): Pick<
+  modelContextSnapshot(
+    section?: string,
+  ): Pick<
     import("./backend.js").TurnInput,
     "systemPrompt" | "history" | "tools" | "timeZone" | "caller"
   > {
     return {
-      systemPrompt: [this.systemPrompt, this.systemPromptSection?.("")]
-        .filter(Boolean)
-        .join("\n\n"),
+      systemPrompt: this.turnPrompt("", section),
       history: this.historyView ? this.historyView(this.history) : [...this.history],
       tools: this.tools,
       timeZone: this.zone,
@@ -559,18 +574,21 @@ export class AgentSession {
     try {
       try {
         const priorHistory = this.historyView ? this.historyView(this.history) : [...this.history];
-        const section = this.systemPromptSection?.(text) ?? "";
-        const systemPrompt = section ? `${this.systemPrompt}\n\n${section}` : this.systemPrompt;
         // Append user turn to canonical history before asking the backend to
         // build its stream so even a synchronous backend-construction throw
         // leaves a coherent transcript. The backend still receives the
         // pre-turn snapshot per TurnInput's contract.
         this.history.push(userTurn);
-        const modelNote =
-          typeof opts.modelNote === "string" || !opts.modelNote
-            ? opts.modelNote
-            : await opts.modelNote;
-        turn.abortController.signal.throwIfAborted();
+        const { signal } = turn.abortController;
+        signal.throwIfAborted();
+        const pending = opts.prepareContext?.(signal);
+        const [context, note] =
+          pending || typeof opts.modelNote === "object"
+            ? await Promise.all([pending, opts.modelNote])
+            : ([undefined, opts.modelNote] as const);
+        signal.throwIfAborted();
+        const systemPrompt = this.turnPrompt(text, context?.systemPromptSection);
+        const modelNote = [note, context?.modelNote].filter(Boolean).join("\n\n");
         const stream = (opts.backend ?? this.backend).runTurn(
           {
             sessionId: this.sessionId,

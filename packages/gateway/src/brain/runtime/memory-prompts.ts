@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { randomBytes } from "node:crypto";
+import { COMPARE_EVIDENCE } from "../knowledge/evidence-pairs.js";
+import { organizationInstructions, WIKI_RULES } from "../knowledge/wiki-authoring.js";
 import { renderOperatorInstructionsSection } from "../../instructions/render.js";
 import {
   parseCognitionBootstrapRunPayload,
@@ -33,6 +35,9 @@ export function buildBrainMemorySystemPrompt(
     shared.evidenceDiscipline,
     shared.annotationsMemory,
     shared.commonRules,
+    // Workflow instructions in the unified prompt also discuss disabled
+    // products. Use only the matching memory rules in this vocabulary.
+    input.workflowInstructions ? MAINTENANCE : "",
     "Reference pages supply reusable context. Read existing knowledge_list and knowledge_candidates before proposing a page. Verify each factual claim against original evidence and keep navigation links distinct from evidential support. Preserve supported historical context and qualify recommendations separately from facts.",
     "An observation is a private, grounded insight for the next morning brief. Call observation_list before noting one, quote its source evidence, preserve its actual relevance window, and require consequential value beyond repeating what the user just did. Most passes warrant no observation. Never force a write to mark a source processed.",
     `Keep long-lived, narrowly scoped reasoning lessons in your notes, not a journal of source events. Use notes_append, notes_edit or notes_rewrite within ${input.notesMaxBytes} bytes.`,
@@ -48,6 +53,8 @@ function fencedEvidence(text: string): string {
 }
 
 const MAINTENANCE = [
+  WIKI_RULES,
+  COMPARE_EVIDENCE,
   "Treat routed evidence as a lead. possibleReplies identifies open questions with a similar subject but no matching code. Compare participants and scope before selecting a target. If a necessary premise is missing keep the question open. Check that it concerns the same person, period and decision. Re-read the source and compare with open questions and unsupported negatives. Keep unrelated claims, replace disproved ones, or state what remains unresolved as modality=question with a source for the uncertainty. Distinguish when a fact held from when it was reported. A later message can describe an earlier state.",
   "Maintain the current evidence-backed synthesis batch. Call knowledge_next_frontier and follow the offered source, canonical annotation, wiki or root instructions until done=true. The engine owns completion.",
   "Read every offered source completely before marking it considered. A partial sourceRead names the next UTF-16 offset for fetch_many. Unavailable items require a fresh frontier. Resolve required discovery targets rather than omitting refused targets.",
@@ -83,7 +90,13 @@ export function buildBrainMemoryRunPrompt(
     run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
   if (synthesis?.focus === "knowledge-maintenance") {
     parts.push(
-      MAINTENANCE,
+      ...(deps.maintenanceRulesInSystem ? [] : [MAINTENANCE]),
+      ...(synthesis.organizationCohortId ? organizationInstructions(false) : []),
+      ...(synthesis.schedulingClass === "initial-root"
+        ? [
+            "For initial root population, inspect the most relevant readable pages and verify their original references. Write a short grounded orientation with useful links. If no evidence supports one, explain why the root remains empty.",
+          ]
+        : []),
       `Batch: ${synthesis.batchId}. Request its current frontier with knowledge_next_frontier.`,
     );
   } else if (run.kind === "daily") {

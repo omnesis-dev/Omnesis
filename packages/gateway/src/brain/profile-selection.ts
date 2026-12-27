@@ -3,7 +3,11 @@
 
 import { BRAIN_DEFAULTS } from "./config.js";
 import { cueTerms } from "./knowledge/cue-index.js";
-import { renderSelfMemoryBlock, type PersonAnnotationRow } from "./storage/person-annotations.js";
+import {
+  DEFAULT_SELF_MEMORY_MAX_ANNOTATIONS,
+  renderSelfMemoryBlock,
+  type PersonAnnotationRow,
+} from "./storage/person-annotations.js";
 
 export interface ProfileContext {
   /** Text stays local. Only terms matched against an already authorized prior are used. */
@@ -20,7 +24,11 @@ export interface ProfileContext {
  * across turns. A query match changes rank only, never authority. Keep whole
  * rendered lines so truncation cannot separate a claim from its provenance.
  */
-export function selectProfile(rows: readonly PersonAnnotationRow[], context: ProfileContext) {
+export function selectProfile(
+  rows: readonly PersonAnnotationRow[],
+  context: ProfileContext,
+  secondaryMatches?: ReadonlySet<string>,
+) {
   const { maxFacts, maxCharacters } = context.budget ?? BRAIN_DEFAULTS.annotations.personProfile;
   const terms = new Set(cueTerms(context.query ?? ""));
   const documents = new Set(context.documentIds);
@@ -28,7 +36,9 @@ export function selectProfile(rows: readonly PersonAnnotationRow[], context: Pro
     const matches = terms.size
       ? cueTerms(`${row.claimType} ${row.claimText}`).filter((term) => terms.has(term)).length
       : 0;
-    return { row, matches, directlyLinked: documents.has(row.evidenceDocId) };
+    const directlyLinked =
+      documents.has(row.evidenceDocId) || secondaryMatches?.has(row.id) === true;
+    return { row, matches, directlyLinked };
   });
   const selected: PersonAnnotationRow[] = [];
   const seen = new Set<string>();
@@ -50,6 +60,9 @@ export function selectProfile(rows: readonly PersonAnnotationRow[], context: Pro
   // facts always qualify for the context tier, including other facts of that kind.
   const types = new Set<string>();
   const anchors = candidates
+    // A focused read widens the topical pool only. A question unrelated
+    // to this profile must not surface an extra standing fact.
+    .slice(0, DEFAULT_SELF_MEMORY_MAX_ANNOTATIONS)
     .filter((c) => c.row.claimBasis === "quoted" && !c.matches && !c.directlyLinked)
     .sort((a, b) => b.row.confidence - a.row.confidence);
   const topical = candidates

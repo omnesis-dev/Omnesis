@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { UnsupportedSearchFilterError } from "@omnesis/agent";
+import { relatedOriginals } from "../brain/knowledge/related-originals.js";
 import { setLabFlag } from "../lab/store.js";
 import { LEDGER_PROFILE, publishProfile } from "../access/filter-test-utils.js";
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
@@ -167,6 +168,58 @@ function seedMemoryDocument() {
   );
 }
 
+describe("structural pointers for owner recall", () => {
+  test("uses both directions, excludes generated and prose links and returns no body", () => {
+    for (const id of ["message", "earlier", "latest", "external", "enclosure"]) {
+      insertDocument({
+        id,
+        sourceId: "files:one",
+        title: id + " heading",
+        content: "not a delivered read",
+      });
+    }
+    insertGatewayAuthoredDocument({
+      id: "derived",
+      sourceId: OMNESIS_CHAT_SOURCE_ID,
+      content: "a conversation",
+    });
+    seedLink("message", "replies-to", "earlier");
+    seedLink("latest", "succeeds", "message");
+    seedLink("message", "part-of-thread", "earlier");
+    seedLink("message", "references", "external");
+    seedLink("message", "contains", "enclosure");
+    seedLink("derived", "replies-to", "message");
+    const hits = relatedOriginals(db, ["message", "message", "missing"]);
+    expect(hits.map((h) => [h.edge, h.ref.documentId])).toEqual([
+      ["replies-to", "earlier"],
+      ["succeeds", "latest"],
+      ["contains", "enclosure"],
+    ]);
+    expect(hits[0]!.ref).toEqual({
+      documentId: "earlier",
+      sourceId: "files:one",
+      sourceType: "files",
+      title: "earlier heading",
+      ts: Date.parse("2026-03-01"),
+      documentType: "file",
+    });
+    expect(relatedOriginals(db, ["derived"])).toEqual([]);
+  });
+  test("bounds popular threads by edge window, seed count and remaining space", () => {
+    const add = (id: string) =>
+      insertDocument({ id, sourceId: "files:one", title: id, content: "Draft" });
+    for (const id of ["topic", "update", "other", "sibling"]) add(id);
+    seedLink("topic", "replies-to", "update");
+    seedLink("sibling", "replies-to", "other");
+    for (let i = 0; i < 12; i++) {
+      add("r" + i);
+      seedLink("r" + i, "part-of-thread", "topic");
+    }
+    expect(
+      relatedOriginals(db, ["topic", "missing", "absent", "other"]).map((h) => h.ref.documentId),
+    ).toEqual(["update", "r10", "r11", "r8"]);
+  });
+});
 describe("maintained knowledge read boundary", () => {
   function seed() {
     seedMemoryDocument();
@@ -237,6 +290,44 @@ describe("maintained knowledge read boundary", () => {
     }
   });
 
+  test("original reads omit memory overlays, preserve citation versions and reject removed sources before cleanup", async () => {
+    seed();
+    insertDocument({ id: "peer", sourceId: "files:other", title: "Update", content: "corrected" });
+    seedLink("peer", "replies-to", "doc-memory");
+    const docs = createGatewayDocumentPort(db);
+    const current = await docs.fetch("doc-memory");
+    const original = await docs.fetch("doc-memory", { originalsOnly: true });
+    expect(current?.ref.annotations?.length).toBeGreaterThan(0);
+    expect(original?.readSnapshot).toEqual(current?.readSnapshot);
+    expect(original?.ref).not.toHaveProperty("annotations");
+    expect(original?.ref).not.toHaveProperty("snippet");
+    expect(original?.document).not.toHaveProperty("knowledgeContext");
+    expect(await docs.fetch("wiki-mirror", { originalsOnly: true })).toBeNull();
+    const search = vi.fn(async () => ({
+      timing: { totalMs: 1 },
+      results: [
+        {
+          documentId: "doc-memory",
+          sourceId: "files:test",
+          score: 1,
+          title: "Workshop",
+          chunkText: "draft",
+        },
+      ],
+    }));
+    const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+    expect(port.originalSnapshot?.(["doc-memory"])).toBeTruthy();
+    expect(relatedOriginals(db, ["peer"])).toHaveLength(1);
+    db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,1)").run("files:test");
+    expect(relatedOriginals(db, ["peer"])).toEqual([]);
+    expect(port.originalSnapshot?.(["peer", "doc-memory"])).toBeNull();
+    expect((await port.search({ query: "draft", originalsOnly: true })).results).toEqual([]);
+    expect(await docs.fetch("doc-memory", { originalsOnly: true })).toBeNull();
+    db.prepare(
+      "INSERT OR REPLACE INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at) VALUES('peer','v',1,1)",
+    ).run();
+    expect(await docs.fetch("peer", { originalsOnly: true })).toBeNull();
+  });
   test("original search cannot widen a source grant even when no sources remain", async () => {
     seed();
     const search = vi.fn(async () => ({ timing: { totalMs: 1 }, results: [] }));

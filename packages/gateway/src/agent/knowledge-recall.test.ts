@@ -252,3 +252,70 @@ it("centres the read on a more informative passage from a later lookup in the sa
   expect(result.ids).toEqual(["handbook"]);
   expect(result.snippets.get("handbook")).toBe(specific);
 });
+
+it("follows sparse corrections from the best three hits, without giving authority to their links", async () => {
+  const port = fixture(() =>
+    Array.from({ length: 8 }, (_, i) => ref("hit" + i, i ? "receipt" : "Balloon fittings invoice")),
+  );
+  const related = vi.fn(async (ids: string[]) => [
+    { from: ids[0]!, edge: "replies-to" as const, ref: ref("reply", "Accepted") },
+    {
+      from: ids[0]!,
+      edge: "part-of-thread" as const,
+      ref: ref("echo", "Author transcript", "omnesis-chat"),
+    },
+    { from: "unrelated", edge: "succeeds" as const, ref: ref("other", "Unrelated") },
+  ]);
+  const res = await recallDocuments(
+    port,
+    { question: "Balloon fittings invoice", limit: 3 },
+    ctx,
+    undefined,
+    related,
+  );
+  expect(related).toHaveBeenCalledWith(["hit0", "hit1", "hit2"]);
+  expect(res.ids).toEqual(["hit0", "reply", "hit1"]);
+  expect(res.snippets.has("reply")).toBe(false);
+  await recallDocuments(port, { question: "Balloon fittings", limit: 1 }, ctx, undefined, related);
+  expect(related).toHaveBeenCalledTimes(1);
+});
+
+it("continues without structural leads when the reader is unavailable or slow", async () => {
+  const port = fixture(() => [ref("only", "Logbook")]);
+  const invoke = async (related: () => Promise<never>) =>
+    (await recallDocuments(port, { question: "Logbook" }, ctx, undefined, related)).ids;
+  expect(
+    await invoke(async () => {
+      throw Error("stopped");
+    }),
+  ).toEqual(["only"]);
+  vi.useFakeTimers();
+  try {
+    const call = invoke(() => new Promise<never>(() => {}));
+    await vi.advanceTimersByTimeAsync(151);
+    expect(await call).toEqual(["only"]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([null, "v2"])(
+  "drops every pending receipt and body when a record changes before delivery (%s)",
+  async (after) => {
+    const port = fixture(() => [ref("one", "Logbook"), ref("two", "Logbook")]);
+    let version: string | null = "v1";
+    port.originalSnapshot = () => version;
+    const commit = vi.fn();
+    const fetch = {
+      ...batch(),
+      async invoke(_input: unknown, run: ToolContext) {
+        run.deliverRecallRead?.(commit);
+        version = after;
+        return { kind: "document.batch" as const, items: [] };
+      },
+    };
+    const tool = recallTool(port, fetch, () => true);
+    expect(await tool.invoke({ question: "Logbook" }, ctx)).toMatchObject({ kind: "error" });
+    expect(commit).not.toHaveBeenCalled();
+  },
+);

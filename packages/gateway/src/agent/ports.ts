@@ -31,6 +31,7 @@ import {
   parseSourceKey,
   recordReference,
 } from "@omnesis/core";
+import { originalSnapshot, liveOriginalIds } from "../brain/knowledge/related-originals.js";
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
 import { listDocumentSourceIds } from "../indexer/indexable-documents.js";
 import { taskDocumentHidden } from "../lab/document-policy.js";
@@ -161,6 +162,9 @@ export function createGatewaySearchPort(
     throw new Error("An authorized search port needs the database to resolve its sources");
   }
   return {
+    ...(db && !authorization
+      ? { originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids) }
+      : {}),
     async search(input: SearchPortInput, signal?: AbortSignal): Promise<SearchPortResult> {
       signal?.throwIfAborted();
       const t0 = Date.now();
@@ -251,11 +255,20 @@ export function createGatewaySearchPort(
       // Adjacency-aware retrieval: the agent sees the refCount connectedness
       // hint, and either graph context on the leading hits or, with graph
       // context off, the auto-attached top-hit breadcrumb.
+      const live =
+        originals && db
+          ? liveOriginalIds(
+              db,
+              response.results.map((item) => item.documentId),
+            )
+          : undefined;
       let results: DocRef[] = response.results
         .filter(
           (item) =>
             (!permitted || permitted.has(item.sourceId)) &&
-            (!originals || !isCognitionAuthoredDocument(item.sourceId, item.documentType)) &&
+            (!originals ||
+              (live?.has(item.documentId) &&
+                !isCognitionAuthoredDocument(item.sourceId, item.documentType))) &&
             (!db || !taskDocumentHidden(db, item.documentId)),
         )
         .map((item) =>
@@ -538,6 +551,7 @@ export function createGatewayDocumentPort(
       opts?: Parameters<DocumentPort["fetch"]>[1],
     ): Promise<DocumentPortResult | null> {
       return db.transaction(() => {
+        if (opts?.originalsOnly && originalSnapshot(db, [documentId]) === null) return null;
         if (options?.knowledgeReads === false && documentId.startsWith("wiki:")) return null;
         const resolvedId = resolveKnowledgeDocumentAlias(db, documentId);
         if (!resolvedId) return null;
@@ -606,7 +620,7 @@ export function createGatewayDocumentPort(
           sourceId: row.sourceId,
           documentType,
           title: row.title,
-          snippet: snippetOf(row.content),
+          ...(!opts?.originalsOnly ? { snippet: snippetOf(row.content) } : {}),
           ts: parseEpochMillis(row.sourceCreatedAt),
           ...eventMoment(metadata),
           url,
@@ -618,7 +632,7 @@ export function createGatewayDocumentPort(
         // source for, the durable annotations recorded about it (grounded priors
         // to reground, never facts), and the temporal annotations it grounds.
         // Only loop and temporal connections require experimental mode.
-        if (!authorization?.restricted) {
+        if (!opts?.originalsOnly && !authorization?.restricted) {
           const conn = readDocConnections(db, row.id, {
             annotations: true,
             temporalAnnotations: experimentalVisible(),
@@ -634,7 +648,7 @@ export function createGatewayDocumentPort(
           }
         }
         const knowledgeContext =
-          !authorization?.restricted && options?.knowledgeReads !== false
+          !opts?.originalsOnly && !authorization?.restricted && options?.knowledgeReads !== false
             ? freshProjection
               ? readFreshKnowledgeDocumentContext(db, freshProjection, {
                   allowVerifiedAnswers: options?.allowVerifiedAnswers,
@@ -652,7 +666,9 @@ export function createGatewayDocumentPort(
           metadata,
           sourceCreatedAt: row.sourceCreatedAt,
           updatedAt: row.updatedAt,
-          ...(!authorization?.restricted && options?.knowledgeReads !== false
+          ...(!opts?.originalsOnly &&
+          !authorization?.restricted &&
+          options?.knowledgeReads !== false
             ? { knowledgeContext }
             : {}),
         };
