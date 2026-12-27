@@ -110,7 +110,7 @@ final class DesktopComposerSendTests: XCTestCase {
         }
     }
 
-    func testAnsweringWithAChoiceKeepsTheWordsInTheComposer() async throws {
+    func testAnsweringWithAChoiceKeepsTheWordsInTheComposer() async {
         chat.input = "Unrelated words"
         await chat.requestAnswer("This week", in: nil)?.value
         XCTAssertEqual(chat.input, "Unrelated words")
