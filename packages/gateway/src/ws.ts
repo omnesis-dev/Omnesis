@@ -86,6 +86,10 @@ interface ConnectionState {
    * arrive after it.
    */
   ready: boolean;
+  /** The hello listed its open commands, so a later socket can answer this one's. */
+  answersAfterReconnect: boolean;
+  /** Token the hello authenticated with. */
+  tokenId: TokenId | null;
   deviceId: DeviceId | null;
   deviceKind: DeviceKind | null;
   scopes: Scope[];
@@ -131,13 +135,22 @@ interface PendingOutbound {
   reject: (e: Error) => void;
   timer: ReturnType<typeof setTimeout>;
   /**
-   * Connection the command was dispatched on. Tagged at `sendCommand`
-   * time so `onClose` can synchronously reject any pending commands
-   * tied to a closing socket — without it, admin callers wait the
-   * full `commandTimeoutMs` (30s by default) before discovering that
-   * the device disconnected mid-command.
+   * The only connection whose answer settles the command: the one it was
+   * dispatched on, or the one the device came back on and named it in its
+   * hello. Null while the device is briefly away. Closing the connection
+   * settles or parks the command at once, so admin callers never wait the
+   * full `commandTimeoutMs` (30s by default) to learn that a device is gone.
    */
-  ws: WsHandle;
+  ws: WsHandle | null;
+  deviceId: DeviceId;
+  /** Token of the connection it was dispatched on; only that token can take it over. */
+  tokenId: TokenId | null;
+}
+
+/** A collector whose last socket closed moments ago and which may be back at once. */
+interface Departure {
+  timer: ReturnType<typeof setTimeout>;
+  waiters: Set<() => void>;
 }
 
 /** Structured remote command rejection; callers may distinguish capacity from failure. */
@@ -156,6 +169,25 @@ export class WsCommandError extends Error {
 const DEFAULT_AUTH_TIMEOUT_MS = 5000;
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30000;
 const DEFAULT_COMMAND_TIMEOUT_MS = 30000;
+
+/**
+ * How long a collector whose socket closed is still expected back. A collector
+ * changing route (from the relay to the home network, say) closes its socket
+ * and reopens it after a second; this leaves room for a second attempt.
+ */
+const DEFAULT_RECONNECT_GRACE_MS = 5000;
+
+/**
+ * Commands that tell a collector the gateway's current state. Every collector
+ * is sent that state when it connects, so one of these held back while it is
+ * away would arrive after newer state and undo it.
+ */
+const STATE_PUSHES: ReadonlySet<WsCommandType> = new Set<WsCommandType>([
+  "sources.snapshot",
+  "source.added",
+  "source.updated",
+  "source.removed",
+]);
 
 /**
  * Hard cap on concurrent WS connections. A personal gateway serves a
@@ -179,6 +211,8 @@ export interface DeviceWsOptions {
   authTimeoutMs?: number;
   heartbeatIntervalMs?: number;
   commandTimeoutMs?: number;
+  /** How long a collector whose last socket closed is still expected back. */
+  reconnectGraceMs?: number;
   /** Concurrent-connection ceiling. Defaults to MAX_WS_CONNECTIONS. */
   maxConnections?: number;
   /** Handler for events emitted by a device. */
@@ -234,12 +268,14 @@ export class DeviceWsServer {
   private epochs = new Map<DeviceId, number>();
   private lastEpoch = 0;
   private pending = new Map<WsCorrelationId, PendingOutbound>();
+  private departures = new Map<DeviceId, Departure>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private readonly db: Db;
   private readonly w: WriteGate;
   private readonly authTimeoutMs: number;
   private readonly heartbeatIntervalMs: number;
   private readonly commandTimeoutMs: number;
+  private readonly reconnectGraceMs: number;
   private readonly onDeviceEvent: DeviceWsOptions["onDeviceEvent"];
   private readonly onDeviceCommand: DeviceWsOptions["onDeviceCommand"];
   private readonly onDeviceConnected: DeviceWsOptions["onDeviceConnected"];
@@ -258,6 +294,7 @@ export class DeviceWsServer {
     this.authTimeoutMs = opts.authTimeoutMs ?? DEFAULT_AUTH_TIMEOUT_MS;
     this.heartbeatIntervalMs = opts.heartbeatIntervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS;
     this.commandTimeoutMs = opts.commandTimeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS;
+    this.reconnectGraceMs = opts.reconnectGraceMs ?? DEFAULT_RECONNECT_GRACE_MS;
     this.maxConnections = opts.maxConnections ?? MAX_WS_CONNECTIONS;
     this.onDeviceEvent = opts.onDeviceEvent;
     this.onDeviceCommand = opts.onDeviceCommand;
@@ -363,6 +400,7 @@ export class DeviceWsServer {
       p.reject(new Error("gateway shutting down"));
     }
     this.pending.clear();
+    for (const deviceId of [...this.departures.keys()]) this.endDeparture(deviceId);
   }
 
   onOpen(
@@ -392,6 +430,8 @@ export class DeviceWsServer {
     this.connections.set(ws, {
       authenticated: false,
       ready: false,
+      answersAfterReconnect: false,
+      tokenId: null,
       deviceId: null,
       deviceKind: null,
       scopes: [],
@@ -431,7 +471,7 @@ export class DeviceWsServer {
       if (state.awaitingPong) {
         const who = state.deviceId ? `device ${state.deviceId}` : `client ${state.clientIp}`;
         log.warn(`WS heartbeat unanswered by ${who}; dropping the socket`);
-        this.dropConnection(ws, "heartbeat unanswered");
+        this.dropConnection(ws, "heartbeat unanswered", { mayReturn: true });
         this.terminateQuietly(liveness);
         continue;
       }
@@ -440,7 +480,7 @@ export class DeviceWsServer {
         liveness.ping();
       } catch {
         // The transport is already gone; treat it exactly like a missed pong.
-        this.dropConnection(ws, "heartbeat send failed");
+        this.dropConnection(ws, "heartbeat send failed", { mayReturn: true });
         this.terminateQuietly(liveness);
       }
     }
@@ -524,7 +564,9 @@ export class DeviceWsServer {
   }
 
   onClose(ws: WsHandle): void {
-    withActivity("ws.close", () => this.dropConnection(ws, "device disconnected"));
+    withActivity("ws.close", () =>
+      this.dropConnection(ws, "device disconnected", { mayReturn: true }),
+    );
   }
 
   /**
@@ -551,10 +593,21 @@ export class DeviceWsServer {
         // The socket has already been removed from every authorization map.
       }
     }
+    this.endDeparture(deviceId);
+    this.rejectAwaitingReturn(deviceId, "device credentials replaced");
     return sockets.length;
   }
 
-  private dropConnection(ws: WsHandle, reason: string): void {
+  /**
+   * Remove one socket from every table. `mayReturn` marks a connection that
+   * was lost rather than ended by the gateway: its collector is then expected
+   * back for `reconnectGraceMs`.
+   */
+  private dropConnection(
+    ws: WsHandle,
+    reason: string,
+    { mayReturn = false }: { mayReturn?: boolean } = {},
+  ): void {
     const state = this.connections.get(ws);
     if (!state) return;
     if (state.authTimer) clearTimeout(state.authTimer);
@@ -578,6 +631,10 @@ export class DeviceWsServer {
       }
     }
     this.connections.delete(ws);
+    const { deviceId } = state;
+    const expected =
+      mayReturn && deviceId !== null && state.ready && state.deviceKind === "collector";
+    if (expected && this.readySockets(deviceId).length === 0) this.beginDeparture(deviceId);
     if (state.deviceId && state.authenticated && this.onDeviceDisconnected) {
       try {
         this.onDeviceDisconnected({ deviceId: state.deviceId, scopes: state.scopes });
@@ -587,14 +644,87 @@ export class DeviceWsServer {
         );
       }
     }
-    // Reject any pending commands dispatched on this socket so callers fail
-    // fast instead of waiting commandTimeoutMs for a dead connection.
+    // Settle the commands dispatched on this socket now instead of letting
+    // their callers wait commandTimeoutMs for a dead connection. A collector
+    // that answers after a reconnection keeps its commands for the grace: they
+    // may have been carried out, so they are neither failed nor sent again
+    // before it says which ones it still has.
+    const parked = expected && state.answersAfterReconnect && this.departures.has(deviceId);
     for (const [id, pending] of this.pending) {
       if (pending.ws !== ws) continue;
-      clearTimeout(pending.timer);
-      this.pending.delete(id);
-      pending.reject(new Error(reason));
+      if (parked) pending.ws = null;
+      else this.rejectPending(id, pending, reason);
     }
+  }
+
+  private rejectPending(id: WsCorrelationId, pending: PendingOutbound, reason: string): void {
+    clearTimeout(pending.timer);
+    this.pending.delete(id);
+    pending.reject(new Error(reason));
+  }
+
+  /** Fail the commands waiting for a device to come back. */
+  private rejectAwaitingReturn(deviceId: DeviceId, reason: string): void {
+    for (const [id, pending] of this.pending) {
+      if (pending.ws === null && pending.deviceId === deviceId) {
+        this.rejectPending(id, pending, reason);
+      }
+    }
+  }
+
+  private beginDeparture(deviceId: DeviceId): void {
+    this.endDeparture(deviceId);
+    const timer = setTimeout(() => {
+      this.endDeparture(deviceId);
+      this.rejectAwaitingReturn(deviceId, "device disconnected");
+    }, this.reconnectGraceMs);
+    timer.unref?.();
+    this.departures.set(deviceId, { timer, waiters: new Set() });
+  }
+
+  /** Stop expecting the device, back or not, and release whoever waits for it. */
+  private endDeparture(deviceId: DeviceId): void {
+    const departure = this.departures.get(deviceId);
+    if (!departure) return;
+    clearTimeout(departure.timer);
+    this.departures.delete(deviceId);
+    for (const release of departure.waiters) release();
+  }
+
+  /**
+   * Hand a returning device's unanswered commands to its new socket. One it
+   * does not list never reached it, or its answer was lost with the old
+   * socket, or it restarted since: nothing will ever answer it.
+   */
+  private resumeCommands(ws: WsHandle, state: ConnectionState, open: readonly string[]): void {
+    const listed = new Set(open);
+    for (const [id, pending] of this.pending) {
+      if (pending.deviceId !== state.deviceId) continue;
+      if (listed.has(id) && pending.tokenId === state.tokenId) pending.ws = ws;
+      else if (pending.ws === null) this.rejectPending(id, pending, "device disconnected");
+    }
+  }
+
+  /**
+   * Wait for a collector whose connection was lost moments ago to come back,
+   * at most for what is left of the grace. Resolves at once for any other
+   * device, with whether the device is connected.
+   */
+  async waitForReturn(deviceId: DeviceId, timeoutMs?: number): Promise<boolean> {
+    const departure = this.departures.get(deviceId);
+    if (departure && !this.isConnected(deviceId)) {
+      await new Promise<void>((resolve) => {
+        const release = () => {
+          clearTimeout(timer);
+          departure.waiters.delete(release);
+          resolve();
+        };
+        const timer =
+          timeoutMs === undefined ? undefined : setTimeout(release, Math.max(0, timeoutMs));
+        departure.waiters.add(release);
+      });
+    }
+    return this.isConnected(deviceId);
   }
 
   private closeConnection(ws: WsHandle, reason: string): void {
@@ -634,13 +764,35 @@ export class DeviceWsServer {
    * site at `WsCommandType` directly, but the default surface refuses raw
    * strings and free-form payloads.
    *
-   * Drops (rejects) when the device is offline — there is no durable queue
-   * here. Callers needing at-least-once delivery enqueue through a durable
-   * outbox and drain it via this method. Subscription wakes use the
+   * Rejects when the device is offline — there is no durable queue here. A
+   * collector whose connection was lost moments ago is given the rest of its
+   * grace to come back first, except for a `STATE_PUSHES` command. A command
+   * is never sent twice: one in flight when the connection is lost is settled
+   * by the collector's answer on its next connection. Callers needing
+   * at-least-once delivery enqueue through a durable outbox and drain it via
+   * this method. Subscription wakes use the
    * `subscription.prepare` / `subscription.commit` handshake over this channel
    * with timed backoff.
    */
   sendCommand<K extends WsCommandType>(
+    deviceId: DeviceId,
+    type: K,
+    payload: WsRequestPayload<K>,
+    timeoutMs?: number,
+    requiredScope?: Scope,
+  ): Promise<WsResponsePayload<K>> {
+    const dispatch = () => this.dispatchCommand(deviceId, type, payload, timeoutMs, requiredScope);
+    if (
+      !this.departures.has(deviceId) ||
+      this.isConnected(deviceId, requiredScope) ||
+      STATE_PUSHES.has(type)
+    ) {
+      return dispatch();
+    }
+    return this.waitForReturn(deviceId, timeoutMs ?? this.commandTimeoutMs).then(dispatch);
+  }
+
+  private dispatchCommand<K extends WsCommandType>(
     deviceId: DeviceId,
     type: K,
     payload: WsRequestPayload<K>,
@@ -678,6 +830,8 @@ export class DeviceWsServer {
         reject,
         timer,
         ws,
+        deviceId,
+        tokenId: this.connections.get(ws)?.tokenId ?? null,
       });
       try {
         ws.send(JSON.stringify(command));
@@ -862,6 +1016,8 @@ export class DeviceWsServer {
     }
 
     state.authenticated = true;
+    state.tokenId = auth.tokenId;
+    state.answersAfterReconnect = payload.openCommands !== undefined;
     state.deviceId = auth.deviceId;
     state.deviceKind = device.kind;
     state.scopes = auth.scopes;
@@ -921,6 +1077,7 @@ export class DeviceWsServer {
     // From here to the connect hook below runs without yielding, so no
     // command can be dispatched to this socket ahead of what that hook sends.
     state.ready = true;
+    this.resumeCommands(ws, state, payload.openCommands ?? []);
     this.paths.open(ws, auth.deviceId, state.upgradeAuth?.connectionPath);
     this.sendRaw(
       ws,
@@ -955,6 +1112,8 @@ export class DeviceWsServer {
         );
       }
     }
+    // Last, so that a command held for the device follows its initial state.
+    this.endDeparture(auth.deviceId);
   }
 
   private async handleCommand(ws: WsHandle, state: ConnectionState, cmd: WsCommand): Promise<void> {
@@ -993,9 +1152,10 @@ export class DeviceWsServer {
     const pending = this.pending.get(res.correlationId);
     if (!pending) return; // late or unexpected — drop
     // A correlation id is not an authority token. Only the authenticated
-    // socket that received the command may settle it; another connection for
-    // the same device (or an unauthenticated socket that guessed the id) must
-    // not be able to spoof an acknowledgement.
+    // socket that received the command, or the one the device came back on
+    // under the same token, may settle it; another connection for the same
+    // device (or an unauthenticated socket that guessed the id) must not be
+    // able to spoof an acknowledgement.
     if (!state.authenticated || pending.ws !== ws) return;
     this.pending.delete(res.correlationId);
     clearTimeout(pending.timer);

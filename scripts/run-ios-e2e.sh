@@ -151,6 +151,7 @@ LIVE_SUITES=(
   GatewayLiveE2EWatchesTests
   GatewayLiveE2EAccessTests
   GatewayLiveE2ESettingsTests
+  GatewayLiveE2EShareTests
   GatewayLiveE2EFindingTests
   GatewayLiveE2EAddSourceTests
   GatewayLiveE2ESourceAdminTests
@@ -189,7 +190,8 @@ for attempt in 1 2; do
   status=0
   xcodebuild test \
     -project Omnesis.xcodeproj \
-    -scheme Omnesis \
+    -scheme Omnesis OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture \
+    OMNESIS_APP_DISPLAY_NAME=NotesQA OMNESIS_SHARE_DISPLAY_NAME=NotesQA -parallel-testing-enabled NO \
     -destination "$DEST" \
     "${PACKAGE_FLAGS[@]}" \
     -resultBundlePath "$RESULT_DIR/live.xcresult" \
@@ -216,6 +218,27 @@ node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" \
   --capture Tests/OmnesisTests/RealtimeAudioCaptureDeviceTests.swift \
   /tmp/omnesis-ios-audio-capture-test.json \
   "${LIVE_SOURCES[@]/%/.swift}"
+
+# Keep the real paired app, storage, and gateway. The sender needs neither
+# collector sync nor the watch evaluations left by the transport suites.
+"$ROOT/scripts/synth-gateway.sh" stop-collector
+curl --fail --silent --show-error --max-time 60 --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -X PUT --data '{"enabled":false}' "${URL}/admin/lab/watches" >/dev/null
+
+# Compiling the second app can evict the fixture on small simulator hosts.
+# Check the exact read path after the build, before timing any UI actions.
+SENDER=(-project Omnesis.xcodeproj -scheme ShareSender -destination "$DEST"
+  -parallel-testing-enabled NO "${PACKAGE_FLAGS[@]}")
+xcodebuild build-for-testing "${SENDER[@]}"
+curl --fail --silent --show-error --max-time 60 --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
+  -H "Authorization: Bearer $TOKEN" "${URL}/notes/history" >/dev/null
+xcodebuild test-without-building "${SENDER[@]}" \
+  -resultBundlePath "$RESULT_DIR/share.xcresult" \
+  -only-testing:ShareJourneyTests/ShareJourneyTests
+xcrun xcresulttool get test-results tests --path "$RESULT_DIR/share.xcresult" \
+  >"$RESULT_DIR/share.json"
+node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/share.json" UITests/ShareJourneyTests/ShareJourneyTests.swift
 
 echo "→ Running the app's screens against the gateway…"
 node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui.log" -- test \

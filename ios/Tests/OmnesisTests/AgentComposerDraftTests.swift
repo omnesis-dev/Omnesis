@@ -104,4 +104,84 @@ final class AgentComposerDraftTests: XCTestCase {
         XCTAssertFalse(sent)
         XCTAssertEqual(coord.composerDraft, "Second thought")
     }
+
+    /// Polls the main actor until `condition` holds or two seconds pass.
+    private func settle(_ condition: @MainActor () -> Bool) async {
+        for _ in 0 ..< 200 where !condition() {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    /// The first message of a chat, held at the gateway: its bubble is up and
+    /// the composer is empty, though the draft is kept until the gateway answers.
+    func testTheComposerIsEmptyWhileTheFirstMessageIsOnItsWay() async {
+        for status in [202, 503] {
+            let coord = freshCoordinator()
+            defer { coord.stopForTesting() }
+            let gate = ScriptedResponseGate()
+            RoutingStubProtocol.sendResponses = [
+                ScriptedMessageResponse(
+                    delay: 0,
+                    status: status,
+                    body: Data(#"{"messageId":"a1","userMessageId":"u1"}"#.utf8),
+                    gate: gate
+                ),
+            ]
+            coord.updateComposerDraft("Hi", for: coord.composerDraftKey)
+
+            let sending = Task { await coord.submitDraft(text: "Hi") }
+            await settle { coord.sessionId == "s_minted" }
+            let key = coord.composerDraftKey
+            XCTAssertEqual(coord.turns.count, 1, "the message is a bubble")
+            XCTAssertEqual(coord.composerDraft, "", "and no longer in the composer")
+            XCTAssertTrue(coord.composerSubmissionInFlight)
+            XCTAssertEqual(coord.draft(for: key), "Hi", "a relaunch now would still have the words")
+            XCTAssertEqual(coord.composerDraftToShow(for: key), "", "the new session's composer opens empty")
+
+            gate.release()
+            let sent = await sending.value
+            XCTAssertEqual(sent, status == 202)
+            XCTAssertFalse(coord.composerSubmissionInFlight)
+            XCTAssertEqual(coord.composerDraft, status == 202 ? "" : "Hi", "only refused words come back")
+            XCTAssertEqual(coord.draft(for: key), status == 202 ? "" : "Hi")
+            coord.saveDraft("", for: key)
+        }
+    }
+
+    /// Refused words go back to the conversation they were sent in, not into
+    /// the one opened meanwhile.
+    func testARefusedMessageStaysOutOfAConversationOpenedMeanwhile() async {
+        let coord = freshCoordinator()
+        defer { coord.stopForTesting() }
+        let gate = ScriptedResponseGate()
+        RoutingStubProtocol.sendResponses = [
+            ScriptedMessageResponse(delay: 0, status: 503, body: Data("{}".utf8), gate: gate),
+        ]
+        let sending = Task { await coord.submitDraft(text: "Hi") }
+        await settle { coord.sessionId == "s_minted" }
+        let key = coord.composerDraftKey
+
+        coord.newConversation()
+        gate.release()
+        _ = await sending.value
+
+        XCTAssertEqual(coord.composerDraft, "")
+        XCTAssertEqual(coord.composerDraftToShow(for: key), "Hi")
+        coord.saveDraft("", for: key)
+    }
+
+    /// Sending an edited prompt brings back the draft the edit had set aside.
+    func testAnAcceptedEditBringsBackTheDraftItSetAside() async {
+        let coord = freshCoordinator()
+        defer { coord.stopForTesting() }
+        coord.updateComposerDraft("Unsent", for: coord.composerDraftKey)
+        coord.replaceDraft("Edited", for: coord.composerDraftKey)
+
+        let sent = await coord.submitDraft(text: "Edited")
+
+        XCTAssertTrue(sent)
+        XCTAssertEqual(coord.composerDraft, "Unsent")
+        XCTAssertFalse(coord.draftHasBackup(for: coord.composerDraftKey))
+        coord.saveDraft("", for: coord.composerDraftKey)
+    }
 }

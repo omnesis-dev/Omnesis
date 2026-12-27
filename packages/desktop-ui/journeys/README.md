@@ -100,10 +100,13 @@ gateway and collector. `scripts/desktop/roles-interface.mts` starts them, and on
 and which certificate authority to use, and that no search model is to be downloaded.
 
 On Linux, `scripts/desktop/linux/own-network.sh` puts all of it on a network with only this computer in it,
-with its own names and trusted authorities. On Windows, `scripts/desktop/roles-computer.mts` changes the
+with its own names and trusted authorities. On Windows and macOS, `scripts/desktop/roles-computer.mts` changes the
 runner itself. A question for one of Omnesis's own services fails the journey, or the job on Windows.
 `role-keep` is not played on Windows: its second computer is `DesktopRuntimeFixture`, which stands in for
 the credential commands of macOS and Linux with shell programs.
+
+The Mac application is not one of these: its own XCUITests in `macos-experimental/Journeys` use
+`roles-world.mts` directly.
 
 Each journey starts over with a new account and new computers. Its folder also keeps the logs of the
 library and the collector.

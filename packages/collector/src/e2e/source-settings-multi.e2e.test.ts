@@ -36,7 +36,7 @@ import { GatewayWsClient, HttpGatewayClient } from "@omnesis/gateway-client";
 import localFilesDefinition from "@omnesis/provider-local-files";
 import thingsDefinition from "@omnesis/provider-things";
 import { SourceType, type DeviceCapability } from "@omnesis/types";
-import { createAttachmentExtractor } from "../attachments/extract.js";
+import { createAttachmentExtractor } from "@omnesis/attachments";
 import { extractDescriptors } from "../source-descriptors.js";
 import { SourceManager } from "../source-manager.js";
 import { createSourceWsHandlers } from "../source-ws-handlers.js";

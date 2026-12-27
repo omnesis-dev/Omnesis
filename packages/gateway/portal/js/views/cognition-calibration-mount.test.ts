@@ -26,6 +26,7 @@ it("shows all families as compact choices while inspecting only the selected mea
   await act(async () => {});
   const choices = [...host.querySelectorAll<HTMLButtonElement>(".brain-family-list button")];
   expect(choices).toHaveLength(2);
+  expect([...host.querySelectorAll("meter")].map((bar) => bar.getAttribute("value"))).toEqual(["0.75", "0.9"]);
   expect(choices[0].getAttribute("aria-pressed")).toBe("true");
   expect(host.querySelectorAll(".brain-confidence-inspector table")).toHaveLength(1);
   expect(host.querySelector(".brain-confidence-inspector")?.textContent).toContain("+0.15");

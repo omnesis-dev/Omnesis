@@ -1,6 +1,7 @@
 .build/
 .swiftpm/
 OmnesisDesktop.xcodeproj/
+OmnesisJourneys.xcodeproj/
 build/
 DerivedData/
 Local.xcconfig

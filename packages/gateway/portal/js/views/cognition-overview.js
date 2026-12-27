@@ -6,7 +6,7 @@ import { Loading } from "../components/loading.js";
 import { t } from "../lib/i18n.js";
 import { formatNumber } from "../lib/locale-format.js";
 import { getCognitionBudget, getKnowledgeStatus, getCognitionBootstrap } from "../api.js";
-import { useLoader, useAutoReload, useBrainGate, cognitionPath, fmtRel, fmtTs, runDisplayStatus } from "./cognition.js";
+import { useLoader, useAutoReload, useBrainGate, cognitionPath, fmtRel, fmtTs, runDisplayStatus, runHeadline } from "./cognition.js";
 import { summarizeMaintenance } from "./knowledge-maintenance-model.js";
 import { stateLabel } from "./cognition-bootstrap.js";
 
@@ -32,12 +32,45 @@ export function BrainStatus({ pulse }) {
   </div>`;
 }
 
+// Each link names a real view or library filter. These are relationships,
+// not stages every item must pass through.
+const indexRows = [
+  ["bootstrap", "brain.navigation.discovery", "evidence", "M3 4h14v12H3z M3 11h4l1 2h4l1-2h4"],
+  ["maintenance", "brain.activity.maintenance.batches", "batch", "M2 6l8-4 8 4-8 4z M2 10l8 4 8-4 M2 14l8 4 8-4"],
+  ["runs", "brain.navigation.runs", "run", "M5 3l12 7-12 7z"],
+  ["knowledge", "brain.navigation.library", "library", "M3 4q4-2 7 1 3-3 7-1v12q-4-2-7 1-3-3-7-1z M10 5v12"],
+  ["knowledge?kind=wiki", "brain.library.wikiPages", "wiki", "M5 2h6l4 4v12H5z M11 2v5h4 M8 11h4 M8 14h4"],
+  ["loops", "brain.library.loops", "loop", "M10 10C4-1-2 13 5 14c4 0 6-8 10-8 7 1 1 15-5 4"],
+  ["observations", "brain.library.observations", "observation", "M1 10Q10-3 19 10 10 23 1 10z M13 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0"],
+];
+
+export function BrainIndex() {
+  return html`<details class="brain-index" open>
+    <summary>${t("brain.index.title")}</summary>
+    ${indexRows.map(([route, label, key, path]) => html`<a key=${key} href=${cognitionPath(route)}
+      class=${["wiki", "loop", "observation"].includes(key) ? "brain-index-child" : ""}>
+      <strong><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d=${path}/></svg>${t(label)}</strong>
+      <span>${t(`brain.index.${key}`)}</span>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+    </a>`)}
+  </details>`;
+}
+
 export function OverviewRunList({ runs, empty, scheduled = false }) {
-  return runs.length ? html`<ul class="brain-activity-list">${runs.map((run) => html`<li key=${run.id}>
-    <a href=${cognitionPath("runs", run.id)}><span class="brain-activity-main"><strong>${(run.kind || t("brain.library.agentRun")).replaceAll("_", " ").replaceAll("-", " ")}</strong><span>${t(`brain.library.runStatus.${runDisplayStatus(run)}`)}</span></span>
-      <span class="brain-activity-meta">${run.trigger?.prompt || run.trigger?.type?.replaceAll("-", " ") || t("brain.library.inspectTrigger")}</span>
-      <time title=${fmtTs(scheduled ? run.nextAttemptAt : run.completedAt || run.lastAttemptAt)}>${fmtRel(scheduled ? run.nextAttemptAt : run.completedAt || run.lastAttemptAt)}</time></a>
-  </li>`)}</ul>` : html`<p class="brain-empty">${empty}</p>`;
+  if (!runs.length) return html`<p class="brain-empty">${empty}</p>`;
+  return html`<ul class="brain-activity-list">${runs.map((run) => {
+    const when = scheduled ? run.fireAt ?? run.nextAttemptAt : run.completedAt || run.lastAttemptAt;
+    const status = runDisplayStatus(scheduled ? { ...run, nextAttemptAt: when } : run);
+    const kind = (run.kind || t("brain.library.agentRun")).replaceAll("_", " ").replaceAll("-", " ");
+    const headline = run.trigger?.type ? runHeadline(run) : kind;
+    return html`<li key=${run.id}>
+      <a href=${cognitionPath("runs", run.id)}>
+        <span class="brain-activity-main"><strong>${headline}</strong><span class=${status === "failed" ? "brain-warning" : ""}>${t(`brain.library.runStatus.${status}`)}</span></span>
+        <span class="brain-activity-meta">${run.trigger?.type ? kind : run.trigger?.prompt || t("brain.library.inspectTrigger")}</span>
+        <time title=${fmtTs(when)}>${fmtRel(when)}</time>
+      </a>
+    </li>`;
+  })}</ul>`;
 }
 
 function Snapshot({ title, state, children, href, link }) {
@@ -56,18 +89,18 @@ export function BrainOverview({ pulse }) {
   const work = summarizeMaintenance(knowledge.data);
   const limits = budget.data;
   const liveKnown = pulse.ready && !pulse.error;
-  return html`<div class="brain-overview">
+  return html`<div><${BrainIndex} /><div class="brain-overview">
     <div class="brain-overview-main">
       <section class="brain-panel"><div class="brain-panel-heading"><div><h2>${t("brain.library.activityNow")}</h2><p>${t("brain.library.activityDescription")}</p></div><a href=${cognitionPath("runs")}>${t("brain.library.inspectRuns")}</a></div>
         <dl class="brain-work-counts"><div><dt>${t("brain.library.running")}</dt><dd>${liveKnown ? formatNumber(pulse.running.length) : "—"}</dd></div><div><dt>${t("brain.library.readyToRun")}</dt><dd>${liveKnown ? formatNumber(pulse.queuedCount) : "—"}</dd></div><div><dt>${t("brain.library.scheduled")}</dt><dd>${liveKnown ? formatNumber(pulse.upcomingCount) : "—"}</dd></div><div><dt>${t("brain.library.failed24h")}</dt><dd class=${liveKnown && pulse.failed24hCount ? "brain-warning" : ""}>${liveKnown ? formatNumber(pulse.failed24hCount) : "—"}</dd></div></dl>
         ${liveKnown && pulse.bufferedWakeCount > 0 && html`<p class="brain-panel-note">${t("brain.library.wakesWaiting", { count: pulse.bufferedWakeCount, value: formatNumber(pulse.bufferedWakeCount) })}</p>`}
         ${liveKnown ? html`<${OverviewRunList} runs=${pulse.running} empty=${t("brain.library.noExecutingRuns")} />` : pulse.error ? html`<p class="brain-empty">${t("brain.library.activityUnavailable")}</p>` : html`<${Loading} variant="compact" label=${t("brain.library.activityLoading")} />`}
       </section>
-      <section class="brain-panel"><div class="brain-panel-heading"><div><h2>${t("brain.library.comingUp")}</h2><p>${t("brain.library.comingUpDescription")}</p></div><a href=${cognitionPath("runs")}>${t("brain.library.browseRuns")}</a></div>
-        ${liveKnown ? html`<${OverviewRunList} runs=${pulse.upcoming} scheduled=${true} empty=${t("brain.library.noUpcoming")} />` : html`<p class="brain-empty">${t("brain.library.upcomingUnavailable")}</p>`}
-      </section>
       <section class="brain-panel"><div class="brain-panel-heading"><div><h2>${t("brain.library.recentOutcomes")}</h2><p>${t("brain.library.recentDescription")}</p></div><a href=${cognitionPath("runs")}>${t("brain.library.runHistory")}</a></div>
         ${liveKnown ? html`<${OverviewRunList} runs=${pulse.recentSettled} empty=${t("brain.library.noRecent")} />` : html`<p class="brain-empty">${t("brain.library.recentUnavailable")}</p>`}
+      </section>
+      <section class="brain-panel"><div class="brain-panel-heading"><div><h2>${t("brain.library.comingUp")}</h2><p>${t("brain.library.comingUpDescription")}</p></div><a href=${cognitionPath("runs")}>${t("brain.library.browseRuns")}</a></div>
+        ${liveKnown ? html`<${OverviewRunList} runs=${pulse.upcoming} scheduled=${true} empty=${t("brain.library.noUpcoming")} />` : html`<p class="brain-empty">${t("brain.library.upcomingUnavailable")}</p>`}
       </section>
     </div>
     <aside class="brain-overview-aside" aria-label=${t("brain.library.investigationState")}>
@@ -83,5 +116,5 @@ export function BrainOverview({ pulse }) {
       </${Snapshot}>
       <section class="brain-investigate"><h2>${t("brain.library.followReasoning")}</h2><a href=${cognitionPath("knowledge")}><strong>${t("brain.library.whatKnows")}</strong><span>${t("brain.library.libraryEvidence")}</span></a><a href=${cognitionPath("observations")}><strong>${t("brain.library.whatBrief")}</strong><span>${t("brain.library.observationsDelivery")}</span></a><a href=${cognitionPath("interest")}><strong>${t("brain.library.whatLearning")}</strong><span>${t("brain.library.reactionsGates")}</span></a></section>
     </aside>
-  </div>`;
+  </div></div>`;
 }

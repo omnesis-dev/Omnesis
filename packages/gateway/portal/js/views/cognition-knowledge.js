@@ -110,6 +110,17 @@ export function PageCard({ node, selectedId, kind, status }) {
     aria-current=${selectedId === node.id ? "page" : undefined}>${content}</a>`;
   return annotationNote ? html`<article class=${classes}>${link}<${KnowledgeSubjectContext} node=${node} /></article>` : link;
 }
+// The compact selector stays available beside an open record and on small screens.
+function LibraryKinds({ kind, onSelect }) {
+  return html`<div class="kn-kind-index" role="group" aria-label=${t("brain.library.knowledgeType")}>
+    ${knowledgeKinds.map(([value, label]) => html`<button type="button" key=${value}
+      aria-pressed=${kind === value} onClick=${() => onSelect(value)}>
+      ${value && html`<${KnowledgeIcon} kind=${value} />`}
+      ${t(label)}
+    </button>`)}
+  </div>`;
+}
+
 export function KnowledgeTab({ selectedId, developer = false }) {
   const listRef = useRef(null);
   const workspaceRef = useRef(null);
@@ -319,9 +330,10 @@ export function KnowledgeTab({ selectedId, developer = false }) {
     <header class="kn-header">
       <div>
         <h1>${t("brain.library.title")}</h1>
-        <p>${t("brain.library.description")}</p>
+        <p aria-live="polite">${t(`brain.records.kind.${kind || "all"}`)}</p>
       </div>
     </header>
+    ${!selectedId && html`<${LibraryKinds} kind=${kind} onSelect=${selectKind} />`}
         <div class="kn-library-tools">
           <label class="kn-search"><span>${t("brain.library.search")}</span><input
               type="search"
@@ -332,7 +344,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
               onInput=${(event) => setQuery(event.target.value)}
           /></label>
           <div class="kn-filters">
-            <label class="kn-filter-control"><span>${t("brain.library.type")}</span><select class="kn-type-select"
+            <label class="kn-filter-control kn-kind-control"><span>${t("brain.library.type")}</span><select class="kn-type-select"
               aria-label=${t("brain.library.knowledgeType")}
               value=${kind}
               onChange=${(event) => selectKind(event.target.value)}
@@ -425,14 +437,16 @@ export function KnowledgeTab({ selectedId, developer = false }) {
       </aside>
       <main class="kn-reading-pane" ref=${readerRef}>
         ${selectedId
-          ? html`<div class="brain-inspector-toolbar kn-inspector-toolbar"><${InspectorClose} href=${knowledgeSelectionHref(null, kind, loopState)} label=${t("brain.library.closeDocument")} /></div>${(!detail && detailKind === "loop" && !selectedId.startsWith("retired-loop:")) &&
+          ? html`<div class="brain-inspector-toolbar kn-inspector-toolbar">
+            ${(detail?.node.kind ?? detailKind) === "observation" && html`<a href=${`/portal/debug/brain/observations/${encodeURIComponent(selectedId)}`}>${t("brain.library.observationsDelivery")}</a>`}
+            <${InspectorClose} href=${knowledgeSelectionHref(null, kind, loopState)} label=${t("brain.library.closeDocument")} /></div>${(!detail && detailKind === "loop" && !selectedId.startsWith("retired-loop:")) &&
               html`<${LoopContext}
                 id=${selectedId}
                 refresh=${refresh}
                 onReady=${setCanonicalLoopId}
                 synthesisText=${detail?.node?.plainText ?? null}
               />`}${detailError
-                ? detailKind === "observation" ? html`<${ObservationDetail} id=${selectedId} />` : detailKind === "loop" && detailMissing
+                ? detailKind === "observation" ? html`<${ObservationDetail} key=${selectedId} id=${selectedId} embedded showHeading />` : detailKind === "loop" && detailMissing
                   ? html`<div class="kn-empty">
                       <h2>${t("brain.library.noSynthesis")}</h2>
                       <p>${t("brain.library.canonicalAdvice")}</p>
@@ -454,7 +468,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                           synthesisText=${detail.node.plainText ?? null}
                           embedded
                         />`}
-                        overviewRenderer=${detail.node.kind === "observation" ? (content) => html`<${ObservationDetail} id=${selectedId} content=${content} embedded />` : null}
+                        overviewRenderer=${detail.node.kind === "observation" ? (content) => html`<${ObservationDetail} key=${selectedId} id=${selectedId} content=${content} embedded />` : null}
                         overviewContent=${detail.node.kind === "loop" && html`<${LoopActivity}
                           id=${selectedId} refresh=${refresh} synthesisText=${detail.node.plainText ?? null}
                         />`}

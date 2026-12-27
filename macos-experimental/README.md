@@ -50,7 +50,8 @@ Answer and Direct can use the same filters or separate ones.
 With an empty library, **Sources → Pick one to start** highlights sources you
 can pair with a QR code, including WhatsApp. On Macs with the Safari extension,
 **Sources → Add a source → Web Pages** offers Safari setup alongside browser
-extension installation and pairing.
+extension installation and pairing. After connecting a new source from the
+catalog, **Done** returns to the page where you opened the catalog.
 
 In **Sources**, **More connections** suggests missing connections. A paired phone
 or browser counts even when offline. The assistant suggestion appears only when
@@ -99,6 +100,8 @@ If the background owner becomes unavailable after a library was verified, the
 app preserves reads for that same installation and connection while showing
 required repair. A different installation cannot inherit that read connection,
 and a portable ready response cannot clear a native ownership block.
+When the background service first reports this installation’s app or collector ID,
+the open page and drafts stay in place. A replacement ID still resets the window.
 Library HTTP panels and their drafts belong to one immutable API context. Changing
 that context clears cached metadata, unsaved credentials, approvals and document
 selection. Retired requests are canceled and joined before successor dispatch;
@@ -278,6 +281,26 @@ node scripts/desktop/prepare-runtime.mjs --out /tmp/omnesis-runtime --cache /tmp
 node scripts/desktop/smoke-runtime.mjs --runtime /tmp/omnesis-runtime
 node scripts/desktop/assemble-app.mjs --runtime /tmp/omnesis-runtime --shell-app macos-experimental/build/Build/Products/Debug/Omnesis.app --out /tmp/Omnesis.app --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
 ```
+
+### Journeys
+
+`Journeys/` holds XCUITests that use the assembled application the way its owner
+does, from a Mac that never ran Omnesis: the window, the helper, the library and
+the collector are the real ones. The `journeys` job of `macos-desktop.yml` plays
+them on Apple silicon and keeps the pictures and logs for a week as
+`macos-desktop-journeys`. Look at the pictures after a change to a screen.
+
+`scripts/desktop/macos-journeys.mts` starts them and plays what is around the
+Mac: the relay, a certificate authority, the owner's browser with its passkey,
+and a second computer with a library and a scripted assistant. It empties what
+Omnesis keeps on the Mac before each journey, so it only runs on a hosted runner.
+
+A hosted runner has no Apple developer certificate, and the application, its
+helper and its runtime check each other's. The job therefore builds a copy that
+links `Journeys/TestAuthority.c`, which accepts a certificate the runner trusts in
+place of Apple's, and `scripts/desktop/prepare-macos-journeys.mjs` signs it with
+one. Every other check is the ordinary one. What only Apple's signature or
+notarization decides is not proved here.
 
 To compile the native application and both hosted and external UI test bundles
 without running them, use `scripts/macos-test.sh --build-only --compile-tests`

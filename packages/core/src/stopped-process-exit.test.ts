@@ -57,9 +57,10 @@ describe.skipIf(process.platform === "win32")("a process with a blocked thread",
     const program = join(directory, "node");
     copyFileSync(process.execPath, program);
     const script = `
-      import { open, rmSync } from "node:fs";
+      import { open, rmSync, writeSync } from "node:fs";
       const { exitStoppedProcess } = await import(${JSON.stringify(module)});
-      process.on("exit", (code) => console.log("exit handlers", code));
+      // Write before execve replaces the process, independent of terminal colors.
+      process.on("exit", (code) => writeSync(1, "exit handlers " + code + "\\n"));
       open(${JSON.stringify(pipe)}, "r", () => {});
       process.getActiveResourcesInfo = () => ["GetAddrInfoReqWrap"];
       rmSync(process.execPath);

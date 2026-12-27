@@ -10,7 +10,13 @@ public enum DesktopVolumeCapacity {
 
     /// What macOS reports for important usage: free space plus what it can purge on demand.
     public static let important: Probe = { directory in
-        try directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
-            .volumeAvailableCapacityForImportantUsage
+        let values = try directory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        return capacity(important: values.volumeAvailableCapacityForImportantUsage, free: values.volumeAvailableCapacity)
+    }
+
+    /// macOS can report zero for important usage even on a volume with free blocks.
+    static func capacity(important: Int64?, free: Int?) -> Int64? {
+        if let important, important != 0 { return important }
+        return free.map { Int64($0) }
     }
 }

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 import { spawnOwnedChildProcess } from "@omnesis/core";
+/** Ends a command that hangs. A hosted runner can take many seconds to start its first one. */
+const DEADLINE_MS = 60_000;
+
 /** Fixed test-tool executable; rejection never substitutes for physical process closure. */
 export async function runFixtureOpenSsl(args, options = {}, observe) {
   options.signal?.throwIfAborted();
-  const timeoutMs = options.timeoutMs ?? 15000;
+  const timeoutMs = options.timeoutMs ?? DEADLINE_MS;
   if (
     !Number.isSafeInteger(timeoutMs) ||
     timeoutMs < 1 ||

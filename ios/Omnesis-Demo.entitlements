@@ -1,15 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!--
-  Entitlements for the OmnesisDemo target. Mirrors Omnesis.entitlements
-  with two differences:
-
-  1. `keychain-access-groups` points at the demo bundle id so the demo
-     app's pairing token / gateway URL land in their own bucket, fully
-     isolated from the production app.
-  2. `aps-environment` resolves from the configuration: development for
-     Debug provisioning, production for distribution profiles.
--->
+<!-- The app's default Keychain group stays private. Only its own Share
+     extension can read the dedicated Demo credential and staged files. -->
 <plist version="1.0">
 <dict>
     <key>com.apple.developer.healthkit</key>
@@ -20,6 +12,12 @@
     <key>keychain-access-groups</key>
     <array>
         <string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).demo</string>
+        <string>$(AppIdentifierPrefix)$(OMNESIS_BUNDLE_ID).demo.share</string>
+    </array>
+
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>group.$(OMNESIS_BUNDLE_ID).demo.share</string>
     </array>
 
     <key>aps-environment</key>

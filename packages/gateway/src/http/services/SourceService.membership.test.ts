@@ -251,7 +251,11 @@ function fixture(
     db,
     writeGate,
     statusCache,
-    wsServer: { sendCommand, isConnected: isOnline } as unknown as DeviceWsServer,
+    wsServer: {
+      sendCommand,
+      isConnected: isOnline,
+      waitForReturn: async (id: DeviceId) => isOnline(id),
+    } as unknown as DeviceWsServer,
     sourceDataRemoval: new SourceDataRemovalService({
       db,
       writeGate,

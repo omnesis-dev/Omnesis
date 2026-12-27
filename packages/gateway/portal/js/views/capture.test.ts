@@ -6,7 +6,9 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-const { createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getNotesProvenance, getStatus, patchNoteEntry, undoTask } = vi.hoisted(() => ({
+const { getSharedItems, enrichSharedItem, createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getNotesProvenance, getStatus, patchNoteEntry, undoTask } = vi.hoisted(() => ({
+  getSharedItems: vi.fn(),
+  enrichSharedItem: vi.fn(),
   createNote: vi.fn(),
   deleteNoteEntry: vi.fn(),
   getNotesHistory: vi.fn(),
@@ -17,6 +19,8 @@ const { createNote, deleteNoteEntry, getNotesHistory, getNotesForDay, getNotesPr
   undoTask: vi.fn(),
 }));
 vi.mock("../api.js", () => ({
+  getSharedItems,
+  enrichSharedItem,
   createNote,
   deleteNoteEntry,
   getNotesHistory,
@@ -335,6 +339,61 @@ describe("day headings", () => {
 });
 
 describe("note history", () => {
+  test("shows the capture clock and folds only text-only replies on unannotated shares", async () => {
+    const share = { surface: "android-share", text: "Shared 2 items" };
+    const receipt = { text: "Review saved.", changes: [] };
+    const agent = { state: "done", receipt };
+    getNotesHistory.mockResolvedValue({ entries: [
+      noteEntry({ ...share, id: "a", capturedTimeZoneId: "Asia/Tokyo", agent }),
+      noteEntry({ ...share, id: "b", capturedTimeZoneId: "Invalid/Zone", agent: { state: "failed" } }),
+      noteEntry({ ...share, id: "c", text: "Save these", agent }),
+      noteEntry({ ...share, id: "d", agent: { state: "done", receipt: { text: "Updated", changes: [{ text: "Added a task" }] } } }),
+    ], pageInfo: { hasMore: false } });
+    getSharedItems.mockResolvedValue({ items: [{ name: "Sketch.png", status: "no-text" }, { name: "Plan.pdf", status: "ready" }] });
+    await act(async () => {
+      render(null, host);
+      render(h(CaptureView, {}), host);
+    });
+    await act(async () => {});
+    await act(async () => { await Promise.resolve(); });
+    const rows = noteItems();
+    expect(rows[0].querySelector("time")?.textContent).toMatch(/(19|7):00/);
+    expect(rows[0].querySelectorAll(".shared-item")).toHaveLength(2);
+    expect(rows[0].querySelector(".note-reply:not([open]) .note-agent-text")?.textContent).toBe(receipt.text);
+    expect(rows[1].querySelector(".note-agent-failed")).toBeTruthy();
+    expect(rows[2].querySelector(".note-agent-text")?.textContent).toBe(receipt.text);
+    expect(rows[3].querySelector(".note-agent-change")?.textContent).toContain("Added a task");
+    expect(host.querySelectorAll(".note-reply")).toHaveLength(1);
+  });
+
+  test("opens individual shared documents and refreshes safely from the attachment menu", async () => {
+    getNotesHistory.mockResolvedValue({ entries: [noteEntry({ id: "n1", surface: "ios-share", text: "Shared item" })], pageInfo: { hasMore: false } });
+    const item = { name: "example.org", title: "<script>test</script>", kind: "url", status: "ready", documentId: "doc/1", enrich: "full" };
+    getSharedItems.mockResolvedValueOnce({ items: [item] }).mockResolvedValue({ items: [{ ...item, refreshState: "unchanged" }] });
+    await act(async () => {
+      render(null, host);
+      render(h(CaptureView, {}), host);
+    });
+    await act(async () => {});
+    await act(async () => { await Promise.resolve(); });
+    expect(getSharedItems).toHaveBeenCalledWith("n1");
+    const tile = host.querySelector(".shared-item") as HTMLElement;
+    expect(tile.querySelector("a")?.getAttribute("href")).toBe("/portal/doc/doc%2F1");
+    expect(tile.querySelector("strong")?.textContent).toBe("<script>test</script>");
+    expect(tile.querySelector("script")).toBeNull();
+    expect(host.querySelector(".note-item-text")).toBeNull();
+    const refresh = tile.querySelector(".row-action-trigger");
+    expect(refresh?.getAttribute("aria-label")).toBe("Refresh content");
+    expect(refresh?.getAttribute("title")).toContain("Fetch public text and available captions");
+    await withRowMenu(tile, async () => {
+      const button = tile.querySelector('[role="menuitem"]') as HTMLElement;
+      expect(button.textContent).toContain("Refresh content");
+      await act(async () => { button.dispatchEvent(new parsed.window.Event("click", { bubbles: true })); });
+    });
+    expect(enrichSharedItem).toHaveBeenCalledWith("n1", 0);
+    expect(getSharedItems).toHaveBeenCalledTimes(2);
+    expect(tile.textContent).toContain("No changes");
+  });
   test("lists newest first under day headers and loads more without duplicates", async () => {
     getNotesHistory.mockImplementation(async ({ cursor }: { cursor?: string }) => {
       if (!cursor) {

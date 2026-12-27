@@ -21,6 +21,7 @@ import {
   type MultiDeviceMode,
   type SyncRemediation,
 } from "@omnesis/types";
+import { writeShare, type ShareWrite } from "../shares/storage.js";
 import { markWatchApprovalNotificationReady } from "../push/watch-approval-delivery.js";
 import {
   membershipInventoryContext,
@@ -2296,6 +2297,7 @@ export const writerHandlers = {
   ): boolean => updateNoteEntryText(db, id, text, nowIso, authority),
   "notes.updateBrowserEntry": (db: Db, input: BrowserNoteEditInput) =>
     updateBrowserNoteEntry(db, input),
+  "notes.share": (db: Db, change: ShareWrite) => writeShare(db, change),
   "notes.deleteEntry": (db: Db, id: string) => deleteNoteEntry(db, id),
   // Voice notes waiting on the transcriber: queue one (the audio arrives
   // with the capture), record an attempt, and drop one when it is done with.

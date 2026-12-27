@@ -69,9 +69,10 @@ export function createCollectorDeviceResolver(deps: CollectorDeviceResolverDeps)
   /**
    * Validate a caller-supplied deviceId: exists, is a collector, is online.
    * Returns the DeviceRecord or an error Response. Capability filtering, if
-   * any, is layered on by callers.
+   * any, is layered on by callers. A collector whose connection was lost
+   * moments ago is waited for before it counts as offline.
    */
-  function resolveExplicitDevice(requested: string): DeviceRecord | Response {
+  async function resolveExplicitDevice(requested: string): Promise<DeviceRecord | Response> {
     const id = tryDeviceId(requested);
     if (!id) return jsonErr(404, "DEVICE_NOT_FOUND", "device not found");
     const dev = getDevice(db, id);
@@ -90,7 +91,7 @@ export function createCollectorDeviceResolver(deps: CollectorDeviceResolverDeps)
         `device "${dev.name}" is revoked — pair it again to reclaim it, or forget it`,
       );
     }
-    if (wsServer && !wsServer.isConnected(dev.id)) {
+    if (wsServer && !(await wsServer.waitForReturn(dev.id))) {
       return jsonErr(
         503,
         "DEVICE_NOT_CONNECTED",
@@ -103,13 +104,19 @@ export function createCollectorDeviceResolver(deps: CollectorDeviceResolverDeps)
   /**
    * Fetch every paired collector + the subset currently connected over WS,
    * with a single SELECT. All resolvers below funnel through this so the
-   * admin dispatch path never burns two round-trips on the same data.
+   * admin dispatch path never burns two round-trips on the same data. A
+   * collector whose connection was lost moments ago is waited for first.
    */
-  function listCollectorsWithOnline(): { all: DeviceRecord[]; online: DeviceRecord[] } {
+  async function listCollectorsWithOnline(): Promise<{
+    all: DeviceRecord[];
+    online: DeviceRecord[];
+  }> {
     // A revoked collector is not "paired": it can neither connect nor be
     // advised to reconnect.
     const all = listDevices(db).filter((d) => d.kind === "collector" && !d.revokedAt);
-    const online = wsServer ? all.filter((d) => wsServer!.isConnected(d.id)) : all;
+    if (!wsServer) return { all, online: all };
+    await Promise.all(all.map((d) => wsServer.waitForReturn(d.id)));
+    const online = all.filter((d) => wsServer.isConnected(d.id));
     return { all, online };
   }
 
@@ -136,10 +143,10 @@ export function createCollectorDeviceResolver(deps: CollectorDeviceResolverDeps)
    */
   async function resolveCollectorDeviceId(requested?: string): Promise<DeviceId | Response> {
     if (requested) {
-      const r = resolveExplicitDevice(requested);
+      const r = await resolveExplicitDevice(requested);
       return r instanceof Response ? r : r.id;
     }
-    const { all, online } = listCollectorsWithOnline();
+    const { all, online } = await listCollectorsWithOnline();
     const err = noCollectorResponseOrNull(all, online);
     if (err) return err;
     if (online.length === 1) return online[0].id;
@@ -162,7 +169,7 @@ export function createCollectorDeviceResolver(deps: CollectorDeviceResolverDeps)
     sourceType: string,
   ): Promise<DeviceId | Response> {
     if (requested) {
-      const r = resolveExplicitDevice(requested);
+      const r = await resolveExplicitDevice(requested);
       if (r instanceof Response) return r;
       if (!deviceAdvertisesType(r, sourceType)) {
         return jsonErr(
@@ -174,7 +181,7 @@ export function createCollectorDeviceResolver(deps: CollectorDeviceResolverDeps)
       }
       return r.id;
     }
-    const { all, online } = listCollectorsWithOnline();
+    const { all, online } = await listCollectorsWithOnline();
     const err = noCollectorResponseOrNull(all, online);
     if (err) return err;
     const capable = online.filter((d) => deviceAdvertisesType(d, sourceType));
@@ -233,7 +240,7 @@ export function createCollectorDeviceResolver(deps: CollectorDeviceResolverDeps)
     const matchLabel = sourceType ? `${sourceType}:${accountId}` : accountId;
 
     if (requested) {
-      const r = resolveExplicitDevice(requested);
+      const r = await resolveExplicitDevice(requested);
       if (r instanceof Response) return r;
       if (!deviceIds.has(r.id)) {
         return jsonErr(
@@ -254,7 +261,7 @@ export function createCollectorDeviceResolver(deps: CollectorDeviceResolverDeps)
         { accountId, sourceType },
       );
     }
-    const { all } = listCollectorsWithOnline();
+    const { all } = await listCollectorsWithOnline();
     const byId = new Map(all.map((d) => [d.id, d]));
     const onlineMatches: DeviceRecord[] = [];
     const offlineMatches: DeviceRecord[] = [];

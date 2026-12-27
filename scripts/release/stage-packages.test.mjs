@@ -31,7 +31,8 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 describe("release package selection", () => {
   test("publishes exactly the product packages and excludes synthetic providers", () => {
     const packages = listPublishablePackages();
-    expect(packages).toHaveLength(55);
+    expect(packages).toHaveLength(56);
+    expect(packages.map(({ pkg }) => pkg.name)).toContain("@omnesis/attachments");
     expect(packages.map(({ pkg }) => pkg.name)).not.toContain("@omnesis/desktop-ui");
     expect(packages.map(({ dir }) => dir)).not.toContainEqual(
       expect.stringMatching(/^packages\/providers-synth\//u),
@@ -44,6 +45,25 @@ describe("release package selection", () => {
 });
 
 describe("release package runtime assets", () => {
+  test("ships the shared parser and PDF workers with the attachment package", () => {
+    const temp = mkdtempSync(join(tmpdir(), "omnesis-attachments-stage-test-"));
+    try {
+      const entry = listPublishablePackages().find(
+        ({ pkg }) => pkg.name === "@omnesis/attachments",
+      );
+      expect(entry).toBeDefined();
+      const staged = stagePackage(entry, join(temp, "staged"));
+      const manifest = JSON.parse(readFileSync(join(staged, "package.json"), "utf8"));
+      expect(manifest.main).toMatch(/dist\/index\.js$/);
+      expect(manifest.dependencies["@omnesis/core"]).toBe(manifest.version);
+      for (const worker of ["parser-worker.js", "pdf-worker.js"]) {
+        expect(existsSync(join(staged, "dist", "formats", worker))).toBe(true);
+      }
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
   test("ships platform primitives without workspace runtime dependencies", async () => {
     const temp = mkdtempSync(join(tmpdir(), "omnesis-platform-stage-test-"));
     try {

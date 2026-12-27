@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { brainLabels, resolveSection } from "./brain-sections.js";
 import { t } from "./i18n.js";
 import { navigate } from "./router.js";
 
@@ -33,6 +34,7 @@ const LABEL_KEYS = {
   "browser-find": "nav.label.browserFind", "browser-notes": "nav.label.browserNotes",
 };
 const SECTION_KEYS = {
+  brain: "brain.navigation.brain",
   sql: "nav.section.sql", "omnesis-md": "nav.section.omnesisMd", "background-jobs": "nav.section.backgroundJobs",
   config: "nav.section.config", "host-tailscale": "nav.section.hostTailscale", mcp: "nav.section.mcp",
   "own-address": "nav.section.ownAddress", lab: "nav.section.lab", overview: "nav.section.overview",
@@ -56,7 +58,7 @@ export function routeLabel(route, conversationTitle) {
     const detail = route.view === "settings" && route.accessApprovalHook
       ? "Approval hook"
       : route.view === "debug" && route.tab === "brain"
-      ? sectionLabel(route.cognitionTab === "overview" ? "runs" : route.cognitionTab)
+      ? t(brainLabels[resolveSection(route.cognitionTab)])
       : sectionLabel(route.modelsSection);
     return [detail, section, page].filter(Boolean).join(" · ");
   }
