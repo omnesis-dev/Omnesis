@@ -432,8 +432,9 @@ final class DesktopLibraryRenderTests: XCTestCase {
         """)
         let model = DesktopDevicesModel(devices: devices, loaded: true)
         XCTAssertEqual(Set(model.people(appDeviceId: "app", thisMac: "mac").map(\.id)), ["mac", "term", "phone"])
-        // Without a collector of its own, the app's credential is how this Mac appears.
-        XCTAssertTrue(model.people(appDeviceId: "app", thisMac: nil).contains { $0.id == "app" })
+        XCTAssertEqual(Set(model.people(appDeviceId: "app", thisMac: nil).map(\.id)), ["mac", "term", "phone"])
+        // On a library-only Mac, the current device is the app itself.
+        XCTAssertTrue(model.people(appDeviceId: "app", thisMac: "app").contains { $0.id == "app" })
     }
 
     // MARK: Assistants

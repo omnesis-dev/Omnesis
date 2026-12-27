@@ -245,6 +245,15 @@ describe("whether this computer is ready", () => {
     expect(app.readiness.state).toBe("ready");
   });
 
+  it("waits for this computer to pair even before the first source is added", async () => {
+    const connection = { ...readyState.connection!, collectorDeviceId: undefined };
+    await open({ ...collectingState, connection });
+    expect(app.readiness.requirements).toMatchObject([{ id: "devices", state: "checking" }]);
+    expect(app.readiness.state).toBe("checking");
+    await pass(ui, 210_000);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
+  });
+
   it("finishes checking a computer that has no collector yet, then says it is missing", async () => {
     library.sources = [source("notes")];
     library.health = [{ sourceId: "notes:local", state: "needs-auth" }];

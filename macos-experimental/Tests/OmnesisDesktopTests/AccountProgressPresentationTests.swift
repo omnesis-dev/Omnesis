@@ -9,12 +9,28 @@ import XCTest
 
 @MainActor
 final class AccountProgressPresentationTests: XCTestCase {
+    func testSigningInElsewhereNeverOpensASystemQuestionOnThisMac() throws {
+        let bridge = RuntimeBridge()
+        let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
+        store.openAccountPage = { _ in XCTFail("A local sign-in was not requested") }
+        store.closeAccountPage = {}
+        let base: [String: Any] = ["id": "connect-3", "kind": "accountConnect", "intent": "existing"]
+        try send(bridge, base.merging([
+            "stage": "signIn", "url": "https://relay.example.com/sign-in",
+            "code": "ABCD-EFGH", "connectUrl": "https://relay.example.com/c",
+        ]) { $1 })
+        let offered = try XCTUnwrap(store.accountProgress)
+        try send(bridge, base.merging(["stage": "done"]) { $1 })
+        store.showAccountPage(offered)
+        XCTAssertTrue(store.accountConnected?.finished == true)
+    }
+
     private func send(_ bridge: RuntimeBridge, _ interaction: [String: Any]) throws {
         let data = try JSONSerialization.data(withJSONObject: ["version": 1, "event": "interaction", "interaction": interaction])
         try bridge.onEnvelope?(JSONDecoder().decode(BridgeEnvelope.self, from: data))
     }
 
-    func testConnectingShowsStepsOnThePageOpensEachPageOnceAndKeepsTheConfirmation() async throws {
+    func testConnectingOffersLocalSignInBesideTheCodeAndKeepsTheConfirmation() async throws {
         let bridge = RuntimeBridge()
         let store = DesktopStore(startRuntime: false, runtimeBridge: bridge, monitorPrerequisites: false)
         store.state = try JSONDecoder().decode(
@@ -34,9 +50,13 @@ final class AccountProgressPresentationTests: XCTestCase {
         try send(bridge, base.merging(["stage": "verify", "url": "https://dns.example.com/check"]) { $1 })
         try send(bridge, signIn)
         try send(bridge, signIn)
-        XCTAssertEqual(opened.map(\.absoluteString), ["https://dns.example.com/check", "https://relay.example.com/sign-in"])
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://dns.example.com/check"])
+        XCTAssertEqual(closed, 1, "The person check must not cover the option to sign in elsewhere")
+        let offered = try XCTUnwrap(store.accountProgress)
         XCTAssertNil(store.interaction, "A browser step is shown on the page, never as a prompt to answer")
 
+        // The renderer exercises the view in both appearances. Make one local choice.
+        var choseLocalSignIn = false
         try await DesktopSnapshotRenderer.render(
             DesktopOnboardingView().environment(store),
             name: "account-progress-sign-in",
@@ -50,11 +70,17 @@ final class AccountProgressPresentationTests: XCTestCase {
             let code = try DesktopAccessibilityDriver.element("account-step-code", in: host)
             XCTAssertEqual(code.accessibilityTextValue() ?? code.accessibilityLabel(), "ABCD-EFGH")
             XCTAssertTrue(try DesktopAccessibilityDriver.element("account-step-copy-code", in: host).isAccessibilityEnabled())
-            XCTAssertTrue(try DesktopAccessibilityDriver.element("account-step-reopen", in: host).isAccessibilityEnabled())
+            XCTAssertTrue(try DesktopAccessibilityDriver.element("account-step-local", in: host).isAccessibilityEnabled())
+            if !choseLocalSignIn {
+                try DesktopAccessibilityDriver.press("account-step-local", in: host)
+                choseLocalSignIn = true
+            }
             XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: host).contains { $0.accessibilityIdentifier() == "connect-account" })
         }
 
-        XCTAssertEqual(closed, 0, "The sign-in sheet stays up while its page is the current step")
+        try send(bridge, signIn)
+        XCTAssertEqual(opened.map(\.absoluteString), ["https://dns.example.com/check", "https://relay.example.com/sign-in"])
+        XCTAssertEqual(closed, 1, "A repeat of the same step leaves the chosen sheet up")
         try send(bridge, base.merging(["stage": "secureAddress", "step": "certificate"]) { $1 })
         try await DesktopSnapshotRenderer.render(
             DesktopOnboardingView().environment(store),
@@ -66,7 +92,8 @@ final class AccountProgressPresentationTests: XCTestCase {
             XCTAssertTrue(message.contains("a few minutes"), message)
         }
         try send(bridge, base.merging(["stage": "secureAddress", "step": "tunnel"]) { $1 })
-        XCTAssertEqual(closed, 1, "Moving past the page closes the sign-in sheet")
+        XCTAssertEqual(closed, 2, "Moving past the page closes the sign-in sheet")
+        store.showAccountPage(offered)
         XCTAssertEqual(store.accountProgress?.steps.map(\.state), [.done, .done, .current, .upcoming])
         try send(bridge, base.merging(["stage": "done", "existingAccount": true]) { $1 })
         try send(bridge, ["id": "connect-1", "kind": "ended"])

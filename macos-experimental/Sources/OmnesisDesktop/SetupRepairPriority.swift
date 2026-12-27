@@ -89,7 +89,8 @@ enum DesktopSetupRepair: Equatable {
             return store.sourceConnections == .needsAction
                 ? "A source needs you" : "Checking your sources…"
         case .devices:
-            return store.sourcesLoaded ? "This Mac needs to reconnect" : "Checking this Mac…"
+            if !store.sourcesLoaded || (store.awaitingCollectorIdentity && !store.collectorPairingDelayed) { return "Checking this Mac…" }
+            return "This Mac needs to reconnect"
         }
     }
 }

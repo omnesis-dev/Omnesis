@@ -67,7 +67,19 @@ struct DesktopSetupReadinessView: View {
             connectionFailure
         } else if store.state.usesLibraryOnly {
             DesktopChecklistRow(kind: .off, title: "This Mac doesn’t collect", detail: "Your other computers collect for your library.")
-        } else if !store.sourcesLoaded || (!store.sources.isEmpty && store.api?.connection.collectorDeviceId == nil) {
+        } else if store.awaitingCollectorIdentity, store.collectorPairingDelayed, store.sourcesLoaded {
+            DesktopChecklistRow(
+                kind: .attention, title: "This Mac needs to reconnect",
+                detail: "Your library is open. Omnesis keeps trying to connect this Mac for collection."
+            ) {
+                Button("Check Again") { store.command("status") }
+                    .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .devices))
+                    .disabled(store.busy)
+                    .accessibilityIdentifier("setup-check-collector")
+            }
+        } else if store.awaitingCollectorIdentity {
+            DesktopChecklistRow(kind: .working, title: "Connecting this Mac to collect…")
+        } else if !store.sourcesLoaded {
             DesktopChecklistRow(kind: .working, title: "Checking your sources…")
         } else if store.localCollectionSources.isEmpty {
             DesktopChecklistRow(kind: .ready, title: "No permissions needed yet")

@@ -1,0 +1,8 @@
+{
+  "journeys": ["away/account"],
+  "notNeeded": {
+    "portal": "The portal and phone account screens already offer signing in elsewhere, and the shared desktop opens a browser alongside the code. Only the Mac system sign-in sheet asks for permission over the code.",
+    "phones": "The portal and phone account screens already offer signing in elsewhere, and the shared desktop opens a browser alongside the code. Only the Mac system sign-in sheet asks for permission over the code.",
+    "linux-windows": "The portal and phone account screens already offer signing in elsewhere, and the shared desktop opens a browser alongside the code. Only the Mac system sign-in sheet asks for permission over the code."
+  }
+}

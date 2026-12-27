@@ -62,7 +62,7 @@ final class DesktopStatusMenuTests: XCTestCase {
         let startup = DesktopAutomaticStartup(read: { probe.startup }, register: {})
         let store = DesktopStore(startRuntime: false, automaticStartup: startup, nativeOwnerVerified: true, monitorPrerequisites: false)
         store.state = try JSONDecoder().decode(DesktopState.self, from: Data(
-            #"{"phase":"ready","mode":"joined","encrypted":true,"installationId":"desktop-0000000000000001","connection":{"url":"https://status.example.test","token":"invented-menu-token"}}"#
+            #"{"phase":"ready","mode":"joined","collecting":false,"encrypted":true,"installationId":"desktop-0000000000000001","connection":{"url":"https://status.example.test","token":"invented-menu-token"}}"#
                 .utf8
         ))
         let configuration = URLSessionConfiguration.ephemeral

@@ -122,13 +122,20 @@ public struct DesktopAccountProgress: Equatable, Sendable {
         }
     }
 
+    public var offersOtherDevice: Bool {
+        if case .signIn(_, .some, .some) = stage { return true }
+        return false
+    }
+
     /// What is happening in the current step, in plain words.
     public var detail: String {
         switch stage {
         case .starting:
-            "Opening the sign-in window…"
+            "Getting sign-in ready…"
         case .verify:
             "A short check in the sign-in window confirms a person is connecting. Omnesis moves on by itself when it’s done."
+        case .signIn where offersOtherDevice:
+            "Continue on this Mac or use the code below on another device. Omnesis continues automatically when you’re done."
         case .signIn:
             switch intent {
             case .create:
