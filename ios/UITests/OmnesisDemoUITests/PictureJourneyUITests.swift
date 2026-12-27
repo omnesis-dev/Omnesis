@@ -47,7 +47,7 @@ final class PictureJourneyUITests: JourneyUITestCase {
         question.buttons["Send copies and use"].tap()
         expect("0 of 3 pictures searchable")
         try stage.holdEmbedding(false)
-        expect("3 pictures searchable")
+        expectAll("3 pictures searchable")
     }
 
     func test2DescriptionsCountUpAndTheOneThatFailedIsTriedAgain() throws {
@@ -64,10 +64,10 @@ final class PictureJourneyUITests: JourneyUITestCase {
         expect("1 of 3 pictures described")
         try stage.describe()
         expect("The model could not describe 1 picture.", within: 60)
-        expect("2 pictures described")
+        expectAll("2 pictures described")
         let retry = app.buttons["models.retryFailedDescriptions"]
         press(retry, "Try these again")
-        expect("3 pictures described")
+        expectAll("3 pictures described")
         XCTAssertTrue(retry.waitForNonExistence(timeout: 10), "Try these again stayed after nothing was left to try")
 
         try stage.describe(1)
@@ -83,7 +83,7 @@ final class PictureJourneyUITests: JourneyUITestCase {
         expect("Describing again: 1 of 3 done")
         expect("Each picture keeps its earlier description until the new one is written.")
         try stage.describe()
-        expect("3 pictures described")
+        expectAll("3 pictures described")
     }
 
     func test3OlderPicturesAreIncludedStoppedAndTriedAgain() {
@@ -91,12 +91,12 @@ final class PictureJourneyUITests: JourneyUITestCase {
         press(app.buttons["Include older pictures, \(Self.album)"], "Include older pictures")
         expect("1 picture checked, 1 added")
         press(app.buttons["Stop, \(Self.album)"], "Stop")
-        expect("4 pictures described")
+        expectAll("4 pictures described")
         press(app.buttons["Include older pictures, \(Self.album)"], "Include older pictures after a stop")
         expect("1 picture could not be fetched.")
         expect("Done. 1 picture added.")
         press(app.buttons["Try again, \(Self.album)"], "Try again")
-        expect("6 pictures described")
+        expectAll("6 pictures described")
         XCTAssertFalse(app.buttons["Try again, \(Self.album)"].exists, "a source with nothing left offers another try")
 
         let include = app.buttons["Include older pictures, \(Self.scans)"]
@@ -225,6 +225,13 @@ final class PictureJourneyUITests: JourneyUITestCase {
         let shown = element(containing: text)
         if !shown.waitForExistence(timeout: timeout / 2) { reach(shown) }
         XCTAssertTrue(shown.waitForExistence(timeout: timeout / 2), "“\(text)” is nowhere on the page", file: file, line: line)
+    }
+
+    /// The headline once nothing is left to do: "3 pictures described", never "1 of 3 pictures described".
+    private func expectAll(_ headline: String, file: StaticString = #filePath, line: UInt = #line) {
+        let shown = app.staticTexts[headline]
+        if !shown.waitForExistence(timeout: 15) { reach(shown) }
+        XCTAssertTrue(shown.waitForExistence(timeout: 15), "“\(headline)” is nowhere on the page", file: file, line: line)
     }
 
     private func reach(_ element: XCUIElement) {

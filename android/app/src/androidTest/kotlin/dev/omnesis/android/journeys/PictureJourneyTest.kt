@@ -68,7 +68,7 @@ class PictureJourneyTest : JourneyTest() {
         inDialog("Send copies and use")
         shows("0 of 3 pictures searchable")
         stage.holdEmbedding(false)
-        shows("3 pictures searchable")
+        showsAll("3 pictures searchable")
     }
 
     @Test
@@ -84,9 +84,9 @@ class PictureJourneyTest : JourneyTest() {
         shows("1 of 3 pictures described")
         stage.describe()
         shows("The model could not describe 1 picture.", timeoutMs = 60_000)
-        shows("2 pictures described")
+        showsAll("2 pictures described")
         tapNode(hasText("Try these again"))
-        shows("3 pictures described")
+        showsAll("3 pictures described")
         goes("Try these again")
 
         stage.describe(1)
@@ -100,7 +100,7 @@ class PictureJourneyTest : JourneyTest() {
         shows("Describing again: 1 of 3 done")
         shows("Each picture keeps its earlier description until the new one is written.")
         stage.describe()
-        shows("3 pictures described")
+        showsAll("3 pictures described")
     }
 
     @Test
@@ -109,12 +109,12 @@ class PictureJourneyTest : JourneyTest() {
         tapNode(inRow(ALBUM_ROW, "Include older pictures"))
         shows("1 picture checked, 1 added")
         tapNode(inRow(ALBUM_ROW, "Stop"))
-        shows("4 pictures described")
+        showsAll("4 pictures described")
         tapNode(inRow(ALBUM_ROW, "Include older pictures"))
         shows("1 picture could not be fetched.")
         shows("Done. 1 picture added.")
         tapNode(inRow(ALBUM_ROW, "Try again"))
-        shows("6 pictures described")
+        showsAll("6 pictures described")
         assertFalse("a source with nothing left offers another try", onScreen(inRow(ALBUM_ROW, "Try again")))
 
         tapNode(inRow(SCANS_ROW, "Include older pictures"))
@@ -219,10 +219,15 @@ class PictureJourneyTest : JourneyTest() {
     private fun shows(text: String, timeoutMs: Long = STEP_TIMEOUT_MS) =
         waitFor(hasText(text, substring = true), "“$text” never appeared", timeoutMs)
 
+    /** The headline once nothing is left to do: "3 pictures described", never "1 of 3 pictures described". */
+    private fun showsAll(headline: String) = waitFor(hasText(headline), "“$headline” never appeared", STEP_TIMEOUT_MS)
+
     private fun goes(text: String) =
         waitUntil(STEP_TIMEOUT_MS, { "“$text” stayed" }) { !onScreen(hasText(text, substring = true)) }
 
-    private fun inDialog(button: String) = tapNode(hasText(button) and hasClickAction() and hasAnyAncestor(isDialog() or isPopup()))
+    /** The page behind a question is a sheet, a dialog too, and may hold a disabled button of the same name. */
+    private fun inDialog(button: String) =
+        tapNode(hasText(button) and hasClickAction() and isEnabled() and hasAnyAncestor(isDialog() or isPopup()))
 
     private fun inRow(row: String, button: String): SemanticsMatcher = hasText(button) and hasClickAction() and hasAnyAncestor(hasTestTag(row))
 
