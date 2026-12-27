@@ -30,11 +30,19 @@ extension DesktopStore {
     /// opens. Anything that needs the person (a question, a failure, a sign-in, a stopped or
     /// moved library) shows the setup screens as on a first launch.
     var showsStartingScreen: Bool {
-        guard setupMemory.completed, !state.canOpenLibrary else { return false }
-        guard failure == nil, interaction == nil, accountProgress == nil, setupProgress == nil,
-              state.pending == nil, state.pendingSignIn == nil, backgroundStartupBlock == nil,
-              !startupRepairRequired, !presentSettings, !startupCancelled
+        guard !state.canOpenLibrary, failure == nil, interaction == nil, accountProgress == nil, setupProgress == nil,
+              state.pending == nil, state.pendingSignIn == nil, !startupRepairRequired, !presentSettings, !startupCancelled
         else { return false }
+        // A failed native launch invalidates the store before any library reports.
+        // Keep Retry on local startup until the authenticated service answers.
+        if !stateReported, state.phase == .waiting, state.retired != true {
+            switch backgroundStartupBlock {
+            case .ownerMismatch, .originRequired, .signedBuildRequired: return false
+            case .approvalRequired, .helperUnavailable, .unverifiedHelper: return launchingRuntime
+            case nil: return true
+            }
+        }
+        guard setupMemory.completed, backgroundStartupBlock == nil else { return false }
         guard stateReported else { return true }
         switch state.phase {
         case .ready: return state.retired != true

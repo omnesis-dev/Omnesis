@@ -285,6 +285,15 @@ exact verified helper before starting and checking its replacement. Ordinary
 status, start and restart operations never perform an implicit rebind, and a
 missing or unauthenticated helper is not evidence authorizing replacement.
 
+A manual Finder replacement can invalidate peer verification before HELLO.
+On this failure a running helper checks its own executable at its original
+canonical path. If a different regular executable occupies it, the helper
+requests its own normal shutdown and drains its child. It never dispatches
+the refused request. The app can wait for the exact opened helper to exit,
+then open the installed helper once and repeat all identity, signature and
+ownership checks. A live unverified process is never sent a termination signal.
+An older helper without this self-check can require a logout and login.
+
 The runtime code epoch and the watched installed application are separate identities.
 Normal replacement follows the actual signed Main application's process ancestry;
 retained rollback code preserves the prior helper's verified application object
