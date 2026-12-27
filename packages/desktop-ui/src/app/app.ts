@@ -317,6 +317,8 @@ export class App {
       else this.#return(library);
       return;
     }
+    // Set up again after a removal, the same library decides it anew.
+    this.#installation = undefined;
     this.#asking();
   }
 
