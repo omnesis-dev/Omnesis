@@ -46,9 +46,13 @@ afterEach(async () => {
   rmSync(folder, { recursive: true });
 });
 
-async function open(): Promise<{ app: App; ui: TestApplication }> {
+async function open(
+  ids: { deviceId?: string; collectorDeviceId?: string | undefined } = {
+    collectorDeviceId: "here",
+  },
+): Promise<{ app: App; ui: TestApplication }> {
   const harness = await openTestApp(
-    { ...readyState, connection: { ...readyState.connection!, collectorDeviceId: "here" } },
+    { ...readyState, connection: { ...readyState.connection!, ...ids } },
     { timeZone: "Asia/Kolkata" },
   );
   opened = harness.app;
@@ -283,6 +287,19 @@ describe("speaking a note", () => {
 });
 
 describe("notes told before", () => {
+  it("knows its own notes on a computer that only uses the library", async () => {
+    library.on(
+      "GET",
+      "/notes/history",
+      page([note("n1", { surface: "linux-app", deviceId: "desk" })]),
+    );
+    const { ui } = await open({ deviceId: "desk", collectorDeviceId: undefined });
+    expect(textOf(ui, "n1")).toContain("This computer");
+    await ui.act("notes-composer", "change", "Order more potting soil");
+    await ui.act("notes-save");
+    expect(library.to("POST", "/notes")[0]!.body).toMatchObject({ deviceId: "desk" });
+  });
+
   it("groups them by day with what Omnesis did and where they came from", async () => {
     library.on(
       "GET",

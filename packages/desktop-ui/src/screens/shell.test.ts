@@ -9,6 +9,7 @@ import { openTestApp, type TestApplication } from "../testing/harness.js";
 import { readyState } from "../testing/library-stub.js";
 import { StubApprovals } from "../testing/approvals-stub.js";
 import { pass, stopClock } from "../testing/timers.js";
+import { auditScreen } from "./assistants/index.js";
 import type { App, AppOptions } from "../app/app.js";
 import type { LifecycleState } from "../app/lifecycle.js";
 
@@ -387,7 +388,13 @@ describe("what waits for the owner", () => {
     expect(ui.page.name).toBe("connection-request");
     expect(ui.get("sidebar-approvals").props.selected).toBe(true);
     expect(ui.get("sidebar-place-ask").props.selected).toBe(false);
+    // From a page opened there, the row still says where the owner is, and leads back.
+    app.nav.push(auditScreen(app));
+    await ui.settle();
+    expect(ui.get("sidebar-approvals").props.selected).toBe(true);
+    expect(ui.get("sidebar-place-ask").props.selected).toBe(false);
     await ui.act("sidebar-approvals");
+    expect(ui.page.name).toBe("connection-request");
     expect(app.nav.stack).toHaveLength(2);
   });
 

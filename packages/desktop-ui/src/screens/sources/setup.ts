@@ -425,7 +425,7 @@ export class SourceSetupScreen extends Screen {
           title: this.#target?.purpose === "signIn" ? "Cancel Sign-In" : "Cancel",
           onActivate: () => this.#app.nav.leave(this),
         }),
-        !this.#target &&
+        (this.#target ? this.#target.purpose !== "signIn" && entered : true) &&
           ui.button({
             name: "source-setup-form",
             title: entered ? "Change What You Entered" : "Start Over",

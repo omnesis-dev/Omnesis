@@ -232,6 +232,8 @@ describe("the page of a source", () => {
     await ui.act("source-move-confirm");
     expect(ui.get("source-auth-attention").props.message).toContain("the same path as before");
     expect(library.to("PATCH", PATH)).toEqual([]);
+    await ui.act("source-setup-form");
+    expect(ui.get("source-param-folder").props.value).toBe("/srv/notes");
   });
 
   it("says that a paused source stays paused before it moves", async () => {
@@ -309,6 +311,10 @@ describe("the page of a source", () => {
     expect(ui.get("source-settings-problem").props.title).toContain("on Studio");
     const row = `source-settings-computer-${THERE}`;
     expect(ui.get(row).props.status).toMatchObject({ label: "Needs attention" });
+    const says = (name: string): unknown =>
+      (ui.get(name).props.menu as { title: string }[]).map(({ title }) => title.split(" ").at(-1));
+    expect(says(row)).toEqual(["There…", "There…"]);
+    expect(says(`source-settings-computer-${HERE}`)).toEqual(["Here…", "Here…"]);
     await ui.act(row, "menu", "again");
     await ui.act("source-read-again", "choose", "in-place");
     expect(library.to("POST", `${PATH}/resync`)[0]!.body).toEqual({

@@ -247,6 +247,7 @@
   },
   "ignore": [
     "website/**",
+    "signin-page/public/**",
     ".claude/**",
     "integrations/**",
     "extension/scripts/test-manifest.d.mts",

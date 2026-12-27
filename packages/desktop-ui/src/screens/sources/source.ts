@@ -15,7 +15,14 @@ import {
   sourceStatus,
   spokenNotices,
 } from "./health.js";
-import { accountLabel, deviceInSentence, deviceName, sourceIcon, sourceName } from "./identity.js";
+import {
+  accountLabel,
+  deviceInSentence,
+  deviceName,
+  hereOrThere,
+  sourceIcon,
+  sourceName,
+} from "./identity.js";
 import { chooseInMenu, joinSource } from "./menu.js";
 import { collectedBy, problemCard, problemGroups } from "./problems.js";
 import { RecentItems } from "./recent.js";
@@ -379,12 +386,17 @@ export class SourceScreen extends Screen {
     const app = this.#app;
     const report = known.find(({ deviceId }) => deviceId === id);
     const several = policy.members.length > 1;
+    const here = hereOrThere(app, id) === "here";
     const menu: (MenuItem | false)[] = [
       several &&
-        policy.canReadAgain && { id: "again", title: "Read Again There…", symbol: "history" },
+        policy.canReadAgain && {
+          id: "again",
+          title: here ? "Read Again Here…" : "Read Again There…",
+          symbol: "history",
+        },
       policy.detachable.includes(id) && {
         id: "detach",
-        title: "Stop Collecting There…",
+        title: here ? "Stop Collecting Here…" : "Stop Collecting There…",
         symbol: "disconnect",
         destructive: true,
       },

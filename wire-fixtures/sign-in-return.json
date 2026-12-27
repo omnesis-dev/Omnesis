@@ -1,0 +1,48 @@
+{
+  "description": "How an application on the browser's own device catches the redirect that ends a sign-in. Every client implementation runs these.",
+  "plans": [
+    { "name": "localhost redirect", "url": "https://accounts.example.com/authorize?client_id=x&redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Foauth2callback&state=s-1", "plan": { "host": "localhost", "port": 3000, "path": "/oauth2callback", "state": "s-1" } },
+    { "name": "IPv4 loopback redirect", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2Fcallback&state=s-1", "plan": { "host": "127.0.0.1", "port": 49152, "path": "/callback", "state": "s-1" } },
+    { "name": "IPv6 loopback redirect", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2F%5B%3A%3A1%5D%3A3000%2Fcb&state=s-1", "plan": { "host": "[::1]", "port": 3000, "path": "/cb", "state": "s-1" } },
+    { "name": "redirect to a gateway", "url": "https://accounts.example.com/authorize?redirect_uri=https%3A%2F%2Fomnesis.example.com%2Foauth%2Fcallback&state=s-1", "plan": null },
+    { "name": "host that only starts like localhost", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2Flocalhost.example.com%3A3000%2Fcb&state=s-1", "plan": null },
+    { "name": "https on localhost", "url": "https://accounts.example.com/authorize?redirect_uri=https%3A%2F%2Flocalhost%3A3000%2Fcb&state=s-1", "plan": null },
+    { "name": "no port", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2Flocalhost%2Fcb&state=s-1", "plan": null },
+    { "name": "system port", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A443%2Fcb&state=s-1", "plan": null },
+    { "name": "credentials in the redirect", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2Fa%3Ab%40localhost%3A3000%2Fcb&state=s-1", "plan": null },
+    { "name": "no state", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb", "plan": null },
+    { "name": "empty state", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&state=", "plan": null },
+    { "name": "repeated state", "url": "https://accounts.example.com/authorize?redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&state=s-1&state=s-2", "plan": null },
+    { "name": "sign-in page on the collector's own computer", "url": "http://127.0.0.1:23373/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A49152%2Fcallback&state=s-1", "plan": null },
+    { "name": "not a web page", "url": "javascript:alert(1)?redirect_uri=http%3A%2F%2Flocalhost%3A3000%2Fcb&state=s-1", "plan": null },
+    { "name": "no redirect", "url": "https://accounts.example.com/authorize?state=s-1", "plan": null }
+  ],
+  "returns": {
+    "plan": { "host": "localhost", "port": 3000, "path": "/oauth2callback", "state": "s-1" },
+    "requests": [
+      { "name": "code", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?code=abc&state=s-1", "result": { "kind": "code", "code": "abc" } },
+      { "name": "percent-encoded code with scope", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?state=s-1&code=4%2F0Ab%2Bc&scope=read%20write", "result": { "kind": "code", "code": "4/0Ab+c", "scope": "read write" } },
+      { "name": "plus is a space", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?code=abc&state=s-1&scope=read+write", "result": { "kind": "code", "code": "abc", "scope": "read write" } },
+      { "name": "upper-case host", "method": "GET", "host": "LOCALHOST:3000", "target": "/oauth2callback?code=abc&state=s-1", "result": { "kind": "code", "code": "abc" } },
+      { "name": "refused by the person", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?error=access_denied&state=s-1", "result": { "kind": "refused", "denied": true } },
+      { "name": "refused by the provider", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?error=invalid_scope&state=s-1", "result": { "kind": "refused", "denied": false } },
+      { "name": "another sign-in's state", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?code=abc&state=other", "result": { "kind": "ignored" } },
+      { "name": "refusal without the state", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?error=access_denied", "result": { "kind": "ignored" } },
+      { "name": "repeated state", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?code=abc&state=s-1&state=s-1", "result": { "kind": "ignored" } },
+      { "name": "repeated code", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?code=abc&code=def&state=s-1", "result": { "kind": "ignored" } },
+      { "name": "no code", "method": "GET", "host": "localhost:3000", "target": "/oauth2callback?state=s-1", "result": { "kind": "ignored" } },
+      { "name": "another path", "method": "GET", "host": "localhost:3000", "target": "/favicon.ico", "result": { "kind": "ignored" } },
+      { "name": "another method", "method": "POST", "host": "localhost:3000", "target": "/oauth2callback?code=abc&state=s-1", "result": { "kind": "ignored" } },
+      { "name": "a website that resolves to this computer", "method": "GET", "host": "attacker.example.com:3000", "target": "/oauth2callback?code=abc&state=s-1", "result": { "kind": "ignored" } },
+      { "name": "no host", "method": "GET", "host": null, "target": "/oauth2callback?code=abc&state=s-1", "result": { "kind": "ignored" } }
+    ]
+  },
+  "starts": [
+    { "name": "gateway", "page": "https://signin.example.com/return", "url": "https://accounts.example.com/authorize?state=s-1&a=b", "to": "https://192.0.2.10:7600", "start": "https://signin.example.com/start#to=https%3A%2F%2F192.0.2.10%3A7600&next=https%3A%2F%2Faccounts.example.com%2Fauthorize%3Fstate%3Ds-1%26a%3Db" },
+    { "name": "application", "page": "https://signin.example.com/return", "url": "https://accounts.example.com/authorize?state=s-1", "to": "app", "start": "https://signin.example.com/start#to=app&next=https%3A%2F%2Faccounts.example.com%2Fauthorize%3Fstate%3Ds-1" },
+    { "name": "page served without https", "page": "http://signin.example.com/return", "url": "https://accounts.example.com/authorize?state=s-1", "to": "app", "start": null },
+    { "name": "not a return page", "page": "https://signin.example.com/", "url": "https://accounts.example.com/authorize?state=s-1", "to": "app", "start": null },
+    { "name": "gateway reached without https", "page": "https://signin.example.com/return", "url": "https://accounts.example.com/authorize?state=s-1", "to": "http://192.0.2.10:7600", "start": null },
+    { "name": "gateway address with a path", "page": "https://signin.example.com/return", "url": "https://accounts.example.com/authorize?state=s-1", "to": "https://192.0.2.10:7600/portal", "start": null }
+  ]
+}
