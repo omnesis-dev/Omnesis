@@ -316,6 +316,11 @@ Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates
 with verified recovery copies still support explicit rollback.
+
+If Omnesis cannot verify its background service after a manual replacement,
+an earlier helper may still be running. Save your work, log out of macOS,
+then sign back in and open Omnesis.
+
 Updates offers an explicit preview and confirmation to remove older application code. Cleanup keeps the
 current and active versions, pending recovery/update versions, uncertain launch
 reservations and one previous verified application. Kernel-held usage leases
