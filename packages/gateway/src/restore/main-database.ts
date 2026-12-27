@@ -14,6 +14,8 @@ import {
 import { runSchemaSetup } from "../data/schema.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { LATEST_SCHEMA_VERSION, runMigrations } from "../data/migrations.js";
+import { seedSourceStats } from "../data/repositories/DocumentRepository.js";
+import { endOpenAnswerTasks } from "../privacy/store-mutations.js";
 import { desktopRestoreReviewedTables, desktopRestoreTablePolicy } from "./authority-policy.js";
 
 import { reconcileRestoredRetirements } from "./retirement.js";
@@ -229,6 +231,15 @@ export function reconcileRestoredMainDatabase(
           // Rebuild local epoch seeds and invalidate imported conversation seals with
           // trusted revision/invalidation triggers active; no foreign proof is reused.
           runPostMigrationSchemaSetup(db);
+          // What reads the library's size right after the restore must find all of it.
+          seedSourceStats(db);
+          // An answer still open was drafted from the library being replaced.
+          endOpenAnswerTasks(db, reviewTime);
+          // A kept firing may cite a document the backup does not hold. Its delete
+          // guard blocks that firing, as it does for any deleted document.
+          output.exec(
+            "DELETE FROM subscription_firing_evidence WHERE document_id NOT IN (SELECT id FROM documents)",
+          );
           const foreignKeys = output.pragma("foreign_key_check");
           if (
             !Array.isArray(foreignKeys) ||
@@ -256,9 +267,10 @@ export function reconcileRestoredMainDatabase(
       throw new Error("The restored database was not protected");
     completed = true;
     return restored;
-  } catch {
+  } catch (cause) {
     throw new Error(
       "The backup data could not be reconciled with this installation's library authority",
+      { cause },
     );
   } finally {
     output?.close();

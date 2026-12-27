@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { connect } from "node:net";
 import { App, type AppOptions } from "../app/app.js";
 import {
   LifecycleError,
+  type LibraryConnection,
   type LibraryLocation,
   type Lifecycle,
   type LifecycleInteraction,
@@ -11,6 +13,7 @@ import {
 } from "../app/lifecycle.js";
 import { UiRuntime } from "../runtime/runtime.js";
 import { nodes, type NodeDefinition, type NodeKind } from "../protocol/nodes.js";
+import type { Duplex } from "node:stream";
 import type { Hello, HostCallName } from "../protocol/host.js";
 import type { JsonObject, PatchOperation, ToApplication } from "../protocol/messages.js";
 
@@ -53,6 +56,12 @@ export class FakeLifecycle implements Lifecycle {
     return Promise.resolve(this.place);
   }
 
+  /** Reaches a library that answers in the clear on this computer, as every library of a test does. */
+  reach(connection: LibraryConnection): Promise<Duplex> {
+    const { hostname, port } = new URL(connection.capture?.url ?? connection.url);
+    return Promise.resolve(connect(Number(port), hostname));
+  }
+
   close(): Promise<void> {
     return Promise.resolve();
   }
@@ -68,6 +77,9 @@ export interface ShownNode {
   readonly slots: Map<string, ShownNode[]>;
 }
 
+/** Told each time an application a test draws comes to rest. */
+export const onSettled = new Set<(application: TestApplication) => void>();
+
 /** Applies patches as an application does and acts on the result as its owner would. */
 export class TestApplication {
   readonly #nodes = new Map<number, ShownNode>();
@@ -75,6 +87,8 @@ export class TestApplication {
   /** Results of host calls by name; a missing one returns nothing, an error refuses the call. */
   readonly results = new Map<HostCallName, unknown>();
   readonly errors: unknown[] = [];
+  /** The images the interface sent, by the identifier they are drawn by. */
+  readonly assets = new Map<string, { readonly mime: string; readonly data: string }>();
   /** Every change sent to the window, for checks of how much work one takes. */
   readonly operations: PatchOperation[] = [];
   readonly runtime: UiRuntime;
@@ -94,6 +108,12 @@ export class TestApplication {
   async settle(): Promise<void> {
     for (let turn = 0; turn < 5; turn++) await new Promise((resolve) => setImmediate(resolve));
     if (this.errors.length > 0) throw this.errors[0];
+    for (const listener of onSettled) listener(this);
+  }
+
+  /** The window with everything in it, once there is one. */
+  get root(): ShownNode | undefined {
+    return this.#root;
   }
 
   all(): ShownNode[] {
@@ -150,6 +170,8 @@ export class TestApplication {
     if (message.type === "patch") {
       this.operations.push(...message.operations);
       for (const operation of message.operations) this.#apply(operation);
+    } else if (message.type === "asset") {
+      this.assets.set(message.id, { mime: message.mime, data: message.data });
     } else if (message.type === "host") {
       this.calls.push({ method: message.method, params: message.params });
       const { method, call } = message;

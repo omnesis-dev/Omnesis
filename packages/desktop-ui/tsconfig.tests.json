@@ -7,6 +7,12 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["src/**/*.test.ts", "src/**/*.d.ts", "scripts/**/*.ts", "journeys/**/*.ts"],
-  "exclude": []
+  "include": [
+    "src/**/*.test.ts",
+    "src/**/*.d.ts",
+    "scripts/**/*.ts",
+    "journeys/**/*.ts",
+    "scenes/*.ts"
+  ],
+  "exclude": ["scenes/vitest.config.ts"]
 }

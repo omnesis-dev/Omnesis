@@ -52,7 +52,8 @@ internal sealed class LandingGround : IDisposable
         float fromMark = new Vector2((across - 0.5f) * width, (down - 0.42f) * height).Length() / HaloRadius;
         color = Vector3.Lerp(color, Of(Palette.LandingHalo), Between(fromMark, [(0, 0.34f), (0.34f, 0.1f), (0.62f, 0.018f), (1, 0)]));
         float fromMiddle = new Vector2(across - 0.5f, down - 0.5f).Length();
-        return Vector3.Lerp(color, Of(Palette.LandingEdge), Between(fromMiddle, [(0.3744f, 0), (0.78f, 0.55f)]));
+        // On white, corners as deep as the dark theme's would make the whole page look grey.
+        return Vector3.Lerp(color, Of(Palette.LandingEdge), Between(fromMiddle, [(0.3744f, 0), (0.78f, dark ? 0.55f : 0.2f)]));
 
         Vector3 Of(PaletteColor shade)
         {

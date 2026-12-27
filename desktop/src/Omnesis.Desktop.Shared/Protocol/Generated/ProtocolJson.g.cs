@@ -24,6 +24,7 @@ namespace Omnesis.Desktop.Shared.Protocol;
 [JsonSerializable(typeof(Status))]
 [JsonSerializable(typeof(StatusKind))]
 [JsonSerializable(typeof(Icon))]
+[JsonSerializable(typeof(IconTint))]
 [JsonSerializable(typeof(PageWidth))]
 [JsonSerializable(typeof(DialogSize))]
 [JsonSerializable(typeof(AlertAction))]

@@ -144,6 +144,7 @@ beforeEach(() => {
   originalDocument = globalThis.document;
   originalWindow = globalThis.window;
   const parsed = parseHTML("<html><body><main id='root'></main></body></html>");
+  Object.assign(parsed.window, { location: { origin: "https://omnesis.example.com" } });
   Object.assign(globalThis, { document: parsed.document, window: parsed.window });
   vi.stubGlobal("EventSource", FakeEventSource);
   vi.stubGlobal("history", { back: vi.fn() });

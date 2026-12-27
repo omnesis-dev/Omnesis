@@ -3,7 +3,7 @@
 
 import * as http from "node:http";
 import * as https from "node:https";
-import { isLoopback, type LibraryConnection } from "../app/lifecycle.js";
+import { isLoopback, type LibraryConnection, type Lifecycle } from "../app/lifecycle.js";
 import type { z } from "zod";
 
 export class LibraryRefusal extends Error {
@@ -82,15 +82,19 @@ export function query(
  *
  * A computer that joined a library elsewhere reaches it through the lifecycle's own proxy on this
  * computer, which encrypts everything on its way and checks the library's certificate. Only that
- * route, which never leaves the computer, may be plain HTTP.
+ * route, which never leaves the computer, may be plain HTTP. The proxy carries this computer's
+ * credential and no other, so what goes under the owner's session is sent to the library's own
+ * address instead, over a connection the lifecycle has checked.
  */
 export class LibraryApi {
   #connection: LibraryConnection;
   readonly #origin: URL;
   readonly #agent: http.Agent;
+  /** Connects to the library's own address, where that is not the one other requests use. */
+  readonly #ownAddress: http.Agent | undefined;
   readonly #closed = new AbortController();
 
-  constructor(connection: LibraryConnection) {
+  constructor(connection: LibraryConnection, reach?: Lifecycle["reach"]) {
     const origin = new URL(connection.url);
     const proxied = origin.protocol === "http:" && isLoopback(origin.hostname);
     if (origin.protocol !== "https:" && !proxied) {
@@ -107,6 +111,16 @@ export class LibraryApi {
           keepAlive: true,
           ...(connection.certificatePEM ? { ca: connection.certificatePEM } : {}),
         });
+    if (connection.capture && reach) {
+      this.#ownAddress = new http.Agent();
+      this.#ownAddress.createConnection = (_, connected) => {
+        reach(this.#connection, this.#closed.signal).then(
+          (stream) => connected?.(null, stream),
+          (error: Error) => connected?.(error, undefined as never),
+        );
+        return undefined;
+      };
+    }
   }
 
   get connection(): LibraryConnection {
@@ -130,6 +144,7 @@ export class LibraryApi {
   close(): void {
     this.#closed.abort();
     this.#agent.destroy();
+    this.#ownAddress?.destroy();
   }
 
   async json<T extends z.ZodType>(
@@ -211,8 +226,13 @@ export class LibraryApi {
     accept: string,
     options: LibraryRequest,
   ): Promise<http.IncomingMessage> {
-    const url = new URL(path, this.#origin);
-    if (!path.startsWith("/") || url.origin !== this.#origin.origin) {
+    const direct = options.credential === undefined ? undefined : this.#ownAddress;
+    // The connection made for a direct request is encrypted already.
+    const origin = direct
+      ? new URL(this.#connection.capture!.url.replace(/^https:/, "http:"))
+      : this.#origin;
+    const url = new URL(path, origin);
+    if (!path.startsWith("/") || url.origin !== origin.origin) {
       return Promise.reject(new Error("Omnesis received an invalid request path."));
     }
     const binary = options.body instanceof Uint8Array;
@@ -228,7 +248,7 @@ export class LibraryApi {
     ]);
     const settings: https.RequestOptions = {
       method,
-      agent: this.#agent,
+      agent: direct ?? this.#agent,
       signal,
       headers: {
         ...this.#credential(options.credential),

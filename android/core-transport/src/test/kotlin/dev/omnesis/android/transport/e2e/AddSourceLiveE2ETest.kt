@@ -8,6 +8,7 @@ import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.sourcesetup.AddSourceRequest
 import dev.omnesis.android.transport.sourcesetup.SignInRecord
 import dev.omnesis.android.transport.sourcesetup.SignInRequest
+import dev.omnesis.android.transport.sourcesetup.SignInReturnOptions
 import dev.omnesis.android.transport.sourcesetup.SignInStep
 import dev.omnesis.android.transport.sourcesetup.SourceSetupClient
 import kotlinx.coroutines.runBlocking
@@ -38,8 +39,8 @@ class AddSourceLiveE2ETest {
     private suspend fun offer(id: String) = setup.sourceOffers().single { it.id == id }
 
     /** Starts a sign-in and reads it until the computer has asked its question. */
-    private suspend fun signIn(sourceType: String): Pair<String, SignInStep> {
-        val flow = setup.startSignIn(SignInRequest(sourceType = sourceType, deviceId = study))
+    private suspend fun signIn(sourceType: String, returns: SignInReturnOptions = SignInReturnOptions()): Pair<String, SignInStep> {
+        val flow = setup.startSignIn(SignInRequest(sourceType = sourceType, deviceId = study, returns = returns))
         val record = eventually("the question", { setup.signIn(flow) }) { it.pendingChallenge != null }
         return flow to SignInStep.of(record, acceptsAuthCode = offer(sourceType).acceptsAuthCode)
     }
@@ -108,14 +109,14 @@ class AddSourceLiveE2ETest {
 
     @Test
     fun credentialsAreAskedForOnceAndKeptOnTheComputer() = runBlocking<Unit> {
-        val missing = setup.credentialsEntries(study).single()
+        val missing = setup.credentialsEntries(study).single { it.fileKey == "ledger" }
         assertFalse(missing.configured)
         assertEquals(listOf("clientId", "clientSecret"), missing.spec.fields.map { it.name })
         assertTrue(missing.spec.fields.last().secret)
         assertTrue(missing.spec.expanding("https://omnesis.example.com").steps.single().body.contains("https://omnesis.example.com/oauth/callback"))
         setup.saveCredentials("ledger", study, mapOf("clientId" to "fictional", "clientSecret" to "fictional"))
-        assertTrue(setup.credentialsEntries(study).single().configured)
-        assertFalse(setup.credentialsEntries(hall).single().configured)
+        assertTrue(setup.credentialsEntries(study).single { it.fileKey == "ledger" }.configured)
+        assertFalse(setup.credentialsEntries(hall).single { it.fileKey == "ledger" }.configured)
     }
 
     @Test
@@ -129,6 +130,19 @@ class AddSourceLiveE2ETest {
         setup.sendSignInCode(flow, "fictional-code")
         finished(flow)
         Unit
+    }
+
+    @Test
+    fun anotherWayIsTakenWhenItIsAskedFor() = runBlocking<Unit> {
+        val (caught, first) = signIn("example-files")
+        val page = first as SignInStep.Page
+        assertNull(page.signInPage)
+        val skip = checkNotNull(page.otherWay)
+        setup.cancelSignIn(caught)
+
+        val (flow, second) = signIn("example-files", SignInReturnOptions(skip = skip))
+        assertTrue(checkNotNull((second as SignInStep.Page).signInPage).endsWith("/return"))
+        setup.cancelSignIn(flow)
     }
 
     @Test

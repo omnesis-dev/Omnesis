@@ -83,6 +83,7 @@ export class PeopleScreen extends Screen {
     return ui.page(
       {
         title: "People",
+        width: "wide",
         subtitle: this.#subtitle,
         onReachEnd: () => void list.more(),
         actions: ui.menuButton({

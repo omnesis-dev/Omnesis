@@ -469,4 +469,18 @@ export const fr: ExtensionCatalog = {
     "Impossible de vérifier les notes non envoyées. Réessayez de désappairer.",
   "chrome.notes.unpairConfirm":
     "Désappairer supprime les brouillons, modifications non enregistrées et notes non envoyées de ce navigateur. Les notes enregistrées restent dans Omnesis. Désappairer ?",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "Fin de la connexion…",
+  "chrome.signIn.finishingDetail": "Omnesis connecte votre compte.",
+  "chrome.signIn.slow": "Revenez à Omnesis",
+  "chrome.signIn.slowDetail":
+    "La connexion a été transmise. L’onglet Omnesis en montre le résultat.",
+  "chrome.signIn.done": "Connexion réussie",
+  "chrome.signIn.closeTab": "Vous pouvez fermer cet onglet.",
+  "chrome.signIn.refused": "Connexion refusée",
+  "chrome.signIn.failed": "La connexion n’a pas abouti",
+  "chrome.signIn.retryDetail":
+    "Revenez à l’onglet Omnesis pour réessayer. Vous pouvez fermer cet onglet.",
+  "chrome.signIn.over": "Cette connexion est terminée",
 };

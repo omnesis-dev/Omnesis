@@ -34,6 +34,7 @@ import { PairingQrService } from "./http/services/PairingQrService.js";
 import { mountTailscaleRoutes } from "./http/routes/tailscale.js";
 import { mountRemoteAccessRoutes } from "./http/routes/remote-access.js";
 import { AddressChecks } from "./remote-access/address-check.js";
+import { SignInAddresses } from "./remote-access/sign-in-addresses.js";
 import { HostAccess } from "./remote-access/host-access.js";
 import { HostTailscaleService } from "./remote-access/host-tailscale.js";
 import { RemoteAccessSettingsStore } from "./remote-access/settings.js";
@@ -52,6 +53,7 @@ import { mountLabRoutes } from "./http/routes/lab.js";
 import { strictRoute } from "./http/scope.js";
 import { httpActivityName, withActivity } from "./observability/main-activity.js";
 type Db = Database.Database;
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { isTokenActive, lookupToken, lookupSession } from "./data/repositories/TokenRepository.js";
 import { finishDocumentCascade } from "./absence/document-cascade.js";
@@ -2082,6 +2084,7 @@ export function createServer(
   // Admin block (metrics, devices, tokens, sources core, sync/status,
   // sources/auth, /oauth/callback, /devices/pair).
   const configStore = opts?.configStore;
+  const addressChecks = new AddressChecks();
   mountAdminRoutes(app, {
     managedInstallation,
     db,
@@ -2129,6 +2132,23 @@ export function createServer(
     backgroundJobs: opts?.backgroundJobs,
     pairingTtlMs: opts?.timings?.pairingTtlMs,
     publicBaseUrl: () => opts?.publicAddress?.baseUrl(),
+    ...(mcpAddresses
+      ? {
+          signInAddresses: new SignInAddresses({
+            addresses: mcpAddresses,
+            checks: addressChecks,
+            // A container's port is not the one its host publishes.
+            ownOrigins: () =>
+              opts?.port && !opts.inContainer
+                ? (opts.publiclyTrustedPairingHosts?.() ?? []).map(
+                    (host) => new URL(`https://${host}:${opts.port}`).origin,
+                  )
+                : [],
+          }),
+        }
+      : {}),
+    signInAnywhere: () => labFeatureEnabled(db, "signInAnywhere"),
+    isOnThisComputer: (deviceId) => getDevice(db, deviceId)?.capabilities.hostname === hostname(),
     resolveCollectorDeviceId,
     resolveCollectorDeviceIdForType,
     resolveCollectorDeviceIdForReauth,
@@ -2181,7 +2201,7 @@ export function createServer(
   if (remoteAccessSettings && mcpAddresses) {
     mountRemoteAccessRoutes(app, {
       settings: remoteAccessSettings,
-      checks: new AddressChecks(),
+      checks: addressChecks,
       ...(hostAccess ? { hostAccess } : {}),
       publicAddress: opts?.publicAddress,
       mcpAddresses,

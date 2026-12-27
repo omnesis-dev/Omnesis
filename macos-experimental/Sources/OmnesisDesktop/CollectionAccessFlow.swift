@@ -49,6 +49,8 @@ final class DesktopCollectionAccessFlow {
     private(set) var restarting = false
     private(set) var unresolvedDenial = false
     private(set) var memberAccessProblem = false
+    enum Recovery: Equatable { case idle, waiting, requesting(UUID), failed }
+    private(set) var recovery = Recovery.idle
     private var generation = UUID()
     private var request: Task<Void, Never>?
     private var apiIdentity: ObjectIdentifier?
@@ -93,6 +95,7 @@ final class DesktopCollectionAccessFlow {
         guard self.target != target || apiIdentity != ObjectIdentifier(api) else { return }
         cancel()
         self.target = target
+        recovery = .idle
         initialDeadline = startupWindow > .zero && target.sourceId != nil && target.deviceId == api.connection.collectorDeviceId
             ? ContinuousClock.now.advanced(by: startupWindow) : nil
         waitingForStartup = false
@@ -135,7 +138,9 @@ final class DesktopCollectionAccessFlow {
                 switch result.status {
                 case .readable: state = allowed ? .available : .unsupported
                 case .notRequired: state = allowed ? .notRequired : .unsupported
-                case .denied: state = .denied
+                case .denied:
+                    state = .denied
+                    recovery = .waiting
                 case .unavailable: state = .unavailable
                 case .unsupported: state = .unsupported
                 }
@@ -161,6 +166,25 @@ final class DesktopCollectionAccessFlow {
         await withTaskCancellationHandler(operation: { await pending.value }, onCancel: { pending.cancel() })
     }
 
+    /// Opening the coach on a healthy source must be read-only. A confirmed grant after a
+    /// denial earns one sync request. Only the collector can confirm that it actually ran.
+    func requestRecovery(
+        api: DesktopAPI,
+        retry: Bool = false,
+        sync: @MainActor (DesktopAccessTarget) async throws -> Void
+    ) async {
+        guard let target, target.sourceId != nil, apiIdentity == ObjectIdentifier(api), allowsCollection,
+              recovery == (retry ? .failed : .waiting), !Task.isCancelled else { return }
+        let attempt = Recovery.requesting(UUID())
+        recovery = attempt
+        do {
+            try await sync(target)
+            if recovery == attempt { recovery = .idle }
+        } catch {
+            if recovery == attempt { recovery = .failed }
+        }
+    }
+
     func cancel() {
         generation = UUID()
         request?.cancel()
@@ -180,6 +204,7 @@ final class DesktopCollectionAccessFlow {
     func invalidateSelection() {
         cancel()
         target = nil
+        recovery = .idle
         observation = nil
         verifiedCollection = false
         unresolvedDenial = false
@@ -239,6 +264,7 @@ final class DesktopCollectionAccessFlow {
         if let observed = observation, observed.allowsCollection, let prior = observed.evidenceDate,
            let denial = date.date(from: checkedAt) ?? ISO8601DateFormatter().date(from: checkedAt), denial <= prior { return }
         // A changed digest is a different scope: require a new check, never reuse old approval.
+        recovery = .idle
         let matches = observation?.scopeDigest == scopeDigest
         cancel()
         observation = nil
@@ -249,6 +275,7 @@ final class DesktopCollectionAccessFlow {
     }
 
     func observeSuccessfulCollection() {
+        if memberAccessProblem, allowsCollection { recovery = .idle }
         memberAccessProblem = false
     }
 }

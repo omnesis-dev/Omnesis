@@ -54,6 +54,9 @@ internal sealed class Kit
     /// <summary>Shows the page in front of the sidebar in a narrow window.</summary>
     public Action ShowPage { get; set; } = () => { };
 
+    /// <summary>Goes back from the page to the sidebar in a narrow window.</summary>
+    public Action ShowSidebar { get; set; } = () => { };
+
     /// <summary>The destinations of the sidebar in order, for the Alt+number shortcuts.</summary>
     public List<Action> Destinations { get; } = [];
 
@@ -74,6 +77,21 @@ internal sealed class Kit
             afterPatch.Clear();
             foreach (Action work in due) work();
         }
+
+        KeepKeyboard();
+    }
+
+    /// <summary>
+    /// GTK lets go of the keyboard when the control that had it is disabled or leaves, and shortcuts such as
+    /// going back or closing a dialog then reach nobody. The page or dialog in front takes it instead.
+    /// </summary>
+    private void KeepKeyboard()
+    {
+        if (Window.GetFocus() is not null) return;
+        Gtk.Widget? front = Window.GetVisibleDialog() is { } dialog
+            ? dialog.GetChild()
+            : Pages.FindLast(page => page.Page.GetMapped())?.Page.GetChild();
+        if (front is not null) Focus.Rest(front);
     }
 
     /// <summary>A path for a file that only has to last until the application ends.</summary>

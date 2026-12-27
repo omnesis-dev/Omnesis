@@ -141,6 +141,7 @@ export class Updates extends Model {
   readonly #preferences: Preferences;
   readonly #host: UpdatesHost;
   #update: UpdateState | undefined;
+  #unread: string | undefined;
   #progress: UpdateProgress | undefined;
   #releaseChecked = false;
   #running: UpdateCommand | undefined;
@@ -176,6 +177,11 @@ export class Updates extends Model {
 
   get update(): UpdateState | undefined {
     return this.#update;
+  }
+
+  /** Why nothing is known about updates yet, when asking failed. */
+  get unread(): string | undefined {
+    return this.#unread;
   }
 
   get progress(): UpdateProgress | undefined {
@@ -240,12 +246,28 @@ export class Updates extends Model {
     if (this.#session.busy) return;
     this.#session.dismissFailure();
     this.#unopenedInstaller = undefined;
+    this.#unread = undefined;
     try {
       const { installerPath } = await this.#request(command, confirmation);
       if (installerPath && command === "updateApply") await this.#open(installerPath);
     } catch (error) {
+      if (command === "updateApply" || command === "updateApplyCurrent") {
+        // The switch may have changed the journal before failing. Never reuse the old action.
+        this.#update = undefined;
+        this.#statusAttempts = 0;
+        try {
+          await this.#request("updateStatus");
+        } catch {
+          // Keep the original failure. The next idle check will retry the read.
+        }
+      }
       if (error instanceof LifecycleError && error.code === "CANCELLED") return;
-      this.#session.fail(error);
+      if (this.#update) {
+        this.#session.fail(error);
+        return;
+      }
+      this.#unread = this.#session.explain(error);
+      this.changed();
     }
   }
 
@@ -285,6 +307,8 @@ export class Updates extends Model {
   async consider(now = Date.now()): Promise<void> {
     const { state, library, busy, interaction, account } = this.#session;
     if (busy || interaction || account || this.disposed) return;
+    // Every change of the session comes here, also while an answer is on its way.
+    if (this.#running !== undefined) return;
     const held = state?.pending !== undefined && !["restore", "relaunch"].includes(state.pending);
     if (!library && !held) return;
     try {
@@ -309,7 +333,8 @@ export class Updates extends Model {
 
   #due(now: number): boolean {
     const { checks, checkedAt, failedAt } = this.#schedule;
-    if (!checks || !["idle", "available", "complete"].includes(this.#update!.phase)) return false;
+    if (!checks || !["idle", "available", "complete", "resumed"].includes(this.#update!.phase))
+      return false;
     const passed = (since: number, interval: number) => now < since || now - since >= interval;
     if (failedAt !== undefined) return passed(failedAt, RETRY_MS);
     return checkedAt === undefined || passed(checkedAt, CHECK_MS);
@@ -327,6 +352,7 @@ export class Updates extends Model {
       );
       if (!answer.success) throw new Error("Omnesis couldn’t check for updates. Try again.");
       this.#update = answer.data;
+      this.#unread = undefined;
       if (command === "updateCheck") {
         this.#releaseChecked = true;
         this.#save({ checkedAt: Date.now(), failedAt: undefined });

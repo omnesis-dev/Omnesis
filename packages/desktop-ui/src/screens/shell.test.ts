@@ -9,6 +9,7 @@ import { openTestApp, type TestApplication } from "../testing/harness.js";
 import { readyState } from "../testing/library-stub.js";
 import { StubApprovals } from "../testing/approvals-stub.js";
 import { pass, stopClock } from "../testing/timers.js";
+import { auditScreen } from "./assistants/index.js";
 import type { App, AppOptions } from "../app/app.js";
 import type { LifecycleState } from "../app/lifecycle.js";
 
@@ -29,12 +30,7 @@ let ui: TestApplication;
 
 beforeEach(() => {
   library = new StubApprovals();
-  library.on("GET", "/agent/conversations", { conversations: [] });
   library.on("GET", "/status", { documents: { total: 1200 } });
-  library.on("GET", "/portal/source-meta.json", {
-    notes: { displayName: "Notes" },
-    mail: { displayName: "Mail" },
-  });
   library.on("GET", "/admin/sources", { items: [source("notes"), source("mail")] });
   library.on("GET", "/admin/devices", {
     items: [{ id: THIS_COMPUTER, name: "Study", kind: "collector", online: true }],
@@ -91,6 +87,7 @@ describe("the tray", () => {
   it("says how collecting goes and asks every source for what is new", async () => {
     await open({ hasTray: true });
     expect(item("status")?.title).toBe("Last sync complete · 1,200 items");
+    expect(item("sources")?.title).toBe("2 sources · 2 enabled");
     await ui.act("tray", "choose", "sync");
     expect(library.to("POST", "/admin/sync-now").map(({ body }) => body)).toEqual([
       { sourceIds: ["notes", "mail"] },
@@ -110,6 +107,9 @@ describe("the tray", () => {
     await ui.act("tray", "choose", "status");
     expect(app.nav.place).toBe("sources");
     expect(ui.calls.at(-1)?.method).toBe("presentWindow");
+    app.show("ask");
+    await ui.act("tray", "choose", "sources");
+    expect(app.nav.place).toBe("sources");
   });
 
   it("pauses and resumes what this computer collects", async () => {
@@ -167,6 +167,10 @@ describe("closing the window", () => {
     await ui.settle();
     expect(ui.calls.at(-1)?.method).toBe("presentWindow");
     await shown(true);
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "withdrawNotification",
+      params: { id: "omnesis.closed" },
+    });
     await shown(false);
     expect(told()).toHaveLength(1);
   });
@@ -225,6 +229,15 @@ describe("a connection that ends and comes back", () => {
       lifecycle.state = late;
       await pass(ui, 40_000);
       expect(app.library).toBe(before);
+    });
+
+    it("still knows whether this computer collects for a library that is away", async () => {
+      const { lifecycle } = await begin();
+      lifecycle.state = { ...readyState, mode: "joined", collecting: false };
+      await pass(ui, 6_000);
+      lifecycle.state = { phase: "waiting", mode: "joined" };
+      await pass(ui, 6_000);
+      expect(app.session.state).toMatchObject({ phase: "waiting", collecting: false });
     });
 
     it("closes the library once the outage lasts", async () => {
@@ -338,6 +351,22 @@ describe("an application that opens itself again", () => {
   });
 });
 
+describe("a computer that runs out of space", () => {
+  it("says so above every page but Setup, which it opens", async () => {
+    ({ app, ui } = await openTestApp({
+      ...readyState,
+      storageAdmission: { state: "blocked", validUntil: Number.MAX_SAFE_INTEGER },
+    }));
+    app.show("search");
+    await ui.settle();
+    expect(ui.get("required-setup").props.title).toBe("This computer is almost out of space");
+    expect(ui.find("required-setup-dismiss")).toBeUndefined();
+    await ui.act("required-setup-action");
+    expect(app.nav.place).toBe("setup");
+    expect(ui.find("required-setup")).toBeUndefined();
+  });
+});
+
 describe("what waits for the owner", () => {
   beforeEach(() => {
     library.on("GET", "/portal/api/access/pending", {
@@ -357,7 +386,15 @@ describe("what waits for the owner", () => {
     expect(ui.get("sidebar-place-assistants").props.count).toBeUndefined();
     await ui.act("sidebar-approvals");
     expect(ui.page.name).toBe("connection-request");
+    expect(ui.get("sidebar-approvals").props.selected).toBe(true);
+    expect(ui.get("sidebar-place-ask").props.selected).toBe(false);
+    // From a page opened there, the row still says where the owner is, and leads back.
+    app.nav.push(auditScreen(app));
+    await ui.settle();
+    expect(ui.get("sidebar-approvals").props.selected).toBe(true);
+    expect(ui.get("sidebar-place-ask").props.selected).toBe(false);
     await ui.act("sidebar-approvals");
+    expect(ui.page.name).toBe("connection-request");
     expect(app.nav.stack).toHaveLength(2);
   });
 

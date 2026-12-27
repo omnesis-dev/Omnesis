@@ -7,6 +7,7 @@
  *   node --import tsx local-windows.ts <output folder> [journey…]
  * The `library` journeys use the library that OMNESIS_GATEWAY_URL, OMNESIS_TOKEN and
  * NODE_EXTRA_CA_CERTS name (scripts/dev-instance.sh info prints them) and are skipped without one.
+ * The `account` journeys are skipped unless OMNESIS_JOURNEYS_ROLES is 1.
  */
 import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
 import { lookup } from "node:dns/promises";
@@ -14,10 +15,12 @@ import { once } from "node:events";
 import {
   appendFileSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -66,6 +69,9 @@ async function run(argv: string[], options: SpawnOptions): Promise<number> {
   const [code] = (await once(spawn(argv[0]!, argv.slice(1), options), "exit")) as [number | null];
   return code ?? 1;
 }
+
+/** Whether to offer the `account` journeys, which need a hosted runner. */
+const roles = process.env.OMNESIS_JOURNEYS_ROLES === "1";
 
 const hosts = join(process.env.SystemRoot ?? "C:\\Windows", "System32/drivers/etc/hosts");
 const MARK = "# Omnesis journeys";
@@ -140,6 +146,15 @@ function endLibrary(): void {
   if (ended.status !== 0) throw new Error("The new library did not end.");
 }
 
+/** Starts the application again as an entry of its taskbar menu does, which the running one takes over. */
+async function shortcut(name: string): Promise<number> {
+  const argument = { "new-conversation": "--new-conversation", tell: "--tell", find: "--find" }[
+    name
+  ];
+  if (!application || !argument) throw new Error(`The application has no shortcut named ${name}.`);
+  return run([application, argument], { stdio: "inherit" });
+}
+
 async function start(state: string, kind: string): Promise<void> {
   if (!application) throw new Error("Build the application for automation first (README.md).");
   if (kind === "fresh") await keepNamesHere();
@@ -161,22 +176,39 @@ async function start(state: string, kind: string): Promise<void> {
 /** The interface's process, with every folder of a new computer when the journey starts on one. */
 function runInterface(state: string, kind: string): Promise<number> {
   const env = { ...process.env };
-  const pages = { library: "scripts/preview.ts", gallery: "scripts/gallery.ts" }[kind];
+  const pages = {
+    library: "scripts/preview.ts",
+    gallery: "scripts/gallery.ts",
+    scenes: "scenes/player.ts",
+  }[kind];
   if (pages)
     return run([process.execPath, "--import", tsx, pages], {
       cwd: join(root, "packages/desktop-ui"),
       stdio: "inherit",
       env,
     });
+  // It meets a relay of its own, and the computer's resolver tells of any other question.
+  const entry =
+    kind === "account" ? "scripts/desktop/roles-interface.mts" : "packages/cli/src/index.ts";
   for (const name of ["OMNESIS_GATEWAY_URL", "OMNESIS_TOKEN"]) delete env[name];
   const home = mkdtempSync(join(state, "home-"));
   const local = join(home, "AppData/Local");
   mkdirSync(local, { recursive: true });
-  return run([process.execPath, "--import", tsx, "packages/cli/src/index.ts", "desktop", "ui"], {
+  return run([process.execPath, "--import", tsx, entry, "desktop", "ui"], {
     cwd: root,
     stdio: "inherit",
     env: { ...env, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: join(home, "AppData/Roaming") },
   });
+}
+
+/** What the libraries and collectors of new computers wrote. Nothing else of theirs is kept. */
+function keepLogs(state: string, output: string): void {
+  for (const name of readdirSync(state)) {
+    const logs = join(state, name, "AppData/Local/Omnesis Desktop Logs");
+    if (!name.startsWith("home-") || !existsSync(logs)) continue;
+    cpSync(logs, output, { recursive: true });
+    rmSync(logs, { recursive: true, force: true });
+  }
 }
 
 function stop(state: string, output: string): void {
@@ -189,6 +221,7 @@ function stop(state: string, output: string): void {
       copyFileSync(join(state, "application.log"), join(output, "application.log"));
     }
     if (disposable) endLibrary();
+    keepLogs(state, output);
   } finally {
     if (disposable) releaseNames();
   }
@@ -204,14 +237,20 @@ async function play(output: string, chosen: string[]): Promise<number> {
       name: "this computer",
       automation: AUTOMATION,
       input: { type: "windows" },
+      desk: { type: "windows" },
+      shortcut: itself("shortcut"),
       start: {
         fresh: itself("start", state, "fresh"),
         gallery: itself("start", state, "gallery"),
         ...(process.env.OMNESIS_GATEWAY_URL && { library: itself("start", state, "library") }),
+        ...(process.env.OMNESIS_SCENES && { scenes: itself("start", state, "scenes") }),
+        ...(roles && { account: itself("start", state, "account") }),
       },
+      ...(roles && { elsewhere: join(root, "scripts/desktop/roles-world.mts") }),
       stop: itself("stop", state),
     }),
   );
+  process.env.OMNESIS_SCENES_PORT ??= "17811";
   const runner = fileURLToPath(new URL("run.ts", import.meta.url));
   try {
     return await run(
@@ -245,6 +284,9 @@ switch (action) {
     break;
   case "interface":
     process.exitCode = await runInterface(rest[0]!, rest[1]!);
+    break;
+  case "shortcut":
+    process.exitCode = await shortcut(rest[0]!);
     break;
   case "stop":
     stop(rest[0]!, rest[1]!);

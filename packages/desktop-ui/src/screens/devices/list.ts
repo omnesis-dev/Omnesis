@@ -47,8 +47,8 @@ export class DevicesScreen extends DeviceScreen {
         name: "devices",
         title: "Devices",
         subtitle: "Phones and computers that use your library.",
-        width: "reading",
-        actions: listed && listed.length > 0 && this.#connect("normal"),
+        width: "wide",
+        actions: listed && listed.length > 0 && this.#connect(!listed.some(needsReconnecting)),
       },
       this.waiting(),
       this.#failure !== undefined &&
@@ -74,12 +74,19 @@ export class DevicesScreen extends DeviceScreen {
     );
   }
 
-  #connect(style: "normal" | "suggested"): UiNode {
+  get #asked(): boolean {
+    return this.app.library.approvals.waiting.some(
+      ({ kind }) => kind === "device" || kind === "join",
+    );
+  }
+
+  /** Bringing back a device that stopped comes before connecting another. */
+  #connect(first = true): UiNode {
     return ui.button({
       name: "devices-connect",
-      title: "Connect a device",
+      title: "Connect a Device",
       symbol: "add",
-      style,
+      style: first ? "suggested" : "normal",
       onActivate: () => this.app.nav.push(new ConnectDeviceScreen(this.app)),
     });
   }
@@ -94,10 +101,11 @@ export class DevicesScreen extends DeviceScreen {
               message:
                 "Connect your phone or another computer to ask, search and add notes from there.",
             },
-            this.#connect("suggested"),
+            this.#connect(),
           )
         : ui.group(
-            {},
+            // Under the requests that wait, the list needs a name of its own.
+            { title: this.#asked ? "Your devices" : undefined },
             listed.map((device) => this.#row(device)),
           ),
       removed.length > 0 &&
@@ -168,6 +176,7 @@ export class DevicesScreen extends DeviceScreen {
         ui.button({
           name: `device-reconnect-${device.id}`,
           title: "Reconnect",
+          style: "suggested",
           onActivate: () => openReconnect(app, device),
         }),
     });

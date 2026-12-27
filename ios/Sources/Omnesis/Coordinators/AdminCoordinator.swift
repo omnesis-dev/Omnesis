@@ -42,10 +42,10 @@ final class AdminCoordinator {
     private(set) var syncStatusesBySource: [String: SourceSyncStatus] = [:]
     private(set) var deviceNamesById: [String: String] = [:]
     private(set) var sourcesLoading: Bool = false
-    /// Last error from `refreshSources()`. Stored as the raw `Error`
-    /// so consumers can route it through `GatewayErrorView`'s
-    /// classifier (URL failure → "Couldn't connect to gateway", auth
-    /// failure → "Re-pair from Settings", …).
+    /// Last error from `refreshSources()`, kept raw so `GatewayErrorView` can
+    /// classify it (URL failure → "Couldn't connect to gateway", auth failure →
+    /// "Re-pair from Settings", …). A cancelled read is not one: its screen
+    /// gave up on it, which says nothing about the gateway.
     private(set) var sourcesError: Error?
     private(set) var wsConnected: Bool = false
     private(set) var connectionPath: GatewayConnectionPath?
@@ -479,7 +479,7 @@ final class AdminCoordinator {
             syncStatusesBySource = byId
             sourcesError = nil
         } catch {
-            guard revision == sourceRegistryRevision else { return }
+            guard revision == sourceRegistryRevision, !Task.isCancelled else { return }
             sourcesError = error
         }
     }

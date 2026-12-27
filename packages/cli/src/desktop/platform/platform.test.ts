@@ -78,6 +78,12 @@ it("names no Mac or Keychain on the other systems", () => {
   }
 });
 
+it("calls the computer what its system calls it", () => {
+  const message = "Approve this Mac on the device you already use.";
+  expect(linux.text(message)).toBe("Approve this computer on the device you already use.");
+  expect(windows.text(message)).toBe("Approve this PC on the device you already use.");
+});
+
 it("recognizes a folder after Linux renumbered its volume", () => {
   const before = { dev: 40n, ino: 7n, birthtimeNs: 1_700n };
   const after = { ...before, dev: 41n };

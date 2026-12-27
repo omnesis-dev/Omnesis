@@ -80,7 +80,7 @@ internal sealed class WinViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<ChipsProps> Chips(ChipsEvents events) => new ChipsView(events, kit);
 
-    public INodeView<StatusCardProps> StatusCard(StatusCardEvents events) => new StatusCardView(events);
+    public INodeView<StatusCardProps> StatusCard(StatusCardEvents events) => new StatusCardView(events, kit);
 
     public INodeView<ProgressProps> Progress() => new ProgressView();
 

@@ -11,8 +11,11 @@ import { relayOrigin } from "./network.js";
 import { readBoundedJson } from "./google-credentials.js";
 import { signInProofSchema } from "./device-enrollment.js";
 import { connectShortUrlSchema } from "./connect-short-url.js";
-import { omnesisMark } from "./relay-page.js";
+import { brand, pageStyle } from "./relay-page.js";
 import type { AddressInfo } from "node:net";
+
+/** The loopback page can load nothing, so it carries the style, allowed by its hash alone. */
+const pageStyleHash = `sha256-${createHash("sha256").update(pageStyle).digest("base64")}`;
 
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const startSchema = z
@@ -92,11 +95,11 @@ export async function listenForCompletion(): Promise<LoopbackCompletion> {
       "cache-control": "no-store",
       "referrer-policy": "no-referrer",
       "x-content-type-options": "nosniff",
-      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-security-policy": `default-src 'none'; style-src '${pageStyleHash}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
       connection: "close",
     });
     res.end(
-      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head><body><main><p>${omnesisMark} Omnesis</p><h1>${title}</h1><p>${text}</p></main></body></html>`,
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>${pageStyle}</style></head><body><main>${brand}<h1>${title}</h1><p>${text}</p></main></body></html>`,
     );
   };
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {

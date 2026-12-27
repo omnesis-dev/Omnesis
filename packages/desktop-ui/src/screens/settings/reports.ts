@@ -68,7 +68,7 @@ export class InstallationReports extends Panel {
       {
         title: "Installation reports",
         description:
-          "Omnesis counts active installations using the software version, computer type and an ID that changes monthly. Daily reports never include your library contents or questions.",
+          "Omnesis counts active installations using the software version, computer type, installation method and an ID that changes monthly. Daily reports never include your library contents or questions.",
       },
       off &&
         ui.row({

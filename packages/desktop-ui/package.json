@@ -11,6 +11,7 @@
     "./testing": "./src/testing/index.ts"
   },
   "dependencies": {
+    "@omnesis/core": "*",
     "qrcode-terminal": "^0.12.0",
     "zod": "^4.6.7"
   },

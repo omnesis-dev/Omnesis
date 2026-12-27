@@ -30,6 +30,8 @@
     "src/**/*.test.ts",
     "src/e2e/fixtures/**/*.ts",
     "../../scripts/demo-host/**/*.ts",
+    // What surrounds the desktop applications in their journeys is made of this package's harness.
+    "../../scripts/desktop/roles-*.mts",
     "src/**/*.d.ts",
     "../gateway/src/**/*.d.ts",
     "../agent-integration/src/**/*.d.ts",

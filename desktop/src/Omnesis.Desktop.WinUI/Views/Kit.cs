@@ -4,6 +4,7 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Omnesis.Desktop.Shared.Client;
+using Omnesis.Desktop.WinUI.Shell;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace Omnesis.Desktop.WinUI.Views;
@@ -17,6 +18,8 @@ internal sealed class Kit
     /// </summary>
     private static readonly HashSet<DispatcherQueueTimer> Waiting = [];
 
+    /// <summary>Kept, because an image that is loaded anew each time shows a moment late.</summary>
+    private readonly Microsoft.UI.Xaml.Media.Imaging.BitmapImage mark = new(new Uri(Path.Combine(Folders.Assets, "Omnesis.png")));
     private readonly List<Action> afterPatch = [];
     private WindowLayout layout = WindowLayout.Setup;
     private bool narrow;
@@ -73,6 +76,15 @@ internal sealed class Kit
             goBack = value;
             Bar.IsBackButtonVisible = value is not null;
         }
+    }
+
+    /// <summary>Puts the mark and the name in the title bar, or leaves them to the navigation pane.</summary>
+    public void ShowName(bool shown)
+    {
+        Bar.Title = shown ? "Omnesis" : "";
+        Bar.IconSource = shown
+            ? new ImageIconSource { ImageSource = mark }
+            : null;
     }
 
     /// <summary>What the numbers on the keyboard open, in the order of the navigation pane.</summary>

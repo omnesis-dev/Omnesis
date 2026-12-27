@@ -270,6 +270,19 @@ test("pending and denied requests cannot log in and cancellation removes the pri
   expect(button("pair this device").disabled).toBe(true);
   expect(api.login).not.toHaveBeenCalled();
 });
+test("the time left on the waiting screen counts down each second", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  await returned("pending");
+  const left = () => {
+    const [, minutes, seconds] = /(\d+):(\d{2})/.exec(norm(host.textContent))!;
+    return Number(minutes) * 60 + Number(seconds);
+  };
+  const before = left();
+  await act(async () => {
+    vi.advanceTimersByTime(1000);
+  });
+  expect(left()).toBe(before - 1);
+});
 test("a refused device-code login is shown and can be retried without bypassing approval", async () => {
   await returned();
   api.login.mockResolvedValueOnce({ ok: false });

@@ -19,11 +19,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   # The application itself: its tests, then the journeys an owner makes, with a real pointer and
-  # keyboard on the runner's own desktop, against a library with invented records.
+  # keyboard on the runner's own desktop: those of its first start and its controls beside the tests,
+  # and those against a library with invented records.
   application:
-    name: application
+    name: application (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [start, library]
     runs-on: windows-2025
-    timeout-minutes: 90
+    timeout-minutes: 60
     defaults:
       run:
         shell: pwsh
@@ -42,7 +47,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
-          cache: npm
+          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+      - uses: ./.github/actions/restore-npm-cache
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: desktop/global.json
@@ -54,6 +60,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node scripts/ci/build-windows-usearch.mjs
       - name: Test the application
+        if: ${{ matrix.part == 'start' }}
         # The .NET version is pinned in desktop/global.json, which only applies from that folder.
         working-directory: desktop
         run: dotnet test tests/Omnesis.Desktop.Shared.Tests
@@ -61,7 +68,10 @@ jobs:
         working-directory: desktop
         run: dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
       - name: Start a library with invented records
+        if: ${{ matrix.part == 'library' }}
         shell: bash
+        env:
+          OMNESIS_DEV_MODE: "1"
         # A library refuses a folder that other accounts can write to, as they can the runner's own.
         run: OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh start
       - name: Clear the desktop
@@ -79,11 +89,19 @@ jobs:
           }
           '@
           Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', $script
-      - name: Play the journeys
+      - name: Play the journeys of its first start and its controls
+        if: ${{ matrix.part == 'start' }}
+        shell: bash
+        run: |
+          node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys" \
+            --starts fresh --starts gallery
+      - name: Play the journeys against the library
+        if: ${{ matrix.part == 'library' }}
         shell: bash
         run: |
           eval "$(OMNESIS_CONFIG_DIR="$(cygpath -ml "$LOCALAPPDATA")/library" scripts/dev-instance.sh info | grep '^export')"
-          node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys"
+          node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/journeys" \
+            --starts library
       - name: Keep the library's logs
         # Only the logs folder: the library's token and keys stay out of the artifact.
         if: ${{ failure() }}
@@ -95,8 +113,168 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ !cancelled() }}
         with:
-          name: windows-desktop-journeys
+          name: windows-desktop-journeys-${{ matrix.part }}
           path: ${{ runner.temp }}/journeys
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+
+  # What a computer can be to its owner's library: the one that keeps it, one that collects for it, one
+  # that only uses it. The account, the relay, the certificates and the other computer are real and run
+  # here too. Letting another computer in is played on Linux, where that computer can run as well.
+  roles:
+    name: roles
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+      - uses: ./.github/actions/restore-npm-cache
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Install dependencies
+        run: node scripts/ci/npm-ci.mjs --no-audit --no-fund
+      - name: Build the library's native modules
+        run: |
+          node scripts/ci/build-windows-sqlite.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node scripts/ci/build-windows-usearch.mjs
+      - name: Make OpenSSL available for the certificates
+        run: |
+          if (-not (Get-Command openssl -ErrorAction SilentlyContinue)) {
+            $openssl = Join-Path $env:ProgramFiles 'Git\usr\bin'
+            if (-not (Test-Path (Join-Path $openssl 'openssl.exe'))) { throw 'No OpenSSL' }
+            $openssl | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
+      - name: Install the browser that signs in
+        run: npm exec --workspace packages/collector -- playwright install chromium
+      - name: Build the application the journeys drive
+        working-directory: desktop
+        run: dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
+      - name: Clear the desktop
+        # The runner's own console would cover the application.
+        run: (New-Object -ComObject Shell.Application).MinimizeAll()
+      - name: Keep Windows's own settings off the desktop
+        # A runner may start with a paging file Windows made up. Its settings then come up over the
+        # application at any time, first with a message about it.
+        run: |
+          $script = Join-Path $env:RUNNER_TEMP 'end-settings.ps1'
+          Set-Content $script @'
+          while ($true) {
+            Get-Process SystemProperties* | Stop-Process -Force
+            Start-Sleep -Milliseconds 500
+          }
+          '@
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', $script
+      - name: Play the journeys of each role
+        # Not from bash: what it starts may read every folder, also one that `folder-denied` closes.
+        env:
+          OMNESIS_JOURNEYS_ROLES: "1"
+        run: node --import tsx packages/desktop-ui/journeys/local-windows.ts "$env:RUNNER_TEMP/roles" role-alone role-collect role-use role-leave folder-denied library-away passkey-change
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-desktop-roles
+          path: ${{ runner.temp }}/roles
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Verify production network isolation
+        if: ${{ always() && steps.production-network.outcome == 'success' }}
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh verify
+
+  # Every window the interface's own tests come to, drawn by the real application: the failures, waits
+  # and refusals that a journey against a working library never reaches.
+  every-window:
+    name: every window (${{ matrix.theme }}, ${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [light, dark]
+        part: ["1/2", "2/2"]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      OMNESIS_SCENES: ${{ github.workspace }}/.scenes
+      OMNESIS_SCENES_PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.target_sha || github.sha }}
+      - name: Keep tests off production services
+        id: production-network
+        shell: bash
+        run: $GITHUB_WORKSPACE/scripts/ci/production-network.sh isolate
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+      - uses: ./.github/actions/restore-npm-cache
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: desktop/global.json
+      - name: Install dependencies
+        run: node scripts/ci/npm-ci.mjs --no-audit --no-fund
+      - name: Build the application the journeys drive
+        working-directory: desktop
+        run: dotnet build src/Omnesis.Desktop.WinUI -p:OmnesisAutomation=true
+      - name: Record the windows the interface's tests come to
+        run: npx vitest run --config packages/desktop-ui/scenes/vitest.config.ts
+      - name: Clear the desktop
+        # The runner's own console would cover the application.
+        run: (New-Object -ComObject Shell.Application).MinimizeAll()
+      - name: Keep Windows's own settings off the desktop
+        # A runner may start with a paging file Windows made up. Its settings then come up over the
+        # application at any time, first with a message about it.
+        run: |
+          $script = Join-Path $env:RUNNER_TEMP 'end-settings.ps1'
+          Set-Content $script @'
+          while ($true) {
+            Get-Process SystemProperties* | Stop-Process -Force
+            Start-Sleep -Milliseconds 500
+          }
+          '@
+          Start-Process pwsh -WindowStyle Hidden -ArgumentList '-NoProfile', '-File', $script
+      - name: Choose the colours
+        run: |
+          $light = [int]('${{ matrix.theme }}' -eq 'light')
+          $themes = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+          Set-ItemProperty $themes AppsUseLightTheme $light -Type DWord
+          Set-ItemProperty $themes SystemUsesLightTheme $light -Type DWord
+      - name: Draw them
+        shell: bash
+        run: node --import tsx packages/desktop-ui/journeys/local-windows.ts "$(cygpath -m "$RUNNER_TEMP")/windows" --starts scenes
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-desktop-windows-${{ matrix.theme }}-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/windows
           if-no-files-found: ignore
           retention-days: 7
       - name: Verify production network isolation
@@ -142,7 +320,8 @@ jobs:
         with:
           node-version: ${{ steps.runtime.outputs.node }}
           architecture: x64
-          cache: npm
+          cache: ${{ github.ref == 'refs/heads/main' && 'npm' || '' }}
+      - uses: ./.github/actions/restore-npm-cache
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: desktop/global.json

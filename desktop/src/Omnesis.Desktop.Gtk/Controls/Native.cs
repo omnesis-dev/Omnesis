@@ -78,6 +78,10 @@ internal static unsafe partial class Native
         return controllers;
     }
 
+    /// <summary>A horizontal box that the style sheets know under another name.</summary>
+    public static Gtk.Box NewBox(string cssName) =>
+        Gtk.Box.NewWithProperties([new GObject.ConstructArgument("css-name", new GObject.Value(cssName))]);
+
     [LibraryImport(AdwaitaLibrary, EntryPoint = "adw_navigation_view_replace")]
     private static partial void NavigationViewReplace(nint view, nint* pages, int count);
 

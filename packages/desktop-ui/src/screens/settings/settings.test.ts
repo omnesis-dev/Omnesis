@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { refusal } from "../../testing/library-stub.js";
 import { home, joined, settingsTests, useOnly } from "../../testing/settings.js";
+import { pass, stopClock } from "../../testing/timers.js";
 import { settingsScreen } from "./index.js";
 import type { LifecycleState } from "../../app/lifecycle.js";
 
@@ -46,6 +47,7 @@ describe("the general section", () => {
   it("links to the owner’s account pages, also from a computer that joined", async () => {
     tests.library.on("GET", "/admin/cloud-relay", relay);
     const { ui } = await tests.open("general", joined);
+    expect(ui.get("settings-manage-account").props.subtitle).toContain("in your browser");
     await ui.act("settings-manage-account");
     expect(ui.calls).toContainEqual({
       method: "openUrl",
@@ -90,16 +92,80 @@ describe("the general section", () => {
   it("leads from a full disk to the storage section", async () => {
     const { ui } = await tests.open("general", {
       ...home,
-      storageAdmission: { state: "blocked" },
+      storageAdmission: { state: "blocked", validUntil: Date.now() + 60_000 },
     });
+    expect(ui.get("settings-room").props.status).toMatchObject({ label: "Full" });
     await ui.act("settings-open-storage");
     expect(ui.get("settings-tabs").props.selected).toBe("storage");
+  });
+
+  it("says what keeps the library within reach, only as far as it was found out", async () => {
+    tests.library.on("GET", "/admin/cloud-relay", relay);
+    const evidence = { state: "ready", validUntil: Date.now() + 60_000 };
+    const { ui, app } = await tests.open("general", {
+      ...home,
+      storageAdmission: evidence,
+      remoteRoute: evidence,
+    });
+    expect(ui.get("settings-library-status").props).toMatchObject({
+      kind: "ready",
+      title: "Your library is connected",
+    });
+    const label = (name: string) => (ui.get(name).props.status as { label: string }).label;
+    expect(label("settings-connection")).toBe("Online");
+    expect(label("settings-room")).toBe("Ready");
+    ui.results.set("readComputer", { sleeps: true, portable: false });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    expect(label("settings-awake")).toBe("Sleeps");
+    ui.results.set("readComputer", { portable: true });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    expect(label("settings-awake")).toBe("Can sleep");
+    app.session.accept({ ...home, storageAdmission: undefined, remoteRoute: undefined });
+    await ui.settle();
+    expect(label("settings-connection")).toBe("Checking");
+    expect(label("settings-room")).toBe("Checking");
+  });
+
+  it("does not call the library reachable once the connection can’t be checked", async () => {
+    stopClock();
+    tests.library.on("GET", "/admin/cloud-relay", relay);
+    const { ui } = await tests.open("general", {
+      ...home,
+      remoteRoute: { state: "ready", validUntil: Date.now() + 3_600_000 },
+    });
+    expect(ui.get("settings-connection").props.status).toMatchObject({ label: "Online" });
+    tests.library.on("GET", "/admin/cloud-relay", () => {
+      throw refusal(500);
+    });
+    await pass(ui, 60_000);
+    expect(ui.get("settings-connection").props).toMatchObject({
+      status: { label: "Unknown" },
+      subtitle: "Omnesis couldn’t check the connection.",
+    });
+  });
+
+  it("agrees with the connection’s own page that the library is out of reach", async () => {
+    tests.library.on("GET", "/admin/cloud-relay", { ...relay, tunnel: { state: "offline" } });
+    const { ui } = await tests.open("general", { ...home, remoteRoute: { state: "ready" } });
+    expect(ui.get("settings-connection").props.status).toMatchObject({ label: "Offline" });
+    await ui.act("settings-connection");
+    expect(ui.get("connection-status").props.kind).toBe("attention");
+  });
+
+  it("leads to the steps that keep the computer awake", async () => {
+    const { ui } = await tests.open();
+    await ui.act("settings-awake");
+    expect(ui.get("keep-awake-steps")).toBeDefined();
   });
 
   it("asks a computer that joined nothing that only the library’s computer can answer", async () => {
     for (const state of [joined, useOnly]) {
       const { ui } = await tests.open("general", state);
-      expect(ui.get("settings-library-status").props.title).toContain("Studio");
+      expect(ui.get("settings-library-status").props.message).toContain("Studio");
+      expect(ui.find("settings-awake")).toBeUndefined();
+      expect(ui.find("settings-room")).toBeUndefined();
       expect(ui.find("settings-recovery-key")).toBeUndefined();
       expect(ui.find("settings-connection")).toBeUndefined();
       await ui.act("settings-tabs", "select", "backups");
@@ -262,7 +328,7 @@ describe("access away from home", () => {
     expect(waiting.ui.get("connection-status").props.kind).toBe("working");
     const ready = await tests.open("general", { ...home, remoteRoute: { state: "ready" } });
     await ready.ui.act("settings-connection");
-    expect(ready.ui.find("connection-status")).toBeUndefined();
+    expect(ready.ui.get("connection-status").props.kind).toBe("ready");
   });
 });
 
@@ -303,6 +369,7 @@ describe("collecting on a computer that joined", () => {
       .on("GET", "/admin/devices/device-1/forget-impact", impact)
       .on("DELETE", "/admin/devices/device-1", {});
     const { ui } = await openStop();
+    expect(ui.get("collecting-data").props.options).toMatchObject([{}, { destructive: true }]);
     await ui.act("collecting-data", "change", "delete");
     await ui.act("collecting-confirm-stop");
     expect(tests.library.to("DELETE", "/admin/devices/device-1")).toEqual([]);
@@ -325,6 +392,11 @@ describe("collecting on a computer that joined", () => {
 
   it("starts collecting on a computer that only uses the library", async () => {
     const { ui, lifecycle } = await tests.open("general", useOnly);
+    expect(ui.get("settings-collecting").props).toMatchObject({
+      title: "Collects from this computer",
+      subtitle: "This computer only uses your library.",
+      value: "Off",
+    });
     await ui.act("settings-collecting");
     expect(ui.get("collecting-off")).toBeDefined();
     lifecycle.answers.set("setCollecting", () => joined);
@@ -348,6 +420,8 @@ describe("performance", () => {
     withMemory();
     const { ui, commands } = await tests.open("memory");
     expect(ui.get("memory-usage").props.value).toBe("2 GB");
+    expect(ui.get("memory-library").props.title).toBe("Library");
+    expect(ui.text()).toContain("Omnesis sets what suits this computer");
     await ui.act("memory-library-size", "change", "100");
     expect(ui.get("memory-save").props.disabled).toBe(true);
     await ui.act("memory-library-size", "change", "1024");

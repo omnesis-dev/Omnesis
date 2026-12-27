@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { places } from "../../src/app/navigator.js";
+import { library } from "../library.js";
 import type { Journey } from "../journey.js";
 
 export const shellJourneys: readonly Journey[] = [
@@ -40,6 +41,42 @@ export const shellJourneys: readonly Journey[] = [
       await stage.press("ctrl+f");
       await stage.see("library-search-submit");
       await stage.picture("search");
+    },
+  },
+  {
+    id: "keyboard-only",
+    title: "Search, read a document, come back and save a note without the pointer",
+    areas: ["shell", "library", "notes"],
+    starts: "library",
+    async run(stage) {
+      const text = `The ladder is at Jamie's ${Date.now() % 100_000}`;
+      await stage.see("sidebar-place-search");
+      await stage.press("ctrl+f");
+      await stage.see("library-search-input");
+      await stage.tabTo("library-search-input");
+      await stage.type("budget");
+      await stage.press("Return");
+      const result = await stage.first("search-document-");
+      await stage.tabTo(result);
+      await stage.picture("result");
+      await stage.press("Return");
+      await stage.read(/^Details$/u);
+      await stage.picture("document");
+      await stage.back();
+      await stage.see(result);
+      await stage.tabTo("sidebar-place-notes");
+      await stage.press("Return");
+      await stage.selected("navItem", "sidebar-place-notes");
+      await stage.tabTo("notes-composer");
+      await stage.type(text);
+      await stage.press("Tab");
+      await stage.tabTo("notes-save");
+      await stage.press("space");
+      await stage.titled("notes-note-", text);
+      await stage.picture("saved");
+      const { entries } = await library.get<{ entries: unknown[] }>("/notes/history");
+      if (!JSON.stringify(entries).includes(text))
+        throw new Error("The library does not have the note.");
     },
   },
 ];

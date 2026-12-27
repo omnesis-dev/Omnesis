@@ -11,6 +11,7 @@ import {
   lifecycleInteraction,
   LifecycleError,
   type LibraryLocation,
+  type LibraryConnection,
   type Lifecycle,
   type LifecycleInteraction,
 } from "@omnesis/desktop-ui";
@@ -20,6 +21,7 @@ import {
   selectDesktopLibraryLocation,
   validateDesktopLibraryParent,
 } from "./library-location.js";
+import type { Duplex } from "node:stream";
 
 const log = createLogger("cli:desktop:ui");
 /** How long the helper may take to end its work before it is stopped. */
@@ -90,6 +92,25 @@ export class BridgeLifecycle implements Lifecycle {
     if (folder !== null) await validateDesktopLibraryParent(folder);
     this.#folder = folder ?? undefined;
     return this.location();
+  }
+
+  async reach(connection: LibraryConnection, signal: AbortSignal): Promise<Duplex> {
+    const route = connection.capture;
+    if (!route?.fingerprint || !route.url.startsWith("https:")) {
+      throw new LifecycleError(
+        "NO_ROUTE",
+        "Omnesis can’t check who answers at your library’s address.",
+      );
+    }
+    const { connectPreferredGateway } = await import("@omnesis/cloud-relay");
+    return connectPreferredGateway({
+      origin: new URL(route.url),
+      certificate: connection.certificatePEM,
+      fingerprint: route.fingerprint,
+      tlsSpkiFingerprint: route.spkiFingerprint,
+      candidates: route.directCandidates ?? [],
+      signal,
+    });
   }
 
   async close(): Promise<void> {

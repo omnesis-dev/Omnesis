@@ -75,7 +75,11 @@ internal static class PrimaryMenu
         button.SetIconName("open-menu-symbolic");
         button.SetTooltipText("Main Menu");
         button.SetPrimary(true);
-        button.SetMenuModel(menu);
+        // Every page has this button. A menu that is made asks its window about each entry, as long as it exists.
+        button.SetCreatePopupFunc(_ =>
+        {
+            if (button.GetPopover() is null) button.SetPopover(Gtk.PopoverMenu.NewFromModel(menu));
+        });
         return button;
     }
 }

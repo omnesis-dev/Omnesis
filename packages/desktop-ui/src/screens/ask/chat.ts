@@ -119,6 +119,7 @@ export class Chat extends Model {
   #terminal: "tooLong" | "ended" | undefined;
   #failure: string | undefined;
   #interrupted = false;
+  #typing = 1;
   #draft: string;
   #research = false;
   /** What was in the composer before an earlier question took its place, while that is edited. */
@@ -301,20 +302,32 @@ export class Chat extends Model {
     this.changed();
   }
 
+  /** Counts the times the keyboard belongs back in the composer, whose own controls come and go. */
+  get typing(): number {
+    return this.#typing;
+  }
+
+  #backToTyping(): void {
+    this.#typing += 1;
+    this.changed();
+  }
+
   setResearch(on: boolean): void {
     this.#research = on;
-    this.changed();
+    this.#backToTyping();
   }
 
   /** Puts an earlier question back in the composer, to be sent as a new one. */
   edit(text: string): void {
     this.#setAside ??= this.#draft;
+    this.#backToTyping();
     this.write(text);
   }
 
   cancelEdit(): void {
     const draft = this.#setAside ?? "";
     this.#setAside = undefined;
+    this.#backToTyping();
     this.write(draft);
   }
 
@@ -334,6 +347,7 @@ export class Chat extends Model {
   async send(text: string = this.#draft, interrupt = false): Promise<void> {
     const question = heldQuestion(text);
     if (!question) return;
+    this.#backToTyping();
     if (!this.canSend) this.#hold(question);
     else await this.#ask(question, interrupt);
   }
@@ -351,6 +365,7 @@ export class Chat extends Model {
   release(): void {
     const held = this.#held;
     this.#held = undefined;
+    this.#backToTyping();
     if (held) this.#putBack(held.text);
   }
 
@@ -391,7 +406,7 @@ export class Chat extends Model {
     if (!this.busy || this.#stopping) return;
     this.#stopping = true;
     this.#failure = undefined;
-    this.changed();
+    this.#backToTyping();
     // A question still on its way is stopped as soon as the library has it.
     if (!this.#sending) await this.#cancel();
   }
@@ -412,6 +427,7 @@ export class Chat extends Model {
   async sendQueuedNow(): Promise<void> {
     const submissionIds = this.queued.map((message) => message.id);
     if (this.#session === undefined || submissionIds.length === 0) return;
+    this.#backToTyping();
     await this.#control(`/agent/sessions/${pathPart(this.#session)}/queue/send-now`, {
       submissionIds,
     });
@@ -775,9 +791,9 @@ export class Chat extends Model {
       ...(research ? { deepResearch: true } : {}),
       ...(clarificationId === undefined ? {} : { clarificationId }),
     });
-    if (sent || this.#draft) return;
-    this.#research = research;
-    this.write(text);
+    if (sent) return;
+    this.#research ||= research;
+    this.#putBack(text);
   }
 
   async #control(path: string, body: object): Promise<boolean> {

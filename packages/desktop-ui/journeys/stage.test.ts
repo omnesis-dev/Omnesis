@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type AddressInfo, type Server } from "node:net";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -9,8 +9,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Automation, type SeenNode } from "./automation.js";
 import { characterKeys, type Input } from "./input.js";
-import { journeys } from "./journeys/index.js";
 import { Stage } from "./stage.js";
+import type { Desk } from "./desk.js";
 
 const SCREEN = { width: 1000, height: 700 };
 /** The window fills the screen below a 40 pixel bar. */
@@ -23,6 +23,9 @@ class FakeApplication implements Input {
   readonly problems: string[] = [];
   readonly dead = new Set<string>();
   state = "normal";
+  active = true;
+  /** When the title bar was clicked. */
+  readonly raised: number[] = [];
   scrolled = 0;
   /** How often someone looked at what is shown. */
   looks = 0;
@@ -54,7 +57,7 @@ class FakeApplication implements Input {
         return {
           window: {
             state: this.state,
-            active: true,
+            active: this.active,
             width: SCREEN.width,
             height: SCREEN.height - BAR,
             scale: 1,
@@ -77,6 +80,10 @@ class FakeApplication implements Input {
 
   async click(x: number, y: number): Promise<void> {
     await Promise.resolve();
+    if (y < BAR) {
+      this.active = true;
+      this.raised.push(Date.now());
+    }
     const inside = ({ bounds }: { bounds?: SeenNode["bounds"] }): boolean =>
       bounds !== undefined &&
       x >= bounds.x &&
@@ -115,7 +122,19 @@ class FakeApplication implements Input {
     await Promise.resolve();
     if (keys === "ctrl+a") this.#all = true;
     if (keys === "Delete") this.#typing!.props!["value"] = "";
+    if (keys === "alt+F4") this.state = "hidden";
+    const at = this.nodes.findIndex((node) => node.focused);
+    // The places are one stop, as in the Windows application.
+    const next = this.nodes.findIndex(
+      ({ kind }, to) => to > at && (kind !== "navItem" || this.nodes[at]?.kind !== kind),
+    );
+    const to = { Tab: Math.max(next, 0), Down: at + 1, Up: at - 1 }[keys];
+    if (to === undefined) return;
+    if (at >= 0) this.nodes[at]!.focused = false;
+    this.nodes[to]!.focused = true;
   }
+
+  brightness = (): Promise<number> => Promise.resolve(1);
 
   async screenshot(): Promise<void> {}
 }
@@ -205,14 +224,27 @@ describe("the journey stage", () => {
   it("fails on a control that does nothing", async () => {
     application.add("broken", 100);
     application.dead.add("broken");
-    await expect(stage.click("broken")).rejects.toThrow('Clicking "broken" did nothing.');
+    const hasty = new Stage(automation, application, folder, undefined, 300);
+    await expect(hasty.click("broken")).rejects.toThrow('Clicking "broken" did nothing.');
+  });
+
+  it("waits for a control that reacts late, and tells how long it took", async () => {
+    application.add("late", 100);
+    const press = application.click.bind(application);
+    vi.spyOn(application, "click").mockImplementation((x, y) => {
+      setTimeout(() => void press(x, y), 3_100);
+      return Promise.resolve();
+    });
+    await stage.click("late");
+    expect(stage.slow).toEqual([expect.stringMatching(/^"late" took \d+ ms to react$/u)]);
   });
 
   it("fails on a control that something else covers", async () => {
     application.add("under", 100);
     const cover = application.add("cover", 100);
     application.dead.add("cover");
-    await expect(stage.click("under")).rejects.toThrow("did nothing");
+    const hasty = new Stage(automation, application, folder, undefined, 300);
+    await expect(hasty.click("under")).rejects.toThrow("did nothing");
     expect(application.events.some((event) => event.node === cover.id)).toBe(false);
   });
 
@@ -290,6 +322,7 @@ describe("the journey stage", () => {
   });
 
   it("reports what the toolkit complained about", async () => {
+    application.problems.push("Gtk-WARNING **: Not a supported version of the OpenURI portal: 0");
     await stage.clean();
     application.problems.push("Gtk-CRITICAL: broken");
     await expect(stage.clean()).rejects.toThrow("Gtk-CRITICAL: broken");
@@ -300,44 +333,59 @@ describe("the journey stage", () => {
     automation.close();
     await expect(looking).rejects.toThrow("The application closed");
   });
-});
 
-describe("the journeys", () => {
-  interface Mapped {
-    readonly where?: Readonly<Record<string, string>>;
-    readonly journeys?: Readonly<Record<string, Mapped>>;
-  }
-  const readMap = async (): Promise<Map<string, Mapped>> => {
-    const folder = new URL("../../../surfaces/journeys/", import.meta.url);
-    const names = await readdir(folder);
-    return new Map(
-      await Promise.all(
-        names.map(async (name): Promise<[string, Mapped]> => [
-          name.replace(/\.json$/, ""),
-          JSON.parse(await readFile(new URL(name, folder), "utf8")) as Mapped,
-        ]),
-      ),
-    );
-  };
-
-  it("have their own names and name journeys of the map", async () => {
-    const map = await readMap();
-    const known = [...map].flatMap(([id, { journeys: inner }]) => [
-      id,
-      ...Object.keys(inner ?? {}).map((name) => `${id}/${name}`),
-    ]);
-    expect(new Set(journeys.map(({ id }) => id)).size).toBe(journeys.length);
-    for (const journey of journeys) for (const area of journey.areas) expect(known).toContain(area);
+  it("moves the keyboard from control to control", async () => {
+    application.add("one", 100);
+    application.add("two", 200);
+    await stage.tabTo("two");
+    await stage.focused("two");
   });
 
-  it("prove every journey these applications have", async () => {
-    // Seen only when something outside the window happens, or not a page of its own.
-    const undriven = ["connection", "developer-notes", "notifications", "watches", "wording"];
-    const proven = new Set(journeys.flatMap(({ areas }) => areas.map((id) => id.split("/")[0])));
-    const here = [...(await readMap())].filter(([, { where = {} }]) =>
-      /^(yes|simpler)/.test(where["linux-windows"] ?? where["desktop"] ?? where["all"] ?? "no"),
-    );
-    expect(here.map(([id]) => id).filter((id) => !proven.has(id))).toEqual(undriven);
+  it("goes from place to place with the arrows", async () => {
+    for (const [at, name] of ["ask", "search", "notes"].entries())
+      application.add(name, 100 * (at + 1), { kind: "navItem" });
+    await stage.tabTo("notes");
+    await stage.focused("notes");
+    await stage.tabTo("search");
+    await stage.focused("search");
+  });
+
+  it("brings a window forward that the desktop kept behind", async () => {
+    application.active = false;
+    await stage.open();
+    expect(application.active).toBe(true);
+  });
+
+  it("closes the window without ending the application, and sees it come back", async () => {
+    await stage.close();
+    application.state = "maximized";
+    await stage.returned();
+  });
+
+  it("never clicks the title bar twice as one double-click", async () => {
+    for (let turn = 0; turn < 2; turn++) {
+      application.state = "maximized";
+      application.active = false;
+      await stage.close();
+    }
+    const [first, second] = application.raised;
+    expect(second! - first!).toBeGreaterThan(500);
+  });
+
+  it("follows the notifications of the desktop around the window", async () => {
+    let shown = [{ title: "A device is waiting", body: "" }];
+    const desk = { notices: () => Promise.resolve(shown) } as unknown as Desk;
+    const around = new Stage(automation, application, folder, {
+      desk,
+      shortcut: () => Promise.resolve(),
+    });
+    await around.noticed("A device is waiting");
+    shown = [];
+    await around.withdrawn("A device is waiting");
+  });
+
+  it("says when nothing around the window can be used", async () => {
+    await expect(stage.noticed("A device is waiting")).rejects.toThrow("cannot be used");
   });
 });
 

@@ -10,7 +10,7 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
 {
     public INodeView<WindowProps> Window() => new WindowView(kit);
 
-    public INodeView<SidebarProps> Sidebar() => new SidebarView();
+    public INodeView<SidebarProps> Sidebar() => new SidebarView(kit);
 
     public INodeView<NavItemProps> NavItem(NavItemEvents events) => new NavItemView(events, kit);
 
@@ -80,7 +80,7 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<ChipsProps> Chips(ChipsEvents events) => new ChipsView(events, kit);
 
-    public INodeView<StatusCardProps> StatusCard(StatusCardEvents events) => new StatusCardView(events);
+    public INodeView<StatusCardProps> StatusCard(StatusCardEvents events) => new StatusCardView(events, kit);
 
     public INodeView<ProgressProps> Progress() => new ProgressView();
 

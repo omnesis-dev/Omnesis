@@ -126,11 +126,29 @@ Actual signed handoff, Finder move/replacement/Trash and next-login behavior nee
 packaged qualification; pure metadata and owned-process tests do not prove them.
 When a source loses its sign-in, choose **Sign in again** in **Sources** to
 reconnect the existing account on the device that reported the problem.
+
+A provider sign-in opens in the default browser. With **Sign in from any device** on
+in Omnesis Lab, when another computer collects the source and the provider returns to
+`http://localhost`, the app listens on that address, on loopback only, passes the answer on to that computer through the
+library and comes forward. It listens from the moment the page opens until the
+sign-in ends, is cancelled or has waited 15 minutes. If another program holds the
+address, the app leaves the sign-in to it. **It didn’t come back?** takes the
+address of the browser’s last page instead.
+`scripts/desktop/sign-in-live.mjs` proves this with the real browsers of a Mac:
+
+```sh
+OMNESIS_EPIC_MACOS_HOST=<your-macos-ssh-alias> node scripts/desktop/sign-in-live.mjs \
+  <command that runs DesktopSignInLiveTests on that Mac>
+```
+
 During startup, Setup retries unavailable checks for up to 15 seconds before
 showing a warning. Confirmed denials appear immediately. Sources needing Full
 Disk Access share a settings button while each source is checked separately.
 If an access check fails, **Setup → Give Access** still offers the settings
 declared by the local source. Return to Omnesis to recheck access.
+After a denied check becomes readable, the access page requests a sync once
+and offers **Retry sync** if the request fails. A readable check only confirms
+access. The **Sources** page reports collection progress.
 
 The source access coach asks only for descriptor-declared scopes. Opening System
 Settings or restarting collection never grants access, and a readable source root
@@ -306,11 +324,18 @@ running app, which reopens as the new version and finishes once its library is
 ready and encrypted (Finder opens the release instead when the app's folder is not
 writable). An app replaced by hand holds the library until its first launch, when
 Omnesis verifies the replacement and switches automatically. If that step stops,
-choose **Try Again**.
+choose **Try Again**. A failed mount with no attached image does not block
+another attempt. If an installer volume is busy, Omnesis can still quit and
+tries to close its own volume again during the next update.
 Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates
 with verified recovery copies still support explicit rollback.
+
+If Omnesis cannot verify its background service after a manual replacement,
+an earlier helper may still be running. Save your work, log out of macOS,
+then sign back in and open Omnesis.
+
 Updates offers an explicit preview and confirmation to remove older application code. Cleanup keeps the
 current and active versions, pending recovery/update versions, uncertain launch
 reservations and one previous verified application. Kernel-held usage leases

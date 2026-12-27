@@ -12,6 +12,7 @@ internal sealed class IconImage : IDisposable
     private readonly AssetStore assets;
     private readonly Appearance appearance;
     private readonly Gtk.Image image = Gtk.Image.New();
+    private readonly Gtk.Label monogram = Gtk.Label.New(null);
     private readonly Gtk.Box frame = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly List<string> colorClasses = [];
     private Icon? icon;
@@ -34,6 +35,10 @@ internal sealed class IconImage : IDisposable
         this.alwaysBadge = alwaysBadge;
         this.badgesSymbols = badgesSymbols;
         frame.Append(image);
+        frame.Append(monogram);
+        monogram.AddCssClass("omn-monogram");
+        monogram.SetHexpand(true);
+        monogram.SetAccessibleHidden();
         frame.SetHalign(Gtk.Align.Center);
         frame.SetValign(Gtk.Align.Center);
         frame.SetVisible(false);
@@ -83,18 +88,34 @@ internal sealed class IconImage : IDisposable
 
         colorClasses.Clear();
         frame.SetVisible(icon is not null);
+        bool numbered = icon is { Monogram: not null, Tint: not null };
+        frame.SetClass("omn-avatar", icon?.Monogram is not null && !numbered);
+        frame.SetClass("omn-number", numbered);
+        frame.SetTint(numbered ? icon!.Tint : null);
+        monogram.SetVisible(icon?.Monogram is not null);
+        image.SetVisible(icon?.Monogram is null);
         LeaveNoGap();
         if (icon is null) return;
 
-        bool badge = alwaysBadge || icon.Badge == true || icon.Background is not null || (badgesSymbols && icon.Asset is null);
+        image.SetTint(icon.Tint);
+        bool badge = icon.Tint is null && icon.Tile != true && (alwaysBadge || icon.Badge == true || icon.Background is not null || (badgesSymbols && icon.Asset is null));
         frame.SetClass("omn-icon-badge", badge);
-        frame.SetClass("omn-icon-badge-large", badge && imageSize >= 40);
+        frame.SetClass("omn-icon-tile", icon.Tile == true);
+        frame.SetOverflow(icon.Tile == true ? Gtk.Overflow.Hidden : Gtk.Overflow.Visible);
+        frame.SetClass("omn-icon-badge-large", (badge || icon.Tile == true) && imageSize >= 40 && icon.Monogram is null);
         // A logo without a square takes the same room as one with, so the titles beside them line up.
-        int side = badge || icon.Asset is not null ? imageSize : -1;
+        int side = badge || numbered || icon.Asset is not null ? imageSize : -1;
         frame.SetSizeRequest(side, side);
-        if ((appearance.Dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) Paint(frame, "background-color", background);
+        if (icon.Tile != true && (appearance.Dark ? icon.DarkBackground ?? icon.Background : icon.Background) is { } background) Paint(frame, "background-color", background);
 
-        int drawn = badge ? imageSize * 5 / 8 : imageSize;
+        if (icon.Monogram is { } letters)
+        {
+            monogram.SetText(letters);
+            monogram.SetClass("omn-monogram-large", imageSize >= 40);
+            return;
+        }
+
+        int drawn = badge && icon.Tile != true ? imageSize * 7 / 10 : imageSize;
         if ((appearance.Dark ? icon.DarkAsset ?? icon.Asset : icon.Asset) is { } id && assets.Find(id) is { } asset
             && Textures.Load(asset, drawn * Math.Max(1, frame.GetScaleFactor()), icon.Template == true ? icon.Color ?? SurroundingColor() : null) is { } texture)
         {
@@ -181,16 +202,31 @@ internal sealed class StatusMark
         label.SetXalign(0);
     }
 
-    public void Show(Status? status)
+    /// <summary>Shows a symbol in the accent colour in place of the sign of a state.</summary>
+    public void Show(SymbolName symbol)
+    {
+        Widget.SetVisible(true);
+        spinner.SetSpinning(false);
+        spinner.SetVisible(false);
+        label.SetVisible(false);
+        image.SetVisible(true);
+        image.SetFromIconName(Symbols.NameOf(symbol));
+        image.SetPixelSize(size);
+        image.SetOneClass(ToneClasses, "accent");
+        image.SetAccessibleHidden();
+    }
+
+    /// <param name="signed">Draws the sign of the state beside its words.</param>
+    public void Show(Status? status, bool signed = true)
     {
         Widget.SetVisible(status is not null);
         spinner.SetSpinning(status?.Kind == StatusKind.Working);
         if (status is null) return;
         string? name = Symbols.NameOf(status.Kind);
-        image.SetVisible(name is not null);
+        image.SetVisible(name is not null && signed);
         if (name is not null) image.SetFromIconName(name);
         image.SetOneClass(ToneClasses, Symbols.ToneClass(status.Kind));
-        spinner.SetVisible(name is null);
+        spinner.SetVisible(name is null && signed);
         string words = status.Label ?? Symbols.Describe(status.Kind);
         bool written = showsLabel && status.Label is not null;
         label.SetVisible(written);

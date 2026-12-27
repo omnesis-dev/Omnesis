@@ -287,6 +287,15 @@ exact verified helper before starting and checking its replacement. Ordinary
 status, start and restart operations never perform an implicit rebind, and a
 missing or unauthenticated helper is not evidence authorizing replacement.
 
+A manual Finder replacement can invalidate peer verification before HELLO.
+On this failure a running helper checks its own executable at its original
+canonical path. If a different regular executable occupies it, the helper
+requests its own normal shutdown and drains its child. It never dispatches
+the refused request. The app can wait for the exact opened helper to exit,
+then open the installed helper once and repeat all identity, signature and
+ownership checks. A live unverified process is never sent a termination signal.
+An older helper without this self-check can require a logout and login.
+
 The runtime code epoch and the watched installed application are separate identities.
 Normal replacement follows the actual signed Main application's process ancestry;
 retained rollback code preserves the prior helper's verified application object
@@ -501,6 +510,36 @@ came from. A source checkout, or a folder whose digests do not match, compiles
 the same sources through PowerShell instead: the first operation of each
 process then takes seconds, and much longer when an x64 PowerShell runs in
 emulation.
+
+The application opens at sign-in unless its owner says otherwise. A new library
+turns this on once; afterwards the choice in Settings, or in the system's own
+settings, is left alone. Removing Omnesis turns it off.
+
+### How the applications are exercised
+
+`linux-desktop.yml` and `windows-desktop.yml` run the real applications on
+GitHub-hosted runners in these ways:
+
+- **Journeys** (`packages/desktop-ui/journeys`) use the application with the
+  pointer and the keyboard against a synthetic library, from a computer without
+  Omnesis to removing it. They also use the desktop around the window: the tray
+  icon, the notifications and the launcher's shortcuts. Every area that
+  `surfaces/journeys` gives these applications is in a journey, or has its
+  reason in `unplayed.ts`; a unit test fails otherwise.
+- **Roles** (`packages/desktop-ui/journeys/journeys/roles.ts`) set the
+  application up as each thing a computer can be: the one that keeps the
+  library, one that collects for the library of another computer, and one that
+  only uses it. They also move it between these roles, turn the other
+  computer's library off and on, confirm a change with a passkey, and on Linux
+  let a second computer in. The account, relay, certificates and other computers are
+  real programs on the same runner.
+- **Every window** (`packages/desktop-ui/scenes`) records each distinct window
+  that the interface's unit tests draw, then has the application draw them all,
+  in light and dark. It fails when a window cannot be drawn or the toolkit
+  complains, and uploads one picture of each. A new screen is covered once a
+  unit test opens it.
+
+`packages/desktop-ui/journeys/README.md` says how to run them.
 
 ### The Linux package
 

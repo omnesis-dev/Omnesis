@@ -55,13 +55,11 @@ export class RestoreScreen extends Screen {
         this.#content(),
         flow.busy &&
           flow.step !== "checking" &&
+          flow.step !== "applying" &&
+          flow.step !== "applied" &&
           ui.progress({
             name: "restore-progress",
-            label: flow.cancelling
-              ? "Cancelling…"
-              : flow.step === "applied"
-                ? "Working on your library…"
-                : "Working on the backup…",
+            label: flow.cancelling ? "Cancelling…" : "Working on the backup…",
           }),
         flow.busy && flow.step === "select" && flow.file && this.#cancel(),
       ),
@@ -280,15 +278,23 @@ export class RestoreScreen extends Screen {
 
   #applied(): Children {
     const { formats } = this.#app;
-    const { outcome, savedChoices } = this.#flow;
+    const { busy, outcome, savedChoices } = this.#flow;
     const back = outcome?.status === "rolled-back";
     return [
-      ui.statusCard({
-        name: "restore-applied",
-        kind: "paused",
-        title: back ? "Your previous library is back in place" : "Your backup is in place",
-        message: "Start Omnesis so it can check that the library opens and is encrypted.",
-      }),
+      // The page is longer than most windows, so the work shows at its top and not after its end.
+      busy
+        ? ui.statusCard({
+            name: "restore-applied",
+            kind: "working",
+            title: "Working on your library",
+            message: "Keep Omnesis open. This can take a few minutes.",
+          })
+        : ui.statusCard({
+            name: "restore-applied",
+            kind: "attention",
+            title: back ? "Your previous library is back in place" : "Your backup is in place",
+            message: "Start Omnesis so it can check that the library opens and is encrypted.",
+          }),
       outcome?.recoveryCopyRetained &&
         ui.text({
           name: "restore-recovery-copy",
@@ -301,7 +307,12 @@ export class RestoreScreen extends Screen {
           ui.row({ title: "Sources", value: formats.number(outcome.sourcesPaused) }),
           ui.row({ title: "Watches", value: formats.number(outcome.watchesPaused) }),
           ui.row({ title: "Automatic deletion", value: "Paused" }),
-          ui.row({ title: "Models", value: "Choose again in Settings" }),
+          ui.row({
+            name: "restore-models",
+            title: "Models",
+            subtitle: "Your connections are kept. Choose what each is used for in Settings.",
+            value: "Paused",
+          }),
         ),
       savedChoices && this.#savedChoices(savedChoices),
       this.#continue("Start Omnesis and Finish"),
@@ -311,10 +322,17 @@ export class RestoreScreen extends Screen {
   #continue(title: string): UiNode {
     const flow = this.#flow;
     return this.#buttons([
+      this.#button("restore-later", "Finish Later", () => this.#leaveUnfinished()),
       flow.canGoBack &&
         this.#button("restore-go-back", "Go Back to My Previous Library…", () => this.#goBack()),
       flow.canStart && this.#button("restore-start", title, () => flow.start(), "suggested"),
     ]);
+  }
+
+  /** The library stays stopped, and setup offers the rest of the restore. */
+  async #leaveUnfinished(): Promise<void> {
+    await this.#app.session.retry("status");
+    this.#app.release(this);
   }
 
   async #goBack(): Promise<void> {

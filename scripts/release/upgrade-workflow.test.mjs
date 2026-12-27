@@ -74,7 +74,7 @@ test("diagnostics upload only explicit JSON reports, not runtime credentials or 
   for (const job of Object.values(workflow.jobs)) {
     expect(job["runs-on"]).toBe("ubuntu-latest");
     for (const step of job.steps ?? []) {
-      if (step.uses) expect(step.uses).toMatch(/@[a-f0-9]{40}$/u);
+      if (step.uses && !step.uses.startsWith("./")) expect(step.uses).toMatch(/@[a-f0-9]{40}$/u);
     }
   }
 });

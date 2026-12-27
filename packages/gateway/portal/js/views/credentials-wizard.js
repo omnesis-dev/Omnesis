@@ -9,6 +9,8 @@ import {
   expandGatewayOriginToken,
   publicBaseUrlFromAdminConfig,
   expandSpecTokens,
+  stepBody,
+  stepChoice,
 } from "@omnesis/core/credentials-tokens";
 import { dialogControls, useDialogFocus } from "../components/dialog-focus.js";
 import { SetupMarkdown } from "../components/setup-markdown.js";
@@ -134,6 +136,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
     for (const f of expandedSpec.fields) {
       const v = (fields[f.name] ?? "").trim();
       if (!v) {
+        if (f.required === false) continue;
         next[f.name] = t("sources.creds.required", { label: f.label });
         ok = false;
         continue;
@@ -161,7 +164,11 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
     setSubmitError("");
     try {
       const cleaned = {};
-      for (const f of expandedSpec.fields) cleaned[f.name] = fields[f.name].trim();
+      for (const f of expandedSpec.fields) {
+        const value = fields[f.name].trim();
+        // A hidden field has a default or nothing to say.
+        if (value || !f.hidden) cleaned[f.name] = value;
+      }
       await deliverCredentialFields({
         collectOnly,
         cleaned,
@@ -188,11 +195,26 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
     </div>
   `;
 
+  const renderChoice = (field) => html`
+    <div class="creds-wizard-field">
+      <label class="creds-wizard-field-label" for=${`${fieldsId}-${field.name}`}>${field.label}</label>
+      <select
+        id=${`${fieldsId}-${field.name}`}
+        class="creds-wizard-field-input"
+        value=${fields[field.name] || field.default}
+        onChange=${(e) => setFields((f) => ({ ...f, [field.name]: e.target.value }))}
+      >
+        ${field.options.map((o) => html`<option key=${o.value} value=${o.value}>${o.label}</option>`)}
+      </select>
+    </div>
+  `;
+
   const renderStep = (step, idx) => html`
     <div class="creds-wizard-section">
       <div class="creds-wizard-step-num">${t("sources.creds.stepOf", { step: idx + 1, total: totalSteps })}</div>
       <h3 class="creds-wizard-step-title">${step.title}</h3>
-      <${SetupMarkdown} className="creds-wizard-step-body" text=${step.body} />
+      ${stepChoice(step, expandedSpec.fields) ? renderChoice(stepChoice(step, expandedSpec.fields)) : null}
+      <${SetupMarkdown} className="creds-wizard-step-body" text=${stepBody(step, expandedSpec.fields, fields)} />
       ${step.kind === "open-url" && step.url
         ? html`
           <a class="creds-wizard-link" href=${step.url} target="_blank" rel="noopener noreferrer">
@@ -220,13 +242,15 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
               })}
         </p>
       </div>
-      ${expandedSpec.fields.map((field) => html`
+      ${expandedSpec.fields.filter((field) => !field.hidden).map((field) => html`
         <div class="creds-wizard-field" key=${field.name}>
-          <label class="creds-wizard-field-label" for=${`${fieldsId}-${field.name}`}>${field.label}</label>
+          <label class="creds-wizard-field-label" for=${`${fieldsId}-${field.name}`}>
+            ${field.required === false ? t("sources.creds.optional", { label: field.label }) : field.label}
+          </label>
           <input
             id=${`${fieldsId}-${field.name}`}
             class=${errors[field.name] ? "creds-wizard-field-input error" : "creds-wizard-field-input"}
-            aria-required="true"
+            aria-required=${field.required === false ? "false" : "true"}
             aria-invalid=${errors[field.name] ? "true" : undefined}
             aria-describedby=${errors[field.name] ? `${fieldsId}-${field.name}-error` : undefined}
             type=${field.secret ? "password" : "text"}

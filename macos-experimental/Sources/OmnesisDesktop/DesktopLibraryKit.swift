@@ -322,9 +322,12 @@ struct DesktopInlineFailure: View {
 struct DesktopCopyButton: View {
     let title: String
     let value: String
+    /// Reads the value out with the title, for a place that offers several.
+    var speaksValue = false
     @State private var copied = false
 
     var body: some View {
+        let label = copied ? "Copied" : title
         Button {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(value, forType: .string)
@@ -333,7 +336,7 @@ struct DesktopCopyButton: View {
                 copied = false
             }
         } label: {
-            Label(copied ? "Copied" : title, systemImage: copied ? "checkmark" : "doc.on.doc")
-        }.buttonStyle(DesktopButtonStyle())
+            Label(label, systemImage: copied ? "checkmark" : "doc.on.doc")
+        }.buttonStyle(DesktopButtonStyle()).accessibilityLabel(speaksValue ? "\(label) \(value)" : label)
     }
 }

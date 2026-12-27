@@ -664,6 +664,25 @@ targets:
         CODE_SIGN_ENTITLEMENTS: ""
         TEST_TARGET_NAME: Omnesis
 
+  # The app's own screens against the live gateway of `scripts/run-ios-e2e.sh`,
+  # for what the transport suites cannot show: system sheets and what a person
+  # taps. Same app as `OmnesisTests`, so the lane builds it once.
+  OmnesisLiveUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests/OmnesisLiveUITests
+      - path: UITests/OmnesisDemoUITests/JourneyGateway.swift
+      - path: UITests/OmnesisDemoUITests/Retap.swift
+    dependencies:
+      - target: Omnesis
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: ""
+        CODE_SIGN_ENTITLEMENTS: ""
+        TEST_TARGET_NAME: Omnesis
+
 schemes:
   ShareSender:
     build:
@@ -725,6 +744,15 @@ schemes:
     test:
       targets:
         - OmnesisPushSpikeUITests
+
+  OmnesisLiveUITests:
+    build:
+      targets:
+        Omnesis: all
+        OmnesisLiveUITests: [testing]
+    test:
+      targets:
+        - OmnesisLiveUITests
 
   OmnesisHealthKitUITests:
     build:

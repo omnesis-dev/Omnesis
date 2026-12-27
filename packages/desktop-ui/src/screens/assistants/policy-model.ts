@@ -54,9 +54,10 @@ export const shortDate = (app: App, value: number | null | undefined): string | 
 
 export const versionLine = (app: App, version: PolicyVersion): string =>
   [
-    changeWords[version.action] ?? "Policy changed",
+    version.restoredFrom === undefined
+      ? (changeWords[version.action] ?? "Policy changed")
+      : `Restored version ${version.restoredFrom}`,
     shortDate(app, version.createdAt),
-    version.restoredFrom !== undefined && `restored version ${version.restoredFrom}`,
   ]
     .filter(Boolean)
     .join(" · ");

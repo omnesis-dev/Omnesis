@@ -91,6 +91,8 @@ let package = Package(
                 "AdminCoordinatorResyncTests.swift",
                 // Hosts the search breadcrumbs' UIKit text views in a window.
                 "SearchBreadcrumbInteractionTests.swift",
+                // Hosts the Sources screen in a window and opens Add a source over it.
+                "SourcesViewLoadingTests.swift",
                 // Hosts the Timeline drawer's UIKit blur in a window.
                 "CitationsDrawerScrimTests.swift",
                 // Drive the transport clients against a spawned live gateway.

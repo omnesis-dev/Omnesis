@@ -296,7 +296,7 @@ test("start replies without a well-formed connect code are refused", async () =>
 
 /** A raw request, so a test can choose the Host header and method a browser would not. */
 function call(port: number, path: string, options: { host?: string; method?: string } = {}) {
-  return new Promise<{ status: number; body: string }>((resolve, reject) => {
+  return new Promise<{ status: number; body: string; policy: string }>((resolve, reject) => {
     const req = request(
       {
         host: "127.0.0.1",
@@ -308,7 +308,13 @@ function call(port: number, path: string, options: { host?: string; method?: str
       (res) => {
         let body = "";
         res.on("data", (chunk: Buffer) => (body += chunk.toString()));
-        res.on("end", () => resolve({ status: res.statusCode!, body }));
+        res.on("end", () =>
+          resolve({
+            status: res.statusCode!,
+            body,
+            policy: String(res.headers["content-security-policy"]),
+          }),
+        );
       },
     );
     req.on("error", reject);
@@ -340,6 +346,11 @@ test("the browser's loopback callback hands this desktop the completion, once, a
       const accepted = await call(port, callback(port, valid));
       expect(accepted.status).toBe(200);
       expect(accepted.body).toContain("You can close this page");
+      // The page wears the relay's style, and its policy lets in that style and nothing else.
+      const style = /<style>(.*)<\/style>/s.exec(accepted.body)![1]!;
+      const hash = createHash("sha256").update(style).digest("base64");
+      expect(style).toContain("prefers-color-scheme:dark");
+      expect(accepted.policy).toContain(`default-src 'none'; style-src 'sha256-${hash}';`);
       return Response.json({ status: "pending", expiresAt: f.operation.expiresAt });
     });
   expect(await f.run()).toEqual(f.approved);

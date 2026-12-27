@@ -13,9 +13,11 @@ namespace Omnesis.Desktop.Gnome.Views;
 internal sealed class StatusCardView : GtkView<StatusCardProps>
 {
     private readonly StatusCardEvents events;
+    private readonly Kit kit;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
-    private readonly StatusMark mark = new(showsLabel: false, size: 20);
+    private readonly StatusMark mark = new(showsLabel: false, size: 18);
     private readonly Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
+    private readonly Gtk.Box tile = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly Gtk.Button toggle = Gtk.Button.New();
@@ -26,19 +28,35 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
     private readonly ListSlot children = new(8, hideWhenEmpty: true);
     private readonly ListSlot details = new(8);
     // Its words wrap, so there is always room for a button.
-    private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, 0))
-    {
-        Placing = child => (child as ITitledButton)?.KeepWhole(),
-    };
+    private readonly BoxSlot actions;
     private readonly Gtk.Box body = Gtk.Box.New(Gtk.Orientation.Vertical, 10);
     private const int FloatingWidth = 300;
     private bool expanded;
     private bool strip;
+    private bool beside;
+    private bool floating;
 
-    public StatusCardView(StatusCardEvents events)
+    public StatusCardView(StatusCardEvents events, Kit kit)
     {
         this.events = events;
-        mark.Widget.SetValign(Gtk.Align.Start);
+        this.kit = kit;
+        actions = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Horizontal, 0))
+        {
+            Placing = child =>
+            {
+                (child as ITitledButton)?.KeepWhole();
+                kit.AfterPatch(PlaceActions);
+            },
+        };
+        kit.ShapeChanged += PlaceActions;
+        AtEnd(() => kit.ShapeChanged -= PlaceActions);
+        tile.AddCssClass("omn-status-tile");
+        tile.SetValign(Gtk.Align.Start);
+        mark.Widget.SetHexpand(true);
+        tile.SetHexpand(false);
+        tile.Append(mark.Widget);
+        words.SetValign(Gtk.Align.Center);
+        words.SetVexpand(true);
         title.AddCssClass("heading");
         foreach (Gtk.Label label in new[] { title, message })
         {
@@ -76,7 +94,9 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         body.Append(revealer);
         body.Append(actions.Box);
         box.AddCssClass("omn-status-card");
-        box.Append(mark.Widget);
+        // The words stand in the middle of the card, which itself takes no room that is left on a page.
+        box.SetVexpand(false);
+        box.Append(tile);
         box.Append(body);
         box.Append(close);
         EventsChanged();
@@ -84,24 +104,32 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
 
     public override Gtk.Widget Widget => box;
 
-    /// <summary>Fills the width under a header bar, on one line where the window allows it.</summary>
+    /// <summary>Stands above a page, on one line where the window allows it.</summary>
     public void BecomeStrip()
     {
         if (strip) return;
         strip = true;
-        box.RemoveCssClass("omn-status-card");
         box.AddCssClass("omn-strip");
-        body.Remove(actions.Box);
-        box.InsertChildAfter(actions.Box, body);
-        actions.Box.SetValign(Gtk.Align.Center);
         close.SetValign(Gtk.Align.Center);
-        mark.Widget.SetValign(Gtk.Align.Center);
-        body.SetValign(Gtk.Align.Center);
+        PlaceActions();
+    }
+
+    /// <summary>One thing to do stands beside the words, with the menu of the rest. More than one stand below them.</summary>
+    private void PlaceActions()
+    {
+        bool wanted = strip || (!floating && !kit.Narrow && actions.Children.Count(action => action is not MenuButtonView { ShownTitle: null }) == 1 && !toggle.GetVisible() && !children.Children.Any());
+        if (wanted == beside) return;
+        beside = wanted;
+        (actions.Box.GetParent() as Gtk.Box)?.Remove(actions.Box);
+        actions.Box.SetValign(wanted ? Gtk.Align.Center : Gtk.Align.Fill);
+        if (wanted) box.InsertChildAfter(actions.Box, body);
+        else body.Append(actions.Box);
     }
 
     /// <summary>Lies over a page, apart from what is on it.</summary>
     public void Float()
     {
+        floating = true;
         box.AddCssClass("omn-floating-card");
         box.SetSizeRequest(FloatingWidth, -1);
     }
@@ -110,12 +138,15 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
 
     public override void Update(StatusCardProps props, PropertyChanges changes)
     {
-        mark.Show(new Status { Kind = props.Kind });
+        if (props.Symbol is { } symbol) mark.Show(symbol);
+        else mark.Show(new Status { Kind = props.Kind });
+        tile.SetClass("omn-offers", props.Symbol is not null);
         title.SetText(props.Title);
         message.SetVisible(props.Message is not null);
         message.SetText(props.Message ?? "");
         toggle.SetVisible(props.DetailsTitle is not null);
         toggleTitle.SetText(props.DetailsTitle ?? "");
+        kit.AfterPatch(PlaceActions);
         Expand(props.Expanded == true);
         box.SetGround(props.Kind);
         if (changes.Has(nameof(StatusCardProps.Reveal)) && props.Reveal == true) Reveal();
@@ -156,79 +187,59 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
 #endif
 }
 
+/// <summary>A bar for a share that is known; a small spinner beside the words for everything else.</summary>
 internal sealed class ProgressView : GtkView<ProgressProps>
 {
-    private const uint PulseInterval = 60;
-
-    /// <summary>Without animations the bar still moves, about once a second: a still one reads as a share done.</summary>
-    private const uint CalmTurns = 16;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 6);
+    private readonly Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
     private readonly Gtk.Label label = Gtk.Label.New(null);
     private readonly Gtk.Label detail = Gtk.Label.New(null);
     private readonly Gtk.ProgressBar bar = Gtk.ProgressBar.New();
-    private uint pulse;
-    private uint turn;
-    private bool unknown;
+    private readonly BusyMark busy = new();
 
     public ProgressView()
     {
         label.SetXalign(0);
         label.SetHexpand(true);
-        label.SetEllipsize(Pango.EllipsizeMode.End);
+        detail.SetXalign(0);
         detail.AddCssClass("dim-label");
         detail.AddCssClass("numeric");
-        Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
         words.Append(label);
         words.Append(detail);
-        box.Append(words);
+        Gtk.Box line = Gtk.Box.New(Gtk.Orientation.Horizontal, 10);
+        line.Append(busy.Widget);
+        line.Append(words);
+        box.Append(line);
         box.Append(bar);
-        bar.SetPulseStep(0.04);
-        bar.OnMap += (_, _) => Follow();
-        bar.OnUnmap += (_, _) => Follow();
-        AtEnd(StopPulse);
     }
 
     public override Gtk.Widget Widget => box;
 
     public override void Update(ProgressProps props, PropertyChanges changes)
     {
+        bool known = props.Value is not null;
         label.SetText(props.Label ?? "");
         detail.SetText(props.Detail ?? "");
-        if (props.Label is { } words) bar.SetAccessibleLabel(words);
-        unknown = props.Value is null;
+        detail.SetVisible(props.Detail is not null);
+        // Numbers stand at the end of a bar's line; a sentence goes under the words it explains.
+        words.SetOrientation(known ? Gtk.Orientation.Horizontal : Gtk.Orientation.Vertical);
+        words.SetSpacing(known ? 12 : 2);
+        label.SetWrap(!known);
+        label.SetEllipsize(known ? Pango.EllipsizeMode.End : Pango.EllipsizeMode.None);
+        detail.SetWrap(!known);
+        busy.Show(!known);
+        bar.SetVisible(known);
+        if (props.Label is { } name) (known ? (Gtk.Widget)bar : busy.Widget).SetAccessibleLabel(name);
         if (props.Value is { } value) bar.SetFraction(Math.Clamp(value, 0, 1));
-        Follow();
-    }
-
-    private void Follow()
-    {
-        if (!unknown || !bar.GetMapped())
-        {
-            StopPulse();
-            return;
-        }
-
-        if (pulse != 0) return;
-        bar.Pulse();
-        pulse = GLib.Functions.TimeoutAdd(GLib.Constants.PRIORITY_DEFAULT, PulseInterval, () =>
-        {
-            if (Gtk.Settings.GetDefault()?.GtkEnableAnimations != false || ++turn % CalmTurns == 0) bar.Pulse();
-            return true;
-        });
-    }
-
-    private void StopPulse()
-    {
-        if (pulse == 0) return;
-        GLib.Functions.SourceRemove(pulse);
-        pulse = 0;
     }
 }
 
 internal sealed class StepsView : GtkView<StepsProps>
 {
-    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 14);
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
     private readonly List<StepWidget> steps = [];
+
+    public StepsView() => box.AddCssClass("omn-steps");
 
     public override Gtk.Widget Widget => box;
 
@@ -263,6 +274,7 @@ internal sealed class StepsView : GtkView<StepsProps>
 
         public StepWidget()
         {
+            Widget.AddCssClass("omn-step");
             image.SetPixelSize(20);
             spinner.SetSizeRequest(20, 20);
             foreach (Gtk.Widget mark in new Gtk.Widget[] { image, spinner })
@@ -334,7 +346,7 @@ internal sealed class SkeletonView : GtkView<SkeletonProps>
             SkeletonShape.Rows => Rows(count),
             SkeletonShape.Tiles => Tiles(count),
             SkeletonShape.Text => Lines(count),
-            SkeletonShape.Conversation => Conversation(count),
+            SkeletonShape.Conversation => Reading(Conversation(count)),
             SkeletonShape.Chart => Chart(),
             SkeletonShape.Image => Bone(-1, 180),
         });
@@ -387,6 +399,17 @@ internal sealed class SkeletonView : GtkView<SkeletonProps>
         Gtk.Box lines = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
         for (int index = 0; index < count; index++) lines.Append(index == count - 1 ? Bone(220, 10) : Bone(-1, 10));
         return lines;
+    }
+
+    /// <summary>Keeps to the column in which a conversation is read.</summary>
+    private static Adw.Clamp Reading(Gtk.Box turns)
+    {
+        Adw.Clamp clamp = Adw.Clamp.New();
+        clamp.SetMaximumSize(PageView.ReadingWidth);
+        clamp.SetTighteningThreshold(PageView.ReadingWidth);
+        clamp.AddCssClass("omn-transcript");
+        clamp.SetChild(turns);
+        return clamp;
     }
 
     private static Gtk.Box Conversation(int count)
@@ -702,10 +725,20 @@ internal sealed class DiffView : GtkView<DiffProps>
             sign.SetValign(Gtk.Align.Start);
             sign.AddCssClass("monospace");
             if (spoken is not null) sign.SetAccessibleLabel(spoken);
-            SpanLabel text = new(kit.Appearance, _ => { });
+            SpanLabel text = new(kit.Appearance, _ => { })
+            {
+                HighlightColor = line.Kind switch
+                {
+                    DiffKind.Added => "palette_success",
+                    DiffKind.Removed => "palette_danger",
+                    DiffKind.Same or DiffKind.Gap => "palette_accent",
+                },
+            };
             text.Label.SetHexpand(true);
+            // GTK measures a line of plain and bold parts as narrower than it can draw it.
+            text.Label.SetWidthChars(20);
             text.Label.SetSelectable(line.Kind != DiffKind.Gap);
-            text.Show(line.Spans);
+            text.Show([.. line.Spans.Select(span => span.Highlight == true ? span with { Bold = true } : span)]);
             lines.Add(text);
             Gtk.Box row = Gtk.Box.New(Gtk.Orientation.Horizontal, 8);
             row.AddCssClass("omn-diff-line");

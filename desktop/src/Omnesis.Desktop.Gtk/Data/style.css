@@ -23,11 +23,19 @@
   color: @palette_tertiary;
 }
 
+/* Some desktops' own style sheets give the links in a text their colour rather than the toolkit's. */
+link,
+button.link {
+  color: @palette_accent;
+}
+
 .omn-link {
   background: none;
   box-shadow: none;
   color: @palette_accent;
   font-weight: normal;
+  /* Its words line up with the text above it, and its surface under the pointer reaches past them. */
+  margin-left: -6px;
   min-height: 24px;
   padding: 2px 6px;
 }
@@ -66,8 +74,40 @@ modelbutton.omn-destructive-item {
 
 /* Sidebar */
 
+.omn-brand-bar {
+  min-height: 48px;
+  padding: 10px 10px 8px;
+}
+
+.omn-brand {
+  padding-left: 6px;
+}
+
+.omn-brand-title {
+  font-weight: 600;
+  letter-spacing: 1.2px;
+}
+
+.omn-brand-subtitle {
+  color: @palette_tertiary;
+  font-size: 0.72em;
+  font-weight: 500;
+  letter-spacing: 0.8px;
+}
+
 .omn-sidebar-row {
-  min-height: 22px;
+  color: @palette_secondary;
+  font-weight: 500;
+  min-height: 24px;
+}
+
+row:selected > .omn-sidebar-row {
+  color: @palette_ink;
+  font-weight: 600;
+}
+
+row:selected > .omn-sidebar-row > image {
+  color: @palette_accent;
 }
 
 .omn-count {
@@ -99,12 +139,18 @@ modelbutton.omn-destructive-item {
   min-width: 8px;
 }
 
-.omn-section-header {
-  padding: 6px 12px 0 14px;
+.omn-section-edge {
+  background: @palette_border;
+  margin: 0 14px;
 }
 
 .omn-section-search {
-  margin: 6px 12px;
+  margin: 14px 12px 6px;
+}
+
+.omn-section-search entry {
+  border-radius: 8px;
+  min-height: 30px;
 }
 
 .omn-small-button {
@@ -152,18 +198,30 @@ row:focus-within .omn-on-hover,
 }
 
 .omn-sidebar-status {
-  font-weight: normal;
-  padding: 6px 12px;
+  font-weight: 500;
+  padding: 6px 10px;
+}
+
+.omn-state-dot {
+  background: currentColor;
+  border-radius: 99px;
+  min-height: 8px;
+  min-width: 8px;
 }
 
 /* Pages and dialogs */
 
 .omn-page {
-  padding: 24px 18px 36px;
+  padding: 10px 28px 36px;
+}
+
+.omn-page-title {
+  font-size: 1.65em;
+  font-weight: 700;
 }
 
 .omn-page-footer {
-  padding: 12px 18px 18px;
+  padding: 12px 28px 18px;
 }
 
 .omn-side-pane {
@@ -203,6 +261,10 @@ button.omn-surface:active {
   padding: 14px;
 }
 
+.omn-tile-chosen {
+  margin: 14px;
+}
+
 .omn-tile-menu {
   margin: 6px;
 }
@@ -236,6 +298,10 @@ row.omn-chosen-row label {
   color: @palette_ink;
 }
 
+image.omn-chosen-sign {
+  color: @palette_accent;
+}
+
 .card.omn-tone-secondary {
   background: @palette_surface;
   color: inherit;
@@ -261,7 +327,7 @@ row.omn-chosen-row label {
 
 .card.omn-tone-danger {
   background: @palette_danger_surface;
-  box-shadow: 0 0 0 1px mix(@palette_danger_surface, @palette_danger, 0.45);
+  box-shadow: 0 0 0 1px mix(@palette_elevated, @palette_danger, 0.55);
   color: inherit;
 }
 
@@ -296,6 +362,34 @@ row.omn-holder {
 row.omn-destructive .omn-icon-badge {
   background: @palette_danger_tint;
   color: @palette_danger;
+}
+
+.omn-icon-tile {
+  border-radius: 7px;
+}
+
+.omn-avatar {
+  background-image: linear-gradient(to bottom, alpha(white, 0.14), alpha(white, 0));
+  border-radius: 99px;
+}
+
+.omn-monogram {
+  color: white;
+  font-size: 0.72em;
+  font-weight: 600;
+}
+
+.omn-number {
+  background: alpha(currentColor, 0.12);
+  border-radius: 99px;
+}
+
+.omn-number .omn-monogram {
+  color: inherit;
+}
+
+.omn-monogram-large {
+  font-size: 1.35em;
 }
 
 .omn-icon-badge-large {
@@ -343,6 +437,7 @@ row.omn-destructive .omn-icon-badge {
   background: @palette_elevated;
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px @palette_border;
+  color: @palette_ink;
   padding: 12px 14px;
 }
 
@@ -354,46 +449,65 @@ row.omn-destructive .omn-icon-badge {
   margin: 18px;
 }
 
-.omn-strip {
-  background: @palette_surface;
-  box-shadow: inset 0 -1px @palette_border;
-  padding: 6px 12px;
+.omn-status-tile {
+  background: alpha(currentColor, 0.12);
+  border-radius: 8px;
+  min-height: 34px;
+  min-width: 34px;
 }
 
-.omn-status-card.omn-tone-accent,
-.omn-strip.omn-tone-accent {
-  background: mix(@palette_elevated, @palette_accent, 0.08);
-  color: inherit;
+.omn-status-card.omn-tone-accent > .omn-status-tile {
+  background: alpha(@palette_accent, 0.12);
 }
 
-.omn-status-card.omn-tone-success,
-.omn-strip.omn-tone-success {
-  background: mix(@palette_elevated, @palette_success, 0.06);
-  color: inherit;
+.omn-status-card.omn-tone-success > .omn-status-tile {
+  background: alpha(@palette_success, 0.12);
 }
 
-.omn-status-card.omn-tone-warning,
-.omn-strip.omn-tone-warning {
-  background: @palette_warning_surface;
-  color: inherit;
+.omn-status-card.omn-tone-warning > .omn-status-tile {
+  background: alpha(@palette_warning, 0.14);
 }
 
-.omn-status-card.omn-tone-danger,
-.omn-strip.omn-tone-danger {
-  background: @palette_danger_surface;
-  color: inherit;
+.omn-status-card.omn-tone-danger > .omn-status-tile {
+  background: alpha(@palette_danger, 0.12);
 }
 
-.omn-status-card.omn-tone-accent {
-  box-shadow: inset 0 0 0 1px mix(@palette_elevated, @palette_accent, 0.35);
+.omn-status-card .omn-status-tile.omn-offers {
+  background: alpha(@palette_accent, 0.12);
+}
+
+.omn-status-card.omn-strip {
+  margin: 4px 28px 10px;
+  padding: 5px 8px 5px 12px;
+}
+
+.omn-status-card.omn-strip > .omn-status-tile {
+  background: none;
+  min-width: 18px;
 }
 
 .omn-status-card.omn-tone-warning {
+  background: @palette_warning_surface;
   box-shadow: inset 0 0 0 1px mix(@palette_warning_surface, @palette_warning, 0.45);
 }
 
 .omn-status-card.omn-tone-danger {
   box-shadow: inset 0 0 0 1px mix(@palette_danger_surface, @palette_danger, 0.45);
+}
+
+/* Steps of work under way, as the rows of one card. */
+.omn-steps {
+  background: @palette_elevated;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px @palette_border;
+}
+
+.omn-step {
+  padding: 12px 14px;
+}
+
+.omn-step + .omn-step {
+  border-top: 1px solid @palette_separator;
 }
 
 .omn-disclosure {
@@ -406,7 +520,56 @@ row.omn-destructive .omn-icon-badge {
   padding: 24px 12px;
 }
 
+.omn-empty-symbol {
+  background: @palette_accent_tint;
+  border-radius: 99px;
+  color: @palette_accent;
+  min-height: 64px;
+  min-width: 64px;
+}
+
+.omn-empty-title {
+  font-size: 1.2em;
+  font-weight: 700;
+}
+
+.omn-tint-accent {
+  color: @palette_accent;
+}
+
+.omn-tint-violet {
+  color: @palette_violet;
+}
+
+.omn-tint-mint {
+  color: @palette_mint;
+}
+
+.omn-tint-rose {
+  color: @palette_rose;
+}
+
+/* A card to choose, beside cards that only tell something. */
+.card.omn-choice {
+  background: @palette_surface;
+}
+
+preferencesgroup > box > box.header .heading,
+preferencesgroup > box > .header .title {
+  font-size: 1.15em;
+  font-weight: 600;
+}
+
 /* Rows */
+
+/* The arrow points down, and up once the row is open. */
+row.expander image.expander-row-arrow {
+  -gtk-icon-transform: none;
+}
+
+row.expander:checked image.expander-row-arrow {
+  -gtk-icon-transform: rotate(0.5turn);
+}
 
 /* A text row holds a second line below its own, so the rules for its direct child are repeated. */
 row.omn-text-row > box > box.header {
@@ -424,6 +587,15 @@ row.omn-text-row text > placeholder {
 
 row.omn-text-row > box > box.header > .suffixes {
   border-spacing: 6px;
+}
+
+/* What is wrong is the text, not the button beside it. */
+row.omn-text-row.error .suffixes button {
+  color: @palette_ink;
+}
+
+.omn-field-example {
+  color: @palette_tertiary;
 }
 
 .omn-field-note {
@@ -444,8 +616,19 @@ label {
   caret-color: transparent;
 }
 
+/* The card around a field is its surface. */
 textview.omn-paragraph,
-textview.omn-paragraph > text,
+textview.omn-paragraph > text {
+  background: none;
+}
+
+button.omn-composer-button {
+  border-radius: 8px;
+  min-height: 32px;
+  min-width: 32px;
+  padding: 0;
+}
+
 textview.omn-composer-text,
 textview.omn-composer-text > text {
   background: none;
@@ -555,6 +738,13 @@ textview.omn-composer-text > text {
   padding: 10px 12px;
 }
 
+.omn-code-compare {
+  font-size: 1.7em;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  padding: 8px 0;
+}
+
 .omn-code-language {
   padding-bottom: 4px;
 }
@@ -606,7 +796,9 @@ textview.omn-composer-text > text {
 
 .omn-rich-table {
   background: @palette_border;
+  border: 1px solid @palette_border;
   border-radius: 9px;
+  border-spacing: 1px;
 }
 
 .omn-table-head {
@@ -694,21 +886,23 @@ textview.omn-composer-text > text {
 }
 
 .omn-bar-removed {
-  background: @palette_decorative;
+  background: @palette_danger;
   border-radius: 3px 3px 0 0;
 }
 
 /* Changes in a text */
 
 .omn-diff {
-  background: @palette_surface;
+  background: @palette_elevated;
+  font-family: monospace;
+  font-size: 0.94em;
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px @palette_border;
   padding: 6px 0;
 }
 
 .omn-diff-line {
-  padding: 1px 12px;
+  padding: 3px 12px;
 }
 
 .omn-diff-number {
@@ -774,18 +968,85 @@ textview.omn-composer-text > text {
 }
 
 .omn-timeline-heading {
-  padding: 12px 6px 6px;
+  color: @palette_secondary;
+  font-size: 0.82em;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 14px 2px 10px;
+}
+
+.omn-timeline-heading > label {
+  text-transform: uppercase;
+}
+
+.omn-timeline-heading.omn-timeline-crossing {
+  color: @palette_accent;
+}
+
+.omn-timeline-boundary {
+  background: @palette_accent;
+  min-height: 2px;
+}
+
+.omn-timeline-step {
+  padding: 0 12px;
+}
+
+.omn-timeline-inside {
+  background: alpha(@palette_accent, 0.07);
+}
+
+.omn-timeline-inside.first {
+  border-top-left-radius: 14px;
+  border-top-right-radius: 14px;
+}
+
+.omn-timeline-inside.last {
+  border-bottom-left-radius: 14px;
+  border-bottom-right-radius: 14px;
+  padding-bottom: 4px;
+}
+
+.omn-timeline-card {
+  background: @palette_elevated;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px @palette_border;
+  margin-bottom: 10px;
+}
+
+.omn-timeline-dot {
+  background: @palette_accent;
+  border-radius: 99px;
+}
+
+.omn-timeline-line-above,
+.omn-timeline-line-below {
+  background: @palette_border;
+  min-width: 2px;
+}
+
+.omn-timeline-line-above {
+  min-height: 18px;
+}
+
+.first > .omn-timeline-line-above,
+.last > .omn-timeline-line-below {
+  background: none;
 }
 
 .omn-timeline-item {
+  border-radius: 12px;
   font-weight: normal;
-  padding: 8px 10px;
+  padding: 10px 12px;
 }
 
 .omn-timeline-children {
-  border-left: 1px solid @palette_border;
-  margin-left: 24px;
-  padding-left: 6px;
+  padding: 2px 12px 12px;
+}
+
+.omn-timeline-children list.boxed-list {
+  background: none;
+  box-shadow: none;
 }
 
 /* Conversation */
@@ -883,9 +1144,11 @@ textview.omn-composer-text > text {
 
 .omn-composer {
   background: @palette_elevated;
-  border-radius: 18px;
-  box-shadow: 0 0 0 1px @palette_border;
-  padding: 6px;
+  border-radius: 14px;
+  box-shadow:
+    0 0 0 1px @palette_border,
+    0 4px 14px alpha(black, 0.05);
+  padding: 8px;
 }
 
 .omn-composer:focus-within {
@@ -925,4 +1188,14 @@ textview.omn-composer-text > text {
 
 .omn-drop:drop(active) {
   box-shadow: 0 0 0 2px @palette_accent;
+}
+
+/* The first line of a row names it. */
+
+list.boxed-list > row > box.header > box.title > .title {
+  font-weight: 600;
+}
+
+list.boxed-list > row.property > box.header > box.title > .title {
+  font-weight: normal;
 }

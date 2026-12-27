@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { stepBody, stepChoice } from "@omnesis/core/credentials-tokens";
 import { z } from "zod";
 import { isSecureUrl } from "../../app/lifecycle.js";
 import { OwnerError } from "../../app/plain-failure.js";
@@ -16,14 +17,23 @@ import type { SourceCredentials, SourceDescriptor } from "../../library/descript
 const ORIGIN = "{gatewayOrigin}";
 
 type Field = SourceCredentials["fields"][number];
+type Step = NonNullable<SourceCredentials["wizard"]>["steps"][number];
 
 export type CredentialValues = Readonly<Record<string, string>>;
 
 /** "Client ID and Client secret". */
 function fieldNames(fields: readonly Field[]): string {
-  const labels = fields.filter(({ required }) => required !== false).map(({ label }) => label);
+  const labels = fields
+    .filter(({ required, hidden }) => required !== false && !hidden)
+    .map(({ label }) => label);
   if (labels.length < 2) return labels[0] ?? "details";
   return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+}
+
+/** What the provider says a value looks like, as a sentence. */
+function hint({ patternHint }: Field): string | undefined {
+  const text = patternHint?.trim();
+  return text && !/[.!?…]$/.test(text) ? `${text}.` : text || undefined;
 }
 
 /** Walks the owner through getting an access key from a provider, then takes it. */
@@ -93,33 +103,34 @@ export class CredentialsStep extends Model {
     const waits = link !== undefined && !this.#opened.has(index);
     return [
       index === 0 &&
-        ui.stack(
-          { name: "source-credentials-why", gap: "tight" },
+        ui.card(
+          { name: "source-credentials-why", padded: true },
           ui.text({ text: this.#expand(wizard.intro), style: "heading" }),
           prose(this.#app, this.#expand(wizard.why), "secondary"),
         ),
-      ui.stack(
-        { key: `step-${index}`, name: "source-credentials-step", gap: "normal" },
+      ui.card(
+        { key: `step-${index}`, name: "source-credentials-step", padded: true },
         ui.progress({
           label: `Step ${index + 1} of ${this.#steps.length}`,
           detail: index === 0 ? `About ${wizard.estMinutes} minutes in all` : undefined,
           value: (index + 1) / this.#steps.length,
         }),
         ui.text({ text: this.#expand(step.title), style: "heading" }),
-        prose(this.#app, this.#expand(step.body)),
+        this.#choice(step),
+        prose(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
       ),
       ui.stack(
         { direction: "horizontal", gap: "normal", justify: "end" },
         index > 0 &&
           ui.button({
             name: "source-credentials-back",
-            title: "Previous step",
+            title: "Previous Step",
             onActivate: () => this.#go(index - 1),
           }),
         link !== undefined &&
           ui.button({
             name: "source-credentials-open",
-            title: waits ? `Open ${new URL(link).hostname.replace(/^www\./, "")}` : "Open it again",
+            title: waits ? `Open ${new URL(link).hostname.replace(/^www\./, "")}` : "Open It Again",
             symbol: "external",
             ...(waits ? { style: "suggested" as const } : {}),
             onActivate: () => {
@@ -130,7 +141,7 @@ export class CredentialsStep extends Model {
           }),
         ui.button({
           name: "source-credentials-next",
-          title: last ? `I have the ${fieldNames(this.#spec.fields)}` : "Next",
+          title: last ? `I Have the ${fieldNames(this.#spec.fields)}` : "Next",
           ...(waits ? {} : { style: "suggested" as const, isDefault: true }),
           onActivate: () => this.#go(index + 1),
         }),
@@ -138,16 +149,40 @@ export class CredentialsStep extends Model {
     ];
   }
 
+  get #chosen(): Readonly<Record<string, string>> {
+    return Object.fromEntries(this.#values);
+  }
+
+  /** The value settled on this step rather than pasted at the end, such as a callback domain. */
+  #choice(step: Step): Children {
+    const field = stepChoice(step, this.#spec.fields);
+    if (!field) return undefined;
+    return ui.group({}, [
+      ui.selectRow({
+        name: "source-credentials-choice",
+        title: field.label,
+        value: this.#values.get(field.name) ?? "",
+        options: field.options.map(({ value, label }) => ({ value, title: label })),
+        onChange: (value) => {
+          this.#values.set(field.name, value);
+          this.changed();
+        },
+      }),
+    ]);
+  }
+
   #form(): Children {
-    const { fields, wizard } = this.#spec;
+    const { wizard } = this.#spec;
+    const fields = this.#spec.fields.filter(({ hidden }) => !hidden);
     const provider = this.#descriptor.provider?.name ?? this.#descriptor.name;
     const where = deviceInSentence(this.#app, this.#deviceId);
     const from = wizard ? `the window ${provider} showed when you created it` : provider;
+    const them = fields.length === 1 ? "it" : "them";
     return [
       ui.group(
         {
           title: `Paste your ${fieldNames(fields)}`,
-          description: `Copy it from ${from}. Omnesis keeps it on ${where}.`,
+          description: `Copy ${them} from ${from}. Omnesis keeps ${them} on ${where}.`,
         },
         fields.map((field) =>
           ui.textRow({
@@ -155,7 +190,7 @@ export class CredentialsStep extends Model {
             label: field.required === false ? `${field.label} (optional)` : field.label,
             value: this.#values.get(field.name) ?? "",
             placeholder: field.placeholder ? this.#expand(field.placeholder) : undefined,
-            help: field.patternHint ?? undefined,
+            help: hint(field),
             error: this.#tried ? this.#problem(field) : undefined,
             input: field.secret ? "secret" : "text",
             disabled: this.#sent,
@@ -172,7 +207,7 @@ export class CredentialsStep extends Model {
         this.#steps.length > 0 &&
           ui.button({
             name: "source-credentials-steps",
-            title: "Show the steps again",
+            title: "Show the Steps Again",
             disabled: this.#sent,
             onActivate: () => this.#go(0),
           }),
@@ -194,9 +229,10 @@ export class CredentialsStep extends Model {
     if (value === "") {
       return field.required === false ? undefined : `Enter the ${field.label}.`;
     }
-    return matches(field.pattern, value)
-      ? undefined
-      : `This doesn’t look like the ${field.label}. Copy it again.`;
+    if (matches(field.pattern, value)) return undefined;
+    return [`This doesn’t look like the ${field.label}.`, hint(field), "Copy it again."]
+      .filter(Boolean)
+      .join(" ");
   }
 
   #finish(): void {
@@ -205,7 +241,13 @@ export class CredentialsStep extends Model {
       this.#sent = true;
       this.#onDone(
         Object.fromEntries(
-          this.#spec.fields.map(({ name }) => [name, this.#values.get(name)?.trim() ?? ""]),
+          this.#spec.fields
+            .map(
+              ({ name, hidden }) => [name, this.#values.get(name)?.trim() ?? "", hidden] as const,
+            )
+            // A hidden field has a default or nothing to say.
+            .filter(([, value, hidden]) => value !== "" || !hidden)
+            .map(([name, value]) => [name, value]),
         ),
       );
     }

@@ -18,6 +18,73 @@ final class BackgroundObserverTests: XCTestCase {
     }
 
     @MainActor
+    func testExitOfPreviousHelperRetriesHandshakeOnceWithFreshOwner() async throws {
+        var attempts = 0
+        let epoch = String(repeating: "a", count: 64)
+        let binding = DesktopBackgroundLaunchProtocol.Binding(
+            configDirHash: epoch, instance: "desktop-" + epoch.prefix(16), secretService: "dev.omnesis.desktop." + epoch
+        )
+        let request = DesktopBackgroundLaunchProtocol.Request(action: .hello, binding: binding, expectedEpoch: epoch)
+        let reply = try await DesktopBackgroundObserver.authenticatedReply(
+            open: { attempts += 1
+                return attempts
+            },
+            exited: { $0 == 1 },
+            hello: {
+                if $0 == 1 { throw DesktopBackgroundPeerTrust.Failure.untrustedPeer }
+                return .init(request: request, epoch: epoch, state: .epochMismatch)
+            },
+            shutdownBudget: { _ in .zero }
+        )
+        XCTAssertEqual(attempts, 2)
+        XCTAssertThrowsError(try DesktopBackgroundObserver.requireOwnedOrigin(reply)) { error in
+            XCTAssertEqual(error as? DesktopBackgroundObserver.StartupBlock, .ownerMismatch)
+        }
+    }
+
+    @MainActor
+    func testNoRetryWhileUnverifiedHelperLivesAndNoThirdAttemptIfSuccessorFailsTrust() async {
+        for terminated in [false, true] {
+            var attempts = 0
+            do {
+                _ = try await DesktopBackgroundObserver.authenticatedReply(
+                    open: { attempts += 1
+                        return attempts
+                    },
+                    exited: { _ in terminated },
+                    hello: { _ in throw DesktopBackgroundPeerTrust.Failure.untrustedPeer },
+                    shutdownBudget: { _ in .zero }
+                )
+                XCTFail("An unverified helper must never establish ownership")
+            } catch DesktopBackgroundPeerTrust.Failure.untrustedPeer {
+                XCTAssertEqual(attempts, terminated ? 2 : 1)
+            } catch { XCTFail("Unexpected error: \(error)") }
+        }
+    }
+
+    @MainActor
+    func testCancelledWaitNeverOpensAReplacement() async {
+        var attempts = 0
+        let task = Task { @MainActor in
+            try await DesktopBackgroundObserver.authenticatedReply(
+                open: { attempts += 1
+                    return attempts
+                },
+                exited: { _ in false },
+                hello: { _ in throw DesktopBackgroundSocket.Failure.invalidFrame },
+                shutdownBudget: { _ in
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return .seconds(85)
+                }
+            )
+        }
+        do { _ = try await task.value
+            XCTFail("Cancellation must interrupt the drain wait")
+        } catch is CancellationError { XCTAssertEqual(attempts, 1) }
+        catch { XCTFail("Unexpected error: \(error)") }
+    }
+
+    @MainActor
     func testMissingHelperReturnsNativeRepairFailureBeforeOpeningAnApplication() async {
         let absent = FileManager.default.temporaryDirectory.appendingPathComponent("missing-owned-helper-\(UUID().uuidString).app")
         do {

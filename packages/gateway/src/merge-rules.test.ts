@@ -1842,6 +1842,60 @@ describe("rule survives source delete + re-add", () => {
     const root = resolvePersonId(db, a2);
     expect(resolvePersonId(db, b)).toBe(root);
   });
+
+  test("a merged person whose only source is deleted leaves no empty person behind", () => {
+    const from = (email: string, date: string): string => {
+      insertDoc({ sourceId: "mail:test", date, mentions: [{ role: "sender", emails: [email] }] });
+      return personIdByEmail(email)!;
+    };
+    const kept = from("maya@example.com", "2026-01-01");
+    const merged = from("m.reeves@example.org", "2026-02-01");
+    createMergeRule(db, {
+      sideA: { aliasType: "email", alias: "maya@example.com" },
+      sideB: { aliasType: "email", alias: "m.reeves@example.org" },
+      winnerSide: "a",
+    });
+    applyAllRules();
+    expect(resolvePersonId(db, merged)).toBe(kept);
+
+    deleteAllBySource(db, "mail:test");
+    applyAllRules();
+    const people = () =>
+      db.prepare<[], { id: string }>("SELECT id FROM people WHERE merged_into IS NULL").all();
+    expect(people()).toEqual([]);
+
+    // The same mail again: the rule merges the two new people, and nobody else is listed.
+    const back = from("maya@example.com", "2026-01-01");
+    from("m.reeves@example.org", "2026-02-01");
+    applyAllRules();
+    expect(people()).toEqual([{ id: back }]);
+  });
+
+  test("undoing a merge keeps the person it splits off", () => {
+    const kept = findOrCreatePerson(
+      db,
+      { role: "sender", emails: ["maya@example.com"] },
+      "mail:test",
+      "2026-01-01",
+    )!;
+    const merged = findOrCreatePerson(
+      db,
+      { role: "sender", emails: ["m.reeves@example.org"] },
+      "mail:test",
+      "2026-02-01",
+    )!;
+    const { rule } = createMergeRule(db, {
+      sideA: { aliasType: "email", alias: "maya@example.com" },
+      sideB: { aliasType: "email", alias: "m.reeves@example.org" },
+      winnerSide: "a",
+    });
+    applyAllRules();
+    expect(resolvePersonId(db, merged)).toBe(kept);
+    deleteMergeRule(db, rule.id);
+    applyAllRules();
+    expect(resolvePersonId(db, merged)).toBe(merged);
+    expect(personIdByEmail("m.reeves@example.org")).toBe(merged);
+  });
 });
 
 // ─── Yieldable upsert ───────────────────────────────────────────────

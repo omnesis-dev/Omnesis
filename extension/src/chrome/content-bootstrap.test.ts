@@ -46,3 +46,13 @@ it("keeps the exact previous runtime binding when a new bundle is injected", () 
   expect(oldStart).toHaveBeenCalledTimes(1);
   expect(nextStart).toHaveBeenCalledTimes(1);
 });
+
+it("runs two controllers with different markers side by side", () => {
+  const host = {};
+  const capture = vi.fn();
+  const portal = vi.fn();
+  bootstrapContent(host, { id: "current" }, capture);
+  bootstrapContent(host, { id: "current" }, portal, "__omnesisPortalAliveV1");
+  expect(capture).toHaveBeenCalledTimes(1);
+  expect(portal).toHaveBeenCalledTimes(1);
+});

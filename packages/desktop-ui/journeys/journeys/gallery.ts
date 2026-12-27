@@ -7,8 +7,8 @@ import type { Stage } from "../stage.js";
 
 /** Events the pointer and the keyboard cannot cause inside the window. */
 const ELSEWHERE: Readonly<Record<string, string>> = {
-  "tray.activate": "the tray belongs to the desktop's own shell",
-  "tray.choose": "the tray belongs to the desktop's own shell",
+  "tray.activate": "the tray journeys use the real icon",
+  "tray.choose": "the tray journeys use the real icon",
   "composer.files": "files come from another application, dropped or pasted",
 };
 /** A side pane opens and closes only where it does not fit beside the page. */
@@ -53,7 +53,7 @@ export const galleryJourneys: readonly Journey[] = [
   {
     id: "gallery-events",
     title: "Draw every control and cause every event",
-    areas: [],
+    areas: ["desktop-controls"],
     starts: "gallery",
     async run(stage) {
       const conversations = "gallery-conversations";
@@ -62,10 +62,12 @@ export const galleryJourneys: readonly Journey[] = [
       const { nodes: opened } = await stage.look();
       if (!opened.some((node) => node.name === "gallery-status" && node.visible))
         await stage.back();
-      await stage.click(conversations, { part: "search" });
+      // A desktop may give the first field the keyboard by itself, and then a click changes nothing.
+      const searched = (await stage.look()).nodes.find((node) => node.name === conversations);
+      if (!searched?.parts.some((part) => part.id === "search" && part.selected))
+        await stage.click(conversations, { part: "search" });
       await stage.type("race");
       await waitFor(stage, "navSection.search");
-      await stage.click(conversations, { part: "search" });
       await chooseFrom(stage, "gallery-conversation-1", "pin");
       await stage.click("gallery-status");
 
@@ -75,6 +77,7 @@ export const galleryJourneys: readonly Journey[] = [
       await chooseFrom(stage, "gallery-row", "remove");
       await stage.click("gallery-linked-row", { part: "link:person:1" });
       await stage.click("gallery-expander", { part: "toggle" });
+      await stage.click("gallery-expander", { part: "check" });
       await stage.click("gallery-switch");
       await stage.click("gallery-check");
       await stage.click("gallery-select");

@@ -48,7 +48,9 @@ $upstream = @($addresses.ServerAddresses | Where-Object { $_ -match '^\d+\.\d+\.
 if ($upstream.Count -eq 0) { throw 'No upstream IPv4 DNS server was recorded' }
 $python = (Get-Command python).Source
 $configFile = Join-Path $state 'proxy.json'
-@{ upstream=$upstream; record=$record; deny=@('omnesis.app','omnesis.dev','windows-network-probe.example.test') } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $configFile
+# The desktop journeys answer for their own relay at this port (scripts/desktop/roles-computer.mts).
+$local = @{ 'relay.example.test'=18153 }
+@{ upstream=$upstream; local=$local; record=$record; deny=@('omnesis.app','omnesis.dev','windows-network-probe.example.test') } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $configFile
 $ready = Join-Path $state 'proxy-ready.txt'
 $errors = Join-Path $state 'proxy-errors.txt'
 $proxyFile = Join-Path $PSScriptRoot 'production-dns-proxy.py'

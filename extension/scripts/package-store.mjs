@@ -103,6 +103,9 @@ const expectedFiles = [
   "options.js",
   "popup.html",
   "popup.js",
+  "portal-content.js",
+  "sign-in.html",
+  "sign-in.js",
   "ui.css",
 ];
 assertStoreFiles(files, expectedFiles);

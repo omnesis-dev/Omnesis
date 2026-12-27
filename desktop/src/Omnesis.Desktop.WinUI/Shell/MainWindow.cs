@@ -25,7 +25,7 @@ internal sealed class MainWindow
     private readonly Window window = new() { Title = "Omnesis", ExtendsContentIntoTitleBar = true };
     private readonly Grid root = new();
     private readonly Border content = new();
-    private readonly TitleBar bar = new() { Title = "Omnesis", IsBackButtonVisible = false, IsPaneToggleButtonVisible = false };
+    private readonly TitleBar bar = new() { IsBackButtonVisible = false, IsPaneToggleButtonVisible = false };
     private readonly MenuFlyout menu = new();
     private readonly Dictionary<(VirtualKey Key, VirtualKeyModifiers Modifiers), Action> shortcuts = [];
     private ViewTree? starting;
@@ -56,7 +56,7 @@ internal sealed class MainWindow
         Handle = Win32Interop.GetWindowFromWindowId(window.AppWindow.Id);
         Kit = new Kit { Window = window, Bar = bar, Overlays = overlays, Assets = assets, ScratchFolder = scratch };
 
-        bar.IconSource = new ImageIconSource { ImageSource = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(Folders.Assets, "Omnesis.png"))) };
+        Kit.ShowName(true);
         bar.BackRequested += (_, _) => Kit.GoBack?.Invoke();
         Button more = new() { Content = Symbols.NewIcon(SymbolName.More), Width = 40, Height = 32, Padding = new Thickness(0), Flyout = menu, VerticalAlignment = VerticalAlignment.Center };
         more.Wear("SubtleButtonStyle");
@@ -211,8 +211,7 @@ internal sealed class MainWindow
         Kit.GoBack = null;
         bar.Wear(null, ("Background", "SubtleFillColorTransparentBrush"));
         bar.IsPaneToggleButtonVisible = false;
-        bar.Title = "Omnesis";
-        bar.Subtitle = "";
+        Kit.ShowName(true);
         content.Child = page;
     }
 

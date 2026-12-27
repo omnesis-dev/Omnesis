@@ -10,8 +10,8 @@ internal static class Symbols
     public const string Down = "\uE74B";
     public const string ChevronUp = "\uE70E";
     public const string Circle = "\uEA3A";
-    public const string CircleCheck = "\uE930";
-    public const string CircleError = "\uEA39";
+    public const string CircleCheck = "\uEC61";
+    public const string CircleError = "\uEB90";
 
     public static string GlyphOf(SymbolName symbol) => symbol switch
     {
@@ -21,7 +21,7 @@ internal static class Symbols
         SymbolName.Ask => "\uE8F2",
         SymbolName.Assistants => "\uE99A",
         SymbolName.Attach => "\uE723",
-        SymbolName.Audit => "\uE9F9",
+        SymbolName.Audit => "\uEA18",
         SymbolName.Back => "\uE72B",
         SymbolName.Backup => "\uE78C",
         SymbolName.Browser => "\uEB41",
@@ -37,13 +37,13 @@ internal static class Symbols
         SymbolName.Cloud => "\uE753",
         SymbolName.Code => "\uE943",
         SymbolName.Collection => "\uE7B8",
-        SymbolName.Computer => "\uE977",
+        SymbolName.Computer => "\uE7F4",
         SymbolName.Connection => "\uE703",
         SymbolName.Copy => "\uE8C8",
         SymbolName.Database => "\uE81E",
         SymbolName.Delete => "\uE74D",
         SymbolName.Devices => "\uE772",
-        SymbolName.Disconnect => "\uE8CD",
+        SymbolName.Disconnect => "\uF384",
         SymbolName.Document => "\uE8A5",
         SymbolName.Download => "\uE896",
         SymbolName.Edit => "\uE70F",
@@ -74,8 +74,8 @@ internal static class Symbols
         SymbolName.Network => "\uE968",
         SymbolName.Note => "\uE70B",
         SymbolName.Notification => "\uEA8F",
-        SymbolName.Off => "\uF140",
-        SymbolName.Pause => "\uE769",
+        SymbolName.Off => "\uECC9",
+        SymbolName.Pause => "\uF8AE",
         SymbolName.People => "\uE716",
         SymbolName.Performance => "\uEC4A",
         SymbolName.Person => "\uE77B",
@@ -83,9 +83,10 @@ internal static class Symbols
         SymbolName.Pin => "\uE718",
         SymbolName.Play => "\uE768",
         SymbolName.Power => "\uE7E8",
-        SymbolName.Privacy => "\uE83D",
+        SymbolName.Privacy => "\uEA18",
         SymbolName.Puzzle => "\uEA86",
         SymbolName.Qr => "\uED14",
+        SymbolName.Quote => "\uE9B2",
         SymbolName.Refresh => "\uE72C",
         SymbolName.Reset => "\uE777",
         SymbolName.Restore => "\uE81C",
@@ -95,10 +96,10 @@ internal static class Symbols
         SymbolName.Server => "\uE839",
         SymbolName.Settings => "\uE713",
         SymbolName.Shield => "\uEA18",
-        SymbolName.Source => "\uF0E2",
+        SymbolName.Source => "\uE81E",
         SymbolName.Sparkle => "\uE794",
         SymbolName.Star => "\uE734",
-        SymbolName.Stop => "\uE71A",
+        SymbolName.Stop => "\uEE95",
         SymbolName.Storage => "\uEDA2",
         SymbolName.Tag => "\uE8EC",
         SymbolName.Terminal => "\uE756",
@@ -116,15 +117,42 @@ internal static class Symbols
         SymbolName.Work => "\uE821",
     };
 
+    /// <summary>The icon of a place in the navigation pane.</summary>
+    public static string PlaceGlyphOf(SymbolName symbol) => symbol switch
+    {
+        SymbolName.Ask => GlyphOf(SymbolName.Edit),
+        SymbolName.Assistants => GlyphOf(SymbolName.Link),
+        _ => GlyphOf(symbol),
+    };
+
+    /// <summary>The colour of a tinted icon and of the square under it.</summary>
+    public static (string Ink, string Tile) BrushesOf(IconTint tint) => tint switch
+    {
+        IconTint.Accent => ("AccentTextFillColorPrimaryBrush", "OmnesisTileBrush"),
+        IconTint.Violet => ("OmnesisPart3Brush", "OmnesisVioletTileBrush"),
+        IconTint.Mint => ("OmnesisPart1Brush", "OmnesisMintTileBrush"),
+        IconTint.Rose => ("OmnesisPart4Brush", "OmnesisRoseTileBrush"),
+    };
+
+    /// <summary>The square under the mark of a state.</summary>
+    public static string TileOf(StatusKind kind) => kind switch
+    {
+        StatusKind.Ready => "OmnesisMintTileBrush",
+        StatusKind.Attention => "OmnesisWarningTileBrush",
+        StatusKind.Failed => "OmnesisDangerTileBrush",
+        StatusKind.Working or StatusKind.Info => "OmnesisTileBrush",
+        StatusKind.Paused or StatusKind.Off => "SystemFillColorNeutralBackgroundBrush",
+    };
+
     /// <summary>The mark of a state, or null for work under way, which moves.</summary>
     public static string? GlyphOf(StatusKind kind) => kind switch
     {
         StatusKind.Ready => CircleCheck,
         StatusKind.Working => null,
-        StatusKind.Attention => "\uE7BA",
+        StatusKind.Attention => "\uE814",
         StatusKind.Failed => CircleError,
-        StatusKind.Paused => "\uE769",
-        StatusKind.Off => "\uF140",
+        StatusKind.Paused => GlyphOf(SymbolName.Pause),
+        StatusKind.Off => GlyphOf(SymbolName.Off),
         StatusKind.Info => "\uE946",
     };
 

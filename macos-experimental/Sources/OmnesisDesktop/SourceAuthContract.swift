@@ -47,6 +47,12 @@ struct AuthSnapshot: Decodable {
         let pattern: String?
         let patternHint: String?
         let via: String?
+        /// The return address of the sign-in page, when `via` is `page`.
+        let page: String?
+        /// What to start over without, to have the sign-in end another way. Only the library reads it.
+        let otherWay: [String]?
+        /// The library lets this sign-in come back to the Mac that opens it.
+        let catchable: Bool?
         let renderer: String?
         let payload: [String: String]?
         let expiresAt: String?

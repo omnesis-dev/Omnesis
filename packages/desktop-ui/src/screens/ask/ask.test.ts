@@ -79,8 +79,18 @@ describe("a new conversation", () => {
     const landing = ui.get("chat-empty-title");
     expect(landing.kind).toBe("landing");
     expect(landing.props.message).toBeUndefined();
-    expect(ui.get("chat-input").props.focus).toBe(true);
+    expect(ui.get("chat-input").props.focus).toBe(1);
     await eventually(() => expect(ui.text()).toContain("Example · example-1"));
+  });
+
+  it("marks a model that reads questions only inside verified hardware", async () => {
+    library.on("GET", "/agent/model", { ...testModel, confidential: true });
+    await open();
+    await eventually(() =>
+      expect(ui.all().some(({ props }) => String(props.description).includes("encrypted"))).toBe(
+        true,
+      ),
+    );
   });
 
   it("offers a first source when there is none", async () => {
@@ -341,6 +351,7 @@ describe("an answer being written", () => {
     expect(ui.find("chat-research")).toBeUndefined();
     expect(ui.find("chat-plan")).toBeUndefined();
     expect(ui.text()).toContain("Done · 1 document");
+    expect(ui.text()).toContain("Letter a");
   });
 
   it("keeps the card of a watch it made", async () => {
@@ -403,6 +414,7 @@ describe("stopping and following up", () => {
       ...library.controls,
       queuedMessages: [{ id: "q1", text: "And where?", status: "queued" }],
     };
+    expect(ui.get("chat-input").props).toMatchObject({ sending: true, followUps: true });
     await ask("And where?");
     expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
       text: "And where?",
@@ -416,10 +428,27 @@ describe("stopping and following up", () => {
     });
   });
 
+  it("gives back a waiting question that could not be sent, before what was typed since", async () => {
+    await begin();
+    let refuse = (_: unknown): void => undefined;
+    library.on(
+      "POST",
+      "/agent/sessions/c1/submissions",
+      () => new Promise((_, reject) => (refuse = reject)),
+    );
+    await ask("And where?");
+    await ui.act("chat-input", "change", "Who plays?");
+    refuse(refusal(500));
+    await eventually(() => expect(ui.get("chat-input").props.value).toBe("And where?\nWho plays?"));
+  });
+
   it("can end the answer to ask something else", async () => {
     await begin();
     await ui.act("chat-input", "change", "Never mind");
+    const typing = ui.get("chat-input").props.focus as number;
     await ui.act("chat-interrupt");
+    // The button went with the message, so the keyboard is given back to the composer.
+    expect(ui.get("chat-input").props.focus).toBeGreaterThan(typing);
     expect(library.to("POST", "/agent/sessions/c1/submissions")[0]!.body).toMatchObject({
       text: "Never mind",
       mode: "interrupt",
@@ -514,6 +543,7 @@ describe("the sources of an answer", () => {
       spoken: true,
     });
     expect(ui.find("chat-document-source-late")).toBeUndefined();
+    expect(ui.get("chat-document-source-early").props.iconOnly).toBe(true);
     await ui.act("chat-document-source-early");
     expect(ui.calls.at(-1)).toMatchObject({
       method: "openUrl",
@@ -621,7 +651,7 @@ describe("a stored conversation", () => {
     await open();
     showConversation(app, "c1");
     await ui.settle();
-    expect(ui.get("chat-notice").props.title).toContain("couldn’t be opened");
+    expect(ui.get("chat-notice").props.text).toContain("couldn’t be opened");
     reachable = true;
     await until(() => expect(questions()).toEqual(["Message 0"]));
     expect(ui.find("chat-notice")).toBeUndefined();
@@ -715,7 +745,7 @@ describe("a connection that drops", () => {
     await say("In ");
     library.drop();
     await ui.settle();
-    expect(ui.get("chat-notice").props.title).toContain("Reconnecting");
+    expect(ui.get("chat-notice").props.text).toContain("Reconnecting");
     const connections = library.connections.length;
     await until(() => expect(library.connections.length).toBe(connections + 1));
     expect(Number(library.connections.at(-1)!.after)).toBeGreaterThan(0);

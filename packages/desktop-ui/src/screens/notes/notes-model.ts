@@ -8,6 +8,7 @@ import { failureText } from "../../app/failures.js";
 import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
+import { thisDevice } from "../devices/kinds.js";
 import type { App } from "../../app/app.js";
 import type { Library } from "../../library/library.js";
 
@@ -27,7 +28,6 @@ const noteEntry = z.looseObject({
   surface: z.string().nullish(),
   deviceId: z.string().nullish(),
   transcription: z.string().nullish(),
-  transcribedAt: z.string().nullish(),
   agent: z
     .looseObject({
       state: z.string(),
@@ -319,7 +319,7 @@ export class NotesModel extends Model {
       capturedTimeZoneId: hello.timeZone,
       capturedUtcOffsetSeconds: utcOffset(note.capturedAt, hello.timeZone),
       surface: `${hello.platform}-app`,
-      deviceId: api.connection.collectorDeviceId,
+      deviceId: thisDevice(this.#app),
     };
     if (note.kind === "text") {
       return api.json("POST", "/notes", noteEntry, { body: { ...about, text: note.text } });

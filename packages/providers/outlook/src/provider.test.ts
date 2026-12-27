@@ -81,9 +81,15 @@ import type {
 
 const tmpDirs: string[] = [];
 
-async function makeConfigDir(): Promise<string> {
+/** An Azure app of the operator's own, the only kind that can list a gateway's address. */
+const OWN_APP = { client_id: "00000000-0000-4000-8000-000000000001" };
+
+async function makeConfigDir(credentials?: Record<string, string>): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "omnesis-outlook-auth-"));
   tmpDirs.push(dir);
+  if (credentials) {
+    await writeFile(join(dir, "outlook-credentials.json"), JSON.stringify(credentials));
+  }
   return dir;
 }
 
@@ -122,7 +128,7 @@ describe("Microsoft OAuth flow", () => {
   });
 
   test("public callback mode uses flowId as state and exchanges the delivered code", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     const authUrls: string[] = [];
 
     const accountId = await authFlow({
@@ -171,7 +177,7 @@ describe("Microsoft OAuth flow", () => {
   });
 
   test("public callback mode requires receiveCode", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     await expect(
       authFlow({
         configDir,
@@ -184,7 +190,7 @@ describe("Microsoft OAuth flow", () => {
   // account, so adding a second mailbox silently re-authorizes the first and
   // registers nothing new.
   test("a first-time add forces the account chooser", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     await authFlow({
       configDir,
       callbacks: {
@@ -203,7 +209,7 @@ describe("Microsoft OAuth flow", () => {
   // A re-auth already knows which account it is refreshing, so it pins that
   // account instead of asking the user to pick it again.
   test("a re-auth pins the account it is refreshing and skips the chooser", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     await authFlow({
       configDir,
       callbacks: {
@@ -563,7 +569,7 @@ describe("Microsoft authenticate", () => {
   });
 
   test("an install with a reachable origin sends the browser to the gateway", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     const { session, asked } = scriptedSession({
       configDir,
       publicBaseUrl: "https://gateway.example.com/",
@@ -593,10 +599,26 @@ describe("Microsoft authenticate", () => {
     expect(result.accounts[0].accountId).toBe(ACCOUNT);
   });
 
+  test("Omnesis's own app never ends at a gateway, which Microsoft would refuse", async () => {
+    const { port, release } = await occupiedPort();
+    await release();
+    const { session, asked } = scriptedSession({
+      configDir: await makeConfigDir(),
+      publicBaseUrl: "https://gateway.example.com",
+      answer: async () => ({ code: "pasted" }),
+    });
+    const redirectUri = `http://127.0.0.1:${port}/auth/callback`;
+
+    await authenticateWith(session, { redirectUri });
+
+    expect(asked[0]).toMatchObject({ kind: "redirect", via: "loopback" });
+    expect(msal.getAuthCodeUrl).toHaveBeenCalledWith(expect.objectContaining({ redirectUri }));
+  });
+
   test("the gateway path binds nothing on this machine", async () => {
     // Proved by holding port 3001 throughout: a flow that still bound a
     // loopback listener would fail with a local conflict.
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     const { port, release } = await occupiedPort();
     try {
       const result = await authenticateWith(
@@ -616,7 +638,7 @@ describe("Microsoft authenticate", () => {
   // Without an explicit prompt, Microsoft reuses the browser's signed-in
   // account, so adding a second mailbox silently re-authorizes the first.
   test("a first-time add forces the account chooser", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     await authenticateWith(
       scriptedSession({
         configDir,
@@ -631,7 +653,7 @@ describe("Microsoft authenticate", () => {
   });
 
   test("a renewal pins the account it is refreshing and skips the chooser", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     await authenticateWith(
       scriptedSession({
         configDir,
@@ -647,7 +669,7 @@ describe("Microsoft authenticate", () => {
   });
 
   test("a renewal that signed in as somebody else is refused before anything is written", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     const { session } = scriptedSession({
       configDir,
       accountId: "jamie.lopez@example.com",
@@ -667,7 +689,7 @@ describe("Microsoft authenticate", () => {
     // One shared constant, in both places. A drift between them degrades an
     // existing grant to needs-auth at the next silent acquisition, with
     // nothing in the flow that ran to say why.
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     await authenticateWith(
       scriptedSession({
         configDir,
@@ -743,7 +765,7 @@ describe("Microsoft authenticate failure vocabulary", () => {
   });
 
   test("a pasted answer carrying another attempt's state is refused", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     const { session } = scriptedSession({
       configDir,
       publicBaseUrl: "https://gateway.example.com",
@@ -795,7 +817,7 @@ describe("Microsoft authenticate failure vocabulary", () => {
   /** Run the gateway flow, with MSAL refusing the exchange. */
   async function exchangeFailure(err: unknown): Promise<AuthFailure> {
     msal.acquireTokenByCode.mockRejectedValue(err);
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     const failure = await authenticateWith(
       scriptedSession({
         configDir,
@@ -841,7 +863,7 @@ describe("Microsoft authenticate failure vocabulary", () => {
 
   test("a sign-in with no account behind it stays unknown", async () => {
     msal.acquireTokenByCode.mockResolvedValue({ account: null });
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     const failure = (await authenticateWith(
       scriptedSession({
         configDir,
@@ -856,7 +878,7 @@ describe("Microsoft authenticate failure vocabulary", () => {
   });
 
   test("a token cache that cannot be stored is reported by its own class", async () => {
-    const configDir = await makeConfigDir();
+    const configDir = await makeConfigDir(OWN_APP);
     // A directory where the cache file belongs makes the write fail.
     await mkdir(join(configDir, "outlook", "user@example.com", "tokens.json"), {
       recursive: true,

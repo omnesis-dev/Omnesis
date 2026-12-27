@@ -246,6 +246,41 @@ export class SourceConfigReconciler {
   }
 
   /**
+   * Set up again the named sources this host is configured for but could not
+   * build, and start the ones that come up: a folder on a drive that was not
+   * mounted yet, a permission granted since. A key already registered belongs
+   * to an add that is under way and is left to it. Serialized with snapshot
+   * applications.
+   */
+  async retryUnhosted(sourceIds: string[]): Promise<void> {
+    const next = this.applyChain
+      .catch(() => undefined)
+      .then(async () => {
+        const { ctx } = this;
+        const registered = ctx.getRegisteredKeys();
+        const waiting = new Set(ctx.engine.unhostedEntries().map((entry) => entry.sourceId));
+        const retried: Record<string, SourceConfig> = {};
+        for (const key of sourceIds) {
+          const cfg = ctx.getConfig().sources?.[key];
+          if (!waiting.has(key) || registered.has(key) || !cfg || cfg.enabled === false) continue;
+          registered.add(key);
+          retried[key] = cfg;
+        }
+        const keys = Object.keys(retried);
+        if (keys.length === 0) return;
+        await ctx.setupSources(retried, keys);
+        const recovered = ctx.findSourcesForKeys(keys, retried);
+        if (recovered.length === 0) return;
+        log.info(`${recovered.map((source) => source.id).join(", ")} can run here again`);
+        ctx.engine.startSourceSyncLoops(recovered, ctx.getConfig()).catch((err) => {
+          log.error(`Failed to start sync loops for ${keys.join(", ")}: ${toErrorMessage(err)}`);
+        });
+      });
+    this.applyChain = next.catch(() => undefined);
+    return next;
+  }
+
+  /**
    * Replace each instance with one built from `replacements` and restart its
    * loop: a provider instance captures its effective config in `create()`.
    * The loops start without waiting for their first sync, which can page for

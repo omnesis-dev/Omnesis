@@ -16,6 +16,7 @@
         "scripts/desktop/codex-backend-test-fixture.mjs",
         "scripts/desktop/prepare-node-test-fixture.mjs",
         "scripts/desktop/smoke-runtime.mjs",
+        "scripts/desktop/sign-in-live.mjs",
         "scripts/upgrade-compat/*.mjs",
         "scripts/ci/watch-plugin-compat/access.mjs",
         "scripts/ci/watch-plugin-compat/run.mjs",
@@ -33,6 +34,8 @@
         "scripts/desktop/codex-backend-test-program.mjs",
         "scripts/desktop/private-key-test-program.mjs",
         "scripts/desktop/test-account-container.mjs",
+        "scripts/desktop/roles-interface.mts",
+        "scripts/desktop/roles-world.mts",
         "plugins/omnesis-claude/hooks/register.ts",
         "scripts/release/omnesis-watches/*.engine-test.ts"
       ]
@@ -223,7 +226,9 @@
         "scripts/gallery.ts",
         "scripts/preview.ts",
         "journeys/run.ts",
-        "journeys/*.test.ts"
+        "journeys/*.test.ts",
+        "scenes/player.ts",
+        "scenes/*.test.ts"
       ]
     },
     "packages/watch": {
@@ -239,6 +244,8 @@
         "src/chrome/popup.ts",
         "src/chrome/notes.ts",
         "src/chrome/content.ts",
+        "src/chrome/portal-content.ts",
+        "src/chrome/sign-in.ts",
         "src/safari/background-entry.ts",
         "src/safari/content.ts",
         "src/safari/popup.ts",
@@ -251,6 +258,7 @@
   },
   "ignore": [
     "website/**",
+    "signin-page/public/**",
     ".claude/**",
     "integrations/**",
     "extension/scripts/test-manifest.d.mts",

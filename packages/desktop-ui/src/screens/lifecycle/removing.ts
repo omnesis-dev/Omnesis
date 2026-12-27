@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { forgetOpenAtLogin } from "../../app/desktop-choices.js";
 import type { App } from "../../app/app.js";
 
 const confirmationId = z.string().regex(/^[a-f0-9]{64}$/);
@@ -44,7 +45,7 @@ export async function removeReviewed(
   eraseData: boolean,
   confirmation: string,
 ): Promise<RemovalOutcome> {
-  await app.call("setOpenAtLogin", { enabled: false });
+  await forgetOpenAtLogin(app);
   return removalOutcome.parse(
     await app.session.request("remove", { eraseData, confirmationId: confirmation }),
   );

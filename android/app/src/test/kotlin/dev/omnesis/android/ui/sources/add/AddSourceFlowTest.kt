@@ -50,7 +50,7 @@ class AddSourceFlowTest {
         ScriptedSetupGateway(SetupCatalogue(listOf(offer), sources.toList(), listOf(studio, laptop)))
 
     private fun TestScope.flow(gateway: ScriptedSetupGateway, onChange: () -> Unit = {}) =
-        AddSourceFlow(gateway.catalogue.offers.first(), gateway.catalogue, gateway, backgroundScope, backgroundScope, onChange)
+        AddSourceFlow(gateway.catalogue.offers.first(), gateway.catalogue, gateway, backgroundScope, backgroundScope, FakeSignInBrowser(), onChange)
 
     private fun finished(vararg accounts: String) = Result.success(SignInRecord("completed", accountIds = accounts.toList()))
 
@@ -273,7 +273,7 @@ class AddSourceFlowTest {
 
     private val request = SignInRequest("mail", "studio")
 
-    private fun TestScope.signIn(gateway: ScriptedSetupGateway) = SourceSignIn(gateway, backgroundScope)
+    private fun TestScope.signIn(gateway: ScriptedSetupGateway) = SourceSignIn(gateway, backgroundScope, FakeSignInBrowser())
 
     @Test
     fun `a lost connection is waited out`() = runTest {
@@ -294,7 +294,7 @@ class AddSourceFlowTest {
         val run = async { signIn.run(request, acceptsAuthCode = false) }
         runCurrent()
         assertEquals(1, gateway.calls.count { it == "read" })
-        signIn.readNow()
+        signIn.isInFront()
         runCurrent()
         assertEquals(2, gateway.calls.count { it == "read" })
         signIn.cancel()
@@ -345,7 +345,7 @@ class AddSourceFlowTest {
     private val group = SignInAgainGroup("example", "me", "studio", listOf("mail:me"), "mail")
 
     private fun TestScope.again(gateway: ScriptedSetupGateway) =
-        SignInAgainFlow(group, "Studio", gateway, backgroundScope, backgroundScope)
+        SignInAgainFlow(group, "Studio", gateway, backgroundScope, backgroundScope, FakeSignInBrowser())
 
     @Test
     fun `signing in again renews the account it names`() = runTest {

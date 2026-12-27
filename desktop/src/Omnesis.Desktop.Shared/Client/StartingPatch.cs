@@ -14,13 +14,13 @@ public static class StartingPatch
 {
     public const string Title = "Omnesis is starting…";
 
-    public const string Progress = "Opening your library…";
+    public const string Progress = "Opening Omnesis…";
 
     /// <summary>The nodes, for a tree of their own.</summary>
     public static JsonArray Create() =>
     [
         Node(1, "page", 0, new() { ["title"] = Title, ["hidesTitle"] = true, ["width"] = "reading" }),
-        Node(2, "landing", 1, new() { ["title"] = Title }),
+        Node(2, "landing", 1, new() { ["title"] = Title, ["align"] = "start" }),
         Node(3, "stack", 2, new() { ["gap"] = "loose" }),
         Node(4, "progress", 3, new() { ["label"] = Progress }),
     ];

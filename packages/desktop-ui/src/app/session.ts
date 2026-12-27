@@ -23,6 +23,12 @@ const STATUS_INTERVAL_MS = 5_000;
 /** A library that is well can miss two checks in a row on a busy computer, each of them slow to fail. */
 const OUTAGE_MS = 45_000;
 
+/** A library out of reach comes without word on whether this computer collects for it, so the last word holds. */
+const withCollecting = (state: LifecycleState, previous?: LifecycleState): LifecycleState =>
+  state.mode === "joined" && previous?.mode === "joined" && state.collecting === undefined
+    ? { ...state, collecting: previous.collecting }
+    : state;
+
 export interface SessionHost {
   openUrl(url: string): void;
   presentWindow(): void;
@@ -46,6 +52,8 @@ export class Session extends Model {
   #owner: string | undefined;
   #outageSince: number | undefined;
   #failure: string | undefined;
+  /** The failure shown is that of a routine check, which the next one that works takes back. */
+  #checkFailed = false;
   #interaction: LifecycleInteraction | undefined;
   #account: AccountProgress | undefined;
   #connected: AccountProgress | undefined;
@@ -55,6 +63,7 @@ export class Session extends Model {
   #unsent: { readonly owner: string; readonly questions: Unsent } | undefined;
   #running: string | undefined;
   #polling = false;
+  #restored = false;
 
   constructor(lifecycle: Lifecycle, host: SessionHost) {
     super();
@@ -118,15 +127,33 @@ export class Session extends Model {
     return this.#setup;
   }
 
+  /** Whether the open library was restored from a backup since the application started. */
+  get restored(): boolean {
+    return this.#restored;
+  }
+
+  /** A restore finished and its library has been checked. */
+  noteRestored(): void {
+    this.#restored = true;
+    this.changed();
+  }
+
   dismissFailure(): void {
     this.#failure = undefined;
+    this.#checkFailed = false;
     this.changed();
   }
 
   fail(error: unknown): void {
-    this.#host.record(error);
-    this.#failure = failureText(error);
+    this.#failure = this.explain(error);
+    this.#checkFailed = false;
     this.changed();
+  }
+
+  /** Records a failure for a page that shows it itself, and says it in words. */
+  explain(error: unknown): string {
+    this.#host.record(error);
+    return failureText(error);
   }
 
   /** Lets one part of the application answer interactions of a kind, such as those of an update. */
@@ -224,9 +251,15 @@ export class Session extends Model {
     if (this.#running !== undefined || this.#interaction || this.#polling) return;
     this.#polling = true;
     try {
-      this.#apply(await this.lifecycle.request("status"), true);
+      const state = await this.lifecycle.request("status");
+      if (this.#checkFailed) this.#failure = undefined;
+      this.#checkFailed = false;
+      this.#apply(state, true);
     } catch (error) {
-      if (!this.disposed) this.fail(error);
+      // What the owner did and has not read about yet stays above a check that failed.
+      if (this.disposed || (this.#failure !== undefined && !this.#checkFailed)) return;
+      this.fail(error);
+      this.#checkFailed = true;
     } finally {
       this.#polling = false;
     }
@@ -240,17 +273,18 @@ export class Session extends Model {
       this.fail(new Error("Omnesis received an answer it does not understand. Restart Omnesis."));
       return;
     }
-    const state = parsed.data;
     const previous = this.#state;
+    const state = withCollecting(parsed.data, previous);
     this.#state = state;
     if (this.#account?.finished && state.phase !== "accountRequired") this.#account = undefined;
+    // Setup's page explains this phase from the state itself, so it is no failure to repeat.
     if (state.phase === "error" && previous?.phase !== "error" && state.message) {
       this.#host.record(state.message);
-      this.#failure = failureText(state.message);
     }
-    // A sign-in that is still to be finished keeps the reason the last attempt ended.
-    if (state.phase !== "error" && previous?.phase === "error" && !state.pendingSignIn) {
-      this.#failure = undefined;
+    if (state.phase !== "error" && previous?.phase === "error") {
+      // A sign-in that is still to be finished keeps the reason the last attempt ended.
+      if (!state.pendingSignIn) this.#failure = undefined;
+      else if (previous.message) this.#failure ??= failureText(previous.message);
     }
     if (!(polled && this.#outlasts(state))) this.#follow(state);
     this.changed();
@@ -288,10 +322,16 @@ export class Session extends Model {
     this.#library?.dispose();
     this.#library = undefined;
     if (!connection) return;
+    if (this.#owner !== owner) this.#restored = false;
     // A library that comes back after an outage still has what the owner was writing.
     this.#owner = owner;
     if (this.#unsent?.owner !== owner) this.#unsent = { owner, questions: new Unsent() };
-    this.#library = this.#open(new Library(new LibraryApi(connection), this.#unsent.questions));
+    this.#library = this.#open(
+      new Library(
+        new LibraryApi(connection, (to, signal) => this.lifecycle.reach(to, signal)),
+        this.#unsent.questions,
+      ),
+    );
   }
 
   #open(library: Library): Library {

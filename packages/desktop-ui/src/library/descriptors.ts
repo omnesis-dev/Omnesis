@@ -67,6 +67,9 @@ const credentials = z.looseObject({
       required: z.boolean().nullish(),
       pattern: z.string().nullish(),
       patternHint: z.string().nullish(),
+      /** Sent back with its default and never shown. */
+      hidden: z.boolean().nullish(),
+      options: z.array(z.looseObject({ value: z.string(), label: z.string() })).nullish(),
     }),
   ),
   wizard: z
@@ -80,6 +83,8 @@ const credentials = z.looseObject({
           title: z.string(),
           body: z.string(),
           url: z.string().nullish(),
+          /** The field with options that is settled on this step. */
+          choose: z.string().nullish(),
         }),
       ),
     })
