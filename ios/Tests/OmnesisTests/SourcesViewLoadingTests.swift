@@ -17,7 +17,8 @@ final class SourcesViewLoadingTests: XCTestCase {
         private(set) var paths: [String] = []
         private(set) var askedWhenCancelled = 0
         private(set) var cancelled = 0
-        private(set) var answered = 0
+        private(set) var cancelledPaths: [String] = []
+        private(set) var answeredPaths: [String] = []
         private let delay: Duration
 
         init(delay: Duration) {
@@ -35,9 +36,10 @@ final class SourcesViewLoadingTests: XCTestCase {
                 try await Task.sleep(for: delay)
             } catch {
                 cancelled += 1
+                cancelledPaths.append(request.url?.path ?? "")
                 throw URLError(.cancelled)
             }
-            answered += 1
+            answeredPaths.append(request.url?.path ?? "")
             let body = #"{"items":[],"removedSourceIds":[],"pageInfo":{"hasMore":false,"limit":0}}"#
             return try (Data(body.utf8), XCTUnwrap(HTTPURLResponse(
                 url: XCTUnwrap(request.url), statusCode: 200, httpVersion: nil, headerFields: nil
@@ -116,11 +118,29 @@ final class SourcesViewLoadingTests: XCTestCase {
         XCTAssertNil(store.sourcesError)
     }
 
+    /// SwiftUI gives up on the page's `.task` when something covers it. Were the load to go with it, the page would
+    /// say "Loading…" for as long as SwiftUI does not start it again.
+    func testAddASourceKeepsLoadingWhenItIsCovered() async throws {
+        let gateway = EmptyGateway(delay: .seconds(3))
+        _ = try await show(gateway)
+        try await wait { await gateway.paths.count >= 3 }
+        try await openAddSource()
+        try await wait { await gateway.paths.contains { $0.hasSuffix("/admin/source-descriptors") } }
+        let navigation = try XCTUnwrap(navigation(in: window?.rootViewController))
+        navigation.pushViewController(UIViewController(), animated: false)
+        try await wait { await gateway.answeredPaths.contains { $0.hasSuffix("/admin/source-descriptors") } }
+
+        let answered = await gateway.answeredPaths
+        let cancelled = await gateway.cancelledPaths
+        XCTAssertTrue(answered.contains { $0.hasSuffix("/admin/source-descriptors") }, "the catalogue was never read")
+        XCTAssertFalse(cancelled.contains { $0.hasSuffix("/admin/source-descriptors") }, "covering the page gave up on its catalogue")
+    }
+
     func testARefreshBehindAddASourceReadsTheListOnce() async throws {
         let gateway = EmptyGateway(delay: .milliseconds(50))
         let store = try await show(gateway)
         // The sources read asks three things and the gateway's figures two.
-        try await wait { await gateway.answered == 5 }
+        try await wait { await gateway.answeredPaths.count == 5 }
         try await openAddSource()
         try await wait { await gateway.paths.contains { $0.hasSuffix("/admin/source-descriptors") } }
         // The screen underneath counts as gone only once the opening animation ends.
