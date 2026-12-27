@@ -2,11 +2,20 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import CryptoKit
-import DesktopCore
+@testable import DesktopCore
 import Foundation
 import XCTest
 
 final class RuntimeCacheTests: XCTestCase {
+    func testFreeBlocksCanStandInForAZeroImportantCapacity() {
+        XCTAssertEqual(DesktopVolumeCapacity.capacity(important: 0, free: 1 << 30), 1 << 30)
+        XCTAssertEqual(DesktopVolumeCapacity.capacity(important: nil, free: 500), 500)
+        XCTAssertEqual(DesktopVolumeCapacity.capacity(important: 0, free: 0), 0)
+        XCTAssertNil(DesktopVolumeCapacity.capacity(important: 0, free: nil))
+        XCTAssertEqual(DesktopVolumeCapacity.capacity(important: 1, free: 500), 1)
+        XCTAssertEqual(DesktopVolumeCapacity.capacity(important: 500, free: 1), 500)
+    }
+
     private var root: URL!
     override func setUpWithError() throws {
         root = FileManager.default.temporaryDirectory.appendingPathComponent("omnesis-runtime-" + UUID().uuidString)
