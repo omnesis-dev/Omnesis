@@ -138,38 +138,43 @@ export function desktopReleaseArtifacts(directory, expected) {
   if (policy.sha !== expected.sha || policy.version !== expected.version)
     throw new Error("Desktop release policy belongs to another revision or version");
   if (!policy.enabled) return [];
-  return DESKTOP_ARCHITECTURES.map((architecture) => {
-    const base = join(directory, "desktop", architecture);
-    const artifact = readMetadata(join(base, "manifest.json"));
-    const name = desktopArtifactName(policy.version, architecture);
-    if (readdirSync(base).sort().join(",") !== [name, "manifest.json"].sort().join(","))
-      throw new Error("Unexpected desktop artifact files");
-    if (
-      !exactKeys(artifact, [
-        "format",
-        "version",
-        "sha",
-        "architecture",
-        "name",
-        "bytes",
-        "sha256",
-        "notarized",
-      ]) ||
-      artifact.format !== 1 ||
-      artifact.version !== policy.version ||
-      artifact.sha !== policy.sha ||
-      artifact.architecture !== architecture ||
-      artifact.name !== name ||
-      artifact.notarized !== true ||
-      !/^[a-f0-9]{64}$/u.test(artifact.sha256)
-    )
-      throw new Error("Desktop artifact does not match its release binding");
-    const path = join(base, name),
-      actual = inspectReleaseFile(path);
-    if (actual.bytes !== artifact.bytes || actual.sha256 !== artifact.sha256)
-      throw new Error("Desktop installer checksum or size differs from its release manifest");
-    return { ...artifact, path };
-  });
+  return DESKTOP_ARCHITECTURES.map((architecture) =>
+    verifyDesktopArtifact(join(directory, "desktop", architecture), expected, architecture),
+  );
+}
+
+/** The native runner checks its own installer before upload. Publication checks both again. */
+export function verifyDesktopArtifact(base, expected, architecture) {
+  assertBinding(expected.version, expected.sha);
+  const artifact = readMetadata(join(base, "manifest.json"));
+  const name = desktopArtifactName(expected.version, architecture);
+  if (readdirSync(base).sort().join(",") !== [name, "manifest.json"].sort().join(","))
+    throw new Error("Unexpected desktop artifact files");
+  if (
+    !exactKeys(artifact, [
+      "format",
+      "version",
+      "sha",
+      "architecture",
+      "name",
+      "bytes",
+      "sha256",
+      "notarized",
+    ]) ||
+    artifact.format !== 1 ||
+    artifact.version !== expected.version ||
+    artifact.sha !== expected.sha ||
+    artifact.architecture !== architecture ||
+    artifact.name !== name ||
+    artifact.notarized !== true ||
+    !/^[a-f0-9]{64}$/u.test(artifact.sha256)
+  )
+    throw new Error("Desktop artifact does not match its release binding");
+  const path = join(base, name),
+    actual = inspectReleaseFile(path);
+  if (actual.bytes !== artifact.bytes || actual.sha256 !== artifact.sha256)
+    throw new Error("Desktop installer checksum or size differs from its release manifest");
+  return { ...artifact, path };
 }
 /** GitHub supplies its own digest only after an asset is uploaded. Never substitute a sidecar. */
 export function assertUploadedReleaseAssets(release, expected) {
