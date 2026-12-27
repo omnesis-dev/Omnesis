@@ -1,0 +1,6 @@
+{
+  "journeys": ["wrist", "tasks/widget"],
+  "notNeeded": {
+    "android": "The iOS watch and widget reuse existing credential and pairing types moved for the sharing extension. Wear and Android widget storage are independent and their behavior is unchanged."
+  }
+}

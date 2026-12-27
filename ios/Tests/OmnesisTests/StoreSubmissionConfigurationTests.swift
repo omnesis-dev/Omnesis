@@ -48,6 +48,7 @@ final class StoreSubmissionConfigurationTests: XCTestCase {
             "Resources/AppPrivacy/PrivacyInfo.xcprivacy",
             "Sources/OmnesisNotificationService/PrivacyInfo.xcprivacy",
             "Sources/OmnesisWidgets/PrivacyInfo.xcprivacy",
+            "Sources/OmnesisShareExtension/PrivacyInfo.xcprivacy",
             "Sources/OmnesisSafariExtension/PrivacyInfo.xcprivacy",
             "Sources/OmnesisWatch/PrivacyInfo.xcprivacy",
         ]
@@ -67,6 +68,7 @@ final class StoreSubmissionConfigurationTests: XCTestCase {
         let extensionManifests = [
             "OmnesisNotificationService": "Sources/OmnesisNotificationService/PrivacyInfo.xcprivacy",
             "OmnesisWidgets": "Sources/OmnesisWidgets/PrivacyInfo.xcprivacy",
+            "ShareExtension": "Sources/OmnesisShareExtension/PrivacyInfo.xcprivacy",
             "OmnesisSafariExtension": "Sources/OmnesisSafariExtension/PrivacyInfo.xcprivacy",
             // Both watch apps are built from this template.
             "WatchApp": "Sources/OmnesisWatch/PrivacyInfo.xcprivacy",
@@ -76,10 +78,15 @@ final class StoreSubmissionConfigurationTests: XCTestCase {
             XCTAssertTrue(block.contains("- path: \(path)"), "\(target) must explicitly bundle its privacy manifest")
             XCTAssertEqual(project.components(separatedBy: path).count - 1, 1, path)
         }
-        for watch in ["OmnesisWatch", "OmnesisDemoWatch"] {
+        for (target, template) in [
+            ("OmnesisWatch", "WatchApp"),
+            ("OmnesisDemoWatch", "WatchApp"),
+            ("OmnesisShareExtension", "ShareExtension"),
+            ("OmnesisDemoShareExtension", "ShareExtension"),
+        ] {
             XCTAssertTrue(
-                project.contains("  \(watch):\n    templates: [WatchApp]"),
-                "\(watch) must be built from the template that bundles the privacy manifest"
+                project.contains("  \(target):\n    templates: [\(template)]"),
+                "\(target) must be built from the template that bundles the privacy manifest"
             )
         }
     }

@@ -13,7 +13,16 @@ details.
   Store Connect has no equal or higher build before uploading.
 - iOS and iPadOS 17 or later; iPhone and iPad device families.
 - Embedded targets: notification service, Control Center widget, Safari
-  extension, and Apple Watch companion with its complications extension.
+  extension, Share extension, and Apple Watch companion with its complications extension.
+- The Share extension (`OmnesisShareExtension`, bundle id
+  `<base>.share-extension`) uses `Omnesis Share Extension App Store` for
+  distribution. Register the extension App ID, map its profile at export,
+  and refresh the main app profile. Both identifiers must have the App Group
+  `group.<base>.share` and Keychain sharing for `<base>.share`.
+- For Demo, map `<base>.demo` to `Omnesis Cloud Demo App Store` and
+  `<base>.demo.share-extension` to `Omnesis Demo Share Extension App Store`.
+  Both profiles need the separate App Group `group.<base>.demo.share` and
+  Keychain sharing for `<base>.demo.share`. Refresh both before archiving.
 - The Safari extension (`OmnesisSafariExtension`, bundle id
   `<base>.safari-extension`) signs a Release archive with the profile
   `Omnesis Safari Extension App Store`. Its App ID, that profile and the export

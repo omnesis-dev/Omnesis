@@ -19,8 +19,11 @@
  */
 
 import "./synth-env.js";
+import { randomUUID } from "node:crypto";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { createServer, type Server } from "node:http";
-import { describe, test, expect, beforeAll, afterAll } from "vitest";
+import { describe, test, expect, beforeAll, afterAll, vi } from "vitest";
 import { HttpGatewayClient } from "@omnesis/gateway-client";
 import { SyntheticE2EHarness } from "./synth-harness.js";
 import { gatewayBootBudgetMs } from "./gateway-env.js";
@@ -66,6 +69,11 @@ describe("OCR round-trip (E2E)", () => {
  * come back as empty text.
  */
 describe("OCR through an HTTP vision backend with its own API path prefix (E2E)", () => {
+  // A real 1×1 PNG: the gateway only hands a vision backend a decodable raster.
+  const image = Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+    "base64",
+  );
   const PREFIX = "/v1beta/openai";
   const MODEL = "vision-example-7b";
   const READ_TEXT = "Invoice 7781\nPaid in full\nTotal: $96.50";
@@ -73,6 +81,7 @@ describe("OCR through an HTTP vision backend with its own API path prefix (E2E)"
   let client: HttpGatewayClient;
   let server: Server;
   let serverUrl = "";
+  let outcome: "read" | "empty" | "reject" = "read";
   const requests: { method: string; path: string; model?: string; image?: string }[] = [];
 
   beforeAll(async () => {
@@ -93,11 +102,20 @@ describe("OCR through an HTTP vision backend with its own API path prefix (E2E)"
         if (req.method === "GET" && path === `${PREFIX}/models`) {
           res.end(JSON.stringify({ object: "list", data: [{ id: MODEL, object: "model" }] }));
         } else if (req.method === "POST" && path === `${PREFIX}/chat/completions`) {
+          if (outcome === "reject") {
+            res.writeHead(422).end(JSON.stringify({ error: { message: "Image unreadable" } }));
+            return;
+          }
           res.end(
             JSON.stringify({
               id: "chatcmpl-example",
               object: "chat.completion",
-              choices: [{ index: 0, message: { role: "assistant", content: READ_TEXT } }],
+              choices: [
+                {
+                  index: 0,
+                  message: { role: "assistant", content: outcome === "empty" ? "" : READ_TEXT },
+                },
+              ],
             }),
           );
         } else {
@@ -126,19 +144,97 @@ describe("OCR through an HTTP vision backend with its own API path prefix (E2E)"
   });
 
   test("reads an image at the backend's prefix and returns its text", async () => {
-    // A real 1×1 PNG: the gateway only hands a vision backend a decodable raster.
-    const image = Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-      "base64",
-    );
+    const first = requests.length;
     const result = await client.ocr(image, "image/png");
     expect(result?.text).toBe(READ_TEXT);
-    const reads = requests.filter((r) => r.method === "POST");
+    const reads = requests.slice(first).filter((r) => r.method === "POST");
     expect(reads.map((r) => r.path)).toEqual([`${PREFIX}/chat/completions`]);
     expect(reads[0].model).toBe(MODEL);
     expect(reads[0].image).toBe(`data:image/png;base64,${Buffer.from(image).toString("base64")}`);
     expect(requests.some((r) => r.path.startsWith("/v1/"))).toBe(false);
   });
+
+  // Both native composers normally send a re-encoded JPEG. A generic
+  // file provider can still send an untyped PNG and a stale retention flag.
+  const jpeg = Buffer.from(
+    "/9j/4AAQSkZJRgABAQAAAAAAAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/wAALCAACAAIBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==",
+    "base64",
+  );
+  test.each([
+    { name: "capture.png", bytes: image, mime: "image/png", result: "read" },
+    { name: "capture.jpg", bytes: jpeg, mime: "image/jpeg", result: "read" },
+    { name: "capture.jpg", bytes: jpeg, mime: "image/jpeg", result: "empty" },
+    { name: "capture.png", bytes: image, mime: "image/png", result: "reject" },
+  ] as const)(
+    "discards $name after OCR ($result)",
+    async ({ name, bytes, mime, result }) => {
+      const declared = bytes === jpeg ? mime : "application/octet-stream";
+      const id = randomUUID();
+      const first = requests.length;
+      const form = new FormData();
+      form.set(
+        "note",
+        JSON.stringify({
+          id,
+          capturedAt: "2026-05-01T11:00:00Z",
+          surface: "android-share",
+          text: "Check the invoice",
+          items: [
+            {
+              kind: "file",
+              name,
+              mimeType: declared,
+              keepOriginal: true,
+            },
+            { kind: "text", text: "Keep the accompanying quote" },
+          ],
+        }),
+      );
+      form.set("item0", new Blob([bytes], { type: declared }), name);
+      const encoded = new Response(form);
+      const path = "/notes/share/" + id;
+      outcome = result;
+      try {
+        const upload = await harness.gatewayFetch("/notes/share", {
+          method: "POST",
+          headers: { "Content-Type": encoded.headers.get("content-type")! },
+          body: await encoded.arrayBuffer(),
+        });
+        expect(upload.status, await upload.clone().text()).toBe(202);
+        await vi.waitFor(
+          async () => {
+            const receipt = await harness.gatewayJson(path);
+            expect(receipt).toMatchObject({
+              status: result === "read" ? "ready" : "partial",
+              items: [
+                { mimeType: mime, hasOriginal: false, text: result === "read" ? READ_TEXT : "" },
+                { text: "Keep the accompanying quote", status: "ready" },
+              ],
+            });
+            expect(await readdir(join(harness.getConfigDir(), "share-cache", "incoming"))).toEqual(
+              [],
+            );
+            if (result === "read") {
+              const hits = await harness.gatewayJson<{ results: { source_id: string }[] }>(
+                "/documents/search?q=7781",
+              );
+              expect(hits.results.some((hit) => hit.source_id === "omnesis-notes")).toBe(true);
+            }
+          },
+          { timeout: 30000, interval: 250 },
+        );
+        const reads = requests.slice(first).filter((r) => r.method === "POST");
+        expect(reads.map((r) => r.image)).toContain(
+          "data:" + mime + ";base64," + bytes.toString("base64"),
+        );
+        expect((await harness.gatewayFetch(path + "/original/0")).status).toBe(404);
+      } finally {
+        outcome = "read";
+        await harness.gatewayFetch("/notes/" + id, { method: "DELETE" });
+      }
+    },
+    45000,
+  );
 });
 
 interface VisionRequest {

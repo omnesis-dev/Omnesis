@@ -60,9 +60,9 @@ import {
   type AudioTranscribeFn,
   type SourceConfig,
 } from "@omnesis/core";
+import { createAttachmentExtractor } from "@omnesis/attachments";
 import { SyncEngine, type StatusChangeEvent } from "../sync-engine.js";
 import { setupSources } from "../source-instantiator.js";
-import { createAttachmentExtractor } from "../attachments/index.js";
 import { killSubprocessGroup, registerSubprocessGroup } from "./subprocess-reaper.js";
 import {
   spawnE2ESubprocess,

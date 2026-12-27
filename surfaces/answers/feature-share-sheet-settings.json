@@ -1,0 +1,7 @@
+{
+  "journeys": ["settings"],
+  "notNeeded": {
+    "portal": "This setting manages the share queue and site choices stored on the receiving phone. The gateway and desktop settings do not own that queue.",
+    "desktop": "This setting manages the share queue and site choices stored on the receiving phone. The gateway and desktop settings do not own that queue."
+  }
+}

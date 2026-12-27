@@ -17,7 +17,7 @@ import {
   SCOPE_READ,
   defaultScopesForDeviceKind,
 } from "@omnesis/types";
-import { createAttachmentExtractor } from "../../packages/collector/src/attachments/index.js";
+import { createAttachmentExtractor } from "@omnesis/attachments";
 import { SyncEngine } from "../../packages/collector/src/sync-engine.js";
 import { setupSources } from "../../packages/collector/src/source-instantiator.js";
 import { prepareDemoHostStates } from "./synthetic-demo-host-state.js";

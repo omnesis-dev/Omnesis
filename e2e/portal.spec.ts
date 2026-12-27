@@ -166,6 +166,58 @@ test.describe("Portal", () => {
     await seedDocuments();
   });
 
+  test("shared note receipts download only retained originals", async ({ page, request }) => {
+    const id = crypto.randomUUID();
+    const text = `Review workshop files ${id}`;
+    const headers = { Authorization: `Bearer ${getToken()}` };
+    const files = ["agenda.txt", "schedule.txt"];
+    const mimeType = "application/octet-stream";
+    const agenda = Buffer.from("Build a paper kite");
+    const response = await request.post("/notes/share", {
+      headers,
+      multipart: {
+        note: JSON.stringify({
+          id,
+          text,
+          surface: "android-share",
+          capturedAt: new Date().toISOString(),
+          items: files.map((name, i) => ({ kind: "file", name, mimeType, keepOriginal: i === 0 })),
+        }),
+        item0: { name: files[0], mimeType, buffer: agenda },
+        item1: { name: files[1], mimeType, buffer: Buffer.from("Meet at sunrise") },
+      },
+    });
+    expect(response.status()).toBe(202);
+    try {
+      await loginToPortal(page);
+      await page.goto("/portal/capture");
+      const row = page.locator(".note-row").filter({ hasText: text });
+      const items = row.locator(".shared-item");
+      await expect(items).toHaveCount(2);
+      const links = items.locator("a.shared-item-main");
+      await expect(links).toHaveCount(2, { timeout: 20000 });
+      await expect(links.first()).toContainText(files[0]);
+      await expect(links.last()).toContainText(files[1]);
+      const paths = await links.evaluateAll((nodes) =>
+        nodes.map((node) => node.getAttribute("href")),
+      );
+      expect(new Set(paths).size).toBe(2);
+      await expect(items.last().locator("a[download]")).toHaveCount(0);
+      const download = page.waitForEvent("download");
+      await items.first().locator("a[download]").click();
+      const original = await download;
+      expect(original.suggestedFilename()).toBe(files[0]);
+      expect(readFileSync(await original.path())).toEqual(agenda);
+      await links.first().click();
+      await expect(page.locator("body")).toContainText(agenda.toString());
+      await page.goto("/portal/capture");
+      await links.last().click();
+      await expect(page.locator("body")).toContainText("Meet at sunrise");
+    } finally {
+      await request.delete(`/notes/${id}`, { headers });
+    }
+  });
+
   test("collection suggestions keep readable copy at laptop and phone widths", async ({ page }) => {
     await page.route("**/admin/sources", (route) => route.fulfill({ json: { items: [] } }));
     await page.route("**/admin/access", (route) =>
