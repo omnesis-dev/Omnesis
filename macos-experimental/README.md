@@ -306,13 +306,18 @@ running app, which reopens as the new version and finishes once its library is
 ready and encrypted (Finder opens the release instead when the app's folder is not
 writable). An app replaced by hand holds the library until its first launch, when
 Omnesis verifies the replacement and switches automatically. If that step stops,
-choose **Try Again**. If Omnesis cannot verify its background service after
-a manual replacement, an earlier helper may still be running. Save your work,
-log out of macOS, then sign back in and open Omnesis.
+choose **Try Again**. A failed mount with no attached image does not block
+another attempt. If an installer volume is busy, Omnesis can still quit and
+tries to close its own volume again during the next update.
 Desktop upgrades keep data in place without taking a backup. Make a personal
 backup first if needed. The previous app can resume until the new runtime claims
 the library. After that, the new runtime must finish opening it. Older updates
 with verified recovery copies still support explicit rollback.
+
+If Omnesis cannot verify its background service after a manual replacement,
+an earlier helper may still be running. Save your work, log out of macOS,
+then sign back in and open Omnesis.
+
 Updates offers an explicit preview and confirmation to remove older application code. Cleanup keeps the
 current and active versions, pending recovery/update versions, uncertain launch
 reservations and one previous verified application. Kernel-held usage leases

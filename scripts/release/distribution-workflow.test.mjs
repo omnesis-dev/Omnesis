@@ -36,7 +36,8 @@ test("the same read-only builder checks pull requests and exact release commits"
   expect(steps[0].with).toEqual({ ref: "${{ env.TARGET_SHA }}", "persist-credentials": false });
   expect(steps[stepFor("git rev-parse HEAD")].run).toContain('"$TARGET_SHA"');
   for (const step of steps) {
-    if (step.uses) expect(step.uses).toMatch(/^actions\/[\w-]+@[a-f0-9]{40}$/u);
+    if (step.uses && !step.uses.startsWith("./"))
+      expect(step.uses).toMatch(/^actions\/[\w-]+@[a-f0-9]{40}$/u);
     if (step.run) {
       const result = spawnSync("bash", ["-n"], { input: step.run, encoding: "utf8" });
       expect(result.status, result.stderr).toBe(0);

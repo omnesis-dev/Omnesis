@@ -1,6 +1,0 @@
-{
-  "journeys": ["lifecycle"],
-  "notNeeded": {
-    "macos": "Removing Omnesis also forgets that opening at sign-in was decided, a setting the Mac app keeps in the system's login items."
-  }
-}

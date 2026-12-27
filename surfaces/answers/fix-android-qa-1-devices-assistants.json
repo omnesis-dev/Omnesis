@@ -1,6 +1,0 @@
-{
-  "journeys": ["devices", "assistants"],
-  "notNeeded": {
-    "portal": "Device names already end in an ellipsis beside their status; on a narrow screen, and in the connection list, the name has a line of its own and no page behind it, so it is shown in full."
-  }
-}

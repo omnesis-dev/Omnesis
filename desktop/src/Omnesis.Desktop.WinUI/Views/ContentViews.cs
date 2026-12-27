@@ -344,7 +344,9 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         panel.Children.Add(box);
         panel.Children.Add(busy.Element);
         panel.Children.Add(trailing.Panel);
-        box.TextChanged += (_, _) => TakeText();
+        box.TextChanged += OnTextChanged;
+        // The field reports a change a little later than it happens, which can be after its page has closed.
+        AtEnd(() => box.TextChanged -= OnTextChanged);
         box.QuerySubmitted += (_, _) =>
         {
             // The field reports a change a little later than the key that made it, which can be after this one.
@@ -361,6 +363,8 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
             else return;
             key.Handled = true;
         };
+
+        void OnTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs change) => TakeText();
 
         void TakeText()
         {
