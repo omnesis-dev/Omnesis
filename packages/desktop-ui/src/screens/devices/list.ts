@@ -48,7 +48,7 @@ export class DevicesScreen extends DeviceScreen {
         title: "Devices",
         subtitle: "Phones and computers that use your library.",
         width: "wide",
-        actions: listed && listed.length > 0 && this.#connect(),
+        actions: listed && listed.length > 0 && this.#connect(!listed.some(needsReconnecting)),
       },
       this.waiting(),
       this.#failure !== undefined &&
@@ -74,12 +74,19 @@ export class DevicesScreen extends DeviceScreen {
     );
   }
 
-  #connect(): UiNode {
+  get #asked(): boolean {
+    return this.app.library.approvals.waiting.some(
+      ({ kind }) => kind === "device" || kind === "join",
+    );
+  }
+
+  /** Bringing back a device that stopped comes before connecting another. */
+  #connect(first = true): UiNode {
     return ui.button({
       name: "devices-connect",
-      title: "Connect a device",
+      title: "Connect a Device",
       symbol: "add",
-      style: "suggested",
+      style: first ? "suggested" : "normal",
       onActivate: () => this.app.nav.push(new ConnectDeviceScreen(this.app)),
     });
   }
@@ -97,7 +104,8 @@ export class DevicesScreen extends DeviceScreen {
             this.#connect(),
           )
         : ui.group(
-            {},
+            // Under the requests that wait, the list needs a name of its own.
+            { title: this.#asked ? "Your devices" : undefined },
             listed.map((device) => this.#row(device)),
           ),
       removed.length > 0 &&
@@ -168,6 +176,7 @@ export class DevicesScreen extends DeviceScreen {
         ui.button({
           name: `device-reconnect-${device.id}`,
           title: "Reconnect",
+          style: "suggested",
           onActivate: () => openReconnect(app, device),
         }),
     });

@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { Model } from "../runtime/model.js";
 import { isAbort, type LibraryApi } from "./api.js";
+import { fillsSquare } from "./logo.js";
 import type { App } from "../app/app.js";
 import type { Icon } from "../protocol/shapes.js";
 
@@ -17,6 +18,8 @@ const catalogEntry = z.looseObject({
 type CatalogEntry = z.infer<typeof catalogEntry>;
 
 const RETRY_MS = 60_000;
+/** The longest wait between two looks for a source that the registry may never describe. */
+const LONGEST_WAIT_MS = 60 * 60_000;
 
 export const sourceTypeOf = (sourceId: string): string => sourceId.split(":", 1)[0]!;
 
@@ -64,16 +67,38 @@ function tinted(surface: string, color: string): string {
   return `#${mixed.join("")}`;
 }
 
+/** How strongly one colour stands out on another, from 1 to 21, as WCAG 2 measures it. */
+function contrast(one: string, other: string): number {
+  const light = (hex: string): number => {
+    const [red, green, blue] = channels(hex).map((channel) => {
+      const part = channel / 255;
+      return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue + 0.05;
+  };
+  const [low, high] = [light(one), light(other)].sort((a, b) => a - b) as [number, number];
+  return high / low;
+}
+
+/** Below these a logo in its source's own colour is lost on its square. */
+const SEEN_ON_LIGHT = 1.35;
+const SEEN_ON_DARK = 2.5;
+
 /**
- * The square behind a source's logo. Most sources declare one dark enough to be a hole in a light
- * page, so there a logo stands on a pale tint of the source's own colour instead. A source that
- * declares none has a tint on both, so that logos beside each other have one size.
+ * The one square behind a source's logo: the one that the source declares, where the logo shows on
+ * it. A declared square dark enough to be a hole in a light page is for a dark page only, so there
+ * a logo stands on a pale tint of the source's own colour instead. A source that declares none has
+ * a tint on both, so that logos beside each other have one size.
  */
 function badgeOf(accent: string | undefined, declared: string | undefined): Partial<Icon> {
   if (declared && Math.max(...channels(declared)) >= LIGHTEST_DARK) return { background: declared };
   if (!declared && !accent) return {};
   const color = accent ?? "#808080";
-  return { background: tinted(PAPER, color), darkBackground: declared ?? tinted(NIGHT, color) };
+  const pale = tinted(PAPER, color);
+  const dark = declared ?? tinted(NIGHT, color);
+  if (accent && contrast(accent, pale) < SEEN_ON_LIGHT) return { background: dark };
+  if (accent && contrast(accent, dark) < SEEN_ON_DARK) return { background: pale };
+  return { background: pale, darkBackground: dark };
 }
 
 function imageOf(uri: string | null | undefined): CatalogImage | undefined {
@@ -92,19 +117,34 @@ export class SourceCatalog extends Model {
   /** What the kinds of source say about themselves, for those the library holds nothing of yet. */
   #declared: Readonly<Record<string, CatalogEntry>> = {};
   readonly #described = new Map<string, Described>();
-  #loaded = false;
+  /** Whether each image has a square of its own, by its id. */
+  readonly #filled = new Map<string, boolean>();
+  /** What the registry last said, to tell whether it says anything new. */
+  #read: string | undefined;
+  #wait = RETRY_MS;
+  #next = 0;
+  /** The sources in the library, which its registry may describe only once they were first collected. */
+  #held: readonly string[] = [];
 
   constructor(api: LibraryApi) {
     super();
     this.every(RETRY_MS, async () => {
-      if (this.#loaded) return;
+      const complete = this.#held.every((id) => this.#entry(id));
+      if (this.#read !== undefined && (complete || Date.now() < this.#next)) return;
       try {
-        this.#entries = await api.json(
+        const entries = await api.json(
           "GET",
           "/portal/source-meta.json",
           z.record(z.string(), catalogEntry),
         );
-        this.#loaded = true;
+        const read = JSON.stringify(entries);
+        const news = read !== this.#read;
+        // The registry holds every icon, so it is not read each minute for a source it leaves out.
+        this.#wait = news ? RETRY_MS : Math.min(this.#wait * 2, LONGEST_WAIT_MS);
+        this.#next = Date.now() + this.#wait;
+        if (!news) return;
+        this.#read = read;
+        this.#entries = entries;
         this.#described.clear();
       } catch (error) {
         // Names fall back to the readable type until the next attempt.
@@ -114,8 +154,22 @@ export class SourceCatalog extends Model {
     });
   }
 
+  hold(sourceIds: readonly string[]): void {
+    // A source added since is likely to be described soon.
+    if (sourceIds.some((id) => !this.#held.includes(id))) {
+      this.#wait = RETRY_MS;
+      this.#next = 0;
+    }
+    this.#held = sourceIds;
+  }
+
+  #entry(sourceId: string): CatalogEntry | undefined {
+    return this.#entries[sourceId] ?? this.#entries[sourceTypeOf(sourceId)];
+  }
+
+  /** A kind that no connected computer offers any more keeps what it said. */
   declare(entries: Readonly<Record<string, CatalogEntry>>): void {
-    this.#declared = entries;
+    this.#declared = { ...this.#declared, ...entries };
     this.#described.clear();
     this.changed();
   }
@@ -125,7 +179,7 @@ export class SourceCatalog extends Model {
     const known = this.#described.get(sourceId);
     if (known) return known;
     const type = sourceTypeOf(sourceId);
-    const entry = this.#entries[sourceId] ?? this.#entries[type] ?? this.#declared[type];
+    const entry = this.#entry(sourceId) ?? this.#declared[type];
     const image = imageOf(entry?.icon);
     const color = colour(entry?.accentColor);
     const described: Described = {
@@ -135,11 +189,19 @@ export class SourceCatalog extends Model {
         symbol: "source",
         ...(image ? { asset: image.id } : {}),
         ...(color ? { color } : {}),
-        ...badgeOf(color, colour(entry?.bgColor)),
+        ...(image && this.#fills(image) ? { tile: true } : badgeOf(color, colour(entry?.bgColor))),
       },
     };
     this.#described.set(sourceId, described);
     return described;
+  }
+
+  #fills({ id, mime, data }: CatalogImage): boolean {
+    const known = this.#filled.get(id);
+    if (known !== undefined) return known;
+    const fills = fillsSquare(mime, data);
+    this.#filled.set(id, fills);
+    return fills;
   }
 }
 

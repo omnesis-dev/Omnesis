@@ -285,7 +285,7 @@ export class RestoreScreen extends Screen {
     return [
       ui.statusCard({
         name: "restore-applied",
-        kind: "paused",
+        kind: "attention",
         title: back ? "Your previous library is back in place" : "Your backup is in place",
         message: "Start Omnesis so it can check that the library opens and is encrypted.",
       }),
@@ -301,7 +301,12 @@ export class RestoreScreen extends Screen {
           ui.row({ title: "Sources", value: formats.number(outcome.sourcesPaused) }),
           ui.row({ title: "Watches", value: formats.number(outcome.watchesPaused) }),
           ui.row({ title: "Automatic deletion", value: "Paused" }),
-          ui.row({ title: "Models", value: "Choose again in Settings" }),
+          ui.row({
+            name: "restore-models",
+            title: "Models",
+            subtitle: "Your connections are kept. Choose what each is used for in Settings.",
+            value: "Paused",
+          }),
         ),
       savedChoices && this.#savedChoices(savedChoices),
       this.#continue("Start Omnesis and Finish"),
@@ -311,10 +316,17 @@ export class RestoreScreen extends Screen {
   #continue(title: string): UiNode {
     const flow = this.#flow;
     return this.#buttons([
+      this.#button("restore-later", "Finish Later", () => this.#leaveUnfinished()),
       flow.canGoBack &&
         this.#button("restore-go-back", "Go Back to My Previous Library…", () => this.#goBack()),
       flow.canStart && this.#button("restore-start", title, () => flow.start(), "suggested"),
     ]);
+  }
+
+  /** The library stays stopped, and setup offers the rest of the restore. */
+  async #leaveUnfinished(): Promise<void> {
+    await this.#app.session.retry("status");
+    this.#app.release(this);
   }
 
   async #goBack(): Promise<void> {

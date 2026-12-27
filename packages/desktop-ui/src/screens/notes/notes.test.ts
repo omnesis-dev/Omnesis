@@ -46,9 +46,13 @@ afterEach(async () => {
   rmSync(folder, { recursive: true });
 });
 
-async function open(): Promise<{ app: App; ui: TestApplication }> {
+async function open(
+  ids: { deviceId?: string; collectorDeviceId?: string | undefined } = {
+    collectorDeviceId: "here",
+  },
+): Promise<{ app: App; ui: TestApplication }> {
   const harness = await openTestApp(
-    { ...readyState, connection: { ...readyState.connection!, collectorDeviceId: "here" } },
+    { ...readyState, connection: { ...readyState.connection!, ...ids } },
     { timeZone: "Asia/Kolkata" },
   );
   opened = harness.app;
@@ -90,7 +94,10 @@ describe("writing a note", () => {
     const { ui } = await open();
     await ui.act("notes-composer", "change", "Call the plumber");
     await ui.act("notes-save");
-    expect(ui.get("notes-save-failed").props.title).toBe("Your note was not saved. Try again.");
+    expect(ui.get("notes-save-failed").props.text).toBe("Your note was not saved. Try again.");
+    expect(ui.all().map(({ props }) => props.icon)).toContainEqual(
+      expect.objectContaining({ symbol: "error" }),
+    );
     expect(ui.get("notes-save").props.title).toMatch(/^Try/);
     library.on("POST", "/notes", ({ body }: StubRequest) => note("saved", body as object));
     await ui.act("notes-save");
@@ -108,6 +115,7 @@ describe("writing a note", () => {
     await ui.act("notes-save");
     await ui.act("notes-composer", "change", "Buy paint");
     expect(ui.get("notes-previous").props.message).toBe("Call the plumber");
+    expect(ui.all().filter(({ name }) => name === "notes-save-failed")).toHaveLength(1);
     expect(ui.get("notes-save").props.disabled).toBe(true);
     library.on("POST", "/notes", ({ body }: StubRequest) => note("saved", body as object));
     await ui.act("notes-retry-previous");
@@ -228,7 +236,7 @@ describe("speaking a note", () => {
     await ui.act("notes-dictate");
     await ui.act("notes-recording-save");
     await sent(ui);
-    expect(ui.get("notes-save-failed").props.title).toContain("can’t write down speech right now");
+    expect(ui.get("notes-save-failed").props.text).toContain("can’t write down speech right now");
     expect(existsSync(path)).toBe(true);
     await ui.act("notes-retry-previous");
     await sent(ui, 2);
@@ -249,7 +257,7 @@ describe("speaking a note", () => {
     ui.runtime.receive({ type: "app", name: "recordingFailed", value: "ENODEV 0x13" });
     await ui.settle();
     expect(ui.calls.at(-1)).toEqual({ method: "stopRecording", params: { discard: false } });
-    expect(ui.get("notes-save-failed").props.title).toContain("still save what it recorded");
+    expect(ui.get("notes-save-failed").props.text).toContain("still save what it recorded");
     expect(existsSync(path)).toBe(true);
     await ui.act("notes-retry-previous");
     await sent(ui);
@@ -262,7 +270,7 @@ describe("speaking a note", () => {
     await ui.act("notes-dictate");
     ui.runtime.receive({ type: "app", name: "recordingFailed", value: "ENODEV 0x13" });
     await ui.settle();
-    expect(ui.get("notes-save-failed").props.title).toBe(
+    expect(ui.get("notes-save-failed").props.text).toBe(
       "Omnesis could not record. Check that this computer has a microphone it may use.",
     );
     expect(ui.find("notes-composer")).toBeDefined();
@@ -279,6 +287,19 @@ describe("speaking a note", () => {
 });
 
 describe("notes told before", () => {
+  it("knows its own notes on a computer that only uses the library", async () => {
+    library.on(
+      "GET",
+      "/notes/history",
+      page([note("n1", { surface: "linux-app", deviceId: "desk" })]),
+    );
+    const { ui } = await open({ deviceId: "desk", collectorDeviceId: undefined });
+    expect(textOf(ui, "n1")).toContain("This computer");
+    await ui.act("notes-composer", "change", "Order more potting soil");
+    await ui.act("notes-save");
+    expect(library.to("POST", "/notes")[0]!.body).toMatchObject({ deviceId: "desk" });
+  });
+
   it("groups them by day with what Omnesis did and where they came from", async () => {
     library.on(
       "GET",
@@ -293,7 +314,7 @@ describe("notes told before", () => {
     const days = ui.page.slots.get("children")!.filter((node) => node.kind === "group");
     expect(days.map((day) => day.props.title)).toEqual(["1 Mar 2026", "27 Feb 2026"]);
     expect(textOf(ui, "n1")).toBe("Added to your shopping list.\n14:30 · This computer");
-    expect(ui.get("notes-note-n1").props.status).toBeUndefined();
+    expect(ui.get("notes-note-n1").props.status).toEqual({ kind: "ready", label: "Read" });
     expect(textOf(ui, "n2")).toBe("14:30 · Linux app");
     expect(ui.get("notes-note-n2").props.status).toEqual({ kind: "failed", label: "Not read" });
     expect(textOf(ui, "n3")).toContain("Siri");
@@ -307,7 +328,7 @@ describe("notes told before", () => {
     library.on("GET", "/notes/history", page([note("n1")]));
     await vi.advanceTimersByTimeAsync(5000);
     await ui.settle();
-    expect(ui.get("notes-note-n1").props.status).toBeUndefined();
+    expect(ui.get("notes-note-n1").props.status).toEqual({ kind: "ready", label: "Read" });
     const reads = library.to("GET", "/notes/history").length;
     await vi.advanceTimersByTimeAsync(10_000);
     expect(library.to("GET", "/notes/history")).toHaveLength(reads);
@@ -385,9 +406,14 @@ describe("notes told before", () => {
     const text = `First line\n${"More words. ".repeat(80)}The end.`;
     library.on("GET", "/notes/history", page([note("n1", { text })]));
     const { ui } = await open();
-    expect(ui.get("notes-note-n1").props).toMatchObject({ title: "First line", maxLines: 4 });
+    expect(ui.get("notes-note-n1").props).toMatchObject({
+      title: "First line",
+      maxLines: 4,
+      expanded: false,
+    });
     await ui.act("notes-note-n1");
     expect(ui.get("notes-note-n1").props.maxLines).toBeUndefined();
+    expect(ui.get("notes-note-n1").props.expanded).toBe(true);
     expect(textOf(ui, "n1")).toContain("The end.");
   });
 });

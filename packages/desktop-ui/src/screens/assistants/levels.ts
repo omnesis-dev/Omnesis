@@ -54,7 +54,7 @@ export class AccessMoved extends Error {}
 const words: { readonly [code: string]: string } = {
   "level-name-taken": "An access level already uses this name. Choose another.",
   "level-in-use":
-    "Integrations on this access level ask it for answers. Put them on another level before removing Answer.",
+    "Integrations on this access level ask it questions. Put them on another level before you turn that off.",
   "inactive-grant": "This connection was disconnected or its access ended.",
   "not-found": "This was removed on another device.",
 };

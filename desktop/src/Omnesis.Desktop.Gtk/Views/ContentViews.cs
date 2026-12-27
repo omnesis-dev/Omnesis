@@ -130,7 +130,7 @@ internal sealed class ImageView : GtkView<ImageProps>
         button.SetAccessibleLabel(props.Description);
         picture.SetOverflow(Gtk.Overflow.Hidden);
         picture.SetClass("omn-rounded", props.Rounded == true);
-        picture.SetClass("omn-shimmer", props.Asset is null);
+        picture.SetClass("omn-shimmer", texture is null);
         layout.Ratio = props.AspectRatio ?? (texture is null ? 16.0 / 9 : (double)texture.GetWidth() / texture.GetHeight());
         layout.MaximumHeight = props.MaxHeight is { } height ? (int)height : null;
         layout.NaturalWidth = texture?.GetWidth();
@@ -164,20 +164,27 @@ internal sealed class BadgeView : GtkView<BadgeProps>
 {
     private readonly IconImage icon;
     private readonly BadgeLabel badge;
+    private readonly StatusMark state = new();
+    private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
 
     public BadgeView(Kit kit)
     {
+        box.SetValign(Gtk.Align.Center);
+        box.SetHalign(Gtk.Align.Start);
         icon = new IconImage(kit.Assets, kit.Appearance, 12, 14);
         AtEnd(icon.Dispose);
         badge = new BadgeLabel(icon);
+        box.Append(badge.Widget);
+        box.Append(state.Widget);
     }
 
-    public override Gtk.Widget Widget => badge.Widget;
+    public override Gtk.Widget Widget => box;
 
     public override void Update(BadgeProps props, PropertyChanges changes)
     {
         icon.Show(props.Icon);
-        badge.Show(props.Text, props.Tone);
+        badge.Show(props.Status is null ? props.Text : null, props.Tone);
+        state.Show(props.Status is { } kind ? new Status { Kind = kind, Label = props.Text } : null);
     }
 }
 
@@ -426,16 +433,18 @@ internal sealed class ChipsView : GtkView<ChipsProps>
     public override void Update(ChipsProps props, PropertyChanges changes)
     {
         row.SetAccessibleLabel(props.Label);
-        foreach (ChipWidget gone in chips.Where(chip => props.Items.All(item => item.Id != chip.Id)).ToArray())
+        // The id is what a press reports, so chips of one id are one chip.
+        Chip[] items = props.Items.DistinctBy(item => item.Id).ToArray();
+        foreach (ChipWidget gone in chips.Where(chip => items.All(item => item.Id != chip.Id)).ToArray())
         {
             chips.Remove(gone);
             row.Remove(gone.Widget);
             gone.Dispose();
         }
 
-        for (int index = 0; index < props.Items.Count; index++)
+        for (int index = 0; index < items.Length; index++)
         {
-            Chip item = props.Items[index];
+            Chip item = items[index];
             int at = chips.FindIndex(chip => chip.Id == item.Id);
             ChipWidget chip = at < 0 ? new ChipWidget(item.Id, kit, events) : chips[at];
             if (at >= 0) chips.RemoveAt(at);
@@ -545,7 +554,6 @@ internal sealed class EmptyView : GtkView<EmptyProps>
         {
             label.SetWrap(true);
             label.SetWrapMode(Pango.WrapMode.WordChar);
-            label.SetJustify(Gtk.Justification.Center);
             label.SetMaxWidthChars(52);
         }
 
@@ -582,6 +590,7 @@ internal sealed class LandingView : GtkView<LandingProps>
     private const int Width = 676;
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
     private readonly Adw.Clamp clamp = Adw.Clamp.New();
+    private readonly Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
@@ -594,7 +603,6 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public LandingView()
     {
-        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
         mark.SetPixelSize(88);
         mark.SetMarginBottom(6);
         title.AddCssClass("omn-page-title");
@@ -608,7 +616,7 @@ internal sealed class LandingView : GtkView<LandingProps>
         }
 
         children.Box.SetMarginTop(12);
-        caption.Box.SetHalign(Gtk.Align.Center);
+        children.Changed += PartComposer;
         Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
         box.AddCssClass("omn-landing");
         box.SetValign(Gtk.Align.Center);
@@ -628,12 +636,30 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public override bool FillsPage => true;
 
+    /// <summary>Keeps a button apart from the composer under it, which it does not belong to.</summary>
+    private void PartComposer()
+    {
+        for (int index = 0; index < children.Children.Count; index++)
+        {
+            if (children.Children[index] is ComposerView composer)
+                composer.Widget.SetMarginTop(index > 0 && children.Children[index - 1] is ButtonView ? 12 : 0);
+        }
+    }
+
     /// <summary>Scrolls what is taller than a page that does not scroll; elsewhere the page does.</summary>
     public void ScrollsByItself(bool scrolls) =>
         scroller.SetPolicy(Gtk.PolicyType.Never, scrolls ? Gtk.PolicyType.Automatic : Gtk.PolicyType.Never);
 
     public override void Update(LandingProps props, PropertyChanges changes)
     {
+        bool starts = props.Align == Alignment.Start;
+        foreach (Gtk.Widget part in new Gtk.Widget[] { mark, title, message, caption.Box }) part.SetHalign(starts ? Gtk.Align.Start : Gtk.Align.Center);
+        foreach (Gtk.Label label in new[] { title, message })
+        {
+            label.SetXalign(starts ? 0 : 0.5f);
+            label.SetJustify(starts ? Gtk.Justification.Left : Gtk.Justification.Center);
+        }
+
         title.SetText(props.Title);
         message.SetVisible(props.Message is not null);
         message.SetText(props.Message ?? "");
@@ -751,7 +777,8 @@ internal sealed class CodeView : GtkView<CodeProps>
     {
         title.SetVisible(props.Label is not null);
         title.SetText(props.Label ?? "");
-        card.Show(props.Text, language: null, props.Copyable != false, props.Wrap == true);
+        card.Show(props.Text, language: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
+        card.Compare(props.Compare == true);
     }
 
 #if AUTOMATION
@@ -794,6 +821,15 @@ internal sealed class CodeCard
     public Gtk.Box Widget { get; } = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
 
     public CopyButton Copy { get; }
+
+    /// <summary>Draws the text large and spaced, to be read next to another screen.</summary>
+    public void Compare(bool compares)
+    {
+        label.SetClass("omn-code-compare", compares);
+        label.SetXalign(compares ? 0.5f : 0);
+        label.SetJustify(compares ? Gtk.Justification.Center : Gtk.Justification.Left);
+        Copy.Widget.SetValign(compares ? Gtk.Align.Center : Gtk.Align.Start);
+    }
 
     public void Show(string text, string? language, bool copyable, bool wrap)
     {

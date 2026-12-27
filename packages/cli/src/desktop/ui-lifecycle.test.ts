@@ -1,8 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { execFileSync } from "node:child_process";
+import { X509Certificate } from "node:crypto";
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:tls";
 import { afterEach, expect, it } from "vitest";
 import { BridgeLifecycle } from "./ui-lifecycle.js";
+import type { AddressInfo } from "node:net";
 
 /** Answers like the helper: `status` succeeds, `ask` raises a question first, `die` ends the process. */
 const helper = `
@@ -74,4 +82,53 @@ it("refuses requests once closed", async () => {
   await bridge.request("status");
   await bridge.close();
   await expect(bridge.request("status")).rejects.toMatchObject({ code: "CLOSED" });
+});
+
+it("reaches the library's own address only when what answers there is the library", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "omnesis-reach-"));
+  const [key, cert] = [join(folder, "key.pem"), join(folder, "cert.pem")];
+  execFileSync(
+    "openssl",
+    [
+      ...["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "3", "-keyout", key],
+      ...["-out", cert, "-subj", "/CN=fictional-library"],
+      ...["-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1"],
+    ],
+    { stdio: "ignore" },
+  );
+  const certificatePEM = readFileSync(cert, "utf8");
+  const received: string[] = [];
+  const library = createServer({ key: readFileSync(key), cert: certificatePEM }, (socket) => {
+    socket.on("error", () => undefined);
+    socket.on("data", (data) => {
+      received.push(String(data));
+      socket.end("here");
+    });
+  }).listen(0, "127.0.0.1");
+  await once(library, "listening");
+  const reach = (fingerprint?: string) =>
+    start().reach(
+      {
+        url: "http://127.0.0.1:9",
+        token: "test-token",
+        certificatePEM,
+        capture: {
+          url: `https://127.0.0.1:${(library.address() as AddressInfo).port}`,
+          ...(fingerprint ? { fingerprint } : {}),
+        },
+      },
+      AbortSignal.timeout(10_000),
+    );
+  try {
+    const { fingerprint256 } = new X509Certificate(certificatePEM);
+    const stream = await reach(fingerprint256.replaceAll(":", "").toLowerCase());
+    stream.write("hello");
+    expect(String((await once(stream, "data"))[0])).toBe("here");
+    await expect(reach("0".repeat(64))).rejects.toThrow();
+    await expect(reach()).rejects.toMatchObject({ code: "NO_ROUTE" });
+    expect(received).toEqual(["hello"]);
+  } finally {
+    library.close();
+    rmSync(folder, { recursive: true, force: true });
+  }
 });

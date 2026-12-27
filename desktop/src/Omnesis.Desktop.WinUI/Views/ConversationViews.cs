@@ -252,7 +252,13 @@ internal sealed class UserMessageView : WinView<UserMessageProps>
         text.IsTextSelectionEnabled = true;
         bubble.Child = text;
         bubble.Wear(null, ("Background", "OmnesisOwnWordsBrush"));
-        // The text has its own menu for a selection; this one opens around it.
+        // The text has its own menu, which is of use only for a selection.
+        text.ContextMenuOpening += (_, opening) =>
+        {
+            if (text.SelectedText.Length > 0 || bubble.ContextFlyout is not { } menu) return;
+            opening.Handled = true;
+            menu.ShowAt(text, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Windows.Foundation.Point(opening.CursorLeft, opening.CursorTop) });
+        };
         more = new MoreMenu(bubble, events.Menu);
         more.Button.GotFocus += (_, _) => ShowMore();
         more.Button.LostFocus += (_, _) => ShowMore();
@@ -597,9 +603,9 @@ internal sealed class ComposerView : WinView<ComposerProps>
 
         holder.IsEnabled = props.Disabled != true;
         stop.Show(props.Sending == true);
-        send.Show(props.Sending != true);
+        Describe(send, props.Sending == true ? "Send After This Answer" : "Send");
         ShowReady();
-        if (changes.Has(nameof(ComposerProps.Focus)) && props.Focus == true) box.FocusWhenShown();
+        if (changes.Has(nameof(ComposerProps.Focus)) && props.Focus is not null) box.FocusWhenShown();
     }
 
     protected override ISlot Slot(string name) => name == Slots.Options ? options : base.Slot(name);
@@ -691,10 +697,15 @@ internal sealed class ComposerView : WinView<ComposerProps>
     }
 
     private bool CanSubmit() =>
-        shown is { Sending: not true, Disabled: not true, Recording: not true, Transcribing: not true }
+        shown is { Disabled: not true, Recording: not true, Transcribing: not true }
+        && (shown.Sending != true || shown.FollowUps == true)
         && (Text.Trim().Length > 0 || shown.Attachments is { Count: > 0 });
 
-    private void ShowReady() => send.IsEnabled = CanSubmit();
+    private void ShowReady()
+    {
+        send.IsEnabled = CanSubmit();
+        send.Show(shown?.Sending != true || CanSubmit());
+    }
 
     private void ShowLevel(double loudness) => level.Value = Math.Clamp(loudness, 0, 1);
 

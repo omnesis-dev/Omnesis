@@ -7,6 +7,7 @@ import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { avatar } from "./avatar.js";
 import {
   judgement,
   stanceOf,
@@ -305,7 +306,8 @@ export class MergeCandidates extends Screen {
           ? `${formats.number(included.length)} of ${formats.number(people.length)} ticked`
           : `${formats.number(people.length)} people`,
         busy: deciding !== undefined,
-        actions: pending && [
+        actions:
+          pending &&
           ui.button({
             name: `merge-candidate-all-${id}`,
             title: all ? "Untick All" : "Tick All",
@@ -318,6 +320,19 @@ export class MergeCandidates extends Screen {
                 !all,
               ),
           }),
+      },
+      people.map((person) => this.#member(cluster, person, included.includes(person.id))),
+      cluster.suggestions.map((item) => this.#opinion(cluster, item)),
+      failure &&
+        ui.statusCard({
+          key: "failed",
+          name: `merge-candidate-failed-${id}`,
+          kind: "failed",
+          title: failure,
+        }),
+      pending &&
+        ui.stack(
+          { key: "answers", direction: "horizontal", gap: "normal", justify: "end" },
           ui.button({
             name: `merge-candidate-dismiss-${id}`,
             title: "Not the Same",
@@ -328,22 +343,13 @@ export class MergeCandidates extends Screen {
           }),
           ui.button({
             name: `merge-candidate-merge-${id}`,
+            style: "suggested",
             title: all ? "Same Person" : included.length < 2 ? "Merge" : `Merge ${included.length}`,
             busy: deciding === "same",
             disabled: included.length < 2 || deciding === "different",
             onActivate: () => app.run(this.#decide(cluster, "same")),
           }),
-        ],
-      },
-      failure &&
-        ui.statusCard({
-          key: "failed",
-          name: `merge-candidate-failed-${id}`,
-          kind: "failed",
-          title: failure,
-        }),
-      people.map((person) => this.#member(cluster, person, included.includes(person.id))),
-      cluster.suggestions.map((item) => this.#opinion(cluster, item)),
+        ),
     );
   }
 
@@ -355,7 +361,7 @@ export class MergeCandidates extends Screen {
       .slice(0, ALIASES)
       .join(", ");
     const title = person.canonicalName || "Unnamed person";
-    const icon = { symbol: "person" } as const;
+    const icon = avatar(title);
     if (this.#clusters.filter !== "pending") {
       return ui.row({
         key: person.id,

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { LibraryApi, LibraryRefusal, type LibraryRequest } from "../library/api.js";
+import { sourceMeta } from "./source-pictures.js";
 import type { LifecycleState } from "../app/lifecycle.js";
 
 export interface StubRequest {
@@ -16,6 +17,9 @@ type Answer = ((request: StubRequest) => unknown) | object | string | number | b
 
 const PICTURE = { mime: "image/png", data: Buffer.from("picture"), name: undefined };
 
+/** This computer, as the library knows it. */
+export const HERE = "computer-here";
+
 /** A refusal as the library sends one. */
 export const refusal = (status: number, code?: string): LibraryRefusal =>
   new LibraryRefusal(status, code, `Refused (${status}).`, {});
@@ -27,7 +31,7 @@ export const readyState: LifecycleState = {
   collecting: true,
   storageAdmission: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
   remoteRoute: { state: "ready", validUntil: Number.MAX_SAFE_INTEGER },
-  connection: { url: "https://library.example.com", token: "test-token" },
+  connection: { url: "https://library.example.com", token: "test-token", collectorDeviceId: HERE },
 };
 
 /**
@@ -46,8 +50,12 @@ export class StubLibrary {
 
   constructor() {
     this.on("GET", "/admin/sources", { items: [] });
-    this.on("GET", "/admin/devices", { items: [] });
-    this.on("GET", "/portal/source-meta.json", {});
+    this.on("GET", "/admin/devices", {
+      items: [{ id: HERE, name: "Desk", kind: "collector", online: true, pairedAt: 1 }],
+    });
+    this.on("GET", "/portal/source-meta.json", sourceMeta());
+    this.on("GET", "/agent/conversations", { conversations: [] });
+    this.on("GET", "/admin/sync/status", { items: [] });
     this.on("GET", "/status", {});
     const answer = this.#answer.bind(this);
     LibraryApi.prototype.json = async (method, path, schema, options) =>

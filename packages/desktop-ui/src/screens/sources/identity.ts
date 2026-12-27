@@ -15,19 +15,33 @@ const identity = (app: App, { type, accountId }: Named) =>
 export const sourceName = (app: App, source: Named): string => identity(app, source).name;
 export const sourceIcon = (app: App, source: Named): Icon => identity(app, source).icon;
 
+/** Part of a folder's path as a hash, which keeps two folders of one name apart. */
+const GENERATED_ENDING = /-([0-9a-f]{16,64})$/;
+
 /** The account in the owner's words, or nothing when the name already says it all. */
 export function accountLabel(app: App, source: SourceRow): string | undefined {
   const { accountId, type } = source;
   const name = sourceName(app, source);
   const label = source.account?.label?.trim();
+  // Its first characters are enough to tell two apart, and still fit a column.
+  const ending = GENERATED_ENDING.exec(accountId)?.[1]?.slice(0, 6);
   if (label && label !== name) {
     const twins = (app.library.sources ?? []).filter(
       (other) =>
         other.type === type && other.id !== source.id && other.account?.label?.trim() === label,
     );
-    return twins.length > 0 && accountId !== label ? `${label} · ${accountId}` : label;
+    return twins.length > 0 && accountId !== label ? `${label} · ${ending ?? accountId}` : label;
   }
-  return ["local", "default", type, name].includes(accountId) ? undefined : accountId;
+  if (["local", "default", type, name].includes(accountId)) return undefined;
+  const short = accountId.replace(GENERATED_ENDING, "");
+  const twin = (app.library.sources ?? []).some(
+    (other) =>
+      other.type === type &&
+      other.id !== source.id &&
+      other.accountId.replace(GENERATED_ENDING, "") === short,
+  );
+  if (!twin) return short;
+  return ending ? `${short} · ${ending}` : short;
 }
 
 /** This computer as the library knows it, when it collects. */
@@ -44,6 +58,14 @@ export function deviceName(app: App, id: string, source?: SourceRow): string {
 /** In the middle of a sentence. */
 export const deviceInSentence = (app: App, id: string): string =>
   id === thisCollector(app) ? app.words.thisComputer : deviceName(app, id);
+
+/** In a menu item or a button, whose words start with capitals. */
+export const deviceInTitle = (app: App, id: string): string =>
+  id === thisCollector(app) ? app.words.thisComputerTitle : deviceName(app, id);
+
+/** Points at a computer the sentence or its row already names. */
+export const hereOrThere = (app: App, id: string): "here" | "there" =>
+  id === thisCollector(app) ? "here" : "there";
 
 export const canCollect = (device: DeviceRow | undefined): boolean =>
   device !== undefined && device.revokedAt == null && device.needsPairing !== true;

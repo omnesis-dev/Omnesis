@@ -66,7 +66,7 @@ export class RemoveDeviceScreen extends Screen {
         }),
         ui.button({
           name: "device-remove-confirm",
-          title: deletes ? "Remove and delete…" : "Remove",
+          title: deletes ? "Remove and Delete…" : "Remove",
           style: "destructive",
           busy: this.#working,
           disabled: this.#working,
@@ -86,7 +86,7 @@ export class RemoveDeviceScreen extends Screen {
         name: "device-remove-delete",
         title: `Remove ${name} and delete what it collected?`,
         message: `What only ${name} collected is removed from your library. Your original mail, messages and files are not touched.`,
-        action: "Remove and delete",
+        action: "Remove and Delete",
         destructive: true,
       });
       if (!agreed || this.disposed) return;

@@ -42,6 +42,7 @@ export class Maintenance extends Panel {
       ui.row({
         name: "settings-updates",
         title: "Updates",
+        subtitle: "Look for a new version, and install it when you choose.",
         icon: { symbol: "update" },
         onActivate: () => this.#app.nav.push(updatesScreen(this.#app)),
       }),

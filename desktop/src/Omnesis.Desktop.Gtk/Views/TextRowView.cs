@@ -40,7 +40,7 @@ internal sealed class TextRowView : GtkView<TextRowProps>
 
     public override void Update(TextRowProps props, PropertyChanges changes)
     {
-        if (shownField is null) Create(props.Input ?? TextInput.Text);
+        if (shownField is null) Create(props);
         TextField current = Field;
         updating = true;
         if (current.Text != props.Value) current.Text = props.Value;
@@ -60,14 +60,15 @@ internal sealed class TextRowView : GtkView<TextRowProps>
 
     protected override ISlot Slot(string slot) => slot == Slots.Trailing ? trailing : base.Slot(slot);
 
-    private void Create(TextInput input)
+    private void Create(TextRowProps props)
     {
+        TextInput input = props.Input ?? TextInput.Text;
         shownField = input switch
         {
             TextInput.Text or TextInput.Email or TextInput.Url or TextInput.Number or TextInput.Time => new LineField(Adw.EntryRow.New(), input),
             TextInput.Secret => new LineField(Adw.PasswordEntryRow.New(), input),
             TextInput.Date => new DateField(),
-            TextInput.Multiline => new ParagraphField(),
+            TextInput.Multiline => new ParagraphField(whole: props.Document == true),
         };
         if (name is not null) shownField.Row.SetName(name);
         shownField.AddSuffix(busy.Widget);
@@ -131,6 +132,8 @@ internal class LineField : TextField
 {
     private readonly Adw.EntryRow row;
     private readonly Gtk.Text text;
+    // The row itself shows what to type only while the keyboard is in it.
+    private readonly Gtk.Label example = Gtk.Label.New(null);
     private bool submits;
 
     public LineField(Adw.EntryRow row, TextInput input)
@@ -162,6 +165,16 @@ internal class LineField : TextField
         {
             if (submits) RaiseSubmitted();
         };
+        example.AddCssClass("omn-field-example");
+        example.SetEllipsize(Pango.EllipsizeMode.End);
+        example.SetCanTarget(false);
+        example.SetAccessibleHidden();
+        AddSuffix(example);
+        text.OnNotify += (_, change) =>
+        {
+            if (change.Pspec.GetName() == "has-focus") ShowExample();
+        };
+        Changed += ShowExample;
     }
 
     public override Gtk.Widget Row => row;
@@ -186,8 +199,15 @@ internal class LineField : TextField
 
     public override string? Placeholder
     {
-        set => text.SetPlaceholderText(value);
+        set
+        {
+            text.SetPlaceholderText(value);
+            example.SetText(value ?? "");
+            ShowExample();
+        }
     }
+
+    private void ShowExample() => example.SetVisible(example.GetText().Length > 0 && Text.Length == 0 && !text.HasFocus);
 
     public override void AddSuffix(Gtk.Widget widget) => row.AddSuffix(widget);
 
@@ -240,8 +260,10 @@ internal sealed class ParagraphField : TextField
     private readonly Gtk.Label placeholder = Gtk.Label.New(null);
     private string? hint;
 
-    public ParagraphField()
+    /// <param name="whole">The field holds a whole text, not a remark.</param>
+    public ParagraphField(bool whole)
     {
+        view.SetMonospace(whole);
         title.SetXalign(0);
         title.SetHexpand(true);
         title.AddCssClass("caption");
@@ -257,7 +279,7 @@ internal sealed class ParagraphField : TextField
         placeholder.SetWrap(true);
 
         Gtk.Overlay overlay = Gtk.Overlay.New();
-        overlay.SetChild(TextLayout.Scroll(view, minimumHeight: 72, maximumHeight: 260));
+        overlay.SetChild(TextLayout.Scroll(view, minimumHeight: whole ? 320 : 72, maximumHeight: whole ? 560 : 260));
         overlay.AddOverlay(placeholder);
 
         Gtk.Box lines = Gtk.Box.New(Gtk.Orientation.Vertical, 4);

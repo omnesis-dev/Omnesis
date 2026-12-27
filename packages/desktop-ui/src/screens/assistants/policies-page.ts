@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { midSentence } from "../../app/friendly-date.js";
 import { markdownBlocks } from "../../app/markdown.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -118,7 +119,7 @@ export class PoliciesScreen extends Screen {
           subtitle: [
             usageLine(reachOf(access, entry.id)),
             `version ${entry.currentVersion}`,
-            `updated ${shortDate(this.app, entry.updatedAt)}`,
+            `updated ${midSentence(shortDate(this.app, entry.updatedAt) ?? "")}`,
           ].join(" · "),
           icon: { symbol: "privacy" },
           busy: this.#deleting === entry.id,
@@ -201,7 +202,13 @@ class NewPolicyScreen extends Screen {
         footer:
           template &&
           ui.stack(
-            { direction: "horizontal", justify: "end" },
+            { direction: "horizontal", justify: "end", align: "center", wrap: true },
+            !name &&
+              ui.text({
+                name: "policy-create-hint",
+                tone: "secondary",
+                text: "Name the policy to create it.",
+              }),
             ui.button({
               name: "policy-create",
               title: "Create Policy",
@@ -232,7 +239,11 @@ class NewPolicyScreen extends Screen {
               },
             }),
             ui.group(
-              { title: "Start from" },
+              {
+                title: "Start from",
+                description:
+                  "Each template is a full policy you can edit after creating it. Nothing uses a new policy until you choose it for an assistant’s access.",
+              },
               ui.grid(
                 { minTileWidth: 260 },
                 templates.map((item) =>

@@ -15,12 +15,13 @@ import {
   filterOf,
   isAllowed,
   newRule,
+  readingPurpose,
   type Decision,
   type ReadingCapability,
   type Rules,
 } from "./rules.js";
 import { RulesForm } from "./rules-form.js";
-import { OwnerMessage, Trouble } from "./shared.js";
+import { OwnerMessage, sentence, Trouble } from "./shared.js";
 import { accountOf, contentTerm } from "./sources-page.js";
 import { appApprovalsTerm, newSourcesTerm, policyName, watchTerm } from "./terms.js";
 import type { App } from "../../app/app.js";
@@ -113,10 +114,10 @@ export class LevelEditorScreen extends Screen {
     return this.#decisions.length > 0 || this.#name.trim() !== (this.#level?.name ?? "");
   }
 
-  get #problem(): string | undefined {
+  get #nameProblem(): string | undefined {
     const levels = this.#access.value?.levels ?? [];
     if (this.#name.trim().length > MAX_NAME) return "This name is too long.";
-    return levelNameProblem(this.#name, levels, this.#level?.id) ?? this.#form?.problem;
+    return levelNameProblem(this.#name, levels, this.#level?.id);
   }
 
   #forget(): void {
@@ -188,7 +189,7 @@ export class LevelEditorScreen extends Screen {
   render(): UiNode {
     const form = this.#form;
     const level = this.#level;
-    const problem = this.#problem;
+    const nameProblem = this.#nameProblem;
     const isNew = this.#key === NEW;
     const missing = !form && this.#access.value !== undefined;
     return ui.page(
@@ -200,7 +201,7 @@ export class LevelEditorScreen extends Screen {
           : level && `${levelUsage(this.app, level)}. Changes apply to everything on this level.`,
         icon: { symbol: "key" },
         width: "reading",
-        footer: form && this.#actions(isNew, problem),
+        footer: form && this.#actions(isNew, nameProblem),
       },
       this.#trouble.render(),
       this.#moved && this.#movedCard(),
@@ -213,6 +214,7 @@ export class LevelEditorScreen extends Screen {
                 name: "access-level-name",
                 label: "Access level name",
                 value: this.#name,
+                error: this.#dirty ? nameProblem : undefined,
                 focus: isNew,
                 disabled: this.#saving,
                 onChange: (name) => {
@@ -233,22 +235,27 @@ export class LevelEditorScreen extends Screen {
       kind: "attention",
       title: gone
         ? "This access level was deleted on another device."
-        : "This access level changed elsewhere. Your changes are kept, but cannot be saved over it.",
+        : "This access level changed elsewhere",
+      message: gone
+        ? undefined
+        : "Your changes are kept here, but can’t be saved over it. Loading the latest version discards them.",
       actions: ui.button({
         name: "access-level-latest",
-        title: gone ? "Close" : "Load the Latest Version and Discard My Changes",
+        title: gone ? "Close" : "Load the Latest Version",
         onActivate: () => this.#loadLatest(),
       }),
     });
   }
 
-  #actions(isNew: boolean, problem: string | undefined): UiNode {
+  #actions(isNew: boolean, nameProblem: string | undefined): UiNode {
     const dirty = this.#dirty;
+    const rulesProblem = this.#form?.problem;
+    const problem = nameProblem ?? rulesProblem;
     return ui.stack(
       { gap: "tight" },
       dirty &&
-        problem &&
-        ui.text({ name: "access-level-problem", text: problem, tone: "danger", align: "end" }),
+        rulesProblem &&
+        ui.text({ name: "access-level-problem", text: rulesProblem, tone: "danger", align: "end" }),
       ui.stack(
         { direction: "horizontal", justify: "end", gap: "normal" },
         ui.button({
@@ -287,8 +294,8 @@ interface Change {
 
 const decisionTitle: { readonly [K in Decision]: string } = {
   permissions: "Permissions",
-  "answer-data": "What Answer may use",
-  "direct-data": "What Direct may read",
+  "answer-data": "Sources for asking questions",
+  "direct-data": "Sources for reading documents",
   future: "New sources",
   release: "Privacy review",
   watches: "Watches",
@@ -394,13 +401,15 @@ class LevelReviewScreen extends Screen {
             (["answer", "direct"] as const)
               .flatMap((capability) => {
                 const rule = rules[capability];
-                return rule ? `${capabilityName[capability]}: ${newSourcesTerm(rule)}` : [];
+                return rule
+                  ? `${sentence(readingPurpose[capability])}: ${newSourcesTerm(rule).toLowerCase()}`
+                  : [];
               })
-              .join(" · ") || "Not granted"
+              .join(" · ") || "Blocked"
           );
         case "release": {
           const release = rules.answer?.release;
-          if (!release) return "Not granted";
+          if (!release) return "Blocked";
           return release.mode === "reviewed"
             ? `Reviewed under ${policyName(access, release.policyFamilyId)}`
             : "No privacy review";
@@ -419,7 +428,7 @@ class LevelReviewScreen extends Screen {
     const { app } = this;
     const term = (rules: Rules, id: string): string => {
       const rule = rules[capability];
-      if (!rule) return "Not granted";
+      if (!rule) return "Blocked";
       return isAllowed(rule, id) ? contentTerm(app, filterOf(rule, id)) : "Not shared";
     };
     return ui.group(

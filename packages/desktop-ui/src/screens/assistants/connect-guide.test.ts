@@ -24,10 +24,12 @@ describe("the steps to connect an assistant", () => {
       "other",
     ];
     for (const kind of every) {
-      const { steps, commands, needsAddress } = guideFor(kind, address);
-      expect(steps.length, kind).toBeGreaterThan(0);
-      const told = commands.some(({ text }) => text.includes("library.example.com"));
-      expect(told || needsAddress, kind).toBe(true);
+      const { steps } = guideFor(kind, address);
+      const told = steps.filter(
+        ({ commands, needsAddress }) =>
+          needsAddress || commands?.some(({ text }) => text.includes("library.example.com")),
+      );
+      expect(told, kind).toHaveLength(1);
     }
   });
 
@@ -35,7 +37,7 @@ describe("the steps to connect an assistant", () => {
     const [install] = guideFor("hermes", {
       ...address,
       library: "https://library.example.com/$(x)'",
-    }).commands;
+    }).steps[0]!.commands!;
     expect(install?.text).toContain(String.raw`'https://library.example.com/$(x)'\'''`);
   });
 

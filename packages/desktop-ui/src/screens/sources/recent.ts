@@ -59,19 +59,19 @@ export class RecentItems extends Model {
   }
 
   /** Nothing at all until something is known, and for a source that keeps no documents. */
-  render(): Children {
+  render(title?: string): Children {
     const items = this.#items;
     if (!items?.length) return null;
     const shown = this.#all ? items : items.slice(0, FEW);
     return ui.group(
       {
-        title: "Recently collected",
+        title,
         actions:
           !this.#all &&
           items.length > FEW &&
           ui.button({
             name: "source-recent-more",
-            title: "Show more",
+            title: "Show More",
             style: "link",
             onActivate: () => this.showAll(),
           }),
@@ -83,7 +83,7 @@ export class RecentItems extends Model {
           value: item.sourceCreatedAt
             ? this.#app.formats.relative(item.sourceCreatedAt)
             : undefined,
-          onActivate: () => openDocument(this.#app, item.id),
+          onActivate: () => openDocument(this.#app, item.id, item),
         }),
       ),
     );
@@ -130,8 +130,10 @@ export class RecentItemsScreen extends Screen {
     return ui.page(
       {
         name: "source-recent",
-        title: sourceName(this.#app, this.#source),
-        subtitle: accountLabel(this.#app, this.#source),
+        title: "Recent items",
+        subtitle: [sourceName(this.#app, this.#source), accountLabel(this.#app, this.#source)]
+          .filter(Boolean)
+          .join(" · "),
         icon: sourceIcon(this.#app, this.#source),
         width: "reading",
       },

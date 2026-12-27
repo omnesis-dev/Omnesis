@@ -6,6 +6,7 @@ import { interactionContent, interactionTitle } from "../screens/interaction.js"
 import { ChecklistReadiness } from "../screens/checklist/index.js";
 import { ApprovalNotices } from "../screens/assistants/index.js";
 import { explainClosing } from "../screens/closing-notice.js";
+import { restores } from "../screens/lifecycle/index.js";
 import { closedSettingsScreen } from "../screens/settings/index.js";
 import { askQuestion, draftQuestion, showConversation } from "../screens/links.js";
 import { setupScreen } from "../screens/setup/setup.js";
@@ -208,6 +209,11 @@ export class App {
     this.run(this.call("presentWindow", {}));
   }
 
+  /** Whether a restore has the window to itself, with setup's pages over it when it needs them. */
+  get restoring(): boolean {
+    return this.#takeover !== undefined && restores(this.#takeover);
+  }
+
   /** Shows one page alone while the library behind it is replaced or removed. */
   takeOver(screen: Screen): void {
     if (this.#takeover === screen) return;
@@ -289,7 +295,7 @@ export class App {
           size: "small",
           onClose: () => this.session.refuse(interaction),
         },
-        interactionContent(this.session, interaction),
+        interactionContent(this.session, interaction, "end"),
       )
     );
   }
