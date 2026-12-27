@@ -54,16 +54,11 @@
     <string name="share_length">%1$d / 8192</string>
     <string name="share_large">Reduce file sizes to 32 MiB or less.</string>
     <string name="share_file_bytes">%1$s · %2$s</string>
-    <string name="share_url_title">Title or author</string>
-    <string name="share_add_details">Add context</string>
     <string name="share_secret">This looks like a password, key or private link. Review it before saving.</string>
     <string name="share_contact_hint">Only checked contact fields go to your gateway.</string>
     <string name="share_keep_contact">Keep a copy of the selected fields</string>
     <string name="share_image_only">The gateway keeps extracted text and QR codes, then discards the image. Your recognition service may process it.</string>
-    <string name="share_add_quote">Add an excerpt</string>
     <string name="share_excerpt">Quoted text</string>
-    <string name="share_add_screenshot">Attach a screenshot</string>
-    <string name="share_picker_error">Could not add this image. Choose a smaller, accessible image.</string>
     <string name="share_append_conflict">Could not add to the previous note. It may be full or deleted.</string>
     <string name="share_new_note">Save as new note</string>
     <string name="share_metadata">Metadata</string>

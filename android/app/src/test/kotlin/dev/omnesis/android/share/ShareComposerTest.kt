@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.LinkDepth
@@ -46,20 +45,19 @@ class ShareComposerTest {
         assertEquals(1, saved)
     }
 
-    @Test fun quotedExcerptRemainsSeparateFromOwnerNoteAndImageRequiresATap() {
-        var requested = false
-        compose.setContent {
-            OmnesisTheme { ShareComposer(draft, {}, { draft = it }, { saved++ }, { requested = true }) }
+    @Test fun linkTitleIsReadOnlyAndOnlyTheNoteCanBeAdded() {
+        val supplied = link.copy(title = "Studio preview")
+        draft = draft.copy(items = listOf(DraftItem(supplied)))
+        launch()
+        compose.onNodeWithText("Studio preview").assertExists()
+        for (label in listOf("Add context", "Title or author", "Attach a screenshot", "Add an excerpt")) {
+            compose.onNodeWithText(label).assertDoesNotExist()
         }
-        compose.onNodeWithText("Add context").performClick()
-        assertFalse(requested)
-        compose.onNodeWithText("Attach a screenshot").performScrollTo().performClick()
-        assertTrue(requested)
-        compose.onNodeWithText("Add an excerpt").performScrollTo().performClick()
-        compose.onNodeWithText("Save").assertIsNotEnabled()
-        compose.onNodeWithText("Quoted text").performScrollTo().performTextInput("The exhibit opens in March")
-        assertEquals(ShareItem.Quote("The exhibit opens in March"), draft.items.last().payload)
-        assertEquals("", draft.note)
+        compose.onNodeWithText("Add a note (optional)").performTextInput("Lighting ideas")
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(supplied, draft.items.single().payload)
+        assertEquals("Lighting ideas", draft.note)
+        assertEquals(1, saved)
     }
 
     @Test fun explicitChoiceAffectsOnlyThisItemInTheDraft() {

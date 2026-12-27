@@ -37,6 +37,7 @@ final class ShareJourneyTests: XCTestCase {
             choice.tap()
         }
         XCTAssertTrue(field.waitForExistence(timeout: 20), sender.debugDescription)
+        XCTAssertFalse(sender.buttons["Add context"].exists)
         let warning = sender.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Only the items shown'"))
         XCTAssertFalse(warning.firstMatch.exists, sender.debugDescription)
         return field

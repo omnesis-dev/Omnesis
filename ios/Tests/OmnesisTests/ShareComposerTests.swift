@@ -25,11 +25,13 @@ extension ShareCaptureTests {
         XCTAssertFalse(draft.parts[0].enrich)
         draft.install(.init(parts: [link]), preferences: .init(policy: .always))
         XCTAssertTrue(draft.parts[0].enrich)
-        draft.add(SharePart(kind: .url, value: "https://example.com/?start=60"))
-        XCTAssertEqual(draft.parts.last?.offsetSeconds, 60)
-        draft.add(SharePart(kind: .text, value: ""))
+        let timedLink = SharePart(kind: .url, value: "https://example.com/?start=60")
+        let excerpt = SharePart(kind: .text, value: "")
+        draft.install(.init(parts: [timedLink, excerpt]), preferences: .init(policy: .always))
+        XCTAssertEqual(draft.parts.map(\.id), [timedLink.id, excerpt.id])
+        XCTAssertEqual(draft.parts.first?.offsetSeconds, 60)
         XCTAssertFalse(draft.canSave)
-        draft.parts[draft.parts.count - 1].value = "Added quotation"
+        draft.parts[draft.parts.count - 1].value = "Shared text"
         XCTAssertTrue(draft.canSave)
     }
 

@@ -16,33 +16,24 @@ final class ShareDraft {
     var skipped = 0
     var ask = Set<UUID>()
     private var changes: [UUID] = []
-    private var preferences = SharePreferences()
-    var addImage: () -> Void = {}
     var save: () -> Void = {}
     var close: () -> Void = {}
 
     func install(_ selection: ShareProviderLoader.Selection, preferences: SharePreferences) {
         skipped = selection.skipped
         changes = []
-        self.preferences = preferences
-        parts = []
         ask = []
-        for item in selection.parts {
-            add(item)
-        }
-        phase = .editing
-    }
-
-    func add(_ item: SharePart) {
-        guard parts.count < ShareCapture.maxItems else { return }
-        var part = item
-        if item.kind == .url {
+        parts = selection.parts.prefix(ShareCapture.maxItems).map { item in
+            guard item.kind == .url else { return item }
+            var part = item
             part.depth = item.host.flatMap { preferences.depths?[$0] } ?? preferences.depth
             part.offsetSeconds = item.offsetSeconds ?? SharePreviewDetails.startTime(item.value)
-            part.enrich = preferences.policy(for: part) == .always
-            if preferences.policy(for: part) == .ask { ask.insert(item.id) }
+            let policy = preferences.policy(for: part)
+            part.enrich = policy == .always
+            if policy == .ask { ask.insert(item.id) }
+            return part
         }
-        parts.append(part)
+        phase = .editing
     }
 
     /// Only explicit choices persist. Removing a link also removes its pending
@@ -87,8 +78,6 @@ enum ShareLinkChoice: String, CaseIterable {
 struct ShareComposer: View {
     @Bindable var draft: ShareDraft
     @State private var confirmSkip = false
-    @State private var addLink = false
-    @State private var sourceLink = ""
 
     var body: some View {
         NavigationStack {
@@ -140,18 +129,6 @@ struct ShareComposer: View {
             .confirmationDialog("Save only the items shown?", isPresented: $confirmSkip, titleVisibility: .visible) {
                 Button("Save shown items") { draft.save() }
             }
-            .alert("Add source link", isPresented: $addLink) {
-                TextField("https://", text: $sourceLink)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Add") {
-                    draft.add(SharePart(kind: .url, value: sourceLink))
-                    sourceLink = ""
-                }
-                .disabled(SharePart.webLink(sourceLink) == nil)
-                Button("Cancel", role: .cancel) { sourceLink = "" }
-            }
         }
         .interactiveDismissDisabled(draft.phase == .saving)
     }
@@ -159,22 +136,9 @@ struct ShareComposer: View {
     private var editor: some View {
         Form {
             Section {
-                HStack(alignment: .top) {
-                    TextField("Why save this? (optional)", text: $draft.annotation, axis: .vertical)
-                        .accessibilityIdentifier("share.annotation")
-                        .lineLimit(3 ... 10)
-                    Menu {
-                        Button("Add screenshot or photo", systemImage: "photo", action: draft.addImage)
-                        Button("Add source link", systemImage: "link") { addLink = true }
-                        Button("Add quotation", systemImage: "text.quote") {
-                            draft.add(SharePart(kind: .text, value: "", title: "Quotation"))
-                        }
-                    } label: {
-                        Image(systemName: "plus.circle").font(.title3).frame(width: 44, height: 44)
-                    }
-                    .accessibilityLabel("Add context")
-                    .disabled(draft.parts.count >= ShareCapture.maxItems)
-                }
+                TextField("Why save this? (optional)", text: $draft.annotation, axis: .vertical)
+                    .accessibilityIdentifier("share.annotation")
+                    .lineLimit(3 ... 10)
             } header: {
                 Label(draft.destination, systemImage: "lock.fill").textCase(nil)
             } footer: {
@@ -231,12 +195,8 @@ struct ShareComposer: View {
                     Toggle(field.value, isOn: $field.selected)
                 }
             } else if part.kind == .text {
-                if part.title == "Quotation" {
-                    TextField("Paste or type a quotation", text: binding.value, axis: .vertical).lineLimit(2 ... 10)
-                } else {
-                    DisclosureGroup("Edit quotation") {
-                        TextField("Quotation", text: binding.value, axis: .vertical).lineLimit(2 ... 10)
-                    }
+                DisclosureGroup("Edit quotation") {
+                    TextField("Quotation", text: binding.value, axis: .vertical).lineLimit(2 ... 10)
                 }
             } else if part.kind == .file {
                 if part.isAudio {

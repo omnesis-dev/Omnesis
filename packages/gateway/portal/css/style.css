@@ -19908,6 +19908,8 @@ summary.decision-card-head {
 /* Border-box sizing counts the padding in the width: 28px trigger + 8px gap. */
 .notes-table .portal-table-actions-col { width: 36px; padding-left: 8px; }
 .notes-table .row-action-trigger {
+  display: inline-grid;
+  place-items: center;
   width: 28px;
   height: 28px;
   padding: 0;

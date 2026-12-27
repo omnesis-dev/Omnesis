@@ -57,7 +57,6 @@ internal fun ShareComposer(
     onCancel: () -> Unit,
     onEdit: (ShareDraft) -> Unit,
     onSave: () -> Unit,
-    onAttach: () -> Unit = {},
 ) {
     val c = OmTheme.colors
     Scaffold(containerColor = c.bgPrimary) { padding ->
@@ -102,7 +101,7 @@ internal fun ShareComposer(
                     if (sensitiveContent(draft.note)) Text(stringResource(R.string.share_secret), color = c.warning)
                     Text(stringResource(R.string.share_shared), style = MaterialTheme.typography.titleMedium)
                     draft.items.forEachIndexed { index, draftItem ->
-                        key(draftItem.file, index) { SharedItemCard(draft, index, onEdit, onAttach) }
+                        key(draftItem.file, index) { SharedItemCard(draft, index, onEdit) }
                     }
                 } else if (!draft.loading && draft.error == null) Text(stringResource(R.string.share_empty))
                 Spacer(Modifier.height(12.dp))
@@ -112,7 +111,7 @@ internal fun ShareComposer(
 }
 
 @Composable
-private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -> Unit, onAttach: () -> Unit) {
+private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -> Unit) {
     val data = draft.items[index]
     val item = data.payload
     val c = OmTheme.colors
@@ -163,22 +162,6 @@ private fun SharedItemCard(draft: ShareDraft, index: Int, onEdit: (ShareDraft) -
                     LinkDepth.METADATA -> R.string.share_metadata_hint
                     LinkDepth.FULL -> R.string.share_full_hint
                 }, item.host()))
-                TextButton(onClick = { onEdit(draft.replace(index, data.copy(details = !data.details))) },
-                    enabled = !draft.saving) {
-                    Text(stringResource(if (data.details) R.string.share_less else R.string.share_add_details))
-                }
-                if (data.details) {
-                    OutlinedTextField(value = item.title.orEmpty(), onValueChange = {
-                        if (it.length <= 512) change(item.copy(title = it.ifBlank { null }))
-                    }, modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.share_url_title)) })
-                    if (draft.items.size < MAX_ITEMS) {
-                        TextButton(onClick = {
-                            val quote = DraftItem(ShareItem.Quote(""), details = true)
-                            onEdit(draft.copy(items = draft.items.toMutableList().apply { add(index + 1, quote) }))
-                        }, enabled = !draft.saving) { Text(stringResource(R.string.share_add_quote)) }
-                        TextButton(onClick = onAttach, enabled = !draft.saving) { Text(stringResource(R.string.share_add_screenshot)) }
-                    }
-                }
             }
             is ShareItem.Quote -> {
                 TextButton(onClick = { onEdit(draft.replace(index, data.copy(details = !data.details))) },

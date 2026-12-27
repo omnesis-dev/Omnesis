@@ -84,8 +84,8 @@ retention before saving. Screenshots and standard images are normalized on
 the phone and discarded by the gateway after OCR. Readable QR codes are
 saved automatically as text and never opened. Camera RAW files, movie
 files and arbitrary archives are unsupported. A shared web link can still
-point to a recording. Add a photo, source link or quotation with the plus
-button. Audio transcription requires the gateway’s dictation model.
+point to a recording. Select all items in the sending app before sharing.
+Audio transcription requires the gateway’s dictation model.
 
 In Settings → Share sheet, check delivery, retry
 queued items or change the default link behavior. Links default to Full

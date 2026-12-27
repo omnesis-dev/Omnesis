@@ -180,12 +180,12 @@ internal suspend fun copyBounded(source: InputStream, destination: File, remaini
 }
 
 /** Require a specific read grant, even if the phone already has broad permission to the provider. */
-internal suspend fun importShare(context: Context, intent: Intent, folder: File, depth: LinkDepth, budget: Long = MAX_BYTES): Intake {
+internal suspend fun importShare(context: Context, intent: Intent, folder: File, depth: LinkDepth): Intake {
     val incoming = incoming(intent)
     val extracted = extractText(incoming, depth)
     val items = extracted.items.toMutableList()
     var skipped = extracted.skipped
-    var remaining = budget.coerceIn(0, MAX_BYTES)
+    var remaining = MAX_BYTES
     val resolver = context.contentResolver
     for ((index, uri) in incoming.streams.withIndex()) {
         if (items.size >= MAX_ITEMS || remaining == 0L || index >= MAX_ITEMS) { skipped++; continue }

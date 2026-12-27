@@ -94,8 +94,8 @@ class ShareScreenshotTest {
             ))), {})
         }
     }
-    private fun details(dark: Boolean) = compose("context", dark, ShareDraft("Studio", false, listOf(
-        DraftItem(link.copy(enrich = LinkDepth.METADATA), details = true),
+    private fun metadata(dark: Boolean) = compose("metadata", dark, ShareDraft("Studio", false, listOf(
+        DraftItem(link.copy(enrich = LinkDepth.METADATA)),
     )))
     private fun audio(dark: Boolean) = compose("audio", dark, ShareDraft("Studio", false, listOf(
         DraftItem(ShareItem.Attachment("Workshop.m4a", "audio/x-m4a", transcribe = true), size = 6_250_000),
@@ -108,8 +108,8 @@ class ShareScreenshotTest {
         )),
     ), note = "Ask about the next workshop."))
 
-    @Test fun contextLight() = details(false)
-    @Test fun contextDark() = details(true)
+    @Test fun metadataLight() = metadata(false)
+    @Test fun metadataDark() = metadata(true)
     @Test fun audioLight() = audio(false)
     @Test fun audioDark() = audio(true)
     @Test fun contactLight() = contact(false)

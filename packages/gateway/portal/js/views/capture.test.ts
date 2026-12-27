@@ -382,6 +382,9 @@ describe("note history", () => {
     expect(tile.querySelector("strong")?.textContent).toBe("<script>test</script>");
     expect(tile.querySelector("script")).toBeNull();
     expect(host.querySelector(".note-item-text")).toBeNull();
+    const refresh = tile.querySelector(".row-action-trigger");
+    expect(refresh?.getAttribute("aria-label")).toBe("Refresh content");
+    expect(refresh?.getAttribute("title")).toContain("Fetch public text and available captions");
     await withRowMenu(tile, async () => {
       const button = tile.querySelector('[role="menuitem"]') as HTMLElement;
       expect(button.textContent).toContain("Refresh content");
