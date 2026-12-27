@@ -55,13 +55,11 @@ export class RestoreScreen extends Screen {
         this.#content(),
         flow.busy &&
           flow.step !== "checking" &&
+          flow.step !== "applying" &&
+          flow.step !== "applied" &&
           ui.progress({
             name: "restore-progress",
-            label: flow.cancelling
-              ? "Cancelling…"
-              : flow.step === "applied"
-                ? "Working on your library…"
-                : "Working on the backup…",
+            label: flow.cancelling ? "Cancelling…" : "Working on the backup…",
           }),
         flow.busy && flow.step === "select" && flow.file && this.#cancel(),
       ),
@@ -280,15 +278,23 @@ export class RestoreScreen extends Screen {
 
   #applied(): Children {
     const { formats } = this.#app;
-    const { outcome, savedChoices } = this.#flow;
+    const { busy, outcome, savedChoices } = this.#flow;
     const back = outcome?.status === "rolled-back";
     return [
-      ui.statusCard({
-        name: "restore-applied",
-        kind: "attention",
-        title: back ? "Your previous library is back in place" : "Your backup is in place",
-        message: "Start Omnesis so it can check that the library opens and is encrypted.",
-      }),
+      // The page is longer than most windows, so the work shows at its top and not after its end.
+      busy
+        ? ui.statusCard({
+            name: "restore-applied",
+            kind: "working",
+            title: "Working on your library",
+            message: "Keep Omnesis open. This can take a few minutes.",
+          })
+        : ui.statusCard({
+            name: "restore-applied",
+            kind: "attention",
+            title: back ? "Your previous library is back in place" : "Your backup is in place",
+            message: "Start Omnesis so it can check that the library opens and is encrypted.",
+          }),
       outcome?.recoveryCopyRetained &&
         ui.text({
           name: "restore-recovery-copy",

@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window"],
-  "notNeeded": {
-    "linux-windows": "The shared tray's Quit action in app.ts calls the host directly. Linux and Windows have no Mac disk image or installer mount to eject on quit."
-  }
-}

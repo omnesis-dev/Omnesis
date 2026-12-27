@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window"],
-  "notNeeded": {
-    "linux-windows": "Session.apply already clears an error on recovery outside pending sign-in. The Mac store now also clears a recovered state error. Both update controllers refresh the journal after a failed switch."
-  }
-}

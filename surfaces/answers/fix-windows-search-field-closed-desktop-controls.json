@@ -1,6 +1,0 @@
-{
-  "journeys": ["desktop-controls"],
-  "notNeeded": {
-    "gtk": "GTK's entry emits its changed signal inside the call that changes the text, so no change is reported after the field has gone."
-  }
-}

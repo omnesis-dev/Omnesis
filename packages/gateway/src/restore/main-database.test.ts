@@ -947,6 +947,38 @@ test("trigger-kept document counts travel with the restored documents and filter
   }
 });
 
+test("a restored library knows each source's documents and its latest one before anything is refreshed", () => {
+  const copy = (id: string, sourceId: string) =>
+    source
+      .prepare(
+        "INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,source_created_at,source_updated_at,ingested_at,updated_at) VALUES (?,'invented',?,?,'Invented title','Invented private content','fixture','2026-01-01','2026-01-01','2026-01-01','2026-01-01')",
+      )
+      .run(id, sourceId, id);
+  copy("doc-second", "source-invented");
+  copy("doc-other", "source-other");
+  reconcile();
+  const restored = result();
+  try {
+    expect(
+      restored
+        .prepare(
+          "SELECT source_id,doc_count,latest_doc_id,needs_refresh FROM source_stats ORDER BY source_id",
+        )
+        .all(),
+    ).toEqual([
+      {
+        source_id: "source-invented",
+        doc_count: 2,
+        latest_doc_id: "doc-second",
+        needs_refresh: 1,
+      },
+      { source_id: "source-other", doc_count: 1, latest_doc_id: "doc-other", needs_refresh: 1 },
+    ]);
+  } finally {
+    restored.close();
+  }
+});
+
 test("a library whose assistants asked questions keeps their history and ends the open ones", () => {
   const far = 9_999_999_999_999;
   target
