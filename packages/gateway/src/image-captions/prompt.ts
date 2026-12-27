@@ -66,7 +66,7 @@ export function readCaption(reply: string): string {
     .trim();
   const words = text.replace(/^["'“‘]+|["'”’.]+$/g, "");
   if (words === "" || words.toUpperCase() === NOTHING || REFUSAL.test(text)) return "";
-  return shorten(text);
+  return shorten(withoutLoops(text));
 }
 
 /** The reply after a model's thinking, also when the tag that opens or closes it is missing. */
@@ -76,6 +76,16 @@ function withoutThinking(reply: string): string {
   const from = closed === -1 ? 0 : closed + "</think>".length;
   const reopened = lower.indexOf("<think>", from);
   return reply.slice(from, reopened === -1 ? undefined : reopened);
+}
+
+/**
+ * The text with a phrase said five times or more in a row kept once, as when a
+ * small model gets stuck. Digits and rules can repeat because the picture does.
+ */
+function withoutLoops(text: string): string {
+  return text.replace(/(.{2,120}?)\1{4,}/gu, (all, phrase: string) =>
+    /\p{L}/u.test(phrase) ? phrase : all,
+  );
 }
 
 /** At most {@link MAX_CAPTION_CHARS}, ended after a sentence, or else after a word. */
