@@ -15,6 +15,11 @@ Once linked, open **Settings → General → Manage my account** to manage your 
 Omnesis account in a browser. This opens the account page without sending
 library credentials. The Web portal button opens the library itself.
 
+When setup offers a sign-in code, use it on another device or choose **Continue
+on This Mac** to open the system sign-in window. You can open the library while
+this Mac connects for collection. Setup waits for the collector to pair before
+showing that everything is ready, even in an empty library.
+
 If you choose background collection, the two approvals cover library access
 and background syncing separately. Setup counts sources across the library.
 A paired phone stays checked while offline. Expand a source warning for steps

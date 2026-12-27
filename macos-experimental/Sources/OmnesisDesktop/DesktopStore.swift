@@ -229,6 +229,8 @@ final class DesktopStore {
                 sourceArtwork.reset()
                 collectionHealth.invalidate(clear: true)
                 sourcesLoaded = false
+                collectorPairingStarted = nil
+                collectorPairingDelayed = false
                 for draft in sourceDrafts.values {
                     draft.invalidatePresentation()
                 }
@@ -285,9 +287,30 @@ final class DesktopStore {
         state.installationId?.range(of: "^desktop-[a-f0-9]{16}$", options: .regularExpression) != nil
     }
 
+    /// The protected library opens before its local collector finishes pairing, even with no sources.
+    var awaitingCollectorIdentity: Bool {
+        !state.usesLibraryOnly && api?.connection.collectorDeviceId == nil
+    }
+
+    private var collectorPairingStarted: ContinuousClock.Instant?
+    private(set) var collectorPairingDelayed = false
+
+    /// Give first pairing the same three minutes as the shared desktop checklist. Keep checking
+    /// on every metadata refresh so the warning clears as soon as the connection is identified.
+    func observeCollectorPairing(at now: ContinuousClock.Instant = ContinuousClock.now) {
+        if awaitingCollectorIdentity {
+            let start = collectorPairingStarted ?? now
+            collectorPairingStarted = start
+            collectorPairingDelayed = now - start >= .seconds(180)
+        } else {
+            collectorPairingStarted = nil
+            collectorPairingDelayed = false
+        }
+    }
+
     var localCollectionIdentityReady: Bool {
         guard sourcesLoaded else { return false }
-        guard !sources.isEmpty, !state.usesLibraryOnly else { return true }
+        guard !state.usesLibraryOnly else { return true }
         guard api?.connection.collectorDeviceId != nil else { return false }
         guard !localCollectionSources.isEmpty else { return true }
         return devices
@@ -318,7 +341,9 @@ final class DesktopStore {
             collectionAccess.flows.values
             .contains { $0.memberAccessProblem || $0.unresolvedDenial || [.denied, .unavailable, .unsupported].contains($0.shownState) } ||
             (sourcesLoaded && !localSourceDescriptorsReady) ||
-            sourceConnections == .needsAction || (sourcesLoaded && collectionHealth.loaded && !localCollectionIdentityReady) ||
+            sourceConnections == .needsAction ||
+            (sourcesLoaded && collectorPairingDelayed && awaitingCollectorIdentity) ||
+            (sourcesLoaded && collectionHealth.loaded && !awaitingCollectorIdentity && !localCollectionIdentityReady) ||
             sourceCheckFailed
     }
 
@@ -453,6 +478,7 @@ final class DesktopStore {
         self.automaticStartup.bindInstallation(nil)
         recoveryDraft = nil
         interaction = nil
+        if accountProgress?.waitsOnBrowser == true { closeAccountPage() }
         accountProgress = nil
         cancelledSignIn = nil
         setupProgress = nil
@@ -1156,18 +1182,25 @@ final class DesktopStore {
         // A progress update already in the pipe must not reopen a dismissed sign-in page.
         if cancelledSignIn?.progress == prompt.id { return }
         let leftBrowser = accountProgress?.waitsOnBrowser == true && !progress.waitsOnBrowser
+        let changedPage = accountProgress?.waitsOnBrowser == true &&
+            (accountProgress?.id != progress.id || accountProgress?.stage.browserURL != progress.stage.browserURL)
         if accountProgress?.id != progress.id { openedAccountPages = [] }
         accountProgress = progress
-        if leftBrowser || progress.finished { closeAccountPage() }
-        if let url = progress.stage.browserURL, openedAccountPages.insert(url).inserted { openAccountPageChecked(url) }
+        if changedPage || progress.finished { closeAccountPage() }
+        // macOS can leave its permission question up after the session ends. A person using
+        // another device should never have to answer that question just to see their code.
+        if !progress.offersOtherDevice, let url = progress.stage.browserURL, openedAccountPages.insert(url).inserted {
+            openAccountPageChecked(url)
+        }
         if progress.finished { accountConnected = progress }
         // Back from the browser: bring Omnesis forward to show what happens next.
         if leftBrowser || progress.finished { NSApplication.shared.activate() }
     }
 
-    /// Opens the current step's page again, for a window closed too early.
-    func reopenAccountPage() {
-        if let url = accountProgress?.stage.browserURL { openAccountPageChecked(url) }
+    /// A button from a finished step must never open the next step's page.
+    func showAccountPage(_ progress: DesktopAccountProgress) {
+        guard accountProgress == progress, let url = progress.stage.browserURL else { return }
+        openAccountPageChecked(url)
     }
 
     func cancelAccountConnection(_ progressID: String) {
@@ -1351,6 +1384,7 @@ final class DesktopStore {
             sourceArtwork.update(descriptors: result.2, sources: result.0.items)
             if let meta { sourceArtwork.apply(meta: meta, for: api) }
             localDescriptors = selectedTypes
+            observeCollectorPairing()
             sourcesLoaded = true
             if sourceScopeDigest != scope { sourceScopeDigest = scope
                 sourceContextRevision += 1

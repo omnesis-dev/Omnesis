@@ -1,0 +1,8 @@
+{
+  "journeys": ["devices"],
+  "notNeeded": {
+    "portal": "The portal and phones identify their own sessions independently of a local collector. The shared desktop Devices page already uses the interactive device until the collector takes its place, and treats a live session as online.",
+    "phones": "The portal and phones identify their own sessions independently of a local collector. The shared desktop Devices page already uses the interactive device until the collector takes its place, and treats a live session as online.",
+    "linux-windows": "The portal and phones identify their own sessions independently of a local collector. The shared desktop Devices page already uses the interactive device until the collector takes its place, and treats a live session as online."
+  }
+}
