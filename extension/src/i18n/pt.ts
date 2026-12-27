@@ -458,4 +458,17 @@ export const pt: ExtensionCatalog = {
     "Não foi possível verificar notas não enviadas. Tente desparear de novo.",
   "chrome.notes.unpairConfirm":
     "Desparear exclui os rascunhos, edições não salvas e notas não enviadas deste navegador. As notas salvas continuam no Omnesis. Desparear?",
+
+  // The page a returned sign-in ends on
+  "chrome.signIn.finishing": "Concluindo o login…",
+  "chrome.signIn.finishingDetail": "O Omnesis está conectando sua conta.",
+  "chrome.signIn.slow": "Volte ao Omnesis",
+  "chrome.signIn.slowDetail": "O login foi entregue. A aba do Omnesis mostra o resultado.",
+  "chrome.signIn.done": "Login concluído",
+  "chrome.signIn.closeTab": "Você pode fechar esta aba.",
+  "chrome.signIn.refused": "Login recusado",
+  "chrome.signIn.failed": "O login não foi concluído",
+  "chrome.signIn.retryDetail":
+    "Volte à aba do Omnesis para tentar de novo. Você pode fechar esta aba.",
+  "chrome.signIn.over": "Este login terminou",
 };

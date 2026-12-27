@@ -21,6 +21,7 @@ import { DEFAULT_CONFIG_DIR } from "./utils.js";
 import { createLogger } from "./logger.js";
 import { readSecretTextFile, writeSecretJsonFile, type SecretFileOptions } from "./secret-file.js";
 import { hasBrokerBinding } from "./credential-broker.js";
+import { RETURN_ADDRESSES_FIELD, type ProviderReturnAddresses } from "./return-addresses.js";
 import type { AuthErrorCode } from "./auth-error-codes.js";
 
 const log = createLogger("core:credentials");
@@ -43,6 +44,10 @@ export interface ProviderCredentialsField {
   pattern?: string;
   /** Hint shown on validation failure. */
   patternHint?: string;
+  /** Sent back with its `default` as it is, and not shown: the user has nothing to decide. */
+  hidden?: boolean;
+  /** The values to choose from. A client shows them on the step that names this field. */
+  options?: Array<{ value: string; label: string }>;
 }
 
 /** One step in the wizard sequence. Sequential — each waits for the user. */
@@ -53,6 +58,17 @@ export interface ProviderCredentialsWizardStep {
   title: string;
   /** Body — markdown, rendered as plain text in CLI. */
   body: string;
+  /**
+   * What this step says instead of `body` on an install that has the user
+   * register every return address, with the tokens of `presentReturnAddresses`.
+   * The gateway shows one or the other; clients never need this.
+   */
+  template?: string;
+  /**
+   * Names the field with `options` the user settles on this step. `body` shows
+   * the field's `default` as code; a client puts the chosen value in its place.
+   */
+  choose?: string;
   /** Required when kind === "open-url". */
   url?: string;
 }
@@ -95,6 +111,12 @@ export interface ProviderCredentialsSpec {
    * offer a retry on failure.
    */
   perAccount?: boolean;
+  /**
+   * Where this provider's sign-ins may end, for a provider that has its user
+   * register return addresses. Step templates name them with the tokens of
+   * `presentReturnAddresses`, which also adds the field that saves them.
+   */
+  returnAddresses?: ProviderReturnAddresses;
   /** Pasted fields, in display order. */
   fields: ProviderCredentialsField[];
   /** Setup wizard. */
@@ -585,6 +607,8 @@ export interface SerializedProviderCredentialsSpec {
   publicClient: boolean;
   /** See `ProviderCredentialsSpec.perAccount`. */
   perAccount?: boolean;
+  /** See `ProviderCredentialsSpec.returnAddresses`. */
+  returnAddresses?: ProviderReturnAddresses;
   fields: ProviderCredentialsField[];
   wizard: ProviderCredentialsSpec["wizard"];
 }
@@ -597,6 +621,7 @@ export function serializeCredentialsSpec(
     required: spec.required,
     publicClient: spec.publicClient ?? false,
     perAccount: spec.perAccount ?? false,
+    ...(spec.returnAddresses ? { returnAddresses: spec.returnAddresses } : {}),
     fields: spec.fields,
     wizard: spec.wizard,
   };
@@ -609,13 +634,16 @@ export function serializeCredentialsSpec(
  * error string the caller can wrap in its preferred error class
  * (`BadRequestError` for HTTP, `Error` for the WS path).
  *
+ * The addresses a sign-in may return to are kept too, for a provider that takes
+ * them: the gateway adds that field to the setup guide, not the provider's spec.
+ *
  * Replaces two near-identical loops in
  * `gateway/src/http/routes/model-credentials.ts` and
  * `collector/src/source-ws-handlers.ts` (handleCredentialsSet).
  */
 export function validateCredentialFields(
   fields: Record<string, unknown>,
-  spec: { fields: ProviderCredentialsField[] },
+  spec: { fields: ProviderCredentialsField[]; returnAddresses?: ProviderReturnAddresses },
 ): { ok: true; cleaned: Record<string, string> } | { ok: false; error: string } {
   const cleaned: Record<string, string> = {};
   for (const field of spec.fields) {
@@ -631,6 +659,10 @@ export function validateCredentialFields(
       return { ok: false, error: field.patternHint ?? `${field.label} has invalid format` };
     }
     cleaned[field.name] = value;
+  }
+  const returnAddresses = fields[RETURN_ADDRESSES_FIELD];
+  if (spec.returnAddresses && typeof returnAddresses === "string" && returnAddresses.trim()) {
+    cleaned[RETURN_ADDRESSES_FIELD] = returnAddresses.trim();
   }
   return { ok: true, cleaned };
 }

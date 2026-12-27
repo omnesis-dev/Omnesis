@@ -109,6 +109,24 @@ enum AddSourcePreviewData {
 
     static let ask = CredentialsAsk(providerName: "Example Mail", spec: credentials, deviceName: studio.name)
 
+    /// An app that takes one return address, for a gateway reached at two.
+    static let choosingAsk: CredentialsAsk = {
+        var spec = credentials
+        spec.fields.append(.init(
+            name: "returnAddress",
+            label: "Return address",
+            defaultValue: "https://study-computer.home.example.com/oauth/callback",
+            hidden: true,
+            options: [
+                .init(value: "https://study-computer.home.example.com/oauth/callback", label: "study-computer.home.example.com"),
+                .init(value: "https://signin.example.com/return", label: "signin.example.com"),
+            ]
+        ))
+        spec.wizard.steps[0].body = "Choose **New app**. Under **Redirect address**, paste:\n\n`https://study-computer.home.example.com/oauth/callback`"
+        spec.wizard.steps[0].choose = "returnAddress"
+        return CredentialsAsk(providerName: "Example Mail", spec: spec, deviceName: studio.name)
+    }()
+
     static let loopbackPage = SignInStep.page(.init(
         url: "https://accounts.example.com/authorize?client_id=example",
         title: "Sign in to Example Mail",
@@ -116,6 +134,34 @@ enum AddSourcePreviewData {
         acceptsPaste: true,
         finishesOnCollector: true
     ))
+
+    /// A sign-in that comes back to this phone by itself.
+    static let returningPage: SignInStep = {
+        let url = "https://accounts.example.com/authorize?client_id=example&state=example-state"
+            + "&redirect_uri=http%3A%2F%2Flocalhost%3A3999%2Fcallback"
+        return .page(.init(
+            url: url,
+            title: "Sign in to Example Mail",
+            instructions: "Choose the account to read, then allow access.",
+            acceptsPaste: true,
+            finishesOnCollector: true,
+            route: SignInRoute(authorizationUrl: url)
+        ))
+    }()
+
+    /// A sign-in that ends on the gateway, and could end elsewhere.
+    static let gatewayPage: SignInStep.Page = {
+        let url = "https://accounts.example.com/authorize?client_id=example"
+        return .init(
+            url: url,
+            title: "Sign in to Example Mail",
+            instructions: "Choose the account to read, then allow access.",
+            acceptsPaste: true,
+            finishesOnCollector: false,
+            route: URL(string: url).map { .endsOnGateway(url: $0) },
+            otherWay: ["example-way"]
+        )
+    }()
 
     static let page = SignInStep.page(.init(
         url: "https://accounts.example.com/authorize?client_id=example",
@@ -208,6 +254,28 @@ enum AddSourcePreviewData {
         )
     }
 
+    /// Signing in on this phone, once the page was opened, closed or came back.
+    static func signingInHere(
+        _ phase: SignInVisit.Phase = .notOpened,
+        unsentCode: SourceSignIn.CaughtCode? = nil
+    )
+        -> AddSourceFlow {
+        let gateway = ScriptedAddSourceGateway(catalogue: catalogue)
+        return AddSourceFlow(
+            offer: mail,
+            gateway: gateway,
+            showing: .signIn,
+            device: studio,
+            signIn: SourceSignIn(
+                gateway: gateway,
+                showing: returningPage,
+                problem: unsentCode == nil ? nil : "The gateway could not be reached.",
+                visit: phase,
+                unsentCode: unsentCode
+            )
+        )
+    }
+
     /// The notes form, filled in and turned down by the computer.
     static var notesForm: AddSourceForm {
         var form = AddSourceForm(adding: notes, on: catalogue.devices.first)
@@ -262,6 +330,45 @@ struct AddSourceStagePreview: View {
         NavigationStack { AddSourceFlowView(flow: flow) {} }
             .environment(AddSourcePreviewData.store)
             .omnesisColorScheme()
+    }
+}
+
+/// The step of a credentials guide where a value is chosen.
+struct CredentialsChoicePreview: View {
+    var body: some View {
+        AddSourceScrollPreview {
+            CredentialsWizardView(ask: AddSourcePreviewData.choosingAsk, isSaving: false, problem: nil, startingAt: 0) { _ in }
+        }
+    }
+}
+
+/// A sign-in that did not come back, with its help open.
+struct SignInStuckPreview: View {
+    var phase = SignInVisit.Phase.closed
+
+    var body: some View {
+        AddSourceScrollPreview {
+            let page = AddSourcePreviewData.gatewayPage
+            SignInStepHeading(title: page.title, instructions: page.instructions)
+            SignInHere(
+                signIn: SourceSignIn(gateway: ScriptedAddSourceGateway(), showing: .page(page), visit: phase),
+                page: page,
+                machine: AddSourcePreviewData.studio.name,
+                isStuck: true
+            )
+        }
+    }
+}
+
+private struct AddSourceScrollPreview<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Theme.Spacing.lg) { content() }.padding(Theme.Spacing.lg)
+        }
+        .background(Theme.bgPrimary.ignoresSafeArea())
+        .omnesisColorScheme()
     }
 }
 
@@ -327,6 +434,8 @@ struct SourceAttentionPreview: View {
     ))
 }
 
+#Preview("Sign in here") { AddSourceStagePreview(flow: AddSourcePreviewData.signingInHere()) }
+#Preview("Page closed") { AddSourceStagePreview(flow: AddSourcePreviewData.signingInHere(.closed)) }
 #Preview("Finish on the computer") {
     AddSourceStagePreview(flow: AddSourcePreviewData.flow(
         AddSourcePreviewData.mail, .signIn, step: AddSourcePreviewData.loopbackPage
@@ -336,6 +445,9 @@ struct SourceAttentionPreview: View {
 #Preview("Credentials") {
     AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .credentials(AddSourcePreviewData.ask)))
 }
+
+#Preview("Credentials choice") { CredentialsChoicePreview() }
+#Preview("Sign in another way") { SignInStuckPreview() }
 
 #Preview("Report") {
     AddSourceStagePreview(flow: AddSourcePreviewData.flow(AddSourcePreviewData.mail, .done(AddSourcePreviewData.report)))

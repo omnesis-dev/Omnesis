@@ -987,6 +987,31 @@ describe("restoring a backup", () => {
     expect(ui.page.props.title).toBe("Your previous library is running");
   });
 
+  it("says at the top of the page that the restored library is starting", async () => {
+    let phase = "idle";
+    let started: (value: unknown) => void = () => {};
+    const { ui } = await replace({
+      restoreStatus: () => status(phase, phase === "idle" ? {} : { operationId: id }),
+      restoreApply: () => {
+        phase = "pending";
+        return applied;
+      },
+      connect: () => new Promise((resolve) => (started = resolve)),
+    });
+    const start = ui.act("restore-start");
+    await vi.waitFor(() =>
+      expect(ui.get("restore-applied").props).toMatchObject({
+        kind: "working",
+        title: "Working on your library",
+      }),
+    );
+    expect(ui.find("restore-progress")).toBeUndefined();
+    phase = "complete";
+    started(home);
+    await start;
+    await vi.waitFor(() => expect(ui.find("restore-finished")).toBeDefined());
+  });
+
   it("shows no progress on a backup before one is chosen", async () => {
     let answer: (value: unknown) => void = () => {};
     const { ui } = await open(

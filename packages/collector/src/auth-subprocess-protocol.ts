@@ -13,7 +13,7 @@
  * union and returns null on shape mismatch so the consumer can log + drop
  * a malformed line instead of forwarding ghost events to the gateway.
  */
-import { isAuthErrorCode, type AuthErrorCode } from "@omnesis/core";
+import { isAuthErrorCode, type AuthErrorCode, type SignInReturnTo } from "@omnesis/core";
 import { z } from "zod";
 import type { ConnectionState, WireChallenge } from "@omnesis/source-sdk";
 
@@ -101,8 +101,11 @@ const wireChallenge = z.discriminatedUnion("kind", [
     via: z.enum({
       loopback: "loopback",
       gateway: "gateway",
+      page: "page",
       elsewhere: "elsewhere",
     } satisfies { [K in Extract<WireChallenge, { kind: "redirect" }>["via"]]: K }),
+    page: z.string().optional(),
+    otherWay: z.array(z.string()).optional(),
     expiresAt: z.string().optional(),
   }),
   z.object({
@@ -235,6 +238,10 @@ export type AuthSubprocessInbound =
       accountId?: string;
       credentials?: Record<string, string>;
       publicBaseUrl?: string;
+      // Where this sign-in ends, for a provider with registered return addresses,
+      // and what a client sends to try the next way.
+      returnTo?: SignInReturnTo;
+      otherWay?: string[];
       // Which challenge kinds the client that started this flow can draw.
       // Omitted uses legacy capabilities; an empty list means none.
       renders?: string[];
@@ -271,6 +278,14 @@ const initMessage = z.object({
   // `callbacks.publicBaseUrl` so OAuth/aggregator sources build
   // `${publicBaseUrl}/oauth/callback`. Absent → local-only fallback.
   publicBaseUrl: z.string().url().optional(),
+  returnTo: z
+    .discriminatedUnion("via", [
+      z.object({ via: z.literal("loopback") }),
+      z.object({ via: z.literal("gateway"), redirectUri: z.string().min(1) }),
+      z.object({ via: z.literal("page"), page: z.string().min(1) }),
+    ])
+    .optional(),
+  otherWay: z.array(z.string()).optional(),
 });
 
 const codeMessage = z.object({

@@ -301,6 +301,21 @@ export function refreshLatestActivity(db: Db, sourceId: string): void {
 }
 
 /**
+ * Give every source its exact document count and its freshest document, for documents that were
+ * copied in without the upserts that maintain both. The backfill fills in the sizes, units and
+ * dates later, one source at a time.
+ */
+export function seedSourceStats(db: Db): void {
+  db.exec(`
+    DELETE FROM source_stats;
+    INSERT INTO source_stats (source_id, doc_count, needs_refresh, dirty_version)
+      SELECT source_id, COUNT(*), 1, 1 FROM documents GROUP BY source_id;
+  `);
+  const sources = db.prepare<[], string>("SELECT source_id FROM source_stats").pluck().all();
+  for (const sourceId of sources) refreshLatestActivity(db, sourceId);
+}
+
+/**
  * Cached answer to "does `removed_documents` have any rows?". The single-
  * document privacy delete is rare, so the common install has an empty
  * tombstone table; this lets the hot upsert path skip the per-batch

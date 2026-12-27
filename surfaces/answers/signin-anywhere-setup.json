@@ -1,0 +1,8 @@
+{
+  "journeys": ["setup"],
+  "notNeeded": {
+    "ios": "Only the Android scanner let a camera that cannot start end the application. The iPhone scanner handles it, and the desktop applications have no camera scanner.",
+    "macos": "Only the Android scanner let a camera that cannot start end the application. The iPhone scanner handles it, and the desktop applications have no camera scanner.",
+    "linux-windows": "Only the Android scanner let a camera that cannot start end the application. The iPhone scanner handles it, and the desktop applications have no camera scanner."
+  }
+}

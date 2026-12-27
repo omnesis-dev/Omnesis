@@ -26,25 +26,45 @@ export async function syncCaptureContentScript(
   granted: boolean,
   scripting: ScriptingApi = chrome.scripting,
 ): Promise<void> {
-  const ids = [CAPTURE_CONTENT_SCRIPT.id];
-  const registered = (await scripting.getRegisteredContentScripts({ ids })).find(
-    (script) => script.id === CAPTURE_CONTENT_SCRIPT.id,
+  await syncContentScript(
+    CAPTURE_CONTENT_SCRIPT.id,
+    granted ? CAPTURE_CONTENT_SCRIPT : null,
+    scripting,
   );
-  if (granted && !registered) {
-    await scripting.registerContentScripts([CAPTURE_CONTENT_SCRIPT]);
-  } else if (granted && registered && !matchesCaptureRegistration(registered)) {
-    await scripting.updateContentScripts([CAPTURE_CONTENT_SCRIPT]);
-  } else if (!granted && registered) {
-    await scripting.unregisterContentScripts({ ids });
-  }
 }
 
-function matchesCaptureRegistration(script: chrome.scripting.RegisteredContentScript): boolean {
+/**
+ * Make the registration under `id` equal to `wanted`, or absent for null.
+ * True when documents opened from now on get a script they did not get before.
+ */
+export async function syncContentScript(
+  id: string,
+  wanted: chrome.scripting.RegisteredContentScript | null,
+  scripting: ScriptingApi = chrome.scripting,
+): Promise<boolean> {
+  const ids = [id];
+  const registered = (await scripting.getRegisteredContentScripts({ ids })).find(
+    (script) => script.id === id,
+  );
+  if (!wanted) {
+    if (registered) await scripting.unregisterContentScripts({ ids });
+    return false;
+  }
+  if (registered && sameRegistration(registered, wanted)) return false;
+  if (registered) await scripting.updateContentScripts([wanted]);
+  else await scripting.registerContentScripts([wanted]);
+  return true;
+}
+
+function sameRegistration(
+  left: chrome.scripting.RegisteredContentScript,
+  right: chrome.scripting.RegisteredContentScript,
+): boolean {
   return (
-    arraysEqual(script.matches, CAPTURE_CONTENT_SCRIPT.matches) &&
-    arraysEqual(script.js, CAPTURE_CONTENT_SCRIPT.js) &&
-    script.runAt === CAPTURE_CONTENT_SCRIPT.runAt &&
-    script.persistAcrossSessions === CAPTURE_CONTENT_SCRIPT.persistAcrossSessions
+    arraysEqual(left.matches, right.matches) &&
+    arraysEqual(left.js, right.js) &&
+    left.runAt === right.runAt &&
+    left.persistAcrossSessions === right.persistAcrossSessions
   );
 }
 
@@ -56,7 +76,8 @@ export async function hasCaptureContentScript(
   scripting: ScriptingApi = chrome.scripting,
 ): Promise<boolean> {
   return (await scripting.getRegisteredContentScripts({ ids: [CAPTURE_CONTENT_SCRIPT.id] })).some(
-    (script) => script.id === CAPTURE_CONTENT_SCRIPT.id && matchesCaptureRegistration(script),
+    (script) =>
+      script.id === CAPTURE_CONTENT_SCRIPT.id && sameRegistration(script, CAPTURE_CONTENT_SCRIPT),
   );
 }
 

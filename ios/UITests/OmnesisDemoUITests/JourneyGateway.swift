@@ -224,7 +224,7 @@ struct JourneyGateway {
         try request("POST", path, body: body)
     }
 
-    private func request(
+    func request(
         _ method: String,
         _ path: String,
         body: [String: Any]?,

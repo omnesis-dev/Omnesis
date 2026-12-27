@@ -33,3 +33,9 @@ test("the iOS live lane runs every live suite, and the simulator-free lane none"
   const excluded = read("ios/Package.swift").match(/GatewayLiveE2E\w*\.swift/g);
   expect(excluded.sort()).toEqual(files.sort());
 });
+
+test("the iOS live lane runs every suite of the app's screens", () => {
+  const [, listed] = /^LIVE_UI_SUITE=(\S+)$/m.exec(read("scripts/run-ios-e2e.sh"));
+  const suites = globSync("ios/UITests/OmnesisLiveUITests/*UITests.swift", { cwd: root });
+  expect(suites.map((path) => path.split(sep).join("/"))).toEqual([`ios/${listed}`]);
+});

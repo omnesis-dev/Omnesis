@@ -148,6 +148,31 @@ describe("a source that declares its configuration", () => {
     expect(failures[0]?.error).toContain("Vault path is required");
   });
 
+  it("says in the owner's words which folder is missing", async () => {
+    const settings = { "synth-folders": { enabled: true, params: { roots: "/no/such/place" } } };
+    const folders = defineSource({
+      id: "synth-folders",
+      name: "Synth folders",
+      description: "Files from folders",
+      authType: "local",
+      config: c.object({
+        roots: c.list(c.path({ label: "Folder", mustExist: "directory" }), {
+          label: "Folders",
+          change: "next-sync",
+        }),
+      }),
+      discover: async () => [AccountId("local")],
+      create: async () => ({
+        sync: async () => ({ documents: [], deletedExternalIds: [], cursor: {}, hasMore: false }),
+      }),
+    });
+    const ctx = makeCtx([folders], [descriptor("synth-folders")], [], settings);
+
+    const failures = await setupSources(ctx, settings);
+
+    expect(failures[0]?.error).toMatch(/^Folder does not exist: \/no\/such\/place/);
+  });
+
   it("does not start when a setting is out of range", async () => {
     const registered: RegisteredProvider[] = [];
     const settings = {

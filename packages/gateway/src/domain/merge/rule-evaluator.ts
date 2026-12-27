@@ -306,6 +306,13 @@ export function upsertMergeEquivalences(
   const clearMergedInto = db.prepare(
     "UPDATE people SET merged_into = NULL, updated_at = ? WHERE id = ?",
   );
+  const forgetIfEmpty = db.prepare(
+    `DELETE FROM people
+     WHERE id = ?
+       AND is_self = FALSE
+       AND NOT EXISTS (SELECT 1 FROM person_aliases WHERE person_id = people.id)
+       AND NOT EXISTS (SELECT 1 FROM document_people WHERE person_id = people.id)`,
+  );
 
   const now = snapshot.computedAt;
   const nowMs = Date.now();
@@ -324,12 +331,17 @@ export function upsertMergeEquivalences(
 
   // Apply removes first (unmerge), so subsequent merges don't conflict
   // with stale state. Each remove also clears the loser's merged_into.
+  // Removing a source keeps a merged person even when it takes their last
+  // alias, and that is what ends the merge here: with no alias and no
+  // document left, the person would come back to the list as an empty name,
+  // so they are deleted instead.
   for (let i = 0; i < toRemove.length; i += chunkSize) {
     const slice = toRemove.slice(i, i + chunkSize);
     applyChunk(
       slice.map((fromId) => () => {
         deleteEq.run(fromId);
         clearMergedInto.run(now, fromId);
+        forgetIfEmpty.run(fromId);
         removed++;
       }),
     );

@@ -23,6 +23,12 @@ something on screen.
 | Chosen photos (Android) | Puts three invented photos in the phone's library and turns Photos on in phone setup, choosing only the newest in Android's own picker. Passes when the app says it reads only the chosen photos and the gateway indexes that one alone, then (from Android 15) also the oldest once it is added in Android's settings, although the app had already read past it, and all three once every photo is allowed. Needs Android 14, the first version with this choice; skipped below it.                                                                                                               |
 | Choose a language       | Android only. Opens Settings, taps _Language_, picks French, then goes back to the phone's own language. It passes when Settings redraws in French with French shown as the choice, and then in the first language again.                                                                                                                                                                                                                                                                                                                                                                           |
 
+Signing in to a source leaves the app for a browser, so its tests are apart
+from these: `android/sign-in-tests/` drives the app and the emulator's own
+Chrome from a separate process, against the fixture gateway of
+`scripts/run-android-e2e.sh`, and the Android lane runs them after the
+journeys.
+
 The gateway serves the `e2e-minimal` universe (`evals/universes/e2e-minimal/`,
 see `docs/universes.md`), a corpus small enough for a hosted runner to embed in
 a few minutes; the searched document is its Granola note _Acme Q3 Planning_.
