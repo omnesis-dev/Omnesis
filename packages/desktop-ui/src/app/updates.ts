@@ -244,6 +244,16 @@ export class Updates extends Model {
       const { installerPath } = await this.#request(command, confirmation);
       if (installerPath && command === "updateApply") await this.#open(installerPath);
     } catch (error) {
+      if (command === "updateApply" || command === "updateApplyCurrent") {
+        // The switch may have changed the journal before failing. Never reuse the old action.
+        this.#update = undefined;
+        this.#statusAttempts = 0;
+        try {
+          await this.#request("updateStatus");
+        } catch {
+          // Keep the original failure. The next idle check will retry the read.
+        }
+      }
       if (error instanceof LifecycleError && error.code === "CANCELLED") return;
       this.#session.fail(error);
     }
@@ -309,7 +319,8 @@ export class Updates extends Model {
 
   #due(now: number): boolean {
     const { checks, checkedAt, failedAt } = this.#schedule;
-    if (!checks || !["idle", "available", "complete"].includes(this.#update!.phase)) return false;
+    if (!checks || !["idle", "available", "complete", "resumed"].includes(this.#update!.phase))
+      return false;
     const passed = (since: number, interval: number) => now < since || now - since >= interval;
     if (failedAt !== undefined) return passed(failedAt, RETRY_MS);
     return checkedAt === undefined || passed(checkedAt, CHECK_MS);
