@@ -82,6 +82,8 @@ export async function selectAccountGateway(
   options: GatewaySelectionOptions & {
     accountId: string;
     expiresAt: number;
+    /** How far the relay's clock, which `expiresAt` is read from, runs ahead of this computer's. */
+    clockOffsetMs: number;
     expectedGateway?: ExpectedAccountGateway;
   },
 ) {
@@ -99,7 +101,7 @@ export async function selectAccountGateway(
   if (
     result.accountId !== options.accountId ||
     result.expiresAt > options.expiresAt ||
-    result.expiresAt * 1000 <= Date.now()
+    result.expiresAt * 1000 - options.clockOffsetMs <= Date.now()
   )
     throw new Error("Gateway account changed or sign-in expired; start again");
   return { ...result, displayName: selected.displayName };

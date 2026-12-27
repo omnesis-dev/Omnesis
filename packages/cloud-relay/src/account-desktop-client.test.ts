@@ -80,7 +80,7 @@ test("browser sign-in binds the native PKCE holder and never sends native creden
     .mockImplementationOnce(async () =>
       Response.json({ status: "pending", expiresAt: f.operation.expiresAt }),
     );
-  expect(await f.run()).toEqual(f.approved);
+  expect(await f.run()).toEqual({ ...f.approved, clockOffsetMs: expect.any(Number) });
   const body = (index: number) => JSON.parse(String(f.fetcher.mock.calls[index]![1]!.body));
   const start = body(0),
     redeem = body(1);
@@ -108,8 +108,8 @@ test("launch origins, paths, repeated query keys and expiry cannot redirect the 
     { authorizeUrl: "https://foreign.example.test/_relay/v3/desktop/begin" },
     { authorizeUrl: relay + "/elsewhere" },
     { authorizeUrl: relay + "/_relay/v3/desktop/begin?operationId=x&ticket=y&ticket=z" },
-    { expiresAt: Math.floor(Date.now() / 1000) - 1 },
-    { expiresAt: Math.floor(Date.now() / 1000) + 600 },
+    { expiresAt: Math.floor(Date.now() / 1000) - 60 },
+    { expiresAt: Math.floor(Date.now() / 1000) + 660 },
     { connectUrl: "https://foreign.example.test/_relay/connect" },
     { connectUrl: relay + "/_relay/elsewhere" },
   ];
@@ -126,6 +126,17 @@ test("launch origins, paths, repeated query keys and expiry cannot redirect the 
   f.operation.authorizeUrl = url.href;
   await expect(f.run()).rejects.toThrow("destination");
 });
+test.each([-240, -2, 2, 240])(
+  "a computer whose clock is %i seconds from the relay's signs in",
+  async (seconds) => {
+    const f = setup();
+    f.operation.expiresAt += seconds;
+    f.approved.expiresAt = f.operation.expiresAt;
+    const result = await f.run();
+    expect(result).toMatchObject(f.approved);
+    expect(Math.abs(result.clockOffsetMs - seconds * 1000)).toBeLessThanOrEqual(1_500);
+  },
+);
 test("network errors, invalid replies, cancellation and late results never publish discovery credentials", async () => {
   for (const invalid of [
     { status: "approved", token: "management" },
@@ -216,7 +227,10 @@ test("installed defaults use the system browser, bounded polling and the global 
       Response.json({ status: "pending", expiresAt: f.operation.expiresAt }),
     );
   vi.stubGlobal("fetch", f.fetcher);
-  expect(await authorizeAccountDesktop(f.options)).toEqual(f.approved);
+  expect(await authorizeAccountDesktop(f.options)).toEqual({
+    ...f.approved,
+    clockOffsetMs: expect.any(Number),
+  });
   expect(spawn).toHaveBeenCalledOnce();
 });
 test("an expired operation cannot poll after returning from the browser and cancellation errors preserve the original failure", async () => {
@@ -253,7 +267,7 @@ test("the connect code is printed before the browser opens and a missing browser
       openBrowser: f.openBrowser,
       wait: f.wait,
     }),
-  ).toEqual(approved);
+  ).toEqual({ ...approved, clockOffsetMs: expect.any(Number) });
   expect(printed).toEqual([{ connectUrl: `${relay}/_relay/connect`, code: "ABCD-EF23" }]);
   expect(f.openBrowser).toHaveBeenCalledOnce();
   expect(f.fetcher.mock.calls.some(([url]) => String(url).endsWith("/cancel"))).toBe(false);
@@ -353,7 +367,7 @@ test("the browser's loopback callback hands this desktop the completion, once, a
       expect(accepted.policy).toContain(`default-src 'none'; style-src 'sha256-${hash}';`);
       return Response.json({ status: "pending", expiresAt: f.operation.expiresAt });
     });
-  expect(await f.run()).toEqual(f.approved);
+  expect(await f.run()).toEqual({ ...f.approved, clockOffsetMs: expect.any(Number) });
   const redeem = JSON.parse(String(f.fetcher.mock.calls[2]![1]!.body));
   expect(redeem.completion).toBe(completion);
   // Single use: the listener is gone once the sign-in is over.
@@ -386,6 +400,6 @@ test("a second callback is refused, and a desktop that cannot listen still signs
         throw new Error("EADDRNOTAVAIL");
       },
     }),
-  ).toEqual(f.approved);
+  ).toEqual({ ...f.approved, clockOffsetMs: expect.any(Number) });
   expect(JSON.parse(String(f.fetcher.mock.calls[0]![1]!.body))).not.toHaveProperty("loopbackPort");
 });
