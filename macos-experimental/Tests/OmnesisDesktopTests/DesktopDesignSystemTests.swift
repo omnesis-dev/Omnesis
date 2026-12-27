@@ -105,6 +105,48 @@ final class DesktopDesignSystemTests: XCTestCase {
         }
     }
 
+    func testSceneReceivesTheToolbarPreferenceAndClearsItForSystem() async throws {
+        let suite = "dev.omnesis.scene-tests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let observation = Observation()
+        let host = NSHostingView(rootView: Probe(observation: observation)
+            .navigationTitle("Library")
+            .toolbar { Button("New conversation", systemImage: "square.and.pencil") {} }
+            .omnesisTheme(sceneManaged: true)
+            .defaultAppStorage(defaults)
+            .onPreferenceChange(PreferredColorSchemeKey.self) { value in
+                Task { @MainActor in observation.preference = value }
+            })
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 240),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer {
+            window.contentView = nil
+            window.close()
+            defaults.removePersistentDomain(forName: suite)
+        }
+        window.makeKeyAndOrderFront(nil)
+        for mode in [DesktopAppearance.light, .dark, .light, .system] {
+            defaults.set(mode.rawValue, forKey: DesktopAppearance.storageKey)
+            try await wait { observation.preference == mode.colorScheme }
+            if let scheme = mode.colorScheme {
+                let expected: NSAppearance.Name = scheme == .light ? .aqua : .darkAqua
+                // Simulate macOS resetting the window after a scene refresh.
+                window.appearance = nil
+                try await wait {
+                    window.appearance?.bestMatch(from: [.aqua, .darkAqua]) == expected &&
+                        observation.scheme == scheme && observation.preference == scheme
+                }
+            } else {
+                try await wait {
+                    let dark = window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                    return window.appearance == nil && observation.scheme == (dark ? .dark : .light)
+                }
+            }
+        }
+    }
+
     func testPrivateStoredPreferenceUpdatesTheSameMountedWindowWithoutRestart() async throws {
         try await withMountedProbe(.storedPreference) { mounted in
             XCTAssertNil(mounted.defaults.object(forKey: DesktopAppearance.storageKey), "A fresh private store follows System")
@@ -156,6 +198,42 @@ final class DesktopDesignSystemTests: XCTestCase {
             mounted.defaults.set(DesktopAppearance.system.rawValue, forKey: DesktopAppearance.storageKey)
             try await wait(mounted, phase: .returnToSystem, mode: .system) {
                 mounted.window.appearance == nil && mounted.observation.scheme == .light
+            }
+        }
+    }
+
+    func testExplicitLightSurvivesWindowAppearanceResetOnDarkSystem() async throws {
+        let previous = NSApp.appearance
+        defer { NSApp.appearance = previous }
+        NSApp.appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+        try await withMountedProbe(.systemInheritance) { mounted in
+            mounted.defaults.set(DesktopAppearance.light.rawValue, forKey: DesktopAppearance.storageKey)
+            try await wait(mounted, phase: .explicitPreference, mode: .light) {
+                mounted.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua &&
+                    mounted.observation.scheme == .light
+            }
+
+            // Clearing the override can even leave the effective appearance unchanged.
+            // The explicit preference must still be present before the next system change.
+            NSApp.appearance = try XCTUnwrap(NSAppearance(named: .aqua))
+            mounted.window.appearance = nil
+            try await wait(mounted, phase: .explicitHeldAcrossAmbientChange, mode: .light) {
+                mounted.window.appearance?.bestMatch(from: [.aqua, .darkAqua]) == .aqua
+            }
+            NSApp.appearance = try XCTUnwrap(NSAppearance(named: .darkAqua))
+
+            // Reproduce a native scene refresh without changing the user's selection.
+            mounted.window.appearance = nil
+            try await wait(mounted, phase: .explicitHeldAcrossAmbientChange, mode: .light) {
+                mounted.window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua &&
+                    mounted.observation.scheme == .light
+            }
+            XCTAssertEqual(mounted.defaults.string(forKey: DesktopAppearance.storageKey), "light")
+            XCTAssertEqual(NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
+
+            mounted.defaults.set(DesktopAppearance.system.rawValue, forKey: DesktopAppearance.storageKey)
+            try await wait(mounted, phase: .returnToSystem, mode: .system) {
+                mounted.window.appearance == nil && mounted.observation.scheme == .dark
             }
         }
     }
@@ -348,7 +426,8 @@ final class DesktopDesignSystemTests: XCTestCase {
         case explicitPreference, explicitHeldAcrossAmbientChange, returnToSystem
     }
 
-    private final class Observation {
+    @MainActor private final class Observation {
+        var preference: ColorScheme?
         var scheme: ColorScheme?
         var phase = ProbePhase.mounted
         var requested = DesktopAppearance.system
