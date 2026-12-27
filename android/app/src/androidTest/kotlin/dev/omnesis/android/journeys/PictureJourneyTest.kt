@@ -180,11 +180,11 @@ class PictureJourneyTest : JourneyTest() {
         tapNode(hasText("Clear assignment"))
         goes("Clear assignment")
         assertFalse("a gateway that describes nothing offers to do it again", onScreen(hasText("Describe all again")))
-        tapNode(hasText("Image search"))
+        tapNode(modelRow("Image search"))
         tapNode(hasText("Clear assignment"))
         // Clearing leads back to the list of models.
         goes("Clear assignment")
-        tapNode(hasText("Image search"))
+        tapNode(modelRow("Image search"))
         shows("6 small copies kept. Choose a model to search them.")
     }
 
@@ -193,8 +193,11 @@ class PictureJourneyTest : JourneyTest() {
         tap("menu.toggle")
         tap("menu.settings")
         tapNode(hasText("Models"))
-        tapNode(hasText(role))
+        tapNode(modelRow(role))
     }
+
+    /** The row of one role in the list of models, which takes no tap while a change is being saved. */
+    private fun modelRow(role: String) = hasText(role) and hasClickAction() and isEnabled()
 
     private fun openSource(name: String) {
         tap("menu.toggle")

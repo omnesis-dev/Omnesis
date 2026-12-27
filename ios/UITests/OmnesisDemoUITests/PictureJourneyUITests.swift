@@ -217,7 +217,8 @@ final class PictureJourneyUITests: JourneyUITestCase {
     private func press(_ element: XCUIElement, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
         reach(element)
         XCTAssertTrue(element.exists, "\(what) never appeared", file: file, line: line)
-        XCTAssertTrue(element.isEnabled, "\(what) cannot be pressed", file: file, line: line)
+        // The rows of the models page are off while a change is being saved.
+        XCTAssertTrue(element.wait(for: \.isEnabled, toEqual: true, timeout: 30), "\(what) cannot be pressed", file: file, line: line)
         element.tap()
     }
 
