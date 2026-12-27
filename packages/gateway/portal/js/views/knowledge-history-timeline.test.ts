@@ -90,7 +90,7 @@ it("counts documents from excluded sources apart from outstanding work", async (
 
 it("does not report zero coverage before a measurement arrives", async () => {
   for (const state of [{ loading: true }, { error: "Unavailable" }]) {
-    await act(async () => { render(h(KnowledgeHistoryTimeline, state), host); });
+    await act(async () => { render(h(KnowledgeHistoryTimeline, { loading: state.loading, error: state.error }), host); });
     expect(host.querySelector(".tl-headline, .debug-empty")).toBeNull();
   }
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Unavailable");
