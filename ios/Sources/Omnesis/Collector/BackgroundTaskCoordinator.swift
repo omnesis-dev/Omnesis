@@ -238,7 +238,9 @@ public final class BackgroundTaskCoordinator {
         scheduleNextRefresh()
 
         let work = Task { [weak self] in
+            async let shares: Void = ShareAppBridge.backgroundRetry()
             await self?.performRefresh()
+            await shares
         }
         task.expirationHandler = { work.cancel() }
 

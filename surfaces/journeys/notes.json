@@ -9,7 +9,8 @@
       "lib/capture-draft.js",
       "lib/note-agent.js",
       "lib/notes.js",
-      "components/note-*.js"
+      "components/note-*.js",
+      "components/shared-items.js"
     ],
     "ios": [
       "Omnesis/UI/Capture/",
@@ -37,6 +38,18 @@
     "linux-windows": ["screens/notes/"]
   },
   "journeys": {
+    "share": {
+      "title": "Sending items from another app through the phone share sheet",
+      "where": {
+        "portal": "no: The system delivers these items to a phone application.",
+        "phones": "yes",
+        "desktop": "no: This journey receives mobile item providers and Android intents."
+      },
+      "files": {
+        "ios": ["Omnesis/Share/", "OmnesisShareExtension/"],
+        "android": ["share/"]
+      }
+    },
     "quick": {
       "title": "Notes and questions from outside the application: shortcuts, voice assistants, tiles",
       "where": {

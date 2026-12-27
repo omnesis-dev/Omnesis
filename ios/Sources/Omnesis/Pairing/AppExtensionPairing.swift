@@ -11,11 +11,13 @@ public enum AppExtensionPairing {
     public static func configure(pairing: Pairing?) {
         TaskWidgetAppBridge.configure(pairing: pairing)
         SafariCaptureAppBridge.configure(pairing: pairing)
+        ShareAppBridge.configure(pairing: pairing)
     }
 
     public static func clear() {
         TaskWidgetAppBridge.clear()
         SafariCaptureAppBridge.clear()
+        ShareAppBridge.configure(pairing: nil)
     }
 }
 #endif

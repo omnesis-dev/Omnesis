@@ -96,6 +96,18 @@ describe("iOS E2E class results", () => {
       expect(execFileSync(process.execPath, args(written), { encoding: "utf8" })).toContain(
         "GatewayLiveE2EOtherTests: 1 passed",
       );
+      const additional = (result) => [
+        args(written)[0],
+        file(
+          "share.json",
+          JSON.stringify({ testNodes: [suite("ShareJourneyTests", { testSystemShare: result })] }),
+        ),
+        file("ShareJourneyTests.swift", "    func testSystemShare() throws {}\n"),
+      ];
+      expect(execFileSync(process.execPath, additional("Passed"), { encoding: "utf8" })).toContain(
+        "ShareJourneyTests: 1 passed",
+      );
+      expect(spawnSync(process.execPath, additional("Skipped")).status).not.toBe(0);
       written.testNodes.pop();
       expect(spawnSync(process.execPath, args(written)).status).not.toBe(0);
 

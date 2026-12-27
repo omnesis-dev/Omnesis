@@ -1,0 +1,6 @@
+{
+  "journeys": ["notes/quick"],
+  "notNeeded": {
+    "desktop": "The iOS pairing identity moved to a shared file. Desktop intents and jump lists still open the same note or question."
+  }
+}

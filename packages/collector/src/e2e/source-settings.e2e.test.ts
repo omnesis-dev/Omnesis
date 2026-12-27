@@ -36,7 +36,7 @@ import {
   type FixtureMessage,
 } from "@omnesis/provider-maildir/testing";
 import { SourceType } from "@omnesis/types";
-import { createAttachmentExtractor } from "../attachments/extract.js";
+import { createAttachmentExtractor } from "@omnesis/attachments";
 import { extractDescriptors } from "../source-descriptors.js";
 import { SourceManager } from "../source-manager.js";
 import { createSourceWsHandlers } from "../source-ws-handlers.js";

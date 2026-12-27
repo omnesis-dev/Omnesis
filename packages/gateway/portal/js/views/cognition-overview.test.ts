@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { parseHTML } from "linkedom";
 // @ts-expect-error — portal modules are plain JavaScript.
-import { brainActivity, OverviewRunList } from "./cognition-overview.js";
+import { BrainIndex, brainActivity, OverviewRunList } from "./cognition-overview.js";
 
 const pulse = { ready: true, error: null, running: [], queuedCount: 0 };
 const active = { active: true };
@@ -43,6 +43,22 @@ describe("Brain snapshot run links", () => {
     expect(host.textContent).toContain("knowledge maintenance");
     expect(host.querySelector(".brain-activity-meta")?.textContent).toBe(prompt);
     expect(host.querySelector("script, img, [onerror]")).toBeNull();
+  });
+  it("links the model explanations to actual filters and inspectors", () => {
+    render(h(BrainIndex, {}), host);
+    const index = host.querySelector(".brain-index")!;
+    expect(index.querySelector('a[href$="knowledge?kind=wiki"]')?.textContent).toContain("Wiki pages");
+    expect(index.querySelector('a[href$="knowledge?kind=loop"]')?.textContent).toContain("Loops");
+    expect(index.querySelector('a[href$="/maintenance"]')?.textContent).toContain("several runs");
+    expect(index.querySelector('a[href$="/runs"]')?.textContent).toContain("Synthesis");
+    expect(index.querySelector('a[href$="/observations"]')?.textContent).toContain("morning brief");
+  });
+  it("uses the scheduled DTO fire time for status and date", () => {
+    const fireAt = new Date(Date.now() + 3600000).toISOString();
+    render(h(OverviewRunList, { scheduled: true, runs: [{ id: "later", kind: "synthesis", status: "pending", fireAt, trigger: { type: "knowledge-maintenance", batchId: "example-12345678" } }] }), host);
+    expect(host.querySelector("time")?.textContent).not.toBe("—");
+    expect(host.textContent).toContain("scheduled");
+    expect(host.textContent).toContain("Batch 12345678");
   });
   it("explains empty snapshots", () => {
     render(h(OverviewRunList, { runs: [], empty: "No upcoming runs." }), host);

@@ -1,0 +1,27 @@
+{
+  "name": "@omnesis/attachments",
+  "version": "0.10.5",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@omnesis/core": "*",
+    "cfb": "^1.2.2",
+    "ical.js": "^2.2.1",
+    "jszip": "^3.10.2",
+    "linkedom": "^0.18.15",
+    "mammoth": "^1.13.1",
+    "postal-mime": "^4.2.1",
+    "turndown": "^7.2.5",
+    "unpdf": "^3.1.0",
+    "word-extractor": "^1.0.4"
+  },
+  "devDependencies": {
+    "@types/turndown": "^5.0.6",
+    "@types/word-extractor": "^1.0.6"
+  },
+  "files": [
+    "dist"
+  ]
+}

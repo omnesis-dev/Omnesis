@@ -143,6 +143,27 @@ describe("observation filtering and navigation", () => {
     expect(host.textContent).toContain("1 observation");
   });
 
+  it("identifies initial scores and a sent brief even if its conversation is unavailable", async () => {
+    const observation = {
+      id: "obs/example", state: "shipped", summary: "A fictional deadline",
+      createdAt: 1, createdByRun: "run/source", shippedAt: 2, shippedMessageId: "message_example",
+      notedScores: { consequence: 2, timing: 1, alreadyKnown: 0.2, at: 1 },
+    };
+    api.getCognitionObservations.mockResolvedValue({ items: [observation] });
+    api.getCognitionObservation.mockResolvedValue({ observation, decisions: [] });
+    await mount(observation.id);
+    const row = host.querySelector(".observation-row-scores");
+    expect(row?.getAttribute("title")).toBe("Scores when noted");
+    expect(row?.textContent).toContain("2/4");
+    const detail = host.querySelector(".observation-inspector");
+    expect(detail?.textContent).toContain("Scores when noted");
+    expect(detail?.textContent).toContain("2/4");
+    expect(detail?.textContent).toContain("message_example");
+    expect(detail?.textContent).not.toContain("not shipped");
+    expect(detail?.querySelector('a[href="/portal/debug/brain/runs/run%2Fsource"]')).not.toBeNull();
+    expect(detail?.querySelector('a[href="/portal/debug/brain/knowledge/obs%2Fexample?kind=observation"]')).not.toBeNull();
+  });
+
   it("keeps evidence and record detail accessible without putting them ahead of the explanation", async () => {
     api.getCognitionObservation.mockResolvedValue({
       observation: { id: "obs_fixture", summary: "A fictional deadline", state: "live", why: "The invented plan has a new due date", citations: [], claims: [{docId:"doc_example", quote:"The deadline changed", verification:"entailed"}], createdByRun:"run_example" },

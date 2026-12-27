@@ -304,7 +304,7 @@ export function BudgetSection({ budget }) {
       </div>
       ${budget.breakdown &&
       budget.breakdown.promptTokens > 0 &&
-      html`<section class="brain-diagnostic-help" aria-label=${t("brain.diagnostics.discovery.tokenBreakdown")}><h4>${t("brain.diagnostics.discovery.tokenBreakdown")}</h4><div class="brain-diagnostic-table-scroll"><table class="debug-table" style="margin-top:12px;">
+      html`<details class="brain-diagnostic-help"><summary>${t("brain.diagnostics.discovery.tokenBreakdown")}</summary><div class="brain-diagnostic-table-scroll"><table class="debug-table" style="margin-top:12px;">
           <tbody>
             <tr>
               <td>${t("brain.diagnostics.discovery.freshRead")}</td>
@@ -327,7 +327,7 @@ export function BudgetSection({ budget }) {
             </tr>
           </tbody>
         </table></div>
-        <p class="debug-sub" style="margin: 8px 0 0;">${t("brain.diagnostics.discovery.ceilingAccounting")}</p></section>`}
+        <p class="debug-sub" style="margin: 8px 0 0;">${t("brain.diagnostics.discovery.ceilingAccounting")}</p></details>`}
       ${uncapped &&
       html`<p class="debug-sub" style="margin: 10px 0 0;">
         ${t("brain.diagnostics.discovery.uncappedHelp")}
@@ -618,11 +618,11 @@ export function KnowledgeBootstrapPanel({
       </section>
       <${BudgetSection} budget=${budget} />
     </div>
+    <${KnowledgeHistoryTimeline} timeline=${timeline} loading=${timelineLoading} error=${timelineError} onRefresh=${onRefreshTimeline} phase=${timelinePhase} onPhaseChange=${onTimelinePhaseChange} />
     <section class="brain-discovery-admission" aria-label=${t("brain.diagnostics.discovery.admissions")}>
       <div class="brain-diagnostic-section-heading"><h2>${t("brain.diagnostics.discovery.admissions")}</h2><p>${t("brain.diagnostics.discovery.admissionHelp")}</p></div>
       <dl class="brain-admission-counts">${[[t("brain.diagnostics.discovery.admittedToday"), admission.today], [t("brain.diagnostics.discovery.admittedOverall"), admission.total], [t("brain.diagnostics.discovery.waiting"), admission.pending], [t("brain.diagnostics.discovery.batched"), admission.batched], [t("brain.diagnostics.discovery.settledItems"), admission.completed]].map(([label, value]) => html`<div><dt>${label}</dt><dd>${fmtCount(value)}</dd></div>`)}</dl>
     </section>
-    <${KnowledgeHistoryTimeline} timeline=${timeline} loading=${timelineLoading} error=${timelineError} onRefresh=${onRefreshTimeline} phase=${timelinePhase} onPhaseChange=${onTimelinePhaseChange} />
     <section class="brain-diagnostic-help" aria-label=${t("brain.diagnostics.discovery.scope")}><h2>${t("brain.diagnostics.discovery.scope")}</h2><p>${t("brain.diagnostics.discovery.scopeHelp")}</p>
       ${status.horizon && html`<p>${t("brain.diagnostics.discovery.horizon", { date: formatDate(status.horizon.notBefore, { year: "numeric", month: "numeric", day: "numeric" }) })}</p>`}
       ${status.excludedSources?.length > 0 && html`<p>${t("brain.diagnostics.discovery.excludedSources", { sources: status.excludedSources.join(", ") })}</p>`}

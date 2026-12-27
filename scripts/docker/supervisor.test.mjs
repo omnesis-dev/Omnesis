@@ -55,7 +55,7 @@ async function fixture({
   await writeFile(
     daemon,
     `
-    import { appendFileSync } from 'node:fs';
+    import { appendFileSync, existsSync } from 'node:fs';
     import { spawn } from 'node:child_process';
     const [name, file, fail, ignore, auth] = process.argv.slice(2);
     const log = (event) => appendFileSync(file, name + ':' + event + '\\n');
@@ -63,7 +63,9 @@ async function fixture({
     log('pid:' + process.pid);
     if (auth && name === 'collector') spawn(process.execPath, [auth, file], {stdio:'inherit'});
     log('ready');
-    if (fail === name) setTimeout(() => process.exit(7), 100);
+    if (fail === name) setInterval(() => {
+      if (existsSync(file + '.fail')) process.exit(7);
+    }, 10);
     setInterval(() => {}, 1000);
   `,
   );
@@ -136,6 +138,8 @@ async function fixture({
       log.includes("collector:ready") &&
       (!authGrandchild || log.includes("auth:port:"))
     ) {
+      // Trigger the failure only after both siblings have installed their signal handlers.
+      if (fail) await writeFile(events + ".fail", "");
       return { child, done, log: () => readFile(events, "utf8"), diagnostics };
     }
     await delay(10);

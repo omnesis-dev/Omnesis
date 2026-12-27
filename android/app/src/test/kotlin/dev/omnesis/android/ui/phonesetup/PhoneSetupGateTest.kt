@@ -8,9 +8,11 @@ import android.os.Bundle
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -217,7 +219,10 @@ class PhoneSetupGateTest {
         navigate(SETTINGS_ROUTE)
         waitFor { showing("Photos") }
         compose.onNodeWithContentDescription("Manage Photos").performScrollTo().performClick()
-        compose.onNode(isToggleable()).performClick()
+        // Settings remains composed during the transition and has its own checkboxes.
+        val control = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
+        waitFor { compose.onAllNodes(control).fetchSemanticsNodes().size == 1 }
+        compose.onNode(control).performClick()
 
         waitFor { showing("Agree & continue") }
         assertFalse(showing("What should this phone add?"))

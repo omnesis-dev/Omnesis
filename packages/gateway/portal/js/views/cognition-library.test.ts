@@ -115,9 +115,29 @@ describe("compact knowledge catalogue", () => {
     expect(host.querySelector(".kn-row-state")?.textContent).toBe("Open");
   });
 
-  it("offers optional summaries without adding a second navigation row", async () => {
+  it("explains each type as it filters and keeps the compact selector in sync", async () => {
     await mount();
-    expect(host.querySelector('[aria-label="Knowledge types"]')).toBeNull();
+    expect(host.querySelectorAll(".kn-kind-index button")).toHaveLength(KINDS.length + 1);
+    await act(async () => button("Loops").click());
+    await act(async () => {});
+    expect(host.querySelector(".kn-header p")?.textContent).toContain("A loop tracks an outcome");
+    expect(button("Loops").getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector(".kn-card-list a")?.getAttribute("href")).toContain("?kind=loop");
+    await chooseType("observation");
+    expect(button("Observations").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Loops").getAttribute("aria-pressed")).toBe("false");
+    expect(host.querySelector(".kn-header p")?.textContent).toContain("candidate for the morning brief");
+  });
+
+  it("opens delivery for the same observation while preserving the full library on close", async () => {
+    window.location.search = "?entryKind=observation";
+    await mount("obs/example");
+    expect(host.querySelector('.kn-inspector-toolbar a[href="/portal/debug/brain/observations/obs%2Fexample"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Close document"]')?.getAttribute("href")).toBe("/portal/debug/brain/knowledge");
+  });
+
+  it("offers optional summaries", async () => {
+    await mount();
     const toggle = button("Show summaries");
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     await act(async () => toggle.click());
