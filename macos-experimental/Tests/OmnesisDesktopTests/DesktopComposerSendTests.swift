@@ -155,6 +155,8 @@ final class DesktopComposerSendTests: XCTestCase {
     private func startAnswer() async {
         chat.input = question
         await chat.send()
+        // The Ask page reads these controls when it shows a conversation; there is no page here.
+        _ = await chat.engine.refreshConversationControls()
         XCTAssertTrue(chat.busy)
         XCTAssertTrue(chat.acceptsFollowUp)
     }
