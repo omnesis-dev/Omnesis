@@ -7,10 +7,9 @@ import { oauthClientAuthenticates } from "./store-clients.js";
 import {
   type AuthorizationRequestRow,
   getActiveCredential,
+  getPendingSignIn,
   hashSecret,
-  parseSelection,
   pkceMatches,
-  selectionIsUsable,
 } from "./store-helpers.js";
 import type { Db } from "../data/types.js";
 import type { AccessMutationResult } from "./store-contracts.js";
@@ -95,9 +94,8 @@ function preflightAuthorizationCode(
   if (!pkceMatches(row.code_challenge, input.codeVerifier)) {
     return { ok: false, error: "invalid-pkce" };
   }
-  const selection = parseSelection(row.selection_json);
-  if (!selection) return { ok: false, error: "invalid-selection" };
-  if (!selectionIsUsable(db, selection, now)) return { ok: false, error: "inactive-grant" };
+  if (!row.credential_id) return { ok: false, error: "invalid-selection" };
+  if (!getPendingSignIn(db, row, now)) return { ok: false, error: "inactive-grant" };
   return { ok: true, value: null };
 }
 

@@ -286,6 +286,48 @@ export function selectionIsUsable(
   return getActiveGrant(db, selection.grantId, now)?.principal_kind === "interactive";
 }
 
+/**
+ * The sign-in an approval left waiting for its code, with the grant it opens,
+ * or null once either was revoked, lapsed or already used. The approval settled
+ * what the grant allows, so nothing here judges its rules again: a level may go
+ * on naming a source that has since been removed.
+ */
+export function getPendingSignIn(
+  db: Db,
+  row: AuthorizationRequestRow,
+  now: number,
+): {
+  credential: { id: string; expires_at: number | null };
+  grant: NonNullable<ReturnType<typeof getActiveGrant>>;
+} | null {
+  if (!row.credential_id) return null;
+  const credential = db
+    .prepare<
+      [string, string],
+      {
+        id: string;
+        grant_id: string;
+        status: "pending" | "active";
+        expires_at: number | null;
+        revoked_at: number | null;
+      }
+    >(
+      `SELECT id, grant_id, status, expires_at, revoked_at
+       FROM principal_credentials WHERE id = ? AND oauth_client_id = ?`,
+    )
+    .get(row.credential_id, row.client_id);
+  if (
+    !credential ||
+    credential.status !== "pending" ||
+    credential.revoked_at !== null ||
+    (credential.expires_at !== null && credential.expires_at <= now)
+  ) {
+    return null;
+  }
+  const grant = getActiveGrant(db, credential.grant_id, now);
+  return grant?.principal_kind === "interactive" ? { credential, grant } : null;
+}
+
 export function getActiveGrant(
   db: Db,
   grantId: string,

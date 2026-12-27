@@ -26,7 +26,7 @@ import {
   findAuthorizationRowById,
   formatUserCode,
   generateUserCode,
-  getActiveGrant,
+  getPendingSignIn,
   hashSecret,
   isUniqueConstraint,
   issueTokenPair,
@@ -515,37 +515,11 @@ export function exchangeAuthorizationCode(
     return { ok: false, error: "invalid-pkce" };
   }
   if (!row.credential_id) return { ok: false, error: "invalid-selection" };
-  const credentialId = row.credential_id;
 
   return db.transaction((): AccessMutationResult<OAuthTokenSet> => {
-    const credential = db
-      .prepare<
-        [string, string],
-        {
-          id: string;
-          grant_id: string;
-          oauth_client_id: string;
-          status: "pending" | "active";
-          expires_at: number | null;
-          revoked_at: number | null;
-        }
-      >(
-        `SELECT id, grant_id, oauth_client_id, status, expires_at, revoked_at
-         FROM principal_credentials WHERE id = ? AND oauth_client_id = ?`,
-      )
-      .get(credentialId, row.client_id);
-    if (
-      !credential ||
-      credential.status !== "pending" ||
-      credential.revoked_at !== null ||
-      (credential.expires_at !== null && credential.expires_at <= now)
-    ) {
-      return { ok: false, error: "inactive-grant" };
-    }
-    const grant = getActiveGrant(db, credential.grant_id, now);
-    if (!grant || grant.principal_kind !== "interactive") {
-      return { ok: false, error: "inactive-grant" };
-    }
+    const signIn = getPendingSignIn(db, row, now);
+    if (!signIn) return { ok: false, error: "inactive-grant" };
+    const { credential, grant } = signIn;
     const claimed = db
       .prepare(
         `UPDATE oauth_authorization_requests
