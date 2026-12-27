@@ -639,18 +639,6 @@ jobs:
             ${{ runner.temp }}/desktop-analytics
             !${{ runner.temp }}/desktop-analytics/sources
           key: desktop-analytics-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageVersion }}-${{ hashFiles('scripts/desktop/build-analytics.mjs', 'scripts/desktop/analytics-sources.mjs', 'scripts/desktop/analytics-notices.mjs', 'scripts/desktop/analytics-build.json') }}
-      - name: Restore SwiftPM packages
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            macos-experimental/.build/repositories
-            macos-experimental/.build/checkouts
-            macos-experimental/.build/workspace-state.json
-            macos-experimental/Package.resolved
-          key: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('macos-experimental/Package.swift') }}
-          restore-keys: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-
-      - name: Resolve SwiftPM packages
-        run: scripts/ci/resolve-swift-packages.sh macos-experimental
       - name: Install XcodeGen
         timeout-minutes: 5
         run: bash scripts/desktop/install-xcodegen.sh
