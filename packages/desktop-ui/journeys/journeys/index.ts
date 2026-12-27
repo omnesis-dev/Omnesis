@@ -3,8 +3,10 @@
 
 import { askJourneys } from "./ask.js";
 import { assistantsJourneys } from "./assistants.js";
+import { desktopJourneys } from "./desktop.js";
 import { galleryJourneys } from "./gallery.js";
 import { libraryJourneys } from "./library.js";
+import { rolesJourneys } from "./roles.js";
 import { scenesJourneys } from "./scenes.js";
 import { settingsJourneys } from "./settings.js";
 import { setupJourneys } from "./setup.js";
@@ -16,10 +18,12 @@ export const journeys: readonly Journey[] = [
   ...galleryJourneys,
   ...setupJourneys,
   ...shellJourneys,
+  ...desktopJourneys,
   ...askJourneys,
   ...libraryJourneys,
   ...sourcesJourneys,
   ...assistantsJourneys,
   ...settingsJourneys,
+  ...rolesJourneys,
   ...scenesJourneys,
 ];

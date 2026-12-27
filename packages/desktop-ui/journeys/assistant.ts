@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { library } from "./library.js";
 
 const RETURNS_TO = "http://127.0.0.1:48123/callback";
 
@@ -115,4 +116,64 @@ export class VisitingAssistant {
 function answered(response: Response, status: number): Response {
   if (response.status === status) return response;
   throw new Error(`${new URL(response.url).pathname} answered ${response.status}, not ${status}.`);
+}
+
+const QUESTION = "What is the Northstar Club member reference?";
+/** What the library's recorded model answers, which its privacy review holds for the owner. */
+const HELD = "NS-4827-ALPHA";
+
+/** An assistant that is already let in and asks something its owner has to approve. */
+export class AskingAssistant {
+  private constructor(
+    readonly name: string,
+    readonly device: string,
+    readonly token: string,
+    readonly task: string,
+    readonly approval: string,
+  ) {}
+
+  static async asks(name: string): Promise<AskingAssistant> {
+    const { device, token } = await library.send<{ device: { id: string }; token: string }>(
+      "POST",
+      "/admin/devices",
+      { name, kind: "cli", scopes: ["answer"] },
+    );
+    const { status, taskId, approvalId } = await library.send<{
+      status: string;
+      taskId: string;
+      approvalId: string;
+    }>(
+      "POST",
+      "/answer",
+      {
+        question: QUESTION,
+        clientRequestId: randomUUID(),
+        approval: "allow",
+        workflowName: "Membership",
+        workflowPurpose: "Fill in a renewal form",
+      },
+      token,
+    );
+    if (status !== "approval_required") throw new Error(`The question is ${status}, not held.`);
+    return new AskingAssistant(name, device.id, token, taskId, approvalId);
+  }
+
+  /** How its question stands, and whether it received what was held. */
+  async standing(): Promise<{ status: string; received: boolean }> {
+    const answer = await library.get<{ status: string }>(`/answer/tasks/${this.task}`, this.token);
+    return { status: answer.status, received: JSON.stringify(answer).includes(HELD) };
+  }
+
+  /** Whether the library still keeps its question in Audit. */
+  async isKept(): Promise<boolean> {
+    const { exchanges } = await library.get<{ exchanges: { taskId: string }[] }>(
+      "/admin/privacy/exchanges",
+    );
+    return exchanges.some(({ taskId }) => taskId === this.task);
+  }
+
+  /** The owner decides on another device. */
+  async refusedElsewhere(): Promise<void> {
+    await library.send("POST", `/admin/privacy/approvals/${this.approval}/deny`, {});
+  }
 }

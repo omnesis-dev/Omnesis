@@ -307,6 +307,8 @@ export class Updates extends Model {
   async consider(now = Date.now()): Promise<void> {
     const { state, library, busy, interaction, account } = this.#session;
     if (busy || interaction || account || this.disposed) return;
+    // Every change of the session comes here, also while an answer is on its way.
+    if (this.#running !== undefined) return;
     const held = state?.pending !== undefined && !["restore", "relaunch"].includes(state.pending);
     if (!library && !held) return;
     try {

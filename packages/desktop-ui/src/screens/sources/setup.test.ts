@@ -273,7 +273,17 @@ describe("a source on a computer", () => {
     await open("reminders");
     expect(ui.get("source-setup-unavailable").props.title).toContain("No computer that is on");
     library.kinds = [kind("reminders", "Reminders")];
-    await pass(ui, 60_000);
+    await pass(ui, 5_000);
+    expect(ui.find("source-setup-continue")).toBeDefined();
+  });
+
+  it("goes on soon after the computer that can collect it comes on", async () => {
+    library.kinds = [kind("reminders", "Reminders")];
+    library.devices = [{ ...computer(HERE, "Desk"), online: false }];
+    await open("reminders");
+    expect(ui.find("source-setup-unavailable")).toBeDefined();
+    library.devices = [computer(HERE, "Desk")];
+    await pass(ui, 5_000);
     expect(ui.find("source-setup-continue")).toBeDefined();
   });
 
