@@ -1086,41 +1086,6 @@ textview.omn-composer-text > text {
   border-radius: 6px;
 }
 
-@keyframes think {
-  from {
-    opacity: 0.25;
-  }
-  40% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 0.25;
-  }
-  to {
-    opacity: 0.25;
-  }
-}
-
-.omn-thinking {
-  padding: 8px 0;
-}
-
-.omn-thinking-dot {
-  animation: think 1.3s ease-in-out infinite;
-  background: @palette_accent;
-  border-radius: 99px;
-  min-height: 7px;
-  min-width: 7px;
-}
-
-.omn-thinking-dot.n2 {
-  animation-delay: 160ms;
-}
-
-.omn-thinking-dot.n3 {
-  animation-delay: 320ms;
-}
-
 .omn-activity {
   font-weight: normal;
   min-height: 24px;

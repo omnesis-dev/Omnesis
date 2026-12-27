@@ -359,7 +359,7 @@ function SubagentCard({ card }) {
         <span class="agent-subagent-specialist">${card.title || card.specialist}</span>
         <span class="agent-subagent-meta">
           ${running
-            ? html`<span class="agent-subagent-dots" aria-label=${t("agent.parts.working")}><span></span><span></span><span></span></span>`
+            ? html`<span class="agent-swing" aria-hidden="true"></span>`
             : null}
           <span class="agent-subagent-status">${statusLabel}</span>
           <span class="agent-subagent-counter">${formatTokenCount(tokens)} tok</span>
@@ -1026,7 +1026,7 @@ function ThinkingBlock({ text, active }) {
       <summary>
         ${THINKING_CHEVRON}
         <span class="agent-thinking-label">${t("agent.parts.thinking")}</span>
-        <span class="agent-thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="agent-swing" aria-hidden="true"></span>
       </summary>
       <div>${text}</div>
     </details>
@@ -1039,9 +1039,7 @@ function ThinkingBlock({ text, active }) {
  * tool call, `message.start` before the first delta, or a completed tool / sub-agent before the
  * next step. Eligibility is the caller's job (`workingIndicatorActive`); this component owns the
  * DEBOUNCE — `rev` bumps on every streamed token, re-arming the reveal timer, so the dots surface
- * only after a genuine quiet gap and never flash mid-stream. Reuses the `.agent-typing` three-dot
- * markup + CSS the old always-on pill used. Mirrors the iOS `AgentWorkingIndicator` / Android
- * `WorkingDots` reveal.
+ * only after a genuine quiet gap and never flash mid-stream. Mirrors the reveal timing on iOS and Android.
  */
 export function WorkingIndicator({ active, rev }) {
   const [revealed, setRevealed] = useState(false);
@@ -1058,7 +1056,7 @@ export function WorkingIndicator({ active, rev }) {
   }, [active, rev]);
 
   if (!revealed) return null;
-  return html`<div class="agent-typing" role="status" aria-label=${t("agent.parts.working")}><span></span><span></span><span></span></div>`;
+  return html`<div class="agent-swing agent-swing-standalone" role="status" aria-label=${t("agent.parts.working")}></div>`;
 }
 
 /**

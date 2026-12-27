@@ -41,7 +41,7 @@ struct AgentSubAgentCard: View {
                     .layoutPriority(1)
                 Spacer(minLength: 4)
                 if running {
-                    AgentSubagentDots()
+                    AgentSwing(size: 18, color: Theme.brandLogo)
                         .accessibilityHidden(true)
                 }
                 Text(statusLabel)
@@ -162,34 +162,9 @@ struct AgentSubAgentCard: View {
     }
 }
 
-@available(iOS 17.0, *)
-private struct AgentSubagentDots: View {
-    @State private var animating = false
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0 ..< 3, id: \.self) { index in
-                Circle()
-                    .fill(Theme.accent)
-                    .frame(width: 3, height: 3)
-                    .opacity(animating ? 1 : 0.25)
-                    .offset(y: animating ? -2 : 0)
-                    .animation(
-                        .easeInOut(duration: 0.65)
-                            .repeatForever(autoreverses: true)
-                            .delay(Double(index) * 0.18),
-                        value: animating
-                    )
-            }
-        }
-        .onAppear { animating = true }
-        .accessibilityLabel("Working")
-    }
-}
-
 #if DEBUG
 @available(iOS 17.0, *)
-#Preview("AgentSubAgentCard — terminal states") {
+#Preview("AgentSubAgentCard — running and terminal states") {
     let store = AppStore.preview(agentPreview: .init())
     return ScrollView {
         VStack(spacing: 12) {

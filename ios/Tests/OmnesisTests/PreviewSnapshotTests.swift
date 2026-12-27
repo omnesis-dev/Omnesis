@@ -5339,6 +5339,20 @@ final class PreviewSnapshotTests: XCTestCase {
         snapshot(view, name: "172-agent-annotate-many-pill")
     }
 
+    func testAgentSwing() throws {
+        let atlas = try XCTUnwrap(UIImage(named: "omnesis-swing")?.cgImage)
+        XCTAssertEqual(atlas.width, 720)
+        XCTAssertEqual(atlas.height, 936)
+        let view = HStack(spacing: 12) {
+            AgentSwing(size: 18, color: Theme.brandLogo).sprite(0)
+            AgentSwing(size: 24, color: Theme.brandLogo).sprite(80)
+            AgentSwing(size: 24, color: Theme.brandLogo).sprite(96)
+        }
+        .padding()
+        .background(Theme.bgPrimary)
+        snapshot(view, name: "173c-agent-swing", size: CGSize(width: 200, height: 150))
+    }
+
     /// The turn-level working dots, revealed below a finished in-flight text
     /// block — the beat where no per-item card is on screen. `initiallyRevealed`
     /// forces the reveal since the synchronous snapshot render captures before
