@@ -1,8 +1,0 @@
-{
-  "journeys": ["sources/settings"],
-  "notNeeded": {
-    "portal": "Only the Windows app reads folders written with backslashes on the computer that shows the field; the others show the example the source gives.",
-    "phones": "Only the Windows app reads folders written with backslashes on the computer that shows the field; the others show the example the source gives.",
-    "macos": "Only the Windows app reads folders written with backslashes on the computer that shows the field; the others show the example the source gives."
-  }
-}

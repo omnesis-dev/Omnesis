@@ -446,6 +446,8 @@ internal sealed class TimelineView : WinView<TimelineProps>
 internal sealed class TimelineItemView : WinView<TimelineItemProps>
 {
     private const double BandCorner = 12;
+    /// <summary>The narrowest card that keeps its time beside the title.</summary>
+    private const double RoomForTime = 280;
     private readonly TimelineItemEvents events;
     private readonly Kit kit;
     private readonly Border band = new() { Padding = new Thickness(12, 0, 12, 0) };
@@ -483,12 +485,23 @@ internal sealed class TimelineItemView : WinView<TimelineItemProps>
             content.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
         }
 
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         FrameworkElement[] parts = [icon.Element, words, status.Element, time];
         for (int column = 0; column < parts.Length; column++)
         {
             Grid.SetColumn(parts[column], column);
             content.Children.Add(parts[column]);
         }
+
+        // Beside the time, a narrow card would leave its title less room than a word takes.
+        content.SizeChanged += (_, change) =>
+        {
+            bool under = change.NewSize.Width < RoomForTime;
+            Grid.SetRow(time, under ? 1 : 0);
+            Grid.SetColumn(time, under ? 1 : 3);
+            Grid.SetColumnSpan(time, under ? 3 : 1);
+        };
 
         surface = new Surface(content, () =>
         {

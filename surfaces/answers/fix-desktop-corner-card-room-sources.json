@@ -1,8 +1,0 @@
-{
-  "journeys": ["sources"],
-  "notNeeded": {
-    "portal": "They draw a paused source from its own state, not from the progress of the last request, so its pause mark stays.",
-    "phones": "They draw a paused source from its own state, not from the progress of the last request, so its pause mark stays.",
-    "macos": "They draw a paused source from its own state, not from the progress of the last request, so its pause mark stays."
-  }
-}
