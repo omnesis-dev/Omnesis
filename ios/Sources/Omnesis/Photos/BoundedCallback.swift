@@ -76,34 +76,33 @@ private final class OnceBox<T: Sendable>: @unchecked Sendable {
 
     /// The request's own answer.
     func resolve(_ value: T) {
-        _ = settle(value)
+        settle(value, cancelling: false)
     }
 
-    /// The deadline or a cancellation: answer `fallback` and cancel the
-    /// request, unless it already answered.
+    /// The deadline or a cancellation: cancel the request and answer
+    /// `fallback`, unless it already answered.
     func resolveCancelling(_ fallback: T) {
-        guard settle(fallback) else { return }
-        lock.lock()
-        let cancel = cancel
-        if cancel == nil { cancelRequested = true }
-        lock.unlock()
-        cancel?()
+        settle(fallback, cancelling: true)
     }
 
-    private func settle(_ value: T) -> Bool {
+    /// The request is cancelled before the waiter resumes, so whoever sees
+    /// `fallback` knows the request is no longer running.
+    private func settle(_ value: T, cancelling: Bool) {
         lock.lock()
         guard result == nil else {
             lock.unlock()
-            return false
+            return
         }
         result = value
         let continuation = continuation
         let timer = timer
+        let cancel = cancelling ? cancel : nil
+        if cancelling, cancel == nil { cancelRequested = true }
         self.continuation = nil
         self.timer = nil
         lock.unlock()
+        cancel?()
         timer?.cancel()
         continuation?.resume(returning: value)
-        return true
     }
 }
