@@ -176,7 +176,7 @@ class SetupScreen extends Screen {
         return this.#account(session.account!);
       case "question":
         return {
-          title: this.#questionTitle(),
+          title: interactionTitle(this.#app.session.interaction!),
           body: interactionContent(session, session.interaction!, "start"),
         };
       case "settingUp":
@@ -492,7 +492,7 @@ class SetupScreen extends Screen {
         ui.text({
           tone: "secondary",
           text: collect
-            ? `Two steps in your browser. First, approve library access. Then approve background collection, so ${words.thisComputer} can sync without administrator access.`
+            ? `Sign in once in your browser, then approve ${words.thisComputer} on a device that already uses your library. A library with an older version of Omnesis asks a second time.`
             : "You can turn on collection later in Settings.",
         }),
         ui.text({
@@ -658,14 +658,10 @@ class SetupScreen extends Screen {
     const { words } = this.#app;
     if (progress.finished) return "You’re connected";
     if (progress.role === "interactive") {
-      return this.#collect
-        ? "Step 1 of 2 · Approve library access"
-        : "Approve access to your library";
+      return "Approve access to your library";
     }
     if (progress.role === "collector") {
-      return this.#collect
-        ? "Step 2 of 2 · Approve background collection"
-        : `Approve collection from ${words.thisComputer}`;
+      return `Approve collection from ${words.thisComputer}`;
     }
     return progress.intent === "find"
       ? "Sign in to find your library"
@@ -673,23 +669,15 @@ class SetupScreen extends Screen {
   }
 
   #approvalExplanation(progress: AccountProgress): string | undefined {
+    const { words } = this.#app;
     if (progress.finished || !this.#collect) return undefined;
     if (progress.role === "interactive") {
-      return "This lets you search and manage your library. You’ll approve collection separately next.";
+      return `This lets you use your library here, and lets ${words.thisComputer} collect for it.`;
     }
     if (progress.role === "collector") {
-      return `Library access approved. Sign in once more so ${this.#app.words.thisComputer} can sync in the background without administrator access.`;
+      return `You can already use your library here. It runs an older version of Omnesis, which asks for a second sign-in to collect from ${words.thisComputer}.`;
     }
     return undefined;
-  }
-
-  #questionTitle(): string {
-    const interaction = this.#app.session.interaction!;
-    if (interaction.kind === "compareCode" && this.#collect) {
-      if (interaction.role === "interactive") return "Step 1 of 2 · Check the library access code";
-      if (interaction.role === "collector") return "Step 2 of 2 · Check the collection code";
-    }
-    return interactionTitle(interaction);
   }
 
   #preparing(state: LifecycleState): StepView {

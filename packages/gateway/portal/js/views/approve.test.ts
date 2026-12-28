@@ -67,6 +67,13 @@ test("the page shows the request and approves it with a passkey", async () => {
   expect(text()).toContain("Approved. Fictional laptop can finish joining now.");
 });
 
+test("a computer that brings its collector says so before the code", async () => {
+  const companion = { kind: "collector", name: "Fictional laptop" };
+  transport.mockResolvedValue(new Response(JSON.stringify({ ...held, companion })));
+  await show({ requestId: REQUEST, approve: vi.fn() });
+  expect(text()).toContain("Approving also lets it collect sources from that computer.");
+});
+
 test("a device the owner revoked is named as such before the code", async () => {
   transport.mockResolvedValue(new Response(JSON.stringify({ ...held, revokedDevice: true })));
   await show({ requestId: REQUEST, approve: vi.fn() });

@@ -71,6 +71,7 @@ import {
 } from "./coordinator-runtime.js";
 import type { DesktopRemovalPlan, DesktopRemovalResult } from "./removal.js";
 import type { DesktopProtocolContext, DesktopProtocolRequest } from "./protocol.js";
+import type { PreparedAccountSignIn } from "@omnesis/cloud-relay";
 import type { DesktopProfile } from "./environment.js";
 import type {
   DesktopEnrollmentRole,
@@ -723,6 +724,7 @@ export class DesktopCoordinator {
     collect: boolean | undefined,
   ): Promise<DesktopState> {
     let selectedHome: DesktopGatewayChoice | undefined;
+    let signIn: PreparedAccountSignIn | undefined;
     if (!install) {
       this.homeChoice = undefined;
       const homes = await this.deps
@@ -756,6 +758,7 @@ export class DesktopCoordinator {
           message: "That library is offline. Wake the computer that keeps it and sign in again.",
         };
       selectedHome = selected;
+      signIn = homes.signIn;
       install = await this.deps.prepareInstall(this.profile, {
         mode: "joined",
         totalMemoryBytes: this.deps.memoryBytes(),
@@ -770,7 +773,14 @@ export class DesktopCoordinator {
     if (!interactive && collect !== undefined && desktopInstallCollects(install) !== collect)
       install = await this.deps.setCollecting(this.profile, collect, context.signal);
     if (!interactive)
-      interactive = await this.enroll("interactive", relayUrl, ui, context, selectedHome);
+      interactive = await this.enrollInteractive(
+        relayUrl,
+        ui,
+        context,
+        desktopInstallCollects(install) && !(await this.savedPair("collector")),
+        selectedHome,
+        signIn,
+      );
     if (desktopInstallCollects(install))
       await this.pairCollector(interactive, relayUrl, ui, context);
     else await this.persist("interactive", interactive, context.signal);
@@ -877,30 +887,35 @@ export class DesktopCoordinator {
     return readDesktopRolePair(this.profile, role, this.deps);
   }
 
-  private async enroll(
-    role: DesktopEnrollmentRole,
+  /**
+   * Pairs the app, and with `collect` this Mac's collector in the same sign-in and approval. A
+   * library too old for that pairs only the app, and `pairCollector` then signs the collector in.
+   */
+  private async enrollInteractive(
     relayUrl: string,
     ui: DesktopEnrollmentUI,
     context: DesktopProtocolContext,
+    collect: boolean,
     selectedHome?: DesktopGatewayChoice,
+    signIn?: PreparedAccountSignIn,
   ): Promise<DesktopPairing> {
-    const pairing = await this.deps.enroll({
-      role,
+    const keyFile = (name: string) => join(this.profile.configDir, "cloud-relay", `${name}.key`);
+    const { companion, ...pairing } = await this.deps.enroll({
+      role: "interactive",
       selectedHome,
+      ...(signIn ? { signIn } : {}),
+      ...(collect ? { collector: { deviceKeyFile: keyFile("collector") } } : {}),
       relayUrl,
       name: this.deps.name(),
-      deviceKeyFile: join(
-        this.profile.configDir,
-        "cloud-relay",
-        `${role === "interactive" ? "cli" : "collector"}.key`,
-      ),
+      deviceKeyFile: keyFile("cli"),
       signal: context.signal,
       deviceKeySecretOptions: desktopSecretOptions(this.profile),
       deviceKeyPublication: (work) => this.deps.publish(this.profile, context.signal, work),
       ui,
       onEvent: () => {},
     });
-    await this.persist(role, pairing, context.signal);
+    await this.persist("interactive", pairing, context.signal);
+    if (companion) await this.persist("collector", companion, context.signal);
     return pairing;
   }
 

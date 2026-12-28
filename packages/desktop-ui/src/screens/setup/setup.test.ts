@@ -494,7 +494,7 @@ describe("setup", () => {
     });
   });
 
-  it("joins in two approvals and opens each sign-in page once", async () => {
+  it("joins an older library in two approvals and opens each sign-in page once", async () => {
     const { ui, lifecycle } = await open({ phase: "welcome" });
     await ui.act("find-library");
     let finish: ((state: LifecycleState) => void) | undefined;
@@ -512,12 +512,12 @@ describe("setup", () => {
     lifecycle.raise(report);
     lifecycle.raise(report);
     await ui.settle();
-    expect(ui.page.props.title).toBe("Step 1 of 2 · Approve library access");
+    expect(ui.page.props.title).toBe("Approve access to your library");
     expect(ui.calls.filter(({ method }) => method === "openUrl")).toHaveLength(1);
     lifecycle.raise({ id: "a", kind: "ended" });
     lifecycle.raise({ ...report, id: "b", role: "collector" });
     await ui.settle();
-    expect(ui.page.props.title).toBe("Step 2 of 2 · Approve background collection");
+    expect(ui.page.props.title).toBe("Approve collection from this computer");
     await ui.act("account-step-reopen");
     expect(ui.calls.filter(({ method }) => method === "openUrl")).toHaveLength(3);
     finish!({ phase: "waiting", mode: "joined" });

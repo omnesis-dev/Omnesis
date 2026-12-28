@@ -111,6 +111,11 @@ export class DeviceRequestScreen extends RequestScreen<"device"> {
           kind: "attention",
           title: "You removed this device before. Approve only if it’s back in your hands.",
         }),
+      request.companion &&
+        ui.text({
+          name: "device-also-collects",
+          text: "Approving also lets it collect sources from that computer.",
+        }),
       ui.group(
         { title: `Does ${request.name} show this code?` },
         ui.code({

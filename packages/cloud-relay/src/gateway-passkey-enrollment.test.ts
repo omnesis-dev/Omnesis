@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from "vitest";
 import { passkeyAuthenticator } from "../test/passkey-authenticator.js";
 import {
   approvalDeviceTranscript,
+  companionEnrollmentTranscript,
   enrollmentNonce,
   enrollmentSignatureTranscript,
   gatewayPasskeyApprovalBinding,
@@ -37,6 +38,7 @@ function setup(
     key?: "trusted" | "listed" | "none";
     origin?: string | undefined;
     revoked?: boolean;
+    revokedKey?: () => string;
   } = {},
 ) {
   const owner = passkeyAuthenticator();
@@ -93,6 +95,9 @@ function setup(
     enrollment,
     createPairing,
     ...(options.revoked ? { revokedDeviceKey: () => true } : {}),
+    ...(options.revokedKey
+      ? { revokedDeviceKey: (key: string) => key === options.revokedKey!() }
+      : {}),
   });
   return { requests, owner, createPairing, attest, enrollment };
 }
@@ -110,6 +115,7 @@ function device(kind: "portal" | "cli" = "portal") {
     value,
     publicKey,
     nonce: enrollmentNonce({ ...value, devicePublicKey: publicKey }),
+    sign: (transcript: Buffer) => signDeviceTranscript(pair.privateKey, transcript),
     approvalSignature: (challenge: string) =>
       signDeviceTranscript(pair.privateKey, approvalDeviceTranscript({ ...value, challenge })),
     deviceKey: (challenge: string) => ({
@@ -561,4 +567,123 @@ test("a sign-in prompt on the gateway's page names the passkeys the gateway know
   // The hint changes nothing about what verifies: the owner's assertion still signs in.
   const { body } = signIn(f, d);
   expect((await f.requests.start(body)).status).toBe("approved");
+});
+
+describe("a computer that brings its collector", () => {
+  function computer(challenge: string) {
+    const app = device("cli");
+    const collector = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const publicKey = collector.publicKey
+      .export({ type: "spki", format: "der" })
+      .toString("base64url");
+    const transcript = companionEnrollmentTranscript({
+      requestId: app.value.requestId,
+      gatewaySpkiFingerprint: SPKI,
+      challenge,
+      devicePublicKey: app.publicKey,
+      companionName: "Fictional computer",
+      companionPublicKey: publicKey,
+    });
+    return {
+      app,
+      publicKey,
+      request: {
+        ...app.value,
+        identityToken: "fictional-attestation",
+        deviceKey: app.deviceKey(challenge),
+        companion: {
+          name: "Fictional computer",
+          publicKey,
+          signature: signDeviceTranscript(collector.privateKey, transcript),
+          endorsement: app.sign(transcript),
+        },
+      },
+    };
+  }
+  function owned(options: Parameters<typeof setup>[0] = {}) {
+    const f = setup(options);
+    f.attest.mockResolvedValue({
+      issuer: `${RELAY}/_relay/account`,
+      subject: "c".repeat(64),
+      expiresAt: 1,
+    } as never);
+    f.createPairing.mockImplementation(async (request) => ({
+      pairingCode: `code-for-${(request as unknown as { kind: string }).kind}`,
+      expiresAt: request.expiresAt,
+    }));
+    return f;
+  }
+
+  test("is held, shows both to the owner, and one approval gives each its own code", async () => {
+    const f = owned();
+    const issued = f.requests.issueChallenge();
+    expect(issued.companion).toBe(true);
+    const c = computer(issued.challenge);
+    expect(await f.requests.start(c.request)).toMatchObject({ status: "pending" });
+    const companion = { kind: "collector", name: "Fictional computer" };
+    expect(f.requests.list()).toMatchObject([{ kind: "cli", companion }]);
+    expect(f.requests.approvalView(c.app.value.requestId)).toMatchObject({ companion });
+    await f.requests.decide(c.app.value.requestId, true);
+    expect(f.requests.poll(c.app.value.requestId, c.app.value.secret)).toMatchObject({
+      status: "approved",
+      pairingCode: "code-for-cli",
+      companionPairingCode: "code-for-collector",
+    });
+    expect(f.createPairing.mock.calls.map(([request]) => request)).toMatchObject([
+      { kind: "cli", enrollment: { method: "approved", devicePublicKey: c.app.publicKey } },
+      {
+        kind: "collector",
+        name: "Fictional computer",
+        enrollment: { method: "approved", devicePublicKey: c.publicKey },
+      },
+    ]);
+  });
+
+  test("never joins without a person, even with a sign-in the gateway trusts", async () => {
+    const f = owned();
+    f.enrollment.verifyProof = async () => ({
+      type: "passkey",
+      id: "fictional",
+      trusted: true,
+      channel: "android-app",
+      pin: { type: "passkey", id: "fictional", publicKey: "fictional", addedAt: 1 },
+    });
+    const proof = { type: "google" as const, idToken: "header.payload.signature", salt: opaque() };
+    const { request } = computer(f.requests.issueChallenge().challenge);
+    expect(await f.requests.start({ ...request, proof })).toMatchObject({ status: "pending" });
+    const alone = computer(f.requests.issueChallenge().challenge).request;
+    expect(await f.requests.start({ ...alone, proof, companion: undefined })).toMatchObject({
+      status: "approved",
+    });
+  });
+
+  test("is refused unless both keys signed for this request", async () => {
+    const f = owned();
+    const attempt = async (change: (request: ReturnType<typeof computer>["request"]) => object) => {
+      const { request } = computer(f.requests.issueChallenge().challenge);
+      return f.requests.start({ ...request, ...change(request) });
+    };
+    const other = computer(opaque()).request.companion;
+    for (const change of [
+      { signature: other.signature },
+      { endorsement: other.endorsement },
+      { name: "Another computer" },
+    ])
+      await expect(
+        attempt(({ companion }) => ({ companion: { ...companion, ...change } })),
+      ).rejects.toThrow("signature");
+    // Someone else's collector, properly signed by its own computer, does not fit this one.
+    await expect(attempt(() => ({ companion: other }))).rejects.toThrow("signature");
+    await expect(attempt(() => ({ kind: "collector" }))).rejects.toThrow("brings a collector");
+    expect(f.requests.list()).toEqual([]);
+  });
+
+  test("tells the owner when the collector's key was revoked", async () => {
+    let revoked = "";
+    const f = owned({ revokedKey: () => revoked });
+    const c = computer(f.requests.issueChallenge().challenge);
+    revoked = c.publicKey;
+    await f.requests.start(c.request);
+    expect(f.requests.list()).toMatchObject([{ revokedDevice: true }]);
+  });
 });

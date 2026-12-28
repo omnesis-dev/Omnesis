@@ -157,8 +157,10 @@ export async function connectExactAccountHome(
   offline = false,
 ) {
   let choices = 0,
-    comparisons = 0;
+    comparisons = 0,
+    signIns = 0;
   const signIn = followAccountPages(async (url) => {
+    signIns++;
     expect(new URL(url).origin).toBe(relayOrigin);
     await signInOnThisMachine(owner, url);
   });
@@ -222,7 +224,8 @@ export async function connectExactAccountHome(
       mode: "joined",
       encrypted: true,
     });
-    expect(comparisons).toBe(2);
+    // Finding the homes, the app and its collector take one sign-in and one approval together.
+    expect({ signIns, comparisons }).toEqual({ signIns: 1, comparisons: 1 });
     const roles = await joinedRoleMetadata(fixture);
     expect(roles.interactive?.gatewayUrl).toBe(selected.origin);
     expect(roles.collector?.gatewayUrl).toBe(selected.origin);

@@ -54,11 +54,11 @@ class GatewayPairingApprovalHTTPTest {
 
     @Test fun `trustSignIn is sent only when chosen and request rows decode the sign-in`() {
         withClient(
-            MockResponse().setBody("""{"items":[{"requestId":"r","kind":"android","name":"Test phone","status":"pending","verificationCode":"465 774","expiresAt":1,"signIn":"passkey","canTrustSignIn":true}]}"""),
+            MockResponse().setBody("""{"items":[{"requestId":"r","kind":"android","name":"Test phone","status":"pending","verificationCode":"465 774","expiresAt":1,"signIn":"passkey","canTrustSignIn":true,"companion":{"kind":"collector","name":"Test phone"}}]}"""),
             MockResponse().setBody("""{"ok":true}"""), MockResponse().setBody("""{"ok":true}"""),
         ) { client, server ->
             val row = client.pairingApprovalRequests().single()
-            assertTrue(row.canTrustSignIn); assertEquals("passkey", row.signIn)
+            assertTrue(row.canTrustSignIn); assertEquals("passkey", row.signIn); assertEquals("collector", row.companion?.kind)
             client.decidePairingApproval("r", true, trustSignIn = true)
             client.decidePairingApproval("r", true)
             server.takeRequest()

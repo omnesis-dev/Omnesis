@@ -30,13 +30,8 @@ async function join(stage: Stage, elsewhere: Elsewhere, how: "collect" | "use"):
   await stage.click("join-sign-in");
   await elsewhere.signIn();
   await stage.click(await stage.first("runtime-prompt-choice-", WORK_MS));
-  await elsewhere.signIn();
+  // One sign-in and one code, also for a computer that collects.
   await compare(stage, elsewhere);
-  if (how === "collect") {
-    await elsewhere.signIn();
-    await stage.read(/^Step 2 of 2 · Check/u, WORK_MS);
-    await compare(stage, elsewhere);
-  }
   await stage.see("sidebar-place-search", WORK_MS);
 }
 

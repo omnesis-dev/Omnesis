@@ -24,6 +24,7 @@ import {
 import { tlsSpkiFingerprint } from "./pinned-key.js";
 import { connectOrigin } from "./network.js";
 import {
+  companionEnrollmentTranscript,
   enrollmentNonce,
   enrollmentOpaque,
   enrollmentSignatureTranscript,
@@ -41,6 +42,7 @@ const statusSchema = z.object({
   codeNonce: enrollmentOpaque,
   expiresAt: z.number().int().positive(),
   pairingCode: z.string().min(1).max(512).optional(),
+  companionPairingCode: z.string().min(1).max(512).optional(),
 });
 const credentialSchema = z.object({
   token: z.string().min(1).max(4096),
@@ -61,6 +63,8 @@ export interface CloudDevicePairing {
   deviceId: string;
   kind: "cli" | "collector";
   scopes: string[];
+  /** This computer's collector, when the gateway let it join with the same request. */
+  companion?: CloudDevicePairing;
 }
 
 export interface CloudDevicePairingOptions {
@@ -73,6 +77,11 @@ export interface CloudDevicePairingOptions {
     signal: AbortSignal,
   ): Promise<boolean>;
   signal?: AbortSignal;
+  /**
+   * This computer's collector, to join with the same sign-in and approval. A gateway that cannot
+   * do that, or a collector it refuses, leaves `companion` out of the result.
+   */
+  companion?: { name: string; deviceKey: DeviceKey };
 }
 export interface CloudPairingRequest {
   requestId: string;
@@ -85,6 +94,7 @@ export interface CloudPairingRequest {
 const challengeSchema = z.object({
   challenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   expiresAt: z.number().int().positive(),
+  companion: z.boolean().optional(),
 });
 
 /** Discovery selects a provisional gateway; trusted-device approval establishes the pinned data identity. */
@@ -103,11 +113,12 @@ export async function pairCloudDevice(
     gatewayJson?: typeof pinnedGatewayJson;
     wait?: (signal: AbortSignal) => Promise<void>;
     deviceKey?: DeviceKey;
+    /** The identity of a request whose sign-in was already made. */
+    request?: { requestId: string; secret: string };
   },
 ): Promise<CloudDevicePairing> {
   const value = {
-    requestId: randomUUID(),
-    secret: randomBytes(32).toString("hex"),
+    ...(dependencies.request ?? newPairingRequest()),
     kind: options.kind,
     name: z.string().trim().min(1).max(80).parse(options.name),
   };
@@ -139,7 +150,7 @@ export async function pairCloudDevice(
   // The gateway commits to its part of the comparison code before it learns this request's
   // secret, and reveals it afterwards. That order is what makes a six-digit code enough: a
   // substitute gateway cannot pick a nonce that reproduces the real gateway's code here.
-  const { challenge } = challengeSchema.parse(
+  const { challenge, companion: takesCompanion } = challengeSchema.parse(
     await json(candidate, `/devices/${discovery.method}/challenge`, {}, signal),
   );
   let code: string | undefined;
@@ -160,7 +171,14 @@ export async function pairCloudDevice(
     return result;
   };
   const evidence = deviceKey
-    ? enrollmentEvidence(value, deviceKey, candidate, discovery, challenge)
+    ? enrollmentEvidence(
+        value,
+        deviceKey,
+        candidate,
+        discovery,
+        challenge,
+        takesCompanion ? options.companion : undefined,
+      )
     : { challenge, requireApproval: true };
   let status = check(
     await json(
@@ -191,37 +209,63 @@ export async function pairCloudDevice(
   if (!status.pairingCode) throw new Error("Gateway approval did not include a pairing code");
   signal.throwIfAborted();
   check(status);
-  const paired = credentialSchema.parse(
-    await json(
-      candidate,
-      "/devices/pair",
-      {
-        pairingCode: status.pairingCode,
-        capabilities: {
-          ...(options.requireEncryptedStorage ? { requiresEncryptedStorage: true } : {}),
-          platform: options.kind,
-          suggestedName: value.name,
-          installId: value.requestId,
-          tls: { mode: "pinned-key-strict" },
+  const redeem = async (
+    kind: CloudDevicePairing["kind"],
+    pairingCode: string,
+    suggestedName: string,
+    installId: string,
+  ) => {
+    const paired = credentialSchema.parse(
+      await json(
+        candidate,
+        "/devices/pair",
+        {
+          pairingCode,
+          capabilities: {
+            ...(options.requireEncryptedStorage ? { requiresEncryptedStorage: true } : {}),
+            platform: kind,
+            suggestedName,
+            installId,
+            tls: { mode: "pinned-key-strict" },
+          },
         },
-      },
-      signal,
-    ),
-  );
-  if (paired.device.kind !== options.kind) throw new Error("Gateway paired the wrong device kind");
+        signal,
+      ),
+    );
+    if (paired.device.kind !== kind) throw new Error("Gateway paired the wrong device kind");
+    return { token: paired.token, deviceId: paired.device.id, kind, scopes: paired.scopes };
+  };
+  const paired = await redeem(options.kind, status.pairingCode, value.name, value.requestId);
+  // This device has joined either way. A collector that could not signs in on its own instead.
+  const collector =
+    options.companion && status.companionPairingCode
+      ? await redeem(
+          "collector",
+          status.companionPairingCode,
+          options.companion.name,
+          randomUUID(),
+        ).catch(() => undefined)
+      : undefined;
   const directCandidates = await discoverDirectCandidates(candidate, paired.token, signal, json);
-  return {
+  const gateway = {
     gatewayUrl,
     tlsSpkiFingerprint: tlsSpkiFingerprint(candidate.certificate),
     directCandidates,
     gatewayFingerprint: fingerprint,
     gatewayCertificate: candidate.certificate,
-    token: paired.token,
-    deviceId: paired.device.id,
-    kind: options.kind,
-    scopes: paired.scopes,
+  };
+  return {
+    ...gateway,
+    ...paired,
+    ...(collector ? { companion: { ...gateway, ...collector } } : {}),
   };
 }
+
+/** What names one pairing request; the secret stays with the device that made it. */
+export const newPairingRequest = (): { requestId: string; secret: string } => ({
+  requestId: randomUUID(),
+  secret: randomBytes(32).toString("hex"),
+});
 
 /** Signs for the key this device was shown, so a substituted certificate makes the real gateway refuse. */
 function enrollmentEvidence(
@@ -230,14 +274,16 @@ function enrollmentEvidence(
   candidate: GatewayBinding,
   discovery: { proof?: SignInProof },
   challenge: string,
+  companion: CloudDevicePairingOptions["companion"],
 ) {
+  const gatewaySpkiFingerprint = tlsSpkiFingerprint(candidate.certificate);
   const signature = signDeviceTranscript(
     deviceKey.privateKey,
     enrollmentSignatureTranscript({
       requestId: value.requestId,
       kind: value.kind,
       name: value.name,
-      gatewaySpkiFingerprint: tlsSpkiFingerprint(candidate.certificate),
+      gatewaySpkiFingerprint,
       challenge,
       devicePublicKey: deviceKey.publicKey,
     }),
@@ -245,7 +291,35 @@ function enrollmentEvidence(
   return {
     deviceKey: { publicKey: deviceKey.publicKey, challenge, signature },
     ...(discovery.proof ? { proof: discovery.proof } : {}),
+    ...(companion
+      ? {
+          companion: companionEvidence(companion, deviceKey, {
+            requestId: value.requestId,
+            gatewaySpkiFingerprint,
+            challenge,
+          }),
+        }
+      : {}),
     requireApproval: true,
+  };
+}
+
+function companionEvidence(
+  { name, deviceKey }: NonNullable<CloudDevicePairingOptions["companion"]>,
+  requester: DeviceKey,
+  request: { requestId: string; gatewaySpkiFingerprint: string; challenge: string },
+) {
+  const transcript = companionEnrollmentTranscript({
+    ...request,
+    devicePublicKey: requester.publicKey,
+    companionName: name,
+    companionPublicKey: deviceKey.publicKey,
+  });
+  return {
+    name,
+    publicKey: deviceKey.publicKey,
+    signature: signDeviceTranscript(deviceKey.privateKey, transcript),
+    endorsement: signDeviceTranscript(requester.privateKey, transcript),
   };
 }
 

@@ -89,6 +89,21 @@ extension PreviewMocks {
         ),
     ])
 
+    /// A computer that asks for its app and its collector at once.
+    static let pairingRequestCollectingComputer = PreviewPairingRequests(rows: [
+        GatewayPairingApprovalRequest(
+            requestId: "00000000-0000-4000-8000-000000000954",
+            kind: "cli",
+            name: "Studio desktop",
+            status: "pending",
+            verificationCode: "317 604",
+            expiresAt: (Date().timeIntervalSince1970 + 86400) * 1000,
+            signIn: "passkey",
+            canTrustSignIn: false,
+            companion: .init(kind: "collector", name: "Studio desktop")
+        ),
+    ])
+
     /// A laptop the owner removed before, back and asking again.
     static let pairingRequestRevoked = PreviewPairingRequests(rows: [
         GatewayPairingApprovalRequest(

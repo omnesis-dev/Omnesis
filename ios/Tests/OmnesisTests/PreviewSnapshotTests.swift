@@ -366,6 +366,8 @@ final class PreviewSnapshotTests: XCTestCase {
         )
         let revoked = await loaded(PreviewMocks.pairingRequestRevoked)
         snapshot(GatewayPairingApprovalView(client: nil, model: revoked), name: "pairing-requests-removed-before")
+        let collecting = await loaded(PreviewMocks.pairingRequestCollectingComputer)
+        snapshot(GatewayPairingApprovalView(client: nil, model: collecting), name: "pairing-requests-collecting-computer")
         let stepUp = await loaded(PreviewMocks.pairingRequestsNeedingStepUp)
         if let request = stepUp.requests.first {
             await stepUp.confirmAndApprove(request, client: PreviewMocks.pairingRequestsNeedingStepUp)

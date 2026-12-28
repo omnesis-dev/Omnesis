@@ -5,6 +5,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import {
   approvalDeviceTranscript,
+  companionEnrollmentTranscript,
   deviceSignatureSchema,
   devicePublicKeySchema,
   deviceKeyEvidenceSchema,
@@ -27,6 +28,20 @@ import { EnrollmentChallenges } from "./enrollment-challenges.js";
 import type { VerifiedSignIn } from "./gateway-sign-in-proof.js";
 import type { GatewayPasskeyCeremony } from "./gateway-account-link.js";
 
+/**
+ * The collector of the computer that asks to join, which its request may bring along so that one
+ * sign-in and one approval cover both. See docs/device-enrollment.md.
+ */
+export const companionRequestSchema = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    publicKey: devicePublicKeySchema,
+    signature: deviceSignatureSchema,
+    /** The requesting device's own signature over the same transcript. */
+    endorsement: deviceSignatureSchema,
+  })
+  .strict();
+
 export const googlePairingRequestSchema = z
   .object({
     requestId: z.string().uuid(),
@@ -39,9 +54,14 @@ export const googlePairingRequestSchema = z
     deviceKey: deviceKeyEvidenceSchema.optional(),
     proof: enrollmentProofSchema.optional(),
     requireApproval: z.boolean().optional(),
+    companion: companionRequestSchema.optional(),
   })
   .strict()
-  .refine((value) => !(value.challenge && value.deviceKey), "A request names one challenge");
+  .refine((value) => !(value.challenge && value.deviceKey), "A request names one challenge")
+  .refine(
+    (value) => !value.companion || (value.kind === "cli" && value.deviceKey),
+    "Only a computer with a device key brings a collector",
+  );
 export type GooglePairingRequest = z.infer<typeof googlePairingRequestSchema>;
 type RequestIdentity = Pick<GooglePairingRequest, "requestId" | "kind" | "name" | "secret">;
 export type EnrollmentPolicy = "automatic" | "ask";
@@ -174,6 +194,9 @@ interface Pending {
   pairingCode?: string;
   decision?: Promise<void>;
   devicePublicKey?: string;
+  /** The computer's collector, which joins or is refused with it. */
+  companion?: { name: string; devicePublicKey: string };
+  companionPairingCode?: string;
   signIn?: VerifiedSignIn;
   /** Decided once the request is held: approving may also pin `signIn`. */
   trustable?: boolean;
@@ -181,6 +204,8 @@ interface Pending {
   /** Its device key belongs to a device the owner revoked. */
   revokedDevice?: boolean;
 }
+const companionView = (row: Pending): { companion?: { kind: "collector"; name: string } } =>
+  row.companion ? { companion: { kind: "collector", name: row.companion.name } } : {};
 interface HeldProof {
   identityToken: string;
   proof?: SignInProof;
@@ -255,8 +280,12 @@ export class GooglePairingRequests {
    * Issues the one-use challenge every request answers. It commits this gateway to the nonce
    * behind the request's comparison code, and a device key signs it.
    */
-  issueChallenge(): { challenge: string; expiresAt: number } {
-    return this.challenges.issue();
+  issueChallenge(): { challenge: string; expiresAt: number; companion?: true } {
+    return {
+      ...this.challenges.issue(),
+      // Requests are strict, so a device sends a companion only to a gateway that says it takes one.
+      ...(this.options.enrollment ? { companion: true as const } : {}),
+    };
   }
 
   /**
@@ -298,6 +327,7 @@ export class GooglePairingRequests {
       createdAt: row.createdAt,
       expiresAt: row.expiresAt,
       ...(row.signIn ? { signIn: row.signIn.type } : {}),
+      ...companionView(row),
       ...(row.revokedDevice ? { revokedDevice: true as const } : {}),
       // A portal's request is approved only in the browser that made it.
       deviceKeyRequired: row.kind === "portal",
@@ -410,6 +440,7 @@ export class GooglePairingRequests {
       : this.challenges.take(value.deviceKey?.challenge ?? value.challenge ?? "");
     if (!codeNonce) throw new RelayError(409, "Enrollment challenge expired; start again");
     const devicePublicKey = this.checkDeviceKey(value);
+    const companion = this.checkCompanion(value);
     const held = this.held.get(value.requestId);
     this.held.delete(value.requestId);
     const identityToken = value.identityToken ?? held?.identityToken;
@@ -439,6 +470,7 @@ export class GooglePairingRequests {
       expiresAt: Date.now() + (this.options.ttlMs ?? 600_000),
       state: "verifying",
       ...(devicePublicKey ? { devicePublicKey } : {}),
+      ...(companion ? { companion } : {}),
     };
     this.requests.set(value.requestId, request);
     try {
@@ -464,15 +496,23 @@ export class GooglePairingRequests {
       // Revoking a device must stick: its key waits for a person, even with a trusted sign-in.
       // A check that fails counts as revoked.
       if (devicePublicKey && this.options.revokedDeviceKey)
-        request.revokedDevice = await Promise.resolve()
-          .then(() => this.options.revokedDeviceKey!(devicePublicKey))
-          .catch(() => true);
+        request.revokedDevice = (
+          await Promise.all(
+            [devicePublicKey, ...(companion ? [companion.devicePublicKey] : [])].map((key) =>
+              Promise.resolve()
+                .then(() => this.options.revokedDeviceKey!(key))
+                .catch(() => true),
+            ),
+          )
+        ).includes(true);
       if (request.expiresAt <= Date.now() || this.requests.get(value.requestId) !== request)
         throw new RelayError(404, "Pairing request expired");
       if (
         // Browser clients use the browser's HTTPS validation, rather than native certificate
         // pinning, and always require the owner's independent approval.
         value.kind !== "browser" &&
+        // A sign-in commits to the requesting device alone, so a person decides about two.
+        !companion &&
         !request.revokedDevice &&
         request.signIn?.trusted &&
         this.options.enrollment!.policy() === "automatic" &&
@@ -543,6 +583,27 @@ export class GooglePairingRequests {
     return value.deviceKey.publicKey;
   }
 
+  private checkCompanion(value: GooglePairingRequest): Pending["companion"] {
+    if (!value.companion) return undefined;
+    const { name, publicKey, signature, endorsement } = value.companion;
+    const deviceKey = value.deviceKey!;
+    const transcript = companionEnrollmentTranscript({
+      requestId: value.requestId,
+      gatewaySpkiFingerprint: this.options.enrollment!.spkiFingerprint()!,
+      challenge: deviceKey.challenge,
+      devicePublicKey: deviceKey.publicKey,
+      companionName: name,
+      companionPublicKey: publicKey,
+    });
+    if (
+      publicKey === deviceKey.publicKey ||
+      !verifyDeviceSignature(publicKey, transcript, signature) ||
+      !verifyDeviceSignature(deviceKey.publicKey, transcript, endorsement)
+    )
+      throw new RelayError(403, "The collector's signature does not match this request");
+    return { name, devicePublicKey: publicKey };
+  }
+
   /** The relay's or Google's word that this is the owner. It admits a request for a person to review. */
   private async admit(token: string | undefined, nonce: string): Promise<void> {
     if (!token) throw new RelayError(401, "Sign-in required");
@@ -554,24 +615,34 @@ export class GooglePairingRequests {
   private async approve(row: Pending): Promise<void> {
     row.state = "approving";
     try {
-      const result = await this.options.createPairing({
-        kind: row.kind,
-        name: row.name,
-        expiresAt: row.expiresAt,
-        ...(row.devicePublicKey
-          ? {
-              enrollment: {
-                method: row.approvedByPerson ? ("approved" as const) : ("automatic" as const),
-                ...(row.signIn ? { signIn: row.signIn.type, signInId: row.signIn.id } : {}),
-                devicePublicKey: row.devicePublicKey,
-              },
-            }
-          : {}),
-      });
+      const create = (kind: Pending["kind"], name: string, devicePublicKey: string | undefined) =>
+        this.options.createPairing({
+          kind,
+          name,
+          expiresAt: row.expiresAt,
+          ...(devicePublicKey
+            ? {
+                enrollment: {
+                  method: row.approvedByPerson ? ("approved" as const) : ("automatic" as const),
+                  ...(row.signIn ? { signIn: row.signIn.type, signInId: row.signIn.id } : {}),
+                  devicePublicKey,
+                },
+              }
+            : {}),
+        });
+      const result = await create(row.kind, row.name, row.devicePublicKey);
+      const companion =
+        row.companion &&
+        (await create("collector", row.companion.name, row.companion.devicePublicKey));
       if (row.expiresAt <= Date.now() || this.requests.get(row.requestId) !== row)
         throw new RelayError(404, "Pairing request expired");
       row.pairingCode = result.pairingCode;
-      row.expiresAt = Math.min(row.expiresAt, result.expiresAt);
+      if (companion) row.companionPairingCode = companion.pairingCode;
+      row.expiresAt = Math.min(
+        row.expiresAt,
+        result.expiresAt,
+        companion?.expiresAt ?? result.expiresAt,
+      );
       row.state = "approved";
     } catch (error) {
       row.state = "pending";
@@ -588,6 +659,7 @@ export class GooglePairingRequests {
     codeNonce: string;
     expiresAt: number;
     pairingCode?: string;
+    companionPairingCode?: string;
   } {
     this.prune();
     const row = this.requests.get(requestId);
@@ -600,6 +672,9 @@ export class GooglePairingRequests {
       codeNonce: row.codeNonce,
       expiresAt: row.expiresAt,
       ...(row.state === "approved" ? { pairingCode: row.pairingCode! } : {}),
+      ...(row.state === "approved" && row.companionPairingCode
+        ? { companionPairingCode: row.companionPairingCode }
+        : {}),
     };
   }
 
@@ -619,6 +694,7 @@ export class GooglePairingRequests {
     expiresAt: number;
     signIn?: "google" | "apple" | "passkey";
     signInEmail?: string;
+    companion?: { kind: "collector"; name: string };
     canTrustSignIn: boolean;
     rememberByDefault?: true;
     otherGoogleAccount?: true;
@@ -647,6 +723,7 @@ export class GooglePairingRequests {
           createdAt: row.createdAt,
           expiresAt: row.expiresAt,
           ...(signIn ? { signIn: signIn.type } : {}),
+          ...companionView(row),
           ...(signIn?.email ? { signInEmail: signIn.email } : {}),
           canTrustSignIn: row.trustable === true,
           ...(suggested ? { rememberByDefault: true as const } : {}),

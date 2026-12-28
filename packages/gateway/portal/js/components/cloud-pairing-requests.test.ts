@@ -54,6 +54,7 @@ type Row = typeof request & {
   rememberByDefault?: boolean;
   otherGoogleAccount?: boolean;
   revokedDevice?: boolean;
+  companion?: { kind: string; name: string };
   createdAt?: number;
 };
 async function show(value: Row = request, onDecision = vi.fn(), more: Record<string, unknown> = {}) {
@@ -422,6 +423,14 @@ test("when approving here needs the passkey, the button says so and no extra not
     false,
     undefined,
   );
+});
+
+test("a computer that brings its collector says so before the code", async () => {
+  await show({ ...request, companion: { kind: "collector", name: "Fictional laptop" } });
+  const words = "Approving also lets it collect sources from that computer.";
+  expect(norm(host.textContent)).toContain(words);
+  await show();
+  expect(norm(host.textContent)).not.toContain(words);
 });
 
 test("a request from a device the owner revoked says so before the code", async () => {

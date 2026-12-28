@@ -23,6 +23,14 @@ public struct GatewayPairingApprovalRequest: Decodable, Equatable, Identifiable,
     public var rememberByDefault: Bool?
     /// A Google account other than the one the gateway was connected with: never remembered here.
     public var otherGoogleAccount: Bool?
+    /// The collector on the same computer, which the one approval lets in as well.
+    public var companion: Companion?
+
+    public struct Companion: Decodable, Equatable, Sendable {
+        public let kind: String
+        public let name: String
+    }
+
     public var id: String {
         requestId
     }

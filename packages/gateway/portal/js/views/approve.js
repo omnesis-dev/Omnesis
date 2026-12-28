@@ -92,6 +92,7 @@ export function ApproveView({
                     request.revokedDevice &&
                     html`<p class="cloud-pairing-revoked">${t("content.approve.revokedWarning")}</p>`
                   }
+                  ${request.companion && html`<p>${t("access.pairingReq.alsoCollects")}</p>`}
                   <code class="cloud-pairing-code">${request.verificationCode}</code>
                   <p class="login-hint">${t("content.approve.codeHint")}</p>
                   ${

@@ -112,6 +112,7 @@ export const access = {
   "access.pairingReq.signIn.passkey": "已使用 passkey 登录",
   "access.pairingReq.wantsToConnect": "{name} 想要连接",
   "access.pairingReq.revokedBefore": "你之前移除过此设备。仅当它已回到你手中时才批准。",
+  "access.pairingReq.alsoCollects": "批准后，它还可以从那台计算机收集来源。",
   "access.pairingReq.showCodeQuestion": "{name} 显示的是此代码吗？",
   "access.pairingReq.otherGoogleAccount": "这不是你连接时使用的 Google 账户。",
   "access.pairingReq.rememberApple": "记住此 Apple 账户",
