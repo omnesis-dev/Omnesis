@@ -173,7 +173,7 @@ final class DesktopAskStateTests: XCTestCase {
         func shown(_ code: String, status: Int? = nil, provider: String? = nil, type: String? = nil) -> DesktopAnswerFailure {
             DesktopAnswerFailure(
                 code: code, message: "Fictional detail",
-                provider: AgentProviderFailureDetail(status: status, code: provider, type: type)
+                provider: AgentProviderFailureDetail(status: status, type: type, code: provider)
             )
         }
         for spent in [shown("http_api_error", status: 429, provider: "insufficient_quota"),

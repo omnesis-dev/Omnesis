@@ -32,6 +32,35 @@ final class PrivateSaveFileTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testAFailedSaveSaysWhatStoppedIt() throws {
+        func shown(_ url: URL) -> String {
+            do {
+                let file = try PrivateSaveFile(url: url)
+                file.discard()
+                return "saved"
+            } catch { return DesktopSaveProblem.sentence(error) }
+        }
+        let root = try directory()
+        let gone = root.appendingPathComponent("removed-disk/fixture.tar")
+        XCTAssertEqual(shown(gone), "The copy wasn’t saved. That place isn’t there any more. Its disk may have been disconnected.")
+        let taken = root.appendingPathComponent("taken.tar")
+        try Data("keep".utf8).write(to: taken)
+        XCTAssertEqual(shown(taken), "The copy wasn’t saved. A file with that name is already there. Choose another name.")
+        let locked = root.appendingPathComponent("locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o500])
+        XCTAssertEqual(
+            shown(locked.appendingPathComponent("fixture.tar")), "The copy wasn’t saved. Omnesis isn’t allowed to write to that place."
+        )
+
+        let full = "The copy wasn’t saved. There isn’t enough free space there."
+        XCTAssertEqual(DesktopSaveProblem.sentence(POSIXError(.ENOSPC)), full)
+        XCTAssertEqual(DesktopSaveProblem.sentence(CocoaError(.fileWriteOutOfSpace)), full)
+        let wrapped = CocoaError(.fileWriteUnknown, userInfo: [NSUnderlyingErrorKey: POSIXError(.ENOSPC) as NSError])
+        XCTAssertEqual(DesktopSaveProblem.sentence(wrapped), full)
+        let lost = URLError(.networkConnectionLost, userInfo: [NSUnderlyingErrorKey: POSIXError(.ENOENT) as NSError])
+        XCTAssertEqual(DesktopSaveProblem.sentence(lost), "The copy wasn’t saved. Try again.")
+    }
+
     func testReplacingPartialDoesNotAuthorizeDeletingReplacement() throws {
         let url = try directory().appendingPathComponent("fixture.tar")
         let file = try PrivateSaveFile(url: url)
