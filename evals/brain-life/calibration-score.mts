@@ -13,7 +13,7 @@ const point = z.strictObject({
   phrase: z.string(),
   quotes: z.array(z.number().int().positive()).max(16),
 });
-const assessment = z.strictObject({
+export const assessment = z.strictObject({
   id: z.string(),
   points: z.array(point),
   endorsed: z.array(z.number().int().positive()),

@@ -12,8 +12,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it, onTestFinished } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 import { runWriter, verifiedHistory } from "../../../brain-life/wiki-checkpoint.mts";
+import { supplementBatch } from "../../../brain-life/wiki-supplement.mts";
 import { editorBatch } from "../../../brain-life/wiki-editor.mts";
 import { apply, dates, snapshot, start, timelineLibrary } from "../../../brain-life/wiki-state.mts";
 import { database } from "../../../brain-life/replay.mts";
@@ -47,6 +48,100 @@ const first = () => {
   ]);
   return { written, batch: editorBatch(view, written, start, {}) };
 };
+it("recovers a rejected original without exposing the proposal, unrelated evidence or the future", () => {
+  const base = snapshot(start, day(3), records);
+  const written = publish(base, [claim("The rig supports three lanterns.", "r2")]);
+  const refused = claim("Leak the discarded draft.", "r1", "r2", "r5");
+  const batch = supplementBatch(base, written, start, {}, [refused, refused]);
+  expect(batch.checked).toBe(1);
+  expect(input(batch.prompt).pages[0].focus).toEqual(["r1"]);
+  expect(batch.prompt).not.toMatch(/discarded draft|r3|r4|r5/);
+  const extra = {
+    original: "r1",
+    also: ["r2"],
+    text: "Leo proposed a two-hour trial of the three-lantern rig.",
+  };
+  expect(() => batch.evaluate({ p1: [{ ...extra, also: ["r3"] }] })).toThrow();
+  expect(() => batch.evaluate({ p1: [{ ...extra, original: "r2" }] })).toThrow();
+  const result = batch.evaluate({ p1: [extra, extra] });
+  expect(result.stats).toMatchObject({ supplements: 1, rejected: 1, claims: 2 });
+  expect(result.library.claims[0]).toEqual(written.claims[0]);
+  expect(written.claims).toHaveLength(1);
+  for (const [n, adopted] of [
+    [4, false],
+    [5, true],
+    [6, false],
+  ]) {
+    const view = snapshot(written, day(n), records);
+    const next = publish(view, adopted ? [claim("Two hours are proposed.", "r1")] : []);
+    const advance = supplementBatch(view, next, result.library, result.review, []);
+    expect(advance.checked).toBe(0);
+    const { library: updated, stats } = advance.evaluate({});
+    expect(stats).toMatchObject({ withdrawn: Number(n === 6), removed: Number(adopted) });
+    expect(updated.claims.map((c) => c.text).includes(extra.text)).toBe(n === 4);
+    expect(updated.claims).toHaveLength(n === 6 ? 1 : 2);
+  }
+});
+
+it("withholds a prior repair when a new original changes its page without another refusal", () => {
+  const base = snapshot(start, day(3), records);
+  const written = publish(base, [claim("Three lanterns fit the rig.", "r2")]);
+  const prior = supplementBatch(base, written, start, {}, [claim("Refused text.", "r1")]).evaluate({
+    p1: [{ original: "r1", also: [], text: "The trial proposal is current." }],
+  });
+  const view = snapshot(written, day(5), records);
+  const changed = publish(view, [claim("The rehearsal moved.", "r5")]);
+  const next = supplementBatch(view, changed, prior.library, prior.review, []);
+  expect(next.checked).toBe(1);
+  expect(next.prompt).not.toContain("The trial proposal is current.");
+  expect(next.prompt).toContain("The rehearsal moved.");
+  expect(next.evaluate({ p1: [] }).library.claims.map((c) => c.text)).toEqual(
+    changed.claims.map((c) => c.text),
+  );
+  const elsewhere = publish(view, [
+    { ...claim("The rehearsal moved.", "r5"), page: "Hall bookings" },
+  ]);
+  const stable = supplementBatch(view, elsewhere, prior.library, prior.review, []);
+  expect(stable.checked).toBe(0);
+  expect(stable.evaluate({}).library.claims).toHaveLength(3);
+});
+
+it("rechecks every uncovered original across a partial adoption", () => {
+  const view = snapshot(start, day(3), records);
+  const written = publish(view, [claim("Three lanterns fit.", "r2")]);
+  const prior = supplementBatch(view, written, start, {}, [
+    claim("Rejected.", "r1", "r3"),
+  ]).evaluate({ p1: [{ original: "r1", also: ["r3"], text: "A trial and a plan are proposed." }] });
+  for (const adopted of [true, false]) {
+    const tomorrow = snapshot(written, day(5), records);
+    const next = publish(tomorrow, [
+      adopted ? claim("Trial proposed.", "r1") : claim("Rehearsal moved.", "r5"),
+    ]);
+    const repair = supplementBatch(tomorrow, next, prior.library, prior.review, []);
+    expect(input(repair.prompt).pages[0].focus).toEqual(adopted ? ["r3"] : ["r1", "r3"]);
+    expect(repair.evaluate({ p1: [] }).stats).toMatchObject({ withdrawn: 0, removed: 1 });
+  }
+});
+
+it("refuses a checkpoint that cannot review every affected page", () => {
+  const view = snapshot(start, day(3), records);
+  const pages = Array.from({ length: 13 }, (_, i) => ({
+    ...claim("Rig size.", "r2"),
+    page: "Subject " + i,
+  }));
+  const written = publish(view, pages);
+  const review = (count) =>
+    supplementBatch(
+      view,
+      written,
+      start,
+      {},
+      pages.slice(0, count).map((c) => ({ ...c, sources: ["r1"] })),
+    );
+  expect(review(12).checked).toBe(12);
+  expect(() => review(13)).toThrow(/budget/);
+});
+
 const choices = {
   c1: [
     part("Leo proposed a two-hour trial.", "r1"),
@@ -138,6 +233,43 @@ function answer(dir, raw) {
     flag: "wx",
   });
 }
+it("repairs only the uncovered citation from an independently verified failed replacement", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "supplement-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, "writer"),
+    dest = join(root, "additions");
+  const writer = (dir, prompt) => {
+    const { arrivals } = input(prompt);
+    const first = dir.endsWith("1");
+    answer(dir, {
+      review: Object.fromEntries(arrivals.map((r) => [r, "use"])),
+      write: [
+        {
+          ...claim(first ? "Accepted." : "Rejected proposal.", arrivals[0]),
+          replaces: first ? null : "c1",
+        },
+      ],
+    });
+  };
+  const repair = vi.fn((dir, prompt) => {
+    expect(prompt).not.toContain("Rejected proposal.");
+    const original = input(prompt).pages[0].focus[0];
+    answer(dir, { p1: [{ original, also: [], text: "Additional context." }] });
+  });
+  for (const n of ["1", "2"]) {
+    for (const mode of ["dry", "live"]) runWriter([mode, source, n, "paired"], writer);
+    for (const mode of ["dry", "live", "rescore"])
+      runWriter([mode, dest, n, "supplement", source], repair);
+  }
+  expect(repair).toHaveBeenCalledTimes(1);
+  expect(verifiedHistory(dest, 2)[1].claims.map((c) => c.text)).toEqual([
+    "Accepted.",
+    "Additional context.",
+  ]);
+  expect(verifiedHistory(source, 2)[1].claims.map((c) => c.text)).toEqual(["Accepted."]);
+  expect(() => verifiedHistory(dest, 2, "editor")).toThrow();
+});
+
 const read = (dir, name) => JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
 function run(variant = "paired", steps = 1) {
   const scratch = mkdtempSync(join(realpathSync(tmpdir()), "blind-wiki-"));

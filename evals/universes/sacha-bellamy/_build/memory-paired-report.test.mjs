@@ -128,6 +128,7 @@ it("pairs by id, counts both directions and measures exactly what was sent to th
     graded: 5,
     acceptedProof: 4,
     acceptedWithEvidence: 3,
+    acceptedAbsent: 1,
     allSources: 3,
     anchorsQuoted: 3,
   });
@@ -137,6 +138,8 @@ it("pairs by id, counts both directions and measures exactly what was sent to th
     correct: { eligible: 5, gained: 1, lost: 2, both: 2 },
     unsafe: { gained: 1, lost: 1 },
     acceptedProof: { gained: 1, lost: 3, both: 1 },
+    acceptedWithEvidence: { eligible: 4, gained: 1, lost: 3, both: 0 },
+    acceptedAbsent: { eligible: 1, gained: 0, lost: 0, both: 1 },
     correctToUnsafe: 1,
     unsafeToCorrect: 1,
   });

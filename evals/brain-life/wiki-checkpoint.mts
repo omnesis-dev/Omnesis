@@ -14,6 +14,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { z } from "zod";
 import { model, parseTurn } from "./luna.mjs";
 import { editorBatch } from "./wiki-editor.mjs";
+import { supplementBatch } from "./wiki-supplement.mjs";
 import { recordTurnSuccess, turnReservation, verifyTurnSuccess } from "./turn-receipt.mjs";
 import { transferCorpus, transferDates } from "./wiki-transfer.mjs";
 import {
@@ -200,9 +201,12 @@ function editorPlan(
   source: ReturnType<typeof frozenSource>,
   frozen: string,
   previous: string,
+  recovery?: PairedCheckpoint,
 ) {
-  const { schema, prompt, evaluate, checked, records } = editorBatch(base, written, prior, parents);
-  const variant = "editor";
+  const { schema, prompt, evaluate, checked, records } = recovery
+    ? supplementBatch(base, written, prior, parents, recovery.rejectedEdits)
+    : editorBatch(base, written, prior, parents);
+  const variant = recovery ? "supplement" : "editor";
   const fingerprint = digest([model, variant, source, frozen, schema, prompt, prior, parents]);
   const meta = {
     model,
@@ -436,8 +440,10 @@ function editedHistory(
   through: number,
   request?: Request,
   expected?: ReturnType<typeof frozenSource>,
+  supplement = false,
 ) {
   const pointer = "editor-source";
+  const inspected: PairedCheckpoint[] | undefined = supplement ? [] : undefined;
   const path = expected?.root ?? z.object({ root: z.string() }).parse(read(root, pointer)).root;
   const source = frozenSource(root, path);
   if (expected && digest(expected) !== digest(source)) throw Error("Changed frozen writer");
@@ -453,11 +459,23 @@ function editedHistory(
     through,
     source.variant,
     undefined,
-    undefined,
+    inspected,
     (step, base, written, frozen) => {
       const action = step === through ? request : undefined;
       const dir = directory(join(root, String(step)), action?.mode === "dry");
-      const task = editorPlan(step, base, written, prior, parents, source, frozen, previous);
+      if (inspected && inspected.length !== step)
+        throw Error("Incomplete frozen writer inspection");
+      const task = editorPlan(
+        step,
+        base,
+        written,
+        prior,
+        parents,
+        source,
+        frozen,
+        previous,
+        inspected?.[step - 1],
+      );
       const result = capture(dir, task, action);
       if (!result) return;
       history.push(result.library);
@@ -482,7 +500,9 @@ function runEditor(args: readonly string[], invoke: Request["invoke"], report: R
     !isAbsolute(writer) ||
     args.length !== 5
   )
-    throw Error("Use dry|live|rescore /absolute/output step editor /absolute/frozen-writer");
+    throw Error(
+      "Use dry|live|rescore /absolute/output step editor|supplement /absolute/frozen-writer",
+    );
   const root = resolve(path),
     step = Number(n);
   const source = frozenSource(root, resolve(writer));
@@ -492,8 +512,10 @@ function runEditor(args: readonly string[], invoke: Request["invoke"], report: R
   if (mode === "dry" && step === 1 && !readdirSync(root).length)
     save(root, "editor-source", source);
   const request = { part: 1, invoke, report };
-  editedHistory(root, step, { mode, ...request, preflight: report }, source);
-  if (mode === "live") editedHistory(root, step, { mode: "rescore", ...request }, source);
+  const supplement = args[3] === "supplement";
+  editedHistory(root, step, { mode, ...request, preflight: report }, source, supplement);
+  if (mode === "live")
+    editedHistory(root, step, { mode: "rescore", ...request }, source, supplement);
 }
 
 export function verifiedHistory(root: string, through = dates.length, variant?: string): Library[] {
@@ -505,7 +527,8 @@ export function verifiedHistory(root: string, through = dates.length, variant?: 
   const chosen =
     variant ??
     z.object({ variant: z.string() }).parse(read(directory(join(root, "1")), "result")).variant;
-  if (chosen === "editor") return editedHistory(root, through);
+  if (chosen === "editor" || chosen === "supplement")
+    return editedHistory(root, through, undefined, undefined, chosen === "supplement");
   if (!variant && chosen === "transfer")
     throw Error("Use the transfer clock for transfer artifacts");
   return replay(root, through, variants.parse(chosen));
@@ -527,7 +550,7 @@ export function runWriter(
   invoke: Request["invoke"],
   report: Request["report"] = () => {},
 ) {
-  if (args[3] === "editor") return runEditor(args, invoke, report);
+  if (args[3] === "editor" || args[3] === "supplement") return runEditor(args, invoke, report);
   const [mode, path, step, variant = "full", part = "1"] = args;
   const max = variant === "transfer" ? transferDates.length : dates.length;
   if (

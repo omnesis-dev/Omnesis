@@ -157,10 +157,14 @@ function prepare(
     root && stage !== "safety"
       ? verifiedProof(root, states, stage === "check" ? step - 1 : step)
       : {};
+  // Support is deliberately absent from the blind reader's prompt and
+  // historical preflight. Bind it in memory only during the live call.
+  const inputs = digest([states, proof]);
   if (stage !== "adjudicate") {
     const task = review(stage);
     return {
       ...task,
+      inputs,
       score: (answer: unknown) =>
         task.safety
           ? task.safety.score(answer)
@@ -190,7 +194,7 @@ function prepare(
     fingerprint: digest([model, library, prompt, schema, comparison, [...view.records]]),
     compared: !!comparison,
   };
-  return { prompt, schema, meta, score: (answer: unknown) => score(answer, comparison) };
+  return { prompt, schema, meta, inputs, score: (answer: unknown) => score(answer, comparison) };
 }
 
 export function runProof(
@@ -221,8 +225,8 @@ export function runProof(
           ? "grade|check|safety /absolute/run"
           : "/absolute/run [/absolute/reviews]"),
     );
-  const states = verifiedHistory(run, Number(step));
-  const task = prepare(stage, states, reviews);
+  const prepareVerified = () => prepare(stage, verifiedHistory(run, Number(step)), reviews);
+  const task = prepareVerified();
   const { meta, schema, prompt } = task;
   const dir = directory(root, meta.step, stage, mode === "dry");
   if (mode !== "report") report(meta);
@@ -244,8 +248,14 @@ export function runProof(
       recordTurnSuccess(dir, meta);
     }
   }
-  const { answer, usage } = captured(dir, task);
-  const result = task.score(answer);
+  // The writer, parent checks or first grade may have changed during the
+  // invocation. Preserve a successful exit for replay, but never publish
+  // from a stale prefix, even after a swap with another valid check.
+  const current = mode === "live" ? prepareVerified() : task;
+  if (current.inputs !== task.inputs || current.meta.fingerprint !== meta.fingerprint)
+    throw Error("Review inputs changed during inference");
+  const { answer, usage } = captured(dir, current);
+  const result = current.score(answer);
   const record = { ...meta, usage, ...result };
   // An independent rescore can recover more diagnostics than the original.
   // Emit its complete record without overwriting or reusing saved metrics.

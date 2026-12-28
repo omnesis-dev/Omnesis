@@ -1160,11 +1160,18 @@ it("permits replay and grading but refuses to resume a previous capture protocol
   const open = (mode) => journal(root, mode, [], probes);
   expect(open("live").report().protocol).toBe("owner-delivery-v1");
   const file = join(root, "dialogue.json");
-  const { protocol, capture, format, ...legacy } = readPrivate(file);
-  expect(format).toBe(4);
+  const { protocol, capture, format, runId, ...legacy } = readPrivate(file);
+  expect(format).toBe(5);
+  expect(runId).toHaveLength(36);
   expect(capture).toMatch(/^[0-9a-f]{64}$/);
   expect(open("existing").report().capture).toBe(capture);
-  writeFileSync(file, JSON.stringify({ format: 4, protocol, capture: "0".repeat(64), ...legacy }));
+  writeFileSync(
+    file,
+    JSON.stringify({ format: 5, protocol, runId, capture: "0".repeat(64), ...legacy }),
+  );
+  expect(() => open("live")).toThrow(/Incompatible/);
+  writeFileSync(file, JSON.stringify({ format: 4, protocol, capture, ...legacy }));
+  expect(open("existing").report().capture).toBe(capture);
   expect(() => open("live")).toThrow(/Incompatible/);
   writeFileSync(file, JSON.stringify({ format: 4, protocol, capture: "unknown", ...legacy }));
   expect(() => open("existing")).toThrow(/fingerprint/);

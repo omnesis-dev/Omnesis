@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   readdirSync,
@@ -125,11 +125,27 @@ export function readPrivate(path: string): unknown {
   }
 }
 
+type DialogueSplit = "dev" | "stream-transfer-dev";
+
 // Keep changes to the chat instructions, bridge, survey and citation tools
 // from being silently pooled across batches. This is a compatibility check,
 // not a reproducible build identifier. Run each arm from a frozen checkout.
-function captureFingerprint(repo: string) {
+function captureFingerprint(repo: string, split: DialogueSplit) {
   const files = [
+    // Preserve the static lane's historical fingerprint. The dated lane
+    // additionally depends on its cutoff, ingestion and selection policy.
+    ...(split === "stream-transfer-dev"
+      ? [
+          "evals/brain-life/dialogue-dated.mts",
+          "evals/brain-life/dialogue-dated-input.mts",
+          "evals/brain-life/dialogue.mts",
+          "evals/brain-life/gateway.mts",
+          "evals/brain-life/stream-replay.mts",
+        ]
+      : []),
+    "evals/brain-life/dialogue-run.mts",
+    "packages/gateway/src/agent/recall-guidance.ts",
+    "packages/agent/src/tool-result-text.ts",
     "evals/watch/codex.ts",
     "evals/brain-life/luna.mts",
     "evals/brain-life/dialogue-protocol.mts",
@@ -157,6 +173,7 @@ export function journal(
   requested: Mode | "existing",
   rows: unknown,
   questions: Array<{ id: string; question: string }>,
+  split: DialogueSplit = "dev",
 ) {
   root = resolve(root);
   const repo = resolve(import.meta.dirname, "../..");
@@ -185,30 +202,42 @@ export function journal(
     throw Error("Invalid question ids");
   const path = join(root, "dialogue.json");
   const saved =
-    requested === "existing"
+    requested === "existing" || existsSync(path)
       ? (readPrivate(path) as {
           mode: unknown;
           format?: number;
+          runId?: unknown;
           capture?: unknown;
         })
       : undefined;
   const mode = requested === "existing" ? saved?.mode : requested;
   if (mode !== "dry" && mode !== "live") throw Error("Bad run mode");
-  const format = saved?.format ?? 4;
+  const format = saved?.format ?? 5;
+  if (requested !== "existing" && format !== 5) throw Error("Incompatible dialogue run");
+  const runId = saved ? saved.runId : randomUUID();
+  if (
+    format === 5 &&
+    (typeof runId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(runId))
+  )
+    throw Error("Invalid dialogue identity");
+  if (split !== "dev" && format < 4) throw Error("Missing dated dialogue fingerprint");
   const protocol =
     format === 2 ? "separate-replies-v2" : format === 3 ? "cited-replies-v1" : "owner-delivery-v1";
-  const capture = saved ? saved.capture : captureFingerprint(repo);
-  if (format === 4 && (typeof capture !== "string" || !/^[0-9a-f]{64}$/.test(capture)))
+  const capture = requested === "existing" ? saved?.capture : captureFingerprint(repo, split);
+  if (format >= 4 && (typeof capture !== "string" || !/^[0-9a-f]{64}$/.test(capture)))
     throw Error("Invalid dialogue fingerprint");
-  if (format !== 2 && format !== 3 && format !== 4) throw Error("Incompatible dialogue run");
+  if (format !== 2 && format !== 3 && format !== 4 && format !== 5)
+    throw Error("Incompatible dialogue run");
   const manifest = {
     format,
     ...(format === 2 ? {} : { protocol }),
-    ...(format === 4 ? { capture } : {}),
+    ...(format >= 4 ? { capture } : {}),
+    ...(format === 5 ? { runId } : {}),
     mode,
     model: MODEL,
     maxRounds: MAX_ROUNDS,
-    split: "dev",
+    split,
     pool: digest(rows),
     questions: digest(questions),
     ids,
@@ -225,6 +254,23 @@ export function journal(
   };
   // Detect drift between capture, dry judging and paid judging. The
   // scratch directory is trusted, owner-private storage, not an identity.
+  const identity = format === 5 ? digest(manifest) : undefined;
+  function verifyMarker(id: string, round: number) {
+    const row = readPrivate(file(id, round === 1 ? "attempt" : "round-" + round)) as {
+      id: string;
+      round: number;
+      run?: string;
+      at: string;
+    };
+    if (
+      row.id !== id ||
+      row.round !== round ||
+      row.run !== identity ||
+      typeof row.at !== "string" ||
+      !Number.isFinite(Date.parse(row.at))
+    )
+      throw Error("Invalid round reservation");
+  }
   const seal = (result: Result) => digest([manifest, result]);
   const captured = (id: string) => {
     const { hash, ...result } = readPrivate(file(id, "result")) as Result & { hash: string };
@@ -236,10 +282,14 @@ export function journal(
       hash !== seal(result)
     )
       throw Error("Changed or foreign dialogue");
+    verifyMarker(id, 1);
     return result;
   };
   return {
+    identity,
+    verifyMarker,
     mode,
+    split,
     file,
     captured,
     select(selector: string, cap: number) {
@@ -259,6 +309,7 @@ export function journal(
         id,
         round,
         at: new Date().toISOString(),
+        run: identity,
       });
     },
     finish(result: Result) {
@@ -272,9 +323,14 @@ export function journal(
         if (existsSync(file(id, "result"))) {
           finished.push(captured(id));
         } else if (existsSync(file(id, "attempt"))) {
+          verifyMarker(id, 1);
           interrupted.push(id);
           reserved++;
-          for (let i = 2; i <= MAX_ROUNDS; i++) if (existsSync(file(id, "round-" + i))) reserved++;
+          for (let i = 2; i <= MAX_ROUNDS; i++)
+            if (existsSync(file(id, "round-" + i))) {
+              verifyMarker(id, i);
+              reserved++;
+            }
         }
       }
       const rounds = finished.flatMap((r) => r.rounds).filter((r) => r.started);
@@ -287,7 +343,7 @@ export function journal(
       return {
         mode,
         protocol,
-        capture: format === 4 ? capture : undefined,
+        capture: format >= 4 ? capture : undefined,
         available: ids.length,
         attempted: finished.length + interrupted.length,
         finished: scored.length,

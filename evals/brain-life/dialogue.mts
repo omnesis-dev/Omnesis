@@ -15,13 +15,17 @@ import {
 } from "./dialogue-run.mjs";
 import { score } from "./dialogue-trace.mjs";
 
-async function main() {
-  const { mode, root, selector, guard, cap } = settings(process.argv.slice(2), process.env);
-  const { rows, probes } = snapshot();
-  const log = journal(root, mode, rows, probes);
+export async function captureDialogues(
+  { mode, selector, guard, cap }: ReturnType<typeof settings>,
+  log: ReturnType<typeof journal>,
+  probes: ReturnType<typeof snapshot>["probes"],
+  rowsFor: (id: string) => ReturnType<typeof snapshot>["rows"],
+) {
+  if (mode !== log.mode || (mode === "live") !== !!guard) throw Error("Incompatible capture mode");
   const ids = log.select(selector, cap);
   if (ids.length)
     await withModel(guard, async (run, check, signal) => {
+      if (mode === "live" && !check) throw Error("Missing quota guard");
       for (const id of ids) {
         signal.throwIfAborted();
         const { question, kind, gold } = probes.find((p) => p.id === id)!;
@@ -32,7 +36,7 @@ async function main() {
         let phase = "initialization";
         try {
           const { trace, chatMs } = await runConversation(
-            rows,
+            rowsFor(id),
             question,
             session,
             signal,
@@ -69,7 +73,12 @@ async function main() {
         if (record.failure) break;
       }
     });
-  process.stdout.write(JSON.stringify(log.report(), null, 2) + "\n");
 }
 
-await main();
+if (import.meta.main) {
+  const options = settings(process.argv.slice(2), process.env);
+  const { rows, probes } = snapshot();
+  const log = journal(options.root, options.mode, rows, probes);
+  await captureDialogues(options, log, probes, () => rows);
+  process.stdout.write(JSON.stringify(log.report(), null, 2) + "\n");
+}

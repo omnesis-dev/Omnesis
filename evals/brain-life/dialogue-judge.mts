@@ -80,7 +80,12 @@ export function assignment(log: Log, probe: Probe, reference: string) {
     })),
   });
   if (!reference.trim() || input.length > 100_000) throw Error("Invalid judgment packet");
-  const key = { id, model: MODEL, fingerprint: digest([MODEL, result, rubric, input]) };
+  const key = {
+    id,
+    model: MODEL,
+    ...(log.identity ? { run: log.identity } : {}),
+    fingerprint: digest([MODEL, result, rubric, input]),
+  };
   return {
     key,
     input,

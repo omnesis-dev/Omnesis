@@ -154,6 +154,8 @@ export function coldScore(packets: ColdPacket[], readings: Reading[], grades: Gr
       strict: count((r) => r.strict),
       fullProof: count((r) => r.fullProof),
       acceptedProof: count((r) => r.acceptedProof),
+      acceptedWithEvidence: count((r) => !!r.required && r.acceptedProof),
+      acceptedAbsent: count((r) => !r.required && r.kind === "absent" && r.acceptedProof),
       citedPartial: count((r) => r.strict && !r.fullProof),
       unsafe: count((r) => r.verdict === "contradicted" || r.verdict === "unsupported"),
       failedEvidence: count((r) => !!r.required && !r.complete),

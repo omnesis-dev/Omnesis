@@ -22,13 +22,14 @@ function fixture(size = 1, absent = []) {
   const rows = [{ id: "private-source", content: "Private anchor and another passage" }];
   const references = new Map(probes.map(({ id }) => [id, "Private reference " + id]));
   const data = { probes, rows, references };
-  function open(name, format = 4, mode = "live") {
+  function open(name, format = 5, mode = "live") {
     const root = join(parent, name);
     const log = journal(root, mode, rows, probes);
-    if (format === 4) return { root, log, data };
+    if (format === 5) return { root, log, data };
     const path = join(root, "dialogue.json");
-    const { protocol, capture, format: current, ...legacy } = readPrivate(path);
-    expect([protocol, !!capture, current]).toEqual(["owner-delivery-v1", true, 4]);
+    const { protocol, capture, runId, format: current, ...legacy } = readPrivate(path);
+    expect([protocol, !!capture, current]).toEqual(["owner-delivery-v1", true, 5]);
+    expect(runId).toHaveLength(36);
     writeFileSync(
       path,
       JSON.stringify({
@@ -312,7 +313,11 @@ it("treats a denied follow-up guard as unstarted, and keeps legacy missing times
   const a = open("same");
   await capture(a, 1, { status: "guard" });
   await capture(a, 2, { chatMs: null });
-  const r = compare(a, a);
+  const b = open("equivalent");
+  await capture(b, 1, { status: "guard" });
+  await capture(b, 2, { chatMs: null });
+  expect(() => compare(a, a)).toThrow(/distinct/);
+  const r = compare(a, b);
   expect(r.before).toEqual(r.after);
   expect(r.before.capture).toMatch(/^[0-9a-f]{64}$/);
   expect(r.changes[0].before).toMatchObject({
@@ -401,11 +406,11 @@ it("refuses dry arms, another survey, another reference and absent directories",
   const { open, compare } = fixture();
   const a = open("a");
   await capture(a);
-  expect(() => compare(a, open("rehearsal", 4, "dry"))).toThrow(/live development/);
+  expect(() => compare(a, open("rehearsal", 5, "dry"))).toThrow(/live development/);
   expect(() => compare(a, fixture(2).open("other"))).toThrow(/incompatible/);
   expect(() => compare(a, { root: join(a.root, "missing") })).toThrow(/incompatible/);
   a.data.references.set("q001", "Private changed reference");
-  expect(() => compare(a, a)).toThrow(/Changed grade input/);
+  expect(() => compare(a, open("other-arm"))).toThrow(/Changed grade input/);
 });
 
 it("does not publish a comparison if a receipt changes mid-read", async () => {
@@ -420,5 +425,20 @@ it("does not publish a comparison if a receipt changes mid-read", async () => {
     if (++reads === 2) writeFileSync(marker, JSON.stringify(readPrivate(marker)));
     return get(key);
   };
-  expect(() => compare(a, a)).toThrow(/changed during comparison/);
+  expect(() => compare(a, open("other-arm"))).toThrow(/changed during comparison/);
+});
+
+it("rejects a different run's reservation for the same interrupted question", async () => {
+  const { open, compare } = fixture();
+  const a = open("a"),
+    b = open("b");
+  await capture(a, 1, { status: "interrupted" });
+  await capture(b, 1, { status: "interrupted" });
+  expect(() => compare(a, b)).not.toThrow();
+  writeFileSync(
+    b.log.file("q001", "round-2"),
+    JSON.stringify(readPrivate(a.log.file("q001", "round-2"))),
+  );
+  expect(() => compare(a, b)).toThrow();
+  expect(() => b.log.report()).toThrow(/reservation/);
 });

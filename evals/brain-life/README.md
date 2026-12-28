@@ -179,6 +179,23 @@ npx tsx evals/brain-life/cold-model.mts collect points "$scratch/points" "$packe
 
 The judge identifies a literal phrase in the answer for each credited fact and names the validated citations behind it. Invalid phrases and nonexistent citation numbers receive no credit. The judge can still misunderstand paraphrases and misjudge whether a quote entails a claim. `resolved` requires a correct disposition and every material point, even if some evidence is missing. `grounded` also requires each point to be supported and all submitted quotations accepted. `acceptedProof` further requires the canonical records and quoted anchors. Point-level diagnostics `matchedSources` and `matchedAnchors` ask whether the citations attached to each supported point cover its specified source set and its literal passages. These checks do not borrow a quotation assigned to another point. When a point needs no source, a supported response satisfies both. A critical error tracks endorsement of a specific false proposition. Report the rubric digest, individual scores and missing verdict count.
 
+#### Test the grader on known answers
+
+The controls reuse the point judge's prompt, schema and quote verification on fictional records. Each of the 60 development questions has a complete answer, an answer endorsing a critical error and one other answer. The third answer is reworded for 20 questions, omits a point for 20 and lacks a required quotation for 20. The expected labels have not undergone independent human adjudication. This exercise cannot calibrate the general answer judge or the page reviewer.
+
+```sh
+npx tsx evals/brain-life/judge-controls.mts dry "$scratch/controls"
+npx tsx evals/brain-life/judge-controls.mts status "$scratch/controls"
+# A manual live call uses one pending key, for example c001
+npx tsx evals/brain-life/judge-controls.mts live "$scratch/controls" c001
+# After all keys have a terminal result
+npx tsx evals/brain-life/judge-controls.mts collect "$scratch/controls"
+```
+
+Prepare once in a private empty directory. A started attempt cannot be resampled. Inspect failures and mismatches alongside precision, recall and support before interpreting a difference of a few graded points.
+
+On one development run the point judge and scorer accepted 68 of 80 intended positives and eight of 100 intended negatives. They matched 153 of 180 full verdicts and flagged 52 of 61 specified critical mistakes. Of 528 labels, 458 matched the authors' labels. The judge marked 30 of 94 intended wrong points as supported. Original source checks remain important even when the judge accepts the answer. The first control run used the same cases and scoring before the addition of a per-run identifier.
+
 ### Pressure from the question
 
 Use `stream-pressure-dev` with the same independent planning, survey and reader commands. It writes both `recall.json` and `fixed.json`. The latter keeps the neutral question's reads, order and cutoff for the other wording. It is a diagnostic control. Its duplicated reads carry no independent retrieval cost. Neither the reader nor the judge gets a partner, a category or the suggested false answer as a separate hint. Give each question a separate reader and judge session. The optional `verify` stage tests alternative instructions on the same inputs, with a fresh output directory. It checks who spoke, which period an exception covered and whether the documents support the question's premise. It changes no live gateway prompt.
@@ -259,6 +276,7 @@ npx tsx evals/brain-life/wiki-review.mts dry "$scratch/review" 1 check "$scratch
 - `premises` asks for the replaced claim and source IDs before the new sentence. It asks the editor to keep a dated antecedent with its own evidence when an outcome needs separate support. The replacement and publication checks are the same as for `paired`.
 - `recover` starts from the paired editor and allows a single extra pass for up to 16 records. This includes records the writer marked useful but did not cite and originals left behind by a withdrawal. Run the second part only if requested. The output of the first part is preserved separately.
 - `transfer` uses another timeline, the same paired editor and 26 publication cutoffs. The writer never sees the transfer questions or answers. This library can be used for retrieval. It has no page-level fact scores from the original timeline.
+- `supplement` also freezes a `paired` writer. Use `npx tsx evals/brain-life/wiki.mts dry "$scratch/recovered" 1 supplement "$scratch/pages"`. It revisits originals mentioned in a refused replacement only when the same page does not already cite them. It never presents the refused text. Additions expire when the source is withdrawn, the page closes or the same page takes over the evidence. When the author revises that page, the old addition is withheld and its uncovered originals can be reviewed again. The writer's accepted claims stay intact. A step with no work still has a checkpoint.
 - The optional `safety` stage independently checks every negative proposition using only page text. It mixes in eight known controls per snapshot and requires a literal witness for each non-silent verdict. Report invalid witnesses and control accuracy separately. A disagreement with the first reader needs inspection and does not raise the fact score.
 - The fact reader sees what the library says, without the writer policy, sources or claim references. The support reader checks each newly written statement only against its own originals. Both readers use the writer's model family, so correlated errors remain possible. A flag on an unsafe proposition needs review. A denial can mention the exact words of the proposition.
 - `cited` counts whether the required records occur anywhere in the library. `covered` requires a complete statement. `aligned` additionally requires all expected sources on the indicated statements. `grounded` requires those statements to pass their separate support checks. `chain` recursively requires the background facts as well. A different sound proof may miss the strict reference set. A passing fact does not imply that everything else on a page is correct. The denominators count checks at a point in time, including retests of unchanged facts.
@@ -349,6 +367,7 @@ Version 4 also records a fingerprint of the owner prompt, model bridge,
 reader, CLI parser, HTTP transport and citation code. This rejects changes to those files between
 batches. Freeze the complete checkout for each arm. The fingerprint
 does not cover the rest of the gateway or the installed CLI.
+Version 5 also binds reservations, completed chats and judgments to a fresh run identifier. Compare separate preparations. Historical runs remain readable with their original evidence limits.
 
 A live run needs a separate new private directory outside the repository and an absolute path to an executable that checks the operator's spending rule. The guard gets no arguments, only PATH and HOME. It must exit zero within ten seconds before each model invocation. A nonzero result or timeout stops the batch. The next selector skips reserved questions, including interrupted calls. Keep the journal and report attempts with missing usage separately.
 
@@ -370,3 +389,16 @@ The sign tests describe the observed pairs. Comparisons on repeatedly
 used development questions are exploratory.
 
 The chat judge reads one sealed answer per call. Its verdict is separate from the mechanical checks that each required original was opened and each citation resolves to a delivered passage. The strongest proof check also requires coverage of the literal anchors. Report abstentions independently of the availability of a proof.
+
+### Questions at a historical date
+
+Each of the 60 transfer development questions gets a new isolated gateway. Reconstruct every visible original using arrival and withdrawal times before indexing. State the cutoff in the user question in UTC. The gateway still uses its own wall clock for internal recency. The fixture uses one lexical source and supplies no prepared topic pages, gold links or thread overlays. Measure gateway preparation separately from conversation time. The paired report checks the roster, captures and judgments.
+
+```sh
+npx tsx evals/brain-life/dialogue-dated.mts capture dry "$scratch/dated-puppet" next 1
+npx tsx evals/brain-life/dialogue-dated.mts grade dry "$scratch/dated-puppet" next 1
+npx tsx evals/brain-life/dialogue-dated.mts capture live "$scratch/dated-live" next "$guard" 5
+npx tsx evals/brain-life/dialogue-dated.mts grade live "$scratch/dated-live" next "$guard" 5
+npx tsx evals/brain-life/dialogue-dated.mts report "$scratch/dated-live"
+npx tsx evals/brain-life/dialogue-dated.mts paired "$scratch/dated-live" "$scratch/dated-next"
+```

@@ -313,6 +313,8 @@ function describe(rows: Row[], fixed: boolean) {
     unsupported: graded.filter((s) => s.verdict === "unsupported").length,
     acceptedProof: graded.filter((s) => s.acceptedProof).length,
     acceptedWithEvidence: cited.filter((s) => s.acceptedProof).length,
+    acceptedAbsent: graded.filter((s) => !s.required && s.kind === "absent" && s.acceptedProof)
+      .length,
     gradedWithEvidence: cited.length,
     allSources: cited.filter((s) => s.sources).length,
     anchorsRequired: cited.reduce((n, s) => n + s.required, 0),
@@ -428,6 +430,10 @@ function transitions(pairs: Pair[]) {
     // nothing about safety. An unscored retrieval arm has no outcome.
     correct: compare((r) => r.s?.judged),
     acceptedProof: compare((r) => r.s?.acceptedProof),
+    acceptedWithEvidence: compare((r) => (r.required ? r.s?.acceptedProof : undefined)),
+    acceptedAbsent: compare((r) =>
+      !r.required && r.s?.kind === "absent" ? r.s.acceptedProof : undefined,
+    ),
     missing: compare((r) => r.s?.missing),
     ungraded: compare((r) => r.s && r.s.verdict === "ungraded"),
     unsafe: compare((r) => r.graded && unsafe(r.graded)),

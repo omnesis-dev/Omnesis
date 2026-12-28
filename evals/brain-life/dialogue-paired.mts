@@ -9,8 +9,13 @@ import { MAX_ROUNDS, MODEL } from "./dialogue-protocol.mjs";
 import { deliveredCitedAnswer, digest, journal, readPrivate, snapshot } from "./dialogue-run.mjs";
 import { questions } from "./stream-replay.mjs";
 
-type Survey = ReturnType<typeof snapshot> & { references: Map<string, string> };
 type Log = ReturnType<typeof journal>;
+type Survey = {
+  split?: Log["split"];
+  rows: unknown;
+  probes: ReturnType<typeof snapshot>["probes"];
+  references: ReadonlyMap<string, string>;
+};
 type Item = ReturnType<typeof assignment>;
 
 function development(): Survey {
@@ -69,8 +74,11 @@ function judgment(log: Log, id: string, item: Item | undefined, has: (suffix: st
   return report;
 }
 
-function arm(root: string, log: Log, { probes, references }: Survey) {
-  check(log.mode === "live", "Expected live development captures");
+function arm(
+  root: string,
+  log: Log,
+  { probes, references }: Pick<Survey, "probes" | "references">,
+) {
   const unused = new Set(readdirSync(root));
   unused.delete("dialogue.json");
   const items: Item[] = [];
@@ -81,16 +89,9 @@ function arm(root: string, log: Log, { probes, references }: Survey) {
     for (let n = 1; n <= MAX_ROUNDS; n++) {
       const suffix = n === 1 ? "attempt" : "round-" + n;
       if (!has(suffix)) continue;
-      const marker = readPrivate(log.file(id, suffix)) as { id: string; round: number; at: string };
+      log.verifyMarker(id, n);
       reserved++;
-      check(
-        reserved === n &&
-          marker.id === id &&
-          marker.round === n &&
-          typeof marker.at === "string" &&
-          Number.isFinite(Date.parse(marker.at)),
-        "Invalid round reservation",
-      );
+      check(reserved === n, "Invalid round reservation");
     }
     const result = has("result") ? log.captured(id) : undefined;
     const started = result?.rounds.filter((r) => r.started) ?? [];
@@ -122,6 +123,7 @@ function arm(root: string, log: Log, { probes, references }: Survey) {
       result && !result.failure ? assignment(log, probe, references.get(id)!) : undefined;
     if (item) items.push(item);
     const g = judgment(log, id, item, has);
+    check(log.mode === "live" || !g.calls, "Unexpected judgment of a puppet chat");
     const state = !reserved
       ? "unattempted"
       : !result
@@ -204,8 +206,19 @@ function arm(root: string, log: Log, { probes, references }: Survey) {
 type Row = ReturnType<typeof arm>["cases"][number];
 type Pair = { before: Row; after: Row };
 
-// Two-sided exact sign test on discordant pairs. There are 100 development
-// questions. Repeated episodes and repeated comparisons limit inference.
+export function verifiedDialogue(
+  root: string,
+  log: Log,
+  data: Pick<Survey, "probes" | "references">,
+) {
+  const before = inventory(root);
+  const report = arm(root, log, data);
+  check(inventory(root) === before, "Dialogue changed during report");
+  return report;
+}
+
+// Two-sided exact sign test on discordant pairs. Repeated episodes and
+// repeated comparisons limit inference.
 function sign(positive: number, negative: number) {
   const n = positive + negative;
   if (!n) return null;
@@ -334,17 +347,27 @@ export function pairedDialogue(args: readonly string[], survey?: Survey) {
   try {
     check(args.length === 2, "Expected two private development dialogue directories");
     const data = survey ?? development();
+    const split = data.split ?? "dev";
+    const id = split === "dev" ? /^q\d{3}$/ : /^[a-f0-9]{14}$/;
     check(
       data.probes.every(
         (p) =>
-          /^q\d{3}$/.test(p.id) &&
+          id.test(p.id) &&
           !!p.gold.length === (p.kind !== "absent") &&
           data.references.get(p.id)?.trim(),
       ),
       "Invalid development survey",
     );
     const roots = args.map((root) => resolve(root));
-    const logs = roots.map((root) => journal(root, "existing", data.rows, data.probes));
+    const logs = roots.map((root) => journal(root, "existing", data.rows, data.probes, split));
+    check(
+      logs.every((log) => log.mode === "live"),
+      "Expected live development captures",
+    );
+    check(
+      roots[0] !== roots[1] && (!logs[0]!.identity || logs[0]!.identity !== logs[1]!.identity),
+      "Expected two distinct dialogue runs",
+    );
     const first = roots.map(inventory);
     const left = arm(roots[0]!, logs[0]!, data),
       right = arm(roots[1]!, logs[1]!, data);
@@ -360,7 +383,7 @@ export function pairedDialogue(args: readonly string[], survey?: Survey) {
       onlyAfter = right.summary.chat.attempted - pairs.length;
     return {
       format: 1,
-      split: "dev",
+      split,
       model: MODEL,
       method: {
         denominator:

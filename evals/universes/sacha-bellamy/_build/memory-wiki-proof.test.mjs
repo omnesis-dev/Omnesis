@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
@@ -117,6 +117,61 @@ it("rejects altered evidence after preflight on both review and comparison paths
   writeFileSync(join(reviews, "1/check/answer.json"), JSON.stringify({ c1: "overstated" }));
   expect(() => run(review(1, "grade"), "rescore")).toThrow(/Mismatched/);
   expect(() => runProof("adjudicate", ["live", ...audit], capture)).toThrow(/Mismatched/);
+  expect(capture).toHaveBeenCalledTimes(2);
+});
+
+it.each(["writer", "check", "grade"])(
+  "revalidates the %s after a successful review call before publishing, without retrying",
+  (source) => {
+    const { review, audit, reviews, run, capture } = setup();
+    const compare = source === "grade";
+    const kind = compare ? "adjudicate" : "review";
+    if (compare) run(review(1, "grade"));
+    const args = compare ? audit : review(1, "grade");
+    const path =
+      source === "writer"
+        ? join(args[3], "1/result.json")
+        : join(reviews, "1", source, "answer.json");
+    const result = join(args[0], "1", compare ? "adjudicate" : "grade", "result.json");
+    const original = readFileSync(path);
+    run(args, "dry");
+    expect(() =>
+      runProof(kind, ["live", ...args], (dir, prompt) => {
+        capture(dir, prompt);
+        writeFileSync(path, source === "writer" ? JSON.stringify({ variant: "full" }) : "{}");
+      }),
+    ).toThrow(/Stale writer result|Mismatched/);
+    expect(existsSync(result)).toBe(false);
+    writeFileSync(path, original);
+    expect(() => runProof(kind, ["live", ...args], capture)).toThrow(/reserved/);
+    run(args, "rescore");
+    expect(existsSync(result)).toBe(true);
+    expect(capture).toHaveBeenCalledTimes(compare ? 3 : 2);
+  },
+);
+
+it("rejects a valid replacement support verdict even when the blind grade prompt stays identical", () => {
+  const { root, review, reviews, run, capture } = setup();
+  const args = review(1, "grade");
+  const alternative = join(root, "alternative");
+  for (const mode of ["dry", "live"])
+    runProof("review", [mode, alternative, "1", "check", args[3]], (dir) =>
+      turn(dir, { c1: "overstated" }),
+    );
+  const original = join(reviews, "1/check");
+  const backup = join(root, "original");
+  run(args, "dry");
+  expect(() =>
+    runProof("review", ["live", ...args], (dir, prompt) => {
+      capture(dir, prompt);
+      renameSync(original, backup);
+      renameSync(join(alternative, "1/check"), original);
+    }),
+  ).toThrow(/inputs changed/);
+  expect(existsSync(join(reviews, "1/grade/result.json"))).toBe(false);
+  renameSync(original, join(alternative, "1/check"));
+  renameSync(backup, original);
+  expect(run(args, "rescore")).toMatchObject({ checked: 1 });
   expect(capture).toHaveBeenCalledTimes(2);
 });
 
