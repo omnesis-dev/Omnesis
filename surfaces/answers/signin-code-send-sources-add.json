@@ -1,0 +1,9 @@
+{
+  "journeys": ["sources/add"],
+  "notNeeded": {
+    "portal": "The portal already shows that the code is being sent, whether the browser extension or the paste box brought it (auth-flow.js).",
+    "android": "Android already replaces the page with a spinner and Code submitted while the code is sent (SignInSteps.kt).",
+    "macos": "The Mac app keeps its spinner until the sign-in has moved on (SourceSetupView.swift).",
+    "linux-windows": "The shared application already shows Finishing the sign-in while the code is sent (sign-in.ts)."
+  }
+}

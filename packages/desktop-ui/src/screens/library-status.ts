@@ -9,8 +9,6 @@ export interface Readiness {
   readonly state: "checking" | "ready" | "attention";
   /** What the owner has to put right first, as a sentence without its full stop. */
   readonly title?: string | undefined;
-  /** The owner may live with it, so its reminder can be turned off. */
-  readonly optional?: boolean | undefined;
 }
 
 /** The library's state in two or three words. */
@@ -19,6 +17,13 @@ export interface LibraryStatus {
   readonly label: string;
   /** What the owner has to do, when the library waits for that. */
   readonly attention?: string | undefined;
+}
+
+/** Whose library this is, when another computer with a name keeps it. */
+export function remoteLibrary({ session: { state } }: App): string | undefined {
+  return state?.mode === "joined" && state.homeName
+    ? `Remote library · ${state.homeName}`
+    : undefined;
 }
 
 export function libraryStatus(app: App): LibraryStatus {

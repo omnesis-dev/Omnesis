@@ -93,6 +93,8 @@ public enum SymbolName
     Code,
     [JsonStringEnumMemberName("collection")]
     Collection,
+    [JsonStringEnumMemberName("compose")]
+    Compose,
     [JsonStringEnumMemberName("computer")]
     Computer,
     [JsonStringEnumMemberName("connection")]
@@ -135,10 +137,14 @@ public enum SymbolName
     Hourglass,
     [JsonStringEnumMemberName("image")]
     Image,
+    [JsonStringEnumMemberName("inbox")]
+    Inbox,
     [JsonStringEnumMemberName("info")]
     Info,
     [JsonStringEnumMemberName("key")]
     Key,
+    [JsonStringEnumMemberName("laptop")]
+    Laptop,
     [JsonStringEnumMemberName("library")]
     Library,
     [JsonStringEnumMemberName("link")]
@@ -169,6 +175,8 @@ public enum SymbolName
     Notification,
     [JsonStringEnumMemberName("off")]
     Off,
+    [JsonStringEnumMemberName("offline")]
+    Offline,
     [JsonStringEnumMemberName("pause")]
     Pause,
     [JsonStringEnumMemberName("people")]
@@ -439,6 +447,8 @@ public enum TabStyle
     Tabs,
     [JsonStringEnumMemberName("segments")]
     Segments,
+    [JsonStringEnumMemberName("places")]
+    Places,
 }
 
 public sealed record Span
@@ -468,6 +478,17 @@ public sealed record Option
     public string? Badge { get; init; }
     /// <summary>Choosing it leads to a loss: its title is in the danger colour while it is chosen.</summary>
     public bool? Destructive { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<RadioStyle>))]
+public enum RadioStyle
+{
+    [JsonStringEnumMemberName("rows")]
+    Rows,
+    [JsonStringEnumMemberName("cards")]
+    Cards,
+    [JsonStringEnumMemberName("plain")]
+    Plain,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<TextInput>))]
@@ -560,6 +581,8 @@ public enum ButtonStyle
     Suggested,
     [JsonStringEnumMemberName("destructive")]
     Destructive,
+    [JsonStringEnumMemberName("removal")]
+    Removal,
     [JsonStringEnumMemberName("flat")]
     Flat,
     [JsonStringEnumMemberName("link")]
@@ -621,6 +644,14 @@ public enum SkeletonShape
     Image,
 }
 
+public sealed record Fact
+{
+    public required string Label { get; init; }
+    public required string Value { get; init; }
+    /// <summary>Draw the sign of this state before the value.</summary>
+    public StatusKind? Status { get; init; }
+}
+
 public sealed record Column
 {
     public required string Id { get; init; }
@@ -645,6 +676,8 @@ public sealed record DataRow
 public sealed record Cell
 {
     public string? Text { get; init; }
+    /// <summary>The text names the record.</summary>
+    public bool? Strong { get; init; }
     public string? Detail { get; init; }
     public Icon? Icon { get; init; }
     public Status? Status { get; init; }

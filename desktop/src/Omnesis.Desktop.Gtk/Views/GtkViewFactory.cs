@@ -94,6 +94,8 @@ internal sealed class GtkViewFactory(Kit kit, Tray tray) : INodeViewFactory
 
     public INodeView<QrProps> Qr() => new QrView();
 
+    public INodeView<FactsProps> Facts() => new FactsView();
+
     public INodeView<TableProps> Table(TableEvents events) => new TableView(events, kit);
 
     public INodeView<TimelineProps> Timeline() => new TimelineView(kit);

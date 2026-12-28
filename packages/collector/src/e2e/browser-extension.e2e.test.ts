@@ -350,21 +350,27 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
       const url = `${FIXTURE_ORIGIN}/notes-shot`;
       const article = await openPage(url);
       await article.bringToFront();
-      const documentId = async (): Promise<string | undefined> => {
+      const documentId = async (title: string): Promise<string | undefined> => {
         const recent = (await harness.gatewayJson("/sources/web/recent?limit=50")) as {
           documents?: Array<{ id: string; source_url?: string | null; title?: string }>;
         };
-        return recent.documents?.find((doc) => doc.title === "Field notes shot (fictional)")?.id;
+        return recent.documents?.find((doc) => doc.title === title)?.id;
       };
-      await expect.poll(documentId, { timeout: CAPTURE_WAIT_MS, interval: 500 }).toBeTruthy();
-      const id = (await documentId())!;
-      await expect
-        .poll(
-          async () =>
-            ((await harness.gatewayJson(`/documents/${id}`)) as { preview?: unknown }).preview,
-          { timeout: 30_000, interval: 500, message: "the page's screenshot must be uploaded" },
-        )
-        .toMatchObject({ url: `/documents/${id}/preview` });
+      const waitForPreview = async (title: string): Promise<string> => {
+        await expect
+          .poll(() => documentId(title), { timeout: CAPTURE_WAIT_MS, interval: 500 })
+          .toBeTruthy();
+        const found = (await documentId(title))!;
+        await expect
+          .poll(
+            async () =>
+              ((await harness.gatewayJson(`/documents/${found}`)) as { preview?: unknown }).preview,
+            { timeout: 30_000, interval: 500, message: `a screenshot must be uploaded: ${title}` },
+          )
+          .toMatchObject({ url: `/documents/${found}/preview` });
+        return found;
+      };
+      const id = await waitForPreview("Field notes shot (fictional)");
       const image = await harness.gatewayFetch(`/documents/${id}/preview`);
       expect(image.status).toBe(200);
       expect(["image/webp", "image/jpeg"]).toContain(image.headers.get("content-type"));
@@ -374,14 +380,33 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
         }
       ).preview;
       expect(Math.max(width, height)).toBeLessThanOrEqual(1280);
+
+      // A site that changes pages without loading a new document: Chrome keeps
+      // naming the first address as the sender's, and the page is still shot.
+      await article.evaluate(() => {
+        history.pushState({}, "", "/notes-shot-next");
+        document.title = "Field notes shot, next page (fictional)";
+        document.querySelector("h1")!.textContent = document.title;
+        const paragraph = document.createElement("p");
+        paragraph.textContent =
+          "The second page of these invented notes describes a quiet harbour, its three lamps and the ferry timetable.";
+        document.querySelector("main")!.append(paragraph);
+      });
+      const nextId = await waitForPreview("Field notes shot, next page (fictional)");
+      expect(nextId).not.toBe(id);
       await article.close();
+      // A copy-only delete keeps the counts the later tests rely on.
+      for (const shot of [id, nextId]) {
+        await harness.gatewayJson(`/documents/${shot}?tombstone=0`, { method: "DELETE" });
+      }
+      expect(await webDocCount()).toBe(baselineDocs + 1);
 
       await harness.gatewayJson("/web-capture-policy/screenshots", {
         method: "PUT",
         body: JSON.stringify({ enabled: false }),
       });
     },
-    CAPTURE_WAIT_MS + 60_000,
+    2 * CAPTURE_WAIT_MS + 90_000,
   );
 
   test(

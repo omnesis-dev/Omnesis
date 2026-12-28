@@ -253,12 +253,19 @@ xcrun xcresulttool get test-results tests --path "$RESULT_DIR/share.xcresult" \
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/share.json" UITests/ShareJourneyTests/ShareJourneyTests.swift
 
 echo "→ Running the app's screens against the gateway…"
+ui_status=0
 node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-ui.log" -- test \
   -project Omnesis.xcodeproj \
   -scheme OmnesisLiveUITests \
   -destination "$DEST" \
   "${PACKAGE_FLAGS[@]}" \
-  -resultBundlePath "$RESULT_DIR/live-ui.xcresult"
+  -resultBundlePath "$RESULT_DIR/live-ui.xcresult" || ui_status=$?
+# What the app logged of each sign-in: its page, the code that came back and
+# the gateway's answer, without codes or addresses (#2389).
+xcrun simctl spawn "$SIMULATOR" log show --style compact --last 30m \
+  --predicate 'subsystem == "dev.omnesis.ios" AND category BEGINSWITH "signin"' 2>&1 |
+  tee "$OMNESIS_CONFIG_DIR/logs/sign-in.log" || true
+if [[ "$ui_status" -ne 0 ]]; then exit "$ui_status"; fi
 xcrun xcresulttool get test-results tests --path "$RESULT_DIR/live-ui.xcresult" \
   >"$RESULT_DIR/ui-tests.json"
 node "$ROOT/scripts/ci/verify-ios-e2e-results.mjs" "$RESULT_DIR/ui-tests.json" "$LIVE_UI_SUITE"

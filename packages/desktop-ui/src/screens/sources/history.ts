@@ -137,12 +137,13 @@ export class HistoryImportScreen extends Screen {
           title: "The import didn’t start",
           message: this.#failure,
         }),
-      ui.group(
-        {
-          description: local
-            ? undefined
-            : `Folders and files are on ${deviceInSentence(app, deviceId)}, the computer that collects ${sourceName(app, this.#source)}.`,
-        },
+      ui.card(
+        { name: "history-import-form", padded: true },
+        !local &&
+          ui.text({
+            tone: "secondary",
+            text: `Folders and files are on ${deviceInSentence(app, deviceId)}, the computer that collects ${sourceName(app, this.#source)}.`,
+          }),
         this.#visible.map((field) =>
           sourceField(app, {
             name: `history-${field.key}`,
@@ -161,17 +162,17 @@ export class HistoryImportScreen extends Screen {
             },
           }),
         ),
-      ),
-      ui.stack(
-        { direction: "horizontal", justify: "end" },
-        ui.button({
-          name: "history-import-start",
-          title: "Start Import",
-          style: "suggested",
-          busy: starting,
-          disabled: starting || missing,
-          onActivate: () => void this.#start(),
-        }),
+        ui.stack(
+          { direction: "horizontal", justify: "end" },
+          ui.button({
+            name: "history-import-start",
+            title: "Start Import",
+            style: "suggested",
+            busy: starting,
+            disabled: starting || missing,
+            onActivate: () => void this.#start(),
+          }),
+        ),
       ),
     ];
   }

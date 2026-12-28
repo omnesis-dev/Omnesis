@@ -72,6 +72,13 @@ export function readScenes(folder: string): Scene[] {
   return [...found.values()].sort((a, b) => (a.file === b.file ? 0 : a.file < b.file ? -1 : 1));
 }
 
+/**
+ * Which part of a run draws a scene, from 1 to `parts`. Each part records the tests itself, and two
+ * recordings can differ by a few windows, so the part follows from the test and not from the position.
+ */
+export const partOf = ({ file, test }: Pick<Scene, "file" | "test">, parts: number): number =>
+  (createHash("sha256").update(`${file}\n${test}`).digest().readUInt32BE() % parts) + 1;
+
 /** The window again, with controls that listen for the same things and do nothing. */
 export function elementOf(node: SceneNode, key = ""): UiNode {
   const kind = node.kind as NodeKind;

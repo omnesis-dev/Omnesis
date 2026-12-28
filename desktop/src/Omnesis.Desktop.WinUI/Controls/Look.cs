@@ -58,11 +58,22 @@ internal static class Look
     public static string SurfaceOf(TextTone? tone) => (tone ?? TextTone.Normal) switch
     {
         TextTone.Normal => "CardBackgroundFillColorDefaultBrush",
-        TextTone.Secondary or TextTone.Tertiary => "SystemFillColorNeutralBackgroundBrush",
+        TextTone.Secondary or TextTone.Tertiary => "CardBackgroundFillColorSecondaryBrush",
         TextTone.Accent => "SystemFillColorAttentionBackgroundBrush",
         TextTone.Success => "SystemFillColorSuccessBackgroundBrush",
         TextTone.Warning => "SystemFillColorCautionBackgroundBrush",
         TextTone.Danger => "SystemFillColorCriticalBackgroundBrush",
+    };
+
+    /// <summary>The colour of words on the surface of a tone: a little darker than its sign, to be readable there.</summary>
+    public static string WordsOf(TextTone tone) => tone switch
+    {
+        TextTone.Normal => "TextFillColorPrimaryBrush",
+        TextTone.Secondary or TextTone.Tertiary => "TextFillColorSecondaryBrush",
+        TextTone.Accent => "OmnesisAccentWordsBrush",
+        TextTone.Success => "OmnesisSuccessWordsBrush",
+        TextTone.Warning => "OmnesisWarningWordsBrush",
+        TextTone.Danger => "OmnesisDangerWordsBrush",
     };
 
     /// <summary>A step of the Fluent type ramp in the colour of a tone.</summary>
@@ -114,10 +125,10 @@ internal static class Look
     };
 
     /// <summary>The mark of Omnesis in its own blue.</summary>
-    public static Viewbox NewMark(double size)
+    public static Viewbox NewMark(double size, string brush = "OmnesisBrandBrush")
     {
         PathIcon icon = (PathIcon)XamlReader.Load(
-            $"<PathIcon {Namespaces} Width='1000' Height='1000' Data='{Resource<string>("OmnesisMark")}' Foreground='{{ThemeResource OmnesisBrandBrush}}' />");
+            $"<PathIcon {Namespaces} Width='1000' Height='1000' Data='{Resource<string>("OmnesisMark")}' Foreground='{{ThemeResource {brush}}}' />");
         return new Viewbox { Width = size, Height = size, Child = icon };
     }
 }

@@ -7,9 +7,10 @@ import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { MAX_NAME } from "./name-dialog.js";
 import { shortDate } from "./policy-model.js";
-import { askCopy, askDelete, askRename, openPolicy } from "./policy-page.js";
+import { askCopy, askDelete, askRename, defaultBadge, openPolicy } from "./policy-page.js";
 import {
   createPolicy,
+  defaultFirst,
   deletionBlocked,
   readPolicies,
   readTemplates,
@@ -86,9 +87,7 @@ export class PoliciesScreen extends Screen {
       {
         name: "policies",
         title: "Privacy policies",
-        subtitle:
-          "Before an answer leaves your library, Omnesis checks it against the policy of the access level that asked.",
-        icon: { symbol: "privacy" },
+        subtitle: "What may leave your library in an answer.",
         width: "reading",
         actions: value && value.policies.length > 0 && create,
       },
@@ -104,45 +103,49 @@ export class PoliciesScreen extends Screen {
               },
               create,
             )
-          : ui.group({ name: "policies-list" }, this.#rows(value.policies, value.access)),
+          : ui.group(
+              {
+                name: "policies-list",
+                description:
+                  "An answer is checked against a policy before it leaves your library. An assistant’s access level names the policy it uses.",
+              },
+              this.#rows(value.policies, value.access),
+            ),
     );
   }
 
   #rows(policies: readonly PolicyEntry[], access: Access): Children {
-    const first = (entry: PolicyEntry): number => (entry.id === access.defaultPolicy ? 0 : 1);
-    return policies
-      .toSorted((left, right) => first(left) - first(right) || left.name.localeCompare(right.name))
-      .map((entry) =>
-        ui.row({
-          name: `policy-row-${entry.id}`,
-          title: entry.name.trim() || "Unnamed policy",
-          subtitle: [
-            usageLine(reachOf(access, entry.id)),
-            `version ${entry.currentVersion}`,
-            `updated ${midSentence(shortDate(this.app, entry.updatedAt) ?? "")}`,
-          ].join(" · "),
-          icon: { symbol: "privacy" },
-          busy: this.#deleting === entry.id,
-          ...(entry.id === access.defaultPolicy ? { badge: "Default" } : {}),
-          menu: [
-            { id: "rename", title: "Rename…", symbol: "edit" },
-            { id: "copy", title: "Make a Copy…", symbol: "copy" },
-            ...(deletionBlocked(entry, access) === undefined
-              ? [
-                  {
-                    id: "delete",
-                    title: "Delete…",
-                    symbol: "delete" as const,
-                    destructive: true,
-                    sectionStart: true,
-                  },
-                ]
-              : []),
-          ],
-          onActivate: () => openPolicy(this.app, entry.id),
-          onMenu: (choice) => this.#choose(entry, choice),
-        }),
-      );
+    return defaultFirst(policies, access.defaultPolicy).map((entry) =>
+      ui.row({
+        name: `policy-row-${entry.id}`,
+        title: entry.name.trim() || "Unnamed policy",
+        subtitle: [
+          usageLine(reachOf(access, entry.id)),
+          `version ${entry.currentVersion}`,
+          `updated ${midSentence(shortDate(this.app, entry.updatedAt) ?? "")}`,
+        ].join(" · "),
+        icon: { symbol: "privacy" },
+        busy: this.#deleting === entry.id,
+        trailing: entry.id === access.defaultPolicy && defaultBadge(),
+        menu: [
+          { id: "rename", title: "Rename…", symbol: "edit" },
+          { id: "copy", title: "Make a Copy…", symbol: "copy" },
+          ...(deletionBlocked(entry, access) === undefined
+            ? [
+                {
+                  id: "delete",
+                  title: "Delete…",
+                  symbol: "delete" as const,
+                  destructive: true,
+                  sectionStart: true,
+                },
+              ]
+            : []),
+        ],
+        onActivate: () => openPolicy(this.app, entry.id),
+        onMenu: (choice) => this.#choose(entry, choice),
+      }),
+    );
   }
 }
 
@@ -202,13 +205,15 @@ class NewPolicyScreen extends Screen {
         footer:
           template &&
           ui.stack(
-            { direction: "horizontal", justify: "end", align: "center", wrap: true },
-            !name &&
-              ui.text({
-                name: "policy-create-hint",
-                tone: "secondary",
-                text: "Name the policy to create it.",
-              }),
+            { direction: "horizontal", justify: "fill", align: "center" },
+            ui.text({
+              name: "policy-create-hint",
+              tone: "secondary",
+              style: "caption",
+              text: name
+                ? "Nothing uses a new policy until you choose it for an access level."
+                : "Name the policy to create it.",
+            }),
             ui.button({
               name: "policy-create",
               title: "Create Policy",
@@ -241,8 +246,7 @@ class NewPolicyScreen extends Screen {
             ui.group(
               {
                 title: "Start from",
-                description:
-                  "Each template is a full policy you can edit after creating it. Nothing uses a new policy until you choose it for an assistant’s access.",
+                description: "Each template is a full policy you can edit after creating it.",
               },
               ui.grid(
                 { minTileWidth: 260 },

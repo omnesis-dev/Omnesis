@@ -95,11 +95,6 @@ export class ChecklistReadiness extends Model implements Readiness {
     return this.first?.title;
   }
 
-  /** The first repair is one the owner may live without. */
-  get optional(): boolean {
-    return this.first?.id === "power";
-  }
-
   get first(): Requirement | undefined {
     return this.requirements.find(({ state }) => state === "attention");
   }

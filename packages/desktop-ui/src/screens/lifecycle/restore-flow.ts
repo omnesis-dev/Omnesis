@@ -93,6 +93,7 @@ type RestoreOutcome = z.infer<typeof committed> | z.infer<typeof rolledBack>;
 export type RestoreStep =
   | "elsewhere"
   | "chooseHome"
+  | "signIn"
   | "checking"
   | "select"
   | "unlock"
@@ -149,7 +150,10 @@ export class RestoreFlow extends Model {
     if (status === "pending" || status === "recovery-required") return "interrupted";
     if (this.#preview) return this.#preview.needsRecoveryCode ? "unlock" : "review";
     if (this.#slot) return "select";
-    if (this.#app.session.state?.mode === "home") return "checking";
+    const { state } = this.#app.session;
+    // The library a backup replaces runs only once it is linked to its owner's account.
+    if (state?.phase === "accountRequired") return "signIn";
+    if (state?.mode === "home") return "checking";
     return "chooseHome";
   }
 
@@ -201,9 +205,11 @@ export class RestoreFlow extends Model {
   /** Reads what an earlier restore left, and reserves room for a backup when nothing is left. */
   begin(): Promise<void> {
     return this.#run(async () => {
+      await this.#turn();
       this.#status = await this.#currentStatus();
       if (["pending", "recovery-required"].includes(this.#status.status)) return;
       if (this.#app.session.state?.mode !== "home") return;
+      await this.#turn();
       this.#slot = importSlot.parse(await this.#request("restorePrepareImport"));
     }, "Omnesis couldn’t reserve room for your backup. Free some space and try again.");
   }
@@ -447,6 +453,13 @@ export class RestoreFlow extends Model {
 
   async #currentStatus(): Promise<RestoreStatus> {
     return restoreStatus.parse(await this.#request("restoreStatus"));
+  }
+
+  /** Lets a check of the application's own finish first, such as the one for updates at its start. */
+  async #turn(): Promise<void> {
+    while (this.#app.session.busy && !this.disposed) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
   }
 
   #request(command: string, params?: Record<string, unknown>): Promise<unknown> {

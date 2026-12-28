@@ -60,6 +60,8 @@ async function open(policy?: string): Promise<void> {
   await ui.act("assistant-policies");
   if (policy) await ui.act(`policy-row-${policy}`);
 }
+const badge = (row: ReturnType<TestApplication["get"]>): unknown =>
+  row.slots.get("trailing")?.[0]?.props.text;
 const saves = () => library.to("PATCH", `${PATH}/p2`);
 
 describe("the list of policies", () => {
@@ -80,7 +82,7 @@ describe("the list of policies", () => {
     await open();
     const rows = ui.all().filter(({ name }) => name?.startsWith("policy-row-"));
     expect(rows.map(({ props }) => props.title)).toEqual(["Balanced", "Strict"]);
-    expect(rows[0]?.props).toMatchObject({ badge: "Default" });
+    expect(rows.map(badge)).toEqual(["Default", undefined]);
     expect(rows[0]?.props.subtitle).toContain("Used by Desk helper");
     expect(rows[1]?.props.subtitle).toContain("Not used");
   });
@@ -132,7 +134,7 @@ describe("the list of policies", () => {
     expect(ui.get("policy-create").props.disabled).toBe(true);
     expect(ui.get("policy-create-hint").props.text).toBe("Name the policy to create it.");
     await ui.act("policy-create-name", "change", "Visitors");
-    expect(ui.find("policy-create-hint")).toBeUndefined();
+    expect(ui.get("policy-create-hint").props.text).toContain("Nothing uses a new policy");
     await ui.act("policy-create");
     expect(library.to("POST", PATH)[0]?.body).toEqual({ name: "Visitors", templateId: "guarded" });
     expect(ui.page.name).toBe("policy");
@@ -173,7 +175,7 @@ describe("one policy", () => {
     expect(ui.text()).toContain("Everyday");
     expect(ui.text()).toContain("Omnesis can’t show this policy section by section");
     expect(ui.get("policy-editor").props.value).toBe("Share plans.\nAsk about health.");
-    expect(ui.get("policy-version-2").props.badge).toBe("Current");
+    expect(badge(ui.get("policy-version-2"))).toBe("Current");
     expect(ui.get("policy-editor").props.document).toBe(true);
     expect(ui.find("policy-review")).toBeUndefined();
   });

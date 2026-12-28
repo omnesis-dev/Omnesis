@@ -3,6 +3,7 @@
 
 import { Screen } from "../../app/navigator.js";
 import { ui, type UiNode } from "../../runtime/element.js";
+import { copyText } from "../copyable.js";
 import { numberedCard } from "../numbered.js";
 import { OwnerMessage, refusalCode, Trouble } from "./shared.js";
 import type { App } from "../../app/app.js";
@@ -90,7 +91,7 @@ class SecurityHoldScreen extends Screen {
       ...hold.evidence.map((item) => `Evidence: ${item}`),
     ].join("\n");
     return ui.page(
-      { name: "security-hold", title: TITLE, icon: { symbol: "shield" }, width: "reading" },
+      { name: "security-hold", title: TITLE, width: "reading" },
       this.#trouble.render(),
       ui.text({
         name: "security-hold-summary",
@@ -98,9 +99,15 @@ class SecurityHoldScreen extends Screen {
           ? "Omnesis found a security certificate for your library’s address that your library didn’t create, so it asks you before any new device joins."
           : "The record that says who may create security certificates for your library’s address changed, so Omnesis asks you before any new device joins.",
       }),
-      ui.group({ title: "What to do" }, numberedCard(steps(hold))),
+      numberedCard(steps(hold)),
       ui.stack(
-        { direction: "horizontal", justify: "end" },
+        { direction: "horizontal", justify: "fill" },
+        ui.button({
+          name: "security-hold-copy",
+          title: "Copy Details",
+          symbol: "copy",
+          onActivate: () => copyText(this.app, details),
+        }),
         ui.button({
           name: "security-hold-resume",
           title: "Go Back to Automatic Approval…",
@@ -109,13 +116,6 @@ class SecurityHoldScreen extends Screen {
           onActivate: () => void this.#resume(),
         }),
       ),
-      ui.code({
-        name: "security-hold-details",
-        label: "Details",
-        text: details,
-        copyable: true,
-        wrap: true,
-      }),
     );
   }
 }

@@ -17,9 +17,12 @@ public struct DesktopConnection: Codable, Equatable, Sendable {
     /// the background service sends Safari captures to while no window is open.
     public let capture: CaptureRoute?
 
-    /// The first status can precede registration. Only fill missing IDs, never
-    /// substitute a credential, endpoint, capture route or already known ID.
-    public func completesRegistration(of previous: DesktopConnection) -> Bool {
+    /// Whether a client made for `previous` can take this connection in place, keeping the pages
+    /// open on it: the same library at the same address, credential and certificate. The first
+    /// status can precede registration, so missing IDs may be filled but a known one never
+    /// substituted. A capture route keeps its address and pins; only the library's direct addresses
+    /// in it may change, because a joined Mac's transport learns and saves them while it runs (#2340).
+    public func refreshesInPlace(of previous: DesktopConnection) -> Bool {
         guard self != previous, deviceId?.isEmpty != true, collectorDeviceId?.isEmpty != true else { return false }
         return self == DesktopConnection(
             url: previous.url,
@@ -27,7 +30,14 @@ public struct DesktopConnection: Codable, Equatable, Sendable {
             deviceId: previous.deviceId ?? deviceId,
             collectorDeviceId: previous.collectorDeviceId ?? collectorDeviceId,
             certificatePEM: previous.certificatePEM,
-            capture: previous.capture
+            capture: previous.capture.map {
+                CaptureRoute(
+                    url: $0.url,
+                    fingerprint: $0.fingerprint,
+                    spkiFingerprint: $0.spkiFingerprint,
+                    directCandidates: capture?.directCandidates
+                )
+            }
         )
     }
 

@@ -324,6 +324,7 @@ export const agent = {
   "agent.tasks.save": "Salva",
   "agent.tasks.loadingHistory": "Caricamento cronologia…",
   "agent.tasks.noHistory": "Nessuna cronologia ancora.",
+  "agent.tasks.changeDetails": "Dettagli della modifica a {title}",
   "agent.tasks.automaticToday": "Modifiche di Omnesis di oggi ({count})",
   "agent.tasks.latestChanges": "Sono mostrate le ultime {shown} modifiche su {total}.",
   "agent.tasks.automaticDone": "Contrassegnata come completata da Omnesis",

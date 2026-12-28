@@ -301,6 +301,7 @@ export const agent = {
   "agent.tasks.save": "저장",
   "agent.tasks.loadingHistory": "기록 불러오는 중…",
   "agent.tasks.noHistory": "아직 기록이 없습니다.",
+  "agent.tasks.changeDetails": "{title} 변경 세부 정보",
   "agent.tasks.automaticToday": "오늘 Omnesis가 변경한 내역({count}건)",
   "agent.tasks.latestChanges": "전체 {total}건 중 최근 {shown}건을 표시합니다.",
   "agent.tasks.automaticDone": "Omnesis가 완료로 표시함",

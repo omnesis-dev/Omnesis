@@ -18,7 +18,9 @@ import type { App } from "../app/app.js";
 /** One document. What the page it is opened from knows of it shows until the document is read. */
 export const openDocument = (app: App, id: string, known?: KnownDocument): void =>
   app.nav.push(documentScreen(app, id, known));
-export const openPerson = (app: App, id: string): void => app.nav.push(personScreen(app, id));
+/** One person, whose name shows until they are read. */
+export const openPerson = (app: App, id: string, name?: string): void =>
+  app.nav.push(personScreen(app, id, name));
 export const openSource = (app: App, id: string): void => app.nav.push(sourceScreen(app, id));
 export const openApprovals = (app: App): void => app.nav.push(approvalsScreen(app));
 

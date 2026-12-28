@@ -64,11 +64,13 @@ export type LinkType =
   // as a rendered browser capture and the structured record from the source
   // that owns the URL. Unlike `duplicate-content`, their bytes may differ.
   | "same-resource"
-  // RFC 5545 UID match: an ICS attachment carrying a UID links to any
-  // calendar-source event (Google Calendar and Apple Calendar today,
-  // Outlook Calendar when it ships) with the same `iCalUID`. Cross-source by design — same
-  // UID, different sources, same logical event. Extracted from
-  // `metadata.extra.iCalUIDs` (one link per UID)
+  // This document names a calendar event by one of the event's own
+  // identifiers. Cross-source by design: the event may come from any calendar
+  // source. Two conventions produce it, one link per value:
+  //  - `metadata.extra.iCalUIDs` matches an event's `extra.iCalUID`, the
+  //    RFC 5545 UID an ICS attachment carries. A recurring series shares one.
+  //  - `metadata.extra.calendarEventIds` matches an event's `extra.eventId`,
+  //    the calendar service's own id, which names a single occurrence.
   | "calendar-event"
   // Shared phone number: this document's content mentions a phone number
   // (E.164-normalized) that another document also mentions — e.g. a
@@ -143,6 +145,7 @@ export interface ExtractedLink {
  * 3. Thread membership (`part-of-thread`) from metadata.extra.threadId
  * 4. Containment (`contains`) from metadata.extra.parentExternalId
  * 5. Calendar cross-reference (`calendar-event`) from metadata.extra.iCalUIDs
+ *    and metadata.extra.calendarEventIds
  *
  * These are the implicit source-declared structural edges: the source
  * asserts the relationship via a metadata field it controls, and Omnesis
@@ -244,17 +247,17 @@ export function extractLinks(
     });
   }
 
-  // 5. Calendar-event links from metadata.extra.iCalUIDs. Set on
-  // ICS attachment docs by the calendar text extractor; resolves to any
-  // calendar-source event whose metadata.extra.iCalUID matches.
-  const iCalUIDs = metadata?.extra?.iCalUIDs;
-  if (Array.isArray(iCalUIDs)) {
-    for (const uid of iCalUIDs) {
-      if (typeof uid === "string" && uid.length > 0) {
+  // 5. Calendar-event links. The calendar text extractor sets `iCalUIDs` on
+  // ICS attachment docs; a source whose records name the calendar event they
+  // belong to sets `calendarEventIds`.
+  for (const identifiers of [metadata?.extra?.iCalUIDs, metadata?.extra?.calendarEventIds]) {
+    if (!Array.isArray(identifiers)) continue;
+    for (const identifier of identifiers) {
+      if (typeof identifier === "string" && identifier.length > 0) {
         add({
           type: "calendar-event",
-          rawTarget: uid,
-          normalizedTarget: uid,
+          rawTarget: identifier,
+          normalizedTarget: identifier,
         });
       }
     }

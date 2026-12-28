@@ -10,6 +10,7 @@
 @define-color palette_row_hover mix(@palette_grouped, @palette_hover, 0.5);
 
 /* What a state is written on, and its words: a little darker than its icon, to be readable there. */
+@define-color palette_unavailable mix(@palette_canvas, @palette_tertiary, 0.65);
 @define-color palette_accent_tint mix(@palette_elevated, @palette_accent, 0.12);
 @define-color palette_accent_words mix(@palette_accent, @palette_ink, 0.15);
 @define-color palette_success_tint mix(@palette_elevated, @palette_success, 0.12);
@@ -103,9 +104,16 @@ row.entry:disabled text {
   opacity: 1;
 }
 
+/* A button that cannot be pressed is told apart from its neighbours at a glance. */
+button:disabled,
+button:disabled label {
+  color: @palette_unavailable;
+}
+
 /* Buttons and switches */
 
 button.omn-standard,
+button.omn-removal,
 button.omn-pill,
 menubutton.omn-standard > button,
 dropdown > button {
@@ -114,6 +122,7 @@ dropdown > button {
 }
 
 button.omn-standard:hover,
+button.omn-removal:hover,
 button.omn-pill:hover,
 menubutton.omn-standard > button:hover,
 dropdown > button:hover {
@@ -121,6 +130,7 @@ dropdown > button:hover {
 }
 
 button.omn-standard:active,
+button.omn-removal:active,
 button.omn-pill:active,
 button.omn-standard:checked,
 button.omn-pill:checked,
@@ -174,7 +184,7 @@ button.destructive-action:active {
 button.suggested-action:disabled,
 button.destructive-action:disabled {
   background-color: @palette_selected;
-  color: @palette_tertiary;
+  color: @palette_unavailable;
 }
 
 entry {

@@ -541,7 +541,7 @@ export class SignIn extends Model {
     if (left !== undefined && left < 0 && expectsAnswer) {
       return ui.statusCard({
         name: "source-auth-expired",
-        kind: "info",
+        kind: "attention",
         title: "This step expired",
         message: "Go back and start again to get a new one.",
       });
@@ -561,7 +561,7 @@ export class SignIn extends Model {
       default:
         return ui.statusCard({
           name: "source-auth-unsupported",
-          kind: "info",
+          kind: "attention",
           title: "Update Omnesis to finish this sign-in",
         });
     }
@@ -573,11 +573,12 @@ export class SignIn extends Model {
 
   /** A step that goes on by itself once the owner did what it says, somewhere else. */
   #notice(asked: Challenge): Children {
-    return [
-      this.#waiting(asked.title),
+    return ui.card(
+      { key: "waiting", padded: true },
       asked.instructions && prose(this.#app, asked.instructions),
+      this.#waiting(asked.title),
       this.#browserButton(asked, "suggested"),
-    ];
+    );
   }
 
   /** The page a step refers to. Unlike a redirect, it opens only when the owner asks. */
@@ -600,7 +601,7 @@ export class SignIn extends Model {
     const { again, descriptor } = this.#request;
     return ui.statusCard({
       name: "source-auth-browser",
-      kind: "info",
+      kind: "off",
       title: "Finish this sign-in in your browser",
       message: again
         ? "This provider signs you in with a window of its own. Sign in again on your library’s page, and collection resumes by itself."
@@ -654,15 +655,13 @@ export class SignIn extends Model {
     return [
       ui.card(
         { key: "waiting", padded: true },
-        ui.progress({
-          name: "source-auth-waiting",
-          label: title ?? `Allow Omnesis to read ${this.#request.descriptor.name}`,
-          detail: instructions ?? "Sign in and approve the access Omnesis asks for.",
-        }),
         ui.text({
-          tone: "secondary",
-          text: "This happens in your browser. Omnesis goes on by itself once you have.",
+          name: "source-auth-title",
+          style: "heading",
+          text: title ?? `Allow Omnesis to read ${this.#request.descriptor.name}`,
         }),
+        ui.text({ text: instructions ?? "Sign in and approve the access Omnesis asks for." }),
+        this.#waiting("Waiting for your browser. Omnesis goes on by itself…"),
         !(helping && this.#pasting) &&
           ui.button({
             name: "source-auth-reopen",
@@ -675,17 +674,17 @@ export class SignIn extends Model {
       accepts &&
         !helps &&
         (this.#return === "open" ||
-          (this.#return === undefined && Date.now() - this.#openedAt > STUCK_MS)) && [
-          ui.group(
-            {
-              title: "Did your browser show an error page?",
-              description:
-                "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.",
-            },
-            this.#addressRow(),
-          ),
+          (this.#return === undefined && Date.now() - this.#openedAt > STUCK_MS)) &&
+        ui.card(
+          { key: "address", padded: true },
+          ui.text({ style: "heading", text: "Did your browser show an error page?" }),
+          ui.text({
+            tone: "secondary",
+            text: "If the page after you approved doesn’t load, copy the whole address from your browser’s address bar and paste it here.",
+          }),
+          this.#addressRow(),
           this.#sendAddress(),
-        ],
+        ),
     ];
   }
 
@@ -788,6 +787,7 @@ export class SignIn extends Model {
         actions: ui.button({
           name: "source-auth-copy-link",
           title: "Copy Link",
+          symbol: "copy",
           style: "suggested",
           onActivate: () =>
             app.run(
@@ -842,8 +842,10 @@ export class SignIn extends Model {
       ({ name, shape }) => shape.required !== false && !this.#answers.get(name)?.trim(),
     );
     return [
-      ui.group(
-        { title: asked.title, description: asked.instructions ?? undefined },
+      ui.card(
+        { key: "questions", padded: true },
+        ui.text({ style: "heading", text: asked.title }),
+        asked.instructions && prose(this.#app, asked.instructions, "secondary"),
         questions.map(({ name, shape }) =>
           sourceField(this.#app, {
             name: name === "code" ? "source-auth-answer" : `source-auth-answer-${name}`,
@@ -856,9 +858,9 @@ export class SignIn extends Model {
             onSubmit: () => void this.#send(),
           }),
         ),
+        this.#browserButton(asked, "normal"),
+        this.#sendButton(blank),
       ),
-      this.#browserButton(asked, "normal"),
-      this.#sendButton(blank),
     ];
   }
 

@@ -76,7 +76,7 @@ export class PolicyModel extends Model {
   readonly history: Loaded<{ versions: readonly PolicyVersion[]; next: number | undefined }>;
   readonly use: Loaded<PolicyUse>;
   #draft: string | undefined;
-  #notice: string | undefined;
+  #moved = false;
 
   constructor(
     readonly app: App,
@@ -119,9 +119,9 @@ export class PolicyModel extends Model {
     return this.document.value !== undefined && this.draft !== this.document.value.policy;
   }
 
-  /** What the owner should know about the draft. */
-  get notice(): string | undefined {
-    return this.#notice;
+  /** Whether the policy changed elsewhere since the draft was begun. */
+  get moved(): boolean {
+    return this.#moved;
   }
 
   get isDefault(): boolean {
@@ -155,7 +155,7 @@ export class PolicyModel extends Model {
 
   discard(): void {
     this.#draft = undefined;
-    this.#notice = undefined;
+    this.#moved = false;
     draftsOf(this.app.library).delete(this.id);
     this.changed();
   }
@@ -176,8 +176,7 @@ export class PolicyModel extends Model {
     if (!draft || !now || draft.revision === now.revision) return;
     if (draft.text === now.policy) return this.discard();
     kept.set(this.id, { ...draft, revision: now.revision });
-    this.#notice =
-      "The policy changed elsewhere since you began. Your changes are kept; compare them with the latest version before you save.";
+    this.#moved = true;
     this.changed();
   }
 

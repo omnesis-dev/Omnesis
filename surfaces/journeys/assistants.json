@@ -106,7 +106,7 @@
         "linux-windows": [
           "screens/assistants/level*.ts",
           "screens/assistants/filter*.ts",
-          "screens/assistants/sources-page.ts",
+          "screens/assistants/source-list.ts",
           "screens/assistants/rules*.ts"
         ]
       }

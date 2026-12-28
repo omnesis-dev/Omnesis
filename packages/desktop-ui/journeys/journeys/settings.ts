@@ -16,8 +16,9 @@ export const settingsJourneys: readonly Journey[] = [
         ai: "ai-instructions",
         backups: "backup-status",
         storage: "storage-picture",
+        updates: "update-status",
+        memory: "memory-usage",
         privacy: "privacy-summary",
-        memory: "settings-tabs",
         general: "settings-library-status",
       };
       for (const [section, control] of Object.entries(expected)) {
@@ -64,7 +65,7 @@ export const settingsJourneys: readonly Journey[] = [
     starts: "library",
     async run(stage) {
       await stage.click("sidebar-place-settings");
-      await stage.click("settings-updates");
+      await stage.click("settings-tabs", { part: "updates" });
       await stage.click("update-check");
       await stage.reads("Omnesis 1.5.0 is available");
       await stage.read(/^Last checked /u);
@@ -91,7 +92,7 @@ export const settingsJourneys: readonly Journey[] = [
       await looks(true);
       await stage.click("update-check-automatically");
       await stage.click("sidebar-place-settings");
-      await stage.click("settings-updates");
+      await stage.click("settings-tabs", { part: "updates" });
       await looks(false);
       await stage.picture("by-hand");
     },
@@ -110,22 +111,22 @@ export const settingsJourneys: readonly Journey[] = [
       };
       await stage.click("sidebar-place-settings");
       await stage.click("settings-tabs", { part: "memory" });
-      const { props } = await stage.see("memory-usage");
-      if (!/\d/u.test(String(props?.["value"]))) throw new Error("No memory use is shown.");
-      await stage.click("memory-library");
+      await stage.read(/^Your library is using \d/u);
+      await stage.click("memory-library", { part: "custom" });
       await stage.fill("memory-library-size", "100");
       await stage.read(/^Enter a whole number of at least 256\.$/u);
       await stage.picture("too-small");
       await stage.fill("memory-library-size", "3072");
       await stage.click("memory-save");
-      await stage.gone("memory-save");
       await stage.see("memory-restart-needed");
       await stage.picture("saved");
       if ((await kept()) !== 3072) throw new Error("The library does not have the new limit.");
-      await stage.click("memory-library");
+      await stage.click("memory-library", { part: "automatic" });
+      await stage.gone("memory-library-size");
       await stage.click("memory-save");
-      await stage.gone("memory-save");
-      if ((await kept()) !== undefined) throw new Error("The library still has a limit.");
+      await stage.until("The library still has a limit.", async () =>
+        (await kept()) === undefined ? true : undefined,
+      );
     },
   },
   {
@@ -237,11 +238,11 @@ export const settingsJourneys: readonly Journey[] = [
     async run(stage) {
       await stage.click("sidebar-place-settings");
       await stage.click("settings-tabs", { part: "storage" });
-      await stage.click("storage-limit");
+      await stage.click("storage-limit", { part: "limit" });
       await stage.fill("storage-limit-size", "75");
       await stage.picture("limit");
       await stage.click("storage-save-limit");
-      await stage.click("storage-limit");
+      await stage.click("storage-limit", { part: "none" });
       await stage.gone("storage-limit-size");
     },
   },

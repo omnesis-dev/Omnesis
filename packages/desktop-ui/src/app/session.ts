@@ -3,7 +3,7 @@
 
 import { isDeepStrictEqual } from "node:util";
 import { Model } from "../runtime/model.js";
-import { LibraryApi } from "../library/api.js";
+import { continues, LibraryApi } from "../library/api.js";
 import { Unsent } from "../library/conversations.js";
 import { Library } from "../library/library.js";
 import { failureText } from "./failures.js";
@@ -157,8 +157,13 @@ export class Session extends Model {
 
   /** Records a failure for a page that shows it itself, and says it in words. */
   explain(error: unknown): string {
-    this.#host.record(error);
+    this.record(error);
     return failureText(error);
+  }
+
+  /** Keeps a failure's technical words, for a page that says it in words of its own. */
+  record(error: unknown): void {
+    this.#host.record(error);
   }
 
   /** Lets one part of the application answer interactions of a kind, such as those of an update. */
@@ -325,8 +330,8 @@ export class Session extends Model {
     const current = this.#library?.api.connection;
     const same =
       connection !== undefined &&
-      current?.url === connection.url &&
-      current.certificatePEM === connection.certificatePEM &&
+      current !== undefined &&
+      continues(current, connection) &&
       this.#owner === owner;
     if (same) {
       // A new library gives the application its own credential soon after setup, while it is in use.
