@@ -776,6 +776,7 @@ export class AnthropicBackend implements ChatBackend {
             const parsed = calls.get(use)!;
             const start = Date.now();
             let result: ToolResult;
+            const citationPublication: { check?: () => void } = {};
             if (!handle) {
               result = {
                 kind: "error",
@@ -789,6 +790,7 @@ export class AnthropicBackend implements ChatBackend {
                 result = await handle.invoke(parsed.args, {
                   deliverDocumentRead: reads.stage(index),
                   requireCitationRead: !!parsed.proposal,
+                  citationPublication,
                   sessionId,
                   messageId,
                   abortSignal: signal,
@@ -810,6 +812,7 @@ export class AnthropicBackend implements ChatBackend {
               use,
               result,
               proposal: parsed.ok ? parsed.proposal : undefined,
+              citationPublication,
               durationMs: Date.now() - start,
             };
           }),
@@ -824,6 +827,7 @@ export class AnthropicBackend implements ChatBackend {
 
         const toolResultBlocks: ToolResultBlockParam[] = [];
         for (const r of toolResults) {
+          r.citationPublication.check?.();
           yield wrapEvent("agent.tool.result", {
             sessionId,
             messageId,

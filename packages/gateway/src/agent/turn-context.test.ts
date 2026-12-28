@@ -65,7 +65,10 @@ function fixture(
     labEnabled: (id) => (id === "tasks" ? tasks() : id === "brain" && brain()),
     useBrainKnowledgeMode: knowledge ? "check_stale_claims" : "off",
     ports: {
-      search: { search: async (q) => ({ query: q.query, durationMs: 1, results: [] }) },
+      search: {
+        search: async (q) => ({ query: q.query, durationMs: 1, results: [] }),
+        originalsCurrent: () => true,
+      },
       document: { fetch: async () => null, supportsKnowledgeAliases: recallTools },
     },
     broadcastEvent(event) {
@@ -438,11 +441,16 @@ it("keeps the owner recall prompt and registry together across refresh, profile 
   );
   for (const caller of [owner, { kind: "integration" as const, slug: "fixture" }, undefined]) {
     const id = await open(caller);
-    const check = async (allowed: boolean) => {
+    const check = async (allowed: boolean, interactive = true) => {
       await send(id, "Which opening?");
       const turn = inputs.at(-1)!;
       expect(turn.systemPrompt.includes("knowledge_recall")).toBe(allowed);
       expect(turn.tools.some((tool) => tool.name === "knowledge_recall")).toBe(allowed);
+      const citations = turn.tools.find((t) => t.name === "annotate_many");
+      expect(citations?.description.includes("Open originals") ?? false).toBe(
+        allowed && interactive,
+      );
+      expect(!!citations?.canFinishWithCitations).toBe(allowed && interactive);
       expect(turn.caller).toEqual(caller);
     };
     await check(caller === owner);
@@ -452,7 +460,7 @@ it("keeps the owner recall prompt and registry together across refresh, profile 
     enabled = true;
     await service.refreshLabFeatures();
     await service.createSession(client, { resumeFromId: id, caller, profile: "voice" });
-    await check(caller === owner);
+    await check(caller === owner, false);
     if (caller !== owner) {
       const forbidden = { code: "forbidden" };
       await expect(service.openVoiceSession(client, { conversationId: id })).rejects.toMatchObject(

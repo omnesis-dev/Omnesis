@@ -56,6 +56,8 @@ it("describes current opened originals only to the owner while preserving the ba
   expect(owner.description).toContain("OPEN");
   expect(owner.description).toContain("Open originals");
   expect(owner.description).toContain("unopened");
+  expect(owner.description).toContain("supplied by the gateway this turn");
+  expect(owner.description).toContain("without certifying a read");
   expect(owner.description).not.toContain("explicitly fetched");
   const id = owner.schema.shape.annotations.element.shape.documentId.description;
   expect(id).toContain("knowledge_recall");
@@ -89,6 +91,112 @@ async function cite(
   if (result.kind !== "annotate.batch") throw Error("Unexpected result");
   return result.items[0];
 }
+
+it("records a matching search-only quote without creating a receipt or rechecking originals", async () => {
+  const { port, citationReads } = fixture(512, undefined, false);
+  const owner = { ...ctx, caller: { kind: "operator" as const } };
+  let checks = 0;
+  const tool = {
+    ...createAnnotateManyTool({
+      port,
+      citationReads,
+      checkOwnerQuotes: () => true,
+      originalsCurrent: () => {
+        checks++;
+        return false;
+      },
+    }),
+    ...ownerRecallCitations(),
+  };
+  const args = { annotations: [{ documentId: "search", quote: "Prism assembly" }] };
+  expect(await tool.invoke(args, owner)).toMatchObject({ items: [{ kind: "annotate.recorded" }] });
+  expect(citationReads.snapshot(owner)).toEqual([]);
+  expect(await tool.invoke(args, { ...owner, requireCitationRead: true })).toMatchObject({
+    items: [{ code: "citation_read_required" }],
+  });
+  expect(checks).toBe(0);
+});
+
+it.each(["current", "removed", "withdrawn", "replaced", "failure", "off", "cancelled"] as const)(
+  "rechecks recalled originals after the last child resolves (%s)",
+  async (variant) => {
+    const { port, citationReads } = fixture(512, undefined, false);
+    const owner = { ...ctx, caller: { kind: "operator" as const } };
+    let finished = false;
+    const controller = new AbortController();
+    const ids = ["prism", "lens"];
+    expect(citationReads.requireSurveyReads(owner, ids)).toBe(true);
+    const read = (documentId: string, revision: string) => {
+      const doc = {
+        document: { content: "Prism assembly" },
+        ref: { documentId, sourceId: "fixture", sourceType: "fixture" },
+        readSnapshot: { documentId, version: "one", sourceRevision: revision },
+      };
+      citationReads.record(
+        owner,
+        doc,
+        true,
+        undefined,
+        () => documentId !== "prism" || variant !== "withdrawn" || !finished,
+      );
+    };
+    for (const id of ids) read(id, "original-revision");
+    const checks: string[][] = [];
+    const tools = buildBuiltinTools({
+      ports: {
+        document: port,
+        search: {
+          async search({ query }) {
+            return { query, durationMs: 0, results: [] };
+          },
+          originalsCurrent(rows) {
+            checks.push(rows.map(({ documentId }) => documentId));
+            if (variant === "failure") throw Error("no private detail in the result");
+            return rows.every(
+              ({ documentId, revision, sourceId }) =>
+                revision === "original-revision" &&
+                sourceId === "fixture" &&
+                !(variant === "removed" && finished && documentId === "prism"),
+            );
+          },
+        },
+      },
+      checkOwnerQuotes: () => variant !== "off" || !finished,
+      citationReads,
+    });
+    const tool = tools.find((t) => t.name === "annotate_many")!;
+    const result = await tool.invoke(
+      {
+        annotations: [...ids, "search"].map((documentId) => ({
+          documentId,
+          quote: "Prism assembly",
+        })),
+      },
+      {
+        ...owner,
+        abortSignal: controller.signal,
+        onChildResult({ index, result }) {
+          if (index !== 0 || result.kind !== "annotate.recorded") return;
+          finished = true;
+          if (variant === "cancelled") controller.abort();
+          if (variant === "replaced") read("prism", "other-revision");
+        },
+      },
+    );
+    expect(finished).toBe(true);
+    const error = { kind: "error", code: "citation_read_required" };
+    const ok = { kind: "annotate.recorded" };
+    expect(result).toMatchObject({
+      items: [
+        variant === "current" ? ok : error,
+        ["failure", "off", "cancelled"].includes(variant) ? error : ok,
+        ok,
+      ],
+    });
+    if (variant === "current") expect(checks).toEqual([ids]);
+    expect(JSON.stringify(result)).not.toMatch(/private detail|original-revision|other-revision/);
+  },
+);
 
 it("reveals a source revision only to same-turn deduplication after a body reaches the caller", () => {
   const reads = new CitationReads(1);
@@ -340,6 +448,7 @@ it("keeps focused proofs private and turn-bound across paging, eviction and fail
   expect(result).toMatchObject({ items: [{ kind: "document" }] });
   expect(JSON.stringify([result, reads.snapshot(ctx)])).not.toMatch(/selector|proof/u);
   expect(reads.focusedReferences(ctx)?.("page")).toEqual(["selector"]);
+  expect(reads.pinOriginal(ctx, "page")).toBeUndefined();
   expect(reads.focusedReferences({ ...ctx, messageId: "next" })).toBeUndefined();
   const fresh = (await port.fetch("page"))!;
   expect(reads.resolve(ctx, fresh, "bounded")).toEqual({ quote: "bounded" });

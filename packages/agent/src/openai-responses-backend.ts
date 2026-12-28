@@ -864,6 +864,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
         parsed.map(async ({ call, argsResult, handle }, index) => {
           const start = Date.now();
           let result: ToolResult;
+          const citationPublication: { check?: () => void } = {};
           if (!handle) {
             result = { kind: "error", code: "unknown_tool", message: `no tool named ${call.name}` };
           } else if (!argsResult.ok) {
@@ -873,6 +874,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
               result = await handle.invoke(argsResult.args, {
                 deliverDocumentRead: reads.stage(index),
                 requireCitationRead: !!argsResult.proposal,
+                citationPublication,
                 sessionId,
                 messageId,
                 abortSignal: signal,
@@ -894,6 +896,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
             call,
             result,
             proposal: argsResult.ok ? argsResult.proposal : undefined,
+            citationPublication,
             durationMs: Date.now() - start,
           };
         }),
@@ -908,6 +911,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
 
       const nextItems: ResponsesInputItem[] = [];
       for (const r of toolResults) {
+        r.citationPublication.check?.();
         yield wrapEvent("agent.tool.result", {
           sessionId,
           messageId,

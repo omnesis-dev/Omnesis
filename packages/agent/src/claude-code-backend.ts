@@ -1251,9 +1251,11 @@ class ClaudeCodeTurn {
       clearTimeout(this.idleTimer);
       try {
         abortSignal = this.opts.signal ? AbortSignal.any([this.opts.signal, timeout]) : timeout;
+        const citationPublication: { check?: () => void } = {};
         result = await handle.invoke(args, {
           ...this.ids,
           abortSignal,
+          citationPublication,
           deliverDocumentRead: reads.stage(0),
           structuredReadDelivery: {
             maxCharacters: CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS,
@@ -1263,6 +1265,7 @@ class ClaudeCodeTurn {
           caller: this.opts.input.caller,
           ...childEventHooks(base, (event) => this.queue.push(event)),
         });
+        citationPublication.check?.();
       } catch (err) {
         result = {
           kind: "error",

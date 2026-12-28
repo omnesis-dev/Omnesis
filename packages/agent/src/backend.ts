@@ -129,6 +129,9 @@ export interface ToolContext {
   /** A proposed owner reply must validate each quotation against a read
    * this turn even if the Brain is switched off during this invocation. */
   requireCitationRead?: boolean;
+  /** Sibling tools can outlive a citation batch. Transports that wait for
+   * them run this synchronous check immediately before the result event. */
+  citationPublication?: { check?: () => void };
   /** Host-only. A previous recall result can suggest where to look, but its
    * read receipts expired with that turn. Does not apply to direct searches. */
   priorRecallIds?: ReadonlySet<string>;

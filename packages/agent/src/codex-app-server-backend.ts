@@ -1157,10 +1157,12 @@ export class CodexAppServerRuntime {
         abortSignal = state.signal
           ? AbortSignal.any([state.signal, AbortSignal.timeout(state.toolTimeoutMs)])
           : AbortSignal.timeout(state.toolTimeoutMs);
+        const citationPublication: { check?: () => void } = {};
         result = await handle.invoke(args, {
           sessionId: state.sessionId,
           messageId: state.messageId,
           abortSignal,
+          citationPublication,
           ...read.hooks,
           timeZone: state.timeZone,
           caller: state.caller,
@@ -1172,6 +1174,7 @@ export class CodexAppServerRuntime {
             (ev) => state.queue.push(ev),
           ),
         });
+        citationPublication.check?.();
       } catch (err) {
         result = {
           kind: "error",

@@ -113,6 +113,7 @@ export function buildBuiltinTools(opts: BuiltinToolsOptions): ToolHandle[] {
       port: opts.ports.document,
       citationReads,
       checkOwnerQuotes: opts.checkOwnerQuotes,
+      originalsCurrent: opts.ports.search.originalsCurrent,
     }),
   );
   tools.push(createPlanTool({ store: opts.planStore ?? new PlanStore() }));

@@ -77,7 +77,10 @@ export interface AnnotateToolDeps {
   checkOwnerQuotes?: () => boolean;
 }
 
-export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
+export function createAnnotateTool(
+  deps: AnnotateToolDeps,
+  onRecorded?: (item: Extract<ToolResult, { kind: "annotate.recorded" }>) => void,
+): ToolHandle {
   return {
     name: "annotate",
     description:
@@ -157,8 +160,8 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
           };
         }
         const quoteAuthor = args.quote ? args.quoteAuthor : undefined;
-        return {
-          kind: "annotate.recorded",
+        const item = {
+          kind: "annotate.recorded" as const,
           documentId: fetched.ref.documentId,
           ref: fetched.ref,
           quote: checked.quote,
@@ -169,6 +172,8 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
           quoteIsSelf: isSelfQuoteAuthor(quoteAuthor) ? true : undefined,
           note: args.note,
         };
+        onRecorded?.(item);
+        return item;
       } catch {
         return {
           kind: "error",

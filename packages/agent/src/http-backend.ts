@@ -1069,6 +1069,7 @@ export class HttpChatBackend implements ChatBackend {
           parsed.map(async ({ tc, argsResult, handle }, index) => {
             const start = Date.now();
             let result: ToolResult;
+            const citationPublication: { check?: () => void } = {};
             if (!handle) {
               result = {
                 kind: "error",
@@ -1081,6 +1082,7 @@ export class HttpChatBackend implements ChatBackend {
               result = await invokeToolHandle(handle, argsResult.args, {
                 deliverDocumentRead: reads.stage(index),
                 requireCitationRead: !!argsResult.proposal,
+                citationPublication,
                 sessionId,
                 messageId,
                 abortSignal: signal,
@@ -1095,6 +1097,7 @@ export class HttpChatBackend implements ChatBackend {
               tc,
               result,
               proposal: argsResult.ok ? argsResult.proposal : undefined,
+              citationPublication,
               durationMs: Date.now() - start,
             };
           }),
@@ -1108,6 +1111,7 @@ export class HttpChatBackend implements ChatBackend {
         const toolResults = await toolResultsPromise;
 
         for (const r of toolResults) {
+          r.citationPublication.check?.();
           yield wrapEvent("agent.tool.result", {
             sessionId,
             messageId,

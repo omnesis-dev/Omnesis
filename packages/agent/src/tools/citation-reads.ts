@@ -82,6 +82,25 @@ export class CitationReads {
     return this.required.get(this.turn(ctx))?.has(documentId) ?? false;
   }
 
+  /** Pin the receipt used by an accepted original while sibling calls finish.
+   * Qualified pages have their own authority and are never original sources. */
+  pinOriginal(ctx: Turn, documentId: string) {
+    if (!this.required.size) return;
+    const turn = this.turn(ctx);
+    const ids = this.required.get(turn);
+    if (!ids?.has(documentId) || ids.get(documentId)) return;
+    const key = this.key(ctx, documentId);
+    const receipt = this.reads.get(key);
+    if (!receipt) return;
+    return {
+      revision: receipt.sourceRevision,
+      current: () =>
+        this.required.get(turn) === ids &&
+        this.reads.get(key) === receipt &&
+        (!receipt.valid || receipt.valid()),
+    };
+  }
+
   /** Only the fresh host read sees selectors. No question, claim text or
    * proof material belongs in tool arguments or the public receipt list. */
   focusedReferences(ctx: Turn) {

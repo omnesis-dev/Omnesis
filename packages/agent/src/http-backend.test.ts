@@ -559,6 +559,72 @@ describe("HttpChatBackend", () => {
     return { citationReads, tools };
   }
 
+  it("withdraws a recalled citation that expires after the tool settles but before publication", async () => {
+    const documentId = "lantern";
+    const quote = "The lantern is blue.";
+    const { tools, citationReads } = citationTools(documentId, quote);
+    const cite = tools[1]!;
+    let current = true;
+    const wrapped: ToolHandle = {
+      ...cite,
+      async invoke(args, ctx) {
+        const result = await cite.invoke(args, ctx);
+        current = false;
+        return result;
+      },
+    };
+    const wire = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody(
+            toolUseSSE("cite", "annotate_many", {
+              annotations: [{ documentId, quote }],
+              finalAnswer: "Blue.",
+            }),
+          ),
+        ),
+      )
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["I'll recheck."]))));
+    globalThis.fetch = wire;
+    const session = new AgentSession({
+      sessionId: "studio",
+      backend: new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" }),
+      caller: { kind: "operator" },
+      systemPrompt: "fixed",
+      tools: [wrapped],
+    });
+    const events: AgentEvent[] = [];
+    session.subscribe((event) => events.push(event));
+    const turn = session.send("What color is the lantern?", {
+      prepareContext: async (signal, identity) => {
+        const ctx = { ...identity!, abortSignal: signal };
+        citationReads.requireSurveyReads(ctx, [documentId]);
+        citationReads.record(
+          ctx,
+          {
+            ref: { documentId, sourceType: "fixture", sourceId: "studio" },
+            document: { id: documentId, content: quote },
+            readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+          },
+          true,
+          undefined,
+          () => current,
+        );
+        return { systemPromptSection: "overview" };
+      },
+    });
+    expect(await turn.completion).toMatchObject({ stopReason: "end_turn" });
+    expect(current).toBe(false);
+    expect(session.citationsSnapshot()).toEqual([]);
+    expect(events.some((event) => event.type === "agent.citation")).toBe(false);
+    const last = JSON.parse(wire.mock.calls[1]![1].body).messages.at(-1);
+    expect(JSON.parse(last.content)).toMatchObject({
+      items: [{ kind: "error", code: "citation_read_required" }],
+    });
+    expect(last.content).not.toContain(quote);
+  });
+
   it("delivers a current original before the first citation without adding a synthetic tool or persisting the packet", async () => {
     const documentId = "lighthouse";
     const quote = "The beacon is green.";
