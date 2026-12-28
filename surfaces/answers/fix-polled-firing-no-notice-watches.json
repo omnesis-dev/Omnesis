@@ -1,7 +1,0 @@
-{
-  "journeys": ["watches"],
-  "notNeeded": {
-    "portal": "The sentence about the 30-minute notice for an app that checks for firings itself is changed here too, in the text catalogs (portal i18n content.js, Android strings_watches.xml). The views only read it.",
-    "android": "The sentence about the 30-minute notice for an app that checks for firings itself is changed here too, in the text catalogs (portal i18n content.js, Android strings_watches.xml). The views only read it."
-  }
-}
