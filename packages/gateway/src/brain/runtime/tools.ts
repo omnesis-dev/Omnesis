@@ -1962,8 +1962,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           skipped = "skip" in decision;
           notApplied = verdict?.why ?? decision.why;
         }
-        if (!applied && !skipped)
-          await writeGate.proposeTaskChange(
+        if (!applied && !skipped) {
+          const saved = await writeGate.proposeTaskChange(
             id,
             {
               ...proposal,
@@ -1974,10 +1974,22 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             },
             clock(),
           );
-        recordSourceUse(ctx)?.(evidence?.quotes.map((q) => q.docId) ?? []);
+          if (!saved) {
+            skipped = true;
+            notApplied = "the task changed before the proposal could be saved";
+          }
+        }
+        if (!skipped) recordSourceUse(ctx)?.(evidence?.quotes.map((q) => q.docId) ?? []);
         updated = getOpenLoop(db, id) ?? updated;
       }
-      recordSourceUse(ctx)?.(updated.docs);
+      // A refused change cannot vouch for its quoted or previously linked
+      // evidence. Links added in the earlier independent write still count.
+      const currentDocs = updated.docs;
+      recordSourceUse(ctx)?.(
+        skipped
+          ? newDocs.slice(0, capacity).filter((doc) => currentDocs.includes(doc))
+          : currentDocs,
+      );
       await mirror.refresh(id);
       mutatedLoopIds.add(id);
       // Resolve cascade: a loop moving to a resolved state (done/dismissed)

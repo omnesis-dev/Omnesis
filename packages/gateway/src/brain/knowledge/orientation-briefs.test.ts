@@ -517,6 +517,8 @@ describe("historical context and original selection", () => {
     const permit = (slot: string) =>
       dated("The " + slot + " windmill workshop accepts vouchers.", "old", true);
     expect(show([visit, permit(prior)], question).earlier).toBeUndefined();
+    const different = "Does the " + prior + " windmill workshop accept vouchers?";
+    expect(show([visit, permit("")], different).earlier).toBeUndefined();
     expect(show([visit, permit(session)], question).earlier?.[2]).toBe(permit(session).text);
   });
   it("selects the requested attribute on a shared subject even without a new keyword for the current record", () => {

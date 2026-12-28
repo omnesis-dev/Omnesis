@@ -22,7 +22,12 @@ import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
 import { createObservation, getObservation } from "../storage/observations.js";
-import { createOpenLoop, getOpenLoop, listOpenLoopLedger } from "../storage/open-loops.js";
+import {
+  createOpenLoop,
+  getOpenLoop,
+  listOpenLoopLedger,
+  updateOpenLoop,
+} from "../storage/open-loops.js";
 import { applyTaskCommand } from "../storage/tasks.js";
 import { taskProposalFor } from "../tasks/auto-apply.js";
 import { TaskChecks } from "../tasks/task-checks.js";
@@ -391,9 +396,11 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       verifier?: boolean;
       checks?: TaskChecks;
       seedDocIds?: string[];
+      rejectProposal?: boolean;
     } = {},
   ): void {
     const writeGate = directWriteGate(db);
+    if (options.rejectProposal) writeGate.proposeTaskChange = async () => false;
     tools = buildCognitionOwnTools({
       db,
       writeGate,
@@ -502,7 +509,41 @@ describe("open_loop_update applies a verified change to the user's own task", ()
     expect(getObservation(db, "obs_t")!.state).toBe("dropped");
   });
 
+  test.each(["refused proposal", "skip", "skip with a new link", "skip with an old link"] as const)(
+    "records only evidence saved during a %s",
+    async (mode) => {
+      const already = mode === "skip with an old link";
+      if (!already) updateOpenLoop(db, "loop_t", { docs: [] }, nowMs - 1);
+      verdict = "neutral";
+      const refused = mode === "refused proposal";
+      const link = mode === "skip with a new link";
+      build(refused ? { rejectProposal: true } : { checks: taskChecks(false) });
+      const used: string[] = [];
+      const result = structured(
+        await update(
+          {
+            id: "loop_t",
+            ...(refused
+              ? { state: "done" }
+              : { description: "Invoice from the sound engineer. Paid today." }),
+            reason: "A receipt arrived.",
+            evidence: evidence(),
+            ...(link ? { docs: [docId] } : {}),
+          },
+          trackSourceUse(CTX, (ids) => used.push(...ids)),
+        ),
+      );
+      expect(result.resultType).toBe("open_loop.change_skipped");
+      expect(getOpenLoop(db, "loop_t")).toMatchObject({
+        proposedChange: null,
+        docs: link || already ? [docId] : [],
+      });
+      expect(used).toEqual(link ? [docId] : []);
+    },
+  );
+
   test("a proposed change reports its evidence even without a new doc link", async () => {
+    updateOpenLoop(db, "loop_t", { docs: [] }, nowMs - 1);
     verdict = "neutral";
     const used: string[] = [];
     const result = await update(

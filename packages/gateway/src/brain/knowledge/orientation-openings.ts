@@ -339,6 +339,7 @@ export function earlierContext(
         const same = recent.entry.kind === "update" && recent.entry.refs.includes(page);
         if (!same && recent.entry.kind !== "scheduled") return [];
         const currentPeriod = slots.get(recent)!;
+        if (currentPeriod && askedPeriod && !(currentPeriod & askedPeriod)) return [];
         if (currentPeriod && period && !(currentPeriod & period)) return [];
         let context = !event && !unfamiliar.some((k) => !labels.get(recent)?.has(k));
         const newerCodes = codes(recent.surface);

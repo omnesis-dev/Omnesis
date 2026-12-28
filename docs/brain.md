@@ -1439,10 +1439,13 @@ dependent-repair obligations still apply. Final writer validation remains author
 
 When the tool offers `additionalReviews`, the agent can submit up to four
 independent source decisions together. Each needs an explicit review, a
-complete current read and an unambiguous offer. The explicit `phases`
+complete current read and a current offer. Only the first source can use an
+explicit stamp when its offer has changed. The explicit `phases`
 array applies to each member. Only the first source receives the supplied
 `targets` and `inputFingerprint`. A target for one source cannot count as an
 action on another. Use a separate call for any other targets or phases.
+A skipped task change cannot earn credit for its proposed evidence. Only newly
+saved links count when the change itself is skipped.
 An empty array of additional reviews is a single decision. Four consecutive
 matching group preflight errors on the same first source trigger the normal
 tool limit, without granting review credit. The gateway checks all members up front, then

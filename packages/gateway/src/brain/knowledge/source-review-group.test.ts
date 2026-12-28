@@ -213,6 +213,26 @@ it("stops a repeated malformed group while allowing a corrected decision", async
   expect(await f.invoke()).toMatchObject({ kind: "structured" });
 });
 
+it("allows an exact explicit first stamp after re-offer without relaxing any sibling", async () => {
+  const f = setup();
+  await f.frontier();
+  f.items[0]!.inputFingerprint = "new-first";
+  await f.frontier();
+  expect(await f.invoke()).toMatchObject({ code: "review_group_ineligible" });
+  expect(await f.invoke({ ...batch, inputFingerprint: "stamp-one" })).toMatchObject({
+    kind: "error",
+  });
+  expect(f.accepted).toEqual([]);
+  expect(await f.invoke({ ...batch, inputFingerprint: "new-first" })).toMatchObject({
+    kind: "structured",
+  });
+  expect(f.accepted).toMatchObject([
+    { inputFingerprint: "new-first" },
+    { inputFingerprint: "stamp-two" },
+    { inputFingerprint: "stamp-three" },
+  ]);
+});
+
 it("keeps the joint decision open without attributing work to the group", async () => {
   const f = setup();
   f.settings.joint = true;

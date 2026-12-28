@@ -30,7 +30,7 @@ const receipt = z.object({
   jointDecisionPending: z.literal(true).optional(),
 });
 
-type Pin = (id: string, use: boolean) => (() => boolean) | undefined;
+type Pin = (id: string, use: boolean, inputFingerprint?: string) => (() => boolean) | undefined;
 
 function stopped(done: number, message: string, code = "review_group_stopped"): ToolResult {
   return {
@@ -96,13 +96,15 @@ export function groupSourceReviews(tool: ToolHandle, pin: Pin): ToolHandle {
         );
       // Pin all offers before starting. A concurrent frontier delivery, new
       // read or fresh action cannot qualify a later member retroactively.
-      const checks = entries.map((entry) => pin(entry.id, needsRecordedAction(entry)));
+      const checks = entries.map((entry, index) =>
+        pin(entry.id, needsRecordedAction(entry), index === 0 ? first.inputFingerprint : undefined),
+      );
       const blocked = checks.findIndex((check) => !check);
       if (blocked !== -1)
         return reject(
           first.id,
           "review_group_ineligible",
-          `Nothing saved. Review ${blocked + 1} is ineligible. Check the frontier. Group only open, fully read sources with omitFingerprint=true. Record required actions first. Remove additionalReviews to submit one decision.`,
+          `Nothing saved. Review ${blocked + 1} is ineligible. Check the frontier. All must be open and fully read. Each additional source needs omitFingerprint=true. Record required actions first. Remove additionalReviews to submit one decision.`,
           `ineligible-${blocked}`,
         );
       refused = undefined;

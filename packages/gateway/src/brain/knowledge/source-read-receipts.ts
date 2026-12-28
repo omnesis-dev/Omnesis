@@ -582,13 +582,14 @@ export function createKnowledgeSourceReadGuard(
       },
     };
   }
-  function pinReview(id: string, use: boolean) {
+  function pinReview(id: string, use: boolean, inputFingerprint?: string) {
     const generation = refreshPrivacy();
     const item = offered.get(id);
     const documentId = id.slice(7);
     const read = readVersions.get(documentId);
     if (
-      !item?.stable ||
+      !item ||
+      (!item.stable && item.fingerprint !== inputFingerprint) ||
       !read ||
       item.generation !== generation ||
       (use && !item.joint && !read.used)
