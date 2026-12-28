@@ -1,7 +1,97 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import CryptoKit
+import DesktopCore
+import Observation
 import SwiftUI
+
+/// Only the search in the catalog may resume when the library comes back. No client, setup
+/// form, credential, selected account or pending action survives a connection replacement.
+@Observable
+final class DesktopSourceCatalogSelection: Identifiable {
+    var query: String
+    private var interrupted: ContinuousClock.Instant?
+    private var scope: Scope?
+
+    init(query: String = "") {
+        self.query = query
+    }
+
+    /// The joined library's identity stays the same across changes to the local proxy port
+    /// or the list of network addresses where that library can be reached.
+    private struct Scope: Equatable {
+        let installation: String
+        let library: URL
+        let fingerprint: String
+        let key: String?
+        let app: String
+        let collector: String
+        let credential: SHA256.Digest
+
+        init?(_ state: DesktopState) {
+            guard state.canOpenLibrary, state.mode == "joined", !state.usesLibraryOnly,
+                  let id = state.installationId, let connection = state.connection, let route = connection.capture,
+                  let device = connection.deviceId, let local = connection.collectorDeviceId else { return nil }
+            installation = id
+            library = route.url
+            fingerprint = route.fingerprint
+            key = route.spkiFingerprint
+            app = device
+            collector = local
+            credential = SHA256.hash(data: Data(connection.token.utf8))
+        }
+    }
+
+    func follows(_ next: DesktopState, from previous: DesktopState, at now: ContinuousClock.Instant = .now) -> Bool {
+        guard next.stopped != true, next.retired != true, next.pending == nil, next.pendingSignIn == nil,
+              next.pairingRepairRequired != true, next.encrypted != false, !next.usesLibraryOnly else { return false }
+        if let interrupted, now - interrupted >= .seconds(45) { return false }
+        if next.phase == .waiting, next.mode == "joined" {
+            if interrupted == nil {
+                scope = Scope(previous)
+                interrupted = now
+            }
+            guard let scope else { return false }
+            return next.installationId == nil || next.installationId == scope.installation
+        }
+        guard next.canOpenLibrary else { return false }
+        if interrupted != nil {
+            defer {
+                self.interrupted = nil
+                scope = nil
+            }
+            return scope != nil && Scope(next) == scope
+        }
+        guard previous.canOpenLibrary, previous.installationId == next.installationId, previous.mode == next.mode,
+              let old = previous.connection, let current = next.connection else { return false }
+        if old == current || current.completesRegistration(of: old) { return true }
+        guard let original = Scope(previous) else { return false }
+        return Scope(next) == original
+    }
+}
+
+/// A gateway can list its own sources before the first computer sends its catalog.
+struct DesktopFindingSources: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        DesktopStatusCard(
+            kind: .working,
+            title: "Finding available sources",
+            message: "They appear here as soon as a computer that collects is on."
+        )
+        .task(id: store.apiContextEpoch) {
+            // Coalesce with the metadata monitor. Leaving this page stops the faster polling.
+            guard let api = store.api else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                guard !Task.isCancelled, store.api === api, store.findingSources else { return }
+                await store.refreshPrerequisiteMetadata()
+            }
+        }
+    }
+}
 
 /// Which source types a person can add, and how the Add a source page groups them. Groups follow
 /// what each descriptor declares, never a source's name.
@@ -114,33 +204,34 @@ struct DesktopAddSourcePage: View {
     }
 
     @Environment(DesktopStore.self) private var store
-    @State private var query = ""
+    @State private var selection: DesktopSourceCatalogSelection
     @State private var chosen: Choice?
     @FocusState private var searchFocused: Bool
     private let health: DesktopSourceHealthMonitor?
     private let live: DesktopSourcesLive?
 
-    init(query: String = "", health: DesktopSourceHealthMonitor? = nil, live: DesktopSourcesLive? = nil) {
-        _query = State(initialValue: query)
+    init(
+        selection: DesktopSourceCatalogSelection = DesktopSourceCatalogSelection(),
+        health: DesktopSourceHealthMonitor? = nil,
+        live: DesktopSourcesLive? = nil
+    ) {
+        _selection = State(initialValue: selection)
         self.health = health
         self.live = live
     }
 
     private var visible: [DesktopDescriptor] {
-        DesktopAddSourceCatalog.choices(store.descriptors).filter { DesktopAddSourceCatalog.matches($0, query: query) }
+        DesktopAddSourceCatalog.choices(store.descriptors).filter { DesktopAddSourceCatalog.matches($0, query: selection.query) }
     }
 
     var body: some View {
         DesktopPage(title: "Add a source", subtitle: "Choose what Omnesis should collect. Your originals stay where they are.") {
             searchField
-            if store.descriptors.isEmpty {
-                DesktopStatusCard(
-                    kind: .working,
-                    title: "Finding available sources",
-                    message: "They appear here as soon as Omnesis has finished starting."
-                ).accessibilityIdentifier("add-source-loading")
-            } else if visible.isEmpty {
-                DesktopEmptyState(symbol: "magnifyingglass", title: "No source matches “\(query)”", message: "Try another name.")
+            if store.findingSources {
+                DesktopFindingSources().accessibilityIdentifier("add-source-loading")
+            }
+            if visible.isEmpty, !store.findingSources {
+                DesktopEmptyState(symbol: "magnifyingglass", title: "No source matches “\(selection.query)”", message: "Try another name.")
             } else {
                 ForEach(DesktopAddSourceCatalog.Group.allCases) { group in
                     let members = visible.filter { DesktopAddSourceCatalog.group($0) == group }
@@ -167,15 +258,16 @@ struct DesktopAddSourcePage: View {
         }
     }
 
-    private var searchField: some View {
+    @ViewBuilder private var searchField: some View {
+        @Bindable var selection = selection
         HStack(spacing: DesktopDesignTokens.Space.small) {
             Image(systemName: "magnifyingglass").foregroundStyle(DesktopTheme.secondary).accessibilityHidden(true)
-            TextField("Search sources", text: $query)
+            TextField("Search sources", text: $selection.query)
                 .textFieldStyle(.plain).font(DesktopDesignTokens.Typography.body)
                 .focused($searchFocused)
                 .accessibilityIdentifier("add-source-search")
-            if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+            if !selection.query.isEmpty {
+                Button { selection.query = "" } label: { Image(systemName: "xmark.circle.fill") }
                     .buttonStyle(.plain).foregroundStyle(DesktopTheme.decorative).accessibilityLabel("Clear search")
             }
         }
