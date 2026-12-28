@@ -1,0 +1,10 @@
+{
+  "journeys": ["all"],
+  "notNeeded": {
+    "portal": "Only the location of the Mac project changes. All application source files are byte-identical apart from a documentation path in a Swift comment. No screen, control or protocol changes.",
+    "phones": "Only the location of the Mac project changes. All application source files are byte-identical apart from a documentation path in a Swift comment. No screen, control or protocol changes.",
+    "linux-windows": "Only the location of the Mac project changes. All application source files are byte-identical apart from a documentation path in a Swift comment. No screen, control or protocol changes.",
+    "gtk": "Only the location of the Mac project changes. All application source files are byte-identical apart from a documentation path in a Swift comment. No screen, control or protocol changes.",
+    "winui": "Only the location of the Mac project changes. All application source files are byte-identical apart from a documentation path in a Swift comment. No screen, control or protocol changes."
+  }
+}

@@ -78,6 +78,7 @@ describe("a new conversation", () => {
     await open();
     const landing = ui.get("chat-empty-title");
     expect(landing.kind).toBe("landing");
+    expect(ui.all().filter(({ props }) => props.glow === true)).toHaveLength(1);
     expect(landing.props.message).toBeUndefined();
     expect(ui.get("chat-input").props.focus).toBe(1);
     await eventually(() => expect(ui.text()).toContain("Example · example-1"));
@@ -199,6 +200,7 @@ describe("a question from outside the page", () => {
     const { title, message } = ui.get("chat-empty-title").props;
     expect(title).toBe("Omnesis can’t answer right now");
     expect(message).toContain("isn’t responding");
+    expect(ui.all().some(({ props }) => props.glow === true)).toBe(false);
   });
 
   it("waits for a model, wherever the owner goes to choose one", async () => {

@@ -114,6 +114,7 @@ export class AskScreen extends Screen {
         title: placeTitles.ask.title,
         width: "full",
         scrolls: false,
+        glow: !talking && !chat.missing && !chat.needsModel,
         actions: ui.button({
           name: "chat-new",
           title: "New Conversation",

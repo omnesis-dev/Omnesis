@@ -24,7 +24,7 @@ final class CatalogFixtureChildTests: XCTestCase {
         parentKillObservationSelected = true
         do {
             var checkout = URL(fileURLWithPath: #filePath)
-            for _ in 0 ..< 4 {
+            for _ in 0 ..< 6 {
                 checkout.deleteLastPathComponent()
             }
             let canonical = try DesktopCanonicalPath.resolve(checkout.path)

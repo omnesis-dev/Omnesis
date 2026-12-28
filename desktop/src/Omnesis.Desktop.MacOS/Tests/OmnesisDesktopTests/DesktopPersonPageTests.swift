@@ -167,7 +167,7 @@ final class DesktopPersonPageTests: XCTestCase {
             let items: [DesktopMergeSuggestion]
         }
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../ios/Tests/OmnesisTests/wire-fixtures/merge-suggestions.json").standardizedFileURL
+            .appendingPathComponent("../../../../../ios/Tests/OmnesisTests/wire-fixtures/merge-suggestions.json").standardizedFileURL
         for sample in try JSONDecoder().decode([Sample].self, from: Data(contentsOf: file)) {
             XCTAssertEqual(sample.items.map { $0.stance?.rawValue }, sample.stances, sample.name)
             let cluster = try XCTUnwrap(DesktopMergeCandidatesModel.clusters(sample.items).first)

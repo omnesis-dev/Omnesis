@@ -261,7 +261,7 @@ final class DesktopOwnedUIObservation: @unchecked Sendable {
             let after: [Entry]
         }
         var repository = URL(fileURLWithPath: #filePath)
-        for _ in 0 ..< 4 {
+        for _ in 0 ..< 6 {
             repository.deleteLastPathComponent()
         }
         let manager = FileManager.default
@@ -751,7 +751,7 @@ enum DesktopOwnedUISelfSampler {
                   fileState()?.st_size == final.st_size else { return diagnostic("result=read-refused,joined=true,privateRetained=true") }
             // Derive only the owned checkout, never an operator-selected output or another process.
             var repository = URL(fileURLWithPath: #filePath)
-            for _ in 0 ..< 4 {
+            for _ in 0 ..< 6 {
                 repository.deleteLastPathComponent()
             }
             var destination = repository

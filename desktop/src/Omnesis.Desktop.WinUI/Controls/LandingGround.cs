@@ -5,7 +5,7 @@ using Windows.Foundation;
 
 namespace Omnesis.Desktop.WinUI.Controls;
 
-/// <summary>The ground of a start page: light behind the mark, which fades towards the edges.</summary>
+/// <summary>The ground of a new conversation: light behind the mark, which fades towards the edges.</summary>
 internal static class LandingGround
 {
     private const int HaloSide = 940;

@@ -1,6 +1,6 @@
 # macOS development
 
-Follow the root agent contract. Read `README.md` here and `../docs/desktop.md`
+Follow the root agent contract. Read `README.md` here and `../../../docs/desktop.md`
 before changing the desktop application or its runtime boundary.
 
 - Keep enrollment, lifecycle and resource policy in the portable desktop runtime.

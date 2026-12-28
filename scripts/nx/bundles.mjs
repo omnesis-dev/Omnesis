@@ -400,7 +400,10 @@ const areas = [
       (p.startsWith("packages/desktop-ui/src/") && !p.endsWith(".test.ts")) || isNativeWire(p),
     bundles: ["desktop-pages"],
   },
-  { test: (p) => p.startsWith("macos-experimental/"), bundles: ["macos-logic", "macos-test"] },
+  {
+    test: (p) => p.startsWith("desktop/src/Omnesis.Desktop.MacOS/"),
+    bundles: ["macos-logic", "macos-test"],
+  },
   { test: isDesktopNativeContract, bundles: ["macos-logic", "macos-test"] },
   {
     test: (p) =>
