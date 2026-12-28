@@ -811,7 +811,20 @@ export class Gallery {
             note: "Says when to arrive",
           }),
           ui.quotation({ text: "See you there.", author: "You", own: true, spoken: true }),
-          ui.quotation({ text: "The race starts at nine.", author: "Race office" }),
+          ui.quotation({
+            text: "The race starts at nine: https://example.com/race",
+            spans: [
+              { text: "The race starts at nine: " },
+              { text: "https://example.com/race", link: "https://example.com/race" },
+            ],
+            author: "Race office",
+            note: "From https://example.com",
+            noteSpans: [
+              { text: "From " },
+              { text: "https://example.com", link: "https://example.com" },
+            ],
+            onLink: this.#log("quotation link"),
+          }),
         ),
         ui.timelineItem({
           title: "Access changed",

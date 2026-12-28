@@ -122,7 +122,7 @@ public interface INodeViewFactory
     /// <summary>One event. Its actions follow the title directly.</summary>
     INodeView<TimelineItemProps> TimelineItem(TimelineItemEvents events);
     /// <summary>Words taken from an item, with who wrote them.</summary>
-    INodeView<QuotationProps> Quotation();
+    INodeView<QuotationProps> Quotation(QuotationEvents events);
     /// <summary>The difference between two texts.</summary>
     INodeView<DiffProps> Diff();
     /// <summary>Parts of a whole.</summary>
@@ -240,7 +240,7 @@ public static class NodeBindings
         "timelineItem" => new NodeBinding<TimelineItemProps>(
             events, factory.TimelineItem(new TimelineItemEvents(events)), ProtocolJson.Default.TimelineItemProps, new NodeEdit("expanded", "toggle")),
         "quotation" => new NodeBinding<QuotationProps>(
-            events, factory.Quotation(), ProtocolJson.Default.QuotationProps, null),
+            events, factory.Quotation(new QuotationEvents(events)), ProtocolJson.Default.QuotationProps, null),
         "diff" => new NodeBinding<DiffProps>(
             events, factory.Diff(), ProtocolJson.Default.DiffProps, null),
         "meter" => new NodeBinding<MeterProps>(
@@ -1005,6 +1005,8 @@ public sealed class TimelineItemEvents(NodeEvents events)
 public sealed record QuotationProps
 {
     public required string Text { get; init; }
+    /// <summary>Replaces text.</summary>
+    public IReadOnlyList<Span>? Spans { get; init; }
     public string? Author { get; init; }
     /// <summary>Tells the authors of one timeline apart, as #RRGGBB.</summary>
     public string? AuthorColor { get; init; }
@@ -1014,6 +1016,15 @@ public sealed record QuotationProps
     public bool? Spoken { get; init; }
     /// <summary>Why it was quoted.</summary>
     public string? Note { get; init; }
+    /// <summary>Replaces note.</summary>
+    public IReadOnlyList<Span>? NoteSpans { get; init; }
+}
+
+public sealed class QuotationEvents(NodeEvents events)
+{
+    public bool HasLink => events.Has("link");
+    public void Link(string value) =>
+        events.Raise("link", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
 }
 
 /// <summary>The difference between two texts.</summary>

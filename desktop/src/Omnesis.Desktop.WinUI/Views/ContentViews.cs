@@ -45,7 +45,7 @@ internal sealed class TextView(TextEvents events) : WinView<TextProps>
 #endif
 
     /// <summary>The steps of the Fluent type ramp.</summary>
-    private static void Dress(RichTextBlock block, TextStyle style, TextTone? tone)
+    internal static void Dress(RichTextBlock block, TextStyle style, TextTone? tone)
     {
         block.Type("BodyRichTextBlockStyle", tone);
         (double size, double line, bool strong) = style switch
@@ -636,19 +636,22 @@ internal sealed class QuotationView : WinView<QuotationProps>
     private readonly StackPanel panel = new() { Spacing = 4 };
     private readonly Border words = new();
     private readonly TextBlock author = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
-    private readonly TextBlock text = Look.NewText("BodyTextBlockStyle");
-    private readonly TextBlock note = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
+    private readonly SpanLabel text;
+    private readonly SpanLabel note;
 
-    public QuotationView()
+    public QuotationView(QuotationEvents events)
     {
+        text = new SpanLabel(events.Link);
+        note = new SpanLabel(events.Link, selectable: false);
+        TextView.Dress(text.Element, TextStyle.Body, null);
+        TextView.Dress(note.Element, TextStyle.Caption, TextTone.Secondary);
         author.FontWeight = FontWeights.SemiBold;
-        text.IsTextSelectionEnabled = true;
         StackPanel lines = new() { Spacing = 2 };
         lines.Children.Add(author);
-        lines.Children.Add(text);
+        lines.Children.Add(text.Element);
         words.Child = lines;
         panel.Children.Add(words);
-        panel.Children.Add(note);
+        panel.Children.Add(note.Element);
     }
 
     public override FrameworkElement Element => panel;
@@ -660,8 +663,9 @@ internal sealed class QuotationView : WinView<QuotationProps>
         bool own = props.Own == true;
         bool spoken = props.Spoken == true;
         author.Show(props.Author is not null && !(spoken && own) ? props.Author : null);
-        text.Text = props.Text;
-        note.Show(props.Note);
+        text.Show(props.Spans ?? [new Span { Text = props.Text }]);
+        note.Show(props.NoteSpans ?? [new Span { Text = props.Note ?? "" }]);
+        note.Element.Show(!string.IsNullOrEmpty(props.Note));
         words.ClearValue(Border.BorderBrushProperty);
         if (spoken)
         {
@@ -682,8 +686,12 @@ internal sealed class QuotationView : WinView<QuotationProps>
 
         if (props.AuthorColor is { } color) words.BorderBrush = new SolidColorBrush(Pictures.ColorFrom(color));
         words.HorizontalAlignment = !spoken ? HorizontalAlignment.Stretch : own ? HorizontalAlignment.Right : HorizontalAlignment.Left;
-        note.TextAlignment = spoken && own ? TextAlignment.Right : TextAlignment.Left;
+        note.Element.TextAlignment = spoken && own ? TextAlignment.Right : TextAlignment.Left;
     }
+
+#if AUTOMATION
+    protected override IEnumerable<AutomationPart> Parts() => Stage.Links(Element);
+#endif
 }
 
 internal sealed class CodeView : WinView<CodeProps>
