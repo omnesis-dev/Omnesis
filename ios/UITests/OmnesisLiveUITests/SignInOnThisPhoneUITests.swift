@@ -251,7 +251,12 @@ final class SignInOnThisPhoneUITests: XCTestCase {
             if button.exists, button.isHittable { button.tap() }
         }
         let proceed = springboard.buttons["Continue"]
-        XCTAssertTrue(proceed.waitForExistence(timeout: Self.patience), "the system never asked about the page")
+        // Both trees tell a page the system ended unseen ("Open again") from one
+        // it never presented, and show any other system alert in the way (#2389).
+        XCTAssertTrue(
+            proceed.waitForExistence(timeout: Self.patience),
+            "the system never asked about the page:\n\(app.debugDescription)\n\(springboard.debugDescription)"
+        )
         retap(until: proceed, has: "exists == false", or: "the system's question stayed") { proceed.tap() }
         XCTAssertTrue(link("Approve").waitForExistence(timeout: Self.patience), "the provider's page never appeared")
     }
