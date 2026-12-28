@@ -9,8 +9,8 @@
 import type { Db } from "./types.js";
 
 /** One text for the index and every query, so the index can serve each of them. */
-const IS_PICTURE = `(metadata ->> '$.documentType' IN ('photo', 'screenshot')
-  OR metadata ->> '$.extra.mimeType' LIKE 'image/%')`;
+const IS_PICTURE = `(json_extract(metadata, '$.documentType') IN ('photo', 'screenshot')
+  OR json_extract(metadata, '$.extra.mimeType') LIKE 'image/%')`;
 
 /** Holds the ids of the pictures and nothing else, so listing them reads no document. */
 export function createPictureDocumentIndex(db: Db): void {
