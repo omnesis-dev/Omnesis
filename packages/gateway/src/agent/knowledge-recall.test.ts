@@ -351,6 +351,58 @@ it("does not spend a code search on one generic matching term unless a reference
   expect(port.search).toHaveBeenCalledTimes(3);
 });
 
+it("follows one word only when it is the entire title apart from its reference", async () => {
+  const port = fixture((q) =>
+    q === "Quickfern"
+      ? [
+          ref("booking", "Quickfern PV648"),
+          ref("old", "Quickfern exhibit PV649"),
+          { ...ref("unrelated", "Elsewhere PV650"), snippet: "Quickfern" },
+        ]
+      : [ref("change", q)],
+  );
+  const { ids } = await recallDocuments(port, { question: "Quickfern" }, ctx);
+  expect(vi.mocked(port.search).mock.calls.map(([request]) => request.query)).toEqual([
+    "Quickfern",
+    "PV648",
+  ]);
+  expect(ids).toContain("change");
+});
+
+it("trades a weak tail hit only for the final member of a joint claim", async () => {
+  const title = "Meadow stargazing schedule";
+  const port = fixture(() => Array.from({ length: 7 }, (_, i) => ref("match" + i, title)));
+  const read = async (joint?: string[][]) => {
+    const { ids } = await recallDocuments(
+      port,
+      { question: title, subjects: ["Meadow stargazing"], limit: 6 },
+      ctx,
+      undefined,
+      async () => [
+        { from: "match0", edge: "co-support", ref: ref("peer", "Necessary condition"), joint },
+      ],
+    );
+    expect(new Set(ids).size).toBe(6);
+    return ids;
+  };
+  expect(await read()).not.toContain("peer");
+  expect(await read([["match0", "unavailable", "peer"]])).not.toContain("peer");
+  expect(await read([["match0", "match5", "peer"]])).toEqual([
+    "match0",
+    "match1",
+    "match2",
+    "match3",
+    "peer",
+    "match5",
+  ]);
+  expect(
+    await read([
+      ["match0", "match5"],
+      ["match0", "peer"],
+    ]),
+  ).toEqual(["match0", "match1", "match2", "match3", "peer", "match5"]);
+});
+
 it("keeps an exact identifier chain ahead of a repeated weak hit for the final read", async () => {
   const heading = "Workshop registration";
   const port = fixture((q) =>

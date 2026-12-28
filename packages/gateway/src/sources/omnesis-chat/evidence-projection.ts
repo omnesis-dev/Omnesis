@@ -11,7 +11,7 @@ export const CONVERSATION_AUTHORITY_POLICY = "conversation-utterance-v1";
 const projectionSchema = z.object({
   bodyHash: z.string().regex(/^[a-f0-9]{64}$/),
   policy: z.literal(CONVERSATION_AUTHORITY_POLICY),
-  lastRetrieval: z.enum(["empty", "mixed", "found"]).optional(),
+  lastRetrieval: z.enum(["empty", "mixed", "found", "proof_gap"]).optional(),
   utterances: z
     .array(
       z.object({

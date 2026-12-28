@@ -5,6 +5,7 @@ import { systemClock } from "../storage/types.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { KnowledgeReferenceReader, selectedReferenceAuthority } from "./reference-reader.js";
 import { getKnowledgeNodeContent } from "./storage-read.js";
+import { knowledgeHash } from "./storage-validation.js";
 import type Database from "better-sqlite3";
 
 /** A qualified statement; the optional symbol is host-only and never serialized. */
@@ -14,6 +15,59 @@ export interface QualifiedKnowledgeSupport {
   revision: string | number;
   text: string;
   interpretationContext?: string;
+}
+
+/** Bind a current, bounded selection to its exact statements and transitive
+ * proofs. The caller owns the page access check and the read transaction.
+ * Keep only selectors and digests in the host's citation receipts. */
+export function readFocusedKnowledgeSupport(
+  db: Database.Database,
+  nodeId: string,
+  capturedRefs: readonly string[],
+  now?: number,
+) {
+  return focusedSupport(db, nodeId, capturedRefs, "deliver", now);
+}
+
+/** A turn can receive several independently bounded focused reads. Recheck
+ * their union under one snapshot and expose only the proof digests. The
+ * 16-reference ceiling and each statement's delivery cap still apply. */
+export function revalidateFocusedAuthorities(
+  db: Database.Database,
+  nodeId: string,
+  capturedRefs: readonly string[],
+) {
+  return focusedSupport(db, nodeId, capturedRefs, "revalidate").authorities;
+}
+
+function focusedSupport(
+  db: Database.Database,
+  nodeId: string,
+  capturedRefs: readonly string[],
+  purpose: "deliver" | "revalidate",
+  now?: number,
+) {
+  const result = qualifiedSupport(
+    db,
+    nodeId,
+    { capturedRefs, captureAuthority: true, now },
+    purpose,
+  );
+  const authorities = new Map<string, string>();
+  const verifiedSupport = result.verifiedSupport.map(
+    ({ [selectedReferenceAuthority]: proof, ...statement }) => {
+      if (proof) authorities.set(statement.ref, knowledgeHash([statement, proof]));
+      return statement;
+    },
+  );
+  return {
+    verifiedSupport,
+    truncated: result.truncated,
+    authorities:
+      capturedRefs.length && !result.truncated && authorities.size === capturedRefs.length
+        ? authorities
+        : undefined,
+  };
 }
 
 /** Exact claim authority, independently of unrelated stale sibling assertions.
@@ -28,6 +82,15 @@ export function readQualifiedKnowledgeSupport(
     captureAuthority?: boolean;
   } = {},
 ): { verifiedSupport: QualifiedKnowledgeSupport[]; truncated: boolean } {
+  return qualifiedSupport(db, nodeId, options, "deliver");
+}
+
+function qualifiedSupport(
+  db: Database.Database,
+  nodeId: string,
+  options: NonNullable<Parameters<typeof readQualifiedKnowledgeSupport>[2]>,
+  purpose: "deliver" | "revalidate",
+) {
   return db.transaction(() => {
     const node = getKnowledgeNodeContent(db, nodeId);
     const verifiedSupport: QualifiedKnowledgeSupport[] = [];
@@ -110,7 +173,7 @@ export function readQualifiedKnowledgeSupport(
         }),
       };
       const size = Buffer.byteLength(JSON.stringify(value));
-      if (bytes + size > 16_384) {
+      if (size > 16_384 || (purpose === "deliver" && bytes + size > 16_384)) {
         truncated = true;
         continue;
       }

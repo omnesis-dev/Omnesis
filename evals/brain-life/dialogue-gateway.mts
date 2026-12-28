@@ -7,6 +7,10 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import { agentMessageSendResponse, agentSessionCreateResponse } from "@omnesis/core";
+import {
+  KNOWLEDGE_PROVIDER_ID,
+  KNOWLEDGE_SOURCE_ID,
+} from "../../packages/gateway/src/brain/knowledge/source-meta.js";
 import { isolate, pushRows, type selectPool } from "./gateway.mjs";
 import { MODEL, type dialogue } from "./dialogue-protocol.mjs";
 import { openBridge } from "./dialogue-bridge.mjs";
@@ -15,47 +19,69 @@ import type { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth
 
 type Pool = ReturnType<typeof selectPool>;
 
-async function ingest(h: SyntheticE2EHarness, rows: Pool, signal: AbortSignal) {
+async function ingest(
+  h: SyntheticE2EHarness,
+  rows: Pool,
+  signal: AbortSignal,
+  phase: (name: string) => void,
+) {
   const status = await h.gatewayJson<{ lab: { brain: boolean; tasks: boolean } }>("/status", {
     signal,
   });
   if (!status.lab.brain || status.lab.tasks) throw Error("Unexpected Lab features");
+  phase("collectors");
   const drained = await h.stopSyncLoopsAndDrain();
   if (drained.timedOut || drained.inflight) throw Error("Collectors did not drain");
-  await pushRows(h, rows);
+  phase("ingestion");
+  const byUrl = await pushRows(h, rows);
+  phase("index");
   for (;;) {
     const { totalIndexed, totalIndexErrors, totalDegraded } = await h.gatewayJson<{
       totalIndexed: number;
       totalIndexErrors?: number;
       totalDegraded?: number;
     }>("/index/stats", { signal });
-    if (totalIndexErrors || totalDegraded || totalIndexed > rows.length)
+    // Enabling the Brain publishes its own root document even with the
+    // background model unassigned. Check that exact projection below.
+    if (totalIndexErrors || totalDegraded || totalIndexed > rows.length + 1)
       throw Error("Unexpected index");
-    if (totalIndexed === rows.length) break;
+    if (totalIndexed === rows.length + 1) break;
     await delay(500, undefined, { signal });
   }
+  phase("snapshot");
   const refreshed = await h.gatewayFetch("/admin/search-snapshot/refresh", {
     method: "POST",
     signal,
   });
   if (!refreshed.ok) throw Error("Could not refresh search snapshot");
   await refreshed.body?.cancel();
+  phase("read-index");
   const db = new Database(h.getDbPath(), { readonly: true, fileMustExist: true });
   try {
     const byId = new Map(rows.map((row) => [row.id, row]));
     const originals = new Map<string, Pool[number]>();
+    const root = db
+      .prepare<[string, string], { id: string }>(
+        `SELECT d.id FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.provider_id=? AND d.source_id=? AND n.kind='root'`,
+      )
+      .all(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID);
+    if (root.length !== 1) throw Error("Expected isolated root");
     const docs = db
       .prepare<[], { id: string; key: string; body: string; source: string }>(
-        "SELECT id,external_id AS key,content AS body,source_id AS source FROM documents",
+        "SELECT id,json_extract(metadata,'$.sourceUrl') AS key,content AS body,source_id AS source FROM documents",
       )
       .all();
     for (const doc of docs) {
-      const row = byId.get(doc.key);
-      if (!row || doc.source !== "synthetic:brain-life" || row.content !== doc.body)
-        throw Error("Unknown document");
-      byId.delete(doc.key);
+      if (doc.id === root[0]!.id) continue;
+      phase("identity");
+      const row = byId.get(byUrl.get(doc.key) ?? "");
+      if (!row || doc.source !== "synthetic:brain-life") throw Error("Unknown document");
+      phase("content");
+      if (row.content !== doc.body) throw Error("Modified document");
+      byId.delete(row.id);
       originals.set(doc.id, row);
     }
+    phase("coverage");
     if (byId.size || originals.size !== rows.length) throw Error("Missing document");
     return originals;
   } finally {
@@ -146,11 +172,12 @@ export async function runConversation(
     try {
       phase("startup");
       await h.start();
-      phase("ingestion");
+      phase("lab");
       const originals = await ingest(
         h,
         rows,
         AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)]),
+        phase,
       );
       // Only after the isolated gateway has spawned, make the caller's
       // local CLI home available to WatchBench and the quota guard.

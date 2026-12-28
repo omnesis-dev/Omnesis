@@ -88,8 +88,8 @@ export function searchRequests(value: unknown): string[] {
 // Draw in rounds across channels, then by stable hash within each channel.
 // Every sample is a prefix of the next so a quick run warms a larger one.
 // This selection has no access to questions, support IDs or survival dates.
-export function semanticDocuments(documentLimit?: number): Document[] {
-  const docs: Document[] = [...streamDocuments];
+export function semanticDocuments(documentLimit?: number, extension: Document[] = []): Document[] {
+  const docs: Document[] = [...streamDocuments, ...extension];
   if (
     documentLimit !== undefined &&
     (!Number.isSafeInteger(documentLimit) || documentLimit < docs.length)
@@ -484,7 +484,12 @@ export function cachedSemanticPort(
 }
 
 export type SemanticStats = ReturnType<ReturnType<typeof cachedSemanticPort>["stats"]>;
-export function semantic(db: Database.Database, cacheRoot: string, documentLimit?: number) {
+export function semantic(
+  db: Database.Database,
+  cacheRoot: string,
+  documentLimit?: number,
+  extension: Document[] = [],
+) {
   const start = performance.now();
-  return cachedSemanticPort(db, cacheRoot, semanticDocuments(documentLimit), start);
+  return cachedSemanticPort(db, cacheRoot, semanticDocuments(documentLimit, extension), start);
 }

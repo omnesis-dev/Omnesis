@@ -448,6 +448,183 @@ describe("owner retrieval outcomes", () => {
     });
   }
 
+  const positiveSearch: ToolResult = {
+    kind: "search.batch",
+    items: [
+      { kind: "search.results", query: "Private query", durationMs: 1, results: [document.ref] },
+    ],
+  };
+  const read: ToolResult = { kind: "document.batch", items: [document] };
+  const rejected = (code: string) => ({ kind: "error" as const, code, message: "Private error" });
+  const citation = { kind: "annotate.recorded" as const, documentId: "record", ref: document.ref };
+  function follow(record: ConversationRecord, tool: string, args: unknown, result: ToolResult) {
+    const toolCallId = "follow-" + record.messages.length;
+    record.messages.splice(
+      -1,
+      0,
+      { role: "assistant", parts: [{ kind: "tool_use", toolCallId, tool, args }] },
+      { role: "user", parts: [{ kind: "tool_result", toolCallId, result }] },
+    );
+  }
+  const annotate = { annotations: [{ documentId: "record", quote: "Private quote" }] };
+  const fetch = { documents: [{ documentId: "record" }] };
+  const badQuote: ToolResult = {
+    kind: "annotate.batch",
+    items: [rejected("citation_read_required")],
+  };
+  const unreadable: ToolResult = { kind: "document.batch", items: [rejected("not_found")] };
+
+  test("distinguishes a refused proof of a real hit from an ordinary answer and a later accepted citation", () => {
+    const record = recall(read);
+    expect(renderConversation(record).lastRetrieval).toBe("found");
+    follow(record, "annotate_many", annotate, badQuote);
+    const refused = renderConversation(record);
+    expect(refused.lastRetrieval).toBe("proof_gap");
+    expect(refused.citations).toEqual([]);
+    expect(JSON.stringify(refused)).not.toContain("Private");
+    follow(record, "annotate_many", annotate, { kind: "annotate.batch", items: [citation] });
+    expect(renderConversation(record)).toMatchObject({
+      lastRetrieval: "found",
+      citations: [{ kind: "document", documentId: "record" }],
+    });
+  });
+
+  test("only flags hits that could not be opened, and clears the hint on a later useful read", () => {
+    const record = recall(positiveSearch, "search_many");
+    follow(record, "fetch_many", fetch, unreadable);
+    expect(renderConversation(record).lastRetrieval).toBe("proof_gap");
+    follow(record, "fetch_many", fetch, read);
+    expect(renderConversation(record).lastRetrieval).toBe("found");
+    follow(record, "annotate_many", annotate, {
+      kind: "annotate.batch",
+      items: [rejected("document_not_found")],
+    });
+    expect(renderConversation(record).lastRetrieval).toBe("proof_gap");
+    follow(record, "search_many", {}, positiveSearch);
+    expect(renderConversation(record).lastRetrieval).toBe("found");
+  });
+
+  test("does not carry a refusal over to an incomplete, seeded or unrelated later turn", () => {
+    const record = recall(read);
+    follow(record, "annotate_many", annotate, badQuote);
+    expect(renderConversation(record).lastRetrieval).toBe("proof_gap");
+    expect(
+      renderConversation({ ...record, messages: record.messages.slice(0, -1) }).lastRetrieval,
+    ).toBeUndefined();
+    expect(
+      renderConversation({ ...record, origin: { kind: "daily_brief", runId: "run", briefs: [] } })
+        .lastRetrieval,
+    ).toBeUndefined();
+    record.messages.push(
+      { role: "user", parts: [{ kind: "text", text: "citation_read_required" }] },
+      { role: "assistant", parts: [{ kind: "text", text: "No document could be found." }] },
+    );
+    expect(renderConversation(record).lastRetrieval).toBeUndefined();
+    follow(record, "annotate_many", annotate, badQuote);
+    expect(renderConversation(record).lastRetrieval).toBeUndefined();
+  });
+
+  test("declines an oversized transcript instead of truncating a recovery", () => {
+    const record = recall(read);
+    for (let i = 0; i < 126; i++) follow(record, "fetch_many", fetch, read);
+    follow(record, "annotate_many", annotate, badQuote);
+    expect(renderConversation(record).lastRetrieval).toBe("proof_gap");
+    follow(record, "annotate_many", annotate, { kind: "annotate.batch", items: [citation] });
+    expect(renderConversation(record).lastRetrieval).toBeUndefined();
+  });
+
+  test("partial success in a batch or parallel retry suppresses a proof-gap hint", () => {
+    const record = recall(read);
+    follow(
+      record,
+      "annotate_many",
+      { annotations: [...annotate.annotations, ...annotate.annotations] },
+      {
+        kind: "annotate.batch",
+        items: [rejected("citation_read_required"), citation],
+      },
+    );
+    expect(renderConversation(record).lastRetrieval).toBe("found");
+    const batch = recall(positiveSearch, "search_many");
+    follow(
+      batch,
+      "fetch_many",
+      { documents: [...fetch.documents, ...fetch.documents] },
+      {
+        kind: "document.batch",
+        items: [document, rejected("not_found")],
+      },
+    );
+    expect(renderConversation(batch).lastRetrieval).toBe("found");
+    for (const reverse of [true, false]) {
+      const parallel = recall(read);
+      parallel.messages.splice(
+        -1,
+        0,
+        {
+          role: "assistant",
+          parts: [
+            { kind: "tool_use", toolCallId: "a", tool: "annotate_many", args: annotate },
+            { kind: "tool_use", toolCallId: "b", tool: "fetch_many", args: fetch },
+          ],
+        },
+        {
+          role: "user",
+          parts: (reverse ? ["a", "b"] : ["b", "a"]).map((toolCallId) => ({
+            kind: "tool_result",
+            toolCallId,
+            result: toolCallId === "a" ? badQuote : read,
+          })),
+        },
+      );
+      expect(renderConversation(parallel).lastRetrieval).toBe("found");
+    }
+  });
+
+  test("declines invented IDs, out-of-order hits, generic tool failures and mismatched batch slots", () => {
+    for (const [tool, args, result] of [
+      ["annotate_many", { annotations: [{ documentId: "guess" }] }, badQuote],
+      [
+        "annotate_many",
+        { annotations: [...annotate.annotations, ...annotate.annotations] },
+        badQuote,
+      ],
+      [
+        "annotate_many",
+        annotate,
+        { kind: "annotate.batch", items: [rejected("document_lookup_failed")] },
+      ],
+      ["annotate_many", annotate, unreadable],
+      ["fetch_many", fetch, { kind: "document.batch", items: [rejected("fetch_failed")] }],
+      [
+        "fetch_many",
+        { documents: [{ documentId: "guess" }, ...fetch.documents] },
+        { kind: "document.batch", items: [rejected("not_found"), document] },
+      ],
+      ["knowledge_recall", fetch, unreadable],
+    ] as const) {
+      const record = recall(read);
+      follow(record, tool, args, result as ToolResult);
+      expect(renderConversation(record).lastRetrieval).toBeUndefined();
+    }
+    const parallel = recall(read);
+    parallel.messages[1] = {
+      role: "assistant",
+      parts: [
+        { kind: "tool_use", toolCallId: "r", tool: "knowledge_recall", args: {} },
+        { kind: "tool_use", toolCallId: "f", tool: "fetch_many", args: fetch },
+      ],
+    };
+    parallel.messages[2] = {
+      role: "user",
+      parts: [
+        { kind: "tool_result", toolCallId: "r", result: read },
+        { kind: "tool_result", toolCallId: "f", result: unreadable },
+      ],
+    };
+    expect(renderConversation(parallel).lastRetrieval).toBeUndefined();
+  });
+
   test("matches owner recall by call id, including parallel reads, without copying text", () => {
     const read = recall({ kind: "document.batch", items: [document] });
     const rendered = renderConversation(read);

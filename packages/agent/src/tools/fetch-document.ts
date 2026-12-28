@@ -180,6 +180,12 @@ export function createFetchDocumentTool(deps: FetchDocumentToolDeps): ToolHandle
           full,
           full ? undefined : { offset, length: observed?.length ?? 0 },
         );
+        if (r.readSnapshot?.focusedAuthorities && !recorded)
+          return {
+            kind: "error",
+            code: "focus_unavailable",
+            message: "Could not record this focused proof. Fetch the page and check its sources.",
+          };
         if (ctx.recallSnippets !== undefined && !recorded)
           return {
             kind: "error",

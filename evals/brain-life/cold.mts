@@ -7,6 +7,7 @@ import { episodes } from "./cases.js";
 import { database, populate } from "./replay.mjs";
 import { counts, retrieve, type ColdPacket, type Plan } from "./recall.mjs";
 import { questions, replayTimeline } from "./stream-replay.mjs";
+import { transferPool } from "./transfer/index.js";
 import type { SearchPort } from "@omnesis/agent";
 
 const [
@@ -89,6 +90,7 @@ if (split.startsWith("stream-")) {
         links === "on",
         vectors,
         history,
+        transferPool(split),
       ),
     );
 } else {

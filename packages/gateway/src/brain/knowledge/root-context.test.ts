@@ -11,6 +11,10 @@ import {
   recordKnowledgeSourceChange,
 } from "./storage.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { queryPlan, recordStatements } from "./test-utils.js";
+import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
+import { createKnowledgeWorkTables } from "./work-schema.js";
+import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { KnowledgeReferenceReader, selectedReferenceAuthority } from "./reference-reader.js";
 import {
@@ -288,4 +292,149 @@ it("keeps injected root context as orientation and delegates authority to the fe
   expect(captured.text).toContain("not its unread sources");
   expect(captured.text).toContain("check newer evidence for current-status questions or conflicts");
   expect(captured.text).toContain("this count alone is not answer authority");
+});
+
+function challenge(claimId = "shape") {
+  createKnowledgeWorkTables(db);
+  db.exec(
+    "INSERT INTO documents(id,content,content_hash) VALUES('incoming','Unreviewed calibration note','fresh')",
+  );
+  recordKnowledgeDiscoveryTargets(
+    db,
+    {
+      sourceId: "incoming",
+      sourceRevision: "fresh",
+      nodeIds: ["detail"],
+      routes: [{ nodeId: "detail", claimId, kind: "wiki", revision: 1, reason: "linked_evidence" }],
+    },
+    15,
+  );
+}
+const detail = { id: "detail", kind: "wiki" } as const;
+const fast = () =>
+  readQualifiedKnowledgeSupport(db, "detail").verifiedSupport.map((view) => view.ref);
+
+it("withholds a challenged assertion and its dependants without disclosing the lead or preventing verification", () => {
+  save({
+    ...detail,
+    markdown:
+      '<claim id="shape" refs="source:record">Prism: <claim id="child" refs="source:record">Six faces.</claim></claim>\n<claim id="stand" refs="source:other">Blue.</claim>',
+    inputVersions: { "source:record": "v1", "source:other": "v1" },
+  });
+  save({
+    markdown: '<claim id="shape" refs="wiki:detail#claim:child">The prism has six faces.</claim>',
+    inputVersions: { "wiki:detail#claim:child": 1 },
+  });
+  const prior = captureKnowledgeRootContext(db);
+  expect(prior.support).toHaveLength(1);
+  expect(fast()).toHaveLength(3);
+  challenge();
+  expect(fast()).toEqual(["wiki:detail#claim:stand"]);
+  expect(isCapturedKnowledgeRootSupportCurrent(db, prior)).toBe(false);
+  const current = captureKnowledgeRootContext(db);
+  expect(current.support).toEqual([]);
+  expect(current.text).not.toMatch(/incoming|calibration|linked_evidence/);
+  expect(new KnowledgeReferenceReader(db).reference("wiki:detail#claim:child").verified).toBe(true);
+  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve',basis='earlier_state'");
+  expect(isCapturedKnowledgeRootSupportCurrent(db, prior)).toBe(true);
+  expect(fast()).toHaveLength(3);
+});
+
+it("tracks the deferred result across renames and reproof, but not an independently rewritten claim", () => {
+  save(detail);
+  challenge();
+  const updated = {
+    ...detail,
+    markdown: '<claim id="shape" refs="source:record">Six sides on the prism.</claim>',
+  };
+  save(updated);
+  db.exec(
+    "UPDATE knowledge_routing_hints SET disposition='defer',basis='unattributed_change',result_revision=2",
+  );
+  expect(fast()).toEqual([]);
+  save(updated);
+  save({ ...updated, title: "New optical catalogue" });
+  expect(fast()).toEqual([]);
+  save(detail);
+  expect(fast()).toEqual(["wiki:detail#claim:shape"]);
+});
+
+it("allows current reproof grounded on the lead only while that support remains", () => {
+  save(detail);
+  challenge();
+  const revised = {
+    ...detail,
+    markdown: '<claim id="shape" refs="source:incoming">The prism has six faces.</claim>',
+    inputVersions: { "source:incoming": "fresh" },
+  };
+  save(revised);
+  expect(fast()).toHaveLength(1);
+  save(detail);
+  expect(fast()).toEqual([]);
+});
+
+it("ignores unavailable leads and rechecks them on return, without resurrecting a superseded generation", () => {
+  db.exec(`ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'lab:a';
+    CREATE TABLE removed_sources(id TEXT PRIMARY KEY)`);
+  save(detail);
+  challenge();
+  db.exec("UPDATE documents SET source_id='lab:b' WHERE id='incoming'");
+  expect(fast()).toEqual([]);
+  db.exec("INSERT INTO removed_sources VALUES('lab:b')");
+  expect(fast()).toHaveLength(1);
+  db.exec("DELETE FROM removed_sources");
+  expect(fast()).toEqual([]);
+  db.exec(
+    "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at) VALUES('incoming','fresh',1,20)",
+  );
+  expect(fast()).toHaveLength(1);
+  db.exec(
+    "UPDATE knowledge_source_revisions SET deleted=0,generation=2 WHERE document_id='incoming'",
+  );
+  expect(fast()).toHaveLength(1);
+  db.exec(
+    "UPDATE knowledge_routing_hints SET reason='possible_reply'; UPDATE knowledge_source_revisions SET generation=0 WHERE document_id='incoming'",
+  );
+  expect(fast()).toHaveLength(1);
+});
+
+it("bounds obsolete generations and fails closed only for the overflowing claim", () => {
+  save(detail);
+  challenge();
+  db.exec("UPDATE documents SET content_hash='replacement' WHERE id='incoming'");
+  for (let n = 0; n < 16; n++) {
+    db.prepare("INSERT INTO knowledge_discovery_targets VALUES('incoming',?,'detail',1)").run(
+      String(n),
+    );
+    db.prepare(
+      "INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('incoming',?,'detail',1,'shape','subject_update')",
+    ).run(String(n));
+  }
+  const { statements, stop } = recordStatements(db);
+  expect(fast()).toEqual([]);
+  stop();
+  const plans = [...statements]
+    .filter(([sql]) => sql.includes("FROM knowledge_routing_hints"))
+    .flatMap(([sql, params]) => queryPlan(db, sql, params));
+  expect(plans).toEqual([
+    expect.stringMatching(/SEARCH .*knowledge_answer_routes.*node_id=.*claim_id=/),
+  ]);
+  expect(captureKnowledgeRootContext(db).support).toHaveLength(1);
+  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve' WHERE source_revision='0'");
+  expect(fast()).toHaveLength(1);
+});
+
+it("checks historical answers too and fails closed if the prior statement cannot be compared cheaply", () => {
+  const dated = { ...detail, claims: [{ id: "shape", validFrom: 10, validUntil: 50 }] };
+  const historical = () =>
+    readQualifiedKnowledgeSupport(db, "detail", { asOf: 20 }).verifiedSupport;
+  save(dated);
+  expect(historical()).toHaveLength(1);
+  challenge();
+  expect(historical()).toEqual([]);
+  save({ ...dated, title: "Renamed notes" });
+  db.exec(
+    "UPDATE knowledge_revisions SET claims_json=json_array(printf('%300000s','x')) WHERE node_id='detail' AND revision=1",
+  );
+  expect(historical()).toEqual([]);
 });

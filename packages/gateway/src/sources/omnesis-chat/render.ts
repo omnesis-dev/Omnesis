@@ -29,6 +29,7 @@
 
 import { ItemizedText } from "@omnesis/types";
 import type { ChatMessage } from "@omnesis/agent";
+import type { DocRef, ToolResult } from "@omnesis/core";
 import type { DocumentItemFacts, DocumentItems } from "@omnesis/types";
 
 import type { ConversationRecord } from "../../agent/conversation-store.js";
@@ -37,7 +38,7 @@ export interface RenderedConversation {
   /** Dialogue-only markdown — see module doc for what is included. */
   body: string;
   /** Optional, content-free retrieval outcome for the last completed owner turn. */
-  lastRetrieval?: "empty" | "mixed" | "found";
+  lastRetrieval?: "empty" | "mixed" | "found" | "proof_gap";
   /**
    * Pre-resolved citations harvested from `annotate.recorded` /
    * `cite_record.recorded` tool results. One entry per recording — the agent
@@ -121,11 +122,96 @@ export function renderConversation(record: ConversationRecord): RenderedConversa
   return { body, citations, utterances, items, ...(lastRetrieval ? { lastRetrieval } : {}) };
 }
 
+// Historical transcripts can predate today's batch limits. Decline a hint
+// rather than clipping a turn and missing a successful retry.
+const MAX_RETRIEVAL_CALLS = 128;
+const MAX_BATCH_ITEMS = 16;
+const MAX_HIT_IDS = 1024;
+const MAX_SEARCH_RESULTS = 50;
+
+interface RetrievalCall {
+  tool: string;
+  issued: number;
+  attempts: boolean[] | undefined;
+}
+
+function rememberHit(hits: Set<string>, ref: DocRef) {
+  if (
+    typeof ref?.documentId !== "string" ||
+    !ref.documentId ||
+    ref.documentId.length > 512 ||
+    typeof ref.sourceId !== "string" ||
+    !ref.sourceId ||
+    typeof ref.sourceType !== "string" ||
+    !ref.sourceType
+  )
+    return false;
+  hits.add(ref.documentId);
+  return hits.size <= MAX_HIT_IDS;
+}
+
+/** The host's batch runner returns items in request order. At call time
+ * remember only which positions target an earlier hit. A guessed ID or
+ * another parallel call's eventual result cannot establish a failure. */
+function attemptedHits(tool: string, args: unknown, hits: ReadonlySet<string>) {
+  if (!args || typeof args !== "object") return;
+  const items =
+    tool === "fetch_many" && "documents" in args
+      ? args.documents
+      : tool === "annotate_many" && "annotations" in args
+        ? args.annotations
+        : undefined;
+  if (!Array.isArray(items) || !items.length || items.length > MAX_BATCH_ITEMS) return;
+  return items.map((item) => typeof item?.documentId === "string" && hits.has(item.documentId));
+}
+
+/** Only explicit, position-matched host refusals count. A partial success
+ * is ambiguous, so keep the success. A transient or malformed batch has no
+ * interpretation, even if another item in it looks like a refusal. */
+function proofBatch(call: RetrievalCall, result: ToolResult, hits: Set<string>) {
+  const { tool, attempts } = call;
+  if (
+    (result.kind !== "document.batch" && result.kind !== "annotate.batch") ||
+    (tool === "annotate_many") !== (result.kind === "annotate.batch") ||
+    !Array.isArray(result.items) ||
+    result.items.length > MAX_BATCH_ITEMS
+  )
+    return;
+  if (!result.items.length) return tool === "knowledge_recall" ? "empty" : undefined;
+  let accepted = false;
+  for (const [index, item] of result.items.entries()) {
+    if (item?.kind === "error") {
+      const failedRead = tool === "fetch_many" && item.code === "not_found";
+      const refused =
+        tool === "annotate_many" &&
+        (item.code === "citation_read_required" || item.code === "document_not_found");
+      if ((!failedRead && !refused) || attempts?.length !== result.items.length || !attempts[index])
+        return;
+      continue;
+    }
+    if (item?.kind === "annotate.recorded" && result.kind === "annotate.batch") {
+      if (!item.documentId || item.documentId !== item.ref?.documentId) return;
+    } else if (item?.kind === "document" && result.kind === "document.batch") {
+      if (
+        typeof item.ref?.documentId !== "string" ||
+        !item.ref.documentId ||
+        item.ref.documentId !== item.document?.id
+      )
+        return;
+      if (tool === "knowledge_recall" && !rememberHit(hits, item.ref)) return;
+    } else return;
+    accepted = true;
+  }
+  if (!accepted) return "refused";
+  return result.kind === "annotate.batch" ? "cited" : "read";
+}
+
 /**
- * The final turn only. A search with zero results is an exploration hint,
- * never an assertion that the answer failed. An error, an incomplete turn,
- * a seeded conversation or a malformed result cannot supply that hint.
- * No query, result text or agent-authored topic crosses this boundary.
+ * Final complete owner turn only. A miss suggests exploring a topic if
+ * another document arrives. It cannot establish that the answer was wrong.
+ * An explicit host refusal on a prior hit counts only without a successful
+ * citation or a parallel/later successful retrieval. No query, result text,
+ * error message, document id or agent-authored topic crosses this boundary.
  */
 function latestRetrieval(record: ConversationRecord): RenderedConversation["lastRetrieval"] {
   if (
@@ -147,61 +233,101 @@ function latestRetrieval(record: ConversationRecord): RenderedConversation["last
     return;
   const start = record.messages.findLastIndex((m) => m.role === "user" && !!joinUserTextParts(m));
   if (start < 0) return;
-  // knowledge_recall and fetch_many share a result shape. Only a completed
-  // recall issued during this owner turn can turn a document batch into a
-  // retrieval signal. Neither tool arguments nor document text are needed.
-  const pending = new Map<string, string>();
+  const hits = new Set<string>();
+  const pending = new Map<string, RetrievalCall>();
   const completed = new Set<string>();
   let empty = false;
   let found = false;
+  let cited = false;
+  let failedAt = -1;
+  let succeededAt = -1;
+  let paired = true;
   for (let i = start + 1; i < record.messages.length - 1; i++) {
     const message = record.messages[i]!;
     if (message.role === "assistant") {
       for (const part of message.parts) {
         if (part.kind !== "tool_use") continue;
-        if (!part.toolCallId || pending.has(part.toolCallId) || completed.has(part.toolCallId))
+        if (
+          typeof part.toolCallId !== "string" ||
+          !part.toolCallId ||
+          pending.has(part.toolCallId) ||
+          completed.has(part.toolCallId)
+        )
           return;
-        pending.set(part.toolCallId, part.tool);
+        if (completed.size + pending.size >= MAX_RETRIEVAL_CALLS) return;
+        pending.set(part.toolCallId, {
+          tool: part.tool,
+          issued: i,
+          attempts: attemptedHits(part.tool, part.args, hits),
+        });
       }
       continue;
     }
     for (const part of message.parts) {
       if (part.kind !== "tool_result") continue;
-      if (!part.toolCallId || completed.has(part.toolCallId)) return;
-      const tool = pending.get(part.toolCallId);
+      if (
+        typeof part.toolCallId !== "string" ||
+        !part.toolCallId ||
+        completed.has(part.toolCallId) ||
+        completed.size >= MAX_RETRIEVAL_CALLS
+      )
+        return;
+      const call = pending.get(part.toolCallId);
+      const tool = call?.tool;
+      if (!call) paired = false;
       pending.delete(part.toolCallId);
       completed.add(part.toolCallId);
       const result = part.result;
       if (!result || typeof result !== "object" || !("kind" in result)) return;
       if (result.kind === "error") return;
-      if (tool === "knowledge_recall" || result.kind === "document.batch") {
-        if (!tool || result.kind !== "document.batch" || !Array.isArray(result.items)) return;
-        for (const item of result.items) {
-          if (
-            item?.kind !== "document" ||
-            typeof item.ref?.documentId !== "string" ||
-            !item.ref.documentId ||
-            item.ref.documentId !== item.document?.id
-          )
-            return;
+      if (
+        (tool === "search_many" && result.kind !== "search.batch") ||
+        (tool === "search_documents" && result.kind !== "search.results")
+      )
+        return;
+      if (
+        tool === "knowledge_recall" ||
+        tool === "fetch_many" ||
+        tool === "annotate_many" ||
+        result.kind === "document.batch" ||
+        result.kind === "annotate.batch"
+      ) {
+        if (!call) return;
+        const outcome = proofBatch(call, result, hits);
+        if (!outcome) return;
+        if (outcome === "refused") failedAt = Math.max(failedAt, call.issued);
+        if (outcome === "cited") cited = true;
+        if (outcome === "empty") empty = true;
+        if (outcome === "read") {
+          if (tool === "knowledge_recall") found = true;
+          succeededAt = Math.max(succeededAt, call.issued);
         }
-        if (tool !== "knowledge_recall") continue;
-        if (result.items.length > 0) found = true;
-        else empty = true;
         continue;
       }
-      if (result.kind === "search.batch" && !Array.isArray(result.items)) return;
-      const items: unknown[] = result.kind === "search.batch" ? result.items : [result];
+      if (result.kind === "annotate.recorded" || result.kind === "cite_record.recorded")
+        cited = true;
+      if (result.kind !== "search.results" && result.kind !== "search.batch") continue;
+      const items = result.kind === "search.batch" ? result.items : [result];
+      if (!Array.isArray(items) || !items.length || items.length > MAX_BATCH_ITEMS) return;
+      // Legacy standalone search results can still supply counts, never a
+      // proof gap. Only a matching host tool can establish a prior hit.
+      if (tool !== (result.kind === "search.batch" ? "search_many" : "search_documents"))
+        paired = false;
       for (const item of items) {
-        if (!item || typeof item !== "object" || !("kind" in item) || item.kind === "error") return;
-        if (item.kind !== "search.results") continue;
-        if (!("results" in item) || !Array.isArray(item.results)) return;
-        if (item.results.length > 0) found = true;
-        else empty = true;
+        if (item?.kind !== "search.results" || !Array.isArray(item.results)) return;
+        if (item.results.length > 0) {
+          found = true;
+          if (call && paired) {
+            if (item.results.length > MAX_SEARCH_RESULTS) return;
+            for (const hit of item.results) if (!rememberHit(hits, hit)) return;
+            succeededAt = Math.max(succeededAt, call.issued);
+          }
+        } else empty = true;
       }
     }
   }
   if (pending.size) return;
+  if (found && paired && !cited && failedAt > succeededAt) return "proof_gap";
   if (found) return empty ? "mixed" : "found";
   return empty ? "empty" : undefined;
 }

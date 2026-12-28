@@ -9,7 +9,7 @@ import {
   focusClaimGroups,
   PROVENANCE_CHARS,
 } from "./document-context-focus.js";
-import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
+import { readFocusedKnowledgeSupport, readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import {
   knowledgeAnswerGuidance,
   knowledgeAnswerPolicy,
@@ -177,6 +177,7 @@ function readProvenance(
       (string | number)[],
       {
         claim_id: string;
+        parent_id: string | null;
         ref: string | null;
         relation: string;
         claim_text: string;
@@ -192,7 +193,7 @@ function readProvenance(
         valid_until: number | null;
       }
     >(
-      `SELECT c.id AS claim_id,d.ref,d.relation,d.input_version_json,substr(c.text,1,${CLAIM_EXCERPT_CHARS}) AS claim_text,length(c.text) AS text_length,c.verification,c.verifier,c.epistemic_status,c.modality,c.support_logic,substr(c.attribution,1,300) AS attribution,c.valid_from,c.valid_until FROM
+      `SELECT c.id AS claim_id,c.parent_id,d.ref,d.relation,d.input_version_json,substr(c.text,1,${CLAIM_EXCERPT_CHARS}) AS claim_text,length(c.text) AS text_length,c.verification,c.verifier,c.epistemic_status,c.modality,c.support_logic,substr(c.attribution,1,300) AS attribution,c.valid_from,c.valid_until FROM
       ${focus ? "json_each(?) ranked CROSS JOIN knowledge_claims c ON c.id=ranked.value" : "knowledge_claims c"}
       LEFT JOIN knowledge_dependencies d ON c.node_id=d.node_id AND c.id=d.claim_id WHERE c.node_id=? ORDER BY ${focus ? "ranked.key" : "c.id"},d.ref LIMIT ?`,
     )
@@ -236,6 +237,7 @@ function readProvenance(
       | "validFrom"
       | "validUntil"
     > & {
+      parentId?: string;
       incomplete?: boolean;
       excerpt: string;
       truncated: boolean;
@@ -254,6 +256,7 @@ function readProvenance(
     remainingClaimCharacters -= excerpt.length;
     claims.push({
       id: dependency.claim_id,
+      ...(dependency.parent_id ? { parentId: dependency.parent_id } : {}),
       ...(dependencies.some(
         (row) =>
           row.claim_id === dependency.claim_id &&
@@ -279,6 +282,28 @@ function readProvenance(
       validFrom: dependency.valid_from,
       validUntil: dependency.valid_until,
     });
+  }
+  // Surface the relationship only if the enclosing claim survived the
+  // same pointer and visibility checks as the child.
+  const shown = new Map(claims.map((claim) => [claim.id, claim]));
+  for (const claim of claims) {
+    if (claim.parentId && !shown.has(claim.parentId)) {
+      delete claim.parentId;
+      claim.incomplete = true;
+    }
+  }
+  // A visible parent can itself be missing a qualification. Carry that gap
+  // down without exposing hidden identifiers or depending on lexical ID order.
+  for (const claim of claims) {
+    let parent = claim.parentId;
+    for (let depth = 1; parent; depth++) {
+      const enclosing = shown.get(parent);
+      if (!enclosing || enclosing.incomplete || depth >= shown.size) {
+        claim.incomplete = true;
+        break;
+      }
+      parent = enclosing.parentId;
+    }
   }
   return {
     claims,
@@ -378,16 +403,17 @@ function buildKnowledgeDocumentContext(
 
 /**
  * Owner-only presentation in the original authorized read transaction.
- * The question can surface pointers outside the ordinary page budget, but
- * may only narrow the exact statements that read already qualified. Replaying
- * a citation needs the same document snapshot regardless of the question.
+ * A complete current focus can qualify statements beyond the ordinary page
+ * budget. Return their host-only citation proof separately from the document.
  */
 export function focusKnowledgeDocumentContext(
   db: Db,
   context: ReturnType<typeof buildKnowledgeDocumentContext>,
   focus: { question: string; asOf?: number },
+  allowVerifiedAnswers: boolean,
 ) {
-  if (context.kind !== "wiki" && context.kind !== "root") return context;
+  if (context.kind !== "wiki" && context.kind !== "root")
+    return { context, authorities: undefined };
   const at = focus.asOf ?? systemClock();
   const dateOnly = focus.asOf !== undefined && !focus.question;
   // Retain the original timeline and item indices when everything fits. A
@@ -404,6 +430,7 @@ export function focusKnowledgeDocumentContext(
         dateOnly ? undefined : focus.question,
         at,
         PROVENANCE_LIMIT,
+        focus.asOf !== undefined,
       );
   const provenance = selected
     ? readProvenance(
@@ -413,52 +440,65 @@ export function focusKnowledgeDocumentContext(
         selected,
       )
     : context.provenance;
+  const qualified =
+    allowVerifiedAnswers &&
+    focus.asOf === undefined &&
+    selected?.ids.length &&
+    !selected.missingReference &&
+    !selected.omittedMatch &&
+    provenance.claims.length === selected.ids.length &&
+    !provenance.claims.some((claim) => claim.incomplete || claim.epistemicStatus === "disputed") &&
+    !provenance.items.some((item) => item.relation === "contradicts")
+      ? readFocusedKnowledgeSupport(
+          db,
+          context.nodeId,
+          selected.ids.map((id) => `wiki:${context.nodeId}#claim:${id}`),
+          at,
+        )
+      : undefined;
   const verifiedSupport =
-    focus.asOf === undefined
+    qualified?.verifiedSupport ??
+    (focus.asOf === undefined
       ? context.verifiedSupport.filter((view) =>
           provenance.claims.some(
             (claim) => !claim.incomplete && view.ref === `wiki:${context.nodeId}#claim:${claim.id}`,
           ),
         )
-      : [];
+      : []);
   for (const claim of provenance.claims) {
     if (verifiedSupport.some((view) => view.ref === `wiki:${context.nodeId}#claim:${claim.id}`))
       claim.verification = "verified";
   }
   const policy = {
     asOf: focus.asOf,
-    allowVerifiedAnswers:
-      context.answerPolicy.mode === "verified_support" &&
-      focus.asOf === undefined &&
-      selected !== undefined &&
-      !selected.missingReference &&
-      !selected.omittedMatch &&
-      provenance.claims.length === selected.ids.length &&
-      !provenance.claims.some(
-        (claim) => claim.incomplete || claim.epistemicStatus === "disputed",
-      ) &&
-      !provenance.items.some((item) => item.relation === "contradicts"),
+    allowVerifiedAnswers: qualified?.authorities !== undefined,
   };
   return {
-    ...context,
-    answerPolicy: knowledgeAnswerPolicy(verifiedSupport, policy),
-    verifiedSupport,
-    supportCoverage: {
-      ...context.supportCoverage,
-      truncated: context.supportCoverage.truncated || provenance.truncated,
+    authorities: qualified?.authorities,
+    context: {
+      ...context,
+      answerPolicy: knowledgeAnswerPolicy(verifiedSupport, policy),
+      verifiedSupport,
+      supportCoverage: {
+        ...context.supportCoverage,
+        truncated:
+          context.supportCoverage.truncated ||
+          provenance.truncated ||
+          qualified?.truncated === true,
+      },
+      provenance,
+      chronology: selectKnowledgeChronology(provenance, at, focus.asOf !== undefined),
+      guidance:
+        (dateOnly
+          ? "This is the current summary viewed at the requested event time. "
+          : "This summary prioritizes question matches. ") +
+        "Other claims or oversized groups may be omitted. Absence cannot establish a negative. Use fetch_many on the relevant provenance.items documents for source checks. " +
+        (selected?.missingReference
+          ? "At least one requested identifier lacks a matching group here. Check the exact identifiers in original documents. "
+          : "") +
+        knowledgeAnswerGuidance(verifiedSupport, policy) +
+        " " +
+        chronologyGuidance,
     },
-    provenance,
-    chronology: selectKnowledgeChronology(provenance, at, focus.asOf !== undefined),
-    guidance:
-      (dateOnly
-        ? "This is the current summary viewed at the requested event time. "
-        : "This summary prioritizes question matches. ") +
-      "Other claims or oversized groups may be omitted. Absence cannot establish a negative. Use fetch_many on the relevant provenance.items documents for source checks. " +
-      (selected?.missingReference
-        ? "At least one requested identifier lacks a matching group here. Check the exact identifiers in original documents. "
-        : "") +
-      knowledgeAnswerGuidance(verifiedSupport, policy) +
-      " " +
-      chronologyGuidance,
   };
 }

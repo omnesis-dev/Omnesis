@@ -103,7 +103,11 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
       }
       const args = parsed.data;
       try {
-        const fetched = await deps.port.fetch(args.documentId, { includeNeighbors: false });
+        const focusedReferences = deps.citationReads?.focusedReferences(ctx);
+        const fetched = await deps.port.fetch(args.documentId, {
+          includeNeighbors: false,
+          ...(focusedReferences ? { focusedReferences } : {}),
+        });
         if (!fetched) {
           return {
             kind: "error",
@@ -118,7 +122,10 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
         }
         const needsRead =
           deps.port.requiresCitationRead ||
-          deps.citationReads?.requiresRead(ctx, fetched.ref.documentId);
+          deps.citationReads?.requiresRead(ctx, fetched.ref.documentId) ||
+          // A turn that ended during the fetch lost its receipt, not its
+          // requirement to recheck the proof that started this citation.
+          focusedReferences?.(fetched.ref.documentId) !== undefined;
         const observed = needsRead
           ? (deps.citationReads?.resolveDetailed(ctx, fetched, args.quote) ?? {
               ok: false as const,

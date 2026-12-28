@@ -13,6 +13,7 @@ import {
   note,
   preserveCurrentOwner,
   ref,
+  waitFor,
 } from "./brain-bench/index.js";
 import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
 
@@ -180,6 +181,7 @@ function pageState() {
 beforeAll(async () => {
   bench = await BrainBench.start({
     experimental: true,
+    gatewayLogLevel: "info",
     labFeatures: { brain: true, tasks: false, watches: false },
     syncSources: false,
     entailment: "accept-all",
@@ -220,15 +222,17 @@ beforeAll(async () => {
     },
   });
   await bench.pushAll([request, rehearsal, checklist]);
-  await expect
-    .poll(
-      () =>
-        bench.sql
-          .prepare("SELECT 1 FROM knowledge_organization_cohorts WHERE status='completed' LIMIT 1")
-          .get(),
-      { timeout: 120_000 },
-    )
-    .toBeDefined();
+  await bench.drainUntilQuiet();
+  await waitFor(
+    "a completed organization cohort",
+    () =>
+      bench.sql
+        .prepare<[], { done: number }>(
+          "SELECT 1 AS done FROM knowledge_organization_cohorts WHERE status='completed' LIMIT 1",
+        )
+        .get() ?? null,
+    60_000,
+  );
   await bench.drainUntilQuiet();
 }, 300_000);
 

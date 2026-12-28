@@ -3,6 +3,7 @@
 
 import { labFeatureEnabled } from "../../lab/store.js";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
+import { answerRouteGuard } from "./answer-routes.js";
 import { claimWindow } from "./evidence-chronology.js";
 import {
   CONTEXTUAL_VERIFIER,
@@ -67,6 +68,7 @@ interface ReferencedNode {
 /** What one read shares: its traversal budget and everything it has read, in one snapshot. */
 interface Evaluation {
   remaining: number;
+  allowsAnswer?: ReturnType<typeof answerRouteGuard>;
   memo: Map<string, VerificationReferenceView>;
   nodes: Map<string, ReferencedNode>;
 }
@@ -262,7 +264,10 @@ export class KnowledgeReferenceReader {
           dep.relation === "supports" &&
           (claim.supportLogic !== "any" || claim.witnessRefs.includes(dep.ref)),
       );
-      const supported = supports.map((dep) => {
+      const allowsAnswer =
+        this.at === undefined ||
+        (evaluation.allowsAnswer ??= answerRouteGuard(this.db))(claim, node.revision, supports);
+      const supported = (allowsAnswer ? supports : []).map((dep) => {
         try {
           const view = this.readReference(dep.ref, path, depth + 1, evaluation);
           if (this.captureAuthority) {

@@ -1107,6 +1107,8 @@ class ClaudeCodeTurn {
     );
 
     const start = Date.now();
+    const reads: { documentId: string; commit: () => void; index: number }[] = [];
+    let abortSignal: AbortSignal | undefined;
     let result: ToolResult;
     if (this.toolCalls > this.opts.maxToolIterations) {
       result = {
@@ -1129,9 +1131,12 @@ class ClaudeCodeTurn {
       this.toolsInFlight += 1;
       clearTimeout(this.idleTimer);
       try {
+        abortSignal = this.opts.signal ? AbortSignal.any([this.opts.signal, timeout]) : timeout;
         result = await handle.invoke(args, {
           ...this.ids,
-          abortSignal: this.opts.signal ? AbortSignal.any([this.opts.signal, timeout]) : timeout,
+          abortSignal,
+          deliverDocumentRead: (documentId, commit, index = 0) =>
+            reads.push({ documentId, commit, index }),
           timeZone: this.opts.input.timeZone,
           caller: this.opts.input.caller,
           ...childEventHooks(base, (event) => this.queue.push(event)),
@@ -1148,6 +1153,23 @@ class ClaudeCodeTurn {
       }
     }
     const delivered = deliverToolResult(result, this.opts.input.timeZone);
+    // A text cut retains the full structured result for the timeline. Its
+    // contents are not proof of what the model saw. For whole-item omissions
+    // the delivered batch is position-preserving, including error entries.
+    if (
+      reads.length &&
+      !delivered.shrink?.cut &&
+      !abortSignal?.aborted &&
+      !this.completed &&
+      !this.canceled
+    ) {
+      const items =
+        delivered.result.kind === "document.batch" ? delivered.result.items : [delivered.result];
+      for (const { documentId, commit, index } of reads) {
+        const item = items[index];
+        if (item?.kind === "document" && item.ref.documentId === documentId) commit();
+      }
+    }
     if (delivered.shrink) {
       const { originalCharacters, deliveredCharacters, omittedItems, cut } = delivered.shrink;
       log.warn(

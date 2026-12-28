@@ -206,7 +206,7 @@ describe("structural pointers for owner recall", () => {
     });
     expect(relatedOriginals(db, ["derived"])).toEqual([]);
   });
-  function citedTogether() {
+  function citedTogether(supportLogic: "all" | "any" = "all") {
     for (const id of ["request", "confirmation", "condition", "elsewhere", "follow"])
       insertDocument({ id, sourceId: "files:" + id, title: id, content: "some original" });
     saveKnowledgeNode(
@@ -215,6 +215,7 @@ describe("structural pointers for owner recall", () => {
         id: "plan",
         kind: "wiki",
         title: "Private summary",
+        claims: [{ id: "main", supportLogic }],
         expectedRevision: 0,
         markdown:
           '<claim id="main" refs="source:request source:confirmation source:condition">Synthesized clause.</claim>\n<claim id="side" refs="source:elsewhere">Another clause.</claim>',
@@ -228,6 +229,47 @@ describe("structural pointers for owner recall", () => {
       42,
     );
   }
+  test.each(["all", "any"] as const)(
+    "retains the %s condition even when a peer is already a structural lead",
+    (logic) => {
+      citedTogether(logic);
+      seedLink("confirmation", "replies-to", "request");
+      const links = relatedOriginals(db, ["request"]);
+      expect(links.map((l) => l.edge)).toEqual(["replies-to", "co-support"]);
+      const groups = links.flatMap((link) => link.joint ?? []).map((group) => group.slice().sort());
+      expect(groups).toEqual(logic === "all" ? [["condition", "confirmation", "request"]] : []);
+    },
+  );
+
+  test("reserves the fifth neighbor only for completing an entire current claim", () => {
+    const peers = ["peer1", "peer2", "peer3", "peer4", "peer5"];
+    const ids = ["seed", ...peers];
+    for (const id of [...ids, "distractor"])
+      insertDocument({ id, sourceId: "files:" + id, title: id, content: "Evidence" });
+    saveKnowledgeNode(
+      db,
+      {
+        id: "group",
+        kind: "wiki",
+        title: "Installation",
+        expectedRevision: 0,
+        markdown:
+          '<claim id="parts" refs="' +
+          ids.map((id) => "source:" + id).join(" ") +
+          '">Requires these parts.</claim>',
+        inputVersions: Object.fromEntries(ids.map((id) => ["source:" + id, "hash-" + id])),
+        claims: [{ id: "parts", supportLogic: "all" }],
+      },
+      42,
+    );
+    const links = relatedOriginals(db, ["seed"]);
+    expect(links.map((l) => l.ref.documentId).sort()).toEqual(peers);
+    expect(links.flatMap((l) => l.joint ?? []).map((group) => group.slice().sort())).toEqual([
+      ids.slice().sort(),
+    ]);
+    seedLink("seed", "replies-to", "distractor");
+    expect(relatedOriginals(db, ["seed"]).map((l) => l.ref.documentId)).toEqual(["distractor"]);
+  });
   test("uses one current clause to find originals across sources without returning page text, sibling claims or deeper hops", () => {
     citedTogether();
     seedLink("confirmation", "replies-to", "follow");

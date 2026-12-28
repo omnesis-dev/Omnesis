@@ -223,6 +223,127 @@ it("refuses further recall bodies at capacity without evicting live protections"
   expect(await f.fetch.invoke(request, recall)).toMatchObject({ items: [{ kind: "document" }] });
 });
 
+it("keeps focused proofs private and turn-bound across paging, eviction and failed captures", async () => {
+  const reads = new CitationReads(1);
+  const proofs = new Map([["selector", "proof"]]);
+  const port: DocumentPort = {
+    fetch: async (documentId) => ({
+      ref: { documentId, sourceType: "fixture", sourceId: "fixture" },
+      document: { id: documentId, content: "A bounded page." },
+      readSnapshot: { documentId, version: "1", focusedAuthorities: proofs },
+    }),
+  };
+  const fetch = createFetchManyTool({ port, citationReads: reads });
+  const request = { documents: [{ documentId: "page", maxContentChars: 9 }] };
+  const aborted = await fetch.invoke(request, { ...ctx, abortSignal: AbortSignal.abort() });
+  expect(aborted).toMatchObject({ items: [{ code: "focus_unavailable" }] });
+  expect(JSON.stringify(aborted)).not.toContain("bounded");
+  expect(reads.requiresRead(ctx, "page")).toBe(false);
+  const result = await fetch.invoke(request, ctx);
+  expect(result).toMatchObject({ items: [{ kind: "document" }] });
+  expect(JSON.stringify([result, reads.snapshot(ctx)])).not.toMatch(/selector|proof/u);
+  expect(reads.focusedReferences(ctx)?.("page")).toEqual(["selector"]);
+  expect(reads.focusedReferences({ ...ctx, messageId: "next" })).toBeUndefined();
+  const fresh = (await port.fetch("page"))!;
+  expect(reads.resolve(ctx, fresh, "bounded")).toEqual({ quote: "bounded" });
+  expect(reads.resolve(ctx, fresh, "page")).toBeNull();
+  proofs.set("selector", "other");
+  expect(reads.resolve(ctx, fresh, "bounded")).toBeNull();
+  reads.record(ctx, (await port.fetch("other"))!, true);
+  expect(reads.resolveDetailed(ctx, fresh)).toMatchObject({ ok: false, reason: "unread" });
+  const ordinary = { ...fresh, readSnapshot: { documentId: "page", version: "1" } };
+  expect(reads.record(ctx, ordinary, true)).toBe(true);
+  expect(reads.resolveDetailed(ctx, ordinary)).toMatchObject({ ok: false, reason: "changed" });
+  proofs.set("selector", "proof");
+  expect(reads.resolve(ctx, fresh)).toEqual({});
+  const late = createAnnotateManyTool({
+    citationReads: reads,
+    port: {
+      async fetch() {
+        reads.forgetTurn(ctx);
+        return ordinary;
+      },
+    },
+  });
+  expect(await late.invoke({ annotations: [{ documentId: "page" }] }, ctx)).toMatchObject({
+    items: [{ code: "citation_read_required" }],
+  });
+  expect(reads.focusedReferences(ctx)).toBeUndefined();
+  expect(reads.requiresRead(ctx, "page")).toBe(false);
+});
+
+it("cannot replace a live proof or reactivate a forgotten turn while awaiting model delivery", async () => {
+  const f = fixture(512, undefined, false);
+  const page = (await f.port.fetch("page"))!;
+  const packet = (proof: string) => ({
+    ...page,
+    readSnapshot: { ...page.readSnapshot!, focusedAuthorities: new Map([["claim", proof]]) },
+  });
+  const pending: Array<() => void> = [];
+  const delayed: ToolContext = {
+    ...ctx,
+    deliverDocumentRead: (_, commit) => pending.push(commit),
+  };
+  const reads = f.citationReads;
+  reads.record(ctx, packet("old"), false, { offset: 0, length: 14 });
+  reads.record(delayed, packet("fresh"), true);
+  expect(reads.resolve(ctx, packet("fresh"))).toBeNull();
+  expect(reads.resolve(ctx, packet("old"), "Prism assembly")).toEqual({ quote: "Prism assembly" });
+  expect(reads.resolve(ctx, packet("old"))).toBeNull();
+  pending[0]!();
+  expect(reads.resolve(ctx, packet("fresh"))).toEqual({});
+  reads.record(delayed, page, true);
+  reads.forgetTurn(ctx);
+  pending[1]!();
+  expect(reads.snapshot(ctx)).toEqual([]);
+  expect(reads.requiresRead(ctx, "page")).toBe(false);
+});
+
+it.each(["pending", "delivered"])(
+  "bounds %s focused receipts per page and per turn without dropping previous requirements",
+  async (stage) => {
+    const reads = new CitationReads();
+    const f = fixture();
+    const turn: ToolContext = stage === "pending" ? { ...ctx, deliverDocumentRead: () => {} } : ctx;
+    const packet = async (id: string, offset: number) => {
+      const page = (await f.port.fetch(id))!;
+      const focusedAuthorities = new Map(
+        Array.from({ length: 8 }, (_, i) => [String(i + offset), "proof"] as const),
+      );
+      return { ...page, readSnapshot: { ...page.readSnapshot!, focusedAuthorities } };
+    };
+    for (const page of ["one", "two", "three", "four"]) {
+      expect(reads.record(turn, await packet(page, 0), true)).toBe(true);
+      expect(reads.record(turn, await packet(page, 8), true)).toBe(true);
+      expect(reads.record(turn, await packet(page, 9), true)).toBe(false);
+      expect(reads.focusedReferences(ctx)?.(page)).toHaveLength(stage === "pending" ? 0 : 16);
+    }
+    expect(reads.record(ctx, await packet("five", 0), true)).toBe(false);
+    expect(reads.requiresRead(ctx, "five")).toBe(false);
+    expect(reads.record(ctx, await packet("one", 0), true)).toBe(true);
+    reads.forgetTurn(ctx);
+    expect(reads.record(ctx, await packet("five", 0), true)).toBe(true);
+  },
+);
+
+it("an annotation delayed beyond cleanup cannot downgrade a recalled document to a search hit", async () => {
+  const f = fixture(512, undefined, false);
+  const current = (await f.port.fetch("original"))!;
+  f.citationReads.record({ ...ctx, recallSnippets: new Map() }, current, true);
+  const late = createAnnotateManyTool({
+    citationReads: f.citationReads,
+    port: {
+      async fetch() {
+        f.citationReads.forgetTurn(ctx);
+        return current;
+      },
+    },
+  });
+  expect(await late.invoke({ annotations: [{ documentId: "original" }] }, ctx)).toMatchObject({
+    items: [{ code: "citation_read_required" }],
+  });
+});
+
 it("requires an actual explicit read, not annotate's hidden fetch or a wiki's references", async () => {
   const f = fixture();
   expect(await cite(f, "original")).toMatchObject({

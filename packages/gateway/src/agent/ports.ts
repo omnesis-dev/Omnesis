@@ -45,6 +45,7 @@ import {
   readKnowledgeDocumentContext,
   resolveKnowledgeDocumentAlias,
 } from "../brain/knowledge/document-context.js";
+import { revalidateFocusedAuthorities } from "../brain/knowledge/qualified-support.js";
 import { knowledgePageReadAuthority } from "../brain/knowledge/read-authority.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import { STREAM_COLUMN } from "../analytics/internal.js";
@@ -686,17 +687,28 @@ export function createGatewayDocumentPort(
             .update(JSON.stringify([readKnowledgeSourceRevision(db, row.id), result.document]))
             .digest("hex"),
         };
-        // Preserve the ordinary authorized page receipt. A focus is a reading
-        // guide only and does not register a read of any original it mentions.
+        // Preserve the ordinary authorized page receipt. A focused claim can
+        // fall outside it, so bind its proof separately without issuing any
+        // read of the originals. Recheck in this same snapshot when citing.
         if (knowledgeContext && opts?.knowledgeFocus) {
-          result.document = {
-            ...document,
-            knowledgeContext: focusKnowledgeDocumentContext(
-              db,
-              knowledgeContext,
-              opts.knowledgeFocus,
-            ),
-          };
+          const focus = focusKnowledgeDocumentContext(
+            db,
+            knowledgeContext,
+            opts.knowledgeFocus,
+            options?.allowVerifiedAnswers !== false,
+          );
+          result.document = { ...document, knowledgeContext: focus.context };
+          if (focus.authorities) result.readSnapshot.focusedAuthorities = focus.authorities;
+        } else if (
+          knowledgeContext &&
+          options?.allowVerifiedAnswers !== false &&
+          opts?.focusedReferences
+        ) {
+          const refs = opts.focusedReferences(row.id);
+          if (refs?.length) {
+            const authorities = revalidateFocusedAuthorities(db, knowledgeContext.nodeId, refs);
+            if (authorities) result.readSnapshot.focusedAuthorities = authorities;
+          }
         }
         // Honor includeNeighbors: a bounded 1-hop expansion via the one
         // shared walker — compact DocRefs, bodies dropped, ordered

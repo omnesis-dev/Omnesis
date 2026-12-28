@@ -40,6 +40,10 @@ import {
 } from "./claude-code-backend.js";
 import { agentFailureScope } from "./http-error.js";
 import { setActivityMarker } from "./activity.js";
+import { CitationReads } from "./tools/citation-reads.js";
+import { createFetchManyTool } from "./tools/fetch-many.js";
+import { createAnnotateManyTool } from "./tools/annotate-many.js";
+import type { DocumentPort } from "./tools/types.js";
 import type { ToolHandle, TurnInput } from "./backend.js";
 import type { AgentEvent, ToolResult } from "@omnesis/core";
 
@@ -57,11 +61,15 @@ function scratch(): string {
 }
 
 function tool(name: string, fn: (args: unknown) => ToolResult): ToolHandle {
+  return asyncTool(name, (args) => Promise.resolve(fn(args)));
+}
+
+function asyncTool(name: string, invoke: ToolHandle["invoke"]): ToolHandle {
   return {
     name,
     description: `synthetic ${name}`,
     schema: z.object({ query: z.string() }),
-    invoke: (args) => Promise.resolve(fn(args)),
+    invoke,
   };
 }
 
@@ -1319,14 +1327,18 @@ describe("Claude Code tool results within the CLI's output limits", () => {
     };
   }
 
-  async function deliver(outcome: ToolResult) {
+  function deliver(outcome: ToolResult) {
+    return deliverCall(tool("search_many", () => outcome));
+  }
+
+  async function deliverCall(handle: ToolHandle, toolTimeoutMs?: number) {
     const { runtime } = setup({
       OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
       OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "budget" }),
     });
     const events = await collect(
-      new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
-        input({ tools: [tool("search_many", () => outcome)] }),
+      new ClaudeCodeBackend({ model: "sonnet", runtime, toolTimeoutMs }).runTurn(
+        input({ tools: [handle] }),
       ),
     );
     expect(end(events).stopReason).toBe("end_turn");
@@ -1344,6 +1356,118 @@ describe("Claude Code tool results within the CLI's output limits", () => {
       recorded: recorded[0]!,
     };
   }
+
+  function documents() {
+    const reads = new CitationReads();
+    const { sessionId, messageId } = input();
+    const context = { sessionId, messageId };
+    const port: DocumentPort = {
+      async fetch(documentId, opts) {
+        const focused = opts?.knowledgeFocus || opts?.focusedReferences?.(documentId)?.length;
+        return {
+          ref: { documentId, sourceId: "notes", sourceType: "notes" },
+          document: {
+            id: documentId,
+            content: "Opening line.".padEnd(60_000, "x") + "Final line.",
+          },
+          readSnapshot: {
+            documentId,
+            version: "1",
+            ...(focused ? { focusedAuthorities: new Map([["selector", "proof"]]) } : {}),
+          },
+        };
+      },
+    };
+    const fetch = createFetchManyTool({ port, citationReads: reads });
+    const annotate = createAnnotateManyTool({ port, citationReads: reads });
+    const cite = async (documentId: string, quote?: string) => {
+      const output = await annotate.invoke({ annotations: [{ documentId, quote }] }, context);
+      if (output.kind !== "annotate.batch") throw new Error("expected citations");
+      return output.items[0];
+    };
+    return { reads, fetch, context, cite };
+  }
+
+  it("a cut focused read grants no proof, even with the complete document in the timeline", async () => {
+    const { reads, fetch, context, cite } = documents();
+    const { delivered, recorded } = await deliverCall(
+      asyncTool("knowledge_fetch", (_, ctx) =>
+        fetch.invoke(
+          { documents: [{ documentId: "page" }] },
+          { ...ctx, knowledgeFocus: { question: "Opening line?" } },
+        ),
+      ),
+    );
+    expect(delivered).toContain("Opening line.");
+    expect(delivered).not.toContain("Final line.");
+    expect(JSON.stringify(recorded)).toContain("Final line.");
+    expect(reads.snapshot(context)).toEqual([]);
+    expect(reads.focusedReferences(context)?.("page")).toEqual([]);
+    expect(await cite("page")).toMatchObject({ code: "citation_read_required" });
+    // Paging can recover the first passage without approving the rest.
+    await fetch.invoke({ documents: [{ documentId: "page", maxContentChars: 20 }] }, context);
+    expect(await cite("page", "Opening line.")).toMatchObject({ kind: "annotate.recorded" });
+    expect(await cite("page", "Final line.")).toMatchObject({ code: "citation_read_required" });
+  });
+
+  it("commits only delivered recall positions, even with repeated ids and a second authorization gate", async () => {
+    const { reads, fetch, context, cite } = documents();
+    const { recorded } = await deliverCall(
+      asyncTool("knowledge_recall", async (_, ctx) => {
+        const allowed: Array<() => void> = [];
+        const result = await fetch.invoke(
+          {
+            documents: [
+              { documentId: "original", maxContentChars: 30_000 },
+              { documentId: "original", contentOffset: 30_000 },
+              { documentId: "other", maxContentChars: 12 },
+            ],
+          },
+          {
+            ...ctx,
+            recallSnippets: new Map(),
+            deliverRecallRead: (commit) => allowed.push(commit),
+          },
+        );
+        for (const commit of allowed.reverse()) commit();
+        expect(reads.snapshot(context)).toEqual([]);
+        return result;
+      }),
+    );
+    expect(recorded).toMatchObject({
+      items: [{ kind: "document" }, { code: "result_too_large" }, { code: "result_too_large" }],
+    });
+    expect(await cite("original", "Opening line.")).toMatchObject({ kind: "annotate.recorded" });
+    expect(await cite("original", "Final line.")).toMatchObject({ code: "citation_read_required" });
+    expect(await cite("other", "Opening")).toMatchObject({ code: "citation_read_required" });
+  });
+
+  it.each([false, true])(
+    "checks cancellation after a focused read is staged (timeout %s)",
+    async (expire) => {
+      const { reads, fetch, context, cite } = documents();
+      const { recorded } = await deliverCall(
+        asyncTool("knowledge_fetch", async (_, ctx) => {
+          const result = await fetch.invoke(
+            { documents: [{ documentId: "page", maxContentChars: 20 }] },
+            { ...ctx, knowledgeFocus: { question: "Opening line?" } },
+          );
+          const signal = ctx.abortSignal!;
+          if (expire && !signal.aborted)
+            await new Promise<void>((resolve) =>
+              signal.addEventListener("abort", () => resolve(), { once: true }),
+            );
+          return result;
+        }),
+        expire ? 5 : undefined,
+      );
+      expect(recorded).toMatchObject({ items: [{ kind: "document" }] });
+      expect(reads.focusedReferences(context)?.("page")).toEqual(expire ? [] : ["selector"]);
+      expect(await cite("page", "Opening line.")).toMatchObject(
+        expire ? { code: "citation_read_required" } : { kind: "annotate.recorded" },
+      );
+    },
+  );
 
   it("hands a normal-size result to the model unchanged", async () => {
     const outcome = {

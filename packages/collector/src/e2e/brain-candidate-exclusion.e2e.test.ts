@@ -89,6 +89,8 @@ it("hides a mixed proposal across source updates, then restores the same identit
                 scope: "Acoustics before and after insulation.",
                 evidenceVersions: { [id]: version, [evidence.id]: evidence.version },
               }),
+              // Creation changed the collection. Obtain the new revision before settling.
+              call("knowledge_candidates", {}),
               call("knowledge_candidate_decide", {
                 id: ref("knowledge_propose_page", "id"),
                 expectedRevision: ref("knowledge_propose_page", "revision"),

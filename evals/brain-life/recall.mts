@@ -74,10 +74,12 @@ export async function retrieve(
     const lookups: string[] = [];
     const hits: string[][] = [];
     const connections: string[][] = [];
+    const joint: string[][] = [];
     const linked: RelatedOriginals | undefined = related
       ? async (seeds) => {
           const pointers = await related(seeds);
           connections.push(pointers.map((p) => p.ref.documentId));
+          joint.push(...pointers.flatMap((p) => p.joint ?? []));
           return pointers;
         }
       : undefined;
@@ -194,6 +196,7 @@ export async function retrieve(
       lookups,
       hits,
       connections,
+      joint,
       reachable,
       initialReads,
       input: { id, question, ...(probe.asOf ? { asOf: probe.asOf } : {}), packet },

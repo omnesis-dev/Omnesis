@@ -346,6 +346,51 @@ it("translates the host's search and paging schemas only when offered", async ()
   }
 });
 
+it("strips omitted options recursively on the strict bridge and rechecks the original contract", async () => {
+  const req = initial();
+  req.tools.push(...convertToolsToOpenAI([fetchMany]));
+  const model = vi.fn(async () =>
+    reply({
+      next: {
+        tool: "fetch_many",
+        arguments: {
+          documents: [{ documentId: "opaque", contentOffset: null }],
+          includeNeighbors: null,
+        },
+      },
+    }),
+  );
+  const response = await dialogue(question, model).complete(req, signal);
+  expect(JSON.parse(response.choices[0].message.tool_calls[0].function.arguments)).toEqual({
+    documents: [{ documentId: "opaque" }],
+  });
+  const schema = model.mock.calls[0][3];
+  expect(schema.required).toEqual(["next"]);
+  const options = schema.properties.next.anyOf;
+  expect(options.map((x) => x.properties.tool?.enum?.[0])).toEqual([
+    undefined,
+    "knowledge_recall",
+    "annotate_many",
+    "knowledge_fetch",
+    "fetch_many",
+  ]);
+  expect(JSON.stringify(schema)).not.toContain('"editing"');
+  const args = options.at(-1).properties.arguments;
+  expect(args.additionalProperties).toBe(false);
+  const doc = args.properties.documents.items;
+  expect(doc.required).toContain("contentOffset");
+  expect(doc.properties.contentOffset.anyOf).toContainEqual({ type: "null" });
+  for (const next of [
+    { tool: "knowledge_fetch", arguments: { editing: true, id: "page" } },
+    { tool: "fetch_many", arguments: { documents: [{ documentId: null }] } },
+    { tool: "run_sql", arguments: {} },
+    { tool: "knowledge_recall", arguments: { limit: 42, question } },
+  ]) {
+    const session = dialogue(question, async () => reply({ next }));
+    await expect(session.complete(req, signal)).rejects.toThrow();
+  }
+});
+
 it("runs the absolute guard without shell, arguments, output or ambient credentials", async () => {
   expect(spawn).toBe(launch);
   const child = new EventEmitter();

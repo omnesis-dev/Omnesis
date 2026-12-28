@@ -154,7 +154,9 @@ export function readRunContext(prompt: string): RunContext | null {
   const base = { runId: env.runId, kind: env.kind, attempt: env.attempt, prompt };
   if (
     env.kind === "synthesis" &&
-    prompt.includes("Maintain the evidence-backed synthesis graph for this batch.")
+    (prompt.includes("Maintain the evidence-backed synthesis graph for this batch.") ||
+      // Tasks-off rules may be entirely in the system message.
+      /^Batch: \S+\. Request its current frontier with knowledge_next_frontier\.$/m.test(prompt))
   )
     return { ...base, flavour: "synthesis.knowledge", subject: null, detail: null };
 

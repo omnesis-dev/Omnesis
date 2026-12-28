@@ -196,3 +196,31 @@ it("keeps a precise lead when another copy is unprojected or belongs to a non-wi
   expect(namedPagesNote(db, request, true)).toContain("wiki:night");
   expect(namedPagesNote(db, request, true)).not.toContain("wiki:delayed");
 });
+
+it("keeps a comparison's second subject alongside an explicit title only on owner turns", () => {
+  page("named", "New footbridge", 100);
+  page("plan", "Clay order PX-0474", 200);
+  page("echo", "New footbridge projects", 300);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  const message = "Compare the new footbridge with PX0474 as of last Tuesday";
+  expect(namedPagesNote(db, message)).not.toContain("wiki:plan");
+  const note = namedPagesNote(db, message, true);
+  expect(note).toContain("wiki:named");
+  expect(note).toContain("wiki:plan");
+  expect(note).not.toContain("wiki:echo");
+  expect(note).toContain("asOf in epoch milliseconds");
+  expect(note.match(/wiki:named/g)).toHaveLength(1);
+  db.exec("DELETE FROM documents WHERE id='evidence'");
+  expect(namedPagesNote(db, message, true)).toBe("");
+});
+
+it("never replaces an explicitly named page to fit an optional lead", () => {
+  page("one", "First bridge", 3);
+  page("two", "Second bridge", 4);
+  page("three", "Third bridge", 5);
+  page("four", "Wheel order PZ964", 6);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  const note = namedPagesNote(db, "First bridge, second bridge, third bridge and PZ964", true);
+  expect(note.match(/wiki:/g)).toHaveLength(3);
+  expect(note).not.toContain("wiki:four");
+});

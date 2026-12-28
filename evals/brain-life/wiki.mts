@@ -10,6 +10,7 @@ import {
   start,
   snapshot,
   apply,
+  applyPaired,
   packet,
   deltaContext,
   author,
@@ -28,12 +29,12 @@ if (
   !isAbsolute(root) ||
   !Number.isInteger(i) ||
   !dates[i] ||
-  !["full", "compact", "audit", "delta", "review", "distill"].includes(variant)
+  !["full", "compact", "audit", "delta", "review", "distill", "clauses", "paired"].includes(variant)
 )
   throw Error(
     "Use dry|live|rescore /absolute/output 1.." +
       dates.length +
-      " full|compact|audit|delta|review|distill",
+      " full|compact|audit|delta|review|distill|clauses|paired",
   );
 const dir = join(root, String(i + 1));
 mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -48,11 +49,9 @@ if (i && (previous?.library?.asOf !== dates[i - 1] || previous.variant !== varia
   throw Error("Missing predecessor");
 const prior: Library = previous?.library ?? start;
 const view = snapshot(prior, dates[i]!);
-const reviewed = variant === "review" || variant === "distill";
+const reviewed = ["review", "distill", "clauses", "paired"].includes(variant);
 const delta = variant === "delta" || reviewed ? deltaContext(view) : undefined;
-const changeSchema = reviewed
-  ? reviewSchema(view, delta!.selected, variant === "distill")
-  : originalSchema;
+const changeSchema = reviewed ? reviewSchema(view, delta!.selected, variant) : originalSchema;
 const input = {
   ...packet(view, delta?.selected),
   ...(delta ? { compareSources: delta.compareSources } : {}),
@@ -88,10 +87,14 @@ if (mode === "dry") {
   }
   if (read("attempt").fingerprint !== fingerprint) throw Error("Mismatched attempt");
   const output = read("answer");
-  const { review, changes } = reviewed
-    ? separateReview(view, output)
-    : { review: undefined, changes: output };
-  const { library, stats } = apply(view, changes, delta?.selected);
+  function evaluate() {
+    if (variant === "paired") return applyPaired(view, output, delta!.selected);
+    const { review, changes } = reviewed
+      ? separateReview(view, output)
+      : { review: undefined, changes: output };
+    return { review, ...apply(view, changes, delta?.selected) };
+  }
+  const { library, stats, review } = evaluate();
   const events = readFileSync(join(dir, "events.jsonl"), "utf8")
     .trim()
     .split("\n")

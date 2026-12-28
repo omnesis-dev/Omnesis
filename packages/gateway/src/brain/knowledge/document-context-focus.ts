@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isRoutingReference, routingReferences, routingTerms } from "./cue-index.js";
-import { claimWindow } from "./evidence-chronology.js";
+import { claimWindow, scopedClaimWindow } from "./evidence-chronology.js";
 import type Database from "better-sqlite3";
 
 export const MAX_KNOWLEDGE_FOCUS_CHARS = 640;
@@ -11,7 +11,7 @@ export const PROVENANCE_CHARS = 4000;
 
 interface Candidate {
   id: string;
-  parent: string | null;
+  parentId: string | null;
   excerpt: string;
   validFrom: number | null;
   validUntil: number | null;
@@ -23,15 +23,18 @@ const fold = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").t
 
 /** Score only the bounded text of a page that has already passed its read
  * fence. A rare matching word should beat several generic ones. Scope and
- * disputes break ties. A match is a lead and never confers verification. */
+ * disputes break ties. An explicit date prioritizes applicable groups before
+ * text overlap. A match is a lead and never confers verification. */
 export function focusClaimGroups(
   db: Database.Database,
   nodeId: string,
   question: string | undefined,
   at: number,
   limit: number,
+  historical = question === undefined,
 ) {
   const dateOnly = question === undefined;
+  const maxClaims = dateOnly ? limit : 8;
   const query = question?.slice(0, MAX_KNOWLEDGE_FOCUS_CHARS) ?? "";
   const tokens = routingTerms(query);
   const codes = new Set(tokens.filter(isRoutingReference));
@@ -53,7 +56,7 @@ export function focusClaimGroups(
   // Count before fetching pointers so the cutoff never splits a joint proof.
   const claims = db
     .prepare<[string], Candidate>(
-      `SELECT c.id, c.parent_id AS parent, substr(c.text,1,${CLAIM_EXCERPT_CHARS}) AS excerpt,
+      `SELECT c.id, c.parent_id AS parentId, substr(c.text,1,${CLAIM_EXCERPT_CHARS}) AS excerpt,
        c.valid_from AS validFrom, c.valid_until AS validUntil,
        (c.epistemic_status='disputed' OR max(coalesce(d.relation='contradicts',0))) AS disputed,
        count(*) AS rows
@@ -64,14 +67,17 @@ export function focusClaimGroups(
     .all(nodeId);
   const frequency = new Map<string, number>();
   const byId = new Map(claims.map((claim) => [claim.id, claim]));
+  const scopeAt = (claim: Candidate) => {
+    const window = historical
+      ? scopedClaimWindow(claim, at, byId, maxClaims)
+      : claimWindow(claim, at);
+    return window === "active" ? 2 : window === "undated" ? 1 : 0;
+  };
   const ranked = claims
     .flatMap((claim) => {
       // A date-only read has no lexical signal. Only active intervals can
       // seed a group. Enclosing qualifications still travel with it.
-      if (dateOnly)
-        return claimWindow(claim, at) === "active"
-          ? [{ claim, exact: [], shared: [], scope: 2 }]
-          : [];
+      if (dateOnly) return scopeAt(claim) === 2 ? [{ claim, exact: [], shared: [], scope: 2 }] : [];
       const refs =
         codes.size && /\p{N}/u.test(claim.excerpt) ? routingReferences(claim.excerpt) : undefined;
       const exact = refs ? [...refs.keys()].filter((key) => codes.has(key)) : [];
@@ -80,10 +86,7 @@ export function focusClaimGroups(
       const shared = words.filter((term) => text.includes(term));
       if (!exact.length && !shared.length) return [];
       for (const word of shared) frequency.set(word, (frequency.get(word) ?? 0) + 1);
-      const window = claimWindow(claim, at);
-      return [
-        { claim, exact, shared, scope: window === "active" ? 2 : window === "undated" ? 1 : 0 },
-      ];
+      return [{ claim, exact, shared, scope: scopeAt(claim) }];
     })
     .map(({ claim, exact, shared, scope }) => ({
       claim,
@@ -96,6 +99,7 @@ export function focusClaimGroups(
     }))
     .sort(
       (a, b) =>
+        (historical ? b.scope - a.scope : 0) ||
         b.exact.length - a.exact.length ||
         b.score - a.score ||
         b.scope - a.scope ||
@@ -105,7 +109,6 @@ export function focusClaimGroups(
   // A question keeps its eight-claim focus. A date alone can use the whole
   // ordinary row and excerpt budget, reserving enclosing claims as a unit.
   const selected = new Set<string>();
-  const maxClaims = dateOnly ? limit : 8;
   let remaining = limit;
   let characters = PROVENANCE_CHARS;
   const include = (claim: Candidate) => {
@@ -117,12 +120,12 @@ export function focusClaimGroups(
       group.set(current.id, current);
       cost += current.rows;
       excerpts += current.excerpt.length;
-      if (!current.parent) break;
-      current = byId.get(current.parent);
+      if (!current.parentId) break;
+      current = byId.get(current.parentId);
     }
     if (
       !current ||
-      (current.parent && group.has(current.parent)) ||
+      (current.parentId && group.has(current.parentId)) ||
       selected.size + group.size > maxClaims ||
       (dateOnly && excerpts > characters) ||
       cost > remaining
@@ -137,7 +140,7 @@ export function focusClaimGroups(
   // mentions of just one. Oversized groups don't count as coverage.
   const missing = new Set(codes);
   for (const { claim, exact } of ranked) {
-    if (!missing.size || !exact.length || selected.size >= maxClaims || !remaining) break;
+    if (!missing.size || selected.size >= maxClaims || !remaining) break;
     if (exact.some((key) => missing.has(key)) && include(claim))
       for (const key of exact) missing.delete(key);
   }

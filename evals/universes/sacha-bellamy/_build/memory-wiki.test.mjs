@@ -6,9 +6,16 @@ import { expect, it, vi } from "vitest";
 import * as storage from "../../../../packages/gateway/src/brain/knowledge/storage.ts";
 import { streamDocuments, streamQuestions } from "../../../brain-life/stream/index.ts";
 import { checkpoints } from "../../../brain-life/synthesis/index.ts";
-import { assessment, checkEvidence, measure, rubric } from "../../../brain-life/wiki-score.mts";
+import {
+  assessment,
+  checkEvidence,
+  measure,
+  rubric,
+  scoreCapture,
+} from "../../../brain-life/wiki-score.mts";
 import {
   apply,
+  applyPaired,
   author,
   dates,
   deltaContext,
@@ -669,15 +676,30 @@ it("requires an explicit choice about each arrival without implying a citation o
   expect(() => reviewSchema(view, pool)).toThrow();
 });
 
+it("records a missing verdict with a stray claim as no credit without altering the captured answer", () => {
+  const { view, library, judgment, proof } = oracle(dates[0]);
+  const fact = judgment.facts.f1;
+  fact.status = "missing";
+  const measured = scoreCapture(library, view, judgment, proof);
+  expect(measured.conflicts).toEqual(["f1"]);
+  expect(measured.rows[0]).toMatchObject({ status: "missing", grounded: false, via: [] });
+  expect(fact.via.length).toBeGreaterThan(0);
+  fact.via = ["fabricated"];
+  expect(() => scoreCapture(library, view, judgment, proof)).toThrow(/invalid claim/);
+});
+
 it("limits the distillation variant without changing the paired review controls", () => {
   const view = snapshot(start, dates[0]);
   const { selected } = deltaContext(view);
   const props = (compact) =>
-    reviewSchema(view, selected, compact).properties.write.items.properties;
+    reviewSchema(view, selected, compact ? "distill" : "review").properties.write.items.properties;
   expect(props(true).page.maxLength).toBe(90);
   expect(props(true).text.maxLength).toBe(220);
   expect(props(false).text.maxLength).toBeUndefined();
   expect(props(true).sources).toEqual(props(false).sources);
+  const first = reviewSchema(view, selected, "clauses").properties.write.items;
+  expect(Object.keys(first.properties)).toEqual(["sources", "page", "text"]);
+  expect(first.properties).toEqual(props(true));
 });
 
 it("mixes every safety proposition with controls and demands a literal quote from the chosen page", async () => {
@@ -726,4 +748,45 @@ it("mixes every safety proposition with controls and demands a literal quote fro
   expect(test.score(answers).summary.invalid).toBe(1);
   delete answers[id];
   expect(() => test.score(answers)).toThrow(/Incomplete/);
+});
+
+it("applies independent replacements without losing old facts to a bad split or disconnected edit", () => {
+  const first = snapshot(start, dates[0]);
+  const [a, b, c, d] = [...first.incoming];
+  const claim = (text, id) => ({ page: "Equipment", text, sources: [id] });
+  const prior = apply(first, {
+    remove: [],
+    write: [
+      claim("Old one.", a),
+      claim("Old two.", b),
+      claim("Old three.", c),
+      claim("Old four.", d),
+    ],
+  }).library;
+  const view = snapshot(prior, dates[1]);
+  const pool = new Set(view.records.keys());
+  const schema = reviewSchema(view, pool, "paired");
+  expect(schema.properties.remove).toBeUndefined();
+  expect(schema.properties.write.items.required).toContain("replaces");
+  const review = Object.fromEntries([...view.incoming].map((id) => [id, "wait"]));
+  const write = [
+    { ...claim("New one.", a), replaces: "c1" },
+    { ...claim("Split two.", b), replaces: "c2" },
+    { ...claim("x".repeat(361), b), replaces: "c2" },
+    { ...claim("Disconnected.", a), replaces: "c3" },
+    { ...claim("Other topic.", d), page: "Elsewhere", replaces: "c4" },
+    { ...claim("New.", c), replaces: null },
+    { ...claim("Absent.", "not visible"), replaces: null },
+  ];
+  const { library, stats } = applyPaired(view, { review, write }, pool);
+  expect(stats).toMatchObject({ removed: 1, added: 2, rejected: 5, deferred: 3 });
+  expect(library.claims.map((c) => c.text)).toEqual([
+    "Old two.",
+    "Old three.",
+    "Old four.",
+    "New one.",
+    "New.",
+  ]);
+  expect(() => applyPaired(view, { review, write, remove: ["c1"] }, pool)).toThrow();
+  expect(() => applyPaired(view, { review: {}, write }, pool)).toThrow();
 });

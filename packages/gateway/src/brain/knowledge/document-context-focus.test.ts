@@ -119,6 +119,34 @@ it("lets a date use the normal row budget and reserves space for active disputes
   );
 });
 
+it("prefers active witnesses for both codes to expired comparisons and out-of-period parents", () => {
+  withDispatchPage(
+    [
+      ...Array.from({ length: 10 }, () => "Winter shipment QR-0731 and PL-0731 combined."),
+      "QR-0731 cleared.",
+      "PL-0731 held.",
+      "Winter shipment QR-0731 and PL-0731 combined.",
+      "Seasonal terms.",
+      "Experimental period.",
+    ],
+    (db) => {
+      db.exec(`UPDATE knowledge_claims SET valid_until=10;
+        UPDATE knowledge_claims SET valid_from=10,valid_until=20 WHERE id IN ('c10','c11','c12');
+        UPDATE knowledge_claims SET parent_id='c13' WHERE id='c12';
+        UPDATE knowledge_claims SET parent_id='c14',valid_until=NULL WHERE id='c13'`);
+      const query = "Compare winter shipment QR0731 and PL/0731";
+      const ranked = (at: number) => focusClaimGroups(db, "dispatch", query, at, 32, true);
+      expect(ranked(9).ids).not.toContain("c10");
+      expect(ranked(10).ids.slice(0, 2)).toEqual(["c10", "c11"]);
+      expect(ranked(10).missingReference).toBe(false);
+      expect(focusClaimGroups(db, "dispatch", undefined, 10, 32).ids).toEqual(["c10", "c11"]);
+      expect(ranked(20).ids).not.toContain("c11");
+      // A non-historical search can still find the combined comparison.
+      expect(focusClaimGroups(db, "dispatch", query, 10, 32).ids[0]).toBe("c12");
+    },
+  );
+});
+
 it("skips historical groups that cannot fit their entire excerpt and continues looking", () => {
   withDispatchPage(
     [...Array.from({ length: 9 }, (_, i) => `${i}. ${"x".repeat(450)}`), "Final note."],

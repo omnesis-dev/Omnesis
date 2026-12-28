@@ -15,11 +15,16 @@ const edges = [
   "accompanies",
 ] as const;
 export const MAX_ORIGINAL_SEEDS = 3;
-export const MAX_RELATED = 4;
+const EDGE_WINDOW = 4;
+// A six-source claim has five peers after the seed. A popular thread
+// cannot take this last slot, reserved for completing a group.
+export const MAX_RELATED = 5;
 export interface LinkedOriginal {
   from: string;
   edge: (typeof edges)[number] | "co-support";
   ref: DocRef;
+  /** Complete all-of groups. Each member is this seed or one of its returned links. */
+  joint?: string[][];
 }
 export type RelatedOriginals = (ids: string[]) => Promise<LinkedOriginal[]>;
 
@@ -72,8 +77,8 @@ function sharedEvidence(db: Database.Database, read: ReturnType<typeof originalL
   const anchors = db.prepare<[string, number], { node_id: string; claim_id: string }>(
     "SELECT node_id,claim_id FROM knowledge_dependencies WHERE target_kind='source' AND target_id=? ORDER BY rowid DESC LIMIT ?",
   );
-  const eligible = db.prepare<[string, string]>(
-    `SELECT 1 FROM knowledge_nodes n JOIN knowledge_claims c ON c.node_id=n.id
+  const eligible = db.prepare<[string, string], { logic: string }>(
+    `SELECT c.support_logic AS logic FROM knowledge_nodes n JOIN knowledge_claims c ON c.node_id=n.id
       WHERE n.id=? AND c.id=? AND n.kind='wiki' AND n.validity='current'
         AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1 AND c.parent_id IS NULL
         AND c.epistemic_status='asserted' AND c.verification IN ('unverified','verified')`,
@@ -82,8 +87,9 @@ function sharedEvidence(db: Database.Database, read: ReturnType<typeof originalL
     "SELECT target_id id,target_kind kind,relation FROM knowledge_dependencies WHERE node_id=? AND claim_id=? LIMIT 7",
   );
   return (from: string) => {
-    const groups = anchors.all(from, MAX_RELATED).flatMap(({ node_id, claim_id }) => {
-      if (!eligible.get(node_id, claim_id)) return [];
+    const groups = anchors.all(from, EDGE_WINDOW).flatMap(({ node_id, claim_id }) => {
+      const claim = eligible.get(node_id, claim_id);
+      if (!claim) return [];
       const rows = support.all(node_id, claim_id);
       if (
         rows.length < 2 ||
@@ -91,10 +97,17 @@ function sharedEvidence(db: Database.Database, read: ReturnType<typeof originalL
         rows.some((r) => r.kind !== "source" || r.relation !== "supports" || !read(r.id))
       )
         return [];
-      return [{ id: node_id, selector: { kind: "claim" as const, id: claim_id }, rows }];
+      return [
+        {
+          id: node_id,
+          selector: { kind: "claim" as const, id: claim_id },
+          joint: claim.logic === "all",
+          ids: rows.map((r) => r.id),
+        },
+      ];
     });
     const fences = knowledgeNodeFences(db, groups);
-    return groups.flatMap((group, i) => (fences[i]!.hidden || fences[i]!.stale ? [] : group.rows));
+    return groups.filter((_, i) => !fences[i]!.hidden && !fences[i]!.stale);
   };
 }
 
@@ -124,43 +137,69 @@ function readRelated(db: Database.Database, ids: string[]) {
   );
   const together = sharedEvidence(db, source);
   const links: LinkedOriginal[] = [];
+  function ref(id: string): DocRef | undefined {
+    const doc = source(id);
+    if (!doc) return;
+    const ts = Date.parse(doc.created ?? "");
+    return {
+      documentId: id,
+      sourceId: doc.source,
+      sourceType: doc.source.split(":", 1)[0]!,
+      title: doc.title ?? undefined,
+      documentType: doc.kind ?? undefined,
+      ...(Number.isFinite(ts) ? { ts } : {}),
+    };
+  }
   for (const from of new Set(ids.slice(0, MAX_ORIGINAL_SEEDS))) {
     if (!source(from)) continue;
-    const visited = new Set([from]);
-    let remaining = MAX_RELATED;
-    for (const edge of [...edges, "co-support"] as const) {
-      const ranked: LinkedOriginal[] = [];
-      for (const { id } of edge === "co-support"
-        ? together(from)
-        : [...inbound.all(from, edge, MAX_RELATED), ...outbound.all(from, edge, MAX_RELATED)]) {
-        if (!id || visited.has(id)) continue;
-        visited.add(id);
-        const doc = source(id);
-        if (!doc) continue;
-        const ts = Date.parse(doc.created ?? "");
-        ranked.push({
-          from,
-          edge,
-          ref: {
-            documentId: id,
-            sourceId: doc.source,
-            sourceType: doc.source.split(":", 1)[0]!,
-            title: doc.title ?? undefined,
-            documentType: doc.kind ?? undefined,
-            ...(Number.isFinite(ts) ? { ts } : {}),
-          },
-        });
-      }
-      const next = ranked
-        .sort(
-          (a, b) =>
-            (b.ref.ts ?? 0) - (a.ref.ts ?? 0) || a.ref.documentId.localeCompare(b.ref.documentId),
-        )
-        .slice(0, remaining);
-      links.push(...next);
-      remaining -= next.length;
-      if (!remaining) break;
+    const selected = new Map<string, LinkedOriginal>();
+    function link(id: string | null, edge: LinkedOriginal["edge"]): LinkedOriginal | undefined {
+      if (!id || id === from || selected.has(id)) return;
+      const target = ref(id);
+      return target && { from, edge, ref: target };
     }
+    function append(ranked: LinkedOriginal[], limit: number) {
+      for (const hit of ranked.sort(
+        (a, b) =>
+          (b.ref.ts ?? 0) - (a.ref.ts ?? 0) || a.ref.documentId.localeCompare(b.ref.documentId),
+      )) {
+        if (selected.size >= limit) break;
+        selected.set(hit.ref.documentId, hit);
+      }
+    }
+    for (const edge of edges) {
+      const peers = [
+        ...inbound.all(from, edge, EDGE_WINDOW),
+        ...outbound.all(from, edge, EDGE_WINDOW),
+      ];
+      append(
+        peers.flatMap(({ id }) => link(id, edge) ?? []),
+        EDGE_WINDOW,
+      );
+      if (selected.size === EDGE_WINDOW) break;
+    }
+    // Never label the visible half of a joint claim a complete group.
+    // Alternative witnesses do not compete with a joint claim for space.
+    const alternatives: LinkedOriginal[] = [];
+    for (const group of together(from)) {
+      const peers = group.ids.flatMap((id) => link(id, "co-support") ?? []);
+      if (!group.joint) {
+        alternatives.push(...peers);
+        continue;
+      }
+      if (selected.size + peers.length > MAX_RELATED) continue;
+      append(peers, MAX_RELATED);
+      const carrier = group.ids.find((id) => id !== from);
+      if (carrier && group.ids.every((id) => id === from || selected.has(id))) {
+        const member = selected.get(carrier)!;
+        (member.joint ??= []).push(group.ids);
+      }
+    }
+    append(
+      alternatives.filter((hit) => !selected.has(hit.ref.documentId)),
+      EDGE_WINDOW,
+    );
+    links.push(...selected.values());
   }
   return links;
 }

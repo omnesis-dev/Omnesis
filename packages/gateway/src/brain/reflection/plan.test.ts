@@ -6,7 +6,10 @@ import { existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
+import { buildBuiltinTools, type SearchPort, type ToolHandle } from "@omnesis/agent";
 import { ProviderId, SourceId } from "@omnesis/types";
+import { createGatewayDocumentPort } from "../../agent/ports.js";
+import { recallTool } from "../../agent/knowledge-recall.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { upsertDocuments } from "../../db.js";
 import {
@@ -14,7 +17,10 @@ import {
   recordSourceInventoryPage,
 } from "../../data/repositories/SourceInventoryRepository.js";
 import { upsertConversationDocument } from "../../sources/omnesis-chat/document-writer.js";
-import { buildDocumentInput } from "../../sources/omnesis-chat/upsert.js";
+import {
+  buildDocumentInput,
+  renderedCitationsToInputs,
+} from "../../sources/omnesis-chat/upsert.js";
 import { renderConversation } from "../../sources/omnesis-chat/render.js";
 import { conversationEvidenceProjection } from "../../sources/omnesis-chat/evidence-projection.js";
 import { resolveBrainSettings } from "../config.js";
@@ -265,6 +271,104 @@ test("an older event arriving after a miss is a private lead, never new chronolo
     planReflection(db, now, { ...cfg, interest: { ...cfg.interest, enabled: false } }).leads,
   ).toEqual([]);
   db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES('workshop:one',?)").run(now);
+  expect(plan().leads).toEqual([]);
+});
+
+test("a live tool refusal can nominate only a later independent record, and a retry cancels the hint", async () => {
+  vi.setSystemTime(now - 4 * day);
+  const documentId = doc("Gallery floor plan", 90, "studio");
+  doc("Quartz telescope earlier promise", 90, "files");
+  const search: SearchPort = {
+    search: async ({ query }) => ({
+      query,
+      durationMs: 1,
+      results: [
+        { documentId, sourceId: "studio", sourceType: "fixture", title: "Gallery floor plan" },
+      ],
+    }),
+  };
+  const tools = buildBuiltinTools({ ports: { search, document: createGatewayDocumentPort(db) } });
+  const recall = recallTool(
+    search,
+    tools.find((tool) => tool.name === "fetch_many")!,
+    () => true,
+  );
+  const annotate = tools.find((tool) => tool.name === "annotate_many")!;
+  async function turn(age: number, retry: boolean) {
+    const at = new Date(now - age * day).toISOString();
+    const record: ConversationRecord = {
+      id: randomUUID(),
+      callerId: "test",
+      title: "Gallery floor plan",
+      createdAt: at,
+      updatedAt: at,
+      pinned: false,
+      model: "test",
+      backend: "replay",
+      messages: [{ role: "user", parts: [{ kind: "text", text: "Quartz telescope?" }] }],
+    };
+    async function invoke(tool: ToolHandle, args: unknown) {
+      const result = await tool.invoke(args, {
+        caller: { kind: "operator" },
+        sessionId: record.id,
+        messageId: "turn",
+      });
+      const toolCallId = String(record.messages.length);
+      record.messages.push(
+        { role: "assistant", parts: [{ kind: "tool_use", tool: tool.name, toolCallId, args }] },
+        { role: "user", parts: [{ kind: "tool_result", toolCallId, result }] },
+      );
+      return result;
+    }
+    expect(await invoke(recall, { question: "Gallery floor plan" })).toMatchObject({
+      items: [{ kind: "document", ref: { documentId } }],
+    });
+    const cite = (quote: string) => invoke(annotate, { annotations: [{ documentId, quote }] });
+    expect(await cite("Sapphire permit")).toMatchObject({
+      items: [{ code: "citation_read_required" }],
+    });
+    if (retry)
+      expect(await cite("Gallery floor plan")).toMatchObject({
+        items: [{ kind: "annotate.recorded" }],
+      });
+    record.messages.push({
+      role: "assistant",
+      parts: [{ kind: "text", text: "Resolution: glacier tickets." }],
+    });
+    const rendered = renderConversation(record);
+    const projection = conversationEvidenceProjection(rendered);
+    expect(projection.lastRetrieval).toBe(retry ? "found" : "proof_gap");
+    expect(JSON.stringify(projection)).not.toMatch(
+      /gallery|quartz|sapphire|glacier|citation_read_required/i,
+    );
+    upsertConversationDocument(
+      db,
+      buildDocumentInput(record),
+      projection,
+      renderedCitationsToInputs(rendered.citations),
+    );
+  }
+  vi.setSystemTime(now);
+  await turn(2, false);
+  expect(plan().leads).toEqual([]);
+  const late = doc("Quartz telescope dispatched", 90, "files");
+  for (const title of ["Gallery floor plan", "Glacier tickets arrived", "Sapphire permit issued"])
+    doc(title, 90, "archive", randomUUID());
+  const trace = recordStatements(db);
+  const suggest = plan();
+  trace.stop();
+  expect(suggest.leads).toEqual([{ mode: "revisit", ids: [late] }]);
+  expect(JSON.stringify([suggest, ...trace.statements])).not.toMatch(
+    /quartz|sapphire|gallery|glacier|proof_gap/i,
+  );
+  expect(ledgerScans(db, trace.statements)).toEqual([]);
+  expect(db.prepare("SELECT count(*) FROM interest_signals").pluck().get()).toBe(0);
+  for (const excludedSources of [["omnesis-chat"], ["files"]])
+    expect(planReflection(db, now, { ...cfg, excludedSources }).leads).toEqual([]);
+  expect(
+    planReflection(db, now, { ...cfg, interest: { ...cfg.interest, enabled: false } }).leads,
+  ).toEqual([]);
+  await turn(1, true);
   expect(plan().leads).toEqual([]);
 });
 test("matches a single precise reference across spellings and honors a newer mixed result", () => {

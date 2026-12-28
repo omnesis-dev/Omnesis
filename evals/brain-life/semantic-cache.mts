@@ -8,6 +8,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { z } from "zod";
+import { transferPool } from "./transfer/index.js";
 import { localEmbedder, MODEL } from "./gateway.mjs";
 import { prepareSemanticCache, searchRequests, semanticDocuments } from "./semantic.mjs";
 
@@ -15,7 +16,8 @@ const [root, size, ...files] = process.argv.slice(2);
 if (!root || !isAbsolute(root) || !size || !/^(all|[1-9]\d*)$/u.test(size))
   throw Error("Pass /absolute/private/cache 1000|all and optional absolute packet or plan files");
 const started = performance.now();
-const documents = semanticDocuments(size === "all" ? undefined : Number(size));
+const split = files[0]?.startsWith("stream-transfer-") ? files.shift()! : "";
+const documents = semanticDocuments(size === "all" ? undefined : Number(size), transferPool(split));
 const queries = files.flatMap((file) => {
   if (!isAbsolute(file) || !file.endsWith(".json") || statSync(file).size > 32 * 1024 * 1024)
     throw Error("Expected absolute synthetic packet or plan JSON paths under 32 MiB");

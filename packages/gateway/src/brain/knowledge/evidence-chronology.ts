@@ -29,6 +29,34 @@ export function claimWindow(
   return validFrom === null && validUntil === null ? "undated" : "active";
 }
 
+interface ScopedClaim {
+  validFrom: number | null;
+  validUntil: number | null;
+  parentId?: string | null;
+}
+
+/** A child cannot extend an enclosing interval. An undated qualifier still
+ * travels with it and cannot establish a date on its own. Missing or cyclic
+ * ancestry cannot establish an active interval. */
+export function scopedClaimWindow(
+  claim: ScopedClaim,
+  at: number,
+  byId: ReadonlyMap<string, ScopedClaim>,
+  limit = byId.size,
+) {
+  const window = claimWindow(claim, at);
+  if (window !== "active" && window !== "undated") return window;
+  let current = claim;
+  for (let depth = 1; current.parentId; depth++) {
+    const parent = byId.get(current.parentId);
+    if (!parent || depth >= limit) return "invalid";
+    const enclosing = claimWindow(parent, at);
+    if (enclosing !== "active" && enclosing !== "undated") return enclosing;
+    current = parent;
+  }
+  return window;
+}
+
 // Interactive reads receive an opaque document. Decode only the bounded,
 // already authorized pointers. Never resolve a raw revision or a missing ref.
 const provenanceSchema = z.looseObject({
@@ -36,6 +64,7 @@ const provenanceSchema = z.looseObject({
     .array(
       z.looseObject({
         id: z.string(),
+        parentId: z.string().optional(),
         validFrom: z.number().nullable(),
         validUntil: z.number().nullable(),
         epistemicStatus: z.string(),
@@ -64,6 +93,7 @@ type Provenance = Pick<z.infer<typeof provenanceSchema>, "claims" | "items" | "t
 /** Claim intervals describe events. Source dates only order the reading list
  * within a claim. Indices refer to provenance.items, avoiding duplicate payloads. */
 export function selectKnowledgeChronology(provenance: Provenance, at: number, explicit = false) {
+  const byId = new Map(provenance.claims.map((claim) => [claim.id, claim]));
   const ordered = provenance.items
     .map((item, index) => ({ item, index, date: Date.parse(item.sourceCreatedAt ?? "") }))
     .sort(
@@ -78,7 +108,7 @@ export function selectKnowledgeChronology(provenance: Provenance, at: number, ex
         a.id.localeCompare(b.id),
     )
     .map((claim) => {
-      const window = claimWindow(claim, at);
+      const window = scopedClaimWindow(claim, at, byId);
       const refs = ordered.filter(({ item }) => item.claimId === claim.id);
       const supports = refs.filter(({ item }) => item.relation === "supports");
       const conflicts = refs.filter(({ item }) => item.relation === "contradicts");
@@ -133,4 +163,4 @@ export function historicalKnowledgeContext(value: unknown, asOf: number) {
   };
 }
 export const chronologyGuidance =
-  "Chronology indices are zero-based positions in provenance.items ordered by source creation within a claim. For all, read the whole support group together. For any, check a sufficient alternative. Read conflictItems too. Missing or stale pointers need fresh source checks. Source timestamps do not date events.";
+  "Chronology applies enclosing claim intervals too. Indices are zero-based positions in provenance.items ordered by source creation within a claim. For all, read the whole support group together. For any, check a sufficient alternative. Read conflictItems too. Missing or stale pointers need fresh source checks. Source timestamps do not date events.";

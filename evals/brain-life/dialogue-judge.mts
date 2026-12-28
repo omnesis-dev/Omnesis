@@ -149,7 +149,12 @@ export async function gradeOnce(
   let usage: Omit<Awaited<ReturnType<RunModel>>, "text"> | undefined,
     assessment: ReturnType<typeof evaluate> | undefined;
   try {
-    const { text, inputTokens, cachedTokens, outputTokens } = await run(rubric, input, signal);
+    const { text, inputTokens, cachedTokens, outputTokens } = await run(
+      rubric,
+      input,
+      signal,
+      z.toJSONSchema(decision),
+    );
     usage = { inputTokens, cachedTokens, outputTokens };
     signal.throwIfAborted();
     assessment = evaluate(item, jsonReply(text));

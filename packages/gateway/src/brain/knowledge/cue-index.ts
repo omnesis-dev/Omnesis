@@ -47,6 +47,27 @@ export function createKnowledgeCueIndex(db: Db): void {
       DELETE FROM knowledge_cues WHERE node_id=OLD.id;
     END;
   `);
+  migrateKnowledgeAnswerRoutes(db);
+}
+
+// Keep the predicate identical on the bounded answer lookup and its partial index.
+export const unresolvedAnswerRoute = `(disposition IS NULL OR disposition='defer')
+  AND reason IN ('linked_evidence','open_question','subject_update')`;
+
+export function migrateKnowledgeAnswerRoutes(db: Db): void {
+  // A trial store may still have the single-route table. Its replacement
+  // above installs this index when the claim-pair migration runs.
+  if (
+    !db
+      .prepare(
+        "SELECT 1 FROM pragma_table_info('knowledge_routing_hints') WHERE name='disposition'",
+      )
+      .get()
+  )
+    return;
+  db.exec(`CREATE INDEX IF NOT EXISTS knowledge_answer_routes
+    ON knowledge_routing_hints(node_id,claim_id,coalesce(result_revision,node_revision))
+    WHERE ${unresolvedAnswerRoute}`);
 }
 
 /** The first form of the derived index kept one match per page. Upgrade

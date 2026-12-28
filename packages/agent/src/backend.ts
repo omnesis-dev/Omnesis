@@ -132,6 +132,9 @@ export interface ToolContext {
   /** Stage a receipt until the owner-facing recall batch passes its final
    * cancellation and permission checks. Never accepted from tool input. */
   deliverRecallRead?: (commit: () => void) => void;
+  /** A backend that can omit documents or cut a result stages receipts until
+   * its final output budget is known. The batch wrapper binds each position. */
+  deliverDocumentRead?: (documentId: string, commit: () => void, index?: number) => void;
   /**
    * Who this turn speaks for, when the boundary that opened the session could
    * say. Tools that scope what they return by audience read it. Unset for

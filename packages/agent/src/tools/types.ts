@@ -116,6 +116,8 @@ export interface DocumentPortResult {
     version: string;
     /** Server-bound qualified page authority, usable only after a complete page read. */
     fullPageAuthorityVersion?: string;
+    /** Host-only digests of current statements explicitly qualified in a focused read. */
+    focusedAuthorities?: ReadonlyMap<string, string>;
   };
   ref: DocRef;
   /** Opaque full document. Renderer reads what it understands. */
@@ -146,6 +148,9 @@ export interface DocumentPort {
     opts?: {
       includeNeighbors?: boolean;
       knowledgeFocus?: ToolContext["knowledgeFocus"];
+      /** Revalidate the prior selection inside an authorized citation read,
+       * after resolving aliases to the canonical document id. */
+      focusedReferences?: (documentId: string) => readonly string[] | undefined;
       /** Owner recall strips derived annotations and repeat snippets. */ originalsOnly?: boolean;
     },
   ): Promise<DocumentPortResult | null>;

@@ -687,6 +687,7 @@ describe("seeded-state artifacts", () => {
     const migrations = [
       "2026-12-27-knowledge-reconciliation-cues",
       "2026-12-27-knowledge-claim-routes",
+      "2026-12-27-knowledge-answer-routes",
     ];
     const excluded = ["knowledge_cues", "knowledge_cue_pending", "knowledge_routing_hints"];
     try {
@@ -741,11 +742,18 @@ describe("seeded-state artifacts", () => {
       migrations.map((key) =>
         db.prepare("SELECT 1 FROM applied_migrations WHERE key=?").pluck().get(key),
       );
-    expect(stamped(raw)).toEqual([undefined, undefined]);
+    expect(stamped(raw)).toEqual(migrations.map(() => undefined));
     raw.close();
     const installed = createDatabase(path);
     try {
-      expect(stamped(installed)).toEqual([1, 1]);
+      expect(stamped(installed)).toEqual(migrations.map(() => 1));
+      expect(
+        installed
+          .prepare(
+            "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='knowledge_answer_routes'",
+          )
+          .get(),
+      ).toBeDefined();
       expect(installed.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
       expect(installed.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
       const tickets = prepareKnowledgeCues(installed);

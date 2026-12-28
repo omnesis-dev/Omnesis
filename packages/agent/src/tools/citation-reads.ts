@@ -7,11 +7,17 @@ import type { DocumentPortResult } from "./types.js";
 type Turn = Pick<ToolContext, "sessionId" | "messageId">;
 type Span = { offset: number; length: number };
 type Snapshot = NonNullable<DocumentPortResult["readSnapshot"]>;
+// A reserved selector counts against capacity immediately. It has no proof
+// until delivery, and a retry cannot replace a live digest before delivery.
+type RequiredReads = Map<string, Map<string, string | undefined> | undefined>;
 
 // The receipt cache is shared by concurrent turns. An evicted read must
 // prompt a fresh fetch, never fall back to an unchecked search-only cite.
 const MAX_RECALL_TURNS = 512;
 const MAX_RECALLED_PER_TURN = 256;
+// One page's combined proofs must fit the host's bounded support reader.
+const MAX_FOCUSED_REFS_PER_PAGE = 16;
+const MAX_FOCUSED_REFS_PER_TURN = 64;
 
 export type CitationReadResolution =
   | { ok: true; quote?: string }
@@ -29,7 +35,7 @@ export type CitationReadResolution =
 
 /** Evidence exposure, never semantic verification. Bounded eviction requires a fresh read. */
 export class CitationReads {
-  private readonly recalled = new Map<string, Set<string>>();
+  private readonly required = new Map<string, RequiredReads>();
   private readonly reads = new Map<
     string,
     {
@@ -50,15 +56,28 @@ export class CitationReads {
     return JSON.stringify([ctx.sessionId, ctx.messageId]);
   }
 
-  /** A later fetch can refresh a recalled document, never remove its check. */
+  /** A later fetch can refresh a read, never remove its check. */
   requiresRead(ctx: Turn, documentId: string): boolean {
-    if (!this.recalled.size) return false;
-    return this.recalled.get(this.turn(ctx))?.has(documentId) ?? false;
+    if (!this.required.size) return false;
+    return this.required.get(this.turn(ctx))?.has(documentId) ?? false;
+  }
+
+  /** Only the fresh host read sees selectors. No question, claim text or
+   * proof material belongs in tool arguments or the public receipt list. */
+  focusedReferences(ctx: Turn) {
+    const ids = this.required.get(this.turn(ctx));
+    if (!ids) return undefined;
+    return (documentId: string) => {
+      if (!ids.has(documentId)) return undefined;
+      const refs: string[] = [];
+      for (const [ref, digest] of ids.get(documentId) ?? []) if (digest) refs.push(ref);
+      return refs;
+    };
   }
 
   /** Called once the whole turn settles, including cancellation. */
   forgetTurn(ctx: Turn): void {
-    this.recalled.delete(this.turn(ctx));
+    this.required.delete(this.turn(ctx));
     for (const { documentId } of this.snapshot(ctx)) this.reads.delete(this.key(ctx, documentId));
   }
 
@@ -87,30 +106,41 @@ export class CitationReads {
     const snapshot = result.readSnapshot;
     if (!snapshot || !snapshot.version || snapshot.documentId !== result.ref.documentId)
       return false;
-    if (
-      ctx.abortSignal?.aborted &&
-      (ctx.recallSnippets !== undefined || this.requiresRead(ctx, snapshot.documentId))
-    )
+    const focused = snapshot.focusedAuthorities;
+    const guarded = ctx.recallSnippets !== undefined || focused !== undefined;
+    if (ctx.abortSignal?.aborted && (guarded || this.requiresRead(ctx, snapshot.documentId)))
       return false;
     const key = this.key(ctx, snapshot.documentId);
-    if (ctx.recallSnippets !== undefined) {
+    const turn = this.turn(ctx);
+    let ids = this.required.get(turn);
+    if (guarded) {
       // Reserve the check before exposing anything. At capacity, refuse the
       // new read instead of silently weakening a live turn's protection.
-      const turn = this.turn(ctx);
-      let ids = this.recalled.get(turn);
-      if (!ids) {
-        if (this.recalled.size >= MAX_RECALL_TURNS) return false;
-        ids = new Set();
-        this.recalled.set(turn, ids);
-      }
+      if (!ids && this.required.size >= MAX_RECALL_TURNS) return false;
+      ids ??= new Map();
       if (ids.size >= MAX_RECALLED_PER_TURN && !ids.has(snapshot.documentId)) return false;
-      ids.add(snapshot.documentId);
-      if (ctx.deliverRecallRead) {
-        ctx.deliverRecallRead(this.delivery(turn, ids, key, snapshot, full, span));
-        return true;
+      let authorities = ids.get(snapshot.documentId);
+      if (focused) {
+        if (!focused.size || ctx.recallSnippets !== undefined) return false;
+        const merged = new Map(authorities);
+        for (const [ref, digest] of focused) {
+          if (!ref || !digest) return false;
+          if (!merged.has(ref)) merged.set(ref, undefined);
+          if (merged.size > MAX_FOCUSED_REFS_PER_PAGE) return false;
+        }
+        let count = merged.size;
+        for (const [id, proofs] of ids) if (id !== snapshot.documentId) count += proofs?.size ?? 0;
+        if (count > MAX_FOCUSED_REFS_PER_TURN) return false;
+        authorities = merged;
       }
+      ids.set(snapshot.documentId, authorities);
+      this.required.set(turn, ids);
     }
-    this.store(key, snapshot, full, span, this.requiresRead(ctx, snapshot.documentId));
+    const commit = this.delivery(turn, ids, key, snapshot, full, span);
+    const deliver = ctx.deliverDocumentRead;
+    const publish = deliver ? () => deliver(snapshot.documentId, commit) : commit;
+    if (ctx.deliverRecallRead) ctx.deliverRecallRead(publish);
+    else publish();
     return true;
   }
 
@@ -118,17 +148,20 @@ export class CitationReads {
    * context. A discarded response or late callback grants no new read. */
   private delivery(
     turn: string,
-    ids: Set<string>,
+    ids: RequiredReads | undefined,
     key: string,
     snapshot: Snapshot,
     full: boolean,
     span?: Span,
   ) {
     let delivered = false;
+    const focused = snapshot.focusedAuthorities && new Map(snapshot.focusedAuthorities);
     return () => {
-      if (delivered || this.recalled.get(turn) !== ids) return;
+      if (delivered || (ids && this.required.get(turn) !== ids)) return;
       delivered = true;
-      this.store(key, snapshot, full, span, true);
+      const reserved = ids?.get(snapshot.documentId);
+      if (focused && reserved) for (const [ref, digest] of focused) reserved.set(ref, digest);
+      this.store(key, snapshot, full, span, ids?.has(snapshot.documentId) ?? false);
     };
   }
 
@@ -179,6 +212,11 @@ export class CitationReads {
     const read = this.reads.get(this.key(ctx, snapshot.documentId));
     if (!read) return { ok: false, reason: "unread", full: false };
     if (read.version !== snapshot.version) return { ok: false, reason: "changed", full: false };
+    const focused = this.required.get(this.turn(ctx))?.get(snapshot.documentId);
+    if (focused)
+      for (const [ref, digest] of focused)
+        if (digest && snapshot.focusedAuthorities?.get(ref) !== digest)
+          return { ok: false, reason: "changed", full: false };
     if (read.full && quote === undefined) return { ok: true };
     if (!quote || (!quote.trim() && this.requiresRead(ctx, snapshot.documentId)))
       return {

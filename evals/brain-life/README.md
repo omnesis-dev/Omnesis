@@ -71,12 +71,16 @@ The question suite includes 128 questions about the original and expanded record
 
 An item can require multiple specific records, conditional reasoning, two distinct identities, the state of an earlier plan or an explicit admission of missing information. There are 539 literal evidence anchors across the two suites. The dated suite only adds a document when it arrives and removes it at deletion, even for a question about the past. Future documents cannot influence the term frequencies used to rank earlier searches. The original time on a delayed document stays intact.
 
+The transfer challenge continues this history with 120 originals in five new stories, 75 more questions and 195 additional literal anchors. Across all three question sets this gives 323 questions and 734 anchors. Later questions revisit earlier decisions, often after an unrelated delay or a reversal. The development split introduces 96 records, 60 questions, 54 answerable requests and 155 anchors. An entire 24-record story remains sealed for the 15 transfer holdouts. The split uses document membership so even an uncited distraction in that story stays out of the development index. Earlier stream records continue to compete for rank.
+
 ### Run without a model
 
 ```sh
 scratch="$(mktemp -d)"
 npx tsx evals/brain-life/cold.mts "$scratch/basic" dev - records 6
 npx tsx evals/brain-life/cold.mts "$scratch/history" stream-dev - records 6
+npx tsx evals/brain-life/cold.mts "$scratch/transfer" stream-transfer-dev - records 6
+npm run test:unit:vitest -- evals/universes/sacha-bellamy/_build/memory-transfer.test.mjs
 npm run test:unit:vitest -- evals/universes/sacha-bellamy/_build/memory-cold.test.mjs evals/universes/sacha-bellamy/_build/memory-stream.test.mjs
 ```
 
@@ -121,6 +125,9 @@ These are debugging comparisons, with frozen inputs within each comparison. Resu
 - On the 24,966-record index with the same first-pass phrases, six reads completed 56 of 92. Always reading eight reached 62 in 800 reads. Targeted follow-ups reached 64 in 682 reads. They cost another planning call, so fewer reads do not establish lower total cost.
 - The first dated trial retrieved complete evidence for 37 of 81 supported requests directly and 38 with recall. Its plan was generated in one batch before independent planning was introduced. Separate reader sessions returned 86 usable IDs for 87 questions. The judge credited 43, of which 26 met the original strict checks. The reader sometimes copied formatting instructions into the quoted text. Newer runs require separate label and quote fields and constrain each independent response to its input ID.
 
+- On the same 87 dated development questions and frozen evidence, asking for quotations first increased the exact proof score from 31 to 48. The judge marked fewer answers correct overall (66 to 57) and flagged more unsupported commitments (5 to 9). This is a tradeoff measured in a separate, constrained adapter. The scoring model can disagree with a human.
+- On the harder transfer set, the lightweight text index found all evidence for only 5 of 54 supported questions in the first six reads without planning. Two independently generated phrases per question brought this to 6. The vector comparison brought it to 11. Candidate coverage and the final selection both leave room to improve. The lightweight index omits short terms and uses different ranking from the gateway.
+
 ## Dated wiki audit
 
 Can someone reconstruct an important change, including the earlier decision that explains it, by reading the maintained pages? The development stream has 45 dated page checks across 12 topics. There are 282 dated fact checks, 170 distinct facts, 357 literal evidence anchors, 183 prerequisites and 142 assertions to guard against. The rubric covers 139 distinct originals, including 8 delayed arrivals and 6 deletions. Each of the ten snapshots includes only records already received and still visible. A late report and an event it describes have separate clocks. A withdrawn premise removes the assertion from the next writer input. A remaining original can establish a replacement.
@@ -145,11 +152,18 @@ npx tsx evals/brain-life/wiki-review.mts dry "$scratch/review" 1 check "$scratch
 - `full` uses the current wiki authoring guidance. `compact` uses just the subject and synthesis instructions. `audit` adds a missing-context review. These three variants offer the same originals at each time.
 - `delta` uses the audit instructions, the new arrivals, their immediate replies and threads, related source pairs and the support of affected pages. Text outside the supplied selection cannot be cited. Pair selection uses the same comparison function as the gateway over a wider offline window. The gateway only compares visible excerpts on its current frontier.
 - `review` uses the delta window and requires a decision for each arrival before the edit list. The writer can use it, report no change, wait for more context or mark it unrelated. The scorer gives no credit for a stated intention. `distill` additionally limits each claim to 220 characters and asks the writer to preserve reasons and scope without repeating other claims.
+- `clauses` places citations first and imposes a hard text cap. `paired` binds each replacement to a specific previous assertion on its page with at least one shared original. A malformed split leaves that assertion intact while unrelated valid replacements can still proceed. This is an offline editing strategy.
 - The optional `safety` stage independently checks every negative proposition using only page text. It mixes in eight known controls per snapshot and requires a literal witness for each non-silent verdict. Report invalid witnesses and control accuracy separately. A disagreement with the first reader needs inspection and does not raise the fact score.
 - The fact reader sees what the library says, without the writer policy, sources or claim references. The support reader checks each newly written statement only against its own originals. Both readers use the writer's model family, so correlated errors remain possible. A flag on an unsafe proposition needs review. A denial can mention the exact words of the proposition.
 - `cited` counts whether the required records occur anywhere in the library. `covered` requires a complete statement. `aligned` additionally requires all expected sources on the indicated statements. `grounded` requires those statements to pass their separate support checks. `chain` recursively requires the background facts as well. A different sound proof may miss the strict reference set. A passing fact does not imply that everything else on a page is correct. The denominators count checks at a point in time, including retests of unchanged facts.
 
 In chronological question replay, thread edges use the gateway's forward and inbound resolvers at the moment of arrival. The reader follows declared replies and these sparse links through the production reader. The optional writer history for `stream-dev` loads only the most recent completed wiki at or before the question. A withdrawn citation loses its path immediately. The argument `off` after an optional follow-up file disables those pointers for comparison. The query budget is held fixed. A follow-up consumes the original read packet, so regenerate it when that packet changes. In an early 87-question development run with 81 answerable questions and 165 required anchors, using all visible peers of the same thread, a single search retrieved every required original for 37. Planned recall retrieved all for 40 at six reads without links and 43 with links. A follow-up allowing eight total reads brought those counts to 46 and 54, respectively. These are retrieval counts. A reader can still misunderstand a complete packet.
+
+### Development findings
+
+The deliberate review writer produced 144 grounded fact checks including 106 with prerequisites. Four of the 45 topic checkpoints were complete. The citation-first writer with a hard cap produced 84 grounded checks including 55 with prerequisites. The final serialized claims shrank from 17,387 to 10,273 bytes. Some capped sentences ended mid-word. The initial review also exposed a flaw in the offline editing adapter. One overlong edit held back unrelated removals while its accepted siblings were added. This could leave two competing current statements. Keep each run's raw answer, failed edits and published state separate.
+
+A flagged negative proposition is a request to investigate. A manual review of the first writer's 23 flags found only one plausible overstatement. Several flags reversed the polarity of a statement. Even perfect scores on the added controls cannot rule out this failure. Missing detail also needs independent checks. Evidence can be cited for a different fact without the expected detail appearing anywhere.
 
 ## Replaying a wiki and question together
 
@@ -167,6 +181,8 @@ An optional local retrieval diagnostic uses the pinned loopback embedder. It acc
 npx tsx evals/brain-life/semantic-cache.mts "$scratch/vectors" all "$scratch/with-wiki/recall.json" "$scratch/plan/plan.json"
 npx tsx evals/brain-life/cold.mts "$scratch/vectors-run" stream-dev "$scratch/plan/plan.json" vectors 6 - on "$scratch/vectors" all "$scratch/pages"
 ```
+
+For a transfer vector replay insert `stream-transfer-dev` (or the final transfer split) immediately after the cache size in the cache command. Cache only the chosen split's documents. The ranking step always intersects with the visible records at the question time.
 
 ## Owner chat
 

@@ -86,6 +86,7 @@ function chooseOriginals(
   seen: Map<string, Candidate>,
   limit: number,
   preserve: ReadonlySet<string> | undefined,
+  joint: string[][],
   alreadyRead?: readonly string[],
 ) {
   const selected: string[] = [];
@@ -160,6 +161,14 @@ function chooseOriginals(
       ...preserve,
       ...first,
     ]);
+    function protectGroups() {
+      for (const group of joint) {
+        if (group.every((id) => selected.includes(id))) {
+          for (const id of group) locked.add(id);
+        }
+      }
+    }
+    protectGroups();
     const weight = (id: string) => votes.get(id)?.weight ?? 0;
     const free = selected
       .filter((id) => !locked.has(id))
@@ -168,10 +177,27 @@ function chooseOriginals(
     for (const id of first) {
       const candidate = seen.get(id)!;
       if (!available(candidate)) continue;
-      const drop = free.shift();
+      const drop = free.find((key) => !locked.has(key) && selected.includes(key));
       if (!drop) break;
       take(candidate, selected.indexOf(drop));
+      protectGroups();
     }
+    // One remaining read can complete a jointly supported fact, such as
+    // a short approval and the request that sets its scope. Only trade a
+    // weak tail match. Preserve complete groups and never follow a partial
+    // edge or an alternative witness as a required premise.
+    const present = new Set(selected);
+    const pairs = joint.flatMap((group) => {
+      const missing = group.filter((id) => !present.has(id));
+      if (missing.length !== 1 || !group.some((id) => present.has(id) && locked.has(id))) return [];
+      const target = seen.get(missing[0]!);
+      if (!target || !available(target)) return [];
+      const replace = free.find((id) => present.has(id) && !locked.has(id) && !group.includes(id));
+      if (!replace) return [];
+      return [{ target, replace }];
+    });
+    const pair = pairs.sort((a, b) => b.target.score - a.target.score)[0];
+    if (pair) take(pair.target, selected.indexOf(pair.replace));
   }
   return selected;
 }
@@ -253,7 +279,18 @@ export async function recallDocuments(
       const codes = routingReferences(raw);
       if (codes.size !== 1) return;
       for (const [code, query] of codes) {
-        if (query.length > 48 || queries.includes(query) || (!queryTerms.has(code) && common < 2))
+        // A one-word lookup can be the entire subject of an indexed title.
+        // Keep the two-term threshold for partial subjects and body-only hits.
+        const fullSubject =
+          queryTerms.size === 1 &&
+          title.size === 2 &&
+          title.has(code) &&
+          overlap(title, queryTerms) === 1;
+        if (
+          query.length > 48 ||
+          queries.includes(query) ||
+          (!queryTerms.has(code) && common < 2 && !fullSubject)
+        )
           continue;
         const priority = score + (index ? 2 : 0);
         if (priority > (pivots.get(code)?.score ?? 0))
@@ -303,16 +340,20 @@ export async function recallDocuments(
     b.score - a.score || a.ref.documentId.localeCompare(b.ref.documentId);
   const ranked = [...seen.values()].sort(bestFirst);
   const protectedIds = new Set<string>();
+  const joint: string[][] = [];
   if (related && enabled() && ranked.length && limit > 1) {
     const seeds = ranked.slice(0, MAX_ORIGINAL_SEEDS);
     const weights = new Map(seeds.map((hit) => [hit.ref.documentId, hit.score]));
     const ids = Array.from(weights.keys());
     const suggestions = await linked(related, ids);
     ctx.abortSignal?.throwIfAborted();
-    for (const { from, edge, ref } of suggestions.slice(0, MAX_ORIGINAL_SEEDS * MAX_RELATED)) {
+    for (const pointer of suggestions.slice(0, MAX_ORIGINAL_SEEDS * MAX_RELATED)) {
+      const { from, edge, ref } = pointer;
+      if (isCognitionAuthoredDocument(ref.sourceId, ref.documentType)) continue;
       const origin = weights.get(from);
-      if (!origin || isCognitionAuthoredDocument(ref.sourceId, ref.documentType)) continue;
+      if (!origin) continue;
       if (edge !== "co-support") protectedIds.add(ref.documentId);
+      if (pointer.joint) joint.push(...pointer.joint);
       const weight =
         edge === "replies-to" || edge === "succeeds" ? 0.92 : edge === "co-support" ? 0.6 : 0.55;
       // A structural pointer adds no independent text evidence. Repeated
@@ -329,6 +370,7 @@ export async function recallDocuments(
     seen,
     limit,
     leads.length ? undefined : protectedIds,
+    joint,
     request.alreadyRead,
   );
   const snippets = new Map<string, string>();

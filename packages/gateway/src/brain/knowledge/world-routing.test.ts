@@ -7,6 +7,7 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { COGNITION_AUTHORED_SOURCES } from "../cognition-authored.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
 import { createKnowledgeTables, saveKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
@@ -14,6 +15,7 @@ import {
   prepareKnowledgeCues,
   publishKnowledgeCues,
   migrateKnowledgeCues,
+  migrateKnowledgeAnswerRoutes,
   migrateRoutingPairs,
   cueTerms,
 } from "./cue-index.js";
@@ -375,6 +377,42 @@ it("uses the live reply graph for a terse response, but never to force a conflic
     ]);
     expect(check("response", ["material:one"])).toEqual([]);
     expect(check("sibling")).toEqual([]);
+
+    // Many statements cite the very same document. Route a direct change
+    // to the relevant field, rather than all the pending claims above it.
+    saveKnowledgeNode(
+      store,
+      {
+        id: "cax",
+        kind: "wiki",
+        title: "Workshop approval",
+        expectedRevision: 1,
+        inputVersions: { "source:origin": readKnowledgeSourceRevision(store, "origin")! },
+        markdown: [
+          ...earlier
+            .slice(0, 7)
+            .map(
+              (id) =>
+                '<claim id="' + id + '" refs="source:origin">CAX376 materials pending.</claim>',
+            ),
+          '<claim id="time" refs="source:origin">CAX376 starts Tuesday at 10:00.</claim>',
+          '<claim id="charge" refs="source:origin">CAX376 costs €50.</claim>',
+          '<claim id="parallel" refs="source:origin">CAX379 starts Tuesday at 10:00.</claim>',
+        ].join("\n"),
+      },
+      2,
+    );
+    const update = store.prepare("UPDATE documents SET title=?,content=? WHERE id=?");
+    update.run("Re: workshop", "€47 rather than €50.", "response");
+    expect(check("response")).toMatchObject([{ claimId: "charge", reason: "linked_evidence" }]);
+    update.run("Re: workshop", "Thursday at 13:00 instead.", "response");
+    expect(check("response")).toEqual([]);
+    update.run("Re: workshop CAX376", "Thursday at 13:00 instead.", "response");
+    expect(check("response")).toMatchObject([{ claimId: "time", reason: "linked_evidence" }]);
+    update.run("Re: workshop CAX378", "Thursday at 13:00 instead.", "response");
+    expect(check("response")).toEqual([]);
+    update.run("Re: workshop", "€50.00", "response");
+    expect(check("response")).toEqual([]);
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -570,11 +608,20 @@ it("upgrades a pending single claim without resetting a later decision on a seco
     CREATE TABLE knowledge_routing_hints(source_id TEXT,source_revision TEXT,node_id TEXT,node_revision INTEGER,claim_id TEXT,reason TEXT,PRIMARY KEY(source_id,source_revision,node_id)) WITHOUT ROWID;
     INSERT INTO knowledge_discovery_targets VALUES('mail','new','case',1);
     INSERT INTO knowledge_routing_hints VALUES('mail','new','case',1,'ask','open_question')`);
+  migrateKnowledgeAnswerRoutes(db);
   migrateRoutingPairs(db);
   db.exec(
     "UPDATE knowledge_routing_hints SET disposition='defer', basis='insufficient_evidence',result_revision=2",
   );
   migrateRoutingPairs(db);
+  db.exec("DROP INDEX knowledge_answer_routes");
+  migrateKnowledgeAnswerRoutes(db);
+  migrateKnowledgeAnswerRoutes(db);
+  expect(
+    db
+      .prepare("SELECT 1 FROM sqlite_schema WHERE type='index' AND name='knowledge_answer_routes'")
+      .get(),
+  ).toBeDefined();
   recordKnowledgeDiscoveryTargets(
     db,
     {
@@ -595,4 +642,134 @@ it("upgrades a pending single claim without resetting a later decision on a seco
     },
   ]);
   expect(db.pragma("foreign_key_check(knowledge_routing_hints)")).toEqual([]);
+});
+
+it.each([
+  ["Tuesday at 10:00", "Thursday at 13:00 instead."],
+  ["Tuesday at 10:00", "Mardi à 13h00 à la place."],
+  ["Tuesday at 10:00", "Jueves a las 10:00."],
+  ["Tuesday at 10:00", "Donnerstag um 10:00."],
+  ["Tuesday at 10:00", "Giovedì alle 10:00."],
+  ["Tuesday", "木曜日"],
+  ["Tuesday", "星期四"],
+  ["2026-08-12", "2026-08-14 instead of 2026-08-12."],
+  ["€50", "€47 rather than €50."],
+  ["50,00 EUR", "47,50 € au lieu de 50 €."],
+  ["£50", "£47 statt £50."],
+  ["USD 50", "47 USD en vez de 50 USD."],
+  ["$50", "$47 rather than $50."],
+  ["6 crates", "8 crates instead of 6 crates."],
+  ["6 crates", "8 crates."],
+  ["6 kg", "8 kg anziché 6 kg."],
+  ["12%", "10% instead."],
+  ["Delivery included", "Delivery only if the gate is staffed."],
+  ["Delivery only if staffed", "Delivery unless it rains."],
+  ["Livraison incluse", "Livraison uniquement si le quai est libre."],
+  ["Entry for visitors", "Entry only for members."],
+])(
+  "routes an explicit field change from %s to %s without requiring a status word",
+  (current, body) => {
+    assertClaim("item", "Paper mill", "PM728: " + current + ".");
+    index();
+    expect(receive("PM728", body)).toMatchObject([
+      { nodeId: "item", claimId: "state", reason: "subject_update" },
+    ]);
+  },
+);
+
+it.each([
+  ["€50", "€50.00"],
+  ["2026-08-12", "2026-02-31"],
+  ["2026-08-12", "2026-02-29"],
+  ["2026-08-12", "2026-18-18"],
+  ["Parking available", "Delivery available only if the gate is open."],
+  ["€50", "€47 rather than £50."],
+  ["€50", "€47 instead?"],
+  ["€50", "€47.00 and €46.50."],
+  ["€50", "50,00 EUR instead."],
+  ["€50", "€47 rather than €49."],
+  ["€50", "£47."],
+  ["50 USD", "$47 rather than $50."],
+  ["€50", "€47 or €48?"],
+  ["€50", "€47, €48."],
+  ["€50", "The courier earned €47 yesterday."],
+  ["€50", "For your files.\n> €47 rather than €50."],
+  ["€50", "“€47 rather than €50.”"],
+  ["€50", "On Wednesday the supplier wrote:\n€47 rather than €50."],
+  ["€50", "PM729: €47 rather than €50."],
+  ["€50", "47"],
+  ["€50", "47 seats"],
+  ["Tuesday at 10:00", "Mardi à 10h00"],
+  ["Tuesday at 10:00", "Our lunch is Thursday at 13:00."],
+  ["Tuesday at 10:00", "Thursday or Friday."],
+  ["6 crates", "8 tickets instead."],
+  ["6 crates", "8"],
+  ["Entry for visitors", "Parking only for staff."],
+  ["Entry only for members", "Entry only for members."],
+])("does not infer a change from %s on receiving %s", (current, body) => {
+  assertClaim("item", "Paper mill", "PM728: " + current + ".");
+  index();
+  expect(receive("PM728", body)).toEqual([]);
+});
+
+it("does not mistake authored arrivals for independent changes, preserving ordinary conversations", () => {
+  assertClaim("item", "Paper mill", "PM728: €50.");
+  index();
+  db.exec("ALTER TABLE documents ADD COLUMN metadata TEXT");
+  const set = db.prepare("UPDATE documents SET source_id=?,metadata=? WHERE id='mail'");
+  const receiveAs = (id: string, documentType: string) => {
+    set.run(id, JSON.stringify({ documentType }));
+    return receive("PM728", "€47 rather than €50.");
+  };
+  for (const source of COGNITION_AUTHORED_SOURCES) {
+    expect(receiveAs(source.sourceId, "conversation")).toEqual([]);
+    for (const kind of source.exclusiveDocumentTypes) expect(receiveAs("normal", kind)).toEqual([]);
+  }
+  expect(receiveAs("normal", "conversation")).toHaveLength(1);
+});
+
+it("requires unique identity even when a value distinguishes one of two owners", () => {
+  assertClaim("item", "Paper mill", "PM728: €50.");
+  assertClaim("other", "Blue kiln", "PM728: €70.");
+  db.exec(
+    "INSERT INTO documents VALUES ('copy','exhibit:2','old','Separate charge','Charge','2026-03-01'); UPDATE knowledge_dependencies SET target_id='copy' WHERE node_id='other'",
+  );
+  index();
+  expect(receive("PM728", "€47 rather than €50.")).toEqual([]);
+  expect(receive("PM728", "€47.")).toEqual([]);
+  expect(receive("Paper mill", "€47 rather than €50.")).toEqual([]);
+  expect(receive("PM728 PM725", "€47 rather than €50.")).toEqual([]);
+  expect(matchWorldChanges(db, { ...input, excluded: ["exhibit"] })).toEqual([]);
+  receive("Re: costs", "PM728: €47 rather than €50.");
+  expect(matchWorldChanges(db, { ...input, excluded: ["exhibit"] })).toMatchObject([
+    { nodeId: "item" },
+  ]);
+});
+
+it("keeps the exact field ahead of generic pending claims after the event window", () => {
+  saveKnowledgeNode(
+    db,
+    {
+      id: "workshop",
+      title: "Print workshop PM728",
+      kind: "wiki",
+      expectedRevision: 0,
+      inputVersions: { "source:first": "old" },
+      markdown: [
+        ...Array.from(
+          { length: 8 },
+          (_, i) =>
+            '<claim id="ask' + i + '" refs="source:first">PM728 permission pending.</claim>',
+        ),
+        '<claim id="fee" refs="source:first">PM728 course fee €50.</claim>',
+        '<claim id="delivery" refs="source:first">PM728 delivery charge €20.</claim>',
+      ].join("\n"),
+      claims: [{ id: "fee", validUntil: Date.parse("2026-03-01") }],
+    },
+    1,
+  );
+  index();
+  expect(receive("PM728", "€47 rather than €50.", "2026-06-10")).toMatchObject([
+    { claimId: "fee", reason: "subject_update" },
+  ]);
 });

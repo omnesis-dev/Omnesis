@@ -34,8 +34,14 @@ export function recentRetrievalOutcomes(
     const sealed = readConversationEvidence(db, row.id, row.content);
     const last = sealed?.utterances.findLast((u) => u.role === "user");
     if (!sealed?.lastRetrieval || !last || last.end - last.start > 1600) return [];
+    // No failure details or distinction between an empty search and a
+    // refused proof are needed to select a later independent record.
     return [
-      { terms: words(row.content.slice(last.start, last.end)), outcome: sealed.lastRetrieval, at },
+      {
+        terms: words(row.content.slice(last.start, last.end)),
+        missed: sealed.lastRetrieval === "empty" || sealed.lastRetrieval === "proof_gap",
+        at,
+      },
     ];
   });
 }

@@ -98,6 +98,33 @@ export function checkEvidence(added: Claim[], view: Snapshot) {
   return { schema, prompt };
 }
 
+/** A paid judge can mark a fact missing yet point at a nearby sentence.
+ * Keep this as a recorded defect with no credit. Disallow spurious ids
+ * and all other malformed judgments exactly as in the strict scorer. */
+export function scoreCapture(
+  library: Library,
+  view: Snapshot,
+  judgment: Judgments,
+  proof: EvidenceCheck,
+  table: Checkpoint[] = checkpoints,
+) {
+  const ids = new Set(library.claims.map((c) => c.id));
+  const conflicts: string[] = [];
+  const facts = Object.fromEntries(
+    Object.entries(judgment.facts).map(([key, finding]) => {
+      if (finding.status !== "missing" || !finding.via.length) return [key, finding];
+      if (
+        new Set(finding.via).size !== finding.via.length ||
+        finding.via.some((id) => !ids.has(id))
+      )
+        throw Error("Judge used an invalid claim");
+      conflicts.push(key);
+      return [key, { ...finding, via: [] }];
+    }),
+  );
+  return { ...measure(library, view, { ...judgment, facts }, proof, table), conflicts };
+}
+
 export function measure(
   library: Library,
   view: Snapshot,

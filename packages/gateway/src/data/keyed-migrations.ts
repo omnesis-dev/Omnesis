@@ -23,7 +23,11 @@
  */
 
 import { createHash } from "node:crypto";
-import { migrateKnowledgeCues, migrateRoutingPairs } from "../brain/knowledge/cue-index.js";
+import {
+  migrateKnowledgeAnswerRoutes,
+  migrateKnowledgeCues,
+  migrateRoutingPairs,
+} from "../brain/knowledge/cue-index.js";
 import { createShareTables } from "../shares/storage.js";
 import {
   addRealtimeCallingLabFeature,
@@ -430,6 +434,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Keep separate outcomes for related evidence on the same synthesis page",
     invalidatesSourceCursors: false,
     up: migrateRoutingPairs,
+  },
+  {
+    key: "2026-12-27-knowledge-answer-routes",
+    description: "Bound the lookup of unresolved evidence for a selected claim",
+    invalidatesSourceCursors: false,
+    up: migrateKnowledgeAnswerRoutes,
   },
 ];
 

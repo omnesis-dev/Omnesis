@@ -186,12 +186,9 @@ export function planReflection(
     const attempts =
       cfg.interest.enabled && !isBrainExcludedSource(cfg.excludedSources, OMNESIS_CHAT_SOURCE_ID)
         ? recentRetrievalOutcomes(db, now - cfg.synthesisLookbackMs, now, words)
-            .map(({ at, outcome, terms }) => ({ at, outcome, ...topic(terms) }))
+            .map(({ at, missed, terms }) => ({ at, missed, ...topic(terms) }))
             .filter((v) => v.references.length === 1 || (!v.references.length && v.terms.size >= 2))
-            .sort(
-              (a, b) =>
-                b.at - a.at || Number(a.outcome === "empty") - Number(b.outcome === "empty"),
-            )
+            .sort((a, b) => b.at - a.at || Number(a.missed) - Number(b.missed))
         : [];
     const floor = cfg.interest.lookup.overlapFloor;
     const matches = (a: Topic, b: Topic) => {
@@ -206,14 +203,13 @@ export function planReflection(
       const overlap = wordOverlap(a.terms, b.terms);
       return overlap > 0 && overlap >= floor;
     };
-    const missedAt = attempts.findLast((v) => v.outcome === "empty")?.at;
+    const missedAt = attempts.findLast((v) => v.missed)?.at;
     const leads: Lead[] = [];
     const docs = documents(db, now, cfg, missedAt).flatMap((d) => {
       const vote = votes.find((v) => matches(d, v))?.sign;
       if (vote === -1) return [];
       const retrieval = attempts.find((v) => matches(d, v));
-      const revisit =
-        retrieval?.outcome === "empty" && d.arrived > retrieval.at && d.arrived <= now;
+      const revisit = retrieval?.missed === true && d.arrived > retrieval.at && d.arrived <= now;
       const boost = Number(revisit) + Number(vote === 1);
       if (revisit && !past.used.has(d.id))
         leads.push({ ids: [d.id], mode: "revisit", subject: d, score: boost });

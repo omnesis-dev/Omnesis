@@ -7,15 +7,26 @@ import { inventory } from "./history.js";
 import { database, populate } from "./replay.mjs";
 import { retrieve, lexical, type ColdPacket, type Plan } from "./recall.mjs";
 import { streamDocuments, streamQuestions, type StreamDocument } from "./stream/index.js";
+import { transferQuestions } from "./transfer/index.js";
 import { probes, type Probe } from "./queries/index.js";
 import type { Library } from "./wiki-state.mjs";
 
 export function questions(split: string): Probe[] {
-  if (!["dev", "holdout", "stream-dev", "stream-holdout"].includes(split))
+  if (
+    ![
+      "dev",
+      "holdout",
+      "stream-dev",
+      "stream-holdout",
+      "stream-transfer-dev",
+      "stream-transfer-holdout",
+    ].includes(split)
+  )
     throw Error("Unknown question set");
   const hidden = split.endsWith("holdout");
   if (!split.startsWith("stream-")) return probes.filter((p) => !!p.holdout === hidden);
-  return streamQuestions
+  const questions = split.startsWith("stream-transfer-") ? transferQuestions : streamQuestions;
+  return questions
     .filter((q) => !!q.holdout === hidden)
     .map(({ evidence, ...probe }) => ({
       ...probe,
@@ -37,6 +48,7 @@ export async function replayTimeline(
   structural = true,
   vectors?: { cacheRoot: string; documentLimit?: number },
   history?: Library[],
+  extension: StreamDocument[] = [],
 ) {
   const db = database();
   try {
@@ -44,17 +56,18 @@ export async function replayTimeline(
     const dated = [...inventory()].filter(
       (d) => /^\d{4}-\d{2}-\d{2}/.test(d.at) && Number.isFinite(Date.parse(d.at)),
     );
-    const sequence: StreamDocument[] = [...dated, ...streamDocuments].sort(
+    const stories = [...streamDocuments, ...extension];
+    const sequence: StreamDocument[] = [...dated, ...stories].sort(
       (a, b) => observedAt(a) - observedAt(b) || a.id.localeCompare(b.id),
     );
-    const deleted = streamDocuments
+    const deleted = stories
       .filter((d) => d.deleted)
       .sort((a, b) => Date.parse(a.deleted!) - Date.parse(b.deleted!));
     const graph = structural ? streamGraph(db) : undefined;
     const wiki = history
       ? (await import("./wiki-state.mjs")).timelineLibrary(db, history)
       : undefined;
-    const streamIds = new Set(streamDocuments.map((d) => d.id));
+    const streamIds = new Set(stories.map((d) => d.id));
     const docs = db.prepare(
       "INSERT INTO documents(id,source_id,content_hash,content,title,source_created_at,source_updated_at) VALUES(?,?,?,?,?,?,?)",
     );
@@ -91,10 +104,15 @@ export async function replayTimeline(
     });
     const packets: ColdPacket[] = [];
     const arm = vectors
-      ? (await import("./semantic.mjs")).semantic(db, vectors.cacheRoot, vectors.documentLimit)
+      ? (await import("./semantic.mjs")).semantic(
+          db,
+          vectors.cacheRoot,
+          vectors.documentLimit,
+          extension,
+        )
       : undefined;
     const port = arm?.port ?? lexical(db);
-    const sensitive = new Map(streamDocuments.map((d) => [d.id, d]));
+    const sensitive = new Map(stories.map((d) => [d.id, d]));
     const visible = (id: string) => {
       const d = sensitive.get(id);
       return !d || (observedAt(d) <= until && (!d.deleted || until < Date.parse(d.deleted)));

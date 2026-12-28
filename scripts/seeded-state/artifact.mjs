@@ -486,11 +486,11 @@ const SENSITIVE_COLUMNS = new Map([
   ["source_devices", new Set(["config_override"])],
 ]);
 const SAFE_ROW_FILTERS = new Map([
-  // The nodes above were copied with triggers absent. Leave just the cue
-  // migration outstanding so the gateway queues them on first boot.
+  // The nodes above were copied with triggers absent. Leave the cue
+  // migrations outstanding so the gateway queues them on first boot.
   [
     "applied_migrations",
-    `"key" NOT IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes')`,
+    `"key" NOT IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes')`,
   ],
   // A clone must assess outcomes under its own active decision policy.
   ["knowledge_outcome_assessments", "0"],

@@ -526,7 +526,7 @@ test.each(["current", "pre-cue"])(
     if (schema === "pre-cue") {
       source.exec(removeCueTables);
       source.exec(
-        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes')",
+        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes')",
       );
     }
     const options = closeFixtureInputs();
@@ -555,19 +555,23 @@ test.each(["current", "pre-cue"])(
   },
 );
 
-test.each(["partial", "marked complete", "pair upgrade only"])(
+test.each(["partial", "marked complete", "pair upgrade only", "answer upgrade only"])(
   "refuses a damaged cue schema (%s)",
   (condition) => {
     if (condition === "partial") {
       source.exec("DROP TABLE knowledge_routing_hints");
       source.exec(
-        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes')",
+        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes')",
       );
     } else {
       source.exec(removeCueTables);
       if (condition === "pair upgrade only")
         source.exec(
-          "DELETE FROM applied_migrations WHERE key='2026-12-27-knowledge-reconciliation-cues'",
+          "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-answer-routes')",
+        );
+      if (condition === "answer upgrade only")
+        source.exec(
+          "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes')",
         );
     }
     const options = closeFixtureInputs();

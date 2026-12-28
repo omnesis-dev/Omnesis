@@ -4,6 +4,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   createFetchDocumentTool,
@@ -28,6 +29,7 @@ import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.
 import { getKnowledgeNode } from "../brain/knowledge/storage-read.js";
 import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { CONTEXTUAL_VERIFIER } from "../brain/knowledge/claim-context.js";
+import { recordKnowledgeDiscoveryTargets } from "../brain/knowledge/work-lifecycle.js";
 import { ledgerScans, recordStatements } from "../brain/knowledge/test-utils.js";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID } from "../brain/knowledge/source-meta.js";
 import { buildKnowledgeDocumentInput } from "../brain/knowledge/mirror.js";
@@ -1592,7 +1594,7 @@ it("brings a buried claim and its joint and contrary evidence into one read with
   });
 });
 
-it("withholds the fast path for an incomplete focus even with a qualified statement in view", async () => {
+it("qualifies a complete focus beyond the first sixteen but withholds permission for partial matches", async () => {
   page(
     "ledgers",
     [
@@ -1617,18 +1619,28 @@ it("withholds the fast path for an incomplete focus even with a qualified statem
       provenance: { truncated: true },
     },
   });
-  // Claim z has recorded verification, but is outside the normal page read's
-  // qualified set. Surfacing its evidence must never broaden that permission.
+  expect(broad?.readSnapshot?.focusedAuthorities).toBeUndefined();
+  // The ordinary read has no room for z. Only a fresh, complete evaluation
+  // of this precise claim can authorize its use without reopening sources.
   const targeted = await port.fetch("wiki:ledgers", {
     knowledgeFocus: { question: "amphitheatre" },
   });
   expect(targeted?.document).toMatchObject({
     knowledgeContext: {
-      answerPolicy: { mode: "source_checks" },
-      verifiedSupport: [],
+      answerPolicy: { mode: "verified_support" },
+      verifiedSupport: [{ ref: "wiki:ledgers#claim:z" }],
       provenance: { claims: [{ id: "z" }], items: [{ claimId: "z", documentId: "evidence" }] },
     },
   });
+  expect(targeted?.readSnapshot?.focusedAuthorities?.get("wiki:ledgers#claim:z")).toBeDefined();
+  const checks = createGatewayDocumentPort(db, undefined, { allowVerifiedAnswers: false });
+  const disabled = await checks.fetch("wiki:ledgers", {
+    knowledgeFocus: { question: "amphitheatre" },
+  });
+  expect(disabled?.document).toMatchObject({
+    knowledgeContext: { answerPolicy: { mode: "source_checks" }, verifiedSupport: [] },
+  });
+  expect(disabled?.readSnapshot?.focusedAuthorities).toBeUndefined();
 });
 
 it("selects evidence at the requested time before clipping and keeps earlier authority separate", async () => {
@@ -1637,7 +1649,7 @@ it("selects evidence at the requested time before clipping and keeps earlier aut
     Array.from(
       { length: 38 },
       (_, i) =>
-        `<claim id="period${String(i).padStart(2, "0")}" refs="source:evidence">Saturday bookings for shift ${i}.</claim>`,
+        `<claim id="period${String(i).padStart(2, "0")}" refs="source:evidence">${i === 36 ? "QR-0371 confirmed." : `Saturday bookings QR-0371 for shift ${i}.`}</claim>`,
     ).join("\n"),
   );
   db.prepare(
@@ -1645,7 +1657,7 @@ it("selects evidence at the requested time before clipping and keeps earlier aut
     valid_from=CAST(substr(id,-2) AS INTEGER),valid_until=CAST(substr(id,-2) AS INTEGER)+1`,
   ).run(CONTEXTUAL_VERIFIER);
   const result = await createGatewayDocumentPort(db).fetch("wiki:periods", {
-    knowledgeFocus: { question: "Saturday bookings", asOf: 36 },
+    knowledgeFocus: { question: "Saturday bookings QR-0371", asOf: 36 },
   });
   expect(result?.document).toMatchObject({
     knowledgeContext: {
@@ -1707,7 +1719,7 @@ it("treats a matching phrase as a lead when a requested reference was not found"
   });
 });
 
-function historicalPageReader(documentReadChars?: number) {
+function interactivePageReader(documentReadChars?: number) {
   const port = createGatewayDocumentPort(db);
   const reads = new CitationReads();
   const tools = buildBuiltinTools({
@@ -1727,8 +1739,254 @@ function historicalPageReader(documentReadChars?: number) {
     tools,
     true,
   ).find((entry) => entry.name === "knowledge_fetch")!;
-  return { adapter, reads };
+  const annotate = tools.find((entry) => entry.name === "annotate_many")!;
+  return { adapter, reads, annotate, port };
 }
+
+it("applies enclosing event bounds through the interactive historical view without disclosing clipped ancestors", async () => {
+  page(
+    "seasons",
+    [
+      '<claim id="z_season" refs="source:evidence">Summer only. <claim id="y_policy" refs="source:evidence">Visitor hours. <claim id="a_tower" refs="source:evidence">Tower access.</claim></claim></claim>',
+      ...Array.from(
+        { length: 34 },
+        (_, i) => `<claim id="b${i}" refs="source:evidence">Visit ${i}.</claim>`,
+      ),
+    ].join("\n"),
+  );
+  db.exec(`UPDATE knowledge_claims SET valid_from=10,valid_until=20 WHERE id='z_season';
+    UPDATE knowledge_claims SET valid_from=0 WHERE id='a_tower'`);
+  const { adapter, port } = interactivePageReader();
+  const ordinary = (await port.fetch("wiki:seasons"))?.document;
+  expect(ordinary).toMatchObject({
+    knowledgeContext: {
+      provenance: {
+        claims: expect.arrayContaining([
+          expect.objectContaining({ id: "a_tower", incomplete: true }),
+        ]),
+      },
+    },
+  });
+  expect(JSON.stringify(ordinary)).not.toContain('"parentId":"y_policy"');
+  for (const [asOf, window] of [
+    [9, "future"],
+    [10, "active"],
+    [20, "expired"],
+  ] as const) {
+    const result = await adapter.invoke({ id: "seasons", question: "tower", asOf }, context);
+    expect(result).toMatchObject({
+      items: [
+        {
+          document: {
+            knowledgeContext: {
+              answerPolicy: { mode: "source_checks", asOf },
+              verifiedSupport: [],
+              provenance: {
+                claims: expect.arrayContaining([
+                  expect.objectContaining({ id: "a_tower", parentId: "y_policy" }),
+                  expect.objectContaining({ id: "y_policy", parentId: "z_season" }),
+                ]),
+              },
+              chronology: {
+                timeline: expect.arrayContaining([
+                  expect.objectContaining({
+                    claimId: "a_tower",
+                    window,
+                    ...(window === "active" ? {} : { reason: "outside_interval" }),
+                  }),
+                ]),
+              },
+            },
+          },
+        },
+      ],
+    });
+  }
+});
+
+it("marks the entire visible branch incomplete when an enclosing date fell outside the read", async () => {
+  page(
+    "gardens",
+    [
+      '<claim id="z_year" refs="source:evidence">Last season. <claim id="b_pass" refs="source:evidence">Visitors. <claim id="a_hours" refs="source:evidence">Opens at noon.</claim></claim></claim>',
+      ...Array.from(
+        { length: 36 },
+        (_, i) => `<claim id="c${i}" refs="source:evidence">Plot ${i}.</claim>`,
+      ),
+    ].join("\n"),
+  );
+  db.exec(
+    "UPDATE knowledge_claims SET valid_from=0 WHERE id='a_hours'; UPDATE knowledge_claims SET valid_until=20 WHERE id='z_year'",
+  );
+  const { port } = interactivePageReader();
+  const ordinary = (await port.fetch("wiki:gardens"))?.document;
+  expect(ordinary).toMatchObject({
+    knowledgeContext: {
+      provenance: {
+        claims: expect.arrayContaining([
+          expect.objectContaining({ id: "a_hours", parentId: "b_pass", incomplete: true }),
+          expect.objectContaining({ id: "b_pass", incomplete: true }),
+        ]),
+      },
+      chronology: {
+        timeline: expect.arrayContaining([
+          expect.objectContaining({ claimId: "a_hours", reason: "support_unavailable" }),
+        ]),
+      },
+    },
+  });
+  expect(JSON.stringify(ordinary)).not.toContain('"parentId":"z_year"');
+});
+
+it("revalidates several focused reads together even when their combined statements exceed one delivery", async () => {
+  const subjects = ["transom", "sternpost"];
+  page(
+    "boat",
+    subjects
+      .flatMap((subject) =>
+        Array.from(
+          { length: 6 },
+          (_, i) =>
+            `<claim id="${subject}-${i}" refs="source:evidence">${subject} ${i} ${"paint and inspect. ".repeat(60)}</claim>`,
+        ),
+      )
+      .join("\n"),
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+    CONTEXTUAL_VERIFIER,
+  );
+  const { adapter, annotate } = interactivePageReader();
+  let bytes = 0;
+  for (const question of subjects) {
+    const result = await adapter.invoke({ id: "boat", question }, context);
+    const { items } = z
+      .object({
+        items: z.array(
+          z.object({
+            document: z.object({
+              knowledgeContext: z.object({
+                answerPolicy: z.object({ mode: z.literal("verified_support") }),
+                verifiedSupport: z.array(z.unknown()).length(6),
+              }),
+            }),
+          }),
+        ),
+      })
+      .parse(result);
+    bytes += Buffer.byteLength(JSON.stringify(items[0]!.document.knowledgeContext.verifiedSupport));
+  }
+  expect(bytes).toBeGreaterThan(16_384);
+  const cite = () =>
+    annotate.invoke({ annotations: [{ documentId: "wiki:boat", quote: "transom 0" }] }, context);
+  expect(await cite()).toMatchObject({ items: [{ kind: "annotate.recorded" }] });
+  db.exec("UPDATE knowledge_claims SET verification='stale' WHERE id='sternpost-5'");
+  expect(await cite()).toMatchObject({ items: [{ code: "citation_read_required" }] });
+});
+
+it.each(["challenge", "expired", "revoked", "changed"] as const)(
+  "rechecks a focused tail proof on citation even if the normal document is unchanged (%s)",
+  async (change) => {
+    page(
+      "admission",
+      [
+        ...Array.from(
+          { length: 38 },
+          (_, i) => `<claim id="a${i}" refs="source:evidence">Entry session ${i}.</claim>`,
+        ),
+        '<claim id="y" refs="source:evidence">The dome has ramps.</claim>',
+        '<claim id="z" refs="source:evidence">The planetarium requires a pass.</claim>',
+      ].join("\n"),
+    );
+    db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+      CONTEXTUAL_VERIFIER,
+    );
+    const { adapter, reads, annotate, port } = interactivePageReader();
+    const open = (question?: string) => adapter.invoke({ id: "admission", question }, context);
+    const cite = (documentId: string) =>
+      annotate.invoke({ annotations: [{ documentId }] }, context);
+    const original = await port.fetch("wiki:admission");
+    const result = toolResultSchema.parse(await open("planetarium access"));
+    expect(result).toMatchObject({
+      items: [
+        {
+          document: {
+            knowledgeContext: {
+              answerPolicy: { mode: "verified_support" },
+              verifiedSupport: [{ ref: "wiki:admission#claim:z" }],
+            },
+          },
+        },
+      ],
+    });
+    expect(serializeToolResultForModel(result)).not.toContain("focusedAuthorities");
+    // Neither a different focus nor a generic read erases the first proof.
+    await open("dome");
+    await open();
+    const receipts = reads.snapshot(context);
+    expect(receipts.map((receipt) => receipt.documentId)).toEqual(["projection-admission"]);
+    expect(JSON.stringify(receipts)).not.toMatch(/planetarium|claim:|focusedAuthorities/u);
+    expect(await cite("wiki:admission")).toMatchObject({
+      items: [{ kind: "annotate.recorded", documentId: "projection-admission" }],
+    });
+    if (change === "challenge") {
+      document("correction", "notes", "New entrance rules are awaiting review.");
+      recordKnowledgeDiscoveryTargets(
+        db,
+        {
+          sourceId: "correction",
+          sourceRevision: readKnowledgeSourceRevision(db, "correction")!,
+          nodeIds: ["admission"],
+          routes: [
+            {
+              nodeId: "admission",
+              claimId: "z",
+              kind: "wiki",
+              revision: 1,
+              reason: "linked_evidence",
+            },
+          ],
+        },
+        20,
+      );
+    } else if (change === "expired") {
+      db.exec("UPDATE knowledge_claims SET valid_until=1 WHERE id='z'");
+    } else if (change === "revoked") {
+      db.exec("UPDATE knowledge_claims SET verification='unverified' WHERE id='z'");
+    } else {
+      // A still-qualified clause with a new authority is not the one read.
+      db.exec("UPDATE knowledge_claims SET attribution='Ticket office' WHERE id='z'");
+    }
+    expect((await port.fetch("wiki:admission"))?.readSnapshot?.version).toBe(
+      original?.readSnapshot?.version,
+    );
+    const refused = await cite("projection-admission");
+    expect(refused).toMatchObject({ items: [{ code: "citation_read_required" }] });
+    expect(JSON.stringify(refused)).not.toMatch(/correction|planetarium|claim:/u);
+    const refreshed = await open("planetarium");
+    if (change === "changed") {
+      expect(await cite("wiki:admission")).toMatchObject({
+        items: [{ kind: "annotate.recorded" }],
+      });
+    } else {
+      expect(refreshed).toMatchObject({
+        items: [
+          {
+            document: {
+              knowledgeContext: {
+                answerPolicy: { mode: "source_checks" },
+                verifiedSupport: [],
+              },
+            },
+          },
+        ],
+      });
+      expect(JSON.stringify(refreshed)).not.toContain("correction");
+      expect(await cite("wiki:admission")).toMatchObject({
+        items: [{ code: "citation_read_required" }],
+      });
+    }
+  },
+);
 
 it.each([
   { count: 36, padding: "", budget: "reference" },
@@ -1777,7 +2035,7 @@ it.each([
       projection.metadata,
       node.id,
     );
-    const { adapter, reads } = historicalPageReader(128);
+    const { adapter, reads } = interactivePageReader(128);
     const normal = await adapter.invoke({ id: "archive" }, context);
     const historical = { ...context, messageId: "dated-page" };
     const statements = recordStatements(db);
@@ -1932,7 +2190,7 @@ it("selects bounded historical evidence in source order, preserving joint suppor
   const current = readKnowledgeDocumentContext(db, "projection-schedule");
   expect(current?.verifiedSupport).toEqual([]);
   expect(current?.chronology?.timeline[0]?.window).toBe("expired");
-  const { adapter, reads } = historicalPageReader();
+  const { adapter, reads } = interactivePageReader();
   const past = await adapter.invoke({ id: "wiki:schedule", asOf: 12 }, context);
   expect(past).toMatchObject({
     kind: "document.batch",

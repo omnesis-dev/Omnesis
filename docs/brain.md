@@ -56,8 +56,9 @@ and privacy cleanup continue when autonomous synthesis is stopped.
 For an owner conversation the gateway runs page matching and profile selection
 on a reader worker with one shared 200 ms deadline. An unavailable hint stays
 out of the turn. A direct name match keeps priority. With the Brain
-enabled, a message which names no page exactly can surface up to two possible
-pages from distinctive claim terms, including pages beyond the newest 500.
+enabled, remaining distinctive claim terms can also surface up to two possible
+pages, including pages beyond the newest 500. This allows a comparison to find
+a second subject even when only one is named exactly.
 A pending index entry or an outdated projection cannot supply this hint.
 If lookup fails, ordinary search remains available.
 
@@ -77,8 +78,13 @@ claim can lead to one another. This lookup ignores page prose, nested and
 sibling claims, and any group with inaccessible, stale or generated support.
 An unverified grouping is useful only for locating originals. Every original
 still goes through the ordinary access and version checks.
-It offers up to four pointers per hit within a separate 150 ms limit. Links do
-not supply evidence. A repeated pointer adds no independent corroboration.
+It offers up to four structural pointers per hit within a separate 150 ms
+limit. A fifth pointer can complete a joint claim with up to six originals.
+When multiple searches compete for the last read, the selector can exchange
+a weak match for the missing member of one such group. It preserves complete
+groups and does not require every alternative for an `any` claim. A repeated
+pointer adds no independent corroboration. A one-word lookup can lead to a
+reference-number search when the word is the entire remaining title.
 For multiple searches, each distinct subject gets a witness if available.
 The selector gives repeated high rankings more weight, protects matching
 reference numbers and can recover leading results for the entire question
@@ -100,10 +106,14 @@ mirrors and the agent's own conversations are excluded as original witnesses.
 
 A page read with `knowledge_fetch({id, question})` can instead start from a
 known page. It ranks claim groups before cutting off the pointer list, keeping
-enclosing context and contrary evidence together. A question can change which
-pointers the agent sees. It cannot grant additional verified authority. If the
-group does not fit, check the originals. The historical lens still requires
-source checks.
+enclosing context and contrary evidence together. A complete selection can
+qualify current claims beyond the first 16. The gateway evaluates each claim
+and its dependencies again before offering it as verified support. A dispute,
+missing premise or incomplete selection requires checking the originals.
+The gateway retains proof digests for up to 16 focused claims per page and
+64 per turn. It rechecks them together at citation time, even after an
+ordinary reread. These digests grant no read of a supporting document.
+The historical lens always requires source checks.
 
 ### Which facts reach a turn
 
@@ -439,6 +449,15 @@ preserving leading zeros and qualifiers. A weak match needs an unambiguous
 winner. A possible reversal or out-of-period lead can still be worth showing
 to a reader without causing a mandatory review.
 
+When two to four possible replies tie, the router can use the direction of
+resolved one-to-one correspondence to distinguish them. This requires
+distinct people and current originals. Group messages and ambiguous
+identities give no tie-break. The match remains advisory and the router
+does not save another copy of the contact information. For a direct reply
+or an exact reference, the router also compares short, explicit replacement
+values such as a weekday, time or price in the same currency. It performs no
+time-zone, currency or unit conversion.
+
 Up to four owners per source can become durable discovery targets. Each
 can bring up to four claims at its strongest match level into one review.
 If two claims on the same page rely on the same request, an incoming
@@ -467,6 +486,13 @@ page are distinct reasons to preserve a claim. Insufficient support leaves
 a deferred decision. A change without attribution to this source does not
 establish that the source resolved anything. A partial save carries pending
 pairs to the new revision. These notes remain separate from factual evidence.
+
+A live, unresolved challenge to a claim can block the agent from using it
+directly as verified support, including through another claim. A deferral
+does not resolve the challenge. The gateway checks the source generation
+and visibility and whether a later edit actually changed the statement.
+If that bounded check cannot establish safety, the agent needs to read
+the sources. An unrelated sibling can still qualify.
 
 ### Screening routine updates
 
@@ -1858,7 +1884,9 @@ affected statement. Older statements can still appear in the readable page.
 
 For a historical question, interactive `knowledge_fetch({id, asOf})` takes an
 event instant in epoch milliseconds. It works on the current authorized
-projection and requires source checks. Editing and `asOf` cannot be combined.
+projection and requires source checks. For long pages it gives priority
+to groups active at that instant, taking account of their enclosing time
+bounds. Editing and `asOf` cannot be combined.
 It cannot reconstruct what the system knew at the time or restore withdrawn
 material. If the current page lacks evidence about that period, search the
 permitted original sources.
@@ -1945,9 +1973,11 @@ With interest enabled, recent explicit feedback can promote or suppress
 similar subjects. If any source is excluded the planner skips the aggregate
 interest and reaction samples. With interest enabled and Omnesis chat in scope, a completed
 owner turn whose searches (including `knowledge_recall`) all returned no results can suggest revisiting that
-topic after a matching document arrives. A newer mixed or successful search
-removes the boost. Only the latest retrieval outcome (`empty`, `mixed` or
-`found`) accompanies the conversation's evidence projection. Topic matching
+topic after a matching document arrives. A failed attempt to open or cite a
+previously returned record can also signal a gap (`proof_gap`). A successful
+citation, parallel success or later recovery suppresses this signal. Guessed
+document IDs alone never count. Only the latest retrieval outcome (`empty`,
+`mixed`, `found` or `proof_gap`) accompanies the evidence projection. Topic matching
 uses the owner's words locally. Search text, tool arguments and assistant prose
 are absent from the lead list. An empty search creates no interest vote and
 says nothing about whether the agent answered the question.

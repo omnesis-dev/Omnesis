@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { dates, start, snapshot, type Library } from "./wiki-state.mjs";
-import { assessment, checkEvidence, measure, type EvidenceCheck } from "./wiki-score.mjs";
+import { assessment, checkEvidence, scoreCapture, type EvidenceCheck } from "./wiki-score.mjs";
 import { safetyTest } from "./wiki-safety.mjs";
 import { infer, model } from "./luna.mjs";
 
@@ -81,7 +81,7 @@ if (mode === "dry") {
   const result = safety
     ? safety.score(output)
     : stage === "grade"
-      ? measure(library, view, output, proof)
+      ? scoreCapture(library, view, output, proof)
       : {
           summary: {
             checked: additions.length,

@@ -75,6 +75,7 @@ export async function codexTurn(
   system: string,
   prompt: string,
   signal: AbortSignal,
+  outputSchemaPath?: string,
 ) {
   const args = [
     ...managedCodexProcessArgs([
@@ -94,6 +95,7 @@ export async function codexTurn(
       "model_catalog_json=" + JSON.stringify(path),
     ]),
     "--json",
+    ...(outputSchemaPath ? ["--output-schema", outputSchemaPath] : []),
     "-m",
     model,
     "-",

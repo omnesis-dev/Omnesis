@@ -3,7 +3,7 @@
 
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, mkdtempSync, rmSync } from "node:fs";
+import { accessSync, constants, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
 import { isAbsolute, join } from "node:path";
@@ -132,8 +132,15 @@ export async function withModel(
     const runtime = await prepareCodex(cwd, [MODEL]).catch(() => {
       throw Error("Could not prepare the managed CLI and model catalog");
     });
-    const run: RunModel = (system, input, signal) =>
-      codexTurn(runtime, MODEL, system, input, signal);
+    const run: RunModel = async (system, input, signal, schema) => {
+      const path = schema ? join(cwd, randomUUID() + ".json") : undefined;
+      if (path) writeFileSync(path, JSON.stringify(schema), { mode: 0o600, flag: "wx" });
+      try {
+        return await codexTurn(runtime, MODEL, system, input, signal, path);
+      } finally {
+        if (path) rmSync(path, { force: true });
+      }
+    };
     await work(run, quotaGuard(guard, cwd), stop.signal);
   } finally {
     process.off("SIGINT", abort);
