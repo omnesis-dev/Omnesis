@@ -141,7 +141,7 @@ final class DesktopStuckJourneyTests: XCTestCase {
     }
 
     private func refusedStore(needsPairing: Bool, sources: String = "[]") throws -> DesktopStore {
-        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false, nativeOwnerVerified: true)
+        let store = DesktopStore(startRuntime: false, nativeOwnerVerified: true, monitorPrerequisites: false)
         store.state = try state(#"""
         {"phase":"ready","mode":"joined","installationId":"desktop-0000000000000001","encrypted":true,"collecting":true,
          "connection":{"url":"http://127.0.0.1:17604","token":"fixture","deviceId":"viewer","collectorDeviceId":"here"}}
