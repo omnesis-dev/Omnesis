@@ -146,8 +146,8 @@ public sealed class WindowTests
             """)!.AsArray(), 0);
         Run();
         Gtk.Button[] buttons = [.. All(kit.Window).OfType<Gtk.Button>()];
-        Assert.Contains(buttons, button => button.GetMapped() && button.GetIconName() == "window-close-symbolic");
-        Assert.Contains(buttons, button => button.GetMapped() && button.GetIconName() == "go-previous-symbolic");
+        Assert.Contains(buttons, button => button.GetMapped() && ThemeIcons.NameOn(button) == "window-close-symbolic");
+        Assert.Contains(buttons, button => button.GetMapped() && ThemeIcons.NameOn(button) == "go-previous-symbolic");
         Assert.DoesNotContain(buttons, button => button.GetActionName() is not null);
         kit.Window.Destroy();
     }

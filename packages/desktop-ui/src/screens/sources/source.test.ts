@@ -453,6 +453,34 @@ describe("the page of a source", () => {
     expect(ui.get("source-settings-problem").props.detailsTitle).toBe("What to do");
   });
 
+  it.each(["Run `omnesis tls provision`", "run omnesis cloud connect", "Run 'omnesis doctor'"])(
+    "keeps terminal commands out of notices (%s)",
+    async (hint) => {
+      library.sources = [source("notes")];
+      library.health = [
+        {
+          sourceId: "notes:local",
+          state: "synced",
+          notices: [
+            {
+              kind: "sync-issue",
+              severity: "warning",
+              title: "Check the account",
+              detail: "Check `omnesis broker status`.",
+              steps: ["Run `omnesis keyring storage-init`.", hint],
+            },
+          ],
+        },
+      ];
+      await open();
+      expect(ui.get(`source-settings-notice-${HERE}-0`).props.message).toBe(
+        "Check the account linked to this source in your broker. Unlock the keyring on the computer collecting this source." +
+          " Check this source on the computer collecting it.",
+      );
+      expect(ui.text()).not.toContain("Sign In Again");
+    },
+  );
+
   it("says what each device reports, unless a card already speaks for that device", async () => {
     library.devices.push(computer(THERE, "Studio"), computer("p1", "Pocket", { kind: "ios" }));
     const member = (deviceId: string, more: object) => ({

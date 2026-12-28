@@ -315,7 +315,7 @@ internal sealed class MenuButtonView : GtkView<MenuButtonProps>, ITitledButton
 {
     private readonly Gtk.MenuButton button = Gtk.MenuButton.New();
     private readonly ButtonContent content;
-    private readonly Gtk.Image arrow = Gtk.Image.NewFromIconName("pan-down-symbolic");
+    private readonly Gtk.Image arrow = ThemeIcons.Image("pan-down-symbolic");
     private readonly MoreButton menu;
 
     public MenuButtonView(MenuButtonEvents events, Kit kit)
@@ -466,7 +466,7 @@ internal sealed class ChipsView : GtkView<ChipsProps>
     private sealed class ChipWidget : IDisposable
     {
         private readonly Gtk.Button main = Gtk.Button.New();
-        private readonly Gtk.Button remove = Gtk.Button.NewFromIconName("window-close-symbolic");
+        private readonly Gtk.Button remove = ThemeIcons.Button("window-close-symbolic");
         private readonly IconImage icon;
         private readonly Gtk.Label title = Gtk.Label.New(null);
         private readonly Gtk.Label count = Gtk.Label.New(null);
@@ -575,7 +575,7 @@ internal sealed class EmptyView : GtkView<EmptyProps>
     public override void Update(EmptyProps props, PropertyChanges changes)
     {
         symbol.SetVisible(props.Symbol is not null);
-        if (props.Symbol is { } name) symbol.SetFromIconName(Symbols.NameOf(name));
+        if (props.Symbol is { } name) symbol.ShowIcon(Symbols.NameOf(name));
         title.SetText(props.Title);
         message.SetVisible(props.Message is not null);
         message.SetText(props.Message ?? "");
@@ -590,7 +590,7 @@ internal sealed class LandingView : GtkView<LandingProps>
     private const int Width = 676;
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
     private readonly Adw.Clamp clamp = Adw.Clamp.New();
-    private readonly Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
+    private readonly Gtk.Image mark = ThemeIcons.Image("omnesis-mark");
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
@@ -734,7 +734,7 @@ internal sealed class CopyButton
 
     public CopyButton(Action copy)
     {
-        Widget = Gtk.Button.NewFromIconName("edit-copy-symbolic");
+        Widget = ThemeIcons.Button("edit-copy-symbolic");
         Widget.SetTooltipText("Copy");
         Widget.AddCssClass("flat");
         Widget.SetValign(Gtk.Align.Start);
@@ -742,8 +742,8 @@ internal sealed class CopyButton
         {
             copy();
             pending?.Invoke();
-            Widget.SetIconName("object-select-symbolic");
-            pending = MainLoop.After(ConfirmationTime, () => Widget.SetIconName("edit-copy-symbolic"));
+            Widget.ShowIcon("object-select-symbolic");
+            pending = MainLoop.After(ConfirmationTime, () => Widget.ShowIcon("edit-copy-symbolic"));
         };
     }
 

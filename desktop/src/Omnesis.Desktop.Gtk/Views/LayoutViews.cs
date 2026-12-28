@@ -252,7 +252,7 @@ internal sealed class SidePane
     private readonly Action<bool> toggled;
     private readonly Adw.HeaderBar header = Adw.HeaderBar.New();
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
-    private readonly Gtk.Button close = Gtk.Button.NewFromIconName("window-close-symbolic");
+    private readonly Gtk.Button close = ThemeIcons.Button("window-close-symbolic");
     private readonly Gtk.ToggleButton open = Gtk.ToggleButton.New();
     private readonly Gtk.Box reading = Gtk.Box.New(Gtk.Orientation.Vertical, 0);
     private PageView? page;
@@ -400,7 +400,7 @@ internal sealed class TileView : GtkView<TileProps>
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly StatusMark sign = new(showsLabel: false);
-    private readonly Gtk.Image chosen = Gtk.Image.NewFromIconName("object-select-symbolic");
+    private readonly Gtk.Image chosen = ThemeIcons.Image("object-select-symbolic");
     private readonly Gtk.Label detail = Gtk.Label.New(null);
     private readonly Gtk.Box marks = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly StatusMark status = new();

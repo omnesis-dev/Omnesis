@@ -220,21 +220,29 @@ class Phone(private val gateway: JourneyGateway) {
      * Waits for the whole of the provider's page, past whatever Chrome asks the first time it is
      * opened. Chrome can describe a page to other apps as it stood while its tab was opening, its
      * title alone or without one of its buttons, for as long as the page is open; such a page is
-     * closed and opened again. The page is whole once both "Approve" and "Decline" are on it.
+     * closed and opened again. So is one that stays empty, which Chrome can go on loading for good.
+     * The page is whole once both "Approve" and "Decline" are on it.
      */
     fun seeConsent() {
         val approve = By.pkg(CHROME).text("Approve")
         val decline = By.pkg(CHROME).text("Decline")
         val deadline = System.currentTimeMillis() + LONG_MS
+        var openedAt = System.currentTimeMillis()
         while (System.currentTimeMillis() < deadline) {
             if (look(decline, 8_000) != null && look(approve, 2_000) != null) return
             for (text in listOf("Use without an account", "Accept & continue", "No thanks", "Got it")) {
-                device.findObject(By.pkg(CHROME).text(text))?.let { runCatching { it.click() } }
+                device.findObject(By.pkg(CHROME).text(text))?.let {
+                    runCatching { it.click() }
+                    openedAt = System.currentTimeMillis()
+                }
             }
-            if (device.hasObject(By.pkg(CHROME).text(PAGE_TITLE)) && !(device.hasObject(approve) && device.hasObject(decline))) {
-                Log.i("SignInReturnTest", "Chrome describes a part of the page alone; opening it again: ${texts()}")
+            val isStuck = device.hasObject(By.pkg(CHROME)) && System.currentTimeMillis() - openedAt >= EMPTY_PAGE_MS
+            val isPartShown = device.hasObject(By.pkg(CHROME).text(PAGE_TITLE))
+            if ((isStuck || isPartShown) && !(device.hasObject(approve) && device.hasObject(decline))) {
+                Log.i("SignInReturnTest", "Chrome does not show the whole page; opening it again: ${texts()}")
                 leavePage()
                 tap(OPEN)
+                openedAt = System.currentTimeMillis()
             }
         }
         error("the provider's page never appeared whole; on screen: ${texts()}")
@@ -264,7 +272,7 @@ class Phone(private val gateway: JourneyGateway) {
         tap(By.pkg(CHROME).text("Copy link address"))
     }
 
-    /** Pastes what was copied last into the app's one field. */
+    /** Pastes the address that was copied last into the app's one field, in place of what is there. */
     fun paste() {
         val field = By.pkg(APP).clazz("android.widget.EditText")
         tap(field)
@@ -276,7 +284,13 @@ class Phone(private val gateway: JourneyGateway) {
             SystemClock.sleep(100)
         }
         see(field.focused(true))
-        check(device.pressKeyCode(KeyEvent.KEYCODE_PASTE)) { "Android did not accept the paste key" }
+        // Android can still drop the key then, so it is pressed until the address is there.
+        repeat(5) {
+            device.pressKeyCode(KeyEvent.KEYCODE_A, KeyEvent.META_CTRL_ON)
+            check(device.pressKeyCode(KeyEvent.KEYCODE_PASTE)) { "Android did not accept the paste key" }
+            if (look(By.copy(field).textStartsWith("http://"), 5_000) != null) return
+        }
+        error("the address was never pasted; on screen: ${texts()}")
     }
 
     /** Takes the phone off every network, or puts it back; its own address goes on working. */
@@ -314,6 +328,7 @@ class Phone(private val gateway: JourneyGateway) {
         val APP: String = InstrumentationRegistry.getArguments().getString("app") ?: "dev.omnesis.android"
         const val STEP_MS = 30_000L
         const val LONG_MS = 90_000L
+        private const val EMPTY_PAGE_MS = 20_000L
         private const val SHOTS = "/data/local/tmp/omnesis-sign-in"
     }
 }

@@ -130,6 +130,10 @@ class AddedSourceNavigationTest {
         assertTrue(shows("Which computer should read Example Tasks?"))
 
         back()
-        harness.waitUntil { harness.currentApprovalId == "approval-held" }
+        // Whether the setup is still on screen or the catalogue is back tells a setup that never
+        // closed from a shell that missed it closing (#2354).
+        harness.waitUntil({ "setupShown=${shows("Which computer should read Example Tasks?")} catalogueShown=${shows("Example Journal")}" }) {
+            harness.currentApprovalId == "approval-held"
+        }
     }
 }

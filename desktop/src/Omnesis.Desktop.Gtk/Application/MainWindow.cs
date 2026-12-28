@@ -111,7 +111,7 @@ internal sealed class MainWindow
         clamp.SetMaximumSize(560);
         clamp.SetChild(box);
         Adw.StatusPage page = Adw.StatusPage.New();
-        page.SetIconName("dialog-warning-symbolic");
+        page.ShowIcon("dialog-warning-symbolic");
         page.SetTitle("Omnesis Could Not Start");
         page.SetDescription("Your library is not affected.");
         page.SetChild(clamp);

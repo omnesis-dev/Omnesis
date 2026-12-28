@@ -616,6 +616,13 @@ Stopping waits for the runtime to drain, then reads the current catalog. An
 unfinished removal offers only the original operation's retry; a planned removal
 can be cancelled while keeping its copy. Unidentified replies never enable removal.
 
+When you open **Full Disk Access** from a configured local source, macOS may
+quit and reopen the app. The next launch within ten minutes checks that source
+again. If the same Mac still reports access denied or unavailable after startup,
+Omnesis restarts its collector once and checks again. The visit is forgotten
+on an ordinary return or at the next launch. Preferences retain only a timestamp
+and a digest identifying the visit’s scope.
+
 Permission recovery can use the portable `restartCollector` command, independently
 of the whole-library restart for startup settings. Both hosted and joined Macs
 restart only the exact supervised local collector, wait for its exit, then verify
