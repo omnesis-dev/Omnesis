@@ -657,6 +657,7 @@ export class Gallery {
           message: "Answers name the items they come from.",
           caption: ui.text({ text: "Automatic", style: "caption" }),
           align: "start",
+          quiet: true,
         },
         ui.button({ title: "Start", onActivate: this.#log("landing") }),
       ),

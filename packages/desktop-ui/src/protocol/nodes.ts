@@ -679,6 +679,10 @@ export const nodes = {
         alignment,
         "Only start differs: the mark, title, message and caption then begin at the left edge of the column that holds the children, which itself stays in the middle of the page.",
       ),
+      quiet: optional(
+        boolean,
+        "Draws a smaller mark in the colour of the text. The large blue one belongs to a new conversation.",
+      ),
     },
     events: {},
     slots: ["caption", "children"],

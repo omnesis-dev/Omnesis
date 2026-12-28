@@ -114,10 +114,10 @@ internal static class Look
     };
 
     /// <summary>The mark of Omnesis in its own blue.</summary>
-    public static Viewbox NewMark(double size)
+    public static Viewbox NewMark(double size, string brush = "OmnesisBrandBrush")
     {
         PathIcon icon = (PathIcon)XamlReader.Load(
-            $"<PathIcon {Namespaces} Width='1000' Height='1000' Data='{Resource<string>("OmnesisMark")}' Foreground='{{ThemeResource OmnesisBrandBrush}}' />");
+            $"<PathIcon {Namespaces} Width='1000' Height='1000' Data='{Resource<string>("OmnesisMark")}' Foreground='{{ThemeResource {brush}}}' />");
         return new Viewbox { Width = size, Height = size, Child = icon };
     }
 }

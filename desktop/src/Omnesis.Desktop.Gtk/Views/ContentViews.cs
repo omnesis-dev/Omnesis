@@ -532,6 +532,7 @@ internal sealed class EmptyView : GtkView<EmptyProps>
 {
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
     private readonly Gtk.Image symbol = Gtk.Image.New();
+    private readonly Gtk.Box circle = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
@@ -545,10 +546,15 @@ internal sealed class EmptyView : GtkView<EmptyProps>
 
     public EmptyView()
     {
-        symbol.SetPixelSize(32);
+        // An image given more room than its icon draws the icon larger, so the circle is a box around it.
+        symbol.SetPixelSize(30);
+        symbol.SetHexpand(true);
         symbol.SetHalign(Gtk.Align.Center);
-        symbol.AddCssClass("omn-empty-symbol");
+        symbol.SetValign(Gtk.Align.Center);
         symbol.SetAccessibleHidden();
+        circle.SetHalign(Gtk.Align.Center);
+        circle.AddCssClass("omn-empty-symbol");
+        circle.Append(symbol);
         title.AddCssClass("omn-empty-title");
         foreach (Gtk.Label label in new[] { title, message })
         {
@@ -562,7 +568,7 @@ internal sealed class EmptyView : GtkView<EmptyProps>
         children.Box.SetMarginTop(6);
         box.AddCssClass("omn-empty");
         box.SetValign(Gtk.Align.Center);
-        box.Append(symbol);
+        box.Append(circle);
         box.Append(title);
         box.Append(message);
         box.Append(children.Box);
@@ -574,7 +580,7 @@ internal sealed class EmptyView : GtkView<EmptyProps>
 
     public override void Update(EmptyProps props, PropertyChanges changes)
     {
-        symbol.SetVisible(props.Symbol is not null);
+        circle.SetVisible(props.Symbol is not null);
         if (props.Symbol is { } name) symbol.ShowIcon(Symbols.NameOf(name));
         title.SetText(props.Title);
         message.SetVisible(props.Message is not null);
@@ -590,7 +596,7 @@ internal sealed class LandingView : GtkView<LandingProps>
     private const int Width = 676;
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
     private readonly Adw.Clamp clamp = Adw.Clamp.New();
-    private readonly Gtk.Image mark = ThemeIcons.Image("omnesis-mark");
+    private readonly Gtk.Image mark = Gtk.Image.New();
     private readonly Gtk.Label title = Gtk.Label.New(null);
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly BoxSlot children = new(Gtk.Box.New(Gtk.Orientation.Vertical, 12))
@@ -603,7 +609,6 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public LandingView()
     {
-        mark.SetPixelSize(88);
         mark.SetMarginBottom(6);
         title.AddCssClass("omn-page-title");
         message.AddCssClass("dim-label");
@@ -652,6 +657,9 @@ internal sealed class LandingView : GtkView<LandingProps>
 
     public override void Update(LandingProps props, PropertyChanges changes)
     {
+        bool quiet = props.Quiet == true;
+        mark.SetPixelSize(quiet ? 60 : 88);
+        mark.ShowIcon(quiet ? "omnesis-mark-symbolic" : "omnesis-mark");
         bool starts = props.Align == Alignment.Start;
         foreach (Gtk.Widget part in new Gtk.Widget[] { mark, title, message, caption.Box }) part.SetHalign(starts ? Gtk.Align.Start : Gtk.Align.Center);
         foreach (Gtk.Label label in new[] { title, message })

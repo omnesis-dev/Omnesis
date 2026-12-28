@@ -1055,6 +1055,8 @@ public sealed record LandingProps
     public string? Message { get; init; }
     /// <summary>Only start differs: the mark, title, message and caption then begin at the left edge of the column that holds the children, which itself stays in the middle of the page.</summary>
     public Alignment? Align { get; init; }
+    /// <summary>Draws a smaller mark in the colour of the text. The large blue one belongs to a new conversation.</summary>
+    public bool? Quiet { get; init; }
 }
 
 /// <summary>A conversation that stays at its end while it grows, unless the reader scrolled away.</summary>

@@ -579,16 +579,20 @@ internal sealed class LandingView : WinView<LandingProps>
 
     private readonly PanelSlot caption = PanelSlot.Line(8);
     private readonly Viewbox mark = Look.NewMark(112);
+    private readonly Viewbox quietMark = Look.NewMark(76, "TextFillColorPrimaryBrush");
 
     public LandingView()
     {
         // The drawing keeps an eighth of its side free all around, which would indent it from the title.
         mark.Margin = new Thickness(-14, -14, -14, 0);
+        quietMark.Margin = new Thickness(-9, -9, -9, 0);
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(quietMark, AccessibilityView.Raw);
         children.Changed += PartComposer;
         caption.Panel.Margin = new Thickness(0, 4, 0, 0);
         StackPanel column = new() { Spacing = 8, MaxWidth = Width, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 24, 0, 48) };
         column.Children.Add(mark);
+        column.Children.Add(quietMark);
         column.Children.Add(title);
         column.Children.Add(message);
         column.Children.Add(children.Panel);
@@ -607,7 +611,9 @@ internal sealed class LandingView : WinView<LandingProps>
     {
         bool starts = props.Align == Alignment.Start;
         title.TextAlignment = message.TextAlignment = starts ? TextAlignment.Left : TextAlignment.Center;
-        mark.HorizontalAlignment = caption.Panel.HorizontalAlignment = starts ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        mark.Visibility = props.Quiet == true ? Visibility.Collapsed : Visibility.Visible;
+        quietMark.Visibility = props.Quiet == true ? Visibility.Visible : Visibility.Collapsed;
+        mark.HorizontalAlignment = quietMark.HorizontalAlignment = caption.Panel.HorizontalAlignment = starts ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         title.Text = props.Title;
         message.Show(props.Message);
     }

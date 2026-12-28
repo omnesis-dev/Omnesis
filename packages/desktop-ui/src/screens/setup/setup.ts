@@ -103,6 +103,7 @@ class SetupScreen extends Screen {
           title: view.title,
           message: view.subtitle,
           align: "start",
+          quiet: true,
         },
         ui.stack(
           { gap: "loose" },
