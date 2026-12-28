@@ -16,7 +16,7 @@ import { cornerCard, failureStrip, strips } from "../screens/strips.js";
 import { Tray } from "../screens/tray.js";
 import { Unsent } from "../library/conversations.js";
 import { ApplicationClosedError, type UiRuntime } from "../runtime/runtime.js";
-import { Formats } from "./formats.js";
+import { Formats, interfaceLocale } from "./formats.js";
 import { openAtLoginByDefault, restoreAppearance } from "./desktop-choices.js";
 import { dropHandover, leaveHandover, takeHandover } from "./handover.js";
 import { Navigator, type Place, type Screen } from "./navigator.js";
@@ -103,7 +103,7 @@ export class App {
     this.runtime = runtime;
     this.hello = hello;
     this.words = wordsFor(hello.platform);
-    this.formats = new Formats(hello.locale, hello.timeZone, hello.clock24);
+    this.formats = new Formats(interfaceLocale(hello.locale), hello.timeZone, hello.clock24);
     this.session = new Session(lifecycle, {
       openUrl: (url) => this.run(this.call("openUrl", { url })),
       presentWindow: () => this.present(),
