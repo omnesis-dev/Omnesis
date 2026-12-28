@@ -606,7 +606,7 @@ it.each([
     });
     await expect(saving).rejects.toMatchObject({
       message: expect.stringContaining(
-        `in one call: knowledge_reference ${JSON.stringify({ refs: [ref] })}.`,
+        `in one call: knowledge_reference ${JSON.stringify({ ref })}.`,
       ),
     });
     await expect(saving).rejects.toMatchObject({

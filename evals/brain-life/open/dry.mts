@@ -93,7 +93,7 @@ export function scripted() {
               ],
             };
           const refs = kept.map((c) => c.refs[0]);
-          calls.push(call("knowledge_reference", { refs }));
+          calls.push(call("knowledge_reference", { ref: refs }));
           const result = current.findLast((s) => s.name === "knowledge_reference");
           if (!result) return { calls };
           const batch = reads.parse(structuredData(result.result));

@@ -309,7 +309,7 @@ it("inherits unchanged dependency versions from a real editing read, reads new e
     `Missing dependency version for ${missing.map((r) => JSON.stringify(r)).join(", ")} (not read in this run and no inputVersions entry).`,
   );
   expect(missingRefusal).toContain(
-    `in one call: knowledge_reference ${JSON.stringify({ refs: missing })}.`,
+    `in one call: knowledge_reference ${JSON.stringify({ ref: missing })}.`,
   );
   expect(refusal("Stale dependency version")).toContain(
     `Stale dependency version for ${JSON.stringify(`source:${sourceId}`)}`,

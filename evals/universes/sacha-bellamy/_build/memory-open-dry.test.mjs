@@ -101,11 +101,11 @@ const answers = (revision) =>
       ],
       deferredRefs: [],
     },
-    { refs },
+    { ref: refs },
   );
 
 it("replaces amended quotations from the current reads and removes only the withdrawn claim", () => {
-  expect(policy(ctx, edited)).toMatchObject({ name: "knowledge_reference", args: { refs } });
+  expect(policy(ctx, edited)).toMatchObject({ name: "knowledge_reference", args: { ref: refs } });
   const result = policy(ctx, [...edited, answers("h2")]);
   expect(result).toMatchObject({
     name: "knowledge_save",

@@ -79,7 +79,7 @@ describe("knowledge persistence", () => {
     expect(() =>
       saveKnowledgeNode(db, input("project", { expectedRevision: 1, title: "Changed" }), 11),
     ).toThrow(
-      'Stale dependency version for "source:schedule" (the explicit inputVersions entry differs from the current revision). Read it and review the returned evidence in one call: knowledge_reference {"refs":["source:schedule"]}.',
+      'Stale dependency version for "source:schedule" (the explicit inputVersions entry differs from the current revision). Read it and review the returned evidence in one call: knowledge_reference {"ref":"source:schedule"}.',
     );
     expect(getKnowledgeNode(db, "project")?.title).toBe("Workshop");
     expect(getKnowledgeClaims(db, "project")[0]?.text).toBe("The workshop starts Friday.");
@@ -831,7 +831,7 @@ describe("dependency version refusals", () => {
       'Dependency versions are missing or stale for 3 references; nothing was saved. Missing dependency version for "source:agenda", "source:venue", "source:catering" (not read in this run and no inputVersions entry).',
     );
     expect(error.message).toContain(
-      'in one call: knowledge_reference {"refs":["source:agenda","source:venue","source:catering"]}.',
+      'in one call: knowledge_reference {"ref":["source:agenda","source:venue","source:catering"]}.',
     );
     expect(error.message).not.toContain("Stale dependency version");
     // The guidance is given once, not once per reference.
@@ -858,7 +858,7 @@ describe("dependency version refusals", () => {
       'Stale dependency version for "source:schedule" (the explicit inputVersions entry differs from the current revision).',
     );
     expect(error.message).toContain(
-      'knowledge_reference {"refs":["source:agenda","source:schedule"]}',
+      'knowledge_reference {"ref":["source:agenda","source:schedule"]}',
     );
     expect(error.message).not.toContain('"source:venue"');
   });
@@ -872,7 +872,7 @@ describe("dependency version refusals", () => {
     expect(error.message).toContain("missing or stale for 40 references");
     const listed = ids.slice(0, MAX_LISTED_DEPENDENCY_CONFLICTS).map((id) => `source:${id}`);
     expect(error.message).toContain(
-      `in 2 calls: knowledge_reference ${JSON.stringify({ refs: listed.slice(0, 16) })} ; knowledge_reference ${JSON.stringify({ refs: listed.slice(16) })}.`,
+      `in 2 calls: knowledge_reference ${JSON.stringify({ ref: listed.slice(0, 16) })} ; knowledge_reference ${JSON.stringify({ ref: listed.slice(16) })}.`,
     );
     expect(error.message).toContain(
       "8 more conflicting references are not listed; a retry after these reads names them.",

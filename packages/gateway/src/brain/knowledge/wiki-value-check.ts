@@ -34,20 +34,25 @@ export class WikiValueCheck {
     private readonly sourceFence?: BrainSourceFence,
   ) {}
 
+  /** Decides what to offer, never authorizes a repair. Recheck on use since
+   * the decision role and enforcement policy can change during the run. */
+  canRequestFactualRepair(): boolean {
+    return (
+      !!this.check &&
+      this.check.needsDocumentContext?.() !== false &&
+      this.check.enforcesOutcomePolicy?.() !== false
+    );
+  }
+
   async assess(
     node: SaveKnowledgeNodeInput,
     signal?: AbortSignal,
   ): Promise<WikiRepairAssessment | undefined> {
     const repair = node.maintenance?.curationDeferral?.factualRepair;
-    if (
-      repair &&
-      (!this.check ||
-        this.check.needsDocumentContext?.() === false ||
-        this.check.enforcesOutcomePolicy?.() === false)
-    )
+    if (repair && !this.canRequestFactualRepair())
       throw new KnowledgeStorageError(
         "claim_invalid",
-        "Factual repair requires an available enforcing repair-integrity decision",
+        "Factual repair requires an available enforcing repair-integrity decision. Do not retry factualRepair. For a substantive, supported revision use ordinary review with placementAssessment and no curationDeferral. Otherwise preserve the existing claims and leave unresolved work pending.",
       );
     if (node.kind !== "wiki" || !this.check || this.check.needsDocumentContext?.() === false)
       return undefined;

@@ -17,6 +17,7 @@ import { FrontierEditingReceipts, FrontierReceiptMissing } from "./frontier-edit
 import { assertCurationDeferral } from "./curation-deferral.js";
 import { PersonEditorialReview } from "./person-review.js";
 import { readKnowledgeReferenceBatch } from "./reference-batch.js";
+import { REFERENCE_BATCH_BYTES, REFERENCE_BATCH_REFS } from "./storage-validation.js";
 import { referenceProofFeedback, savedProofFeedback } from "./proof-feedback.js";
 import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { WikiToolReconciliation } from "./wiki-tool-reconciliation.js";
@@ -73,6 +74,47 @@ import type { ToolResult } from "@omnesis/core";
 import type { KnowledgeEngine, KnowledgeFrontierView } from "./engine.js";
 
 const id = z.string().min(1).max(256);
+const reference = z.string().min(1).max(1024);
+const referenceUsage =
+  'Use only the field "ref". Pass one reference string or an array of 1–16 strings, each 1–1024 characters. A serialized array must fit in 16 KiB.';
+// Provider converters flatten unions of objects into independently optional
+// fields. Keep the choice under one required key. Normalize old batch calls
+// before strict validation, preserving every extra key for rejection.
+const referenceArgs = z.preprocess(
+  (input) => {
+    if (
+      input &&
+      typeof input === "object" &&
+      !Array.isArray(input) &&
+      "refs" in input &&
+      Array.isArray(input.refs) &&
+      !("ref" in input)
+    ) {
+      const { refs, ...rest } = input;
+      return { ...rest, ref: refs };
+    }
+    return input;
+  },
+  z.strictObject(
+    {
+      ref: z.union(
+        [
+          reference,
+          z
+            .array(reference)
+            .min(1)
+            .max(REFERENCE_BATCH_REFS)
+            .refine(
+              (refs) => Buffer.byteLength(JSON.stringify(refs)) <= REFERENCE_BATCH_BYTES,
+              "Batch references exceed the 16 KiB serialized input budget. Use a smaller batch.",
+            ),
+        ],
+        { error: referenceUsage },
+      ),
+    },
+    { error: referenceUsage },
+  ),
+);
 const versions = z.record(z.string(), z.union([z.string(), z.number().int().nonnegative()]));
 const claimGuidance =
   " Bind each claim to its subject and time. State only predicates the cited evidence supports, preserving attribution and distinguishing proposals from outcomes. For unresolved questions use node.claims with modality=question and epistemicStatus=unsupported, with leads marked context. Set validFrom and validUntil only for exact evidence-backed validity bounds (integer epoch milliseconds, start inclusive, end exclusive, start strictly before end).";
@@ -346,6 +388,7 @@ function tool<S extends z.ZodType>(
     record?: RecordSourceUse,
   ) => unknown | Promise<unknown>,
   summarize?: (input: z.output<S>) => string,
+  invalidArguments?: string,
 ): ToolHandle {
   return {
     name,
@@ -363,7 +406,11 @@ function tool<S extends z.ZodType>(
     async invoke(args, invocation): Promise<ToolResult> {
       const parsed = schema.safeParse(args);
       if (!parsed.success)
-        return { kind: "error", code: "invalid_arguments", message: parsed.error.message };
+        return {
+          kind: "error",
+          code: "invalid_arguments",
+          message: invalidArguments ?? parsed.error.message,
+        };
       try {
         return {
           kind: "structured",
@@ -450,7 +497,16 @@ export function buildKnowledgeTools(
   const listKinds = builtWithTasks
     ? z.enum(["wiki", "root", "loop", "doc_annotation", "person_annotation", "observation"])
     : z.enum(["wiki", "root", "doc_annotation", "person_annotation", "observation"]);
+  const wikiValue = new WikiValueCheck(service, context.checkRecord, context.sourceFence);
+  // A correction while postponing curation requires a second, enforcing
+  // decision. Never invite a writer to retry it on an unequipped run.
+  const deferral = knowledgeSaveArgs.shape.curationDeferral;
+  const curationDeferral =
+    context.batchId && context.engine && wikiValue.canRequestFactualRepair()
+      ? deferral
+      : deferral.unwrap().omit({ factualRepair: true }).optional().describe(deferral.description!);
   const saveArgs = knowledgeSaveArgs.extend({
+    curationDeferral,
     node: knowledgeSaveArgs.shape.node.extend({ kind: nodeKinds }),
   });
   const personReview = new PersonEditorialReview(
@@ -485,7 +541,6 @@ export function buildKnowledgeTools(
         "Candidate result unavailable. Inspect current candidates before retrying.",
       );
   };
-  const wikiValue = new WikiValueCheck(service, context.checkRecord, context.sourceFence);
   const queueLogReview = oneTimePageReview(service, CHRONOLOGICAL_LOG_REVIEW);
   /** Request the one consolidation review a log-shaped page gets, logging when it is queued. */
   const requestLogReview = async (pageId: string, detail: string, again = false) => {
@@ -1086,26 +1141,18 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_reference",
-      service.tasksEnabled()
-        ? "Resolve one reference with {ref}, or batch up to 16 with {refs}. Batch results contain complete successful views or per-item errors; retry deferredRefs in another batch and oversized references singly. Only returned successful views grant read receipts. Resolve an exact claim or evidence reference and read its current version. For a fetched document use source:<documentId>, not doc: or document:. Optional selectors: source:<documentId>#evidence:<evidenceId>, wiki:<pageId>#claim:<claimId> (also loop or annotation claims), or loop:<loopId>#field:<fieldName>. Use exact tool-returned IDs. knowledge_save retains this exact read revision for the current run, so you can omit its inputVersions entry. Explicit version overrides remain supported and are never silently refreshed. Scoped owner synthesis tools still require explicit versions. " +
+      'Read one current version with {"ref":"source:<documentId>"} or up to 16 with {"ref":["source:<documentId>","wiki:<pageId>#claim:<claimId>"]}. Use exact tool-returned IDs. Batch items contain complete views or per-item errors. Only returned successful views grant read receipts. Retry deferredRefs in another batch and oversized references singly. ' +
+        (service.tasksEnabled()
+          ? "For a fetched document use source:<documentId>, not doc: or document:. Optional selectors: source:<documentId>#evidence:<evidenceId>, wiki:<pageId>#claim:<claimId> (also loop or annotation claims), or loop:<loopId>#field:<fieldName>. knowledge_save retains this exact read revision for the current run, so you can omit its inputVersions entry. Explicit version overrides remain supported and are never silently refreshed. Scoped owner synthesis tools still require explicit versions. " +
             LOOP_FIELD_REFERENCE_GUIDANCE
-        : "Resolve one reference with {ref}, or batch up to 16 with {refs}. Resolve a source, wiki or annotation reference and read its current version. For documents use source:<documentId>, optionally #evidence:<evidenceId>; for page claims use wiki:<pageId>#claim:<claimId> or annotation:<annotationId>#claim:<claimId>. Only returned successful views grant read receipts. Retry deferredRefs in another batch and oversized references singly. knowledge_save retains this exact read revision for the current run; explicit version overrides remain authoritative. Reading a wiki does not read its original sources.",
-      z.union([
-        z.object({ ref: z.string().min(1).max(1024) }).strict(),
-        z
-          .object({ refs: z.array(z.string().min(1).max(1024)).min(1).max(16) })
-          .strict()
-          .refine(
-            (input) => Buffer.byteLength(JSON.stringify(input.refs)) <= 16 * 1024,
-            "Batch references exceed the 16 KiB serialized input budget; use a smaller batch",
-          ),
-      ]),
+          : "For exact evidence use source:<documentId>#evidence:<evidenceId>. For annotation claims use annotation:<annotationId>#claim:<claimId>. knowledge_save retains this exact read revision for the current run. Explicit version overrides remain authoritative. Reading a wiki does not read its original sources."),
+      referenceArgs,
       false,
-      (input, _signal, delivery) => {
-        if ("refs" in input) {
+      ({ ref }, _signal, delivery) => {
+        if (Array.isArray(ref)) {
           const batch = service.deps.db.transaction(() =>
-            readKnowledgeReferenceBatch(input.refs, (ref) =>
-              referenceProofFeedback(service.reference(ref)),
+            readKnowledgeReferenceBatch(ref, (value) =>
+              referenceProofFeedback(service.reference(value)),
             ),
           )();
           const remember = () => {
@@ -1117,13 +1164,14 @@ export function buildKnowledgeTools(
           return batch;
         }
         const result = service.deps.db.transaction(() =>
-          referenceProofFeedback(service.reference(input.ref)),
+          referenceProofFeedback(service.reference(ref)),
         )();
         if (delivery) delivery.stage(result, () => dependencyReceipts.rememberReference(result));
         else dependencyReceipts.rememberReference(result);
         return result;
       },
-      (input) => ("refs" in input ? `${input.refs.length} references` : "1 reference"),
+      ({ ref }) => (Array.isArray(ref) ? `${ref.length} references` : "1 reference"),
+      referenceUsage,
     ),
     tool(
       "knowledge_history",
@@ -1232,7 +1280,7 @@ export function buildKnowledgeTools(
       "knowledge_edit",
       "Change part of an existing wiki or root page without resending it: the preferred way to correct a figure, enrich a section or add one. New events update the passage stating the subject's current state in place; an edit that adds another date-named section to a page whose sections are mostly date-named is refused. Use knowledge_save only to create a page or to restructure most of it. First read knowledge_fetch({id, editing:true}); node.edits apply in order to exactly that tagged markdown at node.expectedRevision (omit to use this read). Prefer replace_claim with claimId and one complete tagged replacement for a single claim. replace_section replaces a section's heading line, body and subsections (up to the next heading of the same or a higher level), including the claim tags that open just before its heading; delete_section removes it; insert_section adds tagged Markdown after or before a section, or at the start or end of the page; replace_text swaps one exact passage, claim tags included, that must occur exactly once. The resulting page then goes through every knowledge_save check unchanged, and the other node fields mean what they mean there: claims removed by an edit need node.claimRemovals, new claim refs need knowledge_reference reads or node.inputVersions, a root's dropped links need node.navigationRemovals, and maintenance needs the same frontier, fingerprint and review fields. Untouched claims keep their stored versions. A missing or ambiguous target, or a section whose edge falls inside a claim, is refused without saving; the error names the available headings or the occurrence count. With no edits it saves the page unchanged: the way to record reviewedClaimIds or a curationDeferral on a page you are not changing, instead of resending it through knowledge_save. Returns the new revision and the sections changed, not the page; fetch again with editing:true before another edit. A refused edit saves nothing; when its error says this run's editing read is still the current page, a retry needs no new fetch." +
         claimGuidance,
-      knowledgeEditArgs,
+      knowledgeEditArgs.extend({ curationDeferral }),
       true,
       editWiki,
       (input) => nodeTitle(input.node.id),

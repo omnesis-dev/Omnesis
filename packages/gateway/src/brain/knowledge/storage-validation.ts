@@ -278,8 +278,8 @@ function referenceHasCurrentSupport(
 /** Conflicting refs named in one refusal; the rest are counted. */
 export const MAX_LISTED_DEPENDENCY_CONFLICTS = 32;
 /** knowledge_reference accepts at most 16 refs within a 16 KiB serialized budget per batch. */
-const REFERENCE_BATCH_REFS = 16;
-const REFERENCE_BATCH_BYTES = 16 * 1024;
+export const REFERENCE_BATCH_REFS = 16;
+export const REFERENCE_BATCH_BYTES = 16 * 1024;
 
 function referenceBatches(refs: readonly string[]): string[][] {
   const batches: string[][] = [];
@@ -352,7 +352,8 @@ export class KnowledgeDependencyVersions {
     const listedStale = listed.filter((ref) => this.stale.has(ref));
     const unlisted = conflicts.length - listed.length;
     const calls = referenceBatches(listed).map(
-      (batch) => `knowledge_reference ${JSON.stringify({ refs: batch })}`,
+      (batch) =>
+        `knowledge_reference ${JSON.stringify({ ref: batch.length === 1 ? batch[0] : batch })}`,
     );
     return new KnowledgeStorageError(
       "revision_conflict",

@@ -82,6 +82,8 @@ export interface KnowledgeServiceDeps {
   db: Database.Database;
   writeGate: KnowledgeWriteGate;
   getSettings: () => ResolvedBrainSettings;
+  /** Host policy including live mode, decision model and thresholds. */
+  currentRecordCheckPolicy?: () => string;
   getEntailmentVerifier?: (signal?: AbortSignal) => Promise<EntailCapability | null>;
   clock: () => number;
   log: Logger;
@@ -664,6 +666,18 @@ export class KnowledgeService {
       claims: states,
       rootMaxChars: this.deps.getSettings().knowledge.rootMaxChars,
     };
+    // A verifier can still be running when enforcement, model or thresholds
+    // change. Read live policy after its last await. The writer separately
+    // binds the receipt to this ledger entry and exact source revisions.
+    if (
+      node.maintenance?.curationDeferral?.factualRepair &&
+      (!node.wikiRepairAssessment ||
+        node.wikiRepairAssessment.policy !== this.deps.currentRecordCheckPolicy?.())
+    )
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "Factual repair policy changed or is unavailable. Leave the page pending for a fresh review.",
+      );
     const result = owner
       ? await this.deps.writeGate["knowledge.saveOwned"](
           { node, ownerVersion: owner.versionFingerprint },

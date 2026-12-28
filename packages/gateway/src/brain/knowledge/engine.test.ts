@@ -2368,7 +2368,7 @@ describe("knowledge coordinator", () => {
     );
   });
 
-  it("jointly organizes considered disjoint sources and requires a versioned final disposition", async () => {
+  async function jointDiscovery() {
     for (const id of ["cohort-a", "cohort-b"]) {
       source(id);
       recordKnowledgeCoverage(
@@ -2389,6 +2389,36 @@ describe("knowledge coordinator", () => {
     expect(batchFor("cohort-b").id).toBe(batch.id);
     const view = await engine.next(batch.id, batch.runId);
     expect(view.organization?.sourceIds).toEqual(["cohort-a", "cohort-b"]);
+    return { batch, view };
+  }
+
+  it("keeps the joint decision pending when a handoff uses another source's offered fingerprint", async () => {
+    const { batch, view } = await jointDiscovery();
+    const other = view.items.find((item) => item.id === "source:cohort-b")!;
+    await expect(
+      writeGate["knowledge.abandonBatch"](
+        {
+          batchId: batch.id,
+          notBefore: now,
+          discoveryHandoff: {
+            sourceId: "cohort-a",
+            runId: batch.runId,
+            offeredFingerprint: other.inputFingerprint,
+          },
+        },
+        now,
+      ),
+    ).rejects.toMatchObject({ code: "revision_conflict" });
+    expect(batchFor("cohort-a")).toEqual(batch);
+    expect(
+      db
+        .prepare("SELECT status FROM knowledge_organization_cohorts WHERE batch_id=?")
+        .get(batch.id),
+    ).toEqual({ status: "pending" });
+  });
+
+  it("jointly organizes considered disjoint sources and requires a versioned final disposition", async () => {
+    const { batch, view } = await jointDiscovery();
     const completion = {
       id: view.organization!.id,
       batchId: batch.id,
@@ -3584,8 +3614,8 @@ describe("knowledge coordinator", () => {
     ).toEqual({ status: "pending" });
   });
 
-  it("requeues newly discovered overlap durably instead of racing an active region", async () => {
-    source("new");
+  async function contestedDiscovery() {
+    source("new", "v2", "The supply locker now has a spare latch.");
     source("known");
     await wiki("shared", "source:known");
     await engine.tick();
@@ -3593,15 +3623,31 @@ describe("knowledge coordinator", () => {
     const second = batchFor("known");
     expect(first.id).not.toBe(second.id);
     const offered = (await engine.next(first.id, first.runId)).items.find((item) => item.source)!;
-    await engine.completeSource(
-      first.id,
-      first.runId,
-      offered.id,
-      offered.inputFingerprint,
-      false,
-      ["interpretation", "organization"],
-      ["shared"],
-    );
+    const complete = buildKnowledgeTools(service, {
+      runId: first.runId,
+      batchId: first.id,
+      engine,
+    }).find((tool) => tool.name === "knowledge_discovery_complete")!;
+    return {
+      first,
+      second,
+      complete: (targets: string[] = []) =>
+        complete.invoke(
+          { id: offered.id, inputFingerprint: offered.inputFingerprint, targets },
+          { sessionId: "test", messageId: "test" },
+        ),
+    };
+  }
+
+  it("signals a durable discovery handoff instead of reporting a conflicting source as settled", async () => {
+    const { first, second, complete } = await contestedDiscovery();
+    expect(await complete(["shared"])).toMatchObject({
+      kind: "error",
+      code: "maintenance_handoff",
+    });
+    expect(
+      db.prepare("SELECT 1 FROM knowledge_discovery_coverage WHERE subject_id='new'").get(),
+    ).toBeUndefined();
     expect(await engine.next(first.id, first.runId)).toMatchObject({
       done: true,
       interrupted: true,
@@ -3618,6 +3664,77 @@ describe("knowledge coordinator", () => {
         )
         .get(first.id, second.id),
     ).toEqual({ n: 1 });
+  });
+
+  it.each(["targets", "handoff"])(
+    "keeps a sibling's accepted discovery when a contested completion reaches the writer late (%s)",
+    async (phase) => {
+      const { first, second, complete } = await contestedDiscovery();
+      // Two calls saw the same offer. One already planned an ordinary
+      // settlement before the other selected a page held by another run.
+      const resume = Promise.withResolvers<void>();
+      const settle = writeGate["knowledge.settleFrontier"];
+      const queued = vi
+        .spyOn(writeGate, "knowledge.settleFrontier")
+        .mockImplementationOnce(async (...args) => {
+          await resume.promise;
+          return settle(...args);
+        });
+      const sibling = complete();
+      expect(queued).toHaveBeenCalledTimes(1);
+      const abandon = writeGate["knowledge.abandonBatch"];
+      const handoff = vi.spyOn(writeGate, "knowledge.abandonBatch");
+      if (phase === "targets") {
+        const targets = writeGate["knowledge.discoveryTargets"];
+        vi.spyOn(writeGate, "knowledge.discoveryTargets").mockImplementationOnce(
+          async (...args) => {
+            resume.resolve();
+            await sibling;
+            return targets(...args);
+          },
+        );
+      } else {
+        handoff.mockImplementationOnce(async (...args) => {
+          resume.resolve();
+          await sibling;
+          return abandon(...args);
+        });
+      }
+      expect(await complete(["shared"])).toMatchObject({
+        kind: "error",
+        code: "revision_conflict",
+      });
+      expect(await sibling).toMatchObject({ kind: "structured" });
+      expect(handoff).toHaveBeenCalledTimes(phase === "handoff" ? 1 : 0);
+      if (phase === "targets")
+        expect(
+          db.prepare("SELECT 1 FROM knowledge_discovery_targets WHERE source_id='new'").get(),
+        ).toBeUndefined();
+      expect(batchFor("new")).toEqual(first);
+      expect(batchFor("known")).toEqual(second);
+      expect(
+        db
+          .prepare(
+            "SELECT phase FROM knowledge_discovery_coverage WHERE subject_id='new' AND status='considered' ORDER BY phase",
+          )
+          .all(),
+      ).toEqual([{ phase: "interpretation" }, { phase: "organization" }]);
+      expect(await engine.next(first.id, first.runId)).toMatchObject({ done: true });
+    },
+  );
+
+  it("cannot surrender a discovery offer after a continuation takes ownership", async () => {
+    const { first, complete } = await contestedDiscovery();
+    const abandon = writeGate["knowledge.abandonBatch"];
+    vi.spyOn(writeGate, "knowledge.abandonBatch").mockImplementationOnce(async (...args) => {
+      db.prepare("UPDATE knowledge_batches SET run_id='continuation' WHERE id=?").run(first.id);
+      return abandon(...args);
+    });
+    expect(await complete(["shared"])).toMatchObject({ kind: "error", code: "revision_conflict" });
+    expect(batchFor("new")).toEqual({ id: first.id, runId: "continuation" });
+    expect(listKnowledgeFrontier(db, first.id)).toContainEqual(
+      expect.objectContaining({ nodeId: "source:new", status: "offered" }),
+    );
   });
 
   it("recovers a terminal agent run, releases reservations and preserves retry work", async () => {
@@ -5752,6 +5869,121 @@ describe("unrelated routine source changes", () => {
       await engine.completeSource(batch.id, batch.runId, item.id, item.inputFingerprint);
     expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
   });
+
+  it.each([3, 4])(
+    "keeps a published page with its discovering batch across a planner tick (maxSeeds=%i)",
+    async (capacity) => {
+      settings.knowledge.maxSeeds = capacity;
+      source("access", "a1", "The pottery studio still needs a gate key.");
+      source("kiln", "k1", "Firing starts on Friday.");
+      source("glaze", "g1", "The glaze order has arrived.");
+      await engine.tick();
+      now += settings.knowledge.routineDelayMs;
+      await engine.tick();
+      const batch = batchFor("access");
+      const view = await engine.next(batch.id, batch.runId);
+      expect(offeredSources(view)).toEqual(["access", "glaze", "kiln"]);
+      const candidate = proposeKnowledgeCandidate(
+        db,
+        {
+          id: "pottery-candidate",
+          identityKey: "studio-firing",
+          title: "Pottery studio",
+          scope: "Studio supplies and firing schedule",
+          evidenceVersions: { kiln: "k1", glaze: "g1" },
+        },
+        now,
+      );
+      const id = "pottery-page";
+      const tools = buildKnowledgeTools(service, {
+        batchId: batch.id,
+        runId: batch.runId,
+        engine,
+        parallel: true,
+      });
+      const call = (name: string, args: unknown = {}) =>
+        tools
+          .find((tool) => tool.name === name)!
+          .invoke(args, { sessionId: "test", messageId: "test" });
+      await call("knowledge_list", { kind: "wiki" });
+      await call("knowledge_candidates");
+      expect(
+        await call("knowledge_save", {
+          candidateId: candidate.id,
+          creationAssessment: { reason: "First page for studio planning.", relatedPageIds: [] },
+          node: {
+            id,
+            kind: "wiki",
+            title: candidate.title,
+            expectedRevision: 0,
+            markdown:
+              '<claim id="schedule" refs="source:kiln">Firing starts on Friday.</claim><claim id="stock" refs="source:glaze">The glaze order has arrived.</claim>',
+            inputVersions: { "source:kiln": "k1", "source:glaze": "g1" },
+          },
+        }),
+      ).toMatchObject({ kind: "structured" });
+
+      // The placement review is already due. A separate planner pass must
+      // not take this page between publication and the first source settlement.
+      await engine.tick();
+      const reviews = () =>
+        db
+          .prepare(
+            "SELECT batch_id,status FROM knowledge_work WHERE subject_id=? AND reason='review'",
+          )
+          .all(id);
+      expect(reviews()).toEqual([{ batch_id: null, status: "pending" }]);
+      expect(
+        db.prepare("SELECT batch_id FROM knowledge_batch_regions WHERE node_id=?").all(id),
+      ).toEqual([{ batch_id: batch.id }]);
+      for (const sourceId of ["access", "kiln", "glaze"]) {
+        const item = view.items.find((entry) => entry.source?.id === sourceId)!;
+        expect(
+          await call("knowledge_discovery_complete", {
+            id: item.id,
+            inputFingerprint: item.inputFingerprint,
+            targets: [id],
+          }),
+        ).toMatchObject({ kind: "structured" });
+      }
+      expect(
+        db
+          .prepare(
+            "SELECT COUNT(*) AS n FROM knowledge_discovery_coverage WHERE status='considered'",
+          )
+          .get(),
+      ).toEqual({ n: 6 });
+      const adopted = capacity > view.items.length;
+      expect(await call("knowledge_next_frontier")).toMatchObject({
+        data: { items: [{ id, review: adopted, inputVersions: { "source:access": "a1" } }] },
+      });
+      await call("knowledge_fetch", { id, editing: true });
+      await call("knowledge_list", { kind: "wiki" });
+      expect(
+        await call("knowledge_edit", {
+          node: { id, edits: [] },
+          reviewedClaimIds: ["schedule", "stock"],
+          ...(adopted
+            ? { placementAssessment: { status: "standalone", reason: "Only studio page." } }
+            : {}),
+        }),
+      ).toMatchObject({ kind: "structured" });
+      expect(await call("knowledge_next_frontier")).toMatchObject({ data: { done: true } });
+
+      // With room the same review served both obligations. At capacity
+      // placement stays due until the original reservation releases.
+      await engine.tick();
+      if (adopted) expect(reviews()).toEqual([{ batch_id: batch.id, status: "completed" }]);
+      else {
+        const review = batchFor(id);
+        expect(review.id).not.toBe(batch.id);
+        expect(reviews()).toEqual([{ batch_id: review.id, status: "batched" }]);
+        expect(await engine.next(review.id, review.runId)).toMatchObject({
+          items: [{ id, maintenanceGoal: "wiki_curation" }],
+        });
+      }
+    },
+  );
 
   it("settles the ones the gate scores low before any agent turn", async () => {
     const batch = await dueRoutine();

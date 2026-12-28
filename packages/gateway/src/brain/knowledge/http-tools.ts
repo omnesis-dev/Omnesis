@@ -167,11 +167,19 @@ export function maintenanceHttpToolSelection(
     grants.get("knowledge_fetch")?.mutates
   )
     return;
-  // Only delay declared mutations. Keep knowledge_save, which can also
-  // publish a new page or settle the synthesis of a canonical owner.
+  // Only delay declared mutations. In a source-only fenced batch a new
+  // wiki requires both inventory reads. An existing owner can instead be
+  // saved as soon as it appears on the frontier. Never require the
+  // publication reads for unrelated work, or hide a missing prerequisite.
   const mutation = (name: string) => grants.get(name)?.mutates === true;
   const waiting = new Set([...editing, joint].filter(mutation));
+  const inventory = new Set(["knowledge_list", "knowledge_candidates"]);
   if (parallelReconciliation) {
+    if (
+      mutation("knowledge_save") &&
+      [...inventory].every((name) => grants.get(name)?.mutates === false)
+    )
+      waiting.add("knowledge_save");
     for (const [read, { writes }] of canonicalReads) {
       if (!writes.some(mutation)) continue;
       const handle = grants.get(read);
@@ -203,6 +211,13 @@ export function maintenanceHttpToolSelection(
             return;
         }
         if (organization) waiting.delete(joint);
+        if (
+          done ||
+          organization ||
+          candidateDecisions?.length ||
+          items.some((item) => !item.source)
+        )
+          waiting.delete("knowledge_save");
       } else if (name === "knowledge_fetch") {
         if (result.kind !== "structured") return;
         const page = fetched.safeParse(result.data);
@@ -215,6 +230,9 @@ export function maintenanceHttpToolSelection(
         } else if (!page.data.editing || page.data.nextCursor) continue;
         for (const write of editing) waiting.delete(write);
       }
+      inventory.delete(name);
+      if (!inventory.size || name === "knowledge_propose_page" || name === "knowledge_fetch")
+        waiting.delete("knowledge_save");
       for (const write of canonicalReads.get(name)?.writes ?? []) waiting.delete(write);
     }
     offered = new Set([...grants.keys()].filter((key) => !waiting.has(key)));

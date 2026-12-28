@@ -3,6 +3,9 @@
 
 import Database from "better-sqlite3";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { convertToolsToCodexDynamicTools, convertToolsToResponses } from "@omnesis/agent";
+import { convertToolsToMcp } from "@omnesis/agent/src/claude-code-backend.js";
+import { convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
 import { createLogger } from "@omnesis/core";
 import { outcomeProposal, prepareOutcomeRecordContext } from "../record-check/outcome-context.js";
 import { captureOutcomeWriteFence } from "../storage/outcome-write-fence.js";
@@ -665,9 +668,9 @@ it("fits long frontier sources to the host envelope and preserves a usable paged
   }
 });
 
-it.each([true, false])(
-  "stages exact reference versions through final delivery (batch %s)",
-  async (batch) => {
+it.each([{ ref: "source:evidence" }, { ref: ["source:evidence"] }, { refs: ["source:evidence"] }])(
+  "stages exact reference versions through final delivery (%j)",
+  async (input) => {
     const dependencyReceipts = new KnowledgeDependencyReceipts();
     const ref = "source:evidence";
     const reference = withKnowledgeSourceReadReceipts(
@@ -675,7 +678,7 @@ it.each([true, false])(
       buildKnowledgeTools(service, { runId: "run", dependencyReceipts }),
     ).find((entry) => entry.name === "knowledge_reference")!;
     const staged: Array<{ data: object; commit: () => void }> = [];
-    const response = await reference.invoke(batch ? { refs: [ref] } : { ref }, {
+    const response = await reference.invoke(input, {
       ...context,
       structuredReadDelivery: {
         maxCharacters: 45_000,
@@ -1118,6 +1121,42 @@ it("direct service saves reject stale dependency evidence before loading a verif
   expect(verifier).not.toHaveBeenCalled();
 });
 
+it("advertises one required reference field for both single and batch reads on every backend", () => {
+  const reference = buildKnowledgeTools(service, { runId: "run" }).find(
+    (entry) => entry.name === "knowledge_reference",
+  )!;
+  const value = { type: "string", minLength: 1, maxLength: 1024 };
+  for (const schema of [
+    convertToolsToMcp([reference])[0]!.inputSchema,
+    convertToolsToCodexDynamicTools([reference])[0]!.inputSchema,
+    convertToolsToOpenAI([reference])[0]!.function.parameters,
+    convertToolsToResponses([reference])[0]!.parameters,
+  ]) {
+    expect(schema).toEqual({
+      type: "object",
+      required: ["ref"],
+      additionalProperties: false,
+      properties: {
+        ref: { anyOf: [value, { type: "array", items: value, minItems: 1, maxItems: 16 }] },
+      },
+    });
+  }
+  expect(reference.description).toContain('{"ref":[');
+  expect(reference.description).not.toMatch(/\brefs\b/);
+  // Claude and Codex parse before invoking the handle, which parses again.
+  const batch = { ref: ["source:evidence"] };
+  expect(reference.schema.parse({ refs: batch.ref })).toEqual(batch);
+  expect(reference.schema.parse(batch)).toEqual(batch);
+  // Include the array's brackets, quotes and commas in the byte limit.
+  const full = Array.from({ length: 16 }, () => "x".repeat(1021));
+  full[0] = "x".repeat(1020);
+  expect(Buffer.byteLength(JSON.stringify(full))).toBe(16 * 1024);
+  expect(reference.schema.safeParse({ ref: full }).success).toBe(true);
+  full[0] += "x";
+  expect(reference.schema.safeParse({ ref: full }).success).toBe(false);
+  expect(reference.schema.safeParse({ refs: full }).success).toBe(false);
+});
+
 it("batch reference reads preserve singular compatibility and reject mixed or oversized argument lists", async () => {
   const tool = buildKnowledgeTools(service, { runId: "run" }).find(
     (item) => item.name === "knowledge_reference",
@@ -1126,9 +1165,10 @@ it("batch reference reads preserve singular compatibility and reject mixed or ov
     kind: "structured",
     data: { ref: "source:evidence", revision: "v1" },
   });
-  expect(
-    await tool.invoke({ refs: ["source:evidence", "source:missing", "source:evidence"] }, context),
-  ).toMatchObject({
+  const refs = ["source:evidence", "source:missing", "source:evidence"];
+  const batch = await tool.invoke({ ref: refs }, context);
+  expect(await tool.invoke({ refs }, context)).toEqual(batch);
+  expect(batch).toMatchObject({
     kind: "structured",
     data: {
       items: [
@@ -1138,17 +1178,34 @@ it("batch reference reads preserve singular compatibility and reject mixed or ov
       deferredRefs: [],
     },
   });
+  const read = vi.spyOn(service, "reference");
   for (const input of [
-    { refs: [] },
-    { ref: "source:evidence", refs: ["source:evidence"] },
-    { refs: Array(17).fill("source:evidence") },
-    { refs: Array.from({ length: 16 }, (_, i) => `source:${i}${"界".repeat(1000)}`) },
-    { refs: Array.from({ length: 16 }, (_, i) => `source:${i}${"\u0001".repeat(1000)}`) },
-  ])
+    {},
+    { refs: "source:evidence" },
+    { ref: "" },
+    { ref: "x".repeat(1025) },
+    { ref: "source:evidence", refs },
+    { ref: refs, refs: [] },
+    { ref: null, refs },
+    { ref: refs, extra: "unexpected" },
+    { refs, extra: "unexpected" },
+    ...[
+      [],
+      [""],
+      ["x".repeat(1025)],
+      Array(17).fill("source:evidence"),
+      Array.from({ length: 16 }, (_, i) => `source:${i}${"界".repeat(1000)}`),
+      Array.from({ length: 16 }, (_, i) => `source:${i}${"\u0001".repeat(1000)}`),
+    ].flatMap((values) => [{ ref: values }, { refs: values }]),
+  ]) {
+    expect(tool.schema.safeParse(input).success).toBe(false);
     expect(await tool.invoke(input, context)).toMatchObject({
       kind: "error",
       code: "invalid_arguments",
+      message: expect.stringContaining('Use only the field "ref"'),
     });
+  }
+  expect(read).not.toHaveBeenCalled();
 });
 
 it("uses only the exact registered quote receipt and preserves explicit stale overrides", async () => {

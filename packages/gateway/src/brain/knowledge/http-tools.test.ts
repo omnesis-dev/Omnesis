@@ -137,7 +137,7 @@ test("keeps the source offer through successful lookups, without reading text as
 test("only parallel reconciliation waits for each canonical read, and never adds a missing grant", () => {
   const names = granted.filter((name) => name !== "open_loop_delete");
   const select = selection({ parallel: true, names });
-  const offered = sourceTools.filter((name) => !writes.includes(name));
+  const offered = sourceTools.filter((name) => !writes.includes(name) && name !== "knowledge_save");
   const initial = select([result(frontier, packet)]);
   expect(initial).toEqual(new Set(offered));
   expect(select([search])).toEqual(initial);
@@ -160,6 +160,50 @@ test("only parallel reconciliation waits for each canonical read, and never adds
   expect(select([result("open_loop_create", { id: "l" }, "open_loop.created")])).toEqual(
     new Set(offered),
   );
+});
+
+test("source-only publication waits for both inventory reads and accepts either order", () => {
+  const library = result("knowledge_list", []);
+  const candidates = result("knowledge_candidates", { items: [], nextCursor: null });
+  for (const [first, second] of [
+    [library, candidates],
+    [candidates, library],
+  ] as const) {
+    const select = selection({ parallel: true });
+    expect(select([result(frontier, packet)])?.has("knowledge_save")).toBe(false);
+    expect(select([first])?.has("knowledge_save")).toBe(false);
+    expect(select([first])?.has("knowledge_save")).toBe(false);
+    expect(select([second])?.has("knowledge_save")).toBe(true);
+    expect(select([search])?.has("knowledge_save")).toBe(true);
+  }
+  const together = selection({ parallel: true });
+  together([result(frontier, packet)]);
+  expect(together([candidates, library])?.has("knowledge_save")).toBe(true);
+  for (const omit of ["knowledge_list", "knowledge_candidates"]) {
+    const select = selection({ parallel: true, names: granted.filter((n) => n !== omit) });
+    expect(select([result(frontier, packet)])?.has("knowledge_save")).toBe(true);
+  }
+});
+
+test("a newly offered owner, joint decision or candidate restores the general save without publication reads", () => {
+  for (const next of [
+    result(frontier, {
+      ...packet,
+      items: [{ id: "new", inputFingerprint: "offer", fetchRequired: { id: "new" } }],
+    }),
+    result(frontier, {
+      ...packet,
+      organization: { id: "joint", inputFingerprint: "v", readyToComplete: false },
+    }),
+    result(frontier, { ...packet, candidateDecisions: [{ id: "c", revision: 1 }] }),
+    result("knowledge_propose_page", { id: "p" }),
+    result("knowledge_fetch", { id: "p", kind: "wiki" }),
+  ]) {
+    const select = selection({ parallel: true });
+    expect(select([result(frontier, packet)])?.has("knowledge_save")).toBe(false);
+    expect(select([next])?.has("knowledge_save")).toBe(true);
+    expect(select([result(frontier, packet)])?.has("knowledge_save")).toBe(true);
+  }
 });
 
 test("carries offers forward across source chunks until a different kind of work arrives", () => {

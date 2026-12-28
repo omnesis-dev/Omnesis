@@ -170,7 +170,12 @@ export interface KnowledgeDependency {
 export class KnowledgeStorageError extends Error {
   constructor(
     readonly code:
-      "revision_conflict" | "reference_invalid" | "claim_invalid" | "cycle" | "root_conflict",
+      | "revision_conflict"
+      | "reference_invalid"
+      | "claim_invalid"
+      | "cycle"
+      | "root_conflict"
+      | "maintenance_handoff",
     message: string,
   ) {
     super(message);

@@ -422,6 +422,16 @@ frontier offers sources in bounded chunks, a context handoff continues it, and
 it completes only when every source in it settles. A failed pack charges only
 the sources its run was offered, and each is then retried alone.
 
+When a worker publishes a new wiki page, the same transaction reserves it for
+the publishing batch and queues a placement review. This prevents a planner
+tick from assigning the page to another worker before the first worker
+finishes connecting the sources. If the batch has no room for the review, it
+waits for release. A competing reservation on another page can require a
+handoff. The writer checks the source offer again before recording targets
+and before abandoning a batch. A duplicate completion that arrives late
+cannot cancel healthy work. A handoff ends the current model turn only
+after the writer confirms that the work was returned to the queue.
+
 The maintenance role receives the policy for reconciling an evidence
 batch. It keeps the owner's instructions, language, privacy, time and
 evidence rules. Directions for unrelated jobs such as producing scheduled
@@ -432,8 +442,12 @@ A maintenance run on the Chat Completions backend starts with only
 agent reads the offered work, including mixed batches of pages and sources.
 Opening a wiki page reveals the edit and retirement tools. A root read can
 reveal editing. Both operations still require a completed editing read
-before a write. Joint completion appears with its organization offer. `knowledge_save` remains available
-for publication and canonical owners.
+before a write. Joint completion appears with its organization offer.
+A parallel batch containing only sources waits to show the full page save
+until the library and candidate lists have been read, a page has been
+proposed or fetched, or the work expands beyond sources. New page publication
+still requires the inventory receipts. Existing owners get the general save
+as soon as they appear on the frontier.
 
 When parallel maintenance requires reconciliation reads, the corresponding
 write tools appear after their lookup. Fetching a loop exposes changes to
@@ -2005,7 +2019,11 @@ remain open after a narrower request is answered; note-recording times do not
 replace source event dates. Unknown current status remains distinct from a
 supported follow-up obligation.
 
-Maintenance can batch up to 16 exact references with `knowledge_reference({refs: [...]})`.
+Maintenance can batch up to 16 exact references with `knowledge_reference({ref: [...]})`.
+The same required field takes a single string for an individual reference. The
+runtime also accepts the earlier `refs` array on its own. Supplying both keys
+fails before any read. This keeps a single choice in providers that flatten
+alternative top-level schemas into a list of optional fields.
 The bounded result returns complete views, individual errors, and `deferredRefs` for a
 follow-up batch. Oversized references require a single-reference read. Only complete
 successful reads supply dependency receipts; batching never refreshes stale versions or
@@ -2135,7 +2153,11 @@ changes prose. Title, headings, claim identities and unrelated meaning remain fi
 new pages, claim deletion and unrelated editorial additions are excluded. One versioned
 repair-integrity decision replaces that proposal's synthesis-value assessment. Only an
 enforced pass and current positive contextual proof for all retained assertions permit
-the atomic write; off, shadow and unavailable verdicts do not authorize this exception.
+the atomic write. The tools omit the correction option when the run lacks an enforcing
+decision lane with document context. After checking the assertions and immediately before dispatching the write, the
+gateway compares the decision with the live policy. A different mode, model,
+threshold or missing policy blocks the write. The writer can keep unchanged claims pending or
+perform a substantive ordinary review under the usual placement and proof checks.
 The writer binds the approval to the exact proposal, model policy, run and dependency
 versions. Editorial improvement remains deferred, not certified complete. Complete
 before/after markup is limited to 24,000 characters per page for this bounded path.

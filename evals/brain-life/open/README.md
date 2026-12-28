@@ -100,6 +100,8 @@ For an explicitly authorized paid evaluation, pass `{mode: "live", root, guard, 
 
 The writer chooses one function call with structured arguments or one closing message. Its response schema is compiled from the offered tools on every turn. The bridge removes omitted fields, preserves explicit clears and converts unique map entries into version dictionaries. Loop deadlines use the documented shape or legacy string. The gateway checks permissions, evidence versions, field relationships and other invariants. An invalid model response ends the capture. Its rejection records the measured cost and the diagnostic stage without retaining the draft or retrying it.
 
+When diagnosing an incomplete trial, read the failure stage before interpreting the final step. A `pending-retry` snapshot shows durable work as it stood when the worker stopped. It cannot demonstrate successful settlement or paired answer quality. A source can have coverage and still have a pending review on a page that cites it. Count refusals and tokens even if a page and some tasks were saved before the interruption. Published pages retain placement work when their author reaches capacity.
+
 ## Interpreting a capture
 
 - `steps[i].documents` maps each private key to the gateway document ID, source revision and removal state. For a `source:` claim reference, match the suffix to `documents[].id`. Compare the page dependency's `inputVersion` with the source version at that step. Use both the page's `validity` and the claim's `verification`. Withdrawn documents retain their mapping with a null version. Hidden owners have IDs only.

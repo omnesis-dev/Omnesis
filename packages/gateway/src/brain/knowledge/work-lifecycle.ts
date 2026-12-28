@@ -17,9 +17,33 @@ import { KnowledgeStorageError } from "./types.js";
 import { pendingRouteReview } from "./route-pages.js";
 import type Database from "better-sqlite3";
 
+// Automatic routing runs before the offer. Targets selected at completion
+// and any subsequent collision handoff must still own that exact offer.
+interface DiscoveryFence extends KnowledgeRunFence {
+  offeredFingerprint?: string;
+}
+
+function assertDiscoveryFence(db: Database.Database, sourceId: string, fence?: DiscoveryFence) {
+  assertKnowledgeRunFence(db, fence);
+  if (
+    fence?.offeredFingerprint !== undefined &&
+    !db
+      .prepare(
+        "SELECT 1 FROM knowledge_frontier WHERE batch_id=? AND node_id=? AND input_fingerprint=? AND status='offered'",
+      )
+      .get(fence.batchId, `source:${sourceId}`, fence.offeredFingerprint)
+  )
+    throw new KnowledgeStorageError(
+      "revision_conflict",
+      "Discovery input is no longer offered. Request the current frontier.",
+    );
+}
+
 export interface AbandonKnowledgeBatchInput {
   batchId: string;
   notBefore: number;
+  /** A sibling completion can settle this source before its collision reaches the writer. */
+  discoveryHandoff?: { runId: string; sourceId: string; offeredFingerprint: string };
   /**
    * Present only when the batch's run failed. Work the run was offered but
    * did not finish is then charged a failure under this policy; work the
@@ -104,6 +128,12 @@ export function abandonKnowledgeBatch(
   now: number,
 ): boolean {
   return db.transaction(() => {
+    // Throw on a lost offer so any enclosing cohort abandonment rolls back too.
+    if (input.discoveryHandoff)
+      assertDiscoveryFence(db, input.discoveryHandoff.sourceId, {
+        ...input.discoveryHandoff,
+        batchId: input.batchId,
+      });
     const batch = db
       .prepare<[string], { status: string; tier: KnowledgeWork["tier"] }>(
         "SELECT status,tier FROM knowledge_batches WHERE id=?",
@@ -378,14 +408,14 @@ export function recordKnowledgeDiscoveryTargets(
     sourceRevision: string;
     nodeIds: string[];
     routes?: readonly import("./world-routing.js").ReconciliationMatch[];
-    runFence?: KnowledgeRunFence;
+    runFence?: DiscoveryFence;
   },
   now: number,
 ): void {
   if (input.nodeIds.length > 64 || (input.routes?.length ?? 0) > 16)
     throw new KnowledgeStorageError("claim_invalid", "Too many discovery targets");
   db.transaction(() => {
-    assertKnowledgeRunFence(db, input.runFence);
+    assertDiscoveryFence(db, input.sourceId, input.runFence);
     const source = db
       .prepare<[string], { content_hash: string }>(
         `SELECT ${knowledgeSourceRevisionSql()} AS content_hash FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id WHERE d.id=? AND COALESCE(r.deleted,0)=0`,

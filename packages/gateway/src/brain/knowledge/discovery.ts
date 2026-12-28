@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { cognitionAuthoredSqlExclusion } from "../cognition-authored.js";
 import { brainSourceInclusionSql, excludedDocumentIds } from "../source-exclusion.js";
-import { enqueueKnowledgeWork } from "./work.js";
+import { enqueueKnowledgeWork, reserveKnowledgeRegion } from "./work.js";
 import { knowledgeWorkParkedSql } from "./work-retry.js";
 import {
   assertKnowledgeReconciliation,
@@ -519,6 +519,11 @@ export function publishKnowledgeCandidate(
     const result = saveKnowledgeNode(db, input.node, now);
     assertCandidateGrounded(db, result.node.id, candidate.evidenceIds);
     assertWikiSourceDiversity(db, result.node.id);
+    // A planner tick can start the due review before discovery settles even
+    // its first source. Keep the page in the creating batch's region so it
+    // can adopt the review, or leave it pending until release if already full.
+    if (input.node.runFence)
+      reserveKnowledgeRegion(db, input.node.runFence.batchId, [result.node.id]);
     // Publication must not depend on the creating turn remembering integration targets.
     // Review chooses placement; a standalone page remains a valid outcome.
     enqueueKnowledgeWork(

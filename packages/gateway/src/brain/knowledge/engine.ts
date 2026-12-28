@@ -1328,10 +1328,11 @@ export class KnowledgeEngine {
         "claim_invalid",
         "Read the offered source before completing discovery",
       );
+    const sourceId = nodeId.slice(7);
     const sourceRevision = String(item.inputVersions[nodeId]);
     assertKnowledgeDiscoveryComplete(
       this.deps.db,
-      nodeId.slice(7),
+      sourceId,
       sourceRevision,
       phases,
       this.deps.clock(),
@@ -1339,9 +1340,9 @@ export class KnowledgeEngine {
     if (proposedTargets.length)
       await this.deps.writeGate["knowledge.discoveryTargets"](
         {
-          runFence: { batchId, runId },
-          sourceId: nodeId.slice(7),
-          sourceRevision: String(item.inputVersions[nodeId]),
+          runFence: { batchId, runId, offeredFingerprint: inputFingerprint },
+          sourceId,
+          sourceRevision,
           nodeIds: proposedTargets,
         },
         this.deps.clock(),
@@ -1378,10 +1379,10 @@ export class KnowledgeEngine {
           },
           append: children,
           regionNodeIds: region,
-          requiredDiscovery: { subjectId: nodeId.slice(7), inputRevision: sourceRevision },
+          requiredDiscovery: { subjectId: sourceId, inputRevision: sourceRevision },
           coverage: [...new Set(phases)].map((phase) => ({
-            subjectId: nodeId.slice(7),
-            inputRevision: String(item.inputVersions[nodeId]),
+            subjectId: sourceId,
+            inputRevision: sourceRevision,
             phase,
             policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
             status: gated ? "gated" : "considered",
@@ -1402,10 +1403,22 @@ export class KnowledgeEngine {
         error.code === "revision_conflict" &&
         error.message.includes("overlaps an active batch")
       ) {
-        await this.deps.writeGate["knowledge.abandonBatch"](
-          { batchId, notBefore: this.deps.clock() },
+        const released = await this.deps.writeGate["knowledge.abandonBatch"](
+          {
+            batchId,
+            notBefore: this.deps.clock(),
+            discoveryHandoff: { runId, sourceId, offeredFingerprint: inputFingerprint },
+          },
           this.deps.clock(),
         );
+        // The selection survived the collision, but settlement rolled back.
+        // End a paid discovery turn only after the writer has requeued it.
+        if (!released) throw error;
+        if (!gated)
+          throw new KnowledgeStorageError(
+            "maintenance_handoff",
+            "Another maintenance run owns the discovered target. Discovery was requeued. This turn is finished.",
+          );
         return;
       } else throw error;
     }

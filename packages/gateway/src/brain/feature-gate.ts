@@ -28,7 +28,7 @@ import { parseCognitionSynthesisRunPayload } from "./run-payloads.js";
 import { seedOpenLoopSourceMeta } from "./open-loop-source/source-meta.js";
 import { WorthGate, WORTH_GATE_SPEND_MECHANISM } from "./worth-gate/gate.js";
 import { RecordCheck } from "./record-check/check.js";
-import { RECORD_CHECK_SPEND_MECHANISM } from "./record-check/rubric.js";
+import { recordCheckPolicyKey, RECORD_CHECK_SPEND_MECHANISM } from "./record-check/rubric.js";
 import { recordDecisionSpend } from "./decision-call.js";
 import {
   TaskChecks,
@@ -432,6 +432,14 @@ export async function bootBriefs(deps: {
         db: rq.db,
         writeGate: deps.writeGate,
         getSettings: rq.getSettings,
+        currentRecordCheckPolicy: () => {
+          const settings = rq.getSettings();
+          return recordCheckPolicyKey(
+            settings.annotations.recordCheck,
+            rq.getDecision?.()?.modelId ?? null,
+            settings.thresholds,
+          );
+        },
         getEntailmentVerifier: rq.cognition.getEntailmentVerifier,
         clock: rq.clock ?? Date.now,
         log: log.child("knowledge"),
