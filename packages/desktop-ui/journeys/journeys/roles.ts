@@ -30,13 +30,8 @@ async function join(stage: Stage, elsewhere: Elsewhere, how: "collect" | "use"):
   await stage.click("join-sign-in");
   await elsewhere.signIn();
   await stage.click(await stage.first("runtime-prompt-choice-", WORK_MS));
-  await elsewhere.signIn();
+  // One sign-in and one code, also for a computer that collects.
   await compare(stage, elsewhere);
-  if (how === "collect") {
-    await elsewhere.signIn();
-    await stage.read(/^Step 2 of 2 · Check/u, WORK_MS);
-    await compare(stage, elsewhere);
-  }
   await stage.see("sidebar-place-search", WORK_MS);
 }
 
@@ -188,7 +183,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
   },
   {
     id: "role-collect",
-    title: "Join the library of another computer, collect a folder for it, then stop collecting",
+    title: "Join the library of another computer, collect a folder for it, stop, then start again",
     areas: ["setup", "sources/add", "library", "devices", "assistants/policies"],
     starts: "account",
     async run(stage, elsewhere) {
@@ -212,6 +207,14 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.click("sidebar-place-sources");
       await stage.see("sources-uses-library-only");
       await stage.picture("stopped");
+      await find(stage, note);
+      // An owner who changes their mind again signs in for it once more.
+      await stage.click("sources-start-collecting");
+      await stage.click("collecting-start");
+      await elsewhere.signIn();
+      await compare(stage, elsewhere);
+      await stage.see("collecting-on", WORK_MS);
+      await stage.picture("again");
       await find(stage, note);
     },
   },

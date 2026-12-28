@@ -19,6 +19,7 @@ import dev.omnesis.android.pairing.GatewayPairingApprovalController
 import dev.omnesis.android.transport.GatewayException
 import dev.omnesis.android.transport.dto.GatewayPairingApprovalRequest
 import dev.omnesis.android.transport.dto.GatewayPairingApproving
+import dev.omnesis.android.transport.dto.GatewayPairingCompanion
 import dev.omnesis.android.transport.dto.TailscaleJoinApproving
 import dev.omnesis.android.transport.dto.TailscaleJoinRequest
 import java.net.ConnectException
@@ -81,6 +82,13 @@ class DeviceApprovalsSheetTest {
         assertEquals(listOf("join-1" to true, "join-1" to false), joins)
         assertEquals(listOf(true), signIns)
         compose.onAllNodesWithText(PAIRING_APPROVAL_EMPTY).assertCountEquals(0)
+    }
+
+    @Test fun `a computer that brings its collector says so`() {
+        val computer = phone.copy(kind = "cli", name = "Studio desktop", companion = GatewayPairingCompanion("collector", "Studio desktop"))
+        content(GatewayPairingApprovalController.State(requests = listOf(computer)), joins = null)
+        compose.onNodeWithTag("pairingApproval.alsoCollects").assertExists()
+        compose.onNodeWithText("Approving also lets it collect sources from that computer.").assertExists()
     }
 
     @Test fun `beside sign-in requests a gateway that answered 404 adds nothing`() {

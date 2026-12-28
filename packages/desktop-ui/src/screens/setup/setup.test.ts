@@ -501,6 +501,107 @@ describe("setup", () => {
     expect(ui.get("resume-library-sign-in")).toBeDefined();
   });
 
+  it("lets the owner go on without collecting, or leave, before the second sign-in", async () => {
+    const { ui, lifecycle } = await open({
+      phase: "waiting",
+      mode: "joined",
+      pendingSignIn: "collector",
+    });
+    lifecycle.answers.set(
+      "setCollecting",
+      () => (lifecycle.state = { phase: "waiting", mode: "joined", homeName: "Studio" }),
+    );
+    expect(ui.get("setup-settings")).toBeDefined();
+    await ui.act("pending-use-only");
+    expect(lifecycle.requests.at(-1)).toEqual({
+      command: "setCollecting",
+      params: { collect: false },
+    });
+    expect(ui.get("waiting-disconnected-summary")).toBeDefined();
+  });
+
+  it("offers no way around the first sign-in but Settings", async () => {
+    const { ui } = await open({ phase: "waiting", mode: "joined", pendingSignIn: "interactive" });
+    expect(ui.find("pending-use-only")).toBeUndefined();
+    expect(ui.get("setup-settings")).toBeDefined();
+  });
+
+  it("shows what the sign-in found instead of the page it was started from", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    await ui.act("find-library");
+    lifecycle.answers.set(
+      "connect",
+      () =>
+        (lifecycle.state = {
+          phase: "chooseHome",
+          message: "If you already have a library, check that it’s encrypted.",
+        }),
+    );
+    await ui.act("join-sign-in");
+    expect(ui.find("join-choice")).toBeUndefined();
+    expect(ui.get("home-not-found")).toBeDefined();
+    // The owner may still look again.
+    await ui.act("home-choice", "change", "elsewhere");
+    await ui.act("home-elsewhere-sign-in");
+    expect(ui.get("join-choice")).toBeDefined();
+  });
+
+  it("goes back to the choice, without a failure, when the owner declines a question", async () => {
+    const { ui, lifecycle } = await open({ phase: "welcome" });
+    await ui.act("find-library");
+    lifecycle.answers.set("connect", () => {
+      throw new LifecycleError("CANCELLED", "The operation was cancelled.");
+    });
+    await ui.act("join-sign-in");
+    expect(ui.find("runtime-error")).toBeUndefined();
+    expect(ui.get("join-choice")).toBeDefined();
+  });
+
+  it("opens a backup before anything is set up", async () => {
+    const { app, ui } = await open({ phase: "welcome" });
+    await ui.act("welcome-restore");
+    expect(ui.page.props.title).toBe("Restore a backup");
+    app.nav.back();
+    await ui.settle();
+    expect(ui.get("create-library")).toBeDefined();
+  });
+
+  it("leaves a library that has no account yet for one on another computer", async () => {
+    const { ui, lifecycle } = await open(accountRequired);
+    const confirmationId = "b".repeat(64);
+    lifecycle.answers.set("removePreview", () => ({
+      available: true,
+      mode: "erase-data",
+      confirmationId,
+      dataKept: false,
+      keyKept: false,
+    }));
+    lifecycle.answers.set("remove", () => {
+      lifecycle.state = {
+        phase: "waiting",
+        retired: true,
+        retirement: { mode: "erase-data", phase: "complete" },
+      };
+      return { status: "retired", data: "erased", keyring: "cleared" };
+    });
+    await ui.act("account-other-library");
+    const question = ui.get("settings-reset-confirm").props;
+    expect(question.title).toBe("Use a library on another computer?");
+    expect(question.message).toContain("permanently deletes the library on this computer");
+    await ui.act("settings-reset-confirm", "choose", "confirm");
+    expect(ui.get("reset-setup")).toBeDefined();
+  });
+
+  it("says so when the keyring was not unlocked", async () => {
+    const { ui, lifecycle } = await open({ phase: "error", mode: "home", locked: true });
+    expect(ui.find("unlock-library-declined")).toBeUndefined();
+    await ui.act("unlock-library");
+    expect(ui.get("unlock-library-declined").props.title).toContain("the login keyring");
+    lifecycle.answers.set("unlock", () => (lifecycle.state = accountRequired));
+    await ui.act("unlock-library");
+    expect(ui.get("connect-account")).toBeDefined();
+  });
+
   it("reconnects a joined computer whose access to the library ended", async () => {
     const { ui, lifecycle } = await open({
       phase: "error",
@@ -527,8 +628,13 @@ describe("setup", () => {
     });
     await ui.act("pairing-repair-sign-in");
     expect(ui.get("runtime-error").props.title).toContain("lost its background connection");
-    expect(ui.get("runtime-error-retry")).toBeDefined();
-    expect(ui.find("pairing-repair-sign-in")).toBeUndefined();
+    expect(ui.get("pairing-repair-sign-in").props.disabled).toBeFalsy();
+    const message = "The sign-in took too long, so nothing was changed. Sign in again.";
+    lifecycle.answers.set("connect", () => ({ phase: "error", message }));
+    await ui.act("pairing-repair-sign-in");
+    await ui.settle();
+    expect(ui.get("runtime-error").props.title).toBe(message);
+    expect(ui.get("pairing-repair-sign-in")).toBeDefined();
   });
 
   it("asks for no new sign-in when a library elsewhere only could not be reached", async () => {
@@ -539,7 +645,7 @@ describe("setup", () => {
     expect(ui.find("pairing-repair-sign-in")).toBeUndefined();
   });
 
-  it("joins in two approvals and opens each sign-in page once", async () => {
+  it("joins an older library in two approvals and opens each sign-in page once", async () => {
     const { ui, lifecycle } = await open({ phase: "welcome" });
     await ui.act("find-library");
     let finish: ((state: LifecycleState) => void) | undefined;
@@ -557,12 +663,12 @@ describe("setup", () => {
     lifecycle.raise(report);
     lifecycle.raise(report);
     await ui.settle();
-    expect(ui.page.props.title).toBe("Step 1 of 2 · Approve library access");
+    expect(ui.page.props.title).toBe("Approve access to your library");
     expect(ui.calls.filter(({ method }) => method === "openUrl")).toHaveLength(1);
     lifecycle.raise({ id: "a", kind: "ended" });
     lifecycle.raise({ ...report, id: "b", role: "collector" });
     await ui.settle();
-    expect(ui.page.props.title).toBe("Step 2 of 2 · Approve background collection");
+    expect(ui.page.props.title).toBe("Approve collection from this computer");
     await ui.act("account-step-reopen");
     expect(ui.calls.filter(({ method }) => method === "openUrl")).toHaveLength(3);
     finish!({ phase: "waiting", mode: "joined" });

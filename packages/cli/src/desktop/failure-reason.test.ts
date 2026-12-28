@@ -30,6 +30,12 @@ test.each(["EACCES", "EPERM", "EROFS"])("a folder that refuses writing is named:
   expect(desktopFailureReason(coded(code))).toMatch(/is not allowed to save/);
 });
 
+test.each(["CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED"])("a wrong date is named: %s", (code) => {
+  expect(desktopFailureReason(new TypeError("fetch failed", { cause: coded(code) }))).toMatch(
+    /date and time/,
+  );
+});
+
 test("anything else stays unexplained, also when an error causes itself", () => {
   const own = new Error("fictional");
   own.cause = own;

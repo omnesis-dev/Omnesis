@@ -163,6 +163,7 @@ export function CloudPairingRequest({
             ${t("access.pairingReq.revokedBefore")}
           </p>`
         }
+        ${request.companion && html`<p>${t("access.pairingReq.alsoCollects")}</p>`}
         <p class="cloud-pairing-question">${t("access.pairingReq.showCodeQuestion", { name: request.name })}</p>
         <${Code} code=${request.verificationCode} />
         ${

@@ -22,6 +22,7 @@ lines.on("line", (line) => {
   if (command === "garble") return send({ id: null, ok: false, error: { code: "INVALID_REQUEST", message: "No." } });
   if (command === "refuse") return send({ id, ok: false, error: { code: "NO", message: "Not now." } });
   if (command === "ask") send({ event: "interaction", interaction: { id: "q", kind: "compareCode", code: "12" } });
+  if (command === "stop") return send({ id, ok: true, result: { phase: "waiting", stopped: true, command, pid: process.pid } });
   send({ id, ok: true, result: { command, params, pid: process.pid } });
 });`;
 
@@ -65,6 +66,17 @@ it("replaces an idle helper before it runs out of requests", async () => {
   const second = await pid("status");
   expect(second).not.toBe(first);
   expect(await pid("status")).toBe(second);
+});
+
+it("tells the helper that replaces another that the owner stopped Omnesis", async () => {
+  const bridge = (lifecycle = new BridgeLifecycle(
+    { file: process.execPath, args: ["-e", helper] },
+    1,
+  ));
+  const first = (await bridge.request("stop")) as { pid: number };
+  const second = (await bridge.request("status")) as { pid: number };
+  expect(second).toMatchObject({ command: "stop", stopped: true });
+  expect(second.pid).not.toBe(first.pid);
 });
 
 it("does not wait for a request the helper could not read", async () => {

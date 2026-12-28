@@ -59,6 +59,7 @@ export class BridgeLifecycle implements Lifecycle {
   #folder: string | undefined;
   readonly #maxRequests: number;
   #sent = 0;
+  #ownerStopped = false;
   #closed = false;
 
   constructor(command: BridgeCommand = bridgeCommand(), maxRequests = MAX_HELPER_REQUESTS) {
@@ -75,8 +76,13 @@ export class BridgeLifecycle implements Lifecycle {
     // Only between operations: a helper remembers what the owner reviewed for the next request.
     if (command === "status" && this.#sent >= this.#maxRequests && this.#pending.size === 0) {
       void this.#stop();
+      // Only the helper knows that the owner stopped Omnesis, so the next one is told.
+      if (this.#ownerStopped) return this.#send("stop");
     }
-    return this.#send(command, params);
+    const answer = await this.#send(command, params);
+    if (typeof answer === "object" && answer !== null && "phase" in answer)
+      this.#ownerStopped = "stopped" in answer && answer.stopped === true;
+    return answer;
   }
 
   onInteraction(listener: (interaction: LifecycleInteraction) => void): () => void {

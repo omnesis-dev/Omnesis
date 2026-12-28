@@ -13,6 +13,7 @@ import {
   isSecureUrl,
   LifecycleError,
   lifecycleState,
+  needsPairingRepair,
   startsSetup,
   type Lifecycle,
   type LifecycleInteraction,
@@ -57,8 +58,8 @@ export class Session extends Model {
   #failure: string | undefined;
   /** The failure shown is that of a routine check, which the next one that works takes back. */
   #checkFailed = false;
-  /** The error the state reports is the answer to something the owner started. */
-  #refused = false;
+  /** The command of the owner that the error the state reports is the answer to. */
+  #refused: string | undefined;
   #interaction: LifecycleInteraction | undefined;
   #account: AccountProgress | undefined;
   #connected: AccountProgress | undefined;
@@ -177,12 +178,14 @@ export class Session extends Model {
     if (this.#running !== undefined) return;
     this.#failure = undefined;
     try {
-      this.#apply(await this.#run(name, params));
+      this.#apply(await this.#run(name, params), false, name);
       // The state behind a refused step takes the owner back to the page they started it from.
-      if (this.#refused) await this.#poll();
+      if (this.#refused !== undefined) await this.#poll();
     } catch (error) {
       const cancelled = error instanceof LifecycleError && error.code === "CANCELLED";
-      if (!cancelled) this.fail(error);
+      // What was done before it was cancelled may already have changed the page to show.
+      if (cancelled) await this.#poll();
+      else this.fail(error);
     }
   }
 
@@ -278,7 +281,7 @@ export class Session extends Model {
   }
 
   /** `polled` marks a routine check, as opposed to the outcome of something the owner did. */
-  #apply(value: unknown, polled = false): void {
+  #apply(value: unknown, polled = false, command = ""): void {
     if (this.disposed) return;
     const parsed = lifecycleState.safeParse(value);
     if (!parsed.success) {
@@ -296,11 +299,26 @@ export class Session extends Model {
     if (state.phase !== "error" && previous?.phase === "error") {
       // A sign-in that is still to be finished keeps the reason the last attempt ended, and so does
       // the page a refused step was started from.
-      const keeps = state.pendingSignIn || (polled && this.#refused && startsSetup(state));
+      // An Omnesis that did not stop goes on as if nothing had been asked, so that needs saying too.
+      const answered =
+        polled &&
+        this.#refused !== undefined &&
+        (startsSetup(state) || (state.phase === "ready" && this.#refused === "stop"));
+      const keeps = state.pendingSignIn || answered;
       if (!keeps) this.#failure = undefined;
       else if (previous.message) this.#failure ??= failureText(previous.message);
     }
-    this.#refused = state.phase === "error" && (!polled || this.#refused);
+    // Signing in again was refused: the page that offers it says why.
+    if (
+      this.#refused !== undefined &&
+      needsPairingRepair(state) &&
+      previous?.message &&
+      !needsPairingRepair(previous)
+    ) {
+      this.#failure ??= failureText(previous.message);
+    }
+    if (state.phase !== "error") this.#refused = undefined;
+    else if (!polled) this.#refused = command;
     if (!(polled && this.#outlasts(state))) this.#follow(state);
     this.changed();
   }

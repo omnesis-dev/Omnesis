@@ -26,7 +26,12 @@ data class GatewayPairingApprovalRequest(
     val rememberByDefault: Boolean = false,
     /** A Google account other than the one the gateway was connected with: never remembered here. */
     val otherGoogleAccount: Boolean = false,
+    /** The collector on the same computer, which the one approval lets in as well. */
+    val companion: GatewayPairingCompanion? = null,
 )
+
+@Serializable
+data class GatewayPairingCompanion(val kind: String, val name: String)
 
 /**
  * `GET /admin/cloud-pairing/requests`: the waiting devices, and whether approving one from this

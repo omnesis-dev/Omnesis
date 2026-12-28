@@ -149,8 +149,13 @@ export type {
   GoogleBrowserStartContext,
 } from "./google-browser-contract.js";
 
-export { pairAccountDevice } from "./account-device-pairing.js";
+export {
+  pairAccountDevice,
+  signInAccountDevice,
+  type PreparedAccountSignIn,
+} from "./account-device-pairing.js";
 export { GatewayRequestRefused } from "./device-pairing.js";
+export { DeviceSignInEnded } from "./sign-in-ended.js";
 export {
   authorizeAccountDesktop,
   listenForCompletion,

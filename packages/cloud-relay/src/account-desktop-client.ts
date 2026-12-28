@@ -12,6 +12,7 @@ import { readBoundedJson } from "./google-credentials.js";
 import { signInProofSchema } from "./device-enrollment.js";
 import { connectShortUrlSchema } from "./connect-short-url.js";
 import { brand, pageStyle } from "./relay-page.js";
+import { DeviceSignInEnded } from "./sign-in-ended.js";
 import type { AddressInfo } from "node:net";
 
 /** The loopback page can load nothing, so it carries the style, allowed by its hash alone. */
@@ -218,7 +219,8 @@ async function authorize(
     // sign-in runs for its lifetime from the moment it began here.
     const clockOffsetMs = operation.expiresAt * 1000 - (started + LIFETIME_MS);
     if (Math.abs(clockOffsetMs) > CLOCK_SKEW_MS)
-      throw new Error(
+      throw new DeviceSignInEnded(
+        "clock",
         `Invalid account sign-in expiry: the relay's clock and this computer's differ by ${Math.round(Math.abs(clockOffsetMs) / 1000)}s`,
       );
     const launch = new URL(operation.authorizeUrl);
@@ -252,7 +254,7 @@ async function authorize(
     for (;;) {
       signal.throwIfAborted();
       if (started + LIFETIME_MS <= Date.now())
-        throw new Error("Omnesis account sign-in expired; try again");
+        throw new DeviceSignInEnded("expired", "Omnesis account sign-in expired; try again");
       const completion = loopback?.completion();
       const result = z.union([approvedSchema, pendingSchema]).parse(
         await post("/_relay/v3/desktop/redeem", {

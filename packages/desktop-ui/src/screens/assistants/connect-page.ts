@@ -372,7 +372,7 @@ export class ConnectScreen extends Screen {
         this.#guide(
           guideFor(this.kind, { mcp, library, code: current.pairingCode }),
           mcp,
-          `The code works until ${this.app.formats.time(current.expiresAt)}.`,
+          `Keep this page open: the code works until ${this.app.formats.time(current.expiresAt)}, or until you leave it.`,
         ),
       ),
     ];

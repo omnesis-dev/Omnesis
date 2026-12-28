@@ -1165,6 +1165,7 @@ export class EnrollmentGateway {
       status: string;
       verificationCode: string;
       signIn?: string;
+      companion?: { kind: string; name: string };
       canTrustSignIn: boolean;
     }>
   > {

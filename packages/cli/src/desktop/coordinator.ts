@@ -72,7 +72,12 @@ import {
   type DesktopSessionTransport,
 } from "./coordinator-runtime.js";
 import type { DesktopRemovalPlan, DesktopRemovalResult } from "./removal.js";
-import type { DesktopProtocolContext, DesktopProtocolRequest } from "./protocol.js";
+import {
+  ProtocolFailure,
+  type DesktopProtocolContext,
+  type DesktopProtocolRequest,
+} from "./protocol.js";
+import type { PreparedAccountSignIn } from "@omnesis/cloud-relay";
 import type { DesktopProfile } from "./environment.js";
 import type {
   DesktopEnrollmentRole,
@@ -103,7 +108,9 @@ const APP_DEVICE_COLLECTOR_WAIT_MS = 10_000;
 /** The first and longest waits after an adoption pass the gateway refused or could not take. */
 const APP_DEVICE_FIRST_BACKOFF_MS = 30_000;
 const APP_DEVICE_MAX_BACKOFF_MS = 30 * 60_000;
-/** A home library the owner stopped from Settings. */
+/** Whether a command answered with the state of Omnesis here, not with an outcome of its own. */
+const isDesktopState = (result: DesktopCoordinatorResult): result is DesktopState =>
+  result !== null && "phase" in result && !("kind" in result);
 /** What an app that does not know `startFailure` shows. */
 const startFailureMessages: Readonly<Record<StartFailure, string>> = {
   damaged: "Your library's database is damaged. Restore a backup to use your library again.",
@@ -111,6 +118,7 @@ const startFailureMessages: Readonly<Record<StartFailure, string>> = {
   forbidden: "Omnesis is not allowed to save in your library's folder. Check its permissions.",
   full: "There is not enough free space to start your library. Free up some space.",
 };
+/** A library the owner stopped from Settings. */
 const desktopStoppedState = (install: DesktopInstall): DesktopState => ({
   phase: "waiting",
   mode: install.mode,
@@ -152,6 +160,8 @@ export class DesktopCoordinator {
   private wasReady = false;
   /** Whether this app session already started a background service it found not running. */
   private startTried = false;
+  /** The background service was stopped because the library it collects for is not encrypted. */
+  private stoppedUnprotected = false;
   /**
    * Opening the app starts a background service that is not running: once per app session, so one
    * the owner stopped is started again by opening Omnesis, never by a later status check.
@@ -266,6 +276,17 @@ export class DesktopCoordinator {
     context: DesktopProtocolContext,
   ): Promise<DesktopCoordinatorResult>;
   async handle(
+    request: DesktopProtocolRequest,
+    context: DesktopProtocolContext,
+  ): Promise<DesktopCoordinatorResult> {
+    const result = await this.perform(request, context);
+    // Whatever keeps an installed library from opening, the app still knows which one it is.
+    return isDesktopState(result) && result.mode !== undefined
+      ? { ...result, installationId: this.profile.instance }
+      : result;
+  }
+
+  private async perform(
     request: DesktopProtocolRequest,
     context: DesktopProtocolContext,
   ): Promise<DesktopCoordinatorResult> {
@@ -405,8 +426,6 @@ export class DesktopCoordinator {
       if (
         context.signal.aborted ||
         request.command === "restartCollector" ||
-        // The app reports a failed change in Settings; the library stays usable as it was.
-        request.command === "setCollecting" ||
         request.command === "remove" ||
         request.command === "removePreview" ||
         request.command.startsWith("fresh") ||
@@ -415,6 +434,13 @@ export class DesktopCoordinator {
         request.command.startsWith("update")
       )
         throw error;
+      // Declining a question, such as whether two codes match, is the owner's answer and no failure.
+      if (error instanceof ProtocolFailure && error.code === "CANCELLED") throw error;
+      if (request.command === "setCollecting") {
+        // The app reports a failed change where it was asked for; the library stays usable as it was.
+        const reason = desktopFailureReason(error);
+        throw reason === undefined ? error : new ProtocolFailure("EXPLAINED", reason);
+      }
       const protectionFailure = desktopStorageProtectionFailure(error);
       if (protectionFailure) return protectionFailure;
       if (error instanceof SecretStoreUnavailableError && desktopPlatform.secretRecovery)
@@ -544,7 +570,6 @@ export class DesktopCoordinator {
       this.wasReady = true;
       return {
         phase: "ready",
-        installationId: this.profile.instance,
         mode: "home",
         encrypted: true,
         collecting: true,
@@ -738,6 +763,7 @@ export class DesktopCoordinator {
     collect: boolean | undefined,
   ): Promise<DesktopState> {
     let selectedHome: DesktopGatewayChoice | undefined;
+    let signIn: PreparedAccountSignIn | undefined;
     if (!install) {
       this.homeChoice = undefined;
       const homes = await this.deps
@@ -752,7 +778,7 @@ export class DesktopCoordinator {
           log.warn(
             `Finding the account's libraries failed: ${error instanceof Error ? error.message : String(error)}`,
           );
-          throw new DesktopAccountFailure(undefined);
+          throw new DesktopAccountFailure(undefined, desktopFailureReason(error));
         });
       ui.finish();
       if (homes.kind === "no-home") {
@@ -771,6 +797,7 @@ export class DesktopCoordinator {
           message: "That library is offline. Wake the computer that keeps it and sign in again.",
         };
       selectedHome = selected;
+      signIn = homes.signIn;
       install = await this.deps.prepareInstall(this.profile, {
         mode: "joined",
         totalMemoryBytes: this.deps.memoryBytes(),
@@ -785,7 +812,14 @@ export class DesktopCoordinator {
     if (!interactive && collect !== undefined && desktopInstallCollects(install) !== collect)
       install = await this.deps.setCollecting(this.profile, collect, context.signal);
     if (!interactive)
-      interactive = await this.enroll("interactive", relayUrl, ui, context, selectedHome);
+      interactive = await this.enrollInteractive(
+        relayUrl,
+        ui,
+        context,
+        desktopInstallCollects(install) && !(await this.savedPair("collector")),
+        selectedHome,
+        signIn,
+      );
     if (desktopInstallCollects(install))
       await this.pairCollector(interactive, relayUrl, ui, context);
     else await this.persist("interactive", interactive, context.signal);
@@ -892,30 +926,35 @@ export class DesktopCoordinator {
     return readDesktopRolePair(this.profile, role, this.deps);
   }
 
-  private async enroll(
-    role: DesktopEnrollmentRole,
+  /**
+   * Pairs the app, and with `collect` this Mac's collector in the same sign-in and approval. A
+   * library too old for that pairs only the app, and `pairCollector` then signs the collector in.
+   */
+  private async enrollInteractive(
     relayUrl: string,
     ui: DesktopEnrollmentUI,
     context: DesktopProtocolContext,
+    collect: boolean,
     selectedHome?: DesktopGatewayChoice,
+    signIn?: PreparedAccountSignIn,
   ): Promise<DesktopPairing> {
-    const pairing = await this.deps.enroll({
-      role,
+    const keyFile = (name: string) => join(this.profile.configDir, "cloud-relay", `${name}.key`);
+    const { companion, ...pairing } = await this.deps.enroll({
+      role: "interactive",
       selectedHome,
+      ...(signIn ? { signIn } : {}),
+      ...(collect ? { collector: { deviceKeyFile: keyFile("collector") } } : {}),
       relayUrl,
       name: this.deps.name(),
-      deviceKeyFile: join(
-        this.profile.configDir,
-        "cloud-relay",
-        `${role === "interactive" ? "cli" : "collector"}.key`,
-      ),
+      deviceKeyFile: keyFile("cli"),
       signal: context.signal,
       deviceKeySecretOptions: desktopSecretOptions(this.profile),
       deviceKeyPublication: (work) => this.deps.publish(this.profile, context.signal, work),
       ui,
       onEvent: () => {},
     });
-    await this.persist(role, pairing, context.signal);
+    await this.persist("interactive", pairing, context.signal);
+    if (companion) await this.persist("collector", companion, context.signal);
     return pairing;
   }
 
@@ -1004,6 +1043,8 @@ export class DesktopCoordinator {
     if (protection !== "encrypted") {
       await this.closeTransport();
       await this.deps.stopDaemon(this.profile, signal);
+      this.startTried = true;
+      this.stoppedUnprotected = true;
       return {
         phase: "error",
         mode: "joined",
@@ -1017,12 +1058,16 @@ export class DesktopCoordinator {
             : "The computer that keeps your library couldn't confirm its storage is encrypted. Update Omnesis on that computer, then try again.",
       };
     }
+    if (this.stoppedUnprotected) {
+      // Its owner encrypted that library since, so the next check may start collecting for it.
+      this.stoppedUnprotected = false;
+      this.startTried = false;
+    }
     const removed = await this.currentLifecycleBlock();
     if (removed) return { ...removed, ...(pairing.homeName ? { homeName: pairing.homeName } : {}) };
     signal.throwIfAborted();
     return {
       phase: "ready",
-      installationId: this.profile.instance,
       mode: "joined",
       ...(nearby ? { nearby } : {}),
       ...(pairing.homeName ? { homeName: pairing.homeName } : {}),

@@ -204,6 +204,18 @@ describe("a new device", () => {
     expect(decisions().map(({ body }) => body)).toEqual([{ requestId: "r1", approve: true }]);
   });
 
+  it("says when the computer brings its collector, and does not approve one it did not show", async () => {
+    expect(ui.find("device-also-collects")).toBeUndefined();
+    devices({ ...device, companion: { kind: "collector", name: "Studio" } });
+    await ui.act("device-request-approve");
+    expect(decisions()).toHaveLength(0);
+    expect(ui.get("device-also-collects").props.text).toBe(
+      "Approving also lets it collect sources from that computer.",
+    );
+    await ui.act("device-request-approve");
+    expect(decisions()).toHaveLength(1);
+  });
+
   it("does not approve a device that signed in differently than it was shown", async () => {
     devices({ ...device, otherGoogleAccount: true });
     await ui.act("device-request-approve");

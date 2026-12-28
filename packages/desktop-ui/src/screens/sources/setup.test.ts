@@ -361,6 +361,14 @@ describe("a source on a computer", () => {
     expect(ui.find("source-setup-continue")).toBeDefined();
   });
 
+  it("offers to collect on a computer that so far only uses the library", async () => {
+    ({ app, ui } = await openTestApp({ ...collectingState, mode: "joined", collecting: false }));
+    showAddSource(app, "reminders");
+    await ui.settle();
+    await ui.act("source-setup-start-collecting");
+    expect(ui.get("collecting-off")).toBeDefined();
+  });
+
   it("goes on soon after the computer that can collect it comes on", async () => {
     library.kinds = [kind("reminders", "Reminders")];
     library.devices = [{ ...computer(HERE, "Desk"), online: false }];

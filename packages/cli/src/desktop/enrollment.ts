@@ -5,11 +5,16 @@ import {
   authorizeAccountDesktop,
   pairAccountDevice,
   readOrCreateDeviceKey,
+  type PreparedAccountSignIn,
 } from "@omnesis/cloud-relay";
 import { desktopAppDeviceName } from "./app-device.js";
 
 /** The longest device name that signing in with an account accepts. */
 const MAX_DEVICE_NAME = 80;
+
+/** The app leaves the plain name to the collector, which other devices show by its sources. */
+export const desktopInteractiveName = (computer: string): string =>
+  desktopAppDeviceName(computer).slice(0, MAX_DEVICE_NAME);
 
 export type DesktopEnrollmentRole = "interactive" | "collector";
 type PairOptions = Parameters<typeof pairAccountDevice>[0];
@@ -33,8 +38,10 @@ export interface DesktopEnrollmentEvent {
 }
 
 /**
- * Interactive and collection authority stay in distinct existing device grants. The caller
- * persists each returned role independently so a cancelled second enrollment can resume.
+ * Interactive and collection authority stay in distinct device grants. With `collector` one
+ * sign-in and one approval ask for both, and the collector's grant comes back as `companion`; a
+ * library that cannot do that returns only the first. The caller persists each role on its own, so
+ * a collector still missing can sign in later.
  */
 export async function enrollDesktopRole(
   options: {
@@ -45,6 +52,9 @@ export async function enrollDesktopRole(
     /** This computer's name. */
     name: string;
     deviceKeyFile: string;
+    /** The sign-in that found the library, when it was made for this device. */
+    signIn?: PreparedAccountSignIn;
+    collector?: { deviceKeyFile: string };
     deviceKeySecretOptions?: PairOptions["deviceKeySecretOptions"];
     deviceKeyPublication?<T>(work: () => Promise<T>): Promise<T>;
     signal: AbortSignal;
@@ -72,11 +82,16 @@ export async function enrollDesktopRole(
           ? {}
           : { expectedGateway: options.expectedGateway }),
         relayUrl: options.relayUrl,
-        // The app leaves the plain name to the collector, which other devices show by its sources.
-        name:
-          options.role === "interactive"
-            ? desktopAppDeviceName(options.name).slice(0, MAX_DEVICE_NAME)
-            : options.name,
+        name: options.role === "interactive" ? desktopInteractiveName(options.name) : options.name,
+        ...(options.signIn ? { signIn: options.signIn } : {}),
+        ...(options.collector
+          ? {
+              collector: {
+                name: options.name.slice(0, MAX_DEVICE_NAME),
+                deviceKeyFile: options.collector.deviceKeyFile,
+              },
+            }
+          : {}),
         deviceKeyFile: options.deviceKeyFile,
         deviceKeySecretOptions: options.deviceKeySecretOptions,
         signal,
@@ -119,10 +134,10 @@ export async function enrollDesktopRole(
               );
             },
           }),
-        readDeviceKey: (path, secretOptions) =>
+        readDeviceKey: (...key) =>
           options.deviceKeyPublication
-            ? options.deviceKeyPublication(() => readOrCreateDeviceKey(path, secretOptions))
-            : readOrCreateDeviceKey(path, secretOptions),
+            ? options.deviceKeyPublication(() => readOrCreateDeviceKey(...key))
+            : readOrCreateDeviceKey(...key),
       },
     );
     signal.throwIfAborted();

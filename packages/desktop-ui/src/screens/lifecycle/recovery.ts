@@ -6,7 +6,7 @@ import { z } from "zod";
 import { failureText } from "../../app/failures.js";
 import { readRecoveryFile, savePrivateFile } from "../../app/files.js";
 import { Screen } from "../../app/navigator.js";
-import { ui, type UiNode } from "../../runtime/element.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
 
 const recoveryStatus = z.looseObject({
@@ -93,7 +93,7 @@ export class RecoveryScreen extends Screen {
     );
   }
 
-  #content(): UiNode[] {
+  #content(): Children {
     if (this.#imported) return [this.#restored(this.#imported)];
     if (this.#importing) return this.#import();
     if (this.#saved) {
@@ -164,7 +164,7 @@ export class RecoveryScreen extends Screen {
     ];
   }
 
-  #create(draft: Draft, replacing: boolean): UiNode[] {
+  #create(draft: Draft, replacing: boolean): Children {
     const { session } = this.#app;
     const step = (ready: boolean) =>
       ({ status: { kind: ready ? "ready" : "attention" }, statusLeads: true }) as const;
@@ -229,6 +229,12 @@ export class RecoveryScreen extends Screen {
           },
         }),
       ),
+      (draft.fileSaved || draft.codeSaved) &&
+        ui.text({
+          name: "recovery-unconfirmed",
+          tone: "secondary",
+          text: "What you saved works only once you confirm. If you leave this page first, delete those files.",
+        }),
       ui.stack(
         { direction: "horizontal", justify: replacing ? "fill" : "end" },
         replacing &&

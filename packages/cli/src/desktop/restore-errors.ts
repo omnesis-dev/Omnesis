@@ -11,6 +11,8 @@ const messages = {
     "Before making a recovery copy, open Models settings and save the existing model connection key using its protected credential field. Then preview the backup again.",
   RESTORE_CLEANUP_PENDING:
     "Some temporary restore data remains. Choose Erase local data again to finish removal. Its protection key has been kept.",
+  RESTORE_FOLDER_REFUSED:
+    "Omnesis is not allowed to save files in its own folder. Check the folder's permissions, then try again.",
   RESTORE_BUSY: "Cancel the active backup restore before removing or changing this library.",
   RESTORE_PREPARE_REQUIRED: desktopText(
     "Unlock this Mac's Keychain and prepare its managed library before importing a backup.",

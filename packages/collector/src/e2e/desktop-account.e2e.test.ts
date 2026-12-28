@@ -412,8 +412,10 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
     });
     await installDesktopAccountBridge(joined, {});
     const gateway = sourceGateway;
-    let comparisons = 0;
+    let comparisons = 0,
+      signIns = 0;
     const signIn = followAccountPages(async (url) => {
+      signIns++;
       expect(new URL(url).origin).toBe(world.relayOrigin);
       await signInOnThisMachine(owner, url);
     });
@@ -453,7 +455,8 @@ describe.skipIf(!nonce)("actual desktop account onboarding and owned collection"
       mode: "joined",
       encrypted: true,
     });
-    expect(comparisons).toBe(2);
+    // This gateway takes the app and its collector with one sign-in and one approval.
+    expect({ signIns, comparisons }).toEqual({ signIns: 1, comparisons: 1 });
     const connection = state.connection as { deviceId: string; collectorDeviceId: string };
     expect(connection.collectorDeviceId).not.toBe(connection.deviceId);
     expect(await joinedRequest(joined, "/whoami")).toMatchObject({ deviceId: connection.deviceId });

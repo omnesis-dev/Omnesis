@@ -3,19 +3,20 @@
 
 import { ChildProcess } from "node:child_process";
 import { PassThrough } from "node:stream";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { GatewayLockHeldError, ManagedDesktopNearbyCleanupError } from "@omnesis/core";
-import { GatewayRequestRefused } from "@omnesis/cloud-relay";
+import { DeviceSignInEnded, GatewayRequestRefused } from "@omnesis/cloud-relay";
 import { describe, expect, test, vi } from "vitest";
 import { DesktopNearbyHints } from "./nearby-hints.js";
 import { DesktopCoordinator, type DesktopStateCommand } from "./coordinator.js";
 import { desktopStorageAdmission } from "./desktop-state.js";
-import { DesktopInteractionBroker } from "./protocol.js";
+import { DesktopInteractionBroker, ProtocolFailure } from "./protocol.js";
 import { desktopProfile } from "./environment.js";
 import { DesktopSignupClosed } from "./account-connect.js";
 import type { DesktopRetirement } from "./retirement.js";
 import type { DesktopInstall } from "./bootstrap.js";
 import type { DesktopPairing } from "./enrollment.js";
+import type { PreparedAccountSignIn } from "@omnesis/cloud-relay";
 
 type Dependencies = NonNullable<ConstructorParameters<typeof DesktopCoordinator>[1]>;
 const origin = "https://library.example.test";
@@ -627,6 +628,37 @@ test("joining encrypts separate roles before starting collector and verifies int
   expect(f.deps.verifyTransport).toHaveBeenCalledTimes(2);
 });
 
+test("a library that takes both permissions at once is joined with one sign-in", async () => {
+  const f = fixture();
+  const signIn = { name: "fictional sign-in" } as unknown as PreparedAccountSignIn;
+  f.deps.discover.mockResolvedValue({
+    kind: "homes",
+    homes: [
+      { gatewayId: "00000000-0000-4000-8000-000000000003", publicOrigin: origin, online: true },
+    ],
+    signIn,
+  });
+  f.deps.enroll.mockResolvedValue({ ...pairing("cli"), companion: pairing("collector") });
+  expect(await f.run("connect", { intent: "existing", collect: true })).toMatchObject({
+    phase: "ready",
+    collecting: true,
+    connection: { collectorDeviceId: pairing("collector").deviceId },
+  });
+  expect(f.deps.enroll).toHaveBeenCalledOnce();
+  expect(f.deps.enroll.mock.calls[0]![0]).toMatchObject({
+    role: "interactive",
+    signIn,
+    collector: { deviceKeyFile: join(f.profile.configDir, "cloud-relay", "collector.key") },
+  });
+  expect(f.tokens.get(join(f.profile.configDir, "collector-token"))).toBe(
+    pairing("collector").token,
+  );
+  // Each role keeps its own credential, and neither file holds the other's.
+  const saved = f.deps.savePair.mock.calls.map(([path, value]) => [basename(path), value]);
+  expect(saved).toContainEqual(["cli-device.json", pairing("cli")]);
+  expect(saved).toContainEqual(["collector-device.json", pairing("collector")]);
+});
+
 test("joining only to use the library pairs the app alone and keeps the background service", async () => {
   const f = fixture();
   f.deps.discover.mockResolvedValue({
@@ -641,6 +673,7 @@ test("joining only to use the library pairs the app alone and keeps the backgrou
   expect(state.connection?.collectorDeviceId).toBeUndefined();
   expect(f.deps.prepareInstall.mock.calls[0]![1]).toMatchObject({ mode: "joined", collect: false });
   expect(f.deps.enroll.mock.calls.map(([options]) => options.role)).toEqual(["interactive"]);
+  expect(f.deps.enroll.mock.calls[0]![0]).not.toHaveProperty("collector");
   expect(f.tokens.has(join(f.profile.configDir, "collector-token"))).toBe(false);
   // The service stays up without a collector, for what the app routes through it.
   expect(f.deps.startDaemon).toHaveBeenCalledOnce();
@@ -938,6 +971,7 @@ test("a home library the owner stopped stays stopped until they start it", async
     mode: "home",
     collecting: true,
     stopped: true,
+    installationId: f.profile.instance,
     message: "Omnesis is stopped on this Mac.",
   });
   f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
@@ -1075,15 +1109,21 @@ test("confirmed removal closes only the session proxy before backend retirement 
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
 });
 
-test("status honors retirement before reading absent data and never auto-resumes a kept library", async () => {
-  const f = fixture();
+test("status honors retirement, says whose library it was, and never auto-resumes a kept one", async () => {
+  const f = fixture("joined");
   f.setRetirement(retired(f.profile));
   expect(await f.run("status")).toMatchObject({
     phase: "waiting",
+    mode: "joined",
+    installationId: f.profile.instance,
     retired: true,
     retirement: { mode: "keep-data", phase: "complete" },
   });
-  expect(f.deps.readInstall).not.toHaveBeenCalled();
+  // What an erase left may not be readable any more.
+  f.deps.readInstall.mockRejectedValue(new Error("fictional unreadable record"));
+  const unreadable = await f.run("status");
+  expect(unreadable).toMatchObject({ phase: "waiting", retired: true });
+  expect(unreadable).not.toHaveProperty("mode");
   expect(f.deps.resumeRetirement).not.toHaveBeenCalled();
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
 });
@@ -1914,4 +1954,57 @@ describe("choosing a library before preparing this Mac", () => {
     expect(f.deps.prepareInstall).not.toHaveBeenCalled();
     expect(f.deps.enroll).not.toHaveBeenCalled();
   });
+});
+
+test("declining a question of the sign-in is no failure", async () => {
+  const f = fixture();
+  f.deps.enroll.mockRejectedValue(new ProtocolFailure("CANCELLED", "The operation was cancelled."));
+  f.deps.discover.mockResolvedValue({
+    kind: "homes",
+    homes: [
+      { gatewayId: "00000000-0000-4000-8000-000000000003", publicOrigin: origin, online: true },
+    ],
+  });
+  await expect(f.run("connect", { intent: "existing" })).rejects.toMatchObject({
+    code: "CANCELLED",
+  });
+});
+
+test.each([
+  ["expired", "took too long"],
+  ["denied", "declined on another device"],
+  ["clock", "date and time"],
+] as const)("a sign-in that ended (%s) is not blamed on the internet", async (reason, words) => {
+  const f = fixture();
+  f.deps.discover.mockRejectedValue(new DeviceSignInEnded(reason, "fictional"));
+  expect(await f.run("connect", { intent: "existing" })).toMatchObject({
+    phase: "error",
+    message: expect.stringContaining(words),
+  });
+});
+
+test("a refused change of collecting says why when the owner can do something about it", async () => {
+  const f = fixture("joined", { collect: false });
+  f.save("cli");
+  f.deps.enroll.mockRejectedValue(new DeviceSignInEnded("denied", "fictional"));
+  await expect(f.run("setCollecting", { collect: true })).rejects.toMatchObject({
+    code: "EXPLAINED",
+    message: expect.stringContaining("declined"),
+  });
+});
+
+test("collecting starts again once the library elsewhere is encrypted, not before", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.remoteProtection.mockResolvedValue("unprotected");
+  expect(await f.run("status")).toMatchObject({ phase: "error", encrypted: false });
+  f.deps.daemonListening.mockResolvedValue(false);
+  await f.run("status");
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+  f.deps.remoteProtection.mockResolvedValue("encrypted");
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  await f.run("status");
+  await f.run("status");
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
 });

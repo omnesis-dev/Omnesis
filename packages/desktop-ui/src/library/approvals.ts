@@ -41,6 +41,8 @@ const deviceRequest = z.looseObject({
   rememberByDefault: z.boolean().nullish(),
   otherGoogleAccount: z.boolean().nullish(),
   revokedDevice: z.boolean().nullish(),
+  /** The collector on the same computer, which the one approval lets in as well. */
+  companion: z.looseObject({ kind: z.string(), name: z.string() }).nullish(),
 });
 const joinRequest = z.looseObject({
   id: z.string(),
@@ -523,7 +525,8 @@ const sameDevice = (now: DeviceRequest, shown: DeviceRequest): boolean =>
       "canTrustSignIn",
       "revokedDevice",
     ] as const
-  ).every((field) => (now[field] ?? undefined) === (shown[field] ?? undefined));
+  ).every((field) => (now[field] ?? undefined) === (shown[field] ?? undefined)) &&
+  now.companion?.name === shown.companion?.name;
 
 /** A request under the key it waits by. */
 export function item<K extends WaitingKind>(
