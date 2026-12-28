@@ -119,6 +119,7 @@ export function waitingGroup(app: App, about: RequestsAbout): Children {
   const devices = about === "assistants" ? [] : waiting.filter(isDevice);
   if (listed.length + devices.length === 0) return undefined;
   return [
+    notificationsOff(app),
     listed.length > 0 &&
       ui.group(
         { name: `waiting-${about}`, ...(about === "all" ? {} : { title: "Waiting for you" }) },
@@ -126,6 +127,21 @@ export function waitingGroup(app: App, about: RequestsAbout): Children {
       ),
     deviceCards(app, devices, (item) => openRequest(app, item)),
   ];
+}
+
+/** An owner who expects a notification would otherwise wait for one that never comes. */
+function notificationsOff(app: App): UiNode | undefined {
+  if (app.readiness.notifies !== false) return undefined;
+  return ui.statusCard({
+    name: "approval-notifications-off",
+    kind: "attention",
+    title: "Notifications are off for Omnesis, so requests only show here.",
+    actions: ui.button({
+      name: "approval-notifications-off-action",
+      title: "Turn On…",
+      onActivate: () => app.run(app.call("openSystemSettings", { page: "notifications" })),
+    }),
+  });
 }
 
 export const approvalsTitle = "Approvals waiting";

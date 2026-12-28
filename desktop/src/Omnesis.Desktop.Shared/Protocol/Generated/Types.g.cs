@@ -787,6 +787,8 @@ public sealed record ComputerState
     public bool? Portable { get; init; }
     /// <summary>Goes to sleep by itself while plugged in. Absent when the system does not say.</summary>
     public bool? Sleeps { get; init; }
+    /// <summary>Whether the system shows this application's notifications. Absent when it does not say.</summary>
+    public bool? Notifications { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<SystemSettingsPage>))]
@@ -796,6 +798,8 @@ public enum SystemSettingsPage
     Power,
     [JsonStringEnumMemberName("startup")]
     Startup,
+    [JsonStringEnumMemberName("notifications")]
+    Notifications,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AppCommand>))]

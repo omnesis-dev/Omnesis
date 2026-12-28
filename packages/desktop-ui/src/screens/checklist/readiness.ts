@@ -209,6 +209,11 @@ export class ChecklistReadiness extends Model implements Readiness {
     return this.#computer?.openAtLogin;
   }
 
+  /** Whether the system shows the application's notifications. Undefined until it says. */
+  get notifies(): boolean | undefined {
+    return this.#computer?.notifications;
+  }
+
   /** Reads what the system says about this computer again. */
   async refreshComputer(): Promise<void> {
     let read: ComputerState;

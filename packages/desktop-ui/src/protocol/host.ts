@@ -45,6 +45,10 @@ export const computerState = shape("ComputerState", {
     boolean,
     "Goes to sleep by itself while plugged in. Absent when the system does not say.",
   ),
+  notifications: optional(
+    boolean,
+    "Whether the system shows this application's notifications. Absent when it does not say.",
+  ),
 });
 export type ComputerState = ShapeOf<(typeof computerState)["fields"]>;
 
@@ -121,13 +125,13 @@ export const hostCalls = {
     result: null,
   }),
   readComputer: call({
-    doc: "Read the power and sign-in settings that decide whether Omnesis keeps running.",
+    doc: "Read the settings of the system that decide whether Omnesis keeps running and can reach its owner.",
     params: {},
     result: computerState,
   }),
   openSystemSettings: call({
-    doc: "Open the system's own settings at the page for power and sleep, or for apps at sign-in.",
-    params: { page: required(oneOf("SystemSettingsPage", "power", "startup")) },
+    doc: "Open the system's own settings at the page for power and sleep, for apps at sign-in, or for notifications.",
+    params: { page: required(oneOf("SystemSettingsPage", "power", "startup", "notifications")) },
     result: null,
   }),
   startRecording: call({ doc: "Record from the microphone.", params: {}, result: null }),

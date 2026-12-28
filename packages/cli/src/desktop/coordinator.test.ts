@@ -195,7 +195,7 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       return { encrypted: true };
     }),
     daemonListening: vi.fn(async () => true),
-    libraryStartFailure: vi.fn<DesktopCoordinatorDependencies["libraryStartFailure"]>(
+    libraryStartFailure: vi.fn<NonNullable<Dependencies["libraryStartFailure"]>>(
       async () => undefined,
     ),
     stopDaemon: vi.fn(async () => true),

@@ -139,6 +139,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
         OpenAtLogin = File.Exists(AutostartFile),
         Portable = Power.HasBattery(),
         Sleeps = Power.SleepsPluggedIn(),
+        Notifications = Notices.Shown(),
     });
 
     public Task OpenSystemSettings(OpenSystemSettingsParams parameters)
@@ -148,6 +149,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
             SystemSettingsPage.Power => [("gnome-control-center", ["power"])],
             // Ubuntu has a list of what starts at sign-in; GNOME itself only shows each application.
             SystemSettingsPage.Startup => [("gnome-session-properties", []), ("gnome-control-center", ["applications", Program.AppId])],
+            SystemSettingsPage.Notifications => [("gnome-control-center", ["notifications"])],
         };
         foreach ((string program, string[] arguments) in programs)
         {

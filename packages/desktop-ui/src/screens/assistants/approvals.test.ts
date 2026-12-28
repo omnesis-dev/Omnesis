@@ -66,6 +66,23 @@ const devices = (...items: object[]): void =>
   void library.on("GET", "/admin/cloud-pairing/requests", { items });
 
 describe("requests as they arrive", () => {
+  it("says that notifications are off beside a request, and leads to the system's page", async () => {
+    answers(answer);
+    await open();
+    expect(ui.find("approval-notifications-off")).toBeUndefined();
+    ui.results.set("readComputer", { notifications: false });
+    await app.readiness.refreshComputer();
+    await ui.settle();
+    await ui.act("approval-notifications-off-action");
+    expect(ui.calls).toContainEqual({
+      method: "openSystemSettings",
+      params: { page: "notifications" },
+    });
+    answers();
+    await arrive("answers");
+    expect(ui.find("approval-notifications-off")).toBeUndefined();
+  });
+
   it("shows a request once the library says it arrived, and drops it once decided elsewhere", async () => {
     await open();
     expect(ui.find("approvals-none")).toBeDefined();
