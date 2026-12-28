@@ -81,7 +81,10 @@ struct SourceSetupView: View {
                     step
                 }
                 ForEach(Array(flow.notices.enumerated()), id: \.offset) { _, notice in
-                    DesktopStatusCard(kind: .off, title: notice.title, message: notice.detail)
+                    DesktopStatusCard(
+                        kind: .off, title: DesktopSourceHealth.safeText(notice.title),
+                        message: notice.detail.map(DesktopSourceHealth.safeText)
+                    )
                 }
                 if flow.error != nil, !flow.complete { failure }
                 if flow.needsDescriptorReview {
@@ -240,7 +243,8 @@ struct SourceSetupView: View {
             DesktopStatusCard(kind: flow.wasCancelled ? .off : .failed, title: recovery.title, message: nil)
                 .accessibilityIdentifier(flow.wasCancelled ? "source-auth-cancelled" : "source-auth-attention")
                 .accessibilityLabel(recovery.title)
-            Text(flow.error ?? "").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+            Text(DesktopSourceHealth.safeText(flow.error ?? ""))
+                .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("source-setup-error")
             HStack(spacing: DesktopDesignTokens.Space.medium) {
@@ -420,9 +424,10 @@ struct SourceSignInStep: View {
         let helps = !elsewhere && openedAt != nil && (catches || flow.hasAnotherWay)
         let listed = elsewhere || (helps && showingWays)
         SourceFieldGroup {
-            Text(challenge.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+            Text(DesktopSourceHealth.safeText(challenge.title)).font(DesktopDesignTokens.Typography.body.weight(.semibold))
             if let instructions = challenge.instructions {
-                Text(.init(instructions)).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                Text(.init(DesktopSourceHealth.safeText(instructions)))
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if elsewhere {
@@ -544,9 +549,10 @@ struct SourceSignInStep: View {
     @ViewBuilder private func otherChallengeView(_ pending: AuthSnapshot.Pending) -> some View {
         let challenge = pending.challenge
         SourceFieldGroup {
-            Text(challenge.title).font(DesktopDesignTokens.Typography.body.weight(.semibold))
+            Text(DesktopSourceHealth.safeText(challenge.title)).font(DesktopDesignTokens.Typography.body.weight(.semibold))
             if let instructions = challenge.instructions {
-                Text(.init(instructions)).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                Text(.init(DesktopSourceHealth.safeText(instructions)))
+                    .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let data = challenge.data { QRCodeView(payload: data) }
@@ -588,7 +594,8 @@ struct SourceSignInStep: View {
         if auth.authUrl != nil || auth.qrData != nil || flow.descriptor.acceptsAuthCode == true {
             SourceFieldGroup {
                 if let message = auth.message {
-                    Text(message).font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
+                    Text(DesktopSourceHealth.safeText(message))
+                        .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                 }
                 if let data = auth.qrData { QRCodeView(payload: data) }
                 if flow.descriptor.acceptsAuthCode == true {

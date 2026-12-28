@@ -6,6 +6,7 @@ import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { companionGuide } from "./guide.js";
 import { paramShape, settingShape, sourceField } from "./fields.js";
+import { spokenError } from "./health.js";
 import {
   accountLabel,
   deviceInSentence,
@@ -86,8 +87,8 @@ export class SourceSetupScreen extends Screen {
         ui.statusCard({
           key: `notice-${index}`,
           kind: "info",
-          title: notice.title,
-          message: notice.detail ?? undefined,
+          title: spokenError(notice.title),
+          message: notice.detail ? spokenError(notice.detail) : undefined,
         }),
       ),
     );
