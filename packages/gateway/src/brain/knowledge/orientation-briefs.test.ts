@@ -505,6 +505,20 @@ describe("historical context and original selection", () => {
       show([update, { ...rule, text: "Copper permits are for the musicians." }], ask).earlier,
     ).toBeUndefined();
   });
+  it.each([
+    ["morning", "evening"],
+    ["afternoon", "morning"],
+    ["matin", "soir"],
+    ["mattina", "pomeriggio"],
+    ["manhã", "tarde"],
+  ])("does not carry a %s workshop rule over to the %s session", (prior, session) => {
+    const visit = dated("The " + session + " windmill workshop meets outside.", "class");
+    const question = "Does the " + session + " windmill workshop accept vouchers?";
+    const permit = (slot: string) =>
+      dated("The " + slot + " windmill workshop accepts vouchers.", "old", true);
+    expect(show([visit, permit(prior)], question).earlier).toBeUndefined();
+    expect(show([visit, permit(session)], question).earlier?.[2]).toBe(permit(session).text);
+  });
   it("selects the requested attribute on a shared subject even without a new keyword for the current record", () => {
     const current = dated("The windmill workshop starts at noon outside.", "time");
     const ink = dated("The windmill workshop stores brushes in the porcelain cup.", "tools", true);

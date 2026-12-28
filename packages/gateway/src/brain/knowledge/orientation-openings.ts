@@ -112,6 +112,19 @@ function namesDisagree(a: Set<string>, b: Set<string>) {
   );
 }
 
+// Veto conflicting session labels. A label is never positive evidence.
+// Ambiguous relative dates already have a separate check below.
+const periods = [
+  /(?<!\p{L})(?:morning|matin|matinée|vormittag|mattina|manhã|ochtend)(?!\p{L})/iu,
+  /(?<!\p{L})(?:afternoon|après[- ]midi|nachmittag|pomeriggio|tarde|middag)(?!\p{L})/iu,
+  /(?<!\p{L})(?:evening|soir|soirée|abend|sera|noite|noche|avond)(?!\p{L})/iu,
+];
+function sessionPeriods(text: string) {
+  return periods
+    .map((pattern, i) => (pattern.test(text) ? 1 << i : 0))
+    .reduce((bits, period) => bits | period, 0);
+}
+
 // Do not volunteer a date, room number or past occurrence as a bridge
 // to the current event. These are negative signals only. Requiring the
 // same labels cannot establish that two events are identical.
@@ -298,6 +311,8 @@ export function earlierContext(
   const addsDetail = requestedDetail(rows, chosen, query, question);
   const requested = qualifiers(question);
   const labels = new Map(chosen.map((r) => [r, qualifiers(r.entry.text)]));
+  const slots = new Map(chosen.map((r) => [r, sessionPeriods(r.entry.text)]));
+  const askedPeriod = sessionPeriods(question);
   const named = new Map(chosen.map((r) => [r, names(r.entry.text)]));
   const references = codes(query);
   const displayed = new Set(chosen.map((r) => r.entry.text));
@@ -313,6 +328,8 @@ export function earlierContext(
         common(references, prior.surface) !== references.size
       )
         return [];
+      const period = sessionPeriods(prior.entry.text);
+      if (period && askedPeriod && !(period & askedPeriod)) return [];
       const event = pastOccurrence(prior, query);
       const unfamiliar = [...qualifiers(prior.entry.text)].filter((k) => !requested.has(k));
       const oldCodes = codes(prior.surface);
@@ -321,6 +338,8 @@ export function earlierContext(
         if (!source(recent) || source(recent) === source(prior)) return [];
         const same = recent.entry.kind === "update" && recent.entry.refs.includes(page);
         if (!same && recent.entry.kind !== "scheduled") return [];
+        const currentPeriod = slots.get(recent)!;
+        if (currentPeriod && period && !(currentPeriod & period)) return [];
         let context = !event && !unfamiliar.some((k) => !labels.get(recent)?.has(k));
         const newerCodes = codes(recent.surface);
         if (disagree(oldCodes, newerCodes)) return [];

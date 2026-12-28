@@ -146,6 +146,9 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
                   sourceId,
                   revision: proof.revision,
                   ...(proof.explicitFollowUp ? { explicitFollowUp: true } : {}),
+                  ...(proof.projectionTasks !== undefined
+                    ? { projectionTasks: proof.projectionTasks }
+                    : {}),
                 },
                 current: proof.current,
                 // An explicit fetch after opt-out can satisfy a prior

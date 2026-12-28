@@ -103,6 +103,7 @@ export interface CitationSourceRead {
   sourceId: string;
   revision?: string;
   explicitFollowUp?: true;
+  projectionTasks?: boolean;
 }
 
 export interface SearchPort {
@@ -139,6 +140,8 @@ export interface DocumentPortResult {
     version: string;
     /** Optional source version for avoiding a repeated read. Never grants a citation. */
     sourceRevision?: string;
+    /** Host-only Tasks visibility when an owner read a maintained document. */
+    projectionTasks?: boolean;
     /** Server-bound qualified page authority, usable only after a complete page read. */
     fullPageAuthorityVersion?: string;
     /** Host-only digests of current statements explicitly qualified in a focused read. */

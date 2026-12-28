@@ -37,6 +37,7 @@ import { listDocumentSourceIds } from "../indexer/indexable-documents.js";
 import { taskDocumentHidden } from "../lab/document-policy.js";
 import { labFeatureEnabled } from "../lab/store.js";
 import { readSourceEvidenceAuthority } from "../sources/evidence-authority.js";
+import { isKnowledgeDocumentReadable } from "../brain/knowledge/retrieval-fence.js";
 import { readFreshKnowledgeProjection } from "../brain/knowledge/projection-read.js";
 import {
   focusKnowledgeDocumentContext,
@@ -166,7 +167,15 @@ function citationSourcesCurrent(
        AND ${unsuppressedOriginalSql}`,
         )
       : undefined;
-    return reads.every(({ documentId, sourceId, revision, explicitFollowUp }) => {
+    return reads.every(({ documentId, sourceId, revision, explicitFollowUp, projectionTasks }) => {
+      if (
+        projectionTasks !== undefined &&
+        (!explicitFollowUp ||
+          !knowledgeReads ||
+          projectionTasks !== labFeatureEnabled(db, "tasks") ||
+          !isKnowledgeDocumentReadable(db, documentId, sourceId))
+      )
+        return false;
       if (
         explicitFollowUp &&
         (taskDocumentHidden(db, documentId) ||
@@ -774,6 +783,9 @@ export function createGatewayDocumentPort(
         });
         const sourceRevision = readKnowledgeSourceRevision(db, row.id);
         result.readSnapshot = {
+          ...(knowledgeContext && !authorization
+            ? { projectionTasks: labFeatureEnabled(db, "tasks") }
+            : {}),
           ...(sourceRevision ? { sourceRevision } : {}),
           ...(pageAuthority ? { fullPageAuthorityVersion: pageAuthority } : {}),
           documentId: row.id,

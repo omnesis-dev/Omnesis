@@ -44,6 +44,7 @@ export class CitationReads {
       valid?: () => boolean;
       sourceRevision?: string;
       projection?: true;
+      projectionTasks?: boolean;
       fullPageAuthorityVersion?: string;
       full: boolean;
       spans: Span[];
@@ -94,10 +95,14 @@ export class CitationReads {
     if ((!historical && !ids?.has(documentId)) || ids?.get(documentId)) return;
     const key = this.key(ctx, documentId);
     const receipt = this.reads.get(key);
-    if (!receipt || receipt.projection) return;
+    if (!receipt) return;
     const explicitFollowUp = !!historical && !ids?.has(documentId);
+    // A projection has its own proof. If the host also supplied the live
+    // Tasks setting, recheck its visibility without granting a recall.
+    if (receipt.projection && (!explicitFollowUp || receipt.projectionTasks === undefined)) return;
     return {
       explicitFollowUp,
+      projectionTasks: receipt.projectionTasks,
       revision: receipt.sourceRevision,
       current: () =>
         (!ids || this.required.get(turn) === ids) &&
@@ -289,6 +294,9 @@ export class CitationReads {
       ...(valid ? { valid } : {}),
       ...(snapshot.sourceRevision ? { sourceRevision: snapshot.sourceRevision } : {}),
       ...(snapshot.projection ? { projection: true } : {}),
+      ...(snapshot.projectionTasks !== undefined
+        ? { projectionTasks: snapshot.projectionTasks }
+        : {}),
       ...(full && snapshot.fullPageAuthorityVersion
         ? { fullPageAuthorityVersion: snapshot.fullPageAuthorityVersion }
         : same && prior?.fullPageAuthorityVersion

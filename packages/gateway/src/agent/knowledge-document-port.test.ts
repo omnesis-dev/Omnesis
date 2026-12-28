@@ -43,7 +43,7 @@ import { advanceKnowledgeOwnerSync } from "../brain/knowledge/owner-sync.js";
 import { convertKnowledgeOwner } from "../brain/knowledge/owner-adapters.js";
 import { SyncStatusRegistry } from "../sync-status.js";
 import { adaptInteractiveKnowledgeReads } from "./interactive-knowledge-read.js";
-import { createGatewayDocumentPort } from "./ports.js";
+import { createGatewayDocumentPort, createGatewaySearchPort } from "./ports.js";
 import { createAgentService, type AgentServiceDeps } from "./agent-lifecycle.js";
 import { FsConversationStore } from "./conversation-store.js";
 import type { AgentEvent } from "@omnesis/core";
@@ -2301,3 +2301,61 @@ it("applies claim validity before the bounded verified support selection", () =>
     ),
   ).toEqual(["wiki:bounded-time#claim:t16"]);
 });
+
+it.each(["enabled", "disabled", "removed"] as const)(
+  "revalidates a historical task citation at publication alongside ordinary chat (%s)",
+  async (mode) => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "tasks", true);
+    projectedLoop("star-chart", ["evidence"], true);
+    document("transcript", "omnesis-chat", "Bring the laminated chart.");
+    const docs = createGatewayDocumentPort(db);
+    const id = "projection-star-chart";
+    const task = await docs.fetch(id);
+    expect(task?.document).toHaveProperty("knowledgeContext");
+    const tools = buildBuiltinTools({
+      experimental: true,
+      checkOwnerQuotes: () => true,
+      ports: {
+        document: docs,
+        search: createGatewaySearchPort(
+          {} as Parameters<typeof createGatewaySearchPort>[0],
+          undefined,
+          db,
+        ),
+      },
+    });
+    const read = tools.find((t) => t.name === "fetch_many")!;
+    const cite = tools.find((t) => t.name === "annotate_many")!;
+    const publication: NonNullable<ToolContext["citationPublication"]> = {};
+    const scope: ToolContext = {
+      ...context,
+      caller: { kind: "operator" },
+      priorRecallIds: new Set([id, "transcript"]),
+      citationPublication: publication,
+    };
+    const fetched = await read.invoke(
+      { documents: [{ documentId: id }, { documentId: "transcript" }] },
+      scope,
+    );
+    expect(fetched).toMatchObject({ items: [{ kind: "document" }, { kind: "document" }] });
+    const result = await cite.invoke(
+      {
+        annotations: [
+          { documentId: id, quote: "Prepare observatory visit" },
+          { documentId: "transcript", quote: "Bring the laminated chart." },
+        ],
+      },
+      scope,
+    );
+    const ok = { kind: "annotate.recorded" };
+    expect(result).toMatchObject({ items: [ok, ok] });
+    if (mode === "disabled") setLabFlag(db, "tasks", false);
+    if (mode === "removed") db.prepare("DELETE FROM documents WHERE id=?").run(id);
+    if (mode !== "enabled") expect(await docs.fetch(id)).toBeNull();
+    publication.check?.();
+    expect(result).toMatchObject({
+      items: [mode === "enabled" ? ok : { kind: "error", code: "citation_read_required" }, ok],
+    });
+  },
+);
