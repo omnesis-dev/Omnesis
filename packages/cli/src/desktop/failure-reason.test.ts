@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { GatewayTlsIdentityRefused } from "@omnesis/cloud-relay";
+import { DeviceSignInEnded, GatewayTlsIdentityRefused } from "@omnesis/cloud-relay";
 import { expect, test } from "vitest";
 import { desktopFailureReason, desktopLibraryFailureReason } from "./failure-reason.js";
 import { DesktopGatewayRefusal } from "./gateway-access.js";
@@ -14,6 +14,8 @@ test.each([
   [coded("EAI_AGAIN")],
   [new TypeError("fetch failed", { cause: coded("ENETUNREACH") })],
   [new AggregateError([coded("ETIMEDOUT")], "fictional")],
+  // A firewall refuses the connection itself.
+  [Object.assign(coded("EACCES"), { syscall: "connect" })],
 ])("a missing connection is named: %s", (error) => {
   expect(desktopFailureReason(error)).toMatch(/internet connection/);
 });
@@ -29,6 +31,13 @@ test.each([
 
 test.each(["EACCES", "EPERM", "EROFS"])("a folder that refuses writing is named: %s", (code) => {
   expect(desktopFailureReason(coded(code))).toMatch(/is not allowed to save/);
+});
+
+test("a sign-in that ran out of time is named, however the wait for it ended", () => {
+  const expired = new DeviceSignInEnded("expired", "fictional");
+  const aborted = Object.assign(new Error("fictional", { cause: expired }), { code: "ABORT_ERR" });
+  for (const error of [expired, aborted])
+    expect(desktopLibraryFailureReason(error)).toMatch(/took too long/);
 });
 
 test.each(["CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED"])("a wrong date is named: %s", (code) => {

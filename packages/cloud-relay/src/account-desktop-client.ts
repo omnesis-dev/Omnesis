@@ -12,7 +12,7 @@ import { readBoundedJson } from "./google-credentials.js";
 import { signInProofSchema } from "./device-enrollment.js";
 import { connectShortUrlSchema } from "./connect-short-url.js";
 import { brand, pageStyle } from "./relay-page.js";
-import { DeviceSignInEnded } from "./sign-in-ended.js";
+import { DeviceSignInEnded, signInLifetime } from "./sign-in-ended.js";
 import type { AddressInfo } from "node:net";
 
 /** The loopback page can load nothing, so it carries the style, allowed by its hash alone. */
@@ -171,7 +171,10 @@ export async function authorizeAccountDesktop(
 ) {
   const relay = relayOrigin(options.relayUrl),
     verifier = randomBytes(32).toString("base64url");
-  const signal = AbortSignal.any([options.signal, AbortSignal.timeout(LIFETIME_MS)]);
+  const signal = AbortSignal.any([
+    options.signal,
+    signInLifetime(LIFETIME_MS, "Account sign-in expired"),
+  ]);
   // Without a listener the sign-in still works; it just can't join without approval.
   const loopback = await (dependencies.listen ?? listenForCompletion)().catch(() => undefined);
   try {

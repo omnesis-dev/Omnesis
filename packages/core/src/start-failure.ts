@@ -32,6 +32,9 @@ const BY_MESSAGE: readonly (readonly [string, StartFailure])[] = [
   ["attempt to write a readonly database", "forbidden"],
 ];
 
+/** Operations on a port or a program, whose codes say nothing about the library's own files. */
+const NOT_A_FILE = /^(?:listen|bind|connect|spawn)/u;
+
 /** How far an error is followed through the errors that caused it. */
 const MAX_DEPTH = 8;
 
@@ -39,7 +42,8 @@ export function startFailure(error: unknown): StartFailure | undefined {
   let current = error;
   for (let depth = 0; depth < MAX_DEPTH && current instanceof Error; depth++) {
     if (current.name === "ConfigBootError") return "settings";
-    const code: unknown = "code" in current ? current.code : undefined;
+    const { code, syscall } = current as { code?: unknown; syscall?: unknown };
+    if (typeof syscall === "string" && NOT_A_FILE.test(syscall)) return undefined;
     // SQLite extends its codes with a suffix, as in SQLITE_CORRUPT_INDEX.
     const base = typeof code === "string" ? (/^SQLITE_[A-Z]+/u.exec(code)?.[0] ?? code) : "";
     const { message } = current;

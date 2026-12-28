@@ -13,3 +13,10 @@ export class DeviceSignInEnded extends Error {
     super(message);
   }
 }
+
+/** Ends a sign-in after its lifetime, with the reason its owner is told. The timer keeps nothing alive. */
+export function signInLifetime(milliseconds: number, message: string): AbortSignal {
+  const lifetime = new AbortController();
+  setTimeout(() => lifetime.abort(new DeviceSignInEnded("expired", message)), milliseconds).unref();
+  return lifetime.signal;
+}

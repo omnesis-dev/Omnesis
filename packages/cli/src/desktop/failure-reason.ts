@@ -17,6 +17,8 @@ const OFFLINE = new Set([
 ]);
 const FULL = new Set(["ENOSPC", "EDQUOT", "SQLITE_FULL"]);
 const FORBIDDEN = new Set(["EACCES", "EPERM", "EROFS"]);
+/** What a firewall makes of a connection carries the same codes as a file that is out of bounds. */
+const CONNECTING = new Set(["connect", "bind", "listen", "send", "sendmsg"]);
 
 /** How the library's own computer reads when it is off, asleep or out of reach. */
 const UNANSWERED = new Set(["ABORT_ERR", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
@@ -47,7 +49,7 @@ const reasons: Readonly<Record<DesktopObstacle, string>> = {
   forbidden:
     "Omnesis is not allowed to save files in its own folder. Check the folder's permissions, then try again.",
   clock:
-    "Omnesis could not connect securely. Check the date and time on this computer, then try again.",
+    "Omnesis could not connect securely. Check the date and time on this computer. If they are right, try again later.",
   expired: "The sign-in took too long, so nothing was changed. Sign in again.",
   denied: "The request was declined on another device, so nothing was changed.",
 };
@@ -80,10 +82,11 @@ export function desktopObstacle(failure: unknown): DesktopObstacle | undefined {
       if (error.status === 507) return "full";
       return undefined;
     }
-    const code = (error as NodeJS.ErrnoException).code;
+    const { code, syscall } = error as NodeJS.ErrnoException;
     if (typeof code === "string") {
       if (FULL.has(code)) return "full";
-      if (FORBIDDEN.has(code)) return "forbidden";
+      if (FORBIDDEN.has(code))
+        return syscall !== undefined && CONNECTING.has(syscall) ? "offline" : "forbidden";
       if (WRONG_DATE.has(code)) return "clock";
       if (OFFLINE.has(code)) return "offline";
     }

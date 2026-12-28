@@ -24,7 +24,7 @@ const NO_ANSWER = "Your AI model’s service didn’t answer. Try again, or choo
 const LIMIT_REACHED =
   "Your AI service has reached its usage limit. Try again later, or choose another model.";
 const UNREACHABLE =
-  "Omnesis couldn’t reach your AI model’s service. Check your internet connection, then ask again.";
+  "Omnesis couldn’t reach your AI model. Check your internet connection, or the computer it runs on, then ask again.";
 
 const SENTENCES: Readonly<Record<string, string>> = {
   context_window_exceeded:
@@ -42,9 +42,19 @@ const SENTENCES: Readonly<Record<string, string>> = {
     "Your AI model took too long to answer. Try again, or choose another model.",
   http_stream_error: "The connection to your AI model was cut off. Try asking again.",
   anthropic_stream_error: "The connection to your AI model was cut off. Try asking again.",
-  anthropic_usage_limited: LIMIT_REACHED,
-  codex_usage_limited: LIMIT_REACHED,
 };
+
+/** Codes that say more than the status they came with. */
+const LIMITED = /^(?:anthropic|codex|claude_code)_usage_limited$/;
+const SIGNED_OUT = /^(?:codex|claude_code)_not_authenticated$/;
+
+/** The status a failure stands for. A used-up account is also reported as too many requests. */
+function statusOf({ code = "", message, provider }: FailurePayload): number {
+  if ([provider?.code, provider?.type].includes("insufficient_quota")) return 402;
+  if (SIGNED_OUT.test(code)) return 401;
+  // An answer read back from the library's history carries the status only in its message.
+  return Number(provider?.status ?? /\(HTTP (\d{3})\)/.exec(message ?? "")?.[1]);
+}
 
 /** What the service's own refusal means; the ones the owner settles with the service or in Settings. */
 const REFUSALS: Readonly<Record<number, string>> = {
@@ -55,12 +65,14 @@ const REFUSALS: Readonly<Record<number, string>> = {
 };
 const BUSY = "Your AI service is receiving too many requests. Wait a moment, then ask again.";
 
-export function turnFailure({ code = "", message, provider }: FailurePayload): TurnFailure {
-  // An answer read back from the library's history carries the status only in its message.
-  const status = Number(provider?.status ?? /\(HTTP (\d{3})\)/.exec(message ?? "")?.[1]);
-  const refusal = REFUSALS[status];
+export function turnFailure(failure: FailurePayload): TurnFailure {
+  const { code = "", message, provider } = failure;
+  const status = statusOf(failure);
+  const limited = LIMITED.test(code);
+  const refusal = limited ? undefined : REFUSALS[status];
   const unusable = MODEL_CODES.has(code);
-  const remedy = unusable || status === 404 ? ("model" as const) : refusal && ("service" as const);
+  const remedy =
+    unusable || (status === 404 && !limited) ? ("model" as const) : refusal && ("service" as const);
   const reasons = [
     message,
     code,
@@ -72,9 +84,11 @@ export function turnFailure({ code = "", message, provider }: FailurePayload): T
   return {
     message: unusable
       ? "Your AI model can’t answer this conversation."
-      : (refusal ??
-        (status === 429 ? BUSY : SENTENCES[code]) ??
-        "Omnesis couldn’t finish this answer. Try asking again."),
+      : limited
+        ? LIMIT_REACHED
+        : (refusal ??
+          (status === 429 ? BUSY : SENTENCES[code]) ??
+          "Omnesis couldn’t finish this answer. Try asking again."),
     ...(remedy ? { remedy } : {}),
     details: [...new Set(reasons)].join(" · "),
   };

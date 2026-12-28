@@ -36,7 +36,10 @@ const stubSearch: SearchPort = {
 };
 const stubDocument: DocumentPort = { fetch: async () => null };
 
-function makeServiceWithFixture(events: AgentEvent[], options: { store?: ConversationStore } = {}) {
+function makeServiceWithFixture(
+  events: AgentEvent[],
+  options: { store?: ConversationStore; readState?: ConversationReadStatePort } = {},
+) {
   const captured: WsEvent[] = [];
   const service = new AgentService({
     backendFactory: () =>
@@ -290,7 +293,7 @@ describe("AgentService", () => {
       },
     ];
 
-    async function askWithoutSpace() {
+    async function askWithoutSpace(readState?: ConversationReadStatePort) {
       const dir = mkdtempSync(join(tmpdir(), "omnesis-svc-unsaved-"));
       tempDirs.push(dir);
       const base = new FsConversationStore(dir);
@@ -305,7 +308,7 @@ describe("AgentService", () => {
         delete: (id) => base.delete(id),
         setPinned: (id, pinned) => base.setPinned(id, pinned),
       };
-      const { service } = makeServiceWithFixture(answer, { store });
+      const { service } = makeServiceWithFixture(answer, { store, readState });
       const { sessionId } = await service.createSession(callerA);
       await service.sendMessage(callerA, sessionId, "When does it open?").completion;
       expect(await base.load(sessionId)).toBeNull();
@@ -329,6 +332,26 @@ describe("AgentService", () => {
           "The boathouse opens at nine.",
         ),
       );
+    });
+
+    it.each([
+      ["is not announced later when its reader had it on screen", true, 0],
+      ["is announced once it is stored when nobody was looking", false, 1],
+    ])("%s", async (_, viewing, arrivals) => {
+      const agentContentArrived = vi.fn(async () => ({ notify: false }));
+      const isViewing = vi.fn(() => viewing);
+      const { service, base, sessionId, disk } = await askWithoutSpace({
+        agentContentArrived,
+        isViewing,
+        finishExpectedContent: vi.fn(),
+        unreadAmong: () => new Set<string>(),
+      } as unknown as ConversationReadStatePort);
+      // By the time there is room, nobody is looking any more.
+      isViewing.mockReturnValue(false);
+      disk.full = false;
+      await service.dispose();
+      expect(await base.load(sessionId)).not.toBeNull();
+      expect(agentContentArrived).toHaveBeenCalledTimes(arrivals);
     });
 
     it("is written when the gateway stops, if there is room by then", async () => {

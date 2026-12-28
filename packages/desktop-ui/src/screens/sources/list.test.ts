@@ -488,7 +488,7 @@ describe("a source that needs its owner", () => {
     ],
     [
       "EACCES: permission denied, scandir '/home/maya/Notes'",
-      "Omnesis can’t read a file or folder: this computer doesn’t allow Omnesis to read it.",
+      "Omnesis can’t read /home/maya/Notes: its permissions don’t allow it.",
     ],
     ["EIO: i/o error, read", "Omnesis can’t read a file or folder: its disk doesn’t answer."],
   ])("puts a system’s words for a file into the owner’s: %s", async (errorMessage, message) => {

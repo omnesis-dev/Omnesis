@@ -293,6 +293,19 @@ describe("a connection that ends and comes back", () => {
       expect(app.session.library).toBeUndefined();
     });
 
+    it("keeps the pages while a network answers in the place of a library elsewhere", async () => {
+      const { lifecycle } = await begin();
+      lifecycle.state = { ...readyState, installationId: "home-1", mode: "joined" };
+      await pass(ui, 6_000);
+      const open = app.library;
+      const message = "Something on this network answered in place of Omnesis.";
+      lifecycle.state = { phase: "error", mode: "joined", installationId: "home-1", message };
+      await pass(ui, 40_000);
+      expect(app.library).toBe(open);
+      await pass(ui, 25_000);
+      expect(app.session.library).toBeUndefined();
+    });
+
     it("closes the library once the outage lasts", async () => {
       const { lifecycle } = await begin();
       lifecycle.state = late;

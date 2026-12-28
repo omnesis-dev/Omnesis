@@ -34,7 +34,7 @@ import {
   signDeviceTranscript,
   type SignInProof,
 } from "./device-enrollment.js";
-import { DeviceSignInEnded } from "./sign-in-ended.js";
+import { DeviceSignInEnded, signInLifetime } from "./sign-in-ended.js";
 import type { DeviceKey } from "./device-key-file.js";
 
 const statusSchema = z.object({
@@ -125,7 +125,7 @@ export async function pairCloudDevice(
   };
   const signal = AbortSignal.any([
     ...(options.signal ? [options.signal] : []),
-    AbortSignal.timeout(600_000),
+    signInLifetime(600_000, "Device pairing request expired"),
   ]);
   signal.throwIfAborted();
   const deviceKey = dependencies.deviceKey;

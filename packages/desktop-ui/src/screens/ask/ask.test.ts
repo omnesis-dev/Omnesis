@@ -150,7 +150,7 @@ describe("a new conversation", () => {
     expect(ui.find("chat-notice")).toBeUndefined();
   });
 
-  it("takes the question along when the conversation was deleted on another device", async () => {
+  it("takes the question along when the library no longer has the conversation", async () => {
     await begin("When is the spring concert?");
     await say("In May.");
     await finish();
@@ -160,7 +160,7 @@ describe("a new conversation", () => {
     library.on("POST", "/agent/sessions/c1/messages", gone);
     library.on("POST", "/agent/sessions", gone);
     await ask("And who plays?");
-    expect(ui.text()).toContain("deleted on another device");
+    expect(ui.text()).toContain("no longer in your library");
     expect(ui.get("chat-input").props).toMatchObject({ value: "And who plays?", disabled: true });
     library.on("POST", "/agent/sessions", library.answerSession("c2"));
     library.on("POST", "/agent/sessions/c2/messages", () => ({ userMessageId: "u2" }));
@@ -568,6 +568,13 @@ describe("a failed answer", () => {
     [{ code: "http_request_timeout" }, "took too long"],
     [{ code: "http_stream_error" }, "was cut off"],
     [{ code: "codex_usage_limited" }, "usage limit"],
+    [{ code: "claude_code_usage_limited" }, "usage limit"],
+    [{ code: "anthropic_usage_limited", provider: { status: 429 } }, "usage limit"],
+    [
+      { code: "http_api_error", provider: { status: 429, type: "insufficient_quota" } },
+      "out of credit",
+    ],
+    [{ code: "codex_not_authenticated" }, "didn’t accept its key or sign-in"],
   ])("says what stopped the answer: %o", async (failure, words) => {
     await begin();
     await finish({ stopReason: "error", failure });

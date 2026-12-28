@@ -55,25 +55,27 @@ function refusal(text: string): string | undefined {
 const FILE_REASONS: Readonly<Record<string, string>> = {
   ENOENT: "it isn’t there any more. It may have been moved, or its disk disconnected.",
   ENOTDIR: "it isn’t a folder.",
-  EACCES: "this computer doesn’t allow Omnesis to read it.",
-  EPERM: "this computer doesn’t allow Omnesis to read it.",
+  EACCES: "its permissions don’t allow it.",
+  EPERM: "its permissions don’t allow it.",
   EIO: "its disk doesn’t answer.",
   ENOTCONN: "its disk doesn’t answer.",
   EHOSTDOWN: "its disk doesn’t answer.",
   ESTALE: "its disk doesn’t answer.",
   EBUSY: "another program is using it.",
-  EMFILE: "too many files are open on this computer.",
-  ENOSPC: "this computer has no space left.",
+  EMFILE: "too many files are open on its computer.",
+  ENOSPC: "its computer has no space left.",
 };
-const FILE_ERROR = /(?:^|: )(E[A-Z]+): [^:]+?, [a-z]+(?: '[^']*'(?: -> '[^']*')?)?$/;
+const FILE_ERROR = /(?:^|: )(E[A-Z]+): [^:]+?, [a-z]+(?: '([^']*)'(?: -> '[^']*')?)?$/;
 
 /** The same report with the system's own words for a file replaced by ones an owner can use. */
 function fileError(text: string): string | undefined {
   const match = FILE_ERROR.exec(text);
   const reason = match && FILE_REASONS[match[1]!];
   if (!reason) return undefined;
-  const subject = text.slice(0, match.index).trim();
-  return subject ? `${subject}: ${reason}` : `Omnesis can’t read a file or folder: ${reason}`;
+  const subject =
+    text.slice(0, match.index).trim() ||
+    (match[2] ? `Omnesis can’t read ${match[2]}` : "Omnesis can’t read a file or folder");
+  return `${subject}: ${reason}`;
 }
 
 /** An error in words an owner can use. Some devices report the text of their network library. */

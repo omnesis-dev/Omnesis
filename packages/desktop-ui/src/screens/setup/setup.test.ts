@@ -527,9 +527,10 @@ describe("setup", () => {
     expect(ui.get("waiting-disconnected-summary")).toBeDefined();
   });
 
-  it("offers no way around the first sign-in but Settings", async () => {
+  it("offers another library beside the first sign-in, which may have been declined", async () => {
     const { ui } = await open({ phase: "waiting", mode: "joined", pendingSignIn: "interactive" });
     expect(ui.find("pending-use-only")).toBeUndefined();
+    expect(ui.get("account-other-library").props.disabled).toBeFalsy();
     expect(ui.get("setup-settings")).toBeDefined();
   });
 

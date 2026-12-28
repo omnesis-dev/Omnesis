@@ -346,11 +346,12 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
             items: { id: string; kind: string; name: string; revokedAt: number | null }[];
           }>("/admin/devices");
           seen = items.map(({ kind, name }) => `${kind} ${name}`).join(", ");
-          // The library's own programs have devices of other names.
           const found = items.filter(
             ({ kind, name, revokedAt }) =>
               !revokedAt &&
-              name.includes(hostname()) &&
+              // The library's own programs.
+              name !== "bootstrap" &&
+              !name.startsWith("Synthetic") &&
               (kind === "collector" || (what === "access" && kind === "cli")),
           );
           return found.length > 0 && found;

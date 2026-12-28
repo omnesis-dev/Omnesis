@@ -8,8 +8,8 @@ const TICK_MS = 5_000;
 const ASLEEP_MS = 20_000;
 
 /**
- * Time as the owner's computer lives it, for waits of a few seconds or minutes. A computer that wakes
- * up needs the whole of such a wait again to find its network, however long it slept.
+ * Time as the owner's computer lives it, for waits of a few seconds or minutes: the hours it slept do
+ * not count, so a computer that wakes up has the rest of such a wait to find its network.
  */
 export class AwakeClock extends Model {
   #missed = 0;

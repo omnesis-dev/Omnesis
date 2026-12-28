@@ -31,6 +31,12 @@ describe("startFailure", () => {
     for (const code of [0, 1, null]) expect(startFailureFromExitCode(code)).toBeUndefined();
   });
 
+  it("does not take a port or a program for the library's files", () => {
+    for (const syscall of ["listen", "bind", "connect", "spawn node"])
+      expect(startFailure(Object.assign(coded("EACCES"), { syscall }))).toBeUndefined();
+    expect(startFailure(Object.assign(coded("EACCES"), { syscall: "open" }))).toBe("forbidden");
+  });
+
   it("stops at an error that causes itself", () => {
     const error = new Error("round");
     error.cause = error;

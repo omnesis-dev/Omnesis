@@ -116,7 +116,7 @@ export class Chat extends Model {
   #origin: Origin | undefined;
   #older: { readonly cursor: string; readonly from: number } | undefined;
   #loadingOlder = false;
-  #terminal: "tooLong" | "deleted" | "ended" | undefined;
+  #terminal: "tooLong" | "missing" | "ended" | undefined;
   #failure: string | undefined;
   #interrupted = false;
   #typing = 1;
@@ -218,7 +218,7 @@ export class Chat extends Model {
   }
 
   /** Why the conversation can take no more questions. */
-  get terminal(): "tooLong" | "deleted" | "ended" | undefined {
+  get terminal(): "tooLong" | "missing" | "ended" | undefined {
     return this.#terminal;
   }
 
@@ -515,7 +515,7 @@ export class Chat extends Model {
     } else if (error instanceof LibraryRefusal) {
       if (error.code?.toLowerCase() === "context_window_exceeded") this.#terminal = "tooLong";
       // The library refuses to resume a conversation it no longer has.
-      if (error.status === 404) this.#terminal = "deleted";
+      if (error.status === 404) this.#terminal = "missing";
       this.#failure =
         error.status === 409
           ? "This conversation is still working on another question. Try again in a moment."

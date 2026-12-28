@@ -245,6 +245,24 @@ test("an expired operation cannot poll after returning from the browser and canc
   await expect(f.run()).rejects.toThrow("expired");
 });
 
+test("a sign-in nobody finishes ends as expired, not as a relay that does not answer", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const f = setup();
+  f.fetcher
+    .mockImplementationOnce(async () => Response.json(f.operation))
+    .mockImplementation(async () =>
+      Response.json({ status: "pending", expiresAt: f.operation.expiresAt }),
+    );
+  f.wait.mockImplementation(
+    (signal: AbortSignal) =>
+      new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+  );
+  const ended = expect(f.run()).rejects.toMatchObject({ reason: "expired" });
+  await vi.waitFor(() => expect(f.wait).toHaveBeenCalled());
+  await vi.advanceTimersByTimeAsync(300_000);
+  await ended;
+});
+
 test("the connect code is printed before the browser opens and a missing browser leaves the code as the way in", async () => {
   const f = setup();
   const printed: unknown[] = [];

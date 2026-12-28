@@ -271,8 +271,8 @@ export class AskScreen extends Screen {
         title:
           chat.terminal === "tooLong"
             ? "This conversation no longer fits in the selected model’s context window. Start a new conversation to continue."
-            : chat.terminal === "deleted"
-              ? "This conversation was deleted on another device. Start a new conversation to keep asking."
+            : chat.terminal === "missing"
+              ? "This conversation is no longer in your library. Start a new conversation to keep asking."
               : "This conversation can’t continue. Start a new conversation to keep asking.",
         actions: this.#startNew(),
       });

@@ -894,7 +894,7 @@ export class AgentService {
   private readonly maxBufferedEvents: number;
   private readonly store: ConversationStore | undefined;
   /** Conversations whose latest transcript is not on disk yet. */
-  private readonly unsaved = new Set<string>();
+  private readonly unsaved = new Map<string, { viewed: boolean }>();
   private unsavedTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly recordSpend: AgentSpendRecorder | undefined;
   private readonly ensureConversationEvidence: AgentServiceDeps["ensureConversationEvidence"];
@@ -3498,7 +3498,11 @@ export class AgentService {
    * Research loop so both write back through the same path — the report becomes
    * exactly ONE omnesis-chat document.
    */
-  private async persistAndNotify(sessionId: string, arrivingMessageId?: string): Promise<void> {
+  private async persistAndNotify(
+    sessionId: string,
+    arrivingMessageId?: string,
+    retry?: { viewed: boolean },
+  ): Promise<void> {
     if (!this.store) {
       if (arrivingMessageId) {
         this.readState?.finishExpectedContent(sessionId, arrivingMessageId);
@@ -3514,7 +3518,13 @@ export class AgentService {
       return;
     }
     try {
-      await this.persistConversation(sessionId, live.callerId, live.meta, arrivingMessageId);
+      await this.persistConversation(
+        sessionId,
+        live.callerId,
+        live.meta,
+        arrivingMessageId,
+        retry?.viewed !== true,
+      );
       this.unsaved.delete(sessionId);
       // A watch-firing thread does not write back into the corpus: a watch
       // that matches documents would match the conversation it just
@@ -3533,7 +3543,10 @@ export class AgentService {
     } catch (err) {
       if (this.observeConversationCleanup(err)) throw err;
       log.warn(`failed to persist conversation ${sessionId}: ${(err as Error).message ?? err}`);
-      this.keepUnsaved(sessionId);
+      this.keepUnsaved(
+        sessionId,
+        retry ?? { viewed: this.readState?.isViewing(sessionId, arrivingMessageId) === true },
+      );
     } finally {
       if (arrivingMessageId) {
         this.readState?.finishExpectedContent(sessionId, arrivingMessageId);
@@ -3544,10 +3557,11 @@ export class AgentService {
   /**
    * A transcript the disk refused stays in memory, and is written again until
    * it is stored: a full disk is usually put right within minutes, and the
-   * operator has already read the answer.
+   * operator has already read the answer. `viewed` keeps that they had, so a later write does not
+   * announce it as new.
    */
-  private keepUnsaved(sessionId: string): void {
-    this.unsaved.add(sessionId);
+  private keepUnsaved(sessionId: string, answer: { viewed: boolean }): void {
+    this.unsaved.set(sessionId, answer);
     if (this.disposing || this.unsavedTimer) return;
     this.unsavedTimer = setTimeout(() => {
       this.unsavedTimer = undefined;
@@ -3557,15 +3571,15 @@ export class AgentService {
   }
 
   private async saveUnsaved(): Promise<void> {
-    for (const sessionId of [...this.unsaved]) {
+    for (const [sessionId, answer] of [...this.unsaved]) {
       // A turn in flight saves the whole transcript when it ends.
       if (this.sessions.get(sessionId)?.session.busy && !this.disposing) {
-        this.keepUnsaved(sessionId);
+        this.keepUnsaved(sessionId, answer);
         continue;
       }
       this.unsaved.delete(sessionId);
       try {
-        await this.persistAndNotify(sessionId);
+        await this.persistAndNotify(sessionId, undefined, answer);
       } catch (err) {
         this.observeConversationCleanup(err);
       }

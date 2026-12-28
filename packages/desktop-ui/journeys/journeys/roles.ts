@@ -120,6 +120,7 @@ async function writePolicy(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await stage.click("policy-rule-0");
   await stage.click("policy-rule-existence", { part: "deny" });
   await stage.back();
+  await stage.front(name);
   await stage.click("policy-review");
   await stage.see("policy-diff");
   await stage.picture("policy-changes");
@@ -405,6 +406,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.click("settings-reset-confirm", { part: "confirm" });
       await stage.see("reset-setup", WORK_MS);
       await stage.click("reset-setup");
+      await stage.startedAgain(WORK_MS);
       await stage.see("setup-welcome", WORK_MS);
       if (!(await elsewhere.holds(note.word)))
         throw new Error("The library on the other computer lost what this one collected.");

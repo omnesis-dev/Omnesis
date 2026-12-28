@@ -329,8 +329,10 @@ export class Session extends Model {
 
   /** Whether the open library stays, with every page as it is, while its computer answers late. */
   #outlasts(state: LifecycleState): boolean {
+    // A network that answers in the library's place, as a hotel's does, is as passing as silence.
     const late =
-      state.phase === "waiting" &&
+      (state.phase === "waiting" || (state.phase === "error" && state.mode === "joined")) &&
+      !needsPairingRepair(state) &&
       !state.stopped &&
       !state.retired &&
       !state.pending &&

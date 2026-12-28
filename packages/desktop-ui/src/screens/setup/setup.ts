@@ -937,7 +937,7 @@ class SetupScreen extends Screen {
               onActivate: () => void session.command("setCollecting", { collect: false }),
             }),
         ],
-        leave: this.#settings(),
+        leave: this.#otherLibrary("Use a Different Library…"),
       };
     }
     if (waitsForLocalLibrary(state)) {
