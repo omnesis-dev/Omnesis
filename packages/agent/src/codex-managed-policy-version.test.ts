@@ -6,7 +6,7 @@ import { MANAGED_CODEX_QUALIFIED_VERSION } from "./codex-managed-policy-version.
 import { CODEX_RUNTIME_COMPAT, isSupportedCodexCliVersion } from "./codex-compat.js";
 
 test("requested package must match the explicitly reviewed managed policy version", () => {
-  expect(MANAGED_CODEX_QUALIFIED_VERSION).toBe("0.179.0");
+  expect(MANAGED_CODEX_QUALIFIED_VERSION).toBe("0.180.0");
   expect(CODEX_RUNTIME_COMPAT.testedVersion).toBe(MANAGED_CODEX_QUALIFIED_VERSION);
 });
 test("headless compatibility retains previous supported versions independently", () => {
@@ -20,6 +20,7 @@ test("headless compatibility retains previous supported versions independently",
     "0.171.0",
     "0.172.0",
     "0.179.0",
+    "0.180.0",
   ])
     expect(isSupportedCodexCliVersion(version)).toBe(true);
 });
