@@ -58,7 +58,7 @@ internal sealed class Notifications : IDisposable
     }
 
     /// <returns>Null when Windows does not say.</returns>
-    public bool? Shown()
+    public bool? Allowed()
     {
         if (!registered) return null;
         return AppNotificationManager.Default.Setting switch

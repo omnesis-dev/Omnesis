@@ -260,8 +260,9 @@ export class ChecklistReadiness extends Model implements Readiness {
         if (answer === "ready") this.#closedSince = undefined;
         // Every attempt to open it reads as a check, so that alone does not start the wait again.
         if (answer === "ready" || answer === "checking") return { state: answer };
-        this.#closedSince ??= Date.now();
-        if (answer === "unavailable" && Date.now() - this.#closedSince < ROUTE_MS) return CHECKING;
+        const now = this.#app.session.clock.now();
+        this.#closedSince ??= now;
+        if (answer === "unavailable" && now - this.#closedSince < ROUTE_MS) return CHECKING;
         return {
           state: "attention",
           title: "Check remote access",
@@ -356,9 +357,10 @@ export class ChecklistReadiness extends Model implements Readiness {
       this.#heardBy = library;
       return READY;
     }
-    this.#offlineSince ??= Date.now();
+    const now = this.#app.session.clock.now();
+    this.#offlineSince ??= now;
     const allowed = this.#heardBy === library ? OFFLINE_MS : START_MS;
-    if (!refused && Date.now() - this.#offlineSince < allowed) return CHECKING;
+    if (!refused && now - this.#offlineSince < allowed) return CHECKING;
     return {
       state: "attention",
       title: `${this.#app.words.ThisComputer} needs to reconnect`,

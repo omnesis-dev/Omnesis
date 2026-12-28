@@ -19,6 +19,7 @@ import {
   type LifecycleInteraction,
   type LifecycleState,
 } from "./lifecycle.js";
+import { AwakeClock } from "./awake-clock.js";
 import { AccountProgress, readSetupProgress, type SetupProgress } from "./progress.js";
 
 const STATUS_INTERVAL_MS = 5_000;
@@ -48,6 +49,7 @@ type InteractionHandler = (interaction: LifecycleInteraction) => void;
  */
 export class Session extends Model {
   readonly lifecycle: Lifecycle;
+  readonly clock = new AwakeClock();
   readonly #host: SessionHost;
   readonly #handlers = new Map<string, InteractionHandler>();
   #state: LifecycleState | undefined;
@@ -77,6 +79,7 @@ export class Session extends Model {
     this.#host = host;
     this.own(lifecycle.onInteraction((interaction) => this.#receive(interaction)));
     this.own(() => this.#library?.dispose());
+    this.own(() => this.clock.dispose());
   }
 
   /** What the owner has not sent, and the library it was written for. */
@@ -90,6 +93,7 @@ export class Session extends Model {
   }
 
   start(): void {
+    this.clock.start();
     this.every(STATUS_INTERVAL_MS, () => this.#poll());
   }
 
@@ -333,10 +337,10 @@ export class Session extends Model {
       !state.pendingSignIn;
     if (!late || !this.#library) return false;
     if (this.#outageSince === undefined) {
-      this.#outageSince = Date.now();
+      this.#outageSince = this.clock.now();
       void this.#library.check(CHECK_MS);
     }
-    return Date.now() - this.#outageSince < OUTAGE_MS;
+    return this.clock.now() - this.#outageSince < OUTAGE_MS;
   }
 
   /** Opens the library the state names, replacing one at another address or on another installation. */

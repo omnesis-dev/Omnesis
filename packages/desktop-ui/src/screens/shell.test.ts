@@ -4,7 +4,7 @@
 import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openTestApp, type TestApplication } from "../testing/harness.js";
 import { readyState } from "../testing/library-stub.js";
 import { StubApprovals } from "../testing/approvals-stub.js";
@@ -279,6 +279,18 @@ describe("a connection that ends and comes back", () => {
       lifecycle.state = { phase: "waiting", mode: "joined" };
       await pass(ui, 6_000);
       expect(app.session.state).toMatchObject({ phase: "waiting", collecting: false });
+    });
+
+    it("gives a computer that slept through an outage the same time to find its library", async () => {
+      const { library: before, lifecycle } = await begin();
+      lifecycle.state = late;
+      await pass(ui, 10_000);
+      // The network goes first when a lid closes.
+      vi.setSystemTime(Date.now() + 8 * 3_600_000);
+      await pass(ui, 25_000);
+      expect(app.library).toBe(before);
+      await pass(ui, 30_000);
+      expect(app.session.library).toBeUndefined();
     });
 
     it("closes the library once the outage lasts", async () => {
