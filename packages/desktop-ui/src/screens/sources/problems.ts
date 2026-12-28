@@ -7,6 +7,7 @@ import { openReconnect } from "../devices/reconnect.js";
 import { copyable } from "../copyable.js";
 import { sourceProblems, type SourceProblem } from "./health.js";
 import { accountLabel, deviceInSentence, deviceName, sourceName } from "./identity.js";
+import { sourcePolicy } from "./policy.js";
 import { SourceSetupScreen } from "./setup.js";
 import type { SourceActions } from "./actions.js";
 import type { App } from "../../app/app.js";
@@ -37,6 +38,12 @@ export function problemGroups(app: App, sources: readonly SourceRow[]): ProblemG
       const device = app.library.devices?.find((row) => row.id === deviceId);
       const reconnects = device && needsReconnecting(device) ? device : undefined;
       const signsIn = kind === "signIn" || kind === "expiring";
+      if (
+        signsIn &&
+        !reconnects &&
+        !sourcePolicy(source, app.library.devices ?? []).eligible.includes(deviceId)
+      )
+        continue;
       const cause = signsIn ? (signIn ?? source.id) : JSON.stringify([summary, steps]);
       const id = JSON.stringify(reconnects ? ["reconnect", deviceId] : [kind, deviceId, cause]);
       const group = groups.get(id);

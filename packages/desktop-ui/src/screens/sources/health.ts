@@ -29,12 +29,18 @@ function isInterruption(text: string): boolean {
  * a command to run. It only says that a sign-in is missing: which source and device to sign in
  * comes from the report, never from the text.
  */
-const asksForSignIn = (text: string): boolean =>
-  /Run 'omnesis sources reauth [^'\s:]+:[^'\r\n]+'/.test(text);
+const asksForSignIn = (text: string): boolean => /\bomnesis\s+sources\s+reauth(?:\s|$)/i.test(text);
 
 /** An error in words an owner can use. Some devices report the text of their network library. */
 export function spokenError(text: string): string {
   if (asksForSignIn(text)) return "Sign in again to resume collection.";
+  if (/\bomnesis\s+keyring\s+/i.test(text))
+    return "Unlock the keyring on the computer collecting this source.";
+  if (/\bomnesis\s+broker\s+/i.test(text))
+    return "Check the account linked to this source in your broker.";
+  // Other commands can be quoted, introduced by "run", or printed as a bare example.
+  if (/(?:\b[Rr]un\s+|['"`‘“])omnesis\s+[a-z-]+|\bomnesis\s+(?:sources|tls|cloud)\s+/u.test(text))
+    return "Check this source on the computer collecting it.";
   if (isInterruption(text)) {
     return "The device couldn’t connect. Check its network. Omnesis tries again by itself.";
   }
@@ -54,7 +60,15 @@ function needsAccess(health: MemberHealth): boolean {
 
 const needsSignIn = (health: MemberHealth): boolean =>
   health.state === "needs-auth" ||
-  (health.state === "error" && asksForSignIn(health.errorMessage ?? ""));
+  (health.state === "error" &&
+    (asksForSignIn(health.errorMessage ?? "") ||
+      asksForSignIn(health.remediation?.summary ?? "") ||
+      health.remediation?.steps.some(asksForSignIn) === true ||
+      (health.notices ?? []).some(
+        (notice) =>
+          notice.kind === "needs-auth" ||
+          [notice.title, notice.detail ?? "", ...(notice.steps ?? [])].some(asksForSignIn),
+      )));
 const signInExpires = (health: MemberHealth): boolean => health.state === "auth-expiring";
 
 export function waitsForConnection(health: MemberHealth, now = Date.now()): boolean {
@@ -85,6 +99,7 @@ export function spokenNotices(health: MemberHealth): readonly HealthNotice[] {
           ...notice,
           title: spokenError(notice.title),
           detail: notice.detail && spokenError(notice.detail),
+          steps: notice.steps?.map(spokenError),
         },
   );
 }
@@ -242,10 +257,12 @@ export interface SourceProblem {
 }
 
 function steps(health: MemberHealth, notice: HealthNotice | undefined): string[] {
-  const list = health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? []);
+  const list = (
+    health.remediation?.steps.length ? health.remediation.steps : (notice?.steps ?? [])
+  ).map(spokenError);
   return health.remediation?.restartRequired
     ? [...list, "Then restart Omnesis on that computer."]
-    : [...list];
+    : list;
 }
 
 export function problemKind(health: MemberHealth): SourceProblem["kind"] | undefined {
@@ -274,16 +291,27 @@ function technicalText({ remediation, notices, errorMessage }: MemberHealth): st
 /** What stops a source, for each device where it does. */
 export function sourceProblems(source: SourceRow, health: SourceHealth): SourceProblem[] {
   if (!source.enabled) return [];
-  return reports(health).flatMap((member): SourceProblem[] => {
+  const all = reports(health);
+  return all.flatMap((member): SourceProblem[] => {
     const kind = problemKind(member);
     if (!kind) return [];
     const report = standing(member);
+    const signsIn = kind === "signIn" || kind === "expiring";
+    const members = source.members ?? [source.deviceId];
+    const deviceId = report.deviceId ?? (signsIn ? members[0] : source.deviceId);
+    if (
+      !deviceId ||
+      (signsIn &&
+        (report.sourceId !== source.id ||
+          (!report.deviceId && (all.length !== 1 || members.length !== 1))))
+    )
+      return [];
     const notice =
       report.notices?.find(({ severity }) => severity === "error") ?? report.notices?.[0];
     return [
       {
         kind,
-        deviceId: report.deviceId ?? source.deviceId,
+        deviceId,
         summary: spokenError(
           report.remediation?.summary ??
             notice?.detail ??

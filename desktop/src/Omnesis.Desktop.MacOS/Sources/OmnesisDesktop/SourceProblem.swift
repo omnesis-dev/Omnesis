@@ -23,16 +23,17 @@ struct DesktopSourceProblem: Equatable {
         guard let report = failing else { return nil }
         let device = report.deviceId ?? (reports.count == 1 ? source.deviceId : nil)
         if let remediation = report.remediation {
-            var steps = remediation.steps
+            let title = DesktopSourceHealth.safeText(remediation.summary)
+            var steps = remediation.steps.map(DesktopSourceHealth.safeText)
             if remediation.restartRequired == true { steps.append("Then restart Omnesis on that computer.") }
             // A composed notice repeats the remedy's summary; one that says something else is its detail.
             var detail: String?
             if let notice = report.displayNotices.first(where: { $0.severity == "error" }) {
-                detail = notice.title == remediation.summary ? notice.detail : (notice.detail ?? notice.title)
+                detail = notice.title == title ? notice.detail : (notice.detail ?? notice.title)
             }
             return Self(
                 deviceId: device,
-                title: remediation.summary,
+                title: title,
                 detail: detail ?? report.displayError,
                 steps: steps,
                 executable: remediation.executable

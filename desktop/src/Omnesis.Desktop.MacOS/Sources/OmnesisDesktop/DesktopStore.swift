@@ -116,6 +116,7 @@ final class DesktopStore {
     let automaticStartup: DesktopAutomaticStartup
     let serverPower: DesktopMacServerPowerFlow
     let collectionAccess = DesktopCollectionAccessRegistry()
+    let accessSettingsVisit: DesktopAccessSettingsVisit
     let collectionHealth = DesktopSourceHealthMonitor()
     /// Answers, assistants, watches and devices waiting for the owner's decision.
     let approvals = DesktopApprovalCenter()
@@ -441,6 +442,7 @@ final class DesktopStore {
     ) {
         // Only the app's own store remembers setup across launches; tests and previews start clean.
         allowsScheduledUpdates = startRuntime && runtimeBridge == nil && !nativeOwnerVerified && DesktopUpdateSchedule.enabled
+        accessSettingsVisit = DesktopAccessSettingsVisit(defaults: startRuntime && runtimeBridge == nil ? .standard : nil)
         self.setupMemory = setupMemory ?? DesktopSetupMemory(defaults: startRuntime ? .standard : nil)
         self.allowsAutomaticStartup = startRuntime && automaticStartup == nil
         self.automaticStartup = automaticStartup ?? DesktopAutomaticStartup()
