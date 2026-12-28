@@ -120,6 +120,11 @@ final class DesktopSourcesPageTests: XCTestCase {
         XCTAssertEqual(access.problem, .access(deviceId: "d1"))
         let signIn = try XCTUnwrap(status(#"{"sourceId":"s","deviceId":"d1","state":"needs-auth"}"#))
         XCTAssertEqual(signIn.problem, .signIn(deviceId: "d1"))
+        let legacy = #"{"sourceId":"s","deviceId":"d1","state":"error","errorMessage":"Unlinked. Run 'omnesis sources reauth demo:a' to reconnect."}"#
+        XCTAssertEqual(try status(legacy)?.problem, .signIn(deviceId: "d1"))
+        XCTAssertEqual(try decode(DesktopSourceHealth.self, legacy).displayError, "Sign in again to resume collection.")
+        XCTAssertNil(try status(legacy.replacingOccurrences(of: "d1", with: "unknown"))?.problem)
+        XCTAssertEqual(try status(legacy.replacingOccurrences(of: "reauth", with: "resync"))?.problem, .failed)
         XCTAssertEqual(try status(#"{"sourceId":"s","state":"error"}"#)?.problem, .failed)
         let syncing = try XCTUnwrap(status(#"{"sourceId":"s","state":"syncing","progress":{"percentComplete":25}}"#))
         XCTAssertEqual(syncing.kind, .working)
@@ -231,6 +236,32 @@ final class DesktopSourcesPageTests: XCTestCase {
             XCTAssertNil(try DesktopAccessibilityDriver.elements(in: hosting).first {
                 ($0.accessibilityIdentifier() ?? "").hasPrefix("source-fix-")
             }, "Nothing needs the person")
+        }
+    }
+
+    func testUnlinkedAccountOffersSignInDirectlyOnItsCard() async throws {
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let store = await store(library.api)
+        let report = try decode(
+            DesktopSourceHealth.self,
+            #"{"sourceId":"mail:maya","state":"error","errorMessage":"Unlinked. Run 'omnesis sources reauth other:example' to reconnect."}"#
+        )
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack {
+                DesktopSourcesView(
+                    initialHealth: DesktopSourceHealthMonitor(initialStatuses: [report]),
+                    initialCounts: SourceRenderFixtures.counts,
+                    observeHealth: false
+                )
+            }.environment(store),
+            name: "sources-unlinked-account",
+            size: CGSize(width: 1000, height: 860)
+        ) { hosting in
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("omnesis sources", in: hosting))
+            let fix = try DesktopAccessibilityDriver.element("source-reauth-mail:maya-local", in: hosting)
+            XCTAssertEqual(fix.accessibilityRole(), .button)
+            XCTAssertTrue(fix.accessibilityPerformPress())
         }
     }
 

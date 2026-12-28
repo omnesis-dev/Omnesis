@@ -149,7 +149,25 @@ struct DesktopSourceHealth: Decodable, Identifiable {
 
     var failed: Bool { state == "stale" || (state == "error" && !waitingForConnection) }
 
-    private static func safeText(_ text: String) -> String {
+    // Older collectors reported a lost session as an error with a CLI remedy.
+    // Use it only as a hint. The repair target always comes from the source and device roster.
+    private static func suggestsSignIn(_ text: String) -> Bool {
+        text.range(of: #"\bomnesis\s+sources\s+reauth(?:\s|$)"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
+    static func safeText(_ text: String) -> String {
+        if suggestsSignIn(text) { return "Sign in again to resume collection." }
+        if text.range(of: #"\bomnesis\s+keyring\s+"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return "Unlock the keyring on the computer collecting this source."
+        }
+        if text.range(of: #"\bomnesis\s+broker\s+"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return "Check the account linked to this source in your broker."
+        }
+        // Other commands can be quoted, introduced by "run", or printed as a bare example.
+        let command = #"(?:\b[Rr]un\s+|['"`‘“])omnesis\s+[a-z-]+|\bomnesis\s+(?:sources|tls|cloud)\s+"#
+        if text.range(of: command, options: .regularExpression) != nil {
+            return "Check this source on the computer collecting it."
+        }
         if isInterruption(text) {
             return "The device couldn’t connect. Check its network and the gateway. Sync will retry automatically."
         }
@@ -171,13 +189,16 @@ struct DesktopSourceHealth: Decodable, Identifiable {
                 }
                 return Notice(
                     kind: notice.kind, severity: notice.severity, title: Self.safeText(notice.title),
-                    detail: notice.detail.map(Self.safeText), steps: notice.steps
+                    detail: notice.detail.map(Self.safeText), steps: notice.steps?.map(Self.safeText)
                 )
             }
         }
         if waitingForConnection { return [Self.retryNotice] }
         if let remediation {
-            return [Notice(kind: "error", severity: "error", title: remediation.summary, detail: nil, steps: remediation.steps)]
+            return [Notice(
+                kind: "error", severity: "error", title: Self.safeText(remediation.summary),
+                detail: nil, steps: remediation.steps.map(Self.safeText)
+            )]
         }
         if let errorMessage = displayError, !errorMessage.isEmpty {
             return [Notice(kind: "error", severity: "error", title: "Collection needs attention", detail: errorMessage, steps: nil)]
@@ -210,7 +231,16 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     }
 
     var needsSignIn: Bool {
-        state == "needs-auth" || state == "auth-expiring"
+        if state == "needs-auth" || state == "auth-expiring" { return true }
+        guard state == "error" else { return false }
+        if Self.suggestsSignIn(errorMessage ?? "") { return true }
+        if let remediation, Self.suggestsSignIn(remediation.summary) || remediation.steps.contains(where: Self.suggestsSignIn) {
+            return true
+        }
+        return (notices ?? []).contains { notice in
+            notice.kind == "needs-auth" || Self.suggestsSignIn(notice.title) ||
+                Self.suggestsSignIn(notice.detail ?? "") || notice.steps?.contains(where: Self.suggestsSignIn) == true
+        }
     }
 
     var needsAttention: Bool {

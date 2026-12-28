@@ -34,6 +34,14 @@ struct DesktopSourceActionPolicy {
         source.enabled && canResume
     }
 
+    /// A legacy report can omit its device only when the roster leaves no choice.
+    func signInDevice(_ report: DesktopSourceHealth, reportCount: Int) -> String? {
+        guard source.enabled, report.sourceId == source.id,
+              let device = report.deviceId ?? (reportCount == 1 && members.count == 1 ? members.first : nil),
+              canRepair(device) else { return nil }
+        return device
+    }
+
     func canRepair(_ id: String) -> Bool {
         eligibleMembers.contains(id)
     }
