@@ -1,0 +1,8 @@
+{
+  "journeys": ["sources"],
+  "notNeeded": {
+    "portal": "The portal removes a source without leaving the list: its row turns into one that says Removing, and the list is read again until the data is deleted.",
+    "macos": "A removed source's page already says Removing, then that it is removed, and the list shows it under Being removed and is read again on a timer.",
+    "linux-windows": "A removed source's page already says Removing, then that it is removed, and the list shows it under Being removed and is read again on a timer."
+  }
+}

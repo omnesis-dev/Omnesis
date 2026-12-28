@@ -73,6 +73,12 @@ class SourcesParityScreenshotTest {
     @Test fun source_removal_confirmation_dark() = capture("source_removal_confirmation_dark", true) {
         SheetSurface { dev.omnesis.android.ui.sources.RemoveSourceSheetBody({}, {}) }
     }
+    @Test fun source_removed_here_light() = capture("source_removed_here_light", false) {
+        SourceDetailContent(Loadable.Error(dev.omnesis.android.ui.sources.SourceNoLongerAvailable("Apple Notes")), {}, {}, {})
+    }
+    @Test fun source_removed_here_dark() = capture("source_removed_here_dark", true) {
+        SourceDetailContent(Loadable.Error(dev.omnesis.android.ui.sources.SourceNoLongerAvailable("Apple Notes")), {}, {}, {})
+    }
     @Test fun source_stop_changed_membership_light() = capture("source_stop_changed_membership_light", false) {
         dev.omnesis.android.designsystem.components.StopContributingDialog(onConfirm = {}, onDismiss = {})
     }
