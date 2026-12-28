@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { CAPTION_LABEL } from "@omnesis/types";
+import { setLabFlag } from "../lab/store.js";
 import { withCaptions } from "./caption-view.js";
 import {
   createDocumentCaptionsTable,
@@ -29,8 +30,13 @@ beforeEach(() => {
   db = new Database(":memory:");
   db.pragma("foreign_keys = ON");
   runSchemaSetup(db);
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  setLabFlag(db, "imageUnderstanding", true);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  db.close();
+});
 
 function put(externalId: string, over: Partial<DocumentInput> = {}): string {
   upsertDocuments(

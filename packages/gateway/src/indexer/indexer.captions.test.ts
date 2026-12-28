@@ -12,6 +12,7 @@ import {
   prepareDocumentsForWrite,
   upsertDocuments,
 } from "../data/repositories/DocumentRepository.js";
+import { setLabFlag } from "../lab/store.js";
 import { bm25Search } from "../search/bm25.js";
 import { hydrateChunkText } from "../search/hydrate-chunks.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
@@ -43,6 +44,8 @@ beforeEach(() => {
   directory = mkdtempSync(join(process.env.OMNESIS_TEST_TMP ?? tmpdir(), "omnesis-captions-"));
   const path = join(directory, "gateway.db");
   writer = createFreshTestDatabase(path);
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  setLabFlag(writer, "imageUnderstanding", true);
   reader = new Database(path, { readonly: true });
   indexDb = createIndexDatabase(join(directory, "index.db"));
   indexer = new Indexer(
@@ -55,6 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   indexDb.close();
   reader.close();
   writer.close();

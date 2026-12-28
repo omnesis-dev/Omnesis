@@ -75,6 +75,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   db.close();
   rmSync(tmpDir, { recursive: true, force: true });
 });
@@ -302,6 +303,7 @@ describe("createGatewayDocumentPort.fetch", () => {
   });
 
   test("serves a picture's description beside its text, not as a change of the document", async () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     insertDocument({
       id: "invented-photo",
       sourceId: "files:test",
@@ -944,6 +946,7 @@ describe("createGatewaySearchPort.search", () => {
   });
 
   test("says what a found picture shows, unless its snippet already does", async () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     for (const id of ["by-name", "by-description", "plain"]) {
       insertDocument({ id, sourceId: "files:test", title: `${id}.png`, content: id });
     }
@@ -973,6 +976,7 @@ describe("createGatewaySearchPort.search", () => {
   });
 
   test("a linked picture carries the start of its description", async () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     insertDocument({ id: "seed-hit", sourceId: "gmail:self", title: "Trip", content: "x" });
     insertDocument({ id: "att-1", sourceId: "gmail:self", title: "IMG_1.jpg", content: "y" });
     seedLink("seed-hit", "contains", "att-1");
