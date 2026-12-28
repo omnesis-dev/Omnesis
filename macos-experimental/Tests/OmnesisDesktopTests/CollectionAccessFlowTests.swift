@@ -313,6 +313,145 @@ final class CollectionAccessFlowTests: XCTestCase {
         XCTAssertFalse(registry.flows[target.id] === original)
     }
 
+    /// A real registry, connection and descriptor response with all traffic confined to the fixture.
+    private func localAccess(_ api: DesktopAPI) async throws -> (DesktopStore, DesktopCollectionAccessFlow) {
+        let store = DesktopStore(startRuntime: false, nativeOwnerVerified: true)
+        let connection = try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: [
+            "url": api.connection.url.absoluteString, "token": api.connection.token,
+            "deviceId": "fixture-app", "collectorDeviceId": "local",
+        ]))
+        XCTAssertTrue(api.completeRegistration(connection))
+        store.state = DesktopState(
+            phase: .ready, mode: "home", connection: connection, encrypted: true, installationId: "desktop-0000000000000001"
+        )
+        store.api = api
+        await store.refresh()
+        let targets = store.requiredAccessTargets
+        store.collectionAccess.configure(targets: targets, api: api, context: store.permissionContext)
+        let chosen = try XCTUnwrap(targets.first { $0.sourceId == "messages:local" })
+        let flow = try XCTUnwrap(store.collectionAccess.flows[chosen.id])
+        return (store, flow)
+    }
+
+    func testFullDiskSettingsVisitSurvivesOneLaunchAndRequiresAnotherProbe() async throws {
+        let suite = "access-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let initial = try SourceRenderFixtures.library()
+        defer { initial.close() }
+        let (first, original) = try await localAccess(initial.api)
+        let visit = DesktopAccessSettingsVisit(defaults: defaults)
+        _ = visit.opened(store: first, fullDiskTarget: original.target)
+
+        let next = try SourceRenderFixtures.library()
+        defer { next.close() }
+        let (store, flow) = try await localAccess(next.api)
+        let resumed = DesktopAccessSettingsVisit(defaults: defaults)
+        var restarts = 0
+        func recover(_ visit: DesktopAccessSettingsVisit) async {
+            await visit.recover(store: store, api: next.api, flow: flow) {
+                restarts += 1
+                XCTAssertFalse(flow.allowsCollection)
+                return .object([
+                    "kind": .string("desktopCollectorRestart"), "status": .string("ready"),
+                    "deviceId": .string("local"), "permissionRecheckRequired": .bool(true),
+                ])
+            }
+        }
+        await recover(resumed)
+        XCTAssertEqual(restarts, 0, "Wait for a new probe of this source")
+        await flow.check(api: next.api)
+        XCTAssertEqual(flow.state, .denied)
+        await recover(resumed)
+        XCTAssertEqual(restarts, 1)
+        XCTAssertEqual(flow.state, .denied, "Restarting collection must check again, never assume a grant")
+        await recover(resumed)
+        await recover(DesktopAccessSettingsVisit(defaults: defaults))
+        XCTAssertEqual(restarts, 1, "Neither the next check nor another app launch can restart again")
+    }
+
+    func testUnavailableAtStartupWaitsAndAFailedRestartIsNotRepeated() async throws {
+        let suite = "access-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = try SourceRenderFixtures.library(permission: "unavailable")
+        defer { library.close() }
+        let (store, flow) = try await localAccess(library.api)
+        _ = DesktopAccessSettingsVisit(defaults: defaults).opened(store: store, fullDiskTarget: flow.target)
+        let resumed = DesktopAccessSettingsVisit(defaults: defaults)
+        var restarts = 0
+        func recover() async {
+            await resumed.recover(store: store, api: library.api, flow: flow) {
+                restarts += 1
+                throw CancellationError()
+            }
+        }
+        await flow.check(api: library.api)
+        XCTAssertTrue(flow.waitingForStartup)
+        await recover()
+        XCTAssertEqual(restarts, 0)
+        // A real denial ends the startup grace period. Wait for a fresh answer to the probe.
+        flow.observeDenial(scopeDigest: String(repeating: "b", count: 64), checkedAt: "2030-01-01T12:00:00Z")
+        await recover()
+        XCTAssertEqual(restarts, 0)
+        await flow.check(api: library.api)
+        XCTAssertEqual(flow.state, .unavailable)
+        await recover()
+        await recover()
+        XCTAssertEqual(restarts, 1)
+        XCTAssertFalse(flow.allowsCollection)
+    }
+
+    func testSettingsVisitIsLocalBoundedAndConsumedByAnOrdinaryReturn() async throws {
+        let suite = "access-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        let (store, flow) = try await localAccess(library.api)
+        await flow.check(api: library.api)
+        let now = Date()
+        let visit = DesktopAccessSettingsVisit(defaults: defaults)
+        func assertNoRestart() async {
+            let resumed = DesktopAccessSettingsVisit(defaults: defaults)
+            await resumed.recover(store: store, api: library.api, flow: flow, now: now) {
+                XCTFail("Unexpected restart")
+                throw CancellationError()
+            }
+        }
+        await assertNoRestart()
+        let id = visit.opened(store: store, fullDiskTarget: flow.target)
+        XCTAssertTrue(visit.returned(id))
+        XCTAssertFalse(visit.returned(id))
+        await assertNoRestart()
+        _ = visit.opened(store: store, fullDiskTarget: flow.target, now: now.addingTimeInterval(-601))
+        await assertNoRestart()
+        _ = visit.opened(store: store, fullDiskTarget: target, now: now)
+        await assertNoRestart()
+        _ = visit.opened(store: store, fullDiskTarget: flow.target, now: now)
+        store.state = DesktopState(
+            phase: .ready, mode: "home", connection: library.api.connection, encrypted: true, installationId: "desktop-0000000000000002"
+        )
+        await assertNoRestart()
+    }
+
+    func testAReadableSourceAfterLaunchConsumesTheVisitWithoutRestarting() async throws {
+        let suite = "access-tests-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let library = try SourceRenderFixtures.library(permission: "readable")
+        defer { library.close() }
+        let (store, flow) = try await localAccess(library.api)
+        _ = DesktopAccessSettingsVisit(defaults: defaults).opened(store: store, fullDiskTarget: flow.target)
+        let resumed = DesktopAccessSettingsVisit(defaults: defaults)
+        await flow.check(api: library.api)
+        XCTAssertTrue(flow.allowsCollection)
+        await resumed.recover(store: store, api: library.api, flow: flow) {
+            XCTFail("A readable source needs no restart")
+            throw CancellationError()
+        }
+    }
+
     func testRestartAcknowledgementAlwaysNeedsFreshCollectorEvidence() async throws {
         var probes = 0
         let flow = DesktopCollectionAccessFlow { _, _ in probes += 1

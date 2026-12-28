@@ -1,0 +1,6 @@
+{
+  "journeys": ["sources/permission", "shell/window", "checklist"],
+  "notNeeded": {
+    "linux-windows": "Full Disk Access and the System Settings option to quit and reopen the app exist only on macOS. The shared desktop access and checklist screens have no such permission or return from macOS Settings."
+  }
+}
