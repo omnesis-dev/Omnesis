@@ -807,6 +807,11 @@
       "parent": "v0.10.4",
       "imported": true,
       "changes": {}
+    },
+    "v0.10.6": {
+      "parent": "v0.10.5",
+      "imported": true,
+      "changes": {}
     }
   }
 }

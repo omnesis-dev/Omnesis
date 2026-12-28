@@ -3,15 +3,29 @@
 
 // @ts-nocheck — exercises the plain-JS portal renderer module from vitest;
 // the module is untyped browser code, so type-checking is off here.
+import { readFileSync } from "node:fs";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { ephemeralResultArrived, MessageBubble, prettyToolName, renderPart } from "./parts.js";
+import { ephemeralResultArrived, MessageBubble, prettyToolName, renderPart, WorkingIndicator } from "./parts.js";
 import { initialState, reducer } from "../../views/agent-reducer.js";
 
 // Card lifecycle tests use LinkeDOM; DOMPurify requires a browser window at import time.
 vi.mock("dompurify", () => ({ default: { sanitize: (html: string) => html } }));
+
+it("ships the same Swing frames in the standalone client builds", () => {
+  const root = new URL("../../../../../../", import.meta.url);
+  const sheet = readFileSync(new URL("assets/brand/omnesis-swing.png", root));
+  expect([sheet.readUInt32BE(16), sheet.readUInt32BE(20)]).toEqual([720, 936]);
+  for (const path of [
+    "packages/gateway/portal/img/omnesis-swing.png",
+    "ios/Resources/Swing.xcassets/omnesis-swing.imageset/omnesis-swing.png",
+    "android/app/src/main/res/drawable-nodpi/omnesis_swing.png",
+  ]) {
+    expect(readFileSync(new URL(path, root)).equals(sheet), path).toBe(true);
+  }
+});
 
 describe("ephemeralResultArrived", () => {
   it("is false until a result lands (spinner stays, rotation parked)", () => {
@@ -74,6 +88,29 @@ describe("ephemeral card layout lifecycle", () => {
       }), host!);
     });
   }
+
+  it("reveals Swing only after a quiet gap and hides it when streaming resumes", async () => {
+    await renderTurn([]);
+    const update = (rev) => act(() => render(h(WorkingIndicator, { active: true, rev }), host!));
+    await update(0);
+    await act(() => { vi.advanceTimersByTime(349); });
+    expect(host!.querySelector(".agent-swing")).toBeNull();
+    await act(() => { vi.advanceTimersByTime(1); });
+    const status = host!.querySelector(".agent-swing[role=status]");
+    expect(status?.getAttribute("aria-label")).toBeTruthy();
+    await update(1);
+    expect(host!.querySelector(".agent-swing")).toBeNull();
+  });
+
+  it("uses decorative Swing marks alongside the thinking and running researcher labels", async () => {
+    await renderTurn([
+      { kind: "subagent", specialist: "Research", status: null },
+      { kind: "subagent", specialist: "Finished", status: "complete" },
+      { kind: "thinking", text: "Checking" },
+    ]);
+    expect(host!.querySelectorAll('.agent-swing[aria-hidden="true"]')).toHaveLength(2);
+    expect(host!.querySelector(".agent-subagent.complete .agent-swing")).toBeNull();
+  });
 
   async function finishEmptyResultLifecycle() {
     await act(async () => { vi.advanceTimersByTime(800); });

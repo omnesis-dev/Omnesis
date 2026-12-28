@@ -38,17 +38,14 @@ import kotlin.math.roundToInt
 
 // ─── "Still working" wave dots ───────────────────────────────────────────
 //
-// Every agent surface that has to say "something is still happening" uses the
-// same three dots: the turn-level working indicator, the thinking disclosure,
-// and the sub-agent card's running marker. They differ only in size and colour,
-// so the motion itself lives here once.
+// Compact dots for the privacy feed and audit spine.
 
-/** One full wave, in milliseconds — the portal `agent-thinking-dot` cycle. */
+/** One full wave, in milliseconds. */
 private const val WaveCycleMs = 1300
 
 /**
- * Per-dot phase offsets as a fraction of the cycle — the portal's 0 / 0.18s /
- * 0.36s `animation-delay` over a 1.3s cycle. A delay shifts a dot BACKWARDS
+ * Per-dot phase offsets as a fraction of the cycle — 0 / 0.18s / 0.36s
+ * over a 1.3s cycle. A delay shifts a dot BACKWARDS
  * through the cycle, so dot 0 peaks first and the crest travels rightwards.
  */
 internal val WaveStagger = floatArrayOf(0f, 0.18f / 1.3f, 0.36f / 1.3f)
@@ -59,9 +56,8 @@ private const val WaveFrozenPhase = 0.30f
 /**
  * Three dots travelling a wave: each rises and brightens in turn, then rests dim
  * for the remainder of the cycle, so the row reads as a crest crossing it rather
- * than three dots pulsing together. A faithful port of the portal's
- * `@keyframes agent-thinking-dot` — peak at 35 % of the cycle, back at rest by
- * 70 %, flat until the cycle restarts.
+ * than three dots pulsing together. Each dot peaks at 35 % of the cycle,
+ * returns to rest by 70 %, then stays flat until the cycle restarts.
  *
  * ONE infinite transition drives all three dots and each reads it at its own phase
  * offset, so the stagger is exact by construction. The cycle reaches the modifiers
@@ -125,8 +121,7 @@ internal fun AgentWaveDots(
  * How far through its rise-and-fall one dot is (0 = at rest, 1 = at the crest) for
  * a cycle position that may be negative or past 1 (a staggered dot's shifted phase
  * wraps into range here). Rises over the first 35 % of the cycle, falls back over
- * the next 35 %, and rests for the last 30 % — the portal keyframes, eased the way
- * the CSS `ease-in-out` shapes each leg.
+ * the next 35 %, and rests for the last 30 % — with easing on each leg.
  */
 internal fun waveCrest(rawPhase: Float): Float {
     val phase = ((rawPhase % 1f) + 1f) % 1f

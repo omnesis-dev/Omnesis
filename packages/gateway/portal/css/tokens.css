@@ -24,6 +24,7 @@
   --capability-off: var(--text-secondary);
   --text-link: #58a6ff;
 
+  --swing-blue: #58a6ff;
   --accent: #75b5ff;
   --accent-hover: #a1ceff;
   /* Text/icons that sit on top of an --accent fill (active tabs, pills). */
@@ -109,6 +110,7 @@
   --text-muted: #5c6b7e;
   --text-link: #075fc4;
 
+  --swing-blue: #1f6feb;
   --accent: #075fc4;
   --accent-hover: #064fa5;
   --on-accent: #ffffff;

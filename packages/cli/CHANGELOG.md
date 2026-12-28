@@ -1,5 +1,27 @@
 # omnesis
 
+## 0.10.6
+
+### Patch Changes
+
+- 66a5337: On Mac, Setup now retries unavailable permission checks during startup and opens the relevant privacy settings for local sources. After access is granted, Omnesis requests a sync once and offers Retry sync if the request fails.
+- 66a5337: The Mac app can recover when Finder replaces its running background helper. Retrying a local startup now shows local progress.
+- 66a5337: The Mac app keeps the title bar and window contents in the selected light or dark appearance when the window refreshes. Choosing System returns both to the Mac’s current appearance.
+- 66a5337: The Mac app can quit when an installer volume is busy and can retry an update after a disk image fails to attach without requiring a Mac restart.
+- 66a5337: The Mac app checks which recovery action is available after an interrupted install, clears resolved startup errors and resumes checking for new releases after a rollback.
+- @omnesis/agent@0.10.6
+  - @omnesis/agent-integration@0.10.6
+  - @omnesis/cli-shared@0.10.6
+  - @omnesis/cloud-relay@0.10.6
+  - @omnesis/collector@0.10.6
+  - @omnesis/config@0.10.6
+  - @omnesis/core@0.10.6
+  - @omnesis/eval@0.10.6
+  - @omnesis/gateway@0.10.6
+  - @omnesis/gateway-client@0.10.6
+  - @omnesis/source-sdk@0.10.6
+  - @omnesis/types@0.10.6
+
 ## 0.10.5
 
 ### Patch Changes
