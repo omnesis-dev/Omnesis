@@ -962,7 +962,7 @@ export function gateOrganizationSources(
     WHERE subject_id=? AND input_revision=? AND phase='organization' AND policy_version=? AND status='considered'`,
   );
   return db.transaction(() => {
-    if (!discoveryGateCurrent(db, input)) return null;
+    if (!discoveryGateCurrent(db, input, Object.keys(input.sourceVersions))) return null;
     let changed = 0;
     for (const [id, revision] of Object.entries(input.sourceVersions))
       changed += update.run(now, id, revision, KNOWLEDGE_DISCOVERY_POLICY).changes;

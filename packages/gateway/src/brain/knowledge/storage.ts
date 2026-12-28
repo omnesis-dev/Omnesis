@@ -3,7 +3,6 @@
 
 import { outcomeWriteConflict } from "../storage/outcome-write-fence.js";
 import { assertCurationDeferral, recordCurationDeferral } from "./curation-deferral.js";
-import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import { persistOutcomeAssessment } from "./outcome-assessment.js";
 import { knowledgeClaimContexts } from "./claim-context.js";
 import { assertPersonReviewFence } from "./person-review.js";
@@ -13,6 +12,7 @@ import { knowledgeOrganizationVersion } from "./organization-context.js";
 import { assertKnowledgeClaimPreservation } from "./claim-preservation.js";
 import { assertKnowledgeNavigation } from "./navigation.js";
 import { claimDependencySignatures, recordAcceptedClaimMaintenance } from "./claim-maintenance.js";
+import { assertRouteReviewComplete, type RouteVersions } from "./route-pages.js";
 import { recordKnowledgePlacement } from "./placement-assessment.js";
 import { readKnowledgeCollectionRevision } from "./reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
@@ -21,7 +21,7 @@ import { assertKnowledgeMarkdown } from "./markdown-authoring.js";
 import { snapshotKnowledgeRevision } from "./storage-history.js";
 import { invalidateKnowledgeDependents } from "./storage-invalidation.js";
 import { assertRootBudget, assertKnowledgeSaveIdentity } from "./save-preflight.js";
-import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { prepareKnowledgeEvidenceRevision } from "./storage-source-fence.js";
 import { isClaimIdentifier } from "./references.js";
 import {
   KnowledgeStorageError,
@@ -103,6 +103,8 @@ export function saveKnowledgeNode(
     }
     assertKnowledgeRunFence(db, input.runFence);
     assertKnowledgeRunFence(db, input.maintenance);
+    if (input.expectedRevision) assertRouteReviewComplete(db, input.id);
+    let offeredVersions: RouteVersions | undefined;
     if (input.maintenance) {
       const offered = db
         .prepare<[string, string, string], { input_versions_json: string }>(
@@ -119,9 +121,8 @@ export function saveKnowledgeNode(
       // These are trusted offered inputs, not the model's chosen citations.
       // Recheck uncited discovery context after any asynchronous verification.
       const versions = JSON.parse(offered.input_versions_json) as Record<string, string | number>;
-      const sourceRevision = db.prepare<[string], { content_hash: string }>(
-        `SELECT ${knowledgeSourceRevisionSql()} AS content_hash FROM documents d WHERE id=?`,
-      );
+      offeredVersions = versions;
+      const sourceRevision = prepareKnowledgeEvidenceRevision(db);
       for (const [ref, expected] of Object.entries(versions)) {
         if (
           ref === `organization:${input.id}` &&
@@ -133,9 +134,7 @@ export function saveKnowledgeNode(
           );
         if (!ref.startsWith("source:") || ref.includes("#")) continue;
         const sourceId = ref.slice(7);
-        const current = sourceRevision.get(sourceId);
-        const readable = current && isKnowledgeEvidenceReadable(db, sourceId);
-        if ((readable ? current.content_hash : "missing") !== expected)
+        if ((sourceRevision(sourceId) ?? "missing") !== expected)
           throw new KnowledgeStorageError(
             "revision_conflict",
             "Maintenance source inputs changed; request the next frontier again",
@@ -288,7 +287,7 @@ export function saveKnowledgeNode(
         dep.relation,
         JSON.stringify(dep.inputVersion),
       );
-    recordAcceptedClaimMaintenance(db, input, previousDependencies);
+    recordAcceptedClaimMaintenance(db, input, previousDependencies, offeredVersions);
     const curationDeferral = recordCurationDeferral(db, input, now, curationProofRepair);
     const placementAssessment = curationDeferral
       ? undefined

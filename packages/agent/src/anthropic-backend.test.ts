@@ -186,7 +186,7 @@ function outputUsageStream(
 }
 
 // Build a synthetic tool-use stream that calls `toolName` with `args` then stops.
-function toolUseStream(toolName: string, args: unknown): RawMessageStreamEvent[] {
+function toolUseStream(toolName: string, args: unknown, index = 0): RawMessageStreamEvent[] {
   const argsJson = JSON.stringify(args);
   return [
     {
@@ -213,10 +213,10 @@ function toolUseStream(toolName: string, args: unknown): RawMessageStreamEvent[]
     },
     {
       type: "content_block_start",
-      index: 0,
+      index,
       content_block: {
         type: "tool_use",
-        id: "toolu_1",
+        id: "toolu_" + (index + 1),
         name: toolName,
         input: {},
         caller: { type: "code" },
@@ -226,10 +226,10 @@ function toolUseStream(toolName: string, args: unknown): RawMessageStreamEvent[]
     },
     {
       type: "content_block_delta",
-      index: 0,
+      index,
       delta: { type: "input_json_delta", partial_json: argsJson },
     },
-    { type: "content_block_stop", index: 0 },
+    { type: "content_block_stop", index },
     {
       type: "message_delta",
       delta: { stop_reason: "tool_use", stop_sequence: null },
@@ -401,6 +401,52 @@ function redactedThinkingThenToolUseStream(
 }
 
 describe("AnthropicBackend", () => {
+  it("commits only delivered reads in tool and item order, even when the last call finishes first", async () => {
+    const delivered: string[] = [];
+    const doc = (id: string) => ({
+      kind: "document" as const,
+      ref: { documentId: id, sourceId: "studio", sourceType: "fixture" },
+      document: { id, content: "Patterns" },
+    });
+    const batch: ToolHandle = {
+      name: "batch",
+      description: "Read samples",
+      schema: z.object({}),
+      async invoke(_, ctx) {
+        await Promise.resolve();
+        for (const index of [5, 4, 3, 2, 1, 0]) {
+          const commit = () => delivered.push("batch" + index);
+          if (ctx.deliverDocumentRead) ctx.deliverDocumentRead("cloth", commit, index);
+          else commit();
+        }
+        return {
+          kind: "document.batch",
+          items: [
+            doc("cloth"),
+            { kind: "error", code: "omitted", message: "Trimmed" },
+            doc("cloth"),
+            doc("wood"),
+            { ...doc("cloth"), document: doc("wood").document },
+          ],
+        };
+      },
+    };
+    const single = fakeToolHandle("single", (_, ctx) => {
+      const commit = () => delivered.push("single");
+      if (ctx.deliverDocumentRead) ctx.deliverDocumentRead("card", commit);
+      else commit();
+      return doc("card");
+    });
+    const first = toolUseStream("batch", {});
+    first.splice(-2, 0, ...toolUseStream("single", {}, 1).slice(1, -2));
+    const { client } = stubClient([first, textOnlyStream(["Ready."])]);
+    const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+    for await (const event of backend.runTurn(baseInput({ tools: [batch, single] }))) {
+      if (event.type === "agent.tool.result") expect(delivered).toEqual([]);
+    }
+    expect(delivered).toEqual(["batch0", "batch2", "single"]);
+  });
+
   it.each([1, 2])(
     "rejects a truncated citation continuation missing %i terminal events",
     async (missing) => {

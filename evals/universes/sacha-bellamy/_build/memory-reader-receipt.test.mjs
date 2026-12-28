@@ -5,6 +5,12 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
+import { parseTurn } from "../../../brain-life/luna.mts";
+import {
+  recordTurnSuccess,
+  turnReservation,
+  verifyTurnSuccess,
+} from "../../../brain-life/turn-receipt.mts";
 import {
   recordReadings,
   verifiedReadings,
@@ -14,6 +20,39 @@ import {
   verifiedModelFailure,
   requireIndependentCases,
 } from "../../../brain-life/reader-receipt.mts";
+
+it("preserves a single terminal answer after the CLI reconnects before starting any items", () => {
+  const began = [{ type: "thread.started" }, { type: "turn.started" }];
+  const notice = {
+    type: "error",
+    message: "Reconnecting... 2/5 (stream disconnected before completion: connection closed)",
+  };
+  const output = { type: "item.completed", item: { type: "agent_message", text: "ok" } };
+  const end = {
+    type: "turn.completed",
+    usage: { input_tokens: 101, cached_input_tokens: 80, output_tokens: 5 },
+  };
+  const read = (...rows) =>
+    parseTurn([...began, ...rows].map((row) => JSON.stringify(row)).join("\n"));
+  expect(read(notice, output, end)).toEqual({
+    text: "ok",
+    inputTokens: 21,
+    cachedTokens: 80,
+    outputTokens: 5,
+  });
+  for (const sequence of [
+    [notice, output],
+    [notice, output, { type: "turn.failed" }],
+    [notice, { type: "turn.started" }, output, end],
+    [notice, output, output, end],
+    [notice, output, end, notice],
+    [output, notice, end],
+    [{ type: "error", message: "fatal" }, output, end],
+    [{ type: "item.started", item: { type: "command_execution" } }, notice, output, end],
+    [notice, output, { ...end, usage: { ...end.usage, cached_input_tokens: 102 } }],
+  ])
+    expect(() => read(...sequence)).toThrow();
+});
 
 const key = "a".repeat(64);
 const submission = [{ id: "awning", quotes: [], answer: "No record", decision: "insufficient" }];
@@ -48,6 +87,57 @@ it("keeps legacy answer bytes intact when a full replay matches and refuses a se
 });
 
 const events = (types) => types.map((type) => JSON.stringify({ type })).join("\n") + "\n";
+
+it.each(["plan", "select", "follow", "refine"])(
+  "binds the %s exit to the assignment, answer and event log before publication",
+  (stage) => {
+    const { dir, file } = scratch();
+    const meta = { stage, count: 1, fingerprint: key };
+    const plan = { awning: ["A"] };
+    const answer = JSON.stringify({ items: [{ id: "awning", subjects: plan.awning }] });
+    const eventPath = join(dir, "events.jsonl");
+    const log =
+      events(["thread.started", "turn.started"]) +
+      JSON.stringify({ type: "item.completed", item: { type: "agent_message", text: answer } }) +
+      "\n" +
+      JSON.stringify({
+        type: "turn.completed",
+        usage: { input_tokens: 20, cached_input_tokens: 0, output_tokens: 8 },
+      }) +
+      "\n";
+    const attempt = join(dir, "attempt.json");
+    const published = join(dir, "plan.json");
+    writeFileSync(attempt, JSON.stringify(turnReservation(meta)));
+    writeFileSync(file, answer);
+    writeFileSync(eventPath, log);
+    expect(parseTurn(log.trim()).text).toBe(answer);
+    const verify = () => verifyTurnSuccess(dir, meta, { plan });
+    expect(verify).toThrow(/completion/);
+    recordTurnSuccess(dir, meta);
+    expect(verify).not.toThrow();
+    expect(() => recordTurnSuccess(dir, meta)).toThrow(/EEXIST/);
+    expect(() => verifyTurnSuccess(dir, { ...meta, count: 2 }, { plan })).toThrow();
+    for (const [path, text] of [
+      [file, answer],
+      [eventPath, log],
+    ]) {
+      writeFileSync(path, text + "\n");
+      expect(verify).toThrow(/completion/);
+      writeFileSync(path, text);
+    }
+    writeFileSync(attempt, JSON.stringify(meta));
+    expect(verify).toThrow();
+    rmSync(join(dir, "turn-completion.json"));
+    expect(verify).toThrow();
+    writeFileSync(published, JSON.stringify({ awning: ["B"] }));
+    expect(verify).toThrow(/legacy plan/);
+    writeFileSync(published, JSON.stringify(plan));
+    expect(verify).not.toThrow();
+    writeFileSync(attempt, JSON.stringify(turnReservation(meta)));
+    expect(verify).toThrow(/completion/);
+  },
+);
+
 function failedCase(
   stage = "answer",
   stdout = events(["thread.started", "turn.started", "error", "turn.failed"]),

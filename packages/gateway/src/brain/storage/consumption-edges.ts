@@ -22,6 +22,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
 import { persistOutcomeAssessment } from "../knowledge/outcome-assessment.js";
 import {
@@ -157,16 +158,27 @@ export function mutateWithConsumptionDependencies<T>(
       const sources = context.observationSources;
       if (dependentKind !== "observation" || !sources.length || sources.length > 8)
         return { ok: false, dead: [], conflict: "evidence_changed" };
-      const current = db.prepare<[string, string], { revision: string }>(
-        `SELECT ${knowledgeSourceRevisionSql()} AS revision FROM documents d
+      const current = db.prepare<
+        [string, string],
+        { revision: string; kind: string | null; harness: string | null }
+      >(
+        `SELECT ${knowledgeSourceRevisionSql()} AS revision, json_extract(d.metadata, '$.documentType') AS kind,
+            json_extract(d.metadata, '$.extra.harness') AS harness FROM documents d
           WHERE d.id=? AND d.source_id=?
           AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND deleted=1)
           AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)`,
       );
       if (
-        sources.some(
-          ({ id, sourceId, revision }) => current.get(id, sourceId)?.revision !== revision,
-        )
+        sources.some(({ id, sourceId, revision }) => {
+          // Classification may change without changing the quoted bytes.
+          const row = current.get(id, sourceId);
+          return (
+            !row ||
+            row.revision !== revision ||
+            !!row.harness ||
+            isCognitionAuthoredDocument(sourceId, row.kind)
+          );
+        })
       )
         return { ok: false, dead: [], conflict: "evidence_changed" };
     }

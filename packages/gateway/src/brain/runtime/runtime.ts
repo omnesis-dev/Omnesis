@@ -77,6 +77,7 @@ import { buildMorningBriefSendTool } from "../observations/morning-brief.js";
 import { morningBriefSent } from "../storage/morning-brief-items.js";
 import { createBrainSourceFence, type BrainSourceFence } from "../source-exclusion.js";
 import { KnowledgeDependencyReceipts } from "../knowledge/dependency-receipts.js";
+import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { readDigestInputs } from "./digest-inputs.js";
 import { PersonProfileReads } from "./person-profile-reads.js";
 import {
@@ -762,12 +763,18 @@ export async function createCognitionRuntime(
     ClaimedCognitionRun,
     { now: number; horizon: Awaited<ReturnType<typeof loadDigestHorizon>>; fence: string }
   >();
+  // A removal can invalidate a cached projection even when exclusions have
+  // not changed. Use the same erasure counter as original-read receipts.
+  const horizonFence = () => {
+    const generation = decisionPayloadErasureGeneration(deps.db);
+    if (generation < 0) throw new Error("Calendar visibility unavailable");
+    return JSON.stringify([generation, excludedSources()]);
+  };
   const captureHorizon = async (run: ClaimedCognitionRun) => {
     const now = clock();
-    const fence = JSON.stringify(excludedSources());
+    const fence = horizonFence();
     const horizon = await loadDigestHorizon(temporalQuery, now, localTimeZone());
-    if (fence !== JSON.stringify(excludedSources()))
-      throw new Error("Calendar scope changed during read");
+    if (fence !== horizonFence()) throw new Error("Calendar scope changed during read");
     horizons.set(run, { now, horizon, fence });
     return horizon;
   };
@@ -950,7 +957,7 @@ export async function createCognitionRuntime(
                         localTimeZone(),
                       );
                       return (
-                        snapshot.fence === JSON.stringify(excludedSources()) &&
+                        snapshot.fence === horizonFence() &&
                         JSON.stringify(current) === JSON.stringify(snapshot.horizon)
                       );
                     } catch {
@@ -1119,7 +1126,7 @@ export async function createCognitionRuntime(
       const isDigest = run.kind === "daily" && parseCognitionDigestRunPayload(run.payload) !== null;
       const snapshot = horizons.get(run);
       const digestHorizon = isDigest
-        ? snapshot && snapshot.fence === JSON.stringify(excludedSources())
+        ? snapshot && snapshot.fence === horizonFence()
           ? snapshot.horizon
           : await captureHorizon(run)
         : undefined;
@@ -1184,6 +1191,8 @@ export async function createCognitionRuntime(
       if (presentedRefileIds.length > 0) {
         await deps.writeGate.markTemporalAnnotationsRefilePresented(presentedRefileIds, run.id);
       }
+      if (isDigest && horizons.get(run)?.fence !== horizonFence())
+        throw new Error("Calendar scope changed while preparing brief");
       return basePrompt;
     },
     systemPrompt: async (run) => {

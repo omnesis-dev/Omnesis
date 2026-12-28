@@ -86,7 +86,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-wiki-reassessment.e2e.test.ts` + `brain-discovery-race.e2e.test.ts` (reopen the right claim from a terse reply, including when publication overlaps a pending worth decision. Check conflicts, exclusions, chronological evidence and operation with Tasks off).
 
-- `brain-recall.e2e.test.ts` + `brain-synthesis-journey.e2e.test.ts` (follow an original to its correction, verify which reads and quotes reached an owner turn, and recheck after edits, withdrawals and Brain opt-out).
+- `brain-recall.e2e.test.ts` + `brain-recall-bridge.e2e.test.ts` + `brain-synthesis-journey.e2e.test.ts` (follow an original to its correction or to an independently cited rule, verify which reads and quotes reached an owner turn, and recheck after edits, withdrawals and Brain opt-out).
 
 - `brain-candidate-exclusion.e2e.test.ts` + `brain-noticing-limits.e2e.test.ts` (hide and restore a proposal across source changes and narrow later searches after refusals while keeping the last page verified).
 

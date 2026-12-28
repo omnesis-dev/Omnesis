@@ -4,6 +4,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import Database from "better-sqlite3";
 import { webPageEdgeTarget, type EdgeDeclaration } from "@omnesis/core";
+import {
+  KNOWLEDGE_DISCOVERY_POLICY,
+  recordKnowledgeCoverage,
+} from "../brain/knowledge/discovery.js";
+import {
+  admitKnowledgeOrganization,
+  listOrganizationAdmissions,
+} from "../brain/knowledge/organization.js";
+import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
+import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
+import { labOptIns, setLabFlag } from "../lab/store.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { runMigrations } from "../data/migrations.js";
 import { WEB_SOURCE_ID } from "../web-dataset.js";
@@ -292,6 +303,141 @@ describe("applyDeclaredEdges", () => {
     expect(second).toHaveLength(1);
     expect(second[0].id).toBe(first[0].id);
     expect(JSON.parse(second[0].metadata_json as string)).toEqual({ v: 2 });
+  });
+});
+
+describe("declared replies after discovery", () => {
+  const sourceId = "material:archive";
+  const now = Date.parse(NOW);
+  const options = { now, retryMs: 60_000, limit: 4 };
+  function gate(id: string) {
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: id,
+        inputRevision: readKnowledgeSourceRevision(db, id)!,
+        phase: "organization",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "gated",
+        reconsiderAt: now + 60_000,
+      },
+      now,
+    );
+  }
+  function request() {
+    seedDoc("request", { sourceId });
+    saveKnowledgeNode(
+      db,
+      {
+        id: "gallery",
+        kind: "wiki",
+        title: "Gallery renewal",
+        expectedRevision: 0,
+        markdown: '<claim id="ask" refs="source:request">Has the renewal been approved?</claim>',
+        inputVersions: { "source:request": readKnowledgeSourceRevision(db, "request")! },
+        claims: [
+          {
+            id: "ask",
+            modality: "question",
+            epistemicStatus: "unsupported",
+            relations: { "source:request": "context" },
+          },
+        ],
+      },
+      now,
+    );
+  }
+
+  test.each(["pending", "resolved"])(
+    "a new %s reply advances one gated review without loading work while the Brain is off",
+    (path) => {
+      setLabFlag(db, "brain", false);
+      const edge = internalEdge("answer", "request", "replies-to");
+      seedDoc("answer", { sourceId });
+      gate("answer");
+      if (path === "pending") applyDeclaredEdges(db, sourceId, [edge], NOW);
+      request();
+      expect(listOrganizationAdmissions(db, options)).toEqual([]);
+      if (path === "pending")
+        expect(drainPendingEdges(db, { now: new Date(NOW) }).promoted).toBe(1);
+      else applyDeclaredEdges(db, sourceId, [edge], NOW);
+      expect(labOptIns(db).brain).toBe(false);
+      expect(db.prepare("SELECT 1 FROM knowledge_work").get()).toBeUndefined();
+      setLabFlag(db, "brain", true);
+      expect(listOrganizationAdmissions(db, { ...options, excludedSources: ["material"] })).toEqual(
+        [],
+      );
+      const admissions = listOrganizationAdmissions(db, options);
+      expect(admissions).toMatchObject([{ kind: "coverage", id: "answer" }]);
+      const input = { admission: admissions[0]!, workPrefix: "again", retryAt: now + 60_000 };
+      expect(admitKnowledgeOrganization(db, { ...input, excludedSources: [sourceId] }, now)).toBe(
+        false,
+      );
+      expect(admitKnowledgeOrganization(db, input, now)).toBe(true);
+      applyDeclaredEdges(db, sourceId, [edge], NOW);
+      expect(listOrganizationAdmissions(db, options)).toEqual([]);
+      expect(db.prepare("SELECT subject_id,reason FROM knowledge_work").all()).toEqual([
+        { subject_id: "answer", reason: "review" },
+      ]);
+    },
+  );
+
+  test("an unrelated, superseded or removed endpoint cannot awaken a gated reply", () => {
+    request();
+    seedDoc("other", { sourceId });
+    for (const id of ["standalone", "thread", "changed", "gone"]) {
+      seedDoc(id, { sourceId });
+      gate(id);
+    }
+    db.exec("UPDATE documents SET title='A different answer' WHERE id='changed'");
+    db.exec("DELETE FROM documents WHERE id='gone'");
+    applyDeclaredEdges(
+      db,
+      sourceId,
+      [
+        internalEdge("standalone", "other", "replies-to"),
+        internalEdge("thread", "request", "part-of-thread"),
+        internalEdge("changed", "request", "replies-to"),
+        internalEdge("gone", "request", "replies-to"),
+      ],
+      NOW,
+    );
+    expect(
+      db.prepare("SELECT 1 FROM knowledge_discovery_coverage WHERE reconsider_at=0").get(),
+    ).toBeUndefined();
+    expect(listOrganizationAdmissions(db, options)).toEqual([]);
+  });
+
+  test("a reply deleted during admission stays deleted", () => {
+    request();
+    seedDoc("answer", { sourceId });
+    gate("answer");
+    applyDeclaredEdges(db, sourceId, [internalEdge("answer", "request", "replies-to")], NOW);
+    const [admission] = listOrganizationAdmissions(db, options);
+    expect(admission).toMatchObject({ kind: "coverage", id: "answer" });
+    db.exec("DELETE FROM documents WHERE id='answer'");
+    expect(
+      admitKnowledgeOrganization(
+        db,
+        { admission: admission!, workPrefix: "gone", retryAt: now + 60_000 },
+        now,
+      ),
+    ).toBe(false);
+    expect(db.prepare("SELECT 1 FROM knowledge_work").get()).toBeUndefined();
+    expect(listOrganizationAdmissions(db, options)).toEqual([]);
+  });
+
+  test("a parent beyond the routing header limit does not force a review", () => {
+    request();
+    seedDoc("answer", { sourceId });
+    gate("answer");
+    const revision = readKnowledgeSourceRevision(db, "request");
+    db.exec(
+      "UPDATE documents SET metadata=json_object('extra',hex(zeroblob(18000))) WHERE id='request'",
+    );
+    expect(readKnowledgeSourceRevision(db, "request")).toBe(revision);
+    applyDeclaredEdges(db, sourceId, [internalEdge("answer", "request", "replies-to")], NOW);
+    expect(listOrganizationAdmissions(db, options)).toEqual([]);
   });
 });
 

@@ -186,7 +186,12 @@ export class KnowledgeOrganization {
     const withdrawn = Object.keys(low).length;
     if (!withdrawn) return selection;
     const gated = await deps.writeGate["knowledge.gateOrganizationSources"](
-      { sourceVersions: low, cueTicket, tasksEnabled: scope.tasks },
+      {
+        sourceVersions: low,
+        cueTicket,
+        tasksEnabled: scope.tasks,
+        replyTickets: scope.replyTickets,
+      },
       now,
     );
     if (gated === null) return selection;

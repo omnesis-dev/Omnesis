@@ -2281,6 +2281,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             return observationReadRequired();
           if (
             !source ||
+            doc.generated ||
             source.harness ||
             deps.sourceFence?.excludesSource(source.source_id) ||
             isCognitionAuthoredDocument(source.source_id)

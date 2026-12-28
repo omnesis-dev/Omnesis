@@ -91,6 +91,43 @@ it("reveals a source revision only to same-turn deduplication after a body reach
   expect(check()).toBeUndefined();
 });
 
+it("requires a fresh delivered read after a survey for both exact quotes and notes", async () => {
+  const f = fixture(1, undefined, false);
+  const reads = f.citationReads;
+  const quote = "Prism assembly";
+  expect(reads.requireSurveyReads(ctx, ["original", "original"])).toBe(true);
+  expect(reads.snapshot(ctx)).toEqual([]);
+  for (const text of [quote, undefined])
+    expect(await cite(f, "original", text)).toMatchObject({ code: "citation_read_required" });
+  await f.fetch.invoke({ documents: [{ documentId: "original" }] }, ctx);
+  expect(reads.requireSurveyReads(ctx, ["original"])).toBe(true);
+  expect(await cite(f, "original", quote)).toMatchObject({ kind: "annotate.recorded" });
+  f.change();
+  expect(await cite(f, "original", quote)).toMatchObject({ code: "citation_read_required" });
+  await f.fetch.invoke({ documents: [{ documentId: "other" }] }, ctx);
+  expect(await cite(f, "original", quote)).toMatchObject({ code: "citation_read_required" });
+  expect(reads.requiresRead({ ...ctx, messageId: "different" }, "original")).toBe(false);
+  reads.forgetTurn(ctx);
+  expect(reads.requiresRead(ctx, "original")).toBe(false);
+});
+
+it("reserves a survey together and never evicts another active turn to fit it", () => {
+  const reads = new CitationReads();
+  const candidates = Array.from({ length: 255 }, (_, i) => "candidate" + i);
+  expect(reads.requireSurveyReads(ctx, candidates)).toBe(true);
+  expect(reads.requireSurveyReads(ctx, ["x", "y"])).toBe(false);
+  expect(reads.requiresRead(ctx, "x")).toBe(false);
+  expect(reads.requireSurveyReads({ ...ctx, abortSignal: AbortSignal.abort() }, ["x"])).toBe(false);
+  expect(reads.requireSurveyReads(ctx, ["y", "candidate0"])).toBe(true);
+  for (let i = 1; i < 512; i++)
+    expect(reads.requireSurveyReads({ ...ctx, messageId: String(i) }, ["a"])).toBe(true);
+  const last = { ...ctx, messageId: "last" };
+  expect(reads.requireSurveyReads(last, ["a"])).toBe(false);
+  expect(reads.requiresRead(ctx, "y")).toBe(true);
+  reads.forgetTurn(ctx);
+  expect(reads.requireSurveyReads(last, ["a"])).toBe(true);
+});
+
 it("binds recalled owner citations to delivered spans while leaving ordinary search-only citations unchanged", async () => {
   const f = fixture(512, undefined, false);
   const tools = buildBuiltinTools({

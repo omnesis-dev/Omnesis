@@ -3,12 +3,11 @@
 
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
+import { LINK_WINDOW, replyRead } from "./reply-links.js";
 import { messageReplies } from "./message-replies.js";
 import type Database from "better-sqlite3";
 
 const structural = ["replies-to", "contains", "part-of-thread"] as const;
-const LINK_WINDOW = 12;
-const indexed = new WeakSet<Database.Database>();
 
 interface LinkHeader {
   id: string;
@@ -45,20 +44,7 @@ export function routingLinks(
 ) {
   const parent = messageReplies(db, source, id).find((p) => p.direction === "outbound");
   const linked = parent ? [{ documentId: parent.documentId, reply: true }] : [];
-  // Some replay stores have no graph. Never fall back to scanning a table.
-  if (!indexed.has(db)) {
-    if (
-      db
-        .prepare(
-          `SELECT COUNT(*) FROM sqlite_schema WHERE type='index' AND
-        name IN ('idx_document_links_target_type','idx_document_links_source_type')`,
-        )
-        .pluck()
-        .get() !== 2
-    )
-      return linked;
-    indexed.add(db);
-  }
+  if (!replyRead(db)) return linked;
   const windows = [true, false].map((outbound) => ({ outbound, window: linkWindow(db, outbound) }));
   const candidates = new Map<string, LinkHeader & { reply: boolean; rank: number }>();
   for (const [rank, type] of structural.entries()) {

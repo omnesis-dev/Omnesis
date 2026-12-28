@@ -5,8 +5,8 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
-import { parseTurn } from "../watch/codex.js";
-import { model } from "./luna.mjs";
+import { model, parseTurn } from "./luna.mjs";
+import { recordTurnSuccess, turnReservation, verifyTurnSuccess } from "./turn-receipt.mjs";
 import { verifiedHistory } from "./wiki-checkpoint.mjs";
 import { dates, start, snapshot, type Library } from "./wiki-state.mjs";
 import { assessment, checkEvidence, scoreCapture, type EvidenceCheck } from "./wiki-score.mjs";
@@ -74,7 +74,7 @@ function preflight(dir: string, task: Task) {
 // come from a different writer whose numbering also starts at c1.
 function captured(dir: string, task: Task) {
   preflight(dir, task);
-  if (digest(read(dir, "attempt")) !== digest(task.meta)) throw Error("Mismatched review attempt");
+  verifyTurnSuccess(dir, task.meta, "review", task.meta.skip);
   const answer = read(dir, "answer");
   const usage: unknown[] = [];
   if (task.meta.skip) {
@@ -236,9 +236,13 @@ export function runProof(
     preflight(dir, task);
     if (readdirSync(dir).some((name) => !["response-schema.json", "dry.json"].includes(name)))
       throw Error("Review already reserved or contains stale output");
-    save(dir, "attempt", meta);
-    if ("skip" in meta && meta.skip) save(dir, "answer", {});
-    else invoke(dir, prompt);
+    const skip = "skip" in meta && meta.skip;
+    save(dir, "attempt", skip ? meta : turnReservation(meta));
+    if (skip) save(dir, "answer", {});
+    else {
+      invoke(dir, prompt);
+      recordTurnSuccess(dir, meta);
+    }
   }
   const { answer, usage } = captured(dir, task);
   const result = task.score(answer);

@@ -6,9 +6,47 @@ import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { managedCodexProcessArgs } from "@omnesis/agent/src/codex-managed-process.js";
-import { parseTurn, prepareCodex } from "../watch/codex.js";
+import { parseTurn as parseCodexTurn, prepareCodex } from "../watch/codex.js";
 
 export const model = "gpt-6-luna";
+
+// The CLI can re-establish its connection within one invocation, before it
+// emits any items. Accept only that shape followed by a single completed
+// answer with valid usage. Preserve the unmodified log for the receipt.
+export function parseTurn(stdout: string) {
+  try {
+    return parseCodexTurn(stdout);
+  } catch (error) {
+    const lines = stdout.trim().split("\n");
+    const events = lines.map(
+      (line) =>
+        JSON.parse(line) as {
+          type: string;
+          message?: unknown;
+          item?: { type?: string };
+        },
+    );
+    const notices = events.slice(2, -2);
+    if (
+      events[0]?.type !== "thread.started" ||
+      events[1]?.type !== "turn.started" ||
+      !notices.length ||
+      notices.some(
+        (event) =>
+          event.type !== "error" ||
+          typeof event.message !== "string" ||
+          !/^Reconnecting\.\.\. \d+\/\d+ \(stream disconnected before completion: .+\)$/.test(
+            event.message,
+          ),
+      ) ||
+      events.at(-2)?.type !== "item.completed" ||
+      events.at(-2)?.item?.type !== "agent_message" ||
+      events.at(-1)?.type !== "turn.completed"
+    )
+      throw error;
+    return parseCodexTurn(lines.slice(-2).join("\n"));
+  }
+}
 type Invoke = (
   dir: string,
   input: string,

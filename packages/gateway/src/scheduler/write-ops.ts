@@ -64,6 +64,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "knowledge.admitCanonical", priority: "background" },
   { name: "knowledge.publishCues", priority: "background" },
   { name: "knowledge.discardSupersededRoutes", priority: "background" },
+  { name: "knowledge.continueRouteOutcomes", priority: "background" },
   { name: "knowledge.discoveryTargets", priority: "background" },
   { name: "knowledge.publishCandidate", priority: "background" },
   { name: "knowledge.syncOwners", priority: "background" },

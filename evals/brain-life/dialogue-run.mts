@@ -125,6 +125,31 @@ export function readPrivate(path: string): unknown {
   }
 }
 
+// Keep changes to the chat instructions, bridge, survey and citation tools
+// from being silently pooled across batches. This is a compatibility check,
+// not a reproducible build identifier. Run each arm from a frozen checkout.
+function captureFingerprint(repo: string) {
+  const files = [
+    "evals/watch/codex.ts",
+    "evals/brain-life/luna.mts",
+    "evals/brain-life/dialogue-protocol.mts",
+    "evals/brain-life/dialogue-documents.mts",
+    "evals/brain-life/dialogue-bridge.mts",
+    "evals/brain-life/dialogue-gateway.mts",
+    "evals/brain-life/dialogue-trace.mts",
+    "packages/gateway/src/agent/system-prompt.ts",
+    "packages/gateway/src/agent/knowledge-recall.ts",
+    "packages/gateway/src/brain/knowledge/related-originals.ts",
+    "packages/agent/src/cited-reply.ts",
+    "packages/agent/src/http-backend.ts",
+    "packages/agent/src/pending-document-reads.ts",
+    "packages/agent/src/tools/annotate-many.ts",
+    "packages/agent/src/tools/annotate.ts",
+    "packages/agent/src/tools/citation-reads.ts",
+  ];
+  return digest(files.map((file) => [file, digest(readFileSync(join(repo, file), "utf8"))]));
+}
+
 // Reserve BEFORE the first CLI turn. An interrupted paid case cannot become
 // an invisible retry. Resume skips it and reports it separately from results.
 export function journal(
@@ -159,14 +184,27 @@ export function journal(
   )
     throw Error("Invalid question ids");
   const path = join(root, "dialogue.json");
-  const mode = requested === "existing" ? (readPrivate(path) as { mode: unknown }).mode : requested;
+  const saved =
+    requested === "existing"
+      ? (readPrivate(path) as {
+          mode: unknown;
+          format?: number;
+          capture?: unknown;
+        })
+      : undefined;
+  const mode = requested === "existing" ? saved?.mode : requested;
   if (mode !== "dry" && mode !== "live") throw Error("Bad run mode");
-  const legacy =
-    requested === "existing" && (readPrivate(path) as { format?: number }).format === 2;
-  // New captures can finish on the citation round. Keep previous captures
-  // available to readers without mixing their latency and round counts.
+  const format = saved?.format ?? 4;
+  const protocol =
+    format === 2 ? "separate-replies-v2" : format === 3 ? "cited-replies-v1" : "owner-delivery-v1";
+  const capture = saved ? saved.capture : captureFingerprint(repo);
+  if (format === 4 && (typeof capture !== "string" || !/^[0-9a-f]{64}$/.test(capture)))
+    throw Error("Invalid dialogue fingerprint");
+  if (format !== 2 && format !== 3 && format !== 4) throw Error("Incompatible dialogue run");
   const manifest = {
-    ...(legacy ? { format: 2 } : { format: 3, protocol: "cited-replies-v1" }),
+    format,
+    ...(format === 2 ? {} : { protocol }),
+    ...(format === 4 ? { capture } : {}),
     mode,
     model: MODEL,
     maxRounds: MAX_ROUNDS,
@@ -248,7 +286,8 @@ export function journal(
       const quantile = (p: number) => sorted[Math.ceil(sorted.length * p) - 1] ?? null;
       return {
         mode,
-        protocol: legacy ? "separate-replies-v2" : "cited-replies-v1",
+        protocol,
+        capture: format === 4 ? capture : undefined,
         available: ids.length,
         attempted: finished.length + interrupted.length,
         finished: scored.length,

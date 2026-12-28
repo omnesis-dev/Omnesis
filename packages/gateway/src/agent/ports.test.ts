@@ -268,6 +268,61 @@ describe("structural pointers for owner recall", () => {
     expect(related()).toEqual([]);
   });
 
+  function independentClauses() {
+    const ids = ["dispatch", "terms", "distractor"];
+    for (const id of ids)
+      insertDocument({ id, sourceId: "files:" + id, title: id, content: "Original " + id });
+    saveKnowledgeNode(
+      db,
+      {
+        id: "display",
+        title: "Catalogue",
+        kind: "wiki",
+        expectedRevision: 0,
+        markdown: [
+          '<claim id="trip" refs="source:dispatch">The bronze weathervane leaves next week.</claim>',
+          '<claim id="care" refs="source:terms">The bronze weathervane needs a sealed crate.</claim>',
+          '<claim id="else" refs="source:distractor">A bronze plinth needs padding.</claim>',
+        ].join("\n"),
+        inputVersions: Object.fromEntries(ids.map((id) => ["source:" + id, "hash-" + id])),
+      },
+      42,
+    );
+  }
+  test("connects a search result to a separately cited rule only in a survey", () => {
+    independentClauses();
+    const focus = { question: "Packing instructions", at: Date.parse("2026-03-12") };
+    const leads = () => relatedOriginals(db, ["dispatch"], focus);
+    expect(leads()).toEqual([]); // pending index
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    expect(relatedOriginals(db, ["dispatch"])).toEqual([]);
+    expect(relatedOriginals(db, [], focus)).toEqual([]);
+    expect(leads().map((hit) => [hit.edge, hit.ref.documentId])).toEqual([["claim", "terms"]]);
+    expect(JSON.stringify(leads())).not.toMatch(
+      /dispatch|Catalogue|weathervane|Original|distractor/,
+    );
+    db.exec("UPDATE knowledge_nodes SET title='Packing list' WHERE id='display'");
+    expect(leads()).toEqual([]);
+  });
+  test.each([
+    "UPDATE documents SET content_hash='changed' WHERE id='dispatch'",
+    "UPDATE documents SET content_hash='changed' WHERE id='terms'",
+    "UPDATE knowledge_claims SET verification='rejected' WHERE id='trip'",
+    "UPDATE knowledge_claims SET verification='stale' WHERE id='care'",
+    "INSERT INTO removed_sources(id,removed_at) VALUES('files:terms',1)",
+    "INSERT INTO removed_sources(id,removed_at) VALUES('files:dispatch',1)",
+    "UPDATE knowledge_nodes SET validity='stale' WHERE id='display'",
+    "UPDATE knowledge_nodes SET fields_json='{\"withdrawn\":true}' WHERE id='display'",
+  ])("withholds the survey bridge if either claim becomes ineligible on %s", (statement) => {
+    independentClauses();
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    const leads = () =>
+      relatedOriginals(db, ["dispatch"], { question: "Packing instructions", at: 42 });
+    expect(leads()).toHaveLength(1);
+    db.exec(statement);
+    expect(leads()).toEqual([]);
+  });
+
   test("reserves the fifth neighbor only for completing an entire current claim", () => {
     const peers = ["peer1", "peer2", "peer3", "peer4", "peer5"];
     const ids = ["seed", ...peers];
@@ -708,6 +763,8 @@ describe("maintained knowledge read boundary", () => {
           },
         },
       ],
+      Date.now,
+      new CitationReads(),
     );
     const result = await tool.invoke(
       { question: "meeting", survey: true },

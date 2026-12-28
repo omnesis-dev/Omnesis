@@ -57,6 +57,23 @@ export class CitationReads {
     return JSON.stringify([ctx.sessionId, ctx.messageId]);
   }
 
+  /** A survey shows possible originals without allowing them to be cited.
+   * Reserve their checks atomically before returning the shortlist. Keep any
+   * delivered reads, outstanding callbacks and focused proof digests intact. */
+  requireSurveyReads(ctx: ToolContext, documents: readonly string[]): boolean {
+    if (ctx.abortSignal?.aborted || documents.length > MAX_RECALLED_PER_TURN) return false;
+    if (!documents.length) return true;
+    const key = this.turn(ctx);
+    const current = this.required.get(key);
+    if (!current && this.required.size >= MAX_RECALL_TURNS) return false;
+    const ids: RequiredReads = current ?? new Map();
+    const added = new Set(documents.filter((id) => !ids.has(id)));
+    if (added.has("") || ids.size + added.size > MAX_RECALLED_PER_TURN) return false;
+    for (const id of added) ids.set(id, undefined);
+    this.required.set(key, ids);
+    return true;
+  }
+
   /** A later fetch can refresh a read, never remove its check. */
   requiresRead(ctx: Turn, documentId: string): boolean {
     if (!this.required.size) return false;

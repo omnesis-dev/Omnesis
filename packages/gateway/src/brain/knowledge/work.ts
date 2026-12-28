@@ -21,6 +21,7 @@ import {
 } from "./discovery.js";
 import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
 import { knowledgeCueTicket } from "./cue-index.js";
+import { replyTicket } from "./reply-links.js";
 import { assertKnowledgeDiscoveryComplete } from "./discovery-completion.js";
 import { KnowledgeStorageError } from "./types.js";
 import { KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
@@ -779,12 +780,19 @@ export function setKnowledgeFrontierOutcome(
 export interface KnowledgeDiscoveryGate {
   cueTicket: string;
   tasksEnabled: boolean;
+  /** Absent entries mean no resolved parents, which the writer also verifies. */
+  replyTickets?: ReadonlyMap<string, string>;
 }
 
-export function discoveryGateCurrent(db: Database.Database, gate: KnowledgeDiscoveryGate): boolean {
+export function discoveryGateCurrent(
+  db: Database.Database,
+  gate: KnowledgeDiscoveryGate,
+  sourceIds: readonly string[],
+): boolean {
   return (
     gate.tasksEnabled === labFeatureEnabled(db, "tasks") &&
-    gate.cueTicket === knowledgeCueTicket(db)
+    gate.cueTicket === knowledgeCueTicket(db) &&
+    sourceIds.every((id) => replyTicket(db, id) === (gate.replyTickets?.get(id) ?? null))
   );
 }
 
@@ -823,7 +831,7 @@ export function settleKnowledgeFrontier(
     }
     if (
       input.coverage?.some((c) => c.status === "gated") &&
-      (!input.gate || !discoveryGateCurrent(db, input.gate))
+      (!input.gate || !discoveryGateCurrent(db, input.gate, [input.outcome.nodeId.slice(7)]))
     )
       return "reroute" as const;
     for (const coverage of input.coverage ?? []) {

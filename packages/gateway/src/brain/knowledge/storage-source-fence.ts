@@ -3,6 +3,7 @@
 
 import { OPEN_LOOP_SOURCE_ID, OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-source/source-meta.js";
 import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
+import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
 
 /**
@@ -11,6 +12,47 @@ import type Database from "better-sqlite3";
  * unavailable evidence.
  */
 export type KnowledgeEvidenceAvailability = "readable" | "generated" | "unavailable";
+
+interface SourceIdentity {
+  source_id: string | null;
+  document_type: string | null;
+}
+
+function isGenerated(document: SourceIdentity) {
+  return (
+    [KNOWLEDGE_SOURCE_ID, OPEN_LOOP_SOURCE_ID].includes(document.source_id ?? "") ||
+    [KNOWLEDGE_DOCUMENT_TYPE, OPEN_LOOP_DOCUMENT_TYPE].includes(document.document_type ?? "")
+  );
+}
+
+/** A maintenance save must still fence every offered document atomically,
+ * including those it did not cite. Discover optional schema once per pass
+ * and reuse a single primary-key lookup for each source. */
+export function prepareKnowledgeEvidenceRevision(db: Database.Database) {
+  const columns = new Set(
+    db
+      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
+      .all()
+      .map((c) => c.name),
+  );
+  const source = columns.has("source_id");
+  const metadata = source && columns.has("metadata");
+  const removals =
+    source &&
+    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'").get();
+  const read = db.prepare<[string], SourceIdentity & { revision: string }>(
+    `SELECT ${joinedKnowledgeSourceRevisionSql()} revision,
+      ${source ? "d.source_id" : "NULL"} source_id,
+      ${metadata ? "json_extract(d.metadata,'$.documentType')" : "NULL"} document_type
+      FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
+      WHERE d.id=? AND coalesce(r.deleted,0)=0
+      ${removals ? "AND NOT EXISTS (SELECT 1 FROM removed_sources x WHERE x.id=d.source_id)" : ""}`,
+  );
+  return (documentId: string) => {
+    const row = read.get(documentId);
+    return row && !isGenerated(row) ? row.revision : null;
+  };
+}
 
 export function knowledgeEvidenceAvailability(
   db: Database.Database,
@@ -33,11 +75,7 @@ export function knowledgeEvidenceAvailability(
     )
     .get(documentId);
   if (!document) return "unavailable";
-  if (
-    [KNOWLEDGE_SOURCE_ID, OPEN_LOOP_SOURCE_ID].includes(document.source_id) ||
-    [KNOWLEDGE_DOCUMENT_TYPE, OPEN_LOOP_DOCUMENT_TYPE].includes(document.document_type ?? "")
-  )
-    return "generated";
+  if (isGenerated(document)) return "generated";
   if (
     !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'").get()
   )

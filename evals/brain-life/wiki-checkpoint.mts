@@ -2,11 +2,19 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import {
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { z } from "zod";
-import { parseTurn } from "../watch/codex.js";
-import { model } from "./luna.mjs";
+import { model, parseTurn } from "./luna.mjs";
+import { editorBatch } from "./wiki-editor.mjs";
+import { recordTurnSuccess, turnReservation, verifyTurnSuccess } from "./turn-receipt.mjs";
 import { transferCorpus, transferDates } from "./wiki-transfer.mjs";
 import {
   dates,
@@ -14,6 +22,7 @@ import {
   snapshot,
   apply,
   applyPaired,
+  expandAnchored,
   packet,
   deltaContext,
   author,
@@ -34,6 +43,7 @@ const variants = z.enum([
   "distill",
   "clauses",
   "paired",
+  "anchored",
   "successor",
   "windows",
   "recover",
@@ -41,6 +51,10 @@ const variants = z.enum([
   "transfer",
 ]);
 type Variant = z.infer<typeof variants>;
+export type PairedCheckpoint = ReturnType<typeof applyPaired> & {
+  view: Snapshot;
+  selected: ReadonlySet<string>;
+};
 type Request = {
   mode: "dry" | "live" | "rescore";
   part: number;
@@ -105,6 +119,7 @@ function plan(
   n: number,
   libraryBefore: Library,
   previous: string,
+  inspect?: PairedCheckpoint[],
 ) {
   const repair = variant === "recover" && n === 1;
   const grouped = variant === "windows" || repair;
@@ -116,7 +131,9 @@ function plan(
   const section = grouped ? scopeWindow(base, libraryBefore, groups[n]!) : undefined;
   const view = section?.view ?? base;
   const focus = section?.focus ?? view;
-  const reviewed = ["review", "distill", "clauses", "paired", "successor"].includes(policy);
+  const reviewed = ["review", "distill", "clauses", "paired", "successor", "anchored"].includes(
+    policy,
+  );
   const delta =
     section?.delta ?? (variant === "delta" || reviewed ? deltaContext(view) : undefined);
   const schema = reviewed
@@ -159,8 +176,13 @@ function plan(
   const meta = { ...legacy, checkpoint: digest([previous, fingerprint]) };
   function evaluate(raw: unknown) {
     if (section) return applyWindow(section, raw);
-    if (["paired", "successor"].includes(policy))
-      return applyPaired(view, raw, delta!.selected, policy === "successor");
+    if (["paired", "successor", "anchored"].includes(policy)) {
+      const { selected } = delta!;
+      const edits = policy === "anchored" ? expandAnchored(view, selected, raw) : raw;
+      const result = applyPaired(view, edits, selected, policy === "successor");
+      inspect?.push({ view, selected, ...result });
+      return result;
+    }
     const { review, changes } = reviewed
       ? separateReview(view, raw)
       : { review: undefined, changes: raw };
@@ -169,8 +191,44 @@ function plan(
   return { meta, legacy, schema, prompt, evaluate };
 }
 
-function capture(dir: string, task: ReturnType<typeof plan>, request?: Request) {
-  const { meta, legacy, schema, prompt, evaluate } = task;
+function editorPlan(
+  step: number,
+  base: Snapshot,
+  written: Library,
+  prior: Library,
+  parents: Record<string, string>,
+  source: ReturnType<typeof frozenSource>,
+  frozen: string,
+  previous: string,
+) {
+  const { schema, prompt, evaluate, checked, records } = editorBatch(base, written, prior, parents);
+  const variant = "editor";
+  const fingerprint = digest([model, variant, source, frozen, schema, prompt, prior, parents]);
+  const meta = {
+    model,
+    variant,
+    step,
+    asOf: base.asOf,
+    fingerprint,
+    promptChars: prompt.length,
+    records,
+    priorClaims: prior.claims.length,
+    checked,
+    skip: !checked,
+    writer: source.variant,
+    checkpoint: digest([previous, fingerprint]),
+  };
+  return { meta, schema, prompt, evaluate };
+}
+
+function capture(
+  dir: string,
+  task: ReturnType<typeof plan> | ReturnType<typeof editorPlan>,
+  request?: Request,
+) {
+  const { meta, schema, prompt, evaluate } = task;
+  const legacy = "legacy" in task ? task.legacy : undefined;
+  const skip = "skip" in meta && meta.skip;
   if (request?.mode === "dry") {
     const files = readdirSync(dir);
     if (!files.length) save(dir, "response-schema", schema);
@@ -189,22 +247,32 @@ function capture(dir: string, task: ReturnType<typeof plan>, request?: Request) 
     if (readdirSync(dir).some((file) => !["response-schema.json", "dry.json"].includes(file)))
       throw Error("Writer part already reserved or contains stale output");
     request.preflight?.(meta);
-    save(dir, "attempt", meta);
-    request.invoke(dir, prompt);
+    save(dir, "attempt", skip ? meta : turnReservation(meta));
+    if (skip) save(dir, "answer", {});
+    else {
+      request.invoke(dir, prompt);
+      recordTurnSuccess(dir, meta);
+    }
     return;
   }
-  const old = digest(read(dir, "dry")) === digest(legacy);
+  const old = legacy !== undefined && digest(read(dir, "dry")) === digest(legacy);
   const expected = old ? legacy : meta;
   verify(dir, "dry", expected);
   verify(dir, "response-schema", schema);
-  verify(dir, "attempt", expected);
   request?.preflight?.(expected);
   const answer = read(dir, "answer");
-  const events = contents(join(dir, "events.jsonl")).trim();
-  const { text } = parseTurn(events);
-  if (digest(JSON.parse(text)) !== digest(answer)) throw Error("Mismatched writer answer");
-  // Preserve the native usage object, including additional provider fields.
-  const usage: unknown[] = [JSON.parse(events.split("\n").at(-1)!).usage];
+  const usage: unknown[] = [];
+  if (skip) {
+    if (digest(answer) !== digest({}) || readdirSync(dir).includes("events.jsonl"))
+      throw Error("Mismatched empty editor step");
+  } else {
+    const events = contents(join(dir, "events.jsonl")).trim();
+    const { text } = parseTurn(events);
+    if (digest(JSON.parse(text)) !== digest(answer)) throw Error("Mismatched writer answer");
+    // Preserve the native usage object, including additional provider fields.
+    usage.push(JSON.parse(events.split("\n").at(-1)!).usage);
+  }
+  verifyTurnSuccess(dir, expected, "writer", skip);
   const { stats, library, review } = evaluate(answer);
   const result = {
     ...expected,
@@ -248,7 +316,14 @@ function summary(step: number, base: Snapshot, list: Result[], variant: Variant)
 
 // One forward pass for both resume and consumers. Never seed a prompt from
 // a saved library. Reconstruct it from the validated prior answers instead.
-function replay(root: string, through: number, variant: Variant, request?: Request) {
+function replay(
+  root: string,
+  through: number,
+  variant: Variant,
+  request?: Request,
+  inspect?: PairedCheckpoint[],
+  publish?: (step: number, base: Snapshot, library: Library, chain: string) => void,
+) {
   let prior = start,
     previous = digest(start);
   const history: Library[] = [];
@@ -287,7 +362,7 @@ function replay(root: string, through: number, variant: Variant, request?: Reque
       const action = active?.part === n + 1 ? active : undefined;
       const dir = grouped ? directory(join(day, "part" + (n + 1)), action?.mode === "dry") : day;
       if (complete && !exists(dir, "result")) throw Error("Missing completed writer part");
-      let task = plan(step, variant, base, prior, groups, n, library, chain);
+      let task = plan(step, variant, base, prior, groups, n, library, chain, inspect);
       // Early review runs had a single route per page. Later routers can
       // return several claims for a page. Accept the original projection
       // only on replay, with its exact preflight including the prompt hash.
@@ -328,6 +403,7 @@ function replay(root: string, through: number, variant: Variant, request?: Reque
       history.push(library);
       prior = library;
       previous = chain;
+      publish?.(step, base, library, chain);
     }
     if (active) {
       const { stats, usage } = list[active.part - 1]!;
@@ -335,6 +411,89 @@ function replay(root: string, through: number, variant: Variant, request?: Reque
     }
   }
   return history;
+}
+
+// The pointer stays in private scratch. Source and editor directories must
+// be disjoint so even an interrupted preflight cannot modify the author.
+function frozenSource(root: string, path: string) {
+  if (
+    !isAbsolute(path) ||
+    path !== realpathSync(path) ||
+    root === path ||
+    root.startsWith(path + sep) ||
+    path.startsWith(root + sep)
+  )
+    throw Error("Expected a separate canonical frozen writer");
+  const day = directory(join(directory(path), "1"));
+  const { variant } = z
+    .object({ variant: z.enum(["paired", "anchored"]) })
+    .parse(read(day, "result"));
+  return { root: path, variant };
+}
+
+function editedHistory(
+  root: string,
+  through: number,
+  request?: Request,
+  expected?: ReturnType<typeof frozenSource>,
+) {
+  const pointer = "editor-source";
+  const path = expected?.root ?? z.object({ root: z.string() }).parse(read(root, pointer)).root;
+  const source = frozenSource(root, path);
+  if (expected && digest(expected) !== digest(source)) throw Error("Changed frozen writer");
+  verify(root, pointer, source);
+  let prior = start,
+    parents: Record<string, string> = {},
+    previous = digest(start);
+  const history: Library[] = [];
+  // The callback runs after the current frozen receipt has been verified
+  // and before even opening the next snapshot. Never seed from saved pages.
+  replay(
+    source.root,
+    through,
+    source.variant,
+    undefined,
+    undefined,
+    (step, base, written, frozen) => {
+      const action = step === through ? request : undefined;
+      const dir = directory(join(root, String(step)), action?.mode === "dry");
+      const task = editorPlan(step, base, written, prior, parents, source, frozen, previous);
+      const result = capture(dir, task, action);
+      if (!result) return;
+      history.push(result.library);
+      prior = result.library;
+      parents = result.review!;
+      previous = digest([task.meta.checkpoint, result]);
+      action?.report({ stats: result.stats, usage: result.usage });
+    },
+  );
+  return history;
+}
+
+function runEditor(args: readonly string[], invoke: Request["invoke"], report: Request["report"]) {
+  const [mode, path, n, , writer] = args;
+  if (
+    (mode !== "dry" && mode !== "live" && mode !== "rescore") ||
+    !path ||
+    !isAbsolute(path) ||
+    !/^[1-9]\d*$/.test(n) ||
+    Number(n) > dates.length ||
+    !writer ||
+    !isAbsolute(writer) ||
+    args.length !== 5
+  )
+    throw Error("Use dry|live|rescore /absolute/output step editor /absolute/frozen-writer");
+  const root = resolve(path),
+    step = Number(n);
+  const source = frozenSource(root, resolve(writer));
+  if (realpathSync(dirname(root)) !== dirname(root))
+    throw Error("Expected a canonical editor directory");
+  directory(root, mode === "dry");
+  if (mode === "dry" && step === 1 && !readdirSync(root).length)
+    save(root, "editor-source", source);
+  const request = { part: 1, invoke, report };
+  editedHistory(root, step, { mode, ...request, preflight: report }, source);
+  if (mode === "live") editedHistory(root, step, { mode: "rescore", ...request }, source);
 }
 
 export function verifiedHistory(root: string, through = dates.length, variant?: string): Library[] {
@@ -345,10 +504,22 @@ export function verifiedHistory(root: string, through = dates.length, variant?: 
   root = directory(resolve(root));
   const chosen =
     variant ??
-    z.object({ variant: variants }).parse(read(directory(join(root, "1")), "result")).variant;
+    z.object({ variant: z.string() }).parse(read(directory(join(root, "1")), "result")).variant;
+  if (chosen === "editor") return editedHistory(root, through);
   if (!variant && chosen === "transfer")
     throw Error("Use the transfer clock for transfer artifacts");
   return replay(root, through, variants.parse(chosen));
+}
+
+/** Keep inspection data out of writer inputs and persisted checkpoints.
+ * Return it only after the entire chain has passed ordinary replay. */
+export function inspectWriter(root: string, variant: "paired" | "anchored" | "transfer") {
+  if (!isAbsolute(root)) throw Error("Expected an absolute writer path");
+  const steps: PairedCheckpoint[] = [];
+  const through = variant === "transfer" ? transferDates.length : dates.length;
+  replay(directory(resolve(root)), through, variant, undefined, steps);
+  if (steps.length !== through) throw Error("Incomplete inspection");
+  return steps;
 }
 
 export function runWriter(
@@ -356,6 +527,7 @@ export function runWriter(
   invoke: Request["invoke"],
   report: Request["report"] = () => {},
 ) {
+  if (args[3] === "editor") return runEditor(args, invoke, report);
   const [mode, path, step, variant = "full", part = "1"] = args;
   const max = variant === "transfer" ? transferDates.length : dates.length;
   if (

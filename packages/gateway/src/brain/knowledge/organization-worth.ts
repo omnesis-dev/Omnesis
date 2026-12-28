@@ -32,7 +32,19 @@ export function captureDiscoveryScope(deps: KnowledgeEngineDeps) {
       excluded.every((source, index) => source === live[index])
     );
   };
-  return { excluded, tasks, payloadGeneration, current };
+  const replyTickets = new Map<string, string>();
+  const matchChanges = async (id: string, revision: string) => {
+    const { matches, replyTicket } = await knowledgeSelectionReads(deps).knowledgeMatchChanges({
+      id,
+      revision,
+      excluded,
+      tasks,
+    });
+    if (replyTicket === null) replyTickets.delete(id);
+    else replyTickets.set(id, replyTicket);
+    return matches;
+  };
+  return { excluded, tasks, payloadGeneration, current, matchChanges, replyTickets };
 }
 
 /**
@@ -105,14 +117,7 @@ export async function lowWorthOrganizationSources(
       score !== null &&
       score < threshold &&
       scope.current() &&
-      !(
-        await knowledgeSelectionReads(deps).knowledgeMatchChanges({
-          id,
-          revision,
-          excluded: scope.excluded,
-          tasks: scope.tasks,
-        })
-      ).some((m) => m.reason !== "possible_reply")
+      !(await scope.matchChanges(id, revision)).some((m) => m.reason !== "possible_reply")
     )
       low[id] = revision;
   }

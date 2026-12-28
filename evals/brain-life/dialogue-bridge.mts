@@ -130,6 +130,7 @@ export async function withModel(
   process.on("SIGTERM", abort);
   try {
     if (!guard) return await work(puppet, undefined, stop.signal);
+    const { parseTurn } = await import("./luna.mjs");
     const { prepareCodex, codexTurn } = await import("../watch/codex.js");
     const runtime = await prepareCodex(cwd, [MODEL]).catch(() => {
       throw Error("Could not prepare the managed CLI and model catalog");
@@ -138,7 +139,7 @@ export async function withModel(
       const path = schema ? join(cwd, randomUUID() + ".json") : undefined;
       if (path) writeFileSync(path, JSON.stringify(schema), { mode: 0o600, flag: "wx" });
       try {
-        return await codexTurn(runtime, MODEL, system, input, signal, path);
+        return await codexTurn(runtime, MODEL, system, input, signal, path, parseTurn);
       } finally {
         if (path) rmSync(path, { force: true });
       }

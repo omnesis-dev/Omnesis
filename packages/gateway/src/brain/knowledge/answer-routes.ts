@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { routedSourcesSql, unresolvedAnswerRoute } from "./cue-index.js";
-import { routedStatementReplacedSql } from "./route-outcomes.js";
+import { routedStatementReplacedSql, type restoringRouteOutcomes } from "./route-outcomes.js";
+import { pendingRouteReview } from "./route-pages.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import type { KnowledgeClaim, KnowledgeDependency } from "./types.js";
@@ -17,7 +18,10 @@ interface Lead {
 /** One answer snapshot. Leads can require a source check but never confer authority.
  * Probing the exact live revision makes a reverted challenge visible again
  * without needing a mutable liveness flag or deleting any history. */
-export function answerRouteGuard(db: Database.Database) {
+export function answerRouteGuard(
+  db: Database.Database,
+  offlineProjection?: ReturnType<typeof restoringRouteOutcomes>,
+) {
   const leads = db.prepare<{ node: string; claim: string; revision: number; limit: number }, Lead>(`
     ${routedSourcesSql("answer")}
     SELECT s.id AS source_id,h.source_revision,coalesce(h.result_revision,h.node_revision) revision
@@ -54,6 +58,20 @@ export function answerRouteGuard(db: Database.Database) {
       if (--checksRemaining < 0) return false;
       if (!isKnowledgeEvidenceReadable(db, row.source_id)) continue;
       if (claim.meaningRevision <= row.revision || --historyRemaining < 0) return false;
+      // A maintenance rewrite may still need to attribute this lead to its
+      // new statement. Do not grant the independent-rewrite exception yet.
+      // An offline copy already has the exact projection, so avoid making
+      // this temporary block permanent for an unrelated rewrite.
+      if (
+        offlineProjection
+          ? offlineProjection({
+              sourceId: row.source_id,
+              sourceRevision: row.source_revision,
+              claimId: claim.id,
+            })
+          : pendingRouteReview(db, claim.nodeId)
+      )
+        return false;
 
       // A manual rewrite can replace an assertion under the same id. A
       // contextual change (even a rename) also advances meaningRevision.

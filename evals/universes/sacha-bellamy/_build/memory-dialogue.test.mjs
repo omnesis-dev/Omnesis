@@ -13,7 +13,7 @@ import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.j
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { createSearchManyTool } from "@omnesis/agent/src/tools/search-many.js";
 import { recallTool } from "@omnesis/gateway/src/agent/knowledge-recall.js";
-import { openBridge, quotaGuard } from "../../../brain-life/dialogue-bridge.mts";
+import { openBridge, quotaGuard, withModel } from "../../../brain-life/dialogue-bridge.mts";
 import {
   dialogue,
   MAX_ROUNDS,
@@ -40,9 +40,57 @@ import { dialogueDocuments } from "../../../brain-life/dialogue-documents.mts";
 import { traceDialogue, score } from "../../../brain-life/dialogue-trace.mts";
 
 // Contract tests only. No CLI, gateway, subprocess, network, or real guard.
-const { bind, launch } = vi.hoisted(() => ({ bind: vi.fn(), launch: vi.fn() }));
+const { bind, launch, exec } = vi.hoisted(() => ({
+  bind: vi.fn(),
+  launch: vi.fn(),
+  exec: vi.fn(),
+}));
 vi.mock("node:http", async (load) => ({ ...(await load()), createServer: bind }));
-vi.mock("node:child_process", async (load) => ({ ...(await load()), spawn: launch }));
+vi.mock("node:child_process", async (load) => ({
+  ...(await load()),
+  spawn: launch,
+  execFile: exec,
+}));
+vi.mock("../../../watch/codex.ts", async (load) => ({
+  ...(await load()),
+  prepareCodex: async (cwd) => ({ command: "stub", path: "catalog", cwd }),
+}));
+it("credits a reconnect only on a successful completed dialogue turn", async () => {
+  const recording = [
+    { type: "thread.started" },
+    { type: "turn.started" },
+    {
+      type: "error",
+      message: "Reconnecting... 1/5 (stream disconnected before completion: dropped)",
+    },
+    { type: "item.completed", item: { type: "agent_message", text: "Verified." } },
+    {
+      type: "turn.completed",
+      usage: { input_tokens: 109, cached_input_tokens: 91, output_tokens: 4 },
+    },
+  ]
+    .map((event) => JSON.stringify(event))
+    .join("\n");
+  for (const failure of [null, Error("exited")]) {
+    exec.mockImplementationOnce((_cmd, _args, _opts, callback) => {
+      callback(failure, recording);
+      return {};
+    });
+    await withModel(process.execPath, async (run, _guard, signal) => {
+      const result = run("system", "question", signal);
+      if (failure) await expect(result).rejects.toThrow("Codex turn failed");
+      else
+        await expect(result).resolves.toEqual({
+          text: "Verified.",
+          inputTokens: 18,
+          cachedTokens: 91,
+          outputTokens: 4,
+        });
+    });
+  }
+  expect(exec).toHaveBeenCalledTimes(2);
+});
+
 const question = "Who has the costumes?";
 const signal = new AbortController().signal;
 const reply = (result) => ({
@@ -1110,10 +1158,20 @@ it("permits replay and grading but refuses to resume a previous capture protocol
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const probes = [{ id: "one", question }];
   const open = (mode) => journal(root, mode, [], probes);
-  expect(open("live").report().protocol).toBe("cited-replies-v1");
+  expect(open("live").report().protocol).toBe("owner-delivery-v1");
   const file = join(root, "dialogue.json");
-  const { protocol, ...legacy } = readPrivate(file);
-  writeFileSync(file, JSON.stringify({ ...legacy, format: 2 }));
+  const { protocol, capture, format, ...legacy } = readPrivate(file);
+  expect(format).toBe(4);
+  expect(capture).toMatch(/^[0-9a-f]{64}$/);
+  expect(open("existing").report().capture).toBe(capture);
+  writeFileSync(file, JSON.stringify({ format: 4, protocol, capture: "0".repeat(64), ...legacy }));
+  expect(() => open("live")).toThrow(/Incompatible/);
+  writeFileSync(file, JSON.stringify({ format: 4, protocol, capture: "unknown", ...legacy }));
+  expect(() => open("existing")).toThrow(/fingerprint/);
+  writeFileSync(file, JSON.stringify({ format: 3, protocol: "cited-replies-v1", ...legacy }));
+  expect(open("existing").report().protocol).toBe("cited-replies-v1");
+  expect(() => open("live")).toThrow(/Incompatible/);
+  writeFileSync(file, JSON.stringify({ format: 2, ...legacy }));
   expect(open("existing").report().protocol).toBe("separate-replies-v2");
   expect(() => open("live")).toThrow(/Incompatible/);
 });

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { recordRouteOutcomes } from "./route-outcomes.js";
+import { assertRouteReviewComplete, type RouteVersions } from "./route-pages.js";
 import {
   KnowledgeStorageError,
   type SaveKnowledgeNodeInput,
@@ -87,6 +88,7 @@ export function recordAcceptedClaimMaintenance(
   db: Database.Database,
   input: SaveKnowledgeNodeInput,
   previousDependencies: ReadonlyMap<string, string>,
+  versions?: RouteVersions,
 ): void {
   if (!input.maintenance) return;
   const identity = { ...input.maintenance, nodeId: input.id };
@@ -141,7 +143,7 @@ export function recordAcceptedClaimMaintenance(
         `INSERT INTO knowledge_claim_outcomes(batch_id,node_id,input_fingerprint,claim_id,input_claim_revision,result_claim_revision,status)
       VALUES(?,?,?,?,0,?,'changed')`,
       ).run(identity.batchId, identity.nodeId, identity.inputFingerprint, id, revision);
-  recordRouteOutcomes(db, input, acceptedRevision);
+  recordRouteOutcomes(db, input, acceptedRevision, versions);
   // A page write cannot silently refresh an untouched eligible assertion merely
   // because the caller supplied a new document-wide input-version map: a claim
   // still pending whose recorded versions this write moved is stale until it
@@ -166,6 +168,7 @@ export function settleClaimMaintenance(
   input: ClaimMaintenanceIdentity & { status: string; resultRevision?: number },
 ): void {
   if (["offered", "pending", "deferred"].includes(input.status)) return;
+  assertRouteReviewComplete(db, input.nodeId);
   const pending = pendingMaintenanceClaimIds(db, input);
   if (!pending.length) return;
   if (input.status !== "skipped" && input.resultRevision !== undefined)

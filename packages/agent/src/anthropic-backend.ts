@@ -44,6 +44,7 @@ const UNKNOWN_MODEL_MAX_TOKENS = 4_096;
 export const DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS = 256;
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
+import { PendingDocumentReads } from "./pending-document-reads.js";
 import {
   serializeToolResultForModel,
   type ToolResultSerializationOptions,
@@ -273,6 +274,7 @@ export class AnthropicBackend implements ChatBackend {
     yield wrapEvent("agent.message.start", { sessionId, messageId, role: "assistant" });
 
     const reply = citedReply(input, signal);
+    const reads = new PendingDocumentReads();
     const tools: Tool[] = (reply?.tools ?? input.tools).map((h) => ({
       name: h.name,
       description: h.description,
@@ -719,11 +721,18 @@ export class AnthropicBackend implements ChatBackend {
         return;
       }
 
+      const mappedStopReason = mapStopReason(finalStopReason);
+      reads.confirm(
+        stopped &&
+          !blocks.size &&
+          (mappedStopReason === "tool_use" || mappedStopReason === "end_turn"),
+        signal,
+      );
       if (finalStopReason === "tool_use" && completedToolUses.length > 0) {
         // Invoke every tool the model requested, in parallel.
         const progress = new ToolProgressQueue<AgentEvent>();
         const toolResultsPromise = Promise.all(
-          completedToolUses.map(async (use) => {
+          completedToolUses.map(async (use, index) => {
             const handle = handles.get(use.name);
             const parsed = calls.get(use)!;
             const start = Date.now();
@@ -739,6 +748,7 @@ export class AnthropicBackend implements ChatBackend {
             } else {
               try {
                 result = await handle.invoke(parsed.args, {
+                  deliverDocumentRead: reads.stage(index),
                   requireCitationRead: !!parsed.proposal,
                   sessionId,
                   messageId,
@@ -789,6 +799,7 @@ export class AnthropicBackend implements ChatBackend {
             is_error: toolResultHasErrors(r.result) ? true : undefined,
           });
         }
+        reads.select(toolResults);
         const only = toolResults[0];
         if (
           reply &&
@@ -817,7 +828,6 @@ export class AnthropicBackend implements ChatBackend {
       }
 
       // Non-tool-use stop. Emit end and return.
-      const mappedStopReason = mapStopReason(finalStopReason);
       yield wrapEvent("agent.message.end", {
         sessionId,
         messageId,

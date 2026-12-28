@@ -935,7 +935,7 @@ function scratch() {
 const readJson = (dir, name) => JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
 function scriptedAnswer(dir, prompt, omitted = false) {
   // Exercise the native artifact checks with a scripted turn. No subprocess.
-  expect(readJson(dir, "attempt")).toEqual(readJson(dir, "dry"));
+  expect(readJson(dir, "attempt")).toEqual({ ...readJson(dir, "dry"), exitProtocol: "success-v1" });
   const { arrivals } = payload(prompt);
   const edit = { page: "Trial", text: "A test record.", sources: [arrivals[0]] };
   const answer = {
@@ -1047,7 +1047,7 @@ it("replays every window and cutoff before trusting a day, including earlier and
   expect(() => verifiedHistory(root, dates.length + 1)).toThrow();
 });
 
-it("reserves before a call, never writes through stale output and recovers an interrupted result once", () => {
+it("reserves before a call and refuses a complete-looking answer after a failed process exit", () => {
   const root = scratch();
   const args = partArgs(root);
   const dir = join(root, "1", "part1");
@@ -1080,15 +1080,9 @@ it("reserves before a call, never writes through stale output and recovers an in
   expect(() => runWriter(["rescore", ...args], run)).toThrow();
   expect(existsSync(join(dir, "result.json"))).toBe(false);
   writeFileSync(join(dir, "events.jsonl"), events);
-  const progress = [];
-  runWriter(["rescore", ...args], run, (info) => progress.push(info));
-  expect(progress).toEqual([
-    JSON.parse(attempt),
-    expect.objectContaining({ stats: expect.any(Object) }),
-  ]);
-  expect(readJson(dir, "result").stats.added).toBe(1);
-  runWriter(["dry", ...partArgs(root, 1, 2)], run);
-  runWriter(["rescore", ...args], run);
+  expect(() => runWriter(["rescore", ...args], run)).toThrow(/missing model completion/);
+  expect(existsSync(join(dir, "result.json"))).toBe(false);
+  expect(() => runWriter(["dry", ...partArgs(root, 1, 2)], run)).toThrow();
   expect(readFileSync(join(dir, "attempt.json"), "utf8")).toBe(attempt);
   expect(run).toHaveBeenCalledOnce();
 });
@@ -1132,8 +1126,10 @@ it("verifies legacy per-page leads with their exact original preflight and refus
     runWriter(["dry", ...args], scriptedAnswer);
     runWriter(["live", ...args], scriptedAnswer);
     const dir = join(root, step);
+    rmSync(join(dir, "turn-completion.json"));
     for (const name of ["dry", "attempt", "result"]) {
       const archived = readJson(dir, name);
+      delete archived.exitProtocol;
       delete archived.checkpoint;
       delete archived.answerDigest;
       writeFileSync(join(dir, name + ".json"), JSON.stringify(archived));

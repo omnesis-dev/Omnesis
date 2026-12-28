@@ -171,6 +171,70 @@ describe("OpenAIResponsesBackend.runTurn", () => {
   const newBackend = () =>
     new OpenAIResponsesBackend({ baseUrl: "http://localhost:18083", model: "o1-pro", apiKey: "k" });
 
+  it.each(["complete", "canceled", "incomplete", "dropped", "tool_error"])(
+    "grants a read only after a delivered tool result (%s)",
+    async (outcome) => {
+      const controller = new AbortController();
+      const delivered = vi.fn();
+      const tool = fakeToolHandle("read", (_, ctx) => {
+        if (ctx.deliverDocumentRead) ctx.deliverDocumentRead("catalog", delivered);
+        else delivered();
+        if (outcome === "tool_error") throw new Error("Read withdrawn");
+        return {
+          kind: "document",
+          ref: { documentId: "catalog", sourceId: "studio", sourceType: "fixture" },
+          document: { id: "catalog", content: "Weave samples." },
+        };
+      });
+      const continuation =
+        outcome === "incomplete"
+          ? {
+              type: "response.incomplete",
+              response: { id: "r2", incomplete_details: { reason: "content_filter" } },
+            }
+          : { type: "response.completed", response: { id: "r2" } };
+      globalThis.fetch = routedFetch(
+        [jsonResponse({ error: { message: "not supported" } }, 404)],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "r1" } },
+            {
+              type: "response.output_item.done",
+              item: {
+                type: "function_call",
+                id: "f1",
+                call_id: "c1",
+                name: "read",
+                arguments: "{}",
+              },
+            },
+            { type: "response.completed", response: { id: "r1" } },
+          ]),
+          sseResponse([
+            { type: "response.created", response: { id: "r2" } },
+            { type: "response.output_text.delta", delta: "Acknowledged." },
+            ...(outcome === "dropped" ? [] : [continuation]),
+          ]),
+        ],
+      );
+      const events: AgentEvent[] = [];
+      for await (const event of newBackend().runTurn(
+        baseInput({ tools: [tool] }),
+        controller.signal,
+      )) {
+        events.push(event);
+        if (event.type === "agent.tool.result") {
+          expect(delivered).not.toHaveBeenCalled();
+          if (outcome === "canceled") controller.abort();
+        }
+      }
+      expect(events.find((e) => e.type === "agent.tool.result")).toMatchObject({
+        payload: { result: { kind: outcome === "tool_error" ? "error" : "document" } },
+      });
+      expect(delivered).toHaveBeenCalledTimes(outcome === "complete" ? 1 : 0);
+    },
+  );
+
   it("retries a rate limit before the response stream starts", async () => {
     vi.useFakeTimers();
     const responses = [

@@ -5,6 +5,7 @@
 import { enqueueCognitionRun, type EnqueueCognitionRunInput } from "../storage/run-queue.js";
 import { publishKnowledgeCues } from "./cue-index.js";
 import { discardSupersededRoutes } from "./route-retention.js";
+import { continueRouteOutcomes } from "./route-outcomes.js";
 import { recordOutcomeAssessmentAttempt } from "./outcome-assessment.js";
 import { reconsiderPublishedRetrieval } from "./retrieval-reconsideration.js";
 import { admitCanonicalMaintenance } from "./canonical-admission.js";
@@ -115,6 +116,7 @@ export const knowledgeWriterHandlers = {
   "knowledge.refreshWork": refreshKnowledgeWork,
   "knowledge.publishCues": publishKnowledgeCues,
   "knowledge.discardSupersededRoutes": discardSupersededRoutes,
+  "knowledge.continueRouteOutcomes": continueRouteOutcomes,
   "knowledge.discoveryTargets": recordKnowledgeDiscoveryTargets,
   "knowledge.publishCandidate": publishKnowledgeCandidate,
   "knowledge.decision": recordKnowledgeDecision,
@@ -184,6 +186,7 @@ export function knowledgeGateFromCall(call: WriterCallFn): KnowledgeWriteGate {
     "knowledge.publishCues": (...args) => call("knowledge.publishCues", args),
     "knowledge.discardSupersededRoutes": (...args) =>
       call("knowledge.discardSupersededRoutes", args),
+    "knowledge.continueRouteOutcomes": (...args) => call("knowledge.continueRouteOutcomes", args),
     "knowledge.discoveryTargets": (...args) => call("knowledge.discoveryTargets", args),
     "knowledge.publishCandidate": (...args) => call("knowledge.publishCandidate", args),
     "knowledge.decision": (...args) => call("knowledge.decision", args),
@@ -238,6 +241,7 @@ export function directKnowledgeGate(db: Database.Database): KnowledgeWriteGate {
     "knowledge.refreshWork": async (...args) => refreshKnowledgeWork(db, ...args),
     "knowledge.publishCues": async (...args) => publishKnowledgeCues(db, ...args),
     "knowledge.discardSupersededRoutes": async (...args) => discardSupersededRoutes(db, ...args),
+    "knowledge.continueRouteOutcomes": async (...args) => continueRouteOutcomes(db, ...args),
     "knowledge.discoveryTargets": async (...args) => recordKnowledgeDiscoveryTargets(db, ...args),
     "knowledge.publishCandidate": async (...args) => publishKnowledgeCandidate(db, ...args),
     "knowledge.decision": async (...args) => recordKnowledgeDecision(db, ...args),

@@ -19,6 +19,7 @@ import {
 import { invokeToolHandle } from "./invoke-tool.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
+import { PendingDocumentReads } from "./pending-document-reads.js";
 import {
   serializeToolResultForModel,
   type ToolResultSerializationOptions,
@@ -362,6 +363,7 @@ export class HttpChatBackend implements ChatBackend {
     yield wrapEvent("agent.message.start", { sessionId, messageId, role: "assistant" });
 
     const reply = citedReply(input, signal);
+    const reads = new PendingDocumentReads();
     const tools = convertToolsToOpenAI(reply?.tools ?? input.tools);
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
 
@@ -500,6 +502,7 @@ export class HttpChatBackend implements ChatBackend {
       }
 
       let finishReason: string | null = null;
+      let completeResponse = attempt.kind === "json";
       let contentBuf = "";
       let reasoningBuf = "";
       const reasoningDetailsBuf: unknown[] = [];
@@ -527,7 +530,10 @@ export class HttpChatBackend implements ChatBackend {
 
         let streamError: Error | null = null;
         try {
-          for await (const chunk of parseSSEStream(attempt.response)) {
+          const stream = parseSSEStream(attempt.response, () => {
+            completeResponse = true;
+          });
+          for await (const chunk of stream) {
             if (signal?.aborted) break;
 
             if (chunk.usage) {
@@ -956,6 +962,11 @@ export class HttpChatBackend implements ChatBackend {
         return;
       }
 
+      // Compatible providers can omit finish_reason on a complete reply.
+      reads.confirm(
+        finishReason === null ? completeResponse : COMPLETE_FINISH_REASONS.has(finishReason),
+        signal,
+      );
       const parsed = completedToolCalls.map((tc) => ({
         tc,
         argsResult: parseModelCall(tc.function.name, tc.function.arguments, !!reply),
@@ -1028,7 +1039,7 @@ export class HttpChatBackend implements ChatBackend {
 
         const progress = new ToolProgressQueue<AgentEvent>();
         const toolResultsPromise = Promise.all(
-          parsed.map(async ({ tc, argsResult, handle }) => {
+          parsed.map(async ({ tc, argsResult, handle }, index) => {
             const start = Date.now();
             let result: ToolResult;
             if (!handle) {
@@ -1041,6 +1052,7 @@ export class HttpChatBackend implements ChatBackend {
               result = toolArgsUnparseableResult(argsResult.error, argsResult.raw);
             } else {
               result = await invokeToolHandle(handle, argsResult.args, {
+                deliverDocumentRead: reads.stage(index),
                 requireCitationRead: !!argsResult.proposal,
                 sessionId,
                 messageId,
@@ -1082,6 +1094,7 @@ export class HttpChatBackend implements ChatBackend {
             content: modelResult(r.result, timeZone, r.proposal),
           });
         }
+        reads.select(toolResults);
         const only = parsed[0];
         if (
           reply &&
@@ -1668,7 +1681,10 @@ export function convertToolsToOpenAI(tools: ReadonlyArray<ToolHandle>): OpenAITo
  * Parse a fetch Response body as an SSE stream, yielding parsed JSON
  * chunks. Handles the `data: [DONE]` sentinel and multi-line SSE frames.
  */
-async function* parseSSEStream(response: Response): AsyncGenerator<OpenAIStreamChunk> {
+async function* parseSSEStream(
+  response: Response,
+  onDone: () => void,
+): AsyncGenerator<OpenAIStreamChunk> {
   const reader = response.body?.getReader();
   if (!reader) return;
 
@@ -1693,7 +1709,10 @@ async function* parseSSEStream(response: Response): AsyncGenerator<OpenAIStreamC
         if (!trimmed.startsWith("data:")) continue;
         const data = trimmed.slice(5).trim();
 
-        if (data === "[DONE]") return;
+        if (data === "[DONE]") {
+          onDone();
+          return;
+        }
 
         try {
           const chunk = JSON.parse(data) as OpenAIStreamChunk;

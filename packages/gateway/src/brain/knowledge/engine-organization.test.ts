@@ -189,11 +189,20 @@ describe("source opt-out during organization", () => {
       .mockImplementation(async (input) => {
         if (input.excluded.includes("archive")) {
           deps.getSettings = () => settings;
-          return [];
+          return { matches: [], replyTicket: null };
         }
-        return [
-          { nodeId: "page", claimId: "fact", revision: 1, kind: "wiki", reason: "subject_update" },
-        ];
+        return {
+          matches: [
+            {
+              nodeId: "page",
+              claimId: "fact",
+              revision: 1,
+              kind: "wiki",
+              reason: "subject_update",
+            },
+          ],
+          replyTicket: null,
+        };
       });
     expect(await organization.plan()).toBe(1);
     expect(match).toHaveBeenCalledTimes(2);
@@ -571,27 +580,35 @@ describe("screening organization cohorts by current discovery worth", () => {
         .map((row) => [row.id, row.status]),
     );
 
-  it("keeps a terse reply when its question adopts fresh context during screening", async () => {
-    evidence(["reply", "blueprint"]);
-    db.exec(`
-      INSERT INTO documents(id,source_id,content_hash,metadata) VALUES('request','archive','v1','{}');
-      UPDATE documents SET content='Yes.' WHERE id='reply';
-    `);
-    const repair = pendingQuestionRepair(db, now);
-    worth.set("reply", 0);
-    const gate = deps.writeGate["knowledge.gateOrganizationSources"];
-    const commits = vi
-      .spyOn(deps.writeGate, "knowledge.gateOrganizationSources")
-      .mockImplementationOnce(async (input, at) => {
-        expect(input.sourceVersions).toEqual({ reply: "v1" });
+  it.each(["question version", "reply link"])(
+    "keeps a terse reply when its question becomes reachable during screening (%s)",
+    async (change) => {
+      evidence(["reply", "blueprint"]);
+      db.exec(`
+        INSERT INTO documents(id,source_id,content_hash,metadata) VALUES('request','archive','v1','{}');
+        UPDATE documents SET content='Yes.' WHERE id='reply';
+      `);
+      const repair = pendingQuestionRepair(db, now);
+      if (change !== "question version") {
         expect(repair().meaningChanged).toBe(false);
-        return gate(input, at);
-      });
-    expect(await organization.plan()).toBe(1);
-    expect(commits).toHaveBeenCalledOnce();
-    expect(cohorts()).toEqual([{ subject: null, members: ["blueprint", "reply"] }]);
-    expect(coverage().reply).toBe("considered");
-  });
+        db.exec("UPDATE document_links SET target_doc_id=NULL");
+      }
+      worth.set("reply", 0);
+      const gate = deps.writeGate["knowledge.gateOrganizationSources"];
+      const commits = vi
+        .spyOn(deps.writeGate, "knowledge.gateOrganizationSources")
+        .mockImplementationOnce(async (input, at) => {
+          expect(input.sourceVersions).toEqual({ reply: "v1" });
+          if (change === "question version") expect(repair().meaningChanged).toBe(false);
+          else db.exec("UPDATE document_links SET target_doc_id='request'");
+          return gate(input, at);
+        });
+      expect(await organization.plan()).toBe(1);
+      expect(commits).toHaveBeenCalledOnce();
+      expect(cohorts()).toEqual([{ subject: null, members: ["blueprint", "reply"] }]);
+      expect(coverage().reply).toBe("considered");
+    },
+  );
 
   it("withdraws low-worth members and starts the cohort with the rest, judging each once", async () => {
     // Invented routine status notifications across streams, and two sources worth organizing.

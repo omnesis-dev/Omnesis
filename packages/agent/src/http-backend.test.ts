@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { BACKGROUND_RATE_LIMIT_PATIENCE, type AgentEvent, type ToolResult } from "@omnesis/core";
 import { searchModelContextResult } from "./test-fixtures/search-model-context.js";
+import { CitationReads } from "./tools/citation-reads.js";
+import { createFetchManyTool } from "./tools/fetch-many.js";
+import { createAnnotateManyTool } from "./tools/annotate-many.js";
 
 import { HttpChatBackend, convertHistoryToOpenAI, convertToolsToOpenAI } from "./http-backend.js";
 import { agentFailureScope } from "./http-error.js";
@@ -427,6 +430,87 @@ describe("convertToolsToOpenAI", () => {
 });
 
 describe("HttpChatBackend", () => {
+  it.each(["fetch", "cite"])(
+    "denies parallel survey citations until the model receives the read (%s first)",
+    async (first) => {
+      const documentId = "sundial";
+      const quote = "The dial faces east.";
+      const citationReads = new CitationReads();
+      const port = {
+        async fetch() {
+          return {
+            ref: { documentId, sourceId: "studio", sourceType: "fixture" },
+            document: { id: documentId, content: quote },
+            readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+          };
+        },
+      };
+      const input = baseInput({
+        caller: { kind: "operator" },
+        tools: [
+          createFetchManyTool({ port, citationReads }),
+          {
+            ...createAnnotateManyTool({ port, citationReads }),
+            canFinishWithCitations: (turn, originals) =>
+              originals.every(
+                (o) => citationReads.deliveredSourceRevision(turn, o.documentId) === "r1",
+              ),
+          },
+        ],
+      });
+      expect(citationReads.requireSurveyReads(input, [documentId])).toBe(true);
+      const read = {
+        name: "fetch_many",
+        arguments: JSON.stringify({ documents: [{ documentId }] }),
+      };
+      const cite = {
+        name: "annotate_many",
+        arguments: JSON.stringify({
+          annotations: [
+            { documentId, quote },
+            { documentId, note: "Orientation" },
+          ],
+        }),
+      };
+      const tool_calls = (first === "fetch" ? [read, cite] : [cite, read]).map((fn, index) => ({
+        index,
+        id: "use_" + index,
+        function: fn,
+      }));
+      const retry = toolUseSSE("retry", "annotate_many", {
+        annotations: [{ documentId, quote }],
+        finalAnswer: "East.",
+      });
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody([
+              { choices: [{ delta: { tool_calls }, finish_reason: "tool_calls" }] },
+              "[DONE]",
+            ]),
+          ),
+        )
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(retry)));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+      const batches: ToolResult[] = [];
+      const events: AgentEvent[] = [];
+      for await (const event of backend.runTurn(input)) {
+        events.push(event);
+        if (event.type === "agent.tool.result" && event.payload.result.kind === "annotate.batch")
+          batches.push(event.payload.result);
+      }
+      expect(batches).toMatchObject([
+        { items: [{ code: "citation_read_required" }, { code: "citation_read_required" }] },
+        { items: [{ kind: "annotate.recorded", quote }] },
+      ]);
+      expect(events.slice(-2)).toMatchObject([
+        { type: "agent.text.delta", payload: { delta: "East." } },
+        { type: "agent.message.end", payload: { stopReason: "end_turn" } },
+      ]);
+    },
+  );
+
   it.each(["accepted", "partial", "expired", "off", "truncated", "substituted"] as const)(
     "delivers a cited reply only after every citation succeeds (%s)",
     async (variant) => {
@@ -2475,6 +2559,62 @@ describe("HttpChatBackend — a server that truncates the prompt", () => {
       "[DONE]",
     ];
   }
+
+  it.each(["prompt_truncated", "iteration_cap", "dropped", "done_only"])(
+    "confirms focused proof only after a complete continuation (%s)",
+    async (variant) => {
+      const citationReads = new CitationReads();
+      const documentId = "pattern-page";
+      const page = {
+        ref: { documentId, sourceId: "studio", sourceType: "fixture" },
+        document: { id: documentId, content: longSystemPrompt() },
+        readSnapshot: {
+          documentId,
+          version: "v1",
+          focusedAuthorities: new Map([["claim", "proof"]]),
+        },
+      };
+      const tool = createFetchManyTool({
+        citationReads,
+        port: {
+          supportsKnowledgeAliases: true,
+          async fetch() {
+            return page;
+          },
+        },
+      });
+      const input = baseInput({ tools: [tool], caller: { kind: "operator" } });
+      const read = toolUseSSE("one", "fetch_many", {
+        documents: [{ documentId: "wiki:patterns" }],
+      });
+      const continuation = answerWithUsage(2_050);
+      if (variant !== "prompt_truncated") continuation.splice(1, 1);
+      if (variant === "dropped") continuation.pop();
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(read)))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(continuation)));
+      const backend = new HttpChatBackend({
+        baseUrl: "http://localhost:8000",
+        model: "test",
+        maxToolIterations: variant === "iteration_cap" ? 1 : 2,
+      });
+      const events: AgentEvent[] = [];
+      for await (const event of backend.runTurn(input)) {
+        events.push(event);
+        if (event.type === "agent.tool.result")
+          expect(citationReads.focusedReferences(input)?.(documentId)).toEqual([]);
+      }
+      if (variant === "prompt_truncated")
+        expect(events.at(-1)).toMatchObject({ payload: { failure: { code: "prompt_truncated" } } });
+      expect(citationReads.focusedReferences(input)?.(documentId)).toEqual(
+        variant === "done_only" ? ["claim"] : [],
+      );
+      expect(citationReads.resolveDetailed(input, page).ok).toBe(variant === "done_only");
+      page.readSnapshot.focusedAuthorities.set("claim", "changed");
+      expect(citationReads.resolveDetailed(input, page).ok).toBe(false);
+    },
+  );
 
   it("fails the turn when the reported prompt tokens cannot cover the request", async () => {
     globalThis.fetch = vi

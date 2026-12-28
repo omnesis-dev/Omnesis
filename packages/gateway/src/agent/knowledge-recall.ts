@@ -326,6 +326,42 @@ export function surveyPassage(
   return excerpt(body.slice(winner), width);
 }
 
+// A shared name from an early result can recover a translated correction
+// with few of the question's words. Only reorder optional survey hits.
+// Count each window once, ignore ubiquitous terms and keep the bonus
+// below the weight of one top-eight hit. No new searches or reads.
+function surveyRanks(
+  groups: DocRef[][],
+  seen: Map<string, Candidate>,
+  leading: ReadonlySet<string>,
+  question?: ReadonlySet<string>,
+) {
+  const votes = fuseRanks(groups);
+  if (votes.size <= MAX_SURVEY_HITS) return votes;
+  const tokens = new Map<string, Set<string>>();
+  const frequency = new Map<string, number>();
+  const near = new Map<string, number>();
+  for (const id of votes.keys()) {
+    const { title, snippet } = seen.get(id)!.ref;
+    const cues = new Set(words([title?.slice(0, 128), snippet?.slice(0, 360)].join(" ")));
+    tokens.set(id, cues);
+    for (const term of cues) {
+      frequency.set(term, (frequency.get(term) ?? 0) + 1);
+      if (leading.has(id)) near.set(term, (near.get(term) ?? 0) + 1);
+    }
+  }
+  for (const [id, vote] of votes) {
+    let matches = 0;
+    for (const word of tokens.get(id)!) {
+      if (question?.has(word)) continue;
+      const count = frequency.get(word)!;
+      if (count >= 2 && count <= 8) matches += (near.get(word) ?? 0) / count;
+    }
+    vote.weight += Math.min(0.09, matches * 0.04);
+  }
+  return votes;
+}
+
 /** Give the model a choice when it can recognize a condition or an
  * identity that keyword overlap misses. Keep the direct picks first, then
  * the best of each ranking. The model must open the originals separately. */
@@ -340,7 +376,7 @@ function survey(
   terms?: ReadonlySet<string>,
 ) {
   const proposed = new Set([...initial, ...focused]);
-  const votes = fuseRanks(groups);
+  const votes = surveyRanks(groups, seen, proposed, terms);
   for (const [id] of [...votes].sort((a, b) => b[1].weight - a[1].weight)) proposed.add(id);
   for (const hit of pool) proposed.add(hit.ref.documentId);
   const shortlist = [...proposed]
@@ -637,7 +673,7 @@ export function recallTool(
   enabled: () => boolean,
   related?: RelatedOriginals,
   clock: () => number = Date.now,
-  reads?: Pick<CitationReads, "deliveredSourceRevision">,
+  reads?: Pick<CitationReads, "deliveredSourceRevision" | "requireSurveyReads">,
 ): ToolHandle {
   return {
     name: "knowledge_recall",
@@ -679,6 +715,10 @@ export function recallTool(
           if (
             captured.some(
               ({ ids, revision }) => revision === null || port.originalSnapshot?.(ids) !== revision,
+            ) ||
+            !reads?.requireSurveyReads(
+              ctx,
+              previews.map((hit) => hit.documentId),
             )
           )
             return disabled;

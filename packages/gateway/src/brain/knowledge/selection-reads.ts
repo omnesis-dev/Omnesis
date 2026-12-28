@@ -5,7 +5,9 @@ import { captureDecisionPayloadSubjects } from "../decision-payload.js";
 import { directReadPort, type ReadPort } from "../../scheduler/read-port.js";
 import { prepareKnowledgeCues } from "./cue-index.js";
 import { selectSupersededRoutes } from "./route-retention.js";
-import { matchWorldChanges } from "./world-routing.js";
+import { readRoutePage } from "./route-pages.js";
+import { matchWorldChanges, type RoutingInput } from "./world-routing.js";
+import { replyTicket } from "./reply-links.js";
 import {
   listOrganizationAdmissions,
   type OrganizationAdmission,
@@ -52,7 +54,14 @@ export const KNOWLEDGE_ENGINE_READS = {
   knowledgePlanningWork: listKnowledgePlanningWork,
   knowledgePrepareCues: prepareKnowledgeCues,
   knowledgeSupersededRoutes: selectSupersededRoutes,
-  knowledgeMatchChanges: matchWorldChanges,
+  knowledgeRoutePage: readRoutePage,
+  // A reply promoted between two snapshots must not validate a negative
+  // decision from the old graph against a ticket from the new graph.
+  knowledgeMatchChanges: (db: Database.Database, input: RoutingInput) =>
+    db.transaction(() => ({
+      matches: matchWorldChanges(db, input),
+      replyTicket: replyTicket(db, input.id),
+    }))(),
   /** Open batches whose run is over; see `listRecoverableKnowledgeBatches`. */
   knowledgeRecoverableBatches: listRecoverableKnowledgeBatches,
   /** The privacy subjects of a decision's request; see `captureDecisionPayloadSubjects`. */

@@ -31,6 +31,7 @@ import { planMaintenanceGroups } from "./planner.js";
 import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
 import { knowledgeCueTicket, routedSourcesSql } from "./cue-index.js";
 import { reviewableRouteSql } from "./route-outcomes.js";
+import { pendingRouteReview } from "./route-pages.js";
 import {
   discoveryDecisionState,
   judgeKnowledgeVerdict,
@@ -277,15 +278,6 @@ export class KnowledgeEngine {
           isKnowledgeEvidenceReadable(this.deps.db, h.sourceId),
       );
   }
-  private matchChanges(id: string, revision: string, scope: DiscoveryScope) {
-    return knowledgeSelectionReads(this.deps).knowledgeMatchChanges({
-      id,
-      revision,
-      excluded: scope.excluded,
-      tasks: scope.tasks,
-    });
-  }
-
   /** A page may be new or edited since the scheduler planned this batch.
    * Help publish one bounded slice. Never spin waiting for other writes. */
   private async routeSource(
@@ -302,7 +294,7 @@ export class KnowledgeEngine {
       ticket = knowledgeCueTicket(this.deps.db);
     }
     if (!scope.current()) return null;
-    const matches = await this.matchChanges(sourceId, revision, scope);
+    const matches = await scope.matchChanges(sourceId, revision);
     if (!scope.current()) return null;
     const required = matches.filter((m) => m.reason !== "possible_reply");
     if (required.length)
@@ -526,6 +518,26 @@ export class KnowledgeEngine {
     return batch;
   }
 
+  /** Yield the writer between pages. A restart resumes the same edit before
+   * intake can release its batch or offer a successor for this node. */
+  private async finishRoutes(nodeId?: string) {
+    if (!pendingRouteReview(this.deps.db, nodeId)) return true;
+    const reads = knowledgeSelectionReads(this.deps);
+    do {
+      const page = await reads.knowledgeRoutePage(nodeId);
+      if (!page) return true;
+      const enabled = await this.deps.writeGate["knowledge.continueRouteOutcomes"](
+        page,
+        this.deps.getSettings().excludedSources,
+      );
+      if (!enabled) return false;
+      // Recovery only spends one page per tick. An active save can yield
+      // through every page before releasing its own frontier.
+      if (!nodeId) return !pendingRouteReview(this.deps.db);
+    } while (pendingRouteReview(this.deps.db, nodeId));
+    return true;
+  }
+
   /** Each scheduler tick is bounded; unfinished intake and cascades remain durable. */
   async tick(): Promise<{ cascading: boolean; enqueued: number }> {
     if (this.ticking) return { cascading: false, enqueued: 0 };
@@ -539,6 +551,7 @@ export class KnowledgeEngine {
       for (const id of [...cascade.deletedNodeIds, ...cascade.invalidatedNodeIds])
         await this.deps.service.deps.mirror?.refresh(id);
       if (cascade.pending) return { cascading: true, enqueued: 0 };
+      if (!(await this.finishRoutes())) return { cascading: true, enqueued: 0 };
       const owners = await this.deps.writeGate["knowledge.syncOwners"](
         Math.min(512, cfg.cascadeBatchSize),
         this.deps.clock(),
@@ -698,6 +711,10 @@ export class KnowledgeEngine {
         // Complete reads and per-source settlement need room within the run tool budget.
         if (item.nodeId.startsWith("source:") && offeredSources >= MAX_SOURCE_FRONTIER_ITEMS)
           continue;
+        // A retry can reach the original offer or an overlapping seed
+        // before the next recovery tick. Finish the accepted edit first.
+        if (!item.nodeId.startsWith("source:") && !(await this.finishRoutes(item.nodeId)))
+          return { batchId, done: false, items: [] };
         if (
           !item.nodeId.startsWith("source:") &&
           getKnowledgeNodeContent(this.deps.db, item.nodeId)?.ownerId
@@ -954,6 +971,7 @@ export class KnowledgeEngine {
               (await this.completeSource(batchId, runId, item.nodeId, item.inputFingerprint, {
                 cueTicket,
                 tasksEnabled: scope.tasks,
+                replyTickets: scope.replyTickets,
               })) !== "reroute";
             if (await gate(ticket)) {
               progressed = true;
@@ -998,10 +1016,9 @@ export class KnowledgeEngine {
         // delivery and resume, under the current visibility and version.
         if (!preflight && item.status === "offered" && item.nodeId.startsWith("source:")) {
           const scope = captureDiscoveryScope(this.deps);
-          const matches = await this.matchChanges(
+          const matches = await scope.matchChanges(
             item.nodeId.slice(7),
             String(item.inputVersions[item.nodeId]),
-            scope,
           );
           routing = { matches, scope };
         }
@@ -1434,6 +1451,11 @@ export class KnowledgeEngine {
       outcomeFence,
       memo,
     );
+    if (!(await this.finishRoutes(nodeId)))
+      throw new KnowledgeStorageError(
+        "revision_conflict",
+        "Reconciliation paused while the Brain is disabled",
+      );
     const pending = pendingMaintenanceClaimIds(this.deps.db, item);
     const append = result.meaningChanged ? this.children(nodeId, item.depth) : [];
     if (pending.length) {

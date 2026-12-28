@@ -231,6 +231,10 @@ model was given (the latest message, the system prompt, the context window). Wit
 
 Use `brain-recall.e2e.test.ts` for an owner search. Its scripted turn checks
 a preview, an actual read, the next lookup and the resulting citations.
+Use `brain-recall-bridge.e2e.test.ts` for separately cited assertions. A
+current claim leads to another original in a survey. The same quotation
+fails before an actual read and succeeds afterwards. Changing the source
+takes the suggestion away while the old page awaits repair.
 `brain-synthesis-journey.e2e.test.ts` checks joint support through the editor
 and the owner conversation, including after a withdrawal.
 

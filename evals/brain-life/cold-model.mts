@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { planRecall, reconcileRecall } from "@omnesis/gateway/src/agent/recall-guidance.js";
-import { parseTurn } from "../watch/codex.js";
 import { assertHoldoutRoster } from "./holdout-roster.mjs";
+import { recordTurnSuccess, turnReservation, verifyTurnSuccess } from "./turn-receipt.mjs";
 import {
   recordModelFailure,
   reserveModelAttempt,
@@ -17,7 +17,7 @@ import {
   requireIndependentCases,
   type ModelFailure,
 } from "./reader-receipt.mjs";
-import { withInference, model } from "./luna.mjs";
+import { withInference, model, parseTurn } from "./luna.mjs";
 import { pairedOutcomes } from "./pressure-score.mjs";
 import { questions } from "./stream-replay.mjs";
 import {
@@ -65,6 +65,7 @@ const snapshot = selected.some((p) => p.asOf !== undefined);
 const collect = mode === "collect";
 const reading = stage === "answer" || stage === "verify";
 const choosing = stage === "select" || stage === "refine";
+const planning = choosing || stage === "plan" || stage === "follow";
 function selection(p: ColdPacket) {
   const next = stage === "refine" ? p.refinement : undefined;
   if (stage === "refine" && !next) throw Error("Missing follow-up survey");
@@ -285,11 +286,16 @@ for (const answers of ids) {
       throw Error("Dry run mismatch");
     if (mode === "live") {
       if (scope) reserveModelAttempt(dir, scope);
-      else save("attempt.json", meta);
+      else if (planning) {
+        if (readdirSync(dir).some((f) => !["response-schema.json", "dry.json"].includes(f)))
+          throw Error("Planner already reserved or contains stale output");
+        save("attempt.json", turnReservation(meta));
+      } else save("attempt.json", meta);
       await withInference(mode, (infer) =>
         infer(dir, prompt, scope ? (run) => recordModelFailure(dir, scope, run) : undefined),
       );
       if (scope) recordModelSuccess(dir, scope);
+      if (planning) recordTurnSuccess(dir, meta);
     }
     if (load(join(dir, "attempt.json")).fingerprint !== fingerprint)
       throw Error("Changed after inference");
@@ -326,11 +332,13 @@ for (const answers of ids) {
         0,
         budget,
       );
+      const plan = { [id]: [key, ...picks] };
+      verifyTurnSuccess(dir, meta, { plan });
       if (collect) {
         collected.push({ id, subjects: [key, ...picks] });
         continue;
       }
-      if (mode === "live") save("plan.json", { [id]: [key, ...picks] });
+      if (mode === "live") save("plan.json", plan);
     }
     if (stage === "plan" || stage === "follow") {
       // Keep the question in the denominator on a malformed plan. Do not
@@ -348,8 +356,9 @@ for (const answers of ids) {
           process.stderr.write("Invalid search plan. Falling back to the original question.\n");
         return { id, subjects: valid ? proposed : [] };
       });
-      if (mode === "live")
-        save("plan.json", Object.fromEntries(usable.map((v) => [v.id, v.subjects])));
+      const plan = Object.fromEntries(usable.map((v) => [v.id, v.subjects]));
+      verifyTurnSuccess(dir, meta, { plan });
+      if (mode === "live") save("plan.json", plan);
       if (collect) {
         collected.push(...usable);
         continue;

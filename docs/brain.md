@@ -128,12 +128,29 @@ takes the passage from the current original after checking its visibility.
 For a long preview the gateway compares up to 24 possible starts near the
 search match and at the ends of the record. It favours distinct query terms,
 using numbers and amounts to break ties. The result is at most 192 characters
-of source text. Even an exact preview still needs an original read for a quotation.
+of source text. Once a record appears in a survey, citing it during that
+turn requires a delivered read of the original. This includes notes without
+a quote and exact matches in the preview. An earlier read in the same turn
+still counts if it covers the quotation and remains current. The gateway
+reserves these checks for the entire displayed list before returning it.
+A turn can protect 256 distinct records this way, including its other
+guarded reads. At capacity the survey returns an error.
 Automatic original lookups skip invalid metadata, metadata above 16 KiB or
 titles above 4 KiB. Ordinary authorized search and document reads remain
-available for those records. A survey can also take pointers from at most two matching current pages,
-including original records that keyword search missed. The page itself and
-the reason for a match are never part of the preview. A record over 16 KiB
+available for those records.
+
+A survey can also find up to six originals through two current pages.
+A page can match the question directly or cite a leading search hit. In
+the latter case up to three eligible assertions on that page can supply
+a phrase for matching its other assertions. For example, a dispatch can
+name an object whose packing instructions are in a different record.
+The query stays inside that page. A pending index update, missing evidence
+or stale claim closes that path. Distinct primary records are the only
+results. No page text, link reason or citation permission travels with them.
+For a long shortlist the gateway also gives a small ranking bonus to hits
+that share uncommon words with leading results. It ignores words already
+in the question or search phrases. These adjustments make no additional
+searches and leave the direct read ranking alone. A record over 16 KiB
 can return only metadata. The agent chooses which originals to open together
 with `fetch_many`. The extra round can save full reads and adds latency.
 
@@ -161,6 +178,10 @@ a missing passage. The first read defaults to six originals and each
 invocation allows at most eight. Ordinary search and analytics remain necessary for filters,
 exhaustive work, calculations and follow-up. Generated pages, tracked outcome
 mirrors and the agent's own conversations are excluded as original witnesses.
+
+Owner chat with recall available uses shorter planning, delegation and
+citation instructions. It reserves the plan panel for long, complex work.
+The ordinary instructions still apply to conversations without that tool.
 
 On supported HTTP chat, Anthropic and OpenAI Responses transports, the model
 can submit its final reply alongside a single `annotate_many` call in owner
@@ -556,6 +577,11 @@ Discovery can publish one batch before matching, then match once more with
 the same score if a concurrent edit made the first lookup unsafe. If the
 index is still changing, the source goes to the agent. A similar check keeps
 members of an organization group available when its lookup is incomplete.
+The writer also compares the bounded reply links used during selection.
+A new link can resolve after a score has already settled. When that link
+connects the gated reply to a supporting original or a current question,
+the gateway moves its next review forward. An ordinary organization pass
+still checks eligibility, exclusions and the current revision.
 
 An open question with a reference code can also match a code-free reply
 by its subject and language suggesting a response. In that case the model can
@@ -636,6 +662,21 @@ pairs to the new revision. A separate edit to a sibling can also advance
 the page while a claim is pending. The engine compares the claim revision,
 so the next review can still consider its original lead. These notes remain
 separate from factual evidence.
+
+Each writer transaction projects up to 32 routing decisions. An explicit
+explanation is part of the edit itself. For a large batch the gateway keeps
+its position in the original offer and resumes the rest on a reader and
+the background writer. New edits to that page wait for the final group.
+The gateway rechecks the source versions and exclusions on each group. A
+changed or inaccessible source cannot newly settle a claim. An interrupted
+save can finish on a later scheduler tick. A purge removes the position.
+A restore projects the outstanding changes before discarding the work queue.
+The initial save still checks all offered sources for changes in one
+transaction. If at most 32 discovery targets point to the page, only those
+targets can have routing decisions. An index lookup skips ordinary references
+without scheduling continuation work for each group of 32. A reader may
+reuse the ordered list for the same immutable batch, page and fingerprint
+while the offer still exists.
 
 A live, unresolved challenge to a claim can block the agent from using it
 directly as verified support, including through another claim. Deferring
@@ -1914,6 +1955,13 @@ review; historical canonical verification flags are not promoted to the new poli
 
 ### Citation read receipts
 
+For HTTP chat completions, Anthropic and OpenAI Responses, a read becomes
+available for citation after the next successful provider response. Fetching
+and citing in parallel in the same response cannot create a receipt. The
+transport matches each delivered item by position and document identity.
+An interrupted or detectably truncated continuation grants no read. A
+provider may truncate its input without supplying a signal.
+
 The main agent and Answer citation tools require a current authorized document
 snapshot returned by an explicit fetch in the same turn. A fetched wiki is
 directly citable; its source references do not count as reads of those originals.
@@ -2208,7 +2256,9 @@ The composer sees approaching deadlines in day order, then overdue work,
 then other recent context. Due items are counted before the prompt limit.
 The calendar distinguishes items omitted for space from unread result pages.
 A partial calendar gives no assurance that a time is free. Preflight and
-composition share a calendar snapshot for the attempt. Before sending, the
+composition share a calendar snapshot for the attempt. Deleting evidence or
+removing a source invalidates the snapshot. If visibility changes during
+a read, the run defers or fails without exposing that snapshot. Before sending, the
 gateway repeats the bounded read for that same interval. A changed snapshot,
 a change in source scope or a failed check blocks that send.
 

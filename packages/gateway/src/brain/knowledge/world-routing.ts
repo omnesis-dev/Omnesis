@@ -14,6 +14,7 @@ import {
 } from "./cue-index.js";
 import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { replyQuestions, replySupports } from "./reply-links.js";
 import { routingLinks } from "./routing-links.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import type { KnowledgeNodeKind } from "./types.js";
@@ -149,11 +150,7 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       linked.set(ref.node_id, ids);
     };
     const parents = new Set<string>();
-    const refs = db.prepare<
-      [string],
-      Reference
-    >(`SELECT node_id,claim_id FROM knowledge_dependencies INDEXED BY knowledge_source_support
-      WHERE target_kind='source' AND target_id=? AND relation='supports' LIMIT 24`);
+    const refs = replySupports(db);
     for (const { documentId, reply } of routingLinks(
       db,
       input.id,
@@ -164,19 +161,8 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       if (reply) parents.add(documentId);
       for (const ref of refs.all(documentId)) link(ref, reply);
     }
-    // An unanswered question uses its original as context. A direct reply
-    // to that exact version can prompt a review without promoting the lead
-    // to evidence. Preserve the support slots and bound the additional
-    // dependency reads before filtering, even on a heavily cited original.
     if (parents.size) {
-      const questions = db.prepare<[string], Reference>(`
-        SELECT k.node_id,k.claim_id FROM (
-          SELECT node_id,claim_id,target_id,relation,input_version_json FROM knowledge_dependencies
-          WHERE target_kind='source' AND target_id=? LIMIT 24
-        ) k CROSS JOIN knowledge_claims c ON c.node_id=k.node_id AND c.id=k.claim_id
-        CROSS JOIN documents d ON d.id=k.target_id
-        WHERE k.relation='context' AND c.modality='question' AND c.epistemic_status='unsupported'
-          AND k.input_version_json=json_quote(${knowledgeSourceRevisionSql()})`);
+      const questions = replyQuestions(db);
       for (const parent of parents) for (const ref of questions.all(parent)) link(ref, true);
     }
     const title = routingTerms(source.title);

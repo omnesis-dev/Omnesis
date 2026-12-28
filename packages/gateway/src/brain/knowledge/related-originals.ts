@@ -92,7 +92,8 @@ export function originalSnapshot(db: Database.Database, ids: readonly string[]):
 
 /** An original can be named together with another original by a wiki
  * claim. This gives us a lookup hint, never a proof or text to quote.
- * Do not traverse any nested claims, page siblings or loop projections.
+ * Automatic reads stay on the same assertion. A survey can look up other
+ * independently eligible assertions, never nested claims or loop projections.
  * Bound both reverse lookup and forward fan-out before eligibility checks. */
 function sharedEvidence(
   db: Database.Database,
@@ -136,14 +137,28 @@ function sharedEvidence(
     const fences = knowledgeNodeFences(db, groups);
     return groups.filter((_, i) => !fences[i]!.hidden && !fences[i]!.stale);
   }
+  // Gather hints only from the exact current assertion naming a leading
+  // original. No recursive widening, even when another hit uses the same page.
+  const linked = new Map<string, Set<string>>();
   return {
-    together: (from: string) => current(anchors.all(from, EDGE_WINDOW), 2),
+    together(from: string, survey: boolean) {
+      const groups = current(anchors.all(from, EDGE_WINDOW), survey ? 1 : 2);
+      if (survey) {
+        for (const group of groups) {
+          if (!group.ids.includes(from)) continue;
+          const matches = linked.get(group.id) ?? new Set<string>();
+          matches.add(group.selector.id);
+          linked.set(group.id, matches);
+        }
+      }
+      return groups.filter((g) => g.ids.length >= 2);
+    },
     // A question can name a fact using the page's vocabulary even if
     // none of the first search hits was cited by that fact. Recover the
     // underlying records only, with the same proof and visibility fences.
-    focused({ question, at }: RecallFocus) {
+    focused({ question, at }: RecallFocus, seeds: readonly string[]) {
       const query = question.slice(0, MAX_KNOWLEDGE_FOCUS_CHARS);
-      const candidates = rankPageCues(db, query, [], check);
+      const candidates = [...new Set([...linked.keys(), ...rankPageCues(db, query, [], check)])];
       if (!candidates.length) return [];
       check?.();
       const nodes = db
@@ -155,13 +170,30 @@ function sharedEvidence(
         ORDER BY wanted.key LIMIT 2`,
         )
         .all(JSON.stringify(candidates));
+      // A leading hit can supply the name of an object or its alias even
+      // when the question uses neither. Expand only inside the same page.
+      const phrase = db.prepare<[string, string], { excerpt: string }>(
+        "SELECT substr(text,1,180) excerpt FROM knowledge_claims WHERE node_id=? AND id=?",
+      );
       const selected = nodes.flatMap(({ id: node_id }) => {
         check?.();
-        return focusClaimGroups(db, node_id, query, at, 12, false, 2, check)
-          .ids.slice(0, 4)
-          .map((claim_id) => ({ node_id, claim_id }));
+        const examples = [...(linked.get(node_id) ?? [])]
+          .slice(0, 3)
+          .map((id) => phrase.get(node_id, id)!.excerpt);
+        const focus = [query, ...examples].join(" ");
+        return focusClaimGroups(db, node_id, focus, at, 14, false, 2, check).ids.map(
+          (claim_id) => ({ node_id, claim_id }),
+        );
       });
-      return current(selected, 1).flatMap((g) => g.ids);
+      // Rank by how early a record arises in these matches. Appearing
+      // in more than one matters for navigation only, never for truth.
+      const scores = new Map<string, number>();
+      for (const [i, g] of current(selected, 1).entries()) {
+        for (const id of g.ids) {
+          if (!seeds.includes(id)) scores.set(id, (scores.get(id) ?? 0) + 1 / (3 + i));
+        }
+      }
+      return [...scores].sort((a, b) => b[1] - a[1]).map(([id]) => id);
     },
   };
 }
@@ -258,7 +290,7 @@ function readRelated(
     // Alternative witnesses do not compete with a joint claim for space.
     const alternatives: LinkedOriginal[] = [];
     check?.();
-    for (const group of evidence.together(from)) {
+    for (const group of evidence.together(from, !!focus)) {
       const peers = group.ids.flatMap((id) => link(id, "co-support") ?? []);
       if (!group.joint) {
         alternatives.push(...peers);
@@ -280,7 +312,9 @@ function readRelated(
   }
   if (focus) {
     check?.();
-    const leads = [...new Set(evidence.focused(focus))].slice(0, MAX_CLAIM_LEADS);
+    const leads = evidence
+      .focused(focus, ids.slice(0, MAX_ORIGINAL_SEEDS))
+      .slice(0, MAX_CLAIM_LEADS);
     for (const id of leads) {
       const original = ref(id);
       if (original) links.push({ edge: "claim", ref: original });

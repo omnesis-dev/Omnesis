@@ -76,6 +76,7 @@ export async function codexTurn(
   prompt: string,
   signal: AbortSignal,
   outputSchemaPath?: string,
+  parse: typeof parseTurn = parseTurn,
 ) {
   const args = [
     ...managedCodexProcessArgs([
@@ -120,5 +121,5 @@ export async function codexTurn(
     child.stdin?.on("error", reject);
     child.stdin?.end(JSON.stringify({ system, input: prompt }));
   });
-  return parseTurn(stdout);
+  return parse(stdout);
 }

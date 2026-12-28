@@ -5,6 +5,7 @@ import { labFeatureEnabled } from "../../lab/store.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { joinedKnowledgeSourceRevisionSql, knowledgeSourceGeneration } from "./source-revision.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { pendingRouteReview } from "./route-pages.js";
 import type Database from "better-sqlite3";
 
 export type DiscoveryRouteKey = [
@@ -120,7 +121,8 @@ export function discardSupersededRoutes(
             : null,
         );
       }
-      if (!superseded(revision, generations.get(source) ?? null)) continue;
+      if (!superseded(revision, generations.get(source) ?? null) || pendingRouteReview(db, node))
+        continue;
       if (remove.run(...key).changes) {
         discarded++;
         emptyTarget.run(source, revision, node);

@@ -615,6 +615,7 @@ it("offers a bounded shortlist of distinct originals without giving search hits 
   port.originalRevision = () => "live";
   const tool = recallTool(port, fetch, () => true, undefined, Date.now, {
     deliveredSourceRevision: (_ctx, id) => (id === "outside-0" ? "live" : undefined),
+    requireSurveyReads: () => true,
   });
   const result = await tool.invoke(
     {
@@ -654,6 +655,8 @@ it.each([null, "r2"])(
         revision = after;
         return [];
       },
+      Date.now,
+      new CitationReads(),
     );
     const output = await tool.invoke({ question: "River", survey: true }, ctx);
     expect(output).toMatchObject({ kind: "error", code: "recall_unavailable" });
@@ -691,6 +694,55 @@ it("keeps distinct terms, number context and whole instants in a short verbatim 
   expect(surveyPassage(first + banner, first, true, new Set(["fare"]))).toContain(first);
 });
 
+it("returns no preview without space to require a later read", async () => {
+  const port = fixture(() => [ref("extra", "Candidate")]);
+  const reads = new CitationReads();
+  expect(
+    reads.requireSurveyReads(
+      ctx,
+      Array.from({ length: 256 }, (_, i) => String(i)),
+    ),
+  ).toBe(true);
+  for (const log of [undefined, reads]) {
+    const tool = recallTool(port, batch(), () => true, undefined, Date.now, log);
+    const result = await tool.invoke({ question: "preview", survey: true }, ctx);
+    expect(result).toMatchObject({ kind: "error", code: "recall_unavailable" });
+    expect(JSON.stringify(result)).not.toContain("Candidate");
+  }
+});
+
+it("uses a shared rare phrase for survey ranking without changing automatic reads or searching for it", async () => {
+  function experiment(leading: string) {
+    const port = fixture((q) =>
+      Array.from({ length: 16 }, (_, i) => ({
+        ...ref(q + i, "Sorting room"),
+        snippet:
+          i === 0
+            ? q + " " + leading
+            : i === 15 && q === "collection"
+              ? "Cambio al patio. Trestle weatherproof sleeve."
+              : "No change in material.",
+      })),
+    );
+    const request = { question: "delivery", subjects: ["collection"], limit: 3 };
+    return { port, request };
+  }
+  const base = experiment("routine");
+  const control = await recallDocuments(base.port, { ...base.request, survey: true }, ctx);
+  const { port, request } = experiment("Trestle weatherproof sleeve.");
+  const actual = await recallDocuments(port, { ...request, survey: true }, ctx);
+  expect(actual.previews).toHaveLength(24);
+  expect(actual.ids).toEqual(control.ids);
+  expect(actual.ids).not.toContain("collection15");
+  expect(control.previews?.map((r) => r.documentId)).not.toContain("collection15");
+  expect(actual.previews?.map((r) => r.documentId)).toContain("collection15");
+  expect(port.search).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(port.search).mock.calls.map(([input]) => input.query)).toEqual([
+    "delivery",
+    "collection",
+  ]);
+});
+
 it("hydrates only the survey shortlist, then applies the exposure budget to current data", async () => {
   const port = fixture((q) => Array.from({ length: 16 }, (_, i) => ref(q + i, "Outdated")));
   const hydrate = vi.fn<NonNullable<SearchPort["originalPreviews"]>>((hits) =>
@@ -702,7 +754,8 @@ it("hydrates only the survey shortlist, then applies the exposure budget to curr
     })),
   );
   port.originalPreviews = hydrate;
-  const tool = recallTool(port, batch(), () => true);
+  const reads = new CitationReads();
+  const tool = recallTool(port, batch(), () => true, undefined, Date.now, reads);
   const request = { question: "races", subjects: ["harbour"] };
   await tool.invoke(request, ctx);
   expect(hydrate).not.toHaveBeenCalled();
@@ -712,13 +765,16 @@ it("hydrates only the survey shortlist, then applies the exposure budget to curr
   expect(hydrate.mock.calls[0]![0]).toHaveLength(24);
   expect(result.results[0]).toMatchObject({ title: "A".repeat(96), snippet: '"'.repeat(192) });
   expect(result.results.length).toBeLessThan(24);
+  const shown = new Set(result.results.map((hit) => hit.documentId));
+  for (const { documentId } of hydrate.mock.calls[0]![0])
+    expect(reads.requiresRead(ctx, documentId)).toBe(shown.has(documentId));
   expect(JSON.stringify(result.results).length).toBeLessThanOrEqual(12000);
   expect(JSON.stringify(result.results)).not.toMatch(/Outdated|excluded/);
 });
 
 it("never falls back to cached previews when the live batch is missing, partial or mismatched", async () => {
   const port = fixture(() => [ref("first", "Cached title"), ref("second", "Cached title")]);
-  const tool = recallTool(port, batch(), () => true);
+  const tool = recallTool(port, batch(), () => true, undefined, Date.now, new CitationReads());
   for (const read of [
     undefined,
     () => null,
@@ -745,6 +801,7 @@ it("puts optional wiki leads in a survey even on a keyword miss, without grantin
     () => true,
     link,
     () => 123,
+    new CitationReads(),
   );
   const question = "quiet rehearsal";
   const result = await tool.invoke({ question, survey: true }, ctx);

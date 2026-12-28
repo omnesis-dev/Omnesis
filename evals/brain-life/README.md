@@ -219,6 +219,14 @@ For the first set, the point judge credited 108 of the 176 facts with support. O
 
 In a separate comparison, both arms included the same frozen wiki and original opening passages. A targeted second survey increased complete retrieval from 21 to 27 of 54 answerable questions. It made 122 additional searches and opened 79 additional originals across 60 questions. Eight exact matches reused the previous response and grade. The individual judge marked 26 then 24 answers correct. Four gained full accepted proof and two lost it. This does not justify an unconditional second survey.
 
+All new wiki model attempts and search-planning calls require a completion receipt written after a successful process exit. Replay checks the reservation, answer and raw events. Older captures need the corresponding published result or plan. Those checks cannot independently establish the exit status of an older process. A sealed no-work step requires no model call.
+
+For CLI-based reading and wiki experiments a transport reconnect before the
+first item can still produce one valid completed turn in the same invocation.
+Keep the raw events with the reservation. A failed turn, an answer before
+the reconnect, an extra turn or missing usage cannot qualify this way.
+Token reports include only the usage supplied by the CLI.
+
 ## Dated wiki audit
 
 Can someone reconstruct an important change, including the earlier decision that explains it, by reading the maintained pages? The development stream has 45 dated page checks across 12 topics. There are 282 dated fact checks, 170 distinct facts, 357 literal evidence anchors, 183 prerequisites and 142 assertions to guard against. The rubric covers 139 distinct originals, including 8 delayed arrivals and 6 deletions. Each of the ten snapshots includes only records already received and still visible. A late report and an event it describes have separate clocks. A withdrawn premise removes the assertion from the next writer input. A remaining original can establish a replacement.
@@ -244,6 +252,8 @@ npx tsx evals/brain-life/wiki-review.mts dry "$scratch/review" 1 check "$scratch
 - `delta` uses the audit instructions, the new arrivals, their immediate replies and threads, related source pairs and the support of affected pages. Text outside the supplied selection cannot be cited. Pair selection uses the same comparison function as the gateway over a wider offline window. The gateway only compares visible excerpts on its current frontier.
 - `review` uses the delta window and requires a decision for each arrival before the edit list. The writer can use it, report no change, wait for more context or mark it unrelated. The scorer gives no credit for a stated intention. `distill` additionally limits each claim to 220 characters and asks the writer to preserve reasons and scope without repeating other claims.
 - `clauses` places citations first and imposes a hard text cap. `paired` binds each replacement to a specific previous assertion on its page with at least one shared original. A malformed split leaves that assertion intact while unrelated valid replacements can still proceed. This is an offline editing strategy.
+- `anchored` asks for the prior assertion and one of its sources together before writing the replacement. The page title comes from the prior assertion. Additions are separate. The same overlap and support rules apply. After all ten snapshots use `npx tsx evals/brain-life/wiki-gaps.mts "$scratch/pages" anchored` to separate timing, selection, editing and withdrawal gaps. The diagnostic also accepts `paired` and `transfer`. It traces cited IDs. Only the separate fact and support checks assess the sentences.
+- `editor` reviews a frozen `paired` writer. Pass the original absolute writer directory after the variant and use a new output directory, for example `npx tsx evals/brain-life/wiki.mts dry "$scratch/edited" 1 editor "$scratch/pages"`. Run dry and live for every step, including those with no new claims. The editor can keep, narrow, split or discard a new assertion using only that assertion's sources. The original writer never sees the edits. Removing an original assertion also removes its edited descendants.
 - `successor` also allows a replacement citing an arrival without repeating the old citations. The previous sources must all be in the writer's evidence window. A later record is not proof it describes the same subject. Grading still checks scope, history and support.
 - `windows` handles a day's arrivals in groups of at most 12. Direct replies and threads help with grouping. The writer gets the relevant claims, their sources and the remaining page titles. If a claim loses an original, its still-visible sources can be considered again. A writer can retire only a claim it saw. Append the one-based group number to the dry and live commands for this variant.
 - `premises` asks for the replaced claim and source IDs before the new sentence. It asks the editor to keep a dated antecedent with its own evidence when an outcome needs separate support. The replacement and publication checks are the same as for `paired`.
@@ -275,6 +285,8 @@ In chronological question replay, thread edges use the gateway's forward and inb
 ### Development findings
 
 The paired editor grounded 158 of 282 checks including 130 with prerequisites. Three of 45 topics at a point in time were complete. Grouping arrivals into smaller windows yielded 146 grounded checks including 109 with prerequisites and four complete topics. The deliberate review writer produced 144 grounded fact checks including 106 with prerequisites. Four of the 45 topic checkpoints were complete. The citation-first writer with a hard cap produced 84 grounded checks including 55 with prerequisites. The final serialized claims shrank from 17,387 to 10,273 bytes. Some capped sentences ended mid-word. The initial review also exposed a flaw in the offline editing adapter. One overlong edit held back unrelated removals while its accepted siblings were added. This could leave two competing current statements. Keep each run's raw answer, failed edits and published state separate.
+
+A separate editor checked new statements from that same frozen paired writer. It increased support among new claims from 92 of 102 to 121 of 130. At the same time, the number of grounded dated facts fell from 158 to 142, and those grounded with their prerequisites fell from 130 to 113. The final library grew from 17,630 to 19,333 bytes. Binding revisions to an earlier source also reached 142 grounded facts, with 102 including prerequisites. Neither experiment replaces the paired writer.
 
 A flagged negative proposition is a request to investigate. A manual review of the first writer's 23 flags found only one plausible overstatement. Several flags reversed the polarity of a statement. Even perfect scores on the added controls cannot rule out this failure. Missing detail also needs independent checks. Evidence can be cited for a different fact without the expected detail appearing anywhere.
 
@@ -333,6 +345,10 @@ batch of citations. Count this as a saved round only if the final delivered repl
 and the successfully recorded quotations match the proposal. Old journals
 remain available for replay and grading. Start a new directory to measure
 the new protocol so latency and token counts keep a common meaning.
+Version 4 also records a fingerprint of the owner prompt, model bridge,
+reader, CLI parser, HTTP transport and citation code. This rejects changes to those files between
+batches. Freeze the complete checkout for each arm. The fingerprint
+does not cover the rest of the gateway or the installed CLI.
 
 A live run needs a separate new private directory outside the repository and an absolute path to an executable that checks the operator's spending rule. The guard gets no arguments, only PATH and HOME. It must exit zero within ten seconds before each model invocation. A nonzero result or timeout stops the batch. The next selector skips reserved questions, including interrupted calls. Keep the journal and report attempts with missing usage separately.
 
@@ -342,5 +358,15 @@ npx tsx evals/brain-life/dialogue.mts live "$scratch/live" next "$guard" 5
 npx tsx evals/brain-life/dialogue-grade.mts dry "$scratch/live" next 5
 npx tsx evals/brain-life/dialogue-grade.mts live "$scratch/live" next "$guard" 5
 ```
+
+To compare two live captures, stop writers to both journals and run
+`npx tsx evals/brain-life/dialogue-paired.mts "$before" "$after"`.
+Keep the report outside the capture directories. It validates reservations,
+delivered content, readings and verdicts against the fictional pool. Check
+the number attempted, the number with a verdict in both arms, and the
+number eligible for proof. Timings are for completed chats. The median
+change within pairs can differ from the change in the two medians.
+The sign tests describe the observed pairs. Comparisons on repeatedly
+used development questions are exploratory.
 
 The chat judge reads one sealed answer per call. Its verdict is separate from the mechanical checks that each required original was opened and each citation resolves to a delivered passage. The strongest proof check also requires coverage of the literal anchors. Report abstentions independently of the availability of a proof.

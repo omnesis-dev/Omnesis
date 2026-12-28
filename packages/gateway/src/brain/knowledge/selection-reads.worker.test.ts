@@ -23,6 +23,7 @@ import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery.js";
 import { directKnowledgeSelectionReads, type KnowledgeSelectionReads } from "./selection-reads.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { queueRouteReview } from "./route-pages.js";
 import { saveKnowledgeNode } from "./storage.js";
 import { convertKnowledgeOwner } from "./owner-adapters.js";
 import { enqueueKnowledgeWork } from "./work.js";
@@ -100,6 +101,34 @@ afterEach(async () => {
   db.close();
   for (const suffix of ["", "-wal", "-shm", "-journal"])
     if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
+});
+
+it("resumes the exact current routing page on the reader worker", async () => {
+  expect(await worker.knowledgeRoutePage()).toBeNull();
+  db.exec(`
+    INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at)
+      VALUES('batch','run','batch-fp','soon','running',1,1);
+    INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
+      VALUES('batch','page','fp','{"source:agenda":"body-v1"}',0,'offered');
+    INSERT INTO knowledge_discovery_targets VALUES('agenda','body-v1','page',1);
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES('agenda','body-v1','page',1,'early','subject_update'),
+        ('agenda','body-v1','page',1,'late','subject_update');`);
+  queueRouteReview(db, {
+    nodeId: "page",
+    batchId: "batch",
+    inputFingerprint: "fp",
+    revision: 2,
+    review: false,
+    cursor: { offset: 0, after: "early" },
+  });
+  const expected = await direct.knowledgeRoutePage("page");
+  expect(expected?.keys).toEqual([
+    { sourceId: "agenda", sourceRevision: "body-v1", claimId: "late" },
+  ]);
+  expect(await worker.knowledgeRoutePage()).toEqual(expected);
+  expect(await worker.knowledgeRoutePage("page")).toEqual(expected);
+  expect(await worker.knowledgeRoutePage("other")).toBeNull();
 });
 
 it("selects the same superseded routing proposals on the worker as on the handle", async () => {

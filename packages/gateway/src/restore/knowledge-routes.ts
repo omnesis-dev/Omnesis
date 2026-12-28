@@ -3,7 +3,11 @@
 
 import { answerRouteGuard } from "../brain/knowledge/answer-routes.js";
 import { unresolvedAnswerRoute } from "../brain/knowledge/cue-index.js";
-import { routedStatementReplacedSql } from "../brain/knowledge/route-outcomes.js";
+import {
+  restoringRouteOutcomes,
+  routedStatementReplacedSql,
+} from "../brain/knowledge/route-outcomes.js";
+import { clearRouteReview } from "../brain/knowledge/route-pages.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import {
   getKnowledgeDependencies,
@@ -23,6 +27,9 @@ export function invalidateDiscardedRoutes(input: Database.Database, output: Data
   const columns = input
     .prepare<[], { name: string }>("PRAGMA table_info(knowledge_routing_hints)")
     .all();
+  // The original frontier may be absent from a clone. Project all of its
+  // unfinished checks here before discarding the old writer cursor.
+  clearRouteReview(output);
   if (!columns.length) return; // Pre-cue backup.
   const legacy = !columns.some(({ name }) => name === "disposition");
   // The original single-pair table predates dispositions and the answer guard.
@@ -82,6 +89,7 @@ export function invalidateDiscardedRoutes(input: Database.Database, output: Data
     const page = node.get(id);
     if (!page) continue;
     const deps = getKnowledgeDependencies(output, id);
+    const project = restoringRouteOutcomes(input, id);
     const blocked = new Set<string>();
     const claims = new Map(
       readStoredKnowledgeClaims(output, id, deps).map((claim) => {
@@ -93,14 +101,17 @@ export function invalidateDiscardedRoutes(input: Database.Database, output: Data
         );
         // Keep the aggregate guard's conservative result on overflow. Its
         // verdict does not say which individual leads to retain or replay.
-        if (!legacy && !answerRouteGuard(input)(claim, page.revision, supports))
+        if (!legacy && !answerRouteGuard(input, project)(claim, page.revision, supports))
           blocked.add(claim.id);
         return [claim.id, { claim, supports }];
       }),
     );
     for (const lead of leads.iterate(id, page.revision)) {
-      const { source_id: source, source_revision: version, claim_id: key, revision } = lead;
+      const { source_id: source, source_revision: version, claim_id: key } = lead;
       if (readKnowledgeSourceRevision(output, source) !== version) continue;
+      const outcome = project?.({ sourceId: source, sourceRevision: version, claimId: key });
+      if (outcome?.disposition === "retire" || outcome?.disposition === "conflict") continue;
+      const revision = outcome?.result ?? outcome?.nodeRevision ?? lead.revision;
       const current = claims.get(key);
       // A rewrite can leave the same ID on a different statement or remove
       // it entirely. Bind to the copied statement (the result of a deferral)

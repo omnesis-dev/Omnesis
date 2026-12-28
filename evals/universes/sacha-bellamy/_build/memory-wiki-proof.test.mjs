@@ -119,3 +119,32 @@ it("rejects altered evidence after preflight on both review and comparison paths
   expect(() => runProof("adjudicate", ["live", ...audit], capture)).toThrow(/Mismatched/);
   expect(capture).toHaveBeenCalledTimes(2);
 });
+
+it("does not recover a failed reviewer as a paid success from its matching answer and events", () => {
+  const { review, reviews, run, capture } = setup();
+  const args = review(1, "grade");
+  run(args, "dry");
+  expect(() =>
+    runProof("review", ["live", ...args], (dir, prompt) => {
+      capture(dir, prompt);
+      throw Error("process exited nonzero");
+    }),
+  ).toThrow(/process exited/);
+  for (const mode of ["rescore", "report"])
+    expect(() => run(args, mode)).toThrow(/missing model completion/);
+  expect(existsSync(join(reviews, "1/grade/result.json"))).toBe(false);
+  expect(() => runProof("review", ["live", ...args], capture)).toThrow(/reserved/);
+  expect(capture).toHaveBeenCalledTimes(2);
+});
+
+it("keeps published legacy judgments readable and rejects a removed completion on a new judgment", () => {
+  const { review, reviews, run } = setup();
+  const check = review(1, "check");
+  const dir = join(reviews, "1/check");
+  rmSync(join(dir, "turn-completion.json"));
+  expect(() => run(check, "report")).toThrow(/missing model completion/);
+  writeFileSync(join(dir, "attempt.json"), readFileSync(join(dir, "dry.json")));
+  expect(run(check, "rescore")).toMatchObject({ checked: 1, supported: 1 });
+  rmSync(join(dir, "result.json"));
+  expect(() => run(check, "rescore")).toThrow();
+});

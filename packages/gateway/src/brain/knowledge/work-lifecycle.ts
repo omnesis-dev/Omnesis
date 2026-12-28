@@ -14,6 +14,7 @@ import { getKnowledgeNode } from "./storage.js";
 import { materializeKnowledgeOwner, readKnowledgeOwner } from "./owner-adapters.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { KnowledgeStorageError } from "./types.js";
+import { pendingRouteReview } from "./route-pages.js";
 import type Database from "better-sqlite3";
 
 export interface AbandonKnowledgeBatchInput {
@@ -403,7 +404,8 @@ export function recordKnowledgeDiscoveryTargets(
       const routes = input.routes?.filter((e) => e.nodeId === id);
       if (
         routes &&
-        (!routes.length ||
+        (pendingRouteReview(db, id) ||
+          !routes.length ||
           routes.length > 4 ||
           routes.some((r) => r.reason === "possible_reply" || r.revision !== target?.revision))
       )

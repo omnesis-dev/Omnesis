@@ -288,7 +288,15 @@ describe("observation tools", () => {
     expect(db.prepare("SELECT count(*) AS count FROM observations").get()).toEqual({ count: 0 });
   });
 
-  test.each(["replacement", "deletion", "delete and restore", "reverted edit", "source removal"])(
+  test.each([
+    "replacement",
+    "deletion",
+    "delete and restore",
+    "reverted edit",
+    "source removal",
+    "agent transcript",
+    "generated document",
+  ])(
     "rejects a queued reflection after %s of its second citation at the writer",
     async (mutation) => {
       const first = docId("lease");
@@ -318,6 +326,16 @@ describe("observation tools", () => {
               db.prepare(
                 "UPDATE documents SET content='Moved', content_hash='changed' WHERE id=?",
               ).run(second);
+            } else if (mutation === "agent transcript" || mutation === "generated document") {
+              const prior = readKnowledgeSourceRevision(db, second);
+              const [path, value] =
+                mutation === "agent transcript"
+                  ? ["$.extra.harness", "synthetic"]
+                  : ["$.documentType", "knowledge"];
+              db.prepare(
+                "UPDATE documents SET metadata=json_set(coalesce(metadata,'{}'),?,?) WHERE id=?",
+              ).run(path, value, second);
+              expect(readKnowledgeSourceRevision(db, second)).toBe(prior);
             } else if (mutation === "source removal") {
               db.prepare(
                 "INSERT INTO removed_sources(id,removed_at) SELECT source_id,? FROM documents WHERE id=?",

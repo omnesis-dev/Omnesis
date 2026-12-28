@@ -391,6 +391,59 @@ describe("morning brief reference authority", () => {
     ).run(id, sourceId, id);
   }
 
+  test.each(["document", "source"])(
+    "discards the preflight snapshot when its %s is removed",
+    async (kind) => {
+      insertReference("calendar_doc", "calendar:fiction");
+      query.mockResolvedValueOnce(
+        temporalResult([
+          {
+            ...calendarItem,
+            projection: {
+              ...calendarItem.projection!,
+              sourceId: "calendar:fiction",
+              documentId: "calendar_doc",
+            },
+          },
+        ]) as never,
+      );
+      const rt = await runtime();
+      const run = digestRun();
+      expect(await rt.preflight!(run)).toBe("continue");
+      if (kind === "document") db.prepare("DELETE FROM documents WHERE id=?").run("calendar_doc");
+      else
+        db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,?)").run(
+          "calendar:fiction",
+          NOW,
+        );
+      query.mockResolvedValue(temporalResult([]) as never);
+      const prompt = await rt.promptBuilder(run);
+      expect(prompt).not.toContain(calendarItem.label);
+      expect(prompt).not.toContain("calendar_doc");
+      expect(query).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  test("a deletion during the calendar read defers before any prompt is built", async () => {
+    insertReference("calendar_doc", "calendar:fiction");
+    query.mockImplementationOnce(async () => {
+      db.prepare("DELETE FROM documents WHERE id=?").run("calendar_doc");
+      return temporalResult([
+        {
+          ...calendarItem,
+          projection: {
+            ...calendarItem.projection!,
+            sourceId: "calendar:fiction",
+            documentId: "calendar_doc",
+          },
+        },
+      ]) as never;
+    });
+    const rt = await runtime();
+    expect(await rt.preflight!(digestRun())).toBe("defer");
+    expect(decide).not.toHaveBeenCalled();
+  });
+
   test("source-owned horizon documents can be attached even with no observations", async () => {
     insertReference("calendar_doc", "calendar:fiction");
     query.mockResolvedValue(

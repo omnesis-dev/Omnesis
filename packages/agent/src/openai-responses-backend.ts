@@ -45,6 +45,7 @@ import {
 } from "@omnesis/core";
 
 import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
+import { PendingDocumentReads } from "./pending-document-reads.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import {
   serializeToolResultForModel,
@@ -203,6 +204,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
     yield wrapEvent("agent.message.start", { sessionId, messageId, role: "assistant" });
 
     const reply = citedReply(input, signal);
+    const reads = new PendingDocumentReads();
     const tools = convertToolsToResponses(reply?.tools ?? input.tools);
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
     const { instructions, input: initialInput } = convertHistoryToResponsesInput(
@@ -752,6 +754,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
         return;
       }
 
+      reads.confirm(!!responseId, signal);
       if (calls.length === 0) {
         yield wrapEvent("agent.message.end", {
           sessionId,
@@ -796,7 +799,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
 
       const progress = new ToolProgressQueue<AgentEvent>();
       const toolResultsPromise = Promise.all(
-        parsed.map(async ({ call, argsResult, handle }) => {
+        parsed.map(async ({ call, argsResult, handle }, index) => {
           const start = Date.now();
           let result: ToolResult;
           if (!handle) {
@@ -806,6 +809,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
           } else {
             try {
               result = await handle.invoke(argsResult.args, {
+                deliverDocumentRead: reads.stage(index),
                 requireCitationRead: !!argsResult.proposal,
                 sessionId,
                 messageId,
@@ -856,6 +860,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
         });
       }
 
+      reads.select(toolResults);
       const only = toolResults[0];
       if (reply && responseId && !visibleOutput.trim() && callsByItem.size === 1 && only) {
         const text = reply.resolve(only.proposal, only.result);
