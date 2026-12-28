@@ -116,7 +116,7 @@ export class Chat extends Model {
   #origin: Origin | undefined;
   #older: { readonly cursor: string; readonly from: number } | undefined;
   #loadingOlder = false;
-  #terminal: "tooLong" | "ended" | undefined;
+  #terminal: "tooLong" | "deleted" | "ended" | undefined;
   #failure: string | undefined;
   #interrupted = false;
   #typing = 1;
@@ -218,7 +218,7 @@ export class Chat extends Model {
   }
 
   /** Why the conversation can take no more questions. */
-  get terminal(): "tooLong" | "ended" | undefined {
+  get terminal(): "tooLong" | "deleted" | "ended" | undefined {
     return this.#terminal;
   }
 
@@ -312,6 +312,15 @@ export class Chat extends Model {
     if (text) this.#drafts.set(this.#conversation ?? "", text);
     else this.#drafts.delete(this.#conversation ?? "");
     this.changed();
+  }
+
+  /** Moves what is written here to the conversation that has not begun, before what waits there. */
+  carryDraft(): void {
+    const draft = this.#draft;
+    if (!draft || this.#conversation === undefined) return;
+    this.write("");
+    const waiting = this.#drafts.get("");
+    this.#drafts.set("", waiting ? `${draft}\n${waiting}` : draft);
   }
 
   /** Counts the times the keyboard belongs back in the composer, whose own controls come and go. */
@@ -505,6 +514,8 @@ export class Chat extends Model {
           : "Omnesis can’t reach your library right now. Your question is still here, so send it again once the library is back.";
     } else if (error instanceof LibraryRefusal) {
       if (error.code?.toLowerCase() === "context_window_exceeded") this.#terminal = "tooLong";
+      // The library refuses to resume a conversation it no longer has.
+      if (error.status === 404) this.#terminal = "deleted";
       this.#failure =
         error.status === 409
           ? "This conversation is still working on another question. Try again in a moment."

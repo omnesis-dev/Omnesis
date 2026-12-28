@@ -150,6 +150,26 @@ describe("a new conversation", () => {
     expect(ui.find("chat-notice")).toBeUndefined();
   });
 
+  it("takes the question along when the conversation was deleted on another device", async () => {
+    await begin("When is the spring concert?");
+    await say("In May.");
+    await finish();
+    const gone = (): never => {
+      throw refusal(404);
+    };
+    library.on("POST", "/agent/sessions/c1/messages", gone);
+    library.on("POST", "/agent/sessions", gone);
+    await ask("And who plays?");
+    expect(ui.text()).toContain("deleted on another device");
+    expect(ui.get("chat-input").props).toMatchObject({ value: "And who plays?", disabled: true });
+    library.on("POST", "/agent/sessions", library.answerSession("c2"));
+    library.on("POST", "/agent/sessions/c2/messages", () => ({ userMessageId: "u2" }));
+    await ui.act("chat-start-new");
+    expect(ui.get("chat-input").props.value).toBe("And who plays?");
+    await ui.act("chat-input", "submit", "And who plays?");
+    expect(library.to("POST", "/agent/sessions/c2/messages")).toHaveLength(1);
+  });
+
   it("keeps the question and what was typed after it when the conversation cannot start", async () => {
     let refuse = (_: Error): void => {};
     library.on("POST", "/agent/sessions", () => new Promise((_, reject) => (refuse = reject)));

@@ -114,7 +114,10 @@ export class AskScreen extends Screen {
       name: "chat-start-new",
       title: "Start a New Conversation",
       style: "suggested",
-      onActivate: () => this.#app.show("ask"),
+      onActivate: () => {
+        this.#chat.carryDraft();
+        this.#app.show("ask");
+      },
     });
   }
 
@@ -268,7 +271,9 @@ export class AskScreen extends Screen {
         title:
           chat.terminal === "tooLong"
             ? "This conversation no longer fits in the selected model’s context window. Start a new conversation to continue."
-            : "This conversation can’t continue. Start a new conversation to keep asking.",
+            : chat.terminal === "deleted"
+              ? "This conversation was deleted on another device. Start a new conversation to keep asking."
+              : "This conversation can’t continue. Start a new conversation to keep asking.",
         actions: this.#startNew(),
       });
     }
