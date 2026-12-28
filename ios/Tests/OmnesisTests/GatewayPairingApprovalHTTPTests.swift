@@ -56,7 +56,8 @@ final class GatewayPairingApprovalHTTPTests: XCTestCase {
     func testAComputerThatBringsItsCollectorIsApprovedWithIt() async throws {
         let session = ApprovalHTTPSession()
         session.response = #"{"items":[{"requestId":"00000000-0000-4000-8000-000000000901","kind":"cli","name":"Studio desktop","#
-            + #""status":"pending","verificationCode":"465 774","expiresAt":1100000,"companion":{"kind":"collector","name":"Studio desktop"}}]}"#
+            + #""status":"pending","verificationCode":"465 774","expiresAt":1100000,"#
+            + #""companion":{"kind":"collector","name":"Studio desktop"}}]}"#
         let client = try AdminClient(
             baseURL: XCTUnwrap(URL(string: "https://gateway.example.test")),
             token: "synthetic-token",
