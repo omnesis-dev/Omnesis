@@ -150,6 +150,17 @@ describe("settleTaskProposals", () => {
     expect(getOpenLoop(db, "loop_e")!.description).toBe("My own words.");
   });
 
+  test("withdraws uncertain wording without disturbing a consequential decision", async () => {
+    task("loop_i", "Book the space");
+    propose("loop_i", { kind: "edit", fields: { description: "Use the large room." } });
+    task("loop_j", "Book the studio");
+    propose("loop_j", { kind: "complete" });
+    sameTaskScore = 1;
+    expect(await settle()).toEqual({ applied: 0, withdrawn: 1 });
+    expect(getOpenLoop(db, "loop_i")!.proposedChange).toBeNull();
+    expect(getOpenLoop(db, "loop_j")!.proposedChange?.kind).toBe("complete");
+  });
+
   test("a task without documents records its title check against the proposal's source", async () => {
     task("loop_g", "Do the 10K");
     propose("loop_g", { kind: "edit", fields: { title: "Run the harbour 10K" } }, ["doc_entry"]);

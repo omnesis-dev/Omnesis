@@ -3931,7 +3931,7 @@ it("does not nominate accepted outcome policy again for unrelated person rubric 
     "INSERT INTO knowledge_outcome_assessments(owner_id,policy,fingerprint,decision_id,review_batch_id,status,retry_at,updated_at) VALUES(?,?,?,?,NULL,'pass',0,?)",
   ).run(
     "accepted-outcome",
-    JSON.stringify(["record-value-v13", "enforce", "scripted"]),
+    JSON.stringify(["record-value-v15", "enforce", "scripted"]),
     "accepted-fingerprint",
     "accepted-decision",
     now,

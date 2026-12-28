@@ -112,6 +112,29 @@ describe("TaskProposeGate", () => {
       if (existsSync(path + suffix)) unlinkSync(path + suffix);
   });
 
+  test("filter never adopts and requires clear negative precedent before hiding a suggestion", async () => {
+    mode = "filter";
+    score = 2;
+    expect((await judge()).enforced).toBe(false);
+    score = 0;
+    const negative = [ignored("Read the studio bulletin")];
+    interest = interestOf({ negative });
+    expect((await judge()).enforced).toBe(false);
+    negative.push(ignored("Read the next studio bulletin"));
+    expect(await judge()).toMatchObject({ tier: "withhold", enforced: true });
+    expect(records.at(-1)?.enforced).toBe(true);
+    interest = interestOf({ negative, positive: [accepted("Read the studio notice")] });
+    expect((await judge()).enforced).toBe(false);
+    interest = interestOf({
+      statements: [
+        { text: "Fewer bulletins", direction: "less", ageDays: 1, similarity: 0.9, basis: "words" },
+      ],
+    });
+    expect((await judge()).enforced).toBe(true);
+    score = "outage";
+    expect(await judge()).toMatchObject({ tier: "suggest", enforced: false });
+  });
+
   test("off asks nothing: no lookup, no model call, no row", async () => {
     mode = "off";
     expect(await judge()).toEqual({ tier: "suggest", enforced: false, reason: expect.any(String) });
@@ -197,7 +220,7 @@ describe("TaskProposeGate", () => {
       recordId: "loop_new",
       documentId: null,
       threshold: 1.5,
-      rubricVersion: "task-propose-v2",
+      rubricVersion: "task-propose-v3",
     });
   });
 

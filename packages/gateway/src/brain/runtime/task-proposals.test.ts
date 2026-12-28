@@ -488,7 +488,9 @@ describe("open_loop_update applies a verified change to the user's own task", ()
     );
     const result = structured(await complete());
     expect(result.resultType).toBe("open_loop.change_applied");
-    expect(claims).toEqual([`${FACT} So this is done: Pay the budget review invoice.`]);
+    expect(claims).toEqual([
+      `${FACT} So this is done: Pay the budget review invoice. Task details: Invoice from the sound engineer.`,
+    ]);
     expect(getOpenLoop(db, "loop_t")).toMatchObject({ state: "done", proposedChange: null });
     expect(listOpenLoopLedger(db, "loop_t").at(-1)!.event).toMatchObject({
       kind: "auto_applied",
@@ -513,13 +515,18 @@ describe("open_loop_update applies a verified change to the user's own task", ()
     },
   );
 
-  test("without a verifier, an inference, a misquote or the knob off, nothing is verified", async () => {
+  test("strong inference is verified against the full outcome before completion", async () => {
+    expect(structured(await complete({ evidence: evidence("inferred") })).resultType).toBe(
+      "open_loop.change_applied",
+    );
+    expect(claims).toHaveLength(1);
+    expect(getOpenLoop(db, "loop_t")!.state).toBe("done");
+  });
+
+  test("without a verifier, with a misquote or the knob off, nothing is verified", async () => {
     build({ verifier: false });
     expect(structured(await complete()).resultType).toBe("open_loop.change_proposed");
     build();
-    expect(
-      structured(await complete({ evidence: evidence("inferred") })).data.notAppliedBecause,
-    ).toBe("the change rests on an inference");
     expect(
       structured(await complete({ evidence: evidence("explicit", "This sentence is not in it.") }))
         .data.notAppliedBecause,
@@ -540,6 +547,8 @@ describe("open_loop_update applies a verified change to the user's own task", ()
   });
 
   test("a new title or description applies without asking the verifier", async () => {
+    scores = { same_task: 3 };
+    build({ checks: taskChecks() });
     const result = structured(
       await update({
         id: "loop_t",
@@ -562,6 +571,8 @@ describe("open_loop_update applies a verified change to the user's own task", ()
   });
 
   test("the user's description gains additions on its own, but a rewrite is proposed", async () => {
+    scores = { same_task: 3 };
+    build({ checks: taskChecks() });
     applyTaskCommand(
       db,
       {
@@ -617,34 +628,76 @@ describe("open_loop_update applies a verified change to the user's own task", ()
     ]);
   });
 
-  test.each([
-    [0, "the new title may describe a different task"],
-    ["outage" as const, "whether the new title still names the same task could not be checked"],
-  ])("a title scored %s stays a proposal", async (score, why) => {
-    scores = { same_task: score };
+  test("a change of intent stays a proposal even for description-only edits", async () => {
+    scores = { same_task: 0 };
     build({ checks: taskChecks() });
-    const result = structured(await rename());
+    const result = structured(
+      await update({
+        id: "loop_t",
+        description: "Cancel the booking.",
+        reason: "A different outcome.",
+      }),
+    );
     expect(result.resultType).toBe("open_loop.change_proposed");
-    expect(result.data.notAppliedBecause).toBe(why);
     expect(getOpenLoop(db, "loop_t")).toMatchObject({
-      title: "Pay the budget review invoice",
-      proposedChange: { kind: "edit", fields: { title: "Settle the sound engineer's invoice" } },
+      description: "Invoice from the sound engineer.",
+      proposedChange: { kind: "edit", fields: { description: "Cancel the booking." } },
     });
   });
 
-  test("without a decision model a title applies unchecked, and a description never asks", async () => {
+  test.each([1, "outage" as const, "unassigned" as const])(
+    "a wording check with %s waits silently",
+    async (score) => {
+      if (score !== "unassigned") scores = { same_task: score };
+      build({ checks: taskChecks(score !== "unassigned") });
+      expect(structured(await rename()).resultType).toBe("open_loop.change_skipped");
+      expect(getOpenLoop(db, "loop_t")).toMatchObject({
+        title: "Pay the budget review invoice",
+        proposedChange: null,
+      });
+    },
+  );
+
+  test("without a decision model a verified context addition can still apply", async () => {
     build({ checks: taskChecks(false) });
-    expect(structured(await rename()).resultType).toBe("open_loop.change_applied");
+    const add = () =>
+      update({
+        id: "loop_t",
+        description: "Invoice from the sound engineer. Paid today.",
+        reason: "A receipt arrived.",
+        evidence: evidence(),
+      });
+    verdict = "neutral";
+    expect(structured(await add()).resultType).toBe("open_loop.change_skipped");
+    verdict = "entailment";
+    expect(structured(await add()).resultType).toBe("open_loop.change_applied");
+    expect(claims.at(-1)).toContain("Paid today.");
+  });
+
+  test("older owner wording can be refined after an intent check", async () => {
+    applyTaskCommand(
+      db,
+      {
+        surface: "tasks",
+        runId: "user:tasks",
+        kind: "edit",
+        id: "loop_t",
+        fields: { title: "Pay the review invoice", description: "Sound." },
+      },
+      nowMs - 2 * 86_400_000,
+    );
+    scores = { same_task: 3 };
     build({ checks: taskChecks() });
-    const described = structured(
+    const result = structured(
       await update({
         id: "loop_t",
-        description: "The sound engineer invoiced for the budget review.",
-        reason: "The invoice says what it covers.",
+        title: "Pay the sound invoice",
+        description: "For the budget review.",
+        reason: "The invoice gives details.",
       }),
     );
-    expect(described.resultType).toBe("open_loop.change_applied");
-    expect(asked).toEqual([]);
+    expect(result.resultType).toBe("open_loop.change_applied");
+    expect(asked).toEqual(["same_task"]);
   });
 
   test("a note that repeats the task's history is left out of it", async () => {

@@ -2350,4 +2350,15 @@
     <plurals name="models_count">
         <item quantity="other">%1$d 个模型</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="other">Omnesis 今天做了 %1$d 处更改</item>
+    </plurals>
+    <string name="tasks_changes_view">查看</string>
+    <string name="tasks_changes_hide">收起</string>
+    <string name="tasks_changes_latest">显示最近 %1$d 项更改</string>
+    <string name="tasks_changes_open_history">打开任务历史记录</string>
+    <string name="tasks_changes_history">历史记录</string>
+    <string name="tasks_changes_source">查看来源 %1$d</string>
+    <string name="tasks_changes_completed">Omnesis 已标为完成</string>
+    <string name="tasks_changes_updated">Omnesis 已更新</string>
 </resources>

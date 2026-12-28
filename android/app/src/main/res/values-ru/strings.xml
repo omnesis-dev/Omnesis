@@ -2404,4 +2404,18 @@
         <item quantity="many">%1$d моделей</item>
         <item quantity="other">%1$d модели</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="one">Сегодня Omnesis внёс %1$d изменение</item>
+        <item quantity="few">Сегодня Omnesis внёс %1$d изменения</item>
+        <item quantity="many">Сегодня Omnesis внёс %1$d изменений</item>
+        <item quantity="other">Изменения Omnesis за сегодня (%1$d)</item>
+    </plurals>
+    <string name="tasks_changes_view">Показать</string>
+    <string name="tasks_changes_hide">Скрыть</string>
+    <string name="tasks_changes_latest">Последние изменения (%1$d)</string>
+    <string name="tasks_changes_open_history">Открыть историю задачи</string>
+    <string name="tasks_changes_history">История</string>
+    <string name="tasks_changes_source">Открыть источник %1$d</string>
+    <string name="tasks_changes_completed">Omnesis отметил задачу выполненной</string>
+    <string name="tasks_changes_updated">Omnesis обновил задачу</string>
 </resources>

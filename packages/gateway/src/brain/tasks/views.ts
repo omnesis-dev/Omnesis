@@ -284,6 +284,58 @@ export class TaskQueryService {
     );
   }
 
+  /** Use the indexed task update time to visit only journals touched today.
+   * Each automatic write stamps last_update and its ledger entry together. */
+  automaticChanges(day: string) {
+    const start = new Date(`${day}T00:00:00`);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 1);
+    const recent = this.db
+      .prepare<
+        [number, number, number],
+        {
+          id: string;
+          title: string;
+          seq: number;
+          at: number;
+          note: string;
+          run_id: string;
+          event_json: string;
+          total: number;
+          undo_seq: number | null;
+        }
+      >(
+        `SELECT t.id, t.title, e.seq, e.at, e.note, e.run_id, e.event_json,
+                (SELECT CASE WHEN json_extract(last.event_json, '$.kind') <> 'undone' THEN last.seq END
+                   FROM open_loop_ledger last WHERE last.loop_id=t.id AND last.event_json IS NOT NULL
+                  ORDER BY last.seq DESC LIMIT 1) AS undo_seq,
+                count(*) OVER () AS total
+           FROM open_loops t CROSS JOIN open_loop_ledger e
+          WHERE t.last_update >= ? AND e.loop_id = t.id
+            AND e.at >= ? AND e.at < ?
+            AND e.event_json IS NOT NULL AND json_extract(e.event_json, '$.kind') = 'auto_applied'
+            AND ${knowledgeOwnerReadPredicate(this.db, "t.id")}
+          ORDER BY e.at DESC, e.seq DESC LIMIT 100`,
+      )
+      .all(start.getTime(), start.getTime(), end.getTime());
+    return {
+      total: recent[0]?.total ?? 0,
+      entries: recent.map((row) => ({
+        id: row.id,
+        title: row.title,
+        undoSeq: row.undo_seq,
+        event: {
+          seq: row.seq,
+          at: row.at,
+          loopId: row.id,
+          runId: row.run_id,
+          note: row.note,
+          event: JSON.parse(row.event_json) as OpenLoopLedgerEntry["event"],
+        } satisfies OpenLoopLedgerEntry,
+      })),
+    };
+  }
+
   history(id: string, limit = 100): OpenLoopLedgerEntry[] {
     return listOpenLoopLedger(this.db, id, { order: "desc", limit });
   }

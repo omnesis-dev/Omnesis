@@ -1786,13 +1786,29 @@ enum PreviewMocks {
         TaskEvent(
             seq: 52,
             at: "2026-10-14T07:10:00Z",
-            note: "The receipt says the invoice was paid in full.",
+            note: "The booking confirmation lists Room 4B.",
             kind: "auto_applied",
             surface: "brain",
             change: "complete",
-            evidence: ["doc_receipt_1"]
+            evidence: ["doc_booking_1"]
         ),
     ] + taskHistory
+
+    static let automaticTaskChanges = [
+        AutomaticTaskChange(id: taskDoneToday.id, title: taskDoneToday.title, event: taskHistoryAutoApplied[0]),
+        AutomaticTaskChange(
+            id: taskWithPerson.id,
+            title: taskWithPerson.title,
+            event: TaskEvent(
+                seq: 49,
+                at: "2026-10-14T06:30:00Z",
+                note: "The instructions now include a link to the form.",
+                kind: "auto_applied",
+                surface: "brain",
+                change: "edit"
+            )
+        ),
+    ]
 
     /// The standing Morning brief conversation, as the conversation list
     /// returns it: pinned, with no brief references on the summary.

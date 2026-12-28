@@ -242,7 +242,7 @@ describe("record check", () => {
       JSON.stringify([RECORD_CHECK_RUBRIC_VERSION, "enforce", "jev-test"]),
     );
     expect(bound.outcomePolicyKey!()).toBe(
-      JSON.stringify(["record-value-v13", "enforce", "jev-test"]),
+      JSON.stringify(["record-value-v15", "enforce", "jev-test"]),
     );
     expect(bound.outcomePolicyKey!()).not.toBe(bound.policyKey!());
   });

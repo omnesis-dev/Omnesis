@@ -2933,13 +2933,13 @@ const brainTasks = z
     autoApply: z
       .boolean()
       .describe(
-        "Let the Brain keep your own tasks current: a new title or description applies directly unless you wrote that field (an addition to your description also applies), and a completion or deadline applies when the entailment verifier confirms the quoted evidence establishes it. Striking a task and changes to what you wrote stay proposals. Each applied change is recorded in the task's history and can be undone. False makes every change a proposal you confirm.",
+        "Let the Brain update wording while preserving intent and apply verified completions and deadlines. Recent decisions and consequential uncertainty require confirmation. Unclear wording changes are skipped. False makes every change a proposal.",
       )
       .optional(),
     proposeGate: z
-      .enum(["off", "shadow", "enforce"])
+      .enum(["off", "shadow", "filter", "enforce"])
       .describe(
-        "What the decision model's verdict on a new Brain suggestion does, judged against tasks you accepted, created and ignored before. off: every suggestion is offered. shadow: the verdict is recorded in the decision ledger and every suggestion is still offered. enforce: a suggestion clearly like ones you ignored is withheld from the Tasks views (still tracked, undoable from its history), and one clearly like tasks you accepted becomes your task at once (undoable).",
+        "What the decision model's verdict on a new Brain suggestion does, judged against tasks you accepted, created and ignored before. off: every suggestion is offered. shadow: the verdict is recorded in the decision ledger and every suggestion is still offered. filter: withhold clear matches to repeated ignores or a preference for less, without adopting tasks. enforce: a suggestion clearly like ones you ignored is withheld from the Tasks views (still tracked, undoable from its history), and one clearly like tasks you accepted becomes your task at once (undoable).",
       )
       .optional(),
   })
