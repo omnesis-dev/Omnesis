@@ -427,7 +427,7 @@ describe("convertToolsToOpenAI", () => {
 });
 
 describe("HttpChatBackend", () => {
-  it.each(["accepted", "partial", "expired", "off", "truncated"] as const)(
+  it.each(["accepted", "partial", "expired", "off", "truncated", "substituted"] as const)(
     "delivers a cited reply only after every citation succeeds (%s)",
     async (variant) => {
       const draft = "The shop opens at dawn.";
@@ -456,6 +456,7 @@ describe("HttpChatBackend", () => {
                     {
                       kind: "annotate.recorded",
                       ...citation,
+                      ...(variant === "substituted" ? { quote: "opens tomorrow" } : {}),
                       ref: { documentId: "d", sourceId: "files:a", sourceType: "files" },
                     },
                   ],

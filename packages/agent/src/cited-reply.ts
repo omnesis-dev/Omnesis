@@ -65,13 +65,12 @@ export function citedReply(input: TurnInput, signal?: AbortSignal) {
   const tool = input.tools.find((t) => t.name === "annotate_many");
   const enabled = tool?.canFinishWithCitations;
   const schema = tool?.schema;
-  if (
-    input.caller?.kind !== "operator" ||
-    !enabled ||
-    !(schema instanceof z.ZodObject) ||
-    !enabled(input, [])
-  )
+  if (input.caller?.kind !== "operator" || !enabled || !(schema instanceof z.ZodObject)) return;
+  try {
+    if (!enabled(input, [])) return;
+  } catch {
     return;
+  }
   return {
     tools: input.tools.map((t) =>
       t === tool ? { ...t, schema: schema.extend({ finalAnswer: finalAnswer.optional() }) } : t,
@@ -81,11 +80,13 @@ export function citedReply(input: TurnInput, signal?: AbortSignal) {
       const { annotations, finalAnswer } = draft;
       if (/<\/?think>/i.test(finalAnswer) || result.items.length !== annotations.length) return;
       const originals = [];
-      for (const item of result.items) {
+      for (const [i, item] of result.items.entries()) {
         if (
           item.kind !== "annotate.recorded" ||
           !item.quote?.trim() ||
-          item.ref.documentId !== item.documentId
+          item.ref.documentId !== item.documentId ||
+          item.documentId !== annotations[i]?.documentId ||
+          item.quote.trim().replace(/\s+/gu, " ") !== annotations[i]?.quote.replace(/\s+/gu, " ")
         )
           return;
         originals.push({ documentId: item.documentId, sourceId: item.ref.sourceId });
@@ -95,6 +96,7 @@ export function citedReply(input: TurnInput, signal?: AbortSignal) {
       } catch {
         // A failed optional snapshot requires an ordinary continuation.
       }
+      return undefined;
     },
   };
 }
