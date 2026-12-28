@@ -76,6 +76,8 @@ export class CredentialsStep extends Model {
   /** Problems show once the owner tried to go on, not while they paste. */
   #tried = false;
   #sent = false;
+  /** The steps are where the owner registers what a hidden field holds. */
+  #sawSteps: boolean;
 
   constructor(
     app: App,
@@ -97,6 +99,7 @@ export class CredentialsStep extends Model {
     this.#origin = options.origin;
     this.#onDone = options.onDone;
     if (options.fieldsOnly) this.#step = this.#steps.length;
+    this.#sawSteps = this.#steps.length === 0;
     for (const field of this.#spec.fields) {
       if (field.default) this.#values.set(field.name, this.#expand(field.default));
     }
@@ -169,7 +172,10 @@ export class CredentialsStep extends Model {
           name: "source-credentials-next",
           title: last ? `I Have the ${fieldNames(this.#spec.fields)}` : "Next",
           ...(waits ? {} : { style: "suggested" as const, isDefault: true }),
-          onActivate: () => this.#go(index + 1),
+          onActivate: () => {
+            this.#sawSteps ||= last;
+            this.#go(index + 1);
+          },
         }),
       ),
     ];
@@ -272,7 +278,7 @@ export class CredentialsStep extends Model {
               ({ name, hidden }) => [name, this.#values.get(name)?.trim() ?? "", hidden] as const,
             )
             // A hidden field has a default or nothing to say.
-            .filter(([, value, hidden]) => value !== "" || !hidden)
+            .filter(([, value, hidden]) => !hidden || (value !== "" && this.#sawSteps))
             .map(([name, value]) => [name, value]),
         ),
       );

@@ -161,12 +161,16 @@ export interface SignInResult {
 
 const sentence = (text: string): string => (/[.!?…]$/.test(text) ? text : `${text}.`);
 
+export const NOTHING_CONNECTED = "Nothing was connected.";
+
 /** What the owner reads about a sign-in that ended with an error. */
 function endedWith({ errorMessage, errorDetail }: Flow): string {
   const said = errorMessage?.trim();
   const remedy = errorDetail?.remedy?.trim();
-  if (errorDetail?.code === "credential-rejected") {
-    // The source names what was refused, which its remedy may leave out.
+  if (errorDetail?.code === "denied" && !said) return NOTHING_CONNECTED;
+  if (errorDetail?.code === "credential-rejected" || errorDetail?.code === "denied") {
+    // The source names what was refused, which its remedy may leave out. It
+    // also says "denied" when a platform turns the account down.
     const parts = [said, said?.includes(remedy ?? "") ? undefined : remedy].filter(Boolean);
     return (
       parts.map((part) => sentence(part!)).join(" ") ||
@@ -426,7 +430,7 @@ export class SignIn extends Model {
     this.#cancel({ reason: denied ? "denied" : "failed" });
     this.#refused.reject(
       new SignInFailure(
-        "The provider ended the sign-in. Try again.",
+        denied ? NOTHING_CONNECTED : "The provider ended the sign-in. Try again.",
         denied ? "denied" : undefined,
       ),
     );

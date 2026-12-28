@@ -198,6 +198,13 @@ class SourceSetupWireTest {
             mapOf("clientId" to "abc", "addresses" to "http://localhost:1/cb https://g.example.org/cb "),
             spec.filled(mapOf("clientId" to " abc "), emptyMap()),
         )
+        val typed = mapOf("clientId" to "abc")
+        assertEquals("nobody who skipped the guide registered them", typed, spec.filled(typed, emptyMap(), sawSteps = false))
+        assertEquals(
+            "sent before, so still registered",
+            setOf("clientId", "addresses"),
+            spec.filled(typed, mapOf("addresses" to "http://localhost:1/cb"), sawSteps = false).keys,
+        )
         assertNull(spec.choiceOn(spec.steps.single()))
     }
 

@@ -287,10 +287,21 @@ final class AddSourceWireTests: XCTestCase {
     /// The gateway hears of it first when the sign-in ends there.
     func testASignInDeclinedAtTheGatewaySaysTheSameAsOneDeclinedHere() {
         var record = SignInRecord(state: "error")
-        record.errorMessage = "The provider refused."
+        record.errorMessage = "Nothing was connected."
         record.errorDetail = .init(code: "denied")
         XCTAssertEqual(SourceSignIn.Problem(record), .declined)
         XCTAssertEqual(SourceSignIn.Problem.declined.message, "Sign-in cancelled")
         XCTAssertEqual(SourceSignIn.Problem.declined.remedy, "Nothing was connected.")
+    }
+
+    /// A platform that turns the account down is reported the same way as a person who declined.
+    func testADeclinedSignInKeepsTheReasonTheSourceGave() {
+        var record = SignInRecord(state: "error")
+        record.errorMessage = "The token was not accepted."
+        record.errorDetail = .init(code: "denied", remedy: "Create a new one.")
+        let problem = SourceSignIn.Problem(record)
+        XCTAssertTrue(problem.isDeclined)
+        XCTAssertEqual(problem.message, "Nothing was connected.")
+        XCTAssertEqual(problem.remedy, "The token was not accepted.\nCreate a new one.")
     }
 }

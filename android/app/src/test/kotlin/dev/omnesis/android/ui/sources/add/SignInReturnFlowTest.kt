@@ -143,7 +143,7 @@ class SignInReturnFlowTest {
     @Test
     fun `a refusal stops the sign-in and says whose it was`() = runTest {
         val problems = mapOf(
-            true to SignInProblem(words(R.string.add_source_cancelled_title), isDeclined = true),
+            true to SignInProblem.declined(),
             false to SignInProblem(words(R.string.add_source_refused_by_provider)),
         )
         for ((denied, problem) in problems) {

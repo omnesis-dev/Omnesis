@@ -53,6 +53,7 @@ internal fun CredentialsWizard(
 ) {
     val steps = ask.spec.steps
     var page by rememberSaveable { mutableIntStateOf(initialPage) }
+    var sawSteps by rememberSaveable { mutableStateOf(false) }
     // What was picked in the steps, by field name.
     var choices by rememberSaveable { mutableStateOf(ask.choices) }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
@@ -61,10 +62,13 @@ internal fun CredentialsWizard(
             page < steps.size -> GuideStep(
                 ask.spec, page, choices,
                 onChoose = { field, value -> choices = choices + (field to value) },
-                onNext = { page += 1 },
+                onNext = {
+                    page += 1
+                    sawSteps = sawSteps || page == steps.size
+                },
                 onBack = { page -= 1 },
             )
-            else -> CredentialsForm(ask, isSaving, problem, onSubmit = { onSubmit(ask.spec.filled(it, choices)) }, onBack = { page -= 1 })
+            else -> CredentialsForm(ask, isSaving, problem, onSubmit = { onSubmit(ask.spec.filled(it, choices, sawSteps)) }, onBack = { page -= 1 })
         }
     }
 }

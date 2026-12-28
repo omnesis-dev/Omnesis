@@ -592,6 +592,14 @@ describe("GET /oauth/callback", () => {
     expect(sendCommand).toHaveBeenCalledTimes(1);
   });
 
+  test("a redirect for a sign-in that already ended is not called received", async () => {
+    const flow = startFlow("error");
+    const late = await getCallback(`state=${flow.id}&code=late`);
+    expect(late.status).toBe(409);
+    expect(await late.text()).toContain("has ended or expired");
+    expect(sendCommand).not.toHaveBeenCalled();
+  });
+
   test("?error= on an awaiting flow flips it to error AND tells the collector someone refused", async () => {
     const flow = startFlow("awaiting-user");
     sendCommand.mockImplementationOnce(async () => {

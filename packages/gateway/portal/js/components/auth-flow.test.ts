@@ -5,6 +5,7 @@ import { describe, test, expect } from "vitest";
 import {
   canUseSignInPage,
   completedAccountIds,
+  declinedText,
   extensionSignIn,
   offersAuthCodePaste,
   pageSignInUrl,
@@ -548,6 +549,21 @@ describe("how a sign-in that connected nothing ended", () => {
     expect(ended({ code: "denied", error: "Nothing was connected." }).code).toBe("denied");
     expect(ended({ code: "credential-rejected", error: "Wrong." }).code).toBe("credential-rejected");
     expect(ended({ error: "Broken." })).not.toHaveProperty("code");
+  });
+});
+
+describe("a declined sign-in", () => {
+  test("says so, and keeps the reason and the remedy a source gave", () => {
+    const nothing = "Nothing was connected.";
+    expect(declinedText({ code: "denied", error: nothing })).toEqual({
+      title: "Sign-in cancelled",
+      body: nothing,
+    });
+    expect(declinedText({ code: "denied" }).title).toBe("Sign-in cancelled");
+    expect(declinedText({ code: "denied", error: "The token was refused." })).toEqual({
+      title: nothing,
+      body: "The token was refused.",
+    });
   });
 });
 

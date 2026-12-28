@@ -30,9 +30,11 @@ final class SourceCredentialsSpecTests: XCTestCase {
         XCTAssertEqual(Array(spec.problems(in: values).keys), ["client_id"])
         values["client_id"] = " abc "
         XCTAssertTrue(spec.problems(in: values).isEmpty)
-        XCTAssertEqual(spec.answers(from: values), [
+        XCTAssertEqual(spec.answers(from: values, sawSteps: true), [
             "client_id": "abc", "addresses": " https://a.example.com/cb ", "address": "https://a.example.com/cb",
         ])
+        // Nobody who skipped the guide was told to register them.
+        XCTAssertEqual(spec.answers(from: values, sawSteps: false), ["client_id": "abc"])
     }
 
     func testTheChosenValueIsShownAndSent() throws {
@@ -43,7 +45,7 @@ final class SourceCredentialsSpecTests: XCTestCase {
         XCTAssertEqual(spec.text(of: step, with: values), "Paste `https://a.example.com/cb`.")
         values["address"] = "https://b.example.com/cb"
         XCTAssertEqual(spec.text(of: step, with: values), "Paste `https://b.example.com/cb`.")
-        XCTAssertEqual(spec.answers(from: values)["address"], "https://b.example.com/cb")
+        XCTAssertEqual(spec.answers(from: values, sawSteps: true)["address"], "https://b.example.com/cb")
     }
 
     func testThereIsNothingToChooseFromOneValueOrOnAnotherStep() throws {

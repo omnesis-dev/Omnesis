@@ -346,7 +346,9 @@ export async function collectCredentialFields(
 
   for (const field of spec.fields) {
     if (field.hidden) {
-      const value = fields[field.name] ?? field.default;
+      // The guide is where the user registers the default, so without it only
+      // what they chose is sent.
+      const value = fields[field.name] ?? (ctx.fieldsOnly ? undefined : field.default);
       if (value) fields[field.name] = value;
       continue;
     }

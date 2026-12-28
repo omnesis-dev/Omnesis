@@ -176,13 +176,15 @@ extension SourceCredentialsSpec {
         return parts
     }
 
-    /// What to send: the shown fields as typed, the hidden ones that have a value.
-    func answers(from values: [String: String]) -> [String: String] {
+    /// What to send: the shown fields as typed, the hidden ones that have a
+    /// value. The guide is where the person registers what a hidden field
+    /// holds, so without having `sawSteps` none is sent.
+    func answers(from values: [String: String], sawSteps: Bool) -> [String: String] {
         fields.reduce(into: [:]) { answers, field in
             let value = values[field.name] ?? ""
             if !field.hidden {
                 answers[field.name] = value.trimmed
-            } else if !value.isEmpty {
+            } else if !value.isEmpty, sawSteps || wizard.steps.isEmpty {
                 answers[field.name] = value
             }
         }

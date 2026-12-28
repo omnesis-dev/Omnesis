@@ -330,9 +330,10 @@ class AddSourceFlowTest {
     @Test
     fun `a sign-in the person declined is told apart from one that failed`() = runTest {
         val gateway = ScriptedSetupGateway()
-        gateway.records = listOf(Result.success(SignInRecord("error", errorMessage = "access_denied", errorDetail = SignInRecord.Failure("denied"))))
+        gateway.records = listOf(Result.success(SignInRecord("error", errorMessage = "The token was refused.", errorDetail = SignInRecord.Failure("denied", remedy = "Create a new one."))))
         val problem = (signIn(gateway).run(request, acceptsAuthCode = false) as SourceSignIn.Outcome.Failed).problem
         assertTrue(problem.isDeclined)
+        assertEquals("The token was refused.\nCreate a new one.", problem.remedy)
     }
 
     private val rejected = Result.success(

@@ -302,7 +302,9 @@ struct SourceSetupRecovery {
 
     @MainActor init(flow: DesktopSourceFlow) {
         if flow.wasCancelled || flow.accessKeyWasRefused {
-            title = flow.wasCancelled ? "Sign-in cancelled" : "Sign-in didn’t finish"
+            // A provider that gave a reason may have turned the account down itself.
+            let declined = flow.error == DesktopSourceFlow.nothingConnected ? "Sign-in cancelled" : "Nothing was connected"
+            title = flow.wasCancelled ? declined : "Sign-in didn’t finish"
             primary = flow.wasCancelled ? .signIn : .refusedCredentials
             secondary = nil
             return

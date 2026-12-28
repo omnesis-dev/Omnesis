@@ -50,15 +50,24 @@ data class SignInProblem(
     companion object {
         fun of(record: SignInRecord): SignInProblem {
             val detail = record.errorDetail
+            // A source also reports "denied" when a platform turns the account down, so its own
+            // words are kept wherever it gave any.
+            if (detail?.code == "denied") return declined(record.errorMessage, detail.remedy)
             return SignInProblem(
                 message = record.errorMessage?.let(Words::Said) ?: words(R.string.add_source_sign_in_failed),
                 remedy = detail?.remedy,
                 wait = SourceMoment.wait(detail?.retryAfterMs),
                 missingCredentials = detail?.fileKey?.takeIf { detail.code == "missing-credentials" },
                 areCredentialsRejected = detail?.code == "credential-rejected",
-                isDeclined = detail?.code == "denied",
             )
         }
+
+        /** The person said no, or the source turned them down for the reason it [said]. */
+        fun declined(said: String? = null, remedy: String? = null) = SignInProblem(
+            message = words(R.string.add_source_cancelled_title),
+            remedy = listOfNotNull(said, remedy).filter(String::isNotBlank).joinToString("\n").ifEmpty { null },
+            isDeclined = true,
+        )
     }
 }
 
@@ -392,7 +401,7 @@ class SourceSignIn(
             is SignInReturn.Refused -> {
                 stop(flowId, back)
                 ended = Outcome.Failed(
-                    if (back.denied) SignInProblem(words(R.string.add_source_cancelled_title), isDeclined = true)
+                    if (back.denied) SignInProblem.declined()
                     else SignInProblem(words(R.string.add_source_refused_by_provider)),
                 )
                 readNow()

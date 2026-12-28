@@ -686,9 +686,9 @@ describe("the ways a sign-in can come back", () => {
     });
     await expect(run).resolves.toEqual({ errorMessage: "The sign-in was declined." });
     const said = errorSpy.mock.calls.flat().join("\n");
-    expect(said).toContain("Sign-in cancelled. Nothing was connected.");
+    expect(said).toContain("Nothing was connected. The sign-in was declined.");
+    expect(said).toContain("Start again.");
     expect(said).not.toContain("error");
-    expect(said).not.toContain("Start again.");
   });
 
   test("a sign-in that succeeds as it is left for another way is kept", async () => {

@@ -12,7 +12,7 @@ import {
   type ProviderCredentialsSpec,
   type ReturnOptions,
 } from "@omnesis/core";
-import { chooseSignInReturn, rememberPassedOver } from "./sign-in-choice.js";
+import { chooseSignInReturn, keepReturnAddresses, rememberPassedOver } from "./sign-in-choice.js";
 
 const HOME_RETURN = "https://omnesis.example.com/oauth/callback";
 const PAGE = "https://signin.omnesis.app/return";
@@ -49,9 +49,41 @@ test("credentials saved without a list leave the choice to the provider", async 
   expect(await chooseSignInReturn(plain, elsewhere, dir)).toBeUndefined();
 });
 
-test("a gateway that says nothing about the browser gets localhost", async () => {
+test("without a word about the browser the provider ends the sign-in where it always does", async () => {
+  const home = "https://omnesis.example.com";
   await save({ return_addresses: `${LOCALHOST} ${HOME_RETURN} ${PAGE}` });
-  expect((await chooseSignInReturn(spec, undefined, dir))?.returnTo).toEqual({ via: "loopback" });
+  expect(await chooseSignInReturn(spec, undefined, dir)).toBeUndefined();
+  expect(await chooseSignInReturn(spec, undefined, dir, home)).toBeUndefined();
+  // A public address the user never registered would be refused.
+  await save({ return_addresses: `${LOCALHOST} ${PAGE}` });
+  expect(await chooseSignInReturn(spec, undefined, dir, home)).toEqual({
+    returnTo: { via: "loopback" },
+  });
+});
+
+test("credentials entered again for the same app keep the addresses registered for it", async () => {
+  const fields = { client_id: "id", client_secret: "old", return_addresses: PAGE };
+  const app: ProviderCredentialsSpec = {
+    ...spec,
+    fields: [
+      { name: "client_id", label: "Client ID" },
+      { name: "client_secret", label: "Client secret", secret: true },
+    ],
+  };
+  await save(fields);
+  expect(await keepReturnAddresses(app, { client_id: "id", client_secret: "new" }, dir)).toEqual({
+    client_id: "id",
+    client_secret: "new",
+    return_addresses: PAGE,
+  });
+  // Another app has its own addresses, and a list that is given wins.
+  const other = { client_id: "other", client_secret: "new" };
+  expect(await keepReturnAddresses(app, other, dir)).toEqual(other);
+  const listed = { client_id: "id", client_secret: "new", return_addresses: LOCALHOST };
+  expect(await keepReturnAddresses(app, listed, dir)).toEqual(listed);
+  await save({ client_id: "id", client_secret: "old" });
+  const plain = { client_id: "id", client_secret: "new" };
+  expect(await keepReturnAddresses(app, plain, dir)).toEqual(plain);
 });
 
 test("an address turned down goes last next time, and the credentials are kept", async () => {

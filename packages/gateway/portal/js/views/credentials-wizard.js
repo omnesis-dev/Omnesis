@@ -79,11 +79,27 @@ export async function deliverCredentialFields({
   onClose(true);
 }
 
+/**
+ * What the form sends: the shown fields as typed, and the hidden ones that have
+ * a value. A hidden default is what a step of the guide had the user register,
+ * so without the guide only a value they could choose on the form is sent.
+ */
+export function credentialFieldsToSend(spec, values, sawSteps) {
+  const chosen = spec.wizard.steps.map((step) => stepChoice(step, spec.fields)?.name);
+  const cleaned = {};
+  for (const { name, hidden } of spec.fields) {
+    const value = (values[name] ?? "").trim();
+    if (!hidden || (value && (sawSteps || chosen.includes(name)))) cleaned[name] = value;
+  }
+  return cleaned;
+}
+
 export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnly, startAtForm = false, onClose }) {
   const { spec, providerName } = entry;
   const totalSteps = spec.wizard.steps.length;
   // Phases: -1 = intro, 0..totalSteps-1 = steps, totalSteps = paste form.
   const [phase, setPhase] = useState(startAtForm ? totalSteps : -1);
+  const [sawSteps, setSawSteps] = useState(!startAtForm);
   const [fields, setFields] = useState(() => {
     const init = {};
     for (const f of spec.fields) init[f.name] = "";
@@ -127,7 +143,10 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
     return expandSpecTokens(spec, gatewayOrigin);
   }, [spec, gatewayOrigin]);
 
-  const advance = () => setPhase((p) => Math.min(p + 1, totalSteps));
+  const advance = () => {
+    if (phase >= totalSteps - 1) setSawSteps(true);
+    setPhase((p) => Math.min(p + 1, totalSteps));
+  };
   const back = () => setPhase((p) => Math.max(p - 1, -1));
 
   const validate = () => {
@@ -163,12 +182,7 @@ export function CredentialsWizard({ entry, deviceId, saveCredentials, collectOnl
     setSubmitting(true);
     setSubmitError("");
     try {
-      const cleaned = {};
-      for (const f of expandedSpec.fields) {
-        const value = fields[f.name].trim();
-        // A hidden field has a default or nothing to say.
-        if (value || !f.hidden) cleaned[f.name] = value;
-      }
+      const cleaned = credentialFieldsToSend(expandedSpec, fields, sawSteps);
       await deliverCredentialFields({
         collectOnly,
         cleaned,

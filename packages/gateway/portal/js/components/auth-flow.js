@@ -1095,20 +1095,33 @@ export function ChallengeStep({ flowId, challenge, status, watched, returned, co
 }
 
 /**
+ * What a declined sign-in says. A source also reports `denied` when a platform
+ * turns the account down, so its own words are shown wherever it gave any.
+ */
+export function declinedText(state) {
+  const nothing = t("access.authFlow.cancelledBody");
+  const said = state.error?.trim();
+  return said && said !== nothing
+    ? { title: nothing, body: said }
+    : { title: t("access.authFlow.cancelledTitle"), body: nothing };
+}
+
+/**
  * How a sign-in that connected nothing ended, and what to do next. Declining at
  * the provider is the user's own choice, so it is not shown as a failure. After
  * a refused client ID or secret the way on is `onEnterAgain`, where the source
  * has a form for them.
  */
 export function SignInEnded({ state, onRetry, onEnterAgain, onCancel }) {
-  const declined = state.code === "denied";
+  const declined = state.code === "denied" ? declinedText(state) : null;
   const reenter = state.code === "credential-rejected" ? onEnterAgain : null;
   return html`
     <div class="add-source-form">
       ${declined
         ? html`<div class="sources-banner-v2 info" role="status">
-            <strong>${t("access.authFlow.cancelledTitle")}</strong>
-            <div>${t("access.authFlow.cancelledBody")}</div>
+            <strong>${declined.title}</strong>
+            <div>${declined.body}</div>
+            ${state.remedy && html`<div class="form-hint">${state.remedy}</div>`}
           </div>`
         : html`<div class="sources-banner-v2 error" role="alert">
             ${state.error}

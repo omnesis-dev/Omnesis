@@ -330,7 +330,14 @@ final class SourceSignIn {
 extension SourceSignIn.Problem {
     init(_ record: SignInRecord) {
         if record.errorDetail?.code == "denied" {
+            // A source also reports this when a platform turns the account
+            // down, so its own words are kept wherever it gave any.
             self = .declined
+            let said = record.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !said.isEmpty, said != AddSourceCopy.declinedText {
+                message = AddSourceCopy.declinedText
+                remedy = [said, record.errorDetail?.remedy].compactMap { $0 }.joined(separator: "\n")
+            }
             return
         }
         message = record.errorMessage ?? AddSourceCopy.signInFailed

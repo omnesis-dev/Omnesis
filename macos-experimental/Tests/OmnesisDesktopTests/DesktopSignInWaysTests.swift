@@ -178,15 +178,24 @@ final class DesktopSignInWaysTests: XCTestCase {
             flow.credentials["token"] = "invented"
             await flow.continueCredentials()
             try await wait { flow.auth?.pendingChallenge != nil }
-            XCTAssertEqual((script.saved?["fields"] as? [String: String])?["token"], "invented")
+            XCTAssertEqual(script.saved?["fields"] as? [String: String], ["token": "invented"], "No step had them registered")
             XCTAssertEqual(script.started.count, starts + 1)
             await flow.cancel()
         }
     }
 
     func testACancelledSignInIsSaidPlainlyAndCanBeTriedAgain() async throws {
+        let refused = WaysScript()
+        refused.ending = #"{"state":"error","errorMessage":"The token was refused","errorDetail":{"code":"denied","remedy":"Create a new one."}}"#
+        let (reasoned, closeReasoned) = try self.flow(refused)
+        defer { closeReasoned() }
+        await reasoned.begin()
+        try await wait { reasoned.error != nil }
+        XCTAssertEqual(reasoned.error, "The token was refused. Create a new one.", "A platform may be the one that refuses")
+        XCTAssertEqual(SourceSetupRecovery(flow: reasoned).title, "Nothing was connected")
+
         let script = WaysScript()
-        script.ending = #"{"state":"error","errorMessage":"access_denied","errorDetail":{"code":"denied","remedy":"Ask your administrator."}}"#
+        script.ending = #"{"state":"error","errorMessage":"Nothing was connected.","errorDetail":{"code":"denied"}}"#
         let (flow, close) = try flow(script)
         defer { close() }
         await flow.begin()
@@ -257,6 +266,7 @@ final class DesktopSignInWaysTests: XCTestCase {
             await flow.reviewCredentials()
         }
         await flow.begin()
+        flow.sawCredentialsSteps = true
         flow.credentials["address"] = Self.other
         await save(["token": "invented", "address": Self.other, "addresses": Self.usual])
 
@@ -298,6 +308,7 @@ final class DesktopSignInWaysTests: XCTestCase {
         await flow.continueCredentials()
         XCTAssertEqual(flow.error, "Enter access key.")
         flow.credentials["token"] = "invented"
+        flow.sawCredentialsSteps = true
         await flow.continueCredentials()
         XCTAssertEqual(
             script.saved?["fields"] as? [String: String],

@@ -15,6 +15,7 @@ struct CredentialsWizardView: View {
     @State private var values: [String: String]
     @State private var problems: [String: String] = [:]
     @State private var showsWhy = false
+    @State private var sawSteps = false
     @Environment(\.openURL) private var openURL
 
     init(
@@ -93,7 +94,11 @@ struct CredentialsWizardView: View {
                 AddSourceGroup(values, id: \.self) { CopyableValueRow(value: $0) }
             }
         }
-        Button(AddSourceCopy.proceed) { page += 1 }.buttonStyle(GroupedConfirmButtonStyle())
+        Button(AddSourceCopy.proceed) {
+            page += 1
+            sawSteps = sawSteps || page == steps.count
+        }
+        .buttonStyle(GroupedConfirmButtonStyle())
         backButton
     }
 
@@ -139,7 +144,7 @@ struct CredentialsWizardView: View {
     private func submit() {
         problems = ask.spec.problems(in: values)
         guard problems.isEmpty else { return }
-        onSubmit(ask.spec.answers(from: values))
+        onSubmit(ask.spec.answers(from: values, sawSteps: sawSteps))
     }
 }
 

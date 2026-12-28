@@ -21,6 +21,7 @@ import {
   type SetupStage,
   type SetupTarget,
 } from "./setup-flow.js";
+import { NOTHING_CONNECTED } from "./sign-in.js";
 import type { App } from "../../app/app.js";
 import type { DevicePairing } from "../devices/pairing.js";
 import type { SourceRow } from "../../library/library.js";
@@ -144,7 +145,7 @@ export class SourceSetupScreen extends Screen {
       case "done":
         return this.#done(stage.outcome);
       case "cancelled":
-        return this.#cancelled();
+        return this.#cancelled(stage);
       case "failed":
         return this.#failed(stage);
     }
@@ -453,13 +454,14 @@ export class SourceSetupScreen extends Screen {
     });
   }
 
-  #cancelled(): Children {
+  #cancelled({ message }: Extract<SetupStage, { kind: "cancelled" }>): Children {
     return [
       ui.statusCard({
         name: "source-auth-cancelled",
         kind: "off",
-        title: "Sign-in cancelled",
-        message: "Nothing was connected.",
+        // A provider that gave a reason may have turned the account down itself.
+        title: message === NOTHING_CONNECTED ? "Sign-in cancelled" : "Nothing was connected",
+        message,
         actions: ui.button({
           ...recoveries.retry,
           style: "suggested",

@@ -73,10 +73,13 @@ struct SourceCredentialsView: View {
                 .buttonStyle(DesktopButtonStyle(primary: waitingForPage))
                 .accessibilityIdentifier("source-credentials-open")
             }
-            Button(last ? "I have the \(Self.names(spec.shownFields))" : "Next") { flow.credentialsStep += 1 }
-                .buttonStyle(DesktopButtonStyle(primary: !waitingForPage))
-                .modifier(DefaultActionWhen(active: !waitingForPage))
-                .accessibilityIdentifier("source-credentials-next")
+            Button(last ? "I have the \(Self.names(spec.shownFields))" : "Next") {
+                flow.credentialsStep += 1
+                if last { flow.sawCredentialsSteps = true }
+            }
+            .buttonStyle(DesktopButtonStyle(primary: !waitingForPage))
+            .modifier(DefaultActionWhen(active: !waitingForPage))
+            .accessibilityIdentifier("source-credentials-next")
         }
     }
 

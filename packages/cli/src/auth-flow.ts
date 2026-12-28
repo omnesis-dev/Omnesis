@@ -166,16 +166,26 @@ function handleAuthErrorCode(
   }
 }
 
+const NOTHING_CONNECTED = "Nothing was connected.";
+
 /**
  * Say why a flow failed. The one failure that is not printed is a missing
  * application credential the flow can name: the setup wizard that follows
  * is the answer to it. A sign-in the user declined is their own doing and is
- * said as such. Every other code — a rejected password, an unreachable server —
- * has only its message and remedy to explain it.
+ * said as such, with the provider's words where it gave any: a source also
+ * reports `denied` when a platform turns the account down. Every other code —
+ * a rejected password, an unreachable server — has only its message and remedy
+ * to explain it.
  */
 function reportFailure(payload: Record<string, unknown>, errorMessage: string): AuthFlowFailure {
   if (payload.code === "denied") {
-    console.error("\nSign-in cancelled. Nothing was connected.");
+    const said = errorMessage.trim();
+    if (!said || said === NOTHING_CONNECTED) {
+      console.error(`\nSign-in cancelled. ${NOTHING_CONNECTED}`);
+    } else {
+      console.error(`\n${NOTHING_CONNECTED} ${said}`);
+    }
+    printRemedy(payload);
     return { errorMessage };
   }
   const missingCredentials = isAuthErrorCode(payload.code)

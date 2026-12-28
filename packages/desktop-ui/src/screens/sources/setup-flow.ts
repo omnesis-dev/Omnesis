@@ -50,7 +50,7 @@ export type SetupStage =
   | { readonly kind: "move"; readonly source: SourceRow }
   | { readonly kind: "done"; readonly outcome: Outcome }
   /** The owner turned the request down at the provider. */
-  | { readonly kind: "cancelled" }
+  | { readonly kind: "cancelled"; readonly message: string }
   | {
       readonly kind: "failed";
       readonly title: string;
@@ -383,7 +383,7 @@ export class SetupFlow extends Model {
     if (error instanceof SignInFailure) {
       this.#retryAt = 0;
       if (error.cancelled) {
-        this.#show({ kind: "cancelled" });
+        this.#show({ kind: "cancelled", message });
         return;
       }
       this.#retryAt = error.retryAt ?? 0;

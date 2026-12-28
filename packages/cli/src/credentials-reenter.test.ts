@@ -55,6 +55,7 @@ const spec = {
       ],
       default: "one",
     },
+    { name: "listed", label: "Listed", hidden: true, default: "http://localhost:1/cb" },
     { name: "client_id", label: "Client ID" },
     { name: "client_secret", label: "Client secret", secret: true },
   ],
@@ -85,7 +86,7 @@ describe("reenterCredentials", () => {
     mocks.password.mockResolvedValue("new-secret");
   });
 
-  test("asks for the values without the setup steps, keeps the choice, and saves", async () => {
+  test("asks for the values and the choice alone, and saves nothing the steps had registered", async () => {
     serve(false);
     await expect(reenterCredentials("dev-1", "example")).resolves.toBe(true);
     expect(JSON.parse(String((saved()[0]![1] as RequestInit).body))).toEqual({

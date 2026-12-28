@@ -83,8 +83,11 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
       throw new ServiceUnavailableError("auth orchestration unavailable");
 
     const fromAnyDevice = signInAnywhere?.() === true;
+    // A client that says nothing about its browser could not switch to another
+    // way back either, so its sign-in ends where the provider always ended it.
+    const { returns } = body;
     const gateways =
-      fromAnyDevice && (await registersReturns(deviceId, body.sourceType))
+      fromAnyDevice && returns && (await registersReturns(deviceId, body.sourceType))
         ? await signInAddresses?.forClient(c.req.header("host"))
         : undefined;
 
@@ -114,18 +117,18 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
           credentials: body.credentials,
           publicBaseUrl: publicBaseUrl?.(),
           renders: body.renders,
-          ...(gateways
+          ...(gateways && returns
             ? {
                 returns: {
                   // A client on the gateway's computer says "here", which is
                   // the collector's computer only when the two are the same.
                   localhost:
-                    body.returns?.localhost === "here" && isOnThisComputer?.(deviceId) === false
+                    returns.localhost === "here" && isOnThisComputer?.(deviceId) === false
                       ? "paste"
-                      : (body.returns?.localhost ?? "paste"),
-                  page: body.returns?.page ?? false,
+                      : returns.localhost,
+                  page: returns.page,
                   gateways,
-                  skip: body.returns?.skip ?? [],
+                  skip: returns.skip ?? [],
                 },
               }
             : {}),
@@ -512,6 +515,12 @@ export function mountAuthRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         return c.html(
           renderOauthCallbackPage("error", gt(locale, "oauth.callback.flowNotFound"), locale),
           404,
+        );
+      }
+      if (latch.reason === "wrong-state" && latch.state === "error") {
+        return c.html(
+          renderOauthCallbackPage("error", gt(locale, "oauth.callback.flowNotFound"), locale),
+          409,
         );
       }
       const page =

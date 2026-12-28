@@ -188,13 +188,8 @@ describe("a sign-in", () => {
     expect((await begun({ returns })).returns).toMatchObject({ localhost: "here" });
   });
 
-  test("from a client that says nothing never relies on the sign-in page", async () => {
-    expect((await begun()).returns).toEqual({
-      localhost: "paste",
-      page: false,
-      gateways: [GATEWAY],
-      skip: [],
-    });
+  test("from a client that says nothing about its browser carries nothing new", async () => {
+    expect(await begun()).not.toHaveProperty("returns");
   });
 
   test("on a collector that names no return addresses carries nothing new", async () => {

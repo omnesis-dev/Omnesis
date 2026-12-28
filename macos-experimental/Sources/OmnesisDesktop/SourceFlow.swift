@@ -64,6 +64,8 @@ final class DesktopSourceFlow {
     var complete = false
     var needsCredentials = false
     var credentialsStep = 0
+    /// The steps are where the person registers what a hidden field holds.
+    var sawCredentialsSteps = false
     var gatewayOrigin: String?
     var notices: [AuthSnapshot.Notice] = []
     var pendingMove: DesktopSourceSettingsSnapshot?
@@ -126,8 +128,8 @@ final class DesktopSourceFlow {
     private var selectedCredentials: [String: String] {
         var selected: [String: String] = [:]
         for field in descriptor.credentials?.fields ?? [] {
-            let value = credentials[field.name] ?? (field.hidden == true ? field.default.map(expand) : nil)
-            if field.hidden == true, value?.isEmpty == true { continue }
+            let value = credentials[field.name] ?? (field.hidden == true && sawCredentialsSteps ? field.default.map(expand) : nil)
+            if field.hidden == true, value?.isEmpty != false { continue }
             selected[field.name] = value
         }
         return selected
@@ -692,11 +694,13 @@ final class DesktopSourceFlow {
 
     /// What the person reads about a sign-in that ended with an error.
     private func failure(of ended: AuthSnapshot) -> String {
-        if wasCancelled { return Self.nothingConnected }
+        if browserRefusal == .declined { return Self.nothingConnected }
         if browserRefusal == .ended { return Self.notConnected }
         let remedy = ended.errorDetail?.remedy
-        guard accessKeyWasRefused else { return remedy ?? "The sign-in didn’t finish. Try again." }
-        // The source names what was refused, which its remedy may leave out.
+        if wasCancelled, ended.errorMessage?.isEmpty != false { return Self.nothingConnected }
+        guard accessKeyWasRefused || wasCancelled else { return remedy ?? "The sign-in didn’t finish. Try again." }
+        // The source names what was refused, which its remedy may leave out. It
+        // also says "denied" when a platform turns the account down.
         let said = ended.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = [said, remedy.flatMap { said?.contains($0) == true ? nil : $0 }].compactMap { $0 }.filter { !$0.isEmpty }
         guard !parts.isEmpty else { return "The provider didn’t accept the details you entered." }

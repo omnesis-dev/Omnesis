@@ -815,10 +815,18 @@ describe("a source with accounts", () => {
     library.kinds = [mail()];
     const flow = signIn({
       state: "error",
-      errorDetail: { code: "denied", remedy: "Your provider said no." },
+      errorMessage: "The token was refused",
+      errorDetail: { code: "denied", remedy: "Create a new one." },
     });
     await open("mail");
     await ui.act("source-setup-continue");
+    expect(ui.get("source-auth-cancelled").props).toMatchObject({
+      kind: "off",
+      title: "Nothing was connected",
+      message: "The token was refused. Create a new one.",
+    });
+    await flow.say({ state: "error", errorDetail: { code: "denied" } });
+    await ui.act("source-recovery-sign-in");
     expect(ui.get("source-auth-cancelled").props).toMatchObject({
       kind: "off",
       title: "Sign-in cancelled",
@@ -1004,6 +1012,39 @@ describe("a source with accounts", () => {
     expect(library.to("POST", "/admin/credentials/example")[0]!.body).toEqual({
       deviceId: HERE,
       fields: { id: "id-1", domain: "signin.example.com" },
+    });
+  });
+
+  it("sends no address nobody was asked to register when only the key is entered again", async () => {
+    library.kinds = [
+      mail({
+        credentials: {
+          fileKey: "example",
+          required: true,
+          fields: [
+            { name: "id", label: "Client ID" },
+            {
+              name: "addresses",
+              label: "Addresses",
+              hidden: true,
+              default: "http://localhost:1/cb",
+            },
+          ],
+          wizard: GUIDE,
+        },
+      }),
+    ];
+    library.on("GET", "/admin/credentials", { items: [{ fileKey: "example", configured: true }] });
+    library.on("POST", "/admin/credentials/example", {});
+    signIn({ state: "error", errorDetail: { code: "credential-rejected" } });
+    await open("mail");
+    await ui.act("source-setup-continue");
+    await ui.act("source-recovery-credentials");
+    await ui.act("source-credentials-id", "change", "id-1");
+    await ui.act("source-credentials-connect");
+    expect(library.to("POST", "/admin/credentials/example")[0]!.body).toEqual({
+      deviceId: HERE,
+      fields: { id: "id-1" },
     });
   });
 });

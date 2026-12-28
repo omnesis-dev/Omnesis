@@ -222,7 +222,9 @@ private fun SendButton(signIn: SourceSignIn, isReady: Boolean, onClick: () -> Un
 @Composable
 internal fun SignInFailedContent(problem: SignInProblem, canChangeCredentials: Boolean, host: SignInHost) {
     if (problem.isDeclined) {
-        SetupNote(NoteTone.NEUTRAL, stringResource(R.string.add_source_cancelled_title), stringResource(R.string.add_source_cancelled_body))
+        val nothing = stringResource(R.string.add_source_cancelled_body)
+        val said = problem.remedy?.takeIf { it != nothing }
+        SetupNote(NoteTone.NEUTRAL, if (said == null) problem.message.text() else nothing, said ?: nothing)
         AccessPrimaryButton(stringResource(R.string.add_source_try_again), enabled = true, onClick = host::retrySignIn)
         return
     }
