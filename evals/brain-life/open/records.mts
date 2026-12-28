@@ -103,14 +103,20 @@ export const hash = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const count = z.number().int().nonnegative();
 const positive = z.number().int().positive();
-const header = z.strictObject({
-  format: z.literal("open-v1"),
-  mode: z.enum(["dry", "live"]),
-  model: z.enum([MODEL, "scripted"]),
-  maxCalls: positive.max(1000),
-  episodes: z.string(),
-  implementation: z.string(),
-});
+const header = z
+  .strictObject({
+    format: z.enum(["open-v1", "open-v2"]),
+    catalog: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/)
+      .optional(),
+    mode: z.enum(["dry", "live"]),
+    model: z.enum([MODEL, "scripted"]),
+    maxCalls: positive.max(1000),
+    episodes: z.string(),
+    implementation: z.string(),
+  })
+  .refine((v) => (v.mode === "live" && v.format === "open-v2") === (v.catalog !== undefined));
 const admission = z
   .strictObject({
     number: positive,
@@ -153,12 +159,18 @@ export type Turn = Admission & Completion;
 // One exclusive run directory, one immutable record before each model launch.
 // A crash, rejection, unknown spend or missing terminal seal makes it unscorable.
 // No resume or retry path opens an existing directory, even if it looks empty.
-export function reserveCapture(options: Options, episodes: Episode[], implementation: string) {
+export function reserveCapture(
+  options: Options,
+  episodes: Episode[],
+  implementation: string,
+  catalog?: string,
+) {
   const { root, mode, maxCalls } = options;
   if (!isAbsolute(root) || resolve(root) !== root || realpathSync(dirname(root)) !== dirname(root))
     throw Error("Use a new absolute output directory");
   const config = header.parse({
-    format: "open-v1",
+    format: "open-v2",
+    ...(catalog !== undefined ? { catalog } : {}),
     mode,
     model: mode === "live" ? MODEL : "scripted",
     maxCalls,

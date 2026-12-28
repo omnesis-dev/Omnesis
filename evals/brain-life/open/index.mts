@@ -91,11 +91,13 @@ export async function runOpen(
     throw Error("Manual evaluation only. A live run requires an absolute guard");
   const episodes = checkedEpisodes(raw);
   const implementation = digest();
-  const capture = reserveCapture(options, episodes, implementation);
+  const started: { capture?: ReturnType<typeof reserveCapture> } = {};
   let stage = "setup";
   active = true;
   try {
-    await withModel(options.guard, async (run, check, signal) => {
+    await withModel(options.guard, async (run, check, signal, stamp) => {
+      const capture = reserveCapture(options, episodes, implementation, stamp);
+      started.capture = capture;
       const home = mkdtempSync(join(tmpdir(), "open-home-"));
       process.env = { PATH: env.PATH, LANG: env.LANG, TZ: "UTC", HOME: home };
       const restore = isolate();
@@ -192,10 +194,11 @@ export async function runOpen(
     });
     if (implementation !== digest()) throw Error("Implementation changed");
     stage = "replay";
-    capture.seal();
+    if (!started.capture) throw Error("Missing open capture");
+    started.capture.seal();
     return readOpen(options.root, episodes);
   } catch {
-    capture.fail(stage);
+    started.capture?.fail(stage);
     throw Error("Open benchmark stopped at " + stage + ". Do not retry this capture.");
   } finally {
     active = false;

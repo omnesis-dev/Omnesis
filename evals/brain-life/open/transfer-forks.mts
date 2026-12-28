@@ -7,7 +7,7 @@ import { basename, dirname, join, relative } from "node:path";
 import Database from "better-sqlite3";
 import { isolate } from "../gateway.mjs";
 import { MODEL, type RunModel, type Guard } from "../dialogue-protocol.mjs";
-import { withModel } from "../dialogue-bridge.mjs";
+import { withModel, checkModel } from "../dialogue-bridge.mjs";
 import { ingestEpisode, openSettings } from "./intake.mjs";
 import { runOpen, type Episode, type Options } from "./index.mjs";
 import { transferPhase } from "./transfer-phase.mjs";
@@ -185,7 +185,8 @@ export async function withForks(
         await freeze(bench, join(directory, "maintained"), at, AbortSignal.timeout(120_000));
       }),
     );
-    await withModel(options.guard, async (run, check, stop) => {
+    await withModel(options.guard, async (run, check, stop, stamp) => {
+      if (options.mode === "live") checkModel(writer.catalog ?? "", stamp);
       const env = process.env;
       process.env = { PATH: env.PATH, LANG: env.LANG, HOME: directory, TZ: "UTC" };
       const restore = isolate();

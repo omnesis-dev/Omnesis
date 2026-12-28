@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { withModel } from "../dialogue-bridge.mjs";
+import { withModel, checkModel } from "../dialogue-bridge.mjs";
 import { jsonReply, MODEL, type RunModel, type Guard } from "../dialogue-protocol.mjs";
 import { readPrivate, write } from "../dialogue-run.mjs";
 import { hash, readOpen, usage, type Episode } from "./records.mjs";
@@ -415,9 +415,18 @@ export async function liveReview(load: () => Plan, guard: string) {
   )
     throw Error("Manual review requires a quota guard");
   if (load().rubric !== currentRubric) throw Error("Legacy review is read-only. Use review-v2.");
-  await withModel(guard, async (run, check, signal) => {
+  await withModel(guard, async (run, check, signal, stamp) => {
     if (!check) throw Error("Missing review guard");
-    await submitReview(load, run, check, signal);
+    await submitReview(
+      () => {
+        const plan = load();
+        checkModel(plan.result.catalog ?? "", stamp);
+        return plan;
+      },
+      run,
+      check,
+      signal,
+    );
   });
   return report(load());
 }

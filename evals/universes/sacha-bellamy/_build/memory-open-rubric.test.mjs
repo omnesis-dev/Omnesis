@@ -418,7 +418,12 @@ function fixture(mode = "live", step = sample(), answers = [found, verified]) {
   const parent = mkdtempSync(join(realpathSync(tmpdir()), "open-rubric-"));
   onTestFinished(() => rmSync(parent, { force: true, recursive: true }));
   const root = join(parent, "capture");
-  const record = reserveCapture({ root, mode, maxCalls: 10 }, stream, "fixture");
+  const record = reserveCapture(
+    { root, mode, maxCalls: 10 },
+    stream,
+    "fixture",
+    mode === "live" ? "b".repeat(64) : undefined,
+  );
   record.step(0, step);
   record.seal();
   const run = vi.fn(async () => ({

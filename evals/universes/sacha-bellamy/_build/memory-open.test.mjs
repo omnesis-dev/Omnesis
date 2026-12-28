@@ -18,6 +18,7 @@ import { MODEL } from "../../../brain-life/dialogue-protocol.mts";
 import { runOpen } from "../../../brain-life/open/index.mts";
 import {
   checkedEpisodes,
+  hash,
   stagedEpisodes,
   reviewTimes,
   readOpen,
@@ -103,7 +104,7 @@ function fixture({
   onTestFinished(() => rmSync(parent, { force: true, recursive: true }));
   const root = join(parent, "capture");
   const config = { mode: "live", root, maxCalls, guard: "/not-executed" };
-  const log = reserveCapture(config, episodes, "fixture");
+  const log = reserveCapture(config, episodes, "fixture", "a".repeat(64));
   const check = vi.fn(async () => guard);
   let index = 0;
   const run = vi.fn(async (system, input, _signal, schema) => {
@@ -134,6 +135,30 @@ function fixture({
   return { root, config, log, gate, run, check, record };
 }
 
+it("refuses an unbound live writer before reserving a capture and keeps legacy reports readable", async () => {
+  const parent = mkdtempSync(join(realpathSync(tmpdir()), "open-catalog-"));
+  onTestFinished(() => rmSync(parent, { force: true, recursive: true }));
+  const config = { root: join(parent, "capture"), mode: "live", maxCalls: 5, guard: "/unused" };
+  for (const stamp of [undefined, "bogus"])
+    expect(() => reserveCapture(config, episodes, "test", stamp)).toThrow();
+  expect(existsSync(config.root)).toBe(false);
+  const legacy = fixture();
+  const first = await legacy.gate.complete(packet(), signal);
+  await legacy.gate.complete(follow(first), signal);
+  legacy.gate.disarm();
+  legacy.record();
+  const file = join(legacy.root, "run");
+  const header = JSON.parse(readFileSync(file, "utf8"));
+  delete header.catalog;
+  header.format = "open-v1";
+  writeFileSync(file, JSON.stringify(header));
+  const seal = join(legacy.root, "complete");
+  const sums = JSON.parse(readFileSync(seal, "utf8"));
+  sums.run = hash(JSON.stringify(header));
+  writeFileSync(seal, JSON.stringify(sums));
+  expect(readOpen(legacy.root, episodes)).toMatchObject({ format: "open-v1" });
+});
+
 it("replays ordered guards, spend and tool receipts without evaluator fields", async () => {
   const { root, gate, run, check, record, config } = fixture();
   const first = await gate.complete(packet(), signal);
@@ -156,6 +181,7 @@ it("replays ordered guards, spend and tool receipts without evaluator fields", a
   gate.disarm();
   record();
   const read = readOpen(root, episodes);
+  expect(read).toMatchObject({ format: "open-v2", catalog: "a".repeat(64) });
   expect(read.turns.map((t) => [t.tool, t.round, t.usage.outputTokens])).toEqual([
     [next, 1, 4],
     [null, 2, 4],

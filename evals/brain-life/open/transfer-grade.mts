@@ -5,7 +5,7 @@
  * and only the original passages delivered with that reply. */
 import { existsSync, readFileSync } from "node:fs";
 import { z } from "zod";
-import { withModel } from "../dialogue-bridge.mjs";
+import { withModel, checkModel } from "../dialogue-bridge.mjs";
 import { assignment, dryGrade, gradeOnce, gradeReport } from "../dialogue-judge.mjs";
 import { readPrivate } from "../dialogue-run.mjs";
 import { score, type Trace } from "../dialogue-trace.mjs";
@@ -185,7 +185,8 @@ export async function reviewTransfer(root: string, episodes: Episode[], guard: s
     const prior = gradeReport(log, items);
     if (prior.interrupted || prior.failures) throw Error("Incomplete paid judgment");
   }
-  await withModel(guard, async (run, check, stop) => {
+  await withModel(guard, async (run, check, stop, stamp) => {
+    checkModel(pair.writer.catalog ?? "", stamp);
     if (!check) throw Error("Missing transfer judge guard");
     for (const [i] of pair.plan.questions.entries()) {
       for (const { log, items } of i % 2 ? [...plans].reverse() : plans) {
