@@ -18,7 +18,7 @@
  * change to a user task is recorded as a proposal (and refused without a
  * reason) unless the scripted entailment verifier confirms the evidence it
  * states — then it is applied as an undoable `auto_applied` event, except
- * striking and anything the user wrote, which stay proposals — it can never
+ * striking and recent owner edits, which stay proposals — it can never
  * delete a user task, and the decay engine never schedules a user task for
  * retirement. A task lists the documents it refers to by title and source,
  * and a deleted document leaves that list.
@@ -41,6 +41,7 @@ import {
   type TaskDto,
   type TaskReceiptDto,
 } from "./brain-bench/index.js";
+import type { DecisionPolicyReply } from "./brain-bench/decision-server.js";
 
 compressCognitionCadences();
 
@@ -180,6 +181,14 @@ describe("brain bench: tasks", () => {
       agent: "puppet",
       clock: "virtual",
       syncSources: false,
+      decision: {
+        policy: (request): DecisionPolicyReply =>
+          request.questions.same_task
+            ? { same_task: { type: "score", score: 3, confidence: 1 } }
+            : request.questions.urgency
+              ? { urgency: { type: "score", score: 1, confidence: 1 } }
+              : { httpError: 503, message: "Only task intent and urgency are scripted" },
+      },
       entailment: ({ claim }) => (claim.includes(UNSUPPORTED_FACT) ? "neutral" : "entailment"),
       brain: {
         knowledge: { soonDelay: "0s", routineDelay: "0s", maxSeeds: 1, maxFrontierNodes: 1 },
@@ -295,7 +304,7 @@ describe("brain bench: tasks", () => {
                     reason: PERMIT_REASON,
                     evidence: {
                       fact: "The residents' parking permit has been renewed.",
-                      basis: "explicit",
+                      basis: "inferred",
                       quotes: [{ docId: ctx.subject, quote: PERMIT_QUOTE }],
                     },
                   }),
@@ -682,7 +691,7 @@ describe("brain bench: tasks", () => {
     await bench.pushAndSettle([{ ...RECEIPT, at: NOON }]);
 
     const detail = await bench.obs.task(task.task!.id);
-    // The task kept its values: nothing a run decides applies on its own.
+    // No evidence was supplied, so the completion needs confirmation.
     expect(detail.task.state).toBe("open");
     expect(detail.task.proposedChange).toMatchObject({
       kind: "complete",
@@ -713,7 +722,7 @@ describe("brain bench: tasks", () => {
     });
   }, 240_000);
 
-  test("a verified completion applies on its own, shows in history, and undo restores it", async () => {
+  test("a verified inferred completion applies on its own, shows in history, and undo restores it", async () => {
     const task = await create({ title: PERMIT_TASK, scheduledFor: TODAY });
     await bench.pushAndSettle([{ ...PERMIT, at: NOON }]);
     const permitDoc = await bench.docId(PERMIT.externalId);
@@ -774,7 +783,7 @@ describe("brain bench: tasks", () => {
     expect((await act(gym.task!.id, { action: "keep" })).status).toBe(400);
   }, 240_000);
 
-  test("a title the user edited is never changed on its own", async () => {
+  test("a recent owner edit stays protected", async () => {
     const task = await create({ title: BOILER_TASK });
     expect((await act(task.task!.id, { action: "edit", title: BOILER_EDITED_TITLE })).status).toBe(
       200,

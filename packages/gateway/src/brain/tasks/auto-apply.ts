@@ -2,28 +2,11 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * When a Brain change to one of the user's own tasks applies on its own.
- *
- * Accepting a suggestion is where the user decides whether a task is worth
- * tracking; once a task is theirs, keeping it current is Omnesis's job. So
- * a Brain change applies on its own unless it takes that decision back from
- * the user or overrides their own words:
- *
- * - Striking a task is always the user's call.
- * - Context applies freely: a new title or description where the user did
- *   not write that field, an addition to a description they did write, and
- *   dropping a deadline Omnesis set.
- * - Facts need proof: completing a task, or setting a deadline the user did
- *   not set, rests on a fact the Brain read explicitly in a source, and the
- *   entailment verifier must confirm that the quoted evidence establishes it.
- * - Anything else that touches what the user wrote (their title, a rewrite
- *   of their description, their deadline, a task they reopened) stays a
- *   proposal they confirm.
- *
- * Every applied change is recorded in the task's history, where the user can
- * undo it; undoing it makes that field the user's.
+ * Protect recent decisions and learn from explicit corrections. Verify facts
+ * against quotes and wording against the accepted intent. A failed wording
+ * check can leave the task alone without adding another approval request.
  */
-
+import type { TaskChecks, TaskRef } from "./task-checks.js";
 import type {
   OpenLoopRow,
   OpenLoopState,
@@ -94,12 +77,21 @@ export function planTaskAutoApply(input: {
   loop: Pick<OpenLoopRow, "title" | "description" | "deadline" | "state">;
   proposal: Pick<ProposedTaskChange, "kind" | "fields">;
   authored: ReadonlySet<TaskAuthoredField>;
+  cautious?: ReadonlySet<TaskAuthoredField>;
   evidence: TaskChangeEvidence | undefined;
 }): TaskAutoApplyPlan {
   const { loop, proposal, authored, evidence } = input;
   if (!input.enabled) return no("automatic task changes are turned off");
   if (proposal.kind === "strike") return no("striking a task is always the user's call");
-  const fact = provenFact(evidence);
+  if (
+    input.cautious &&
+    [...input.cautious].some((field) =>
+      field === "state" ? proposal.kind === "complete" : proposal.fields?.[field] !== undefined,
+    )
+  )
+    return no("the user corrected a similar change");
+
+  const fact = statedFact(evidence);
 
   if (proposal.kind === "complete") {
     if (authored.has("state")) return no("the user reopened this task");
@@ -107,7 +99,7 @@ export function planTaskAutoApply(input: {
     return {
       eligible: true,
       change: { kind: "complete" },
-      claim: `${withStop(fact)} So this is done: ${withStop(loop.title)}`,
+      claim: `${withStop(fact)} So this is done: ${withStop(loop.title)}${loop.description.trim() ? " Task details: " + loop.description.trim() : ""}`,
     };
   }
 
@@ -129,10 +121,13 @@ export function planTaskAutoApply(input: {
   }
   if (fields.deadline !== undefined) {
     if (authored.has("deadline")) return no("the user set this deadline");
-    if (fields.deadline !== null) {
-      if (typeof fact !== "string") return no(fact.why);
-      claims.push(withStop(fact));
-    }
+    if (typeof fact !== "string") return no(fact.why);
+    if (evidence?.basis !== "explicit") return no("the deadline rests on an inference");
+    const deadline =
+      fields.deadline === null
+        ? "no deadline"
+        : "this deadline: " + JSON.stringify(fields.deadline);
+    claims.push(`${withStop(fact)} The task “${loop.title}” has ${deadline}.`);
     change.deadline = fields.deadline;
   }
   if (Object.keys(change).length === 0) return no("nothing to change");
@@ -180,11 +175,55 @@ export function descriptionAddition(current: string, next: string): string | nul
 }
 
 /** The stated fact a change can rest on, or why there is none. */
-function provenFact(evidence: TaskChangeEvidence | undefined): string | { why: string } {
+function statedFact(evidence: TaskChangeEvidence | undefined): string | { why: string } {
   if (!evidence) return { why: "no evidence was stated" };
-  if (evidence.basis !== "explicit") return { why: "the change rests on an inference" };
   const fact = evidence.fact.trim();
   return fact ? fact : { why: "no evidence was stated" };
+}
+
+/**
+ * Use the same intent check at write time and when settling old proposals.
+ * Different intent or a consequential mixed edit needs review. Weak evidence
+ * for wording alone can wait for a better update.
+ */
+export async function checkTaskIntent(
+  decision: ReturnType<typeof decideTaskAutoApply>,
+  checks: TaskChecks | undefined,
+  task: TaskRef & { before: Pick<OpenLoopRow, "title" | "description"> },
+  signal?: AbortSignal,
+  verifyAddition?: (claim: string) => Promise<boolean>,
+): Promise<ReturnType<typeof decideTaskAutoApply> | { apply: false; skip: true; why: string }> {
+  if (!decision.apply) return decision;
+  const fields = decision.change.fields;
+  if (fields?.title === undefined && fields?.description === undefined) return decision;
+  const verdict = await checks?.sameTask(
+    {
+      ...task,
+      after: {
+        title: fields.title ?? task.before.title,
+        description: fields.description ?? task.before.description,
+      },
+    },
+    signal,
+  );
+  if (verdict === "same") return decision;
+  // An installation without a decision model can still verify a sourced
+  // addition. Never use this route to override a failed or uncertain check.
+  if (
+    (verdict === undefined || verdict === "unchecked") &&
+    verifyAddition &&
+    fields.title === undefined &&
+    fields.deadline === undefined &&
+    fields.description !== undefined
+  ) {
+    const added = descriptionAddition(task.before.description, fields.description);
+    if (added && (await verifyAddition(`For the task “${task.before.title}”: ${added}`)))
+      return decision;
+  }
+  if (verdict === "different")
+    return { apply: false, why: "the edit may describe a different task" };
+  const why = "the same intent could not be confirmed";
+  return fields.deadline !== undefined ? { apply: false, why } : { apply: false, skip: true, why };
 }
 
 function no(why: string): TaskAutoApplyPlan {

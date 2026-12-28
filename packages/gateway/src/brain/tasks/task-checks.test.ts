@@ -93,9 +93,9 @@ describe("TaskChecks ledger", () => {
   });
 
   test("judges at the configured thresholds and ledgers them", async () => {
-    // Scored 1.5: a different task at the default of 2, the same one once the cut is 1.5.
+    // Scored 1.5: unclear at the default of 2, the same one once the cut is 1.5.
     score = 1.5;
-    expect(await rename(checks())).toBe("different");
+    expect(await rename(checks())).toBe("unclear");
     thresholds = { sameTask: 1.5, taskNoteNew: 1 };
     expect(await rename(checks())).toBe("same");
     // Scored 0.6: a repeat at the default of 1, a new note once the cut is 0.5.
@@ -177,7 +177,7 @@ describe("TaskChecks ledger", () => {
     const request = () =>
       JSON.parse(records.at(-1)!.payload!.requestJson) as { state: Record<string, unknown> };
     expect(request().state.owner_interest).toEqual(interest);
-    expect(records.at(-1)!.rubricVersion).toBe("task-check-v2");
+    expect(records.at(-1)!.rubricVersion).toBe("task-check-v3");
 
     await checks(true, true).noteIsNew({
       runId: "run_checks",

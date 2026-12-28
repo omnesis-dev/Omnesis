@@ -29,6 +29,8 @@ public struct TaskToast: Equatable, Sendable, Identifiable {
 /// One journal view as the screen last read it.
 public struct TaskViewState {
     public var tasks: [TaskRecord] = []
+    public var automaticChanges: [AutomaticTaskChange] = []
+    public var automaticChangeCount = 0
     /// A read is in flight; the page shows a spinner only while it has no
     /// rows to show instead.
     public var loading = false
@@ -101,6 +103,7 @@ public final class TasksModel {
         selected: TaskViewKind = .today,
         tasks: [TaskRecord],
         counts: TaskCounts = .init(),
+        automaticChanges: [AutomaticTaskChange] = [],
         toast: TaskToast? = nil,
         loadError: Error? = nil,
         now: Date = Date(),
@@ -110,7 +113,13 @@ public final class TasksModel {
         let model = TasksModel(service: nil, now: { now })
         model.selected = selected
         model.referenceDay = referenceDay
-        model.pages[selected] = TaskViewState(tasks: tasks, loadError: loadError, loaded: true)
+        model.pages[selected] = TaskViewState(
+            tasks: tasks,
+            automaticChanges: automaticChanges,
+            automaticChangeCount: automaticChanges.count,
+            loadError: loadError,
+            loaded: true
+        )
         model.counts = counts
         model.toast = toast
         return model
@@ -225,6 +234,8 @@ public final class TasksModel {
             guard generation == generations[view] else { return }
             pages[view] = TaskViewState(
                 tasks: read.tasks,
+                automaticChanges: read.automaticChanges,
+                automaticChangeCount: read.automaticChangeCount,
                 canLoadMoreDone: view == .done && read.tasks.count >= Self.doneLimit,
                 loaded: true
             )

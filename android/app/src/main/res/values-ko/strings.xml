@@ -2350,4 +2350,15 @@
     <plurals name="models_count">
         <item quantity="other">모델 %1$d개</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="other">오늘 Omnesis가 변경한 항목 %1$d개</item>
+    </plurals>
+    <string name="tasks_changes_view">보기</string>
+    <string name="tasks_changes_hide">숨기기</string>
+    <string name="tasks_changes_latest">최근 변경 사항 %1$d개 표시 중</string>
+    <string name="tasks_changes_open_history">작업 기록 열기</string>
+    <string name="tasks_changes_history">기록</string>
+    <string name="tasks_changes_source">출처 %1$d 보기</string>
+    <string name="tasks_changes_completed">Omnesis가 완료로 표시함</string>
+    <string name="tasks_changes_updated">Omnesis가 업데이트함</string>
 </resources>
