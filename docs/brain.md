@@ -92,7 +92,9 @@ can follow reference numbers from the leading results and reads candidates
 through `fetch_many`. From up to three leading hits the reader can follow
 resolved replies, revisions, thread, event and containment links one step.
 Where capacity remains, two documents cited together by one current wiki
-claim can lead to one another. This lookup ignores page prose, nested and
+claim can lead to one another. The reverse lookup counts only supporting
+references against its four-row limit, so newer background links cannot
+displace a witness. This lookup ignores page prose, nested and
 sibling claims, and any group with inaccessible, stale or generated support.
 An unverified grouping is useful only for locating originals. Every original
 still goes through the ordinary access and version checks.

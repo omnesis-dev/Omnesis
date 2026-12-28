@@ -102,8 +102,12 @@ function sharedEvidence(
   read: ReturnType<typeof originalLookup>,
   check?: () => void,
 ) {
+  // Only support can lead to a peer. Keep newer context links out of the
+  // reverse window, then check every relation on the selected claim below.
   const anchors = db.prepare<[string, number], { node_id: string; claim_id: string }>(
-    "SELECT node_id,claim_id FROM knowledge_dependencies WHERE target_kind='source' AND target_id=? ORDER BY rowid DESC LIMIT ?",
+    `SELECT node_id,claim_id FROM knowledge_dependencies INDEXED BY knowledge_source_support
+      WHERE target_kind='source' AND target_id=? AND relation='supports'
+      ORDER BY rowid DESC LIMIT ?`,
   );
   const eligible = db.prepare<[string, string], { logic: string }>(
     `SELECT c.support_logic AS logic FROM knowledge_nodes n JOIN knowledge_claims c ON c.node_id=n.id
