@@ -191,12 +191,12 @@ export class RemovalScreen extends Screen {
         destructive: true,
       });
       if (!agreed || this.disposed) return;
-      const outcome = await removeReviewed(this.#app, eraseData, confirmation);
-      // The library closes with the removal, and the pages opened from it go too.
+      // The library closes with the removal, even one that fails partway, and takes its pages with it.
       this.#app.takeOver(this);
-      this.#outcome = outcome;
+      this.#outcome = await removeReviewed(this.#app, eraseData, confirmation);
       session.accept(await session.request("status"));
     } catch (error) {
+      session.record(error);
       this.#failure = failureText(
         error,
         "Omnesis couldn’t confirm the removal. Keep the app and try again.",

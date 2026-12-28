@@ -494,6 +494,36 @@ describe("removal", () => {
     expect(ui.page.props.title).toBe("Omnesis is stopped");
   });
 
+  it("keeps the reason in front when a removal fails after it closed the library", async () => {
+    const { app, ui, lifecycle } = await open(home, removalScreen, {
+      removePreview: () => plan(false),
+      remove: () => {
+        throw new Error("The library is busy.");
+      },
+    });
+    await ui.act("removal-confirm");
+    await ui.act("removal-question", "choose", "confirm");
+    lifecycle.state = { phase: "waiting", retired: true };
+    app.session.accept(lifecycle.state);
+    await ui.settle();
+    expect(ui.get("removal-error")).toBeDefined();
+    expect(ui.get("removal-confirm").props.disabled).not.toBe(true);
+  });
+
+  it("goes back to the library when the owner gives up on a removal that failed", async () => {
+    const { ui } = await open(home, removalScreen, {
+      removePreview: () => plan(false),
+      remove: () => {
+        throw new Error("The library is busy.");
+      },
+    });
+    await ui.act("removal-confirm");
+    await ui.act("removal-question", "choose", "confirm");
+    await ui.act("removal-cancel");
+    expect(ui.find("removal-choice")).toBeUndefined();
+    expect(ui.root?.props.layout).toBe("library");
+  });
+
   it("changes nothing when the owner cancels", async () => {
     const { ui, commands } = await open(home, removalScreen);
     await ui.act("removal-cancel");

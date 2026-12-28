@@ -157,8 +157,13 @@ export class Session extends Model {
 
   /** Records a failure for a page that shows it itself, and says it in words. */
   explain(error: unknown): string {
-    this.#host.record(error);
+    this.record(error);
     return failureText(error);
+  }
+
+  /** Keeps a failure's technical words, for a page that says it in words of its own. */
+  record(error: unknown): void {
+    this.#host.record(error);
   }
 
   /** Lets one part of the application answer interactions of a kind, such as those of an update. */
