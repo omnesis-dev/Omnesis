@@ -78,11 +78,21 @@ export function documentPagingNote(maxChars: number | undefined): string {
 // tool call can scan, including repeated lines or giant single-line bodies.
 function locatePassage(text: string, limit: number, snippet?: string): number {
   if (!snippet || text.length <= limit || limit < 256) return 0;
-  const anchor = snippet.slice(0, Math.min(1400, Math.floor(limit * 0.75))).trim();
+  // A matching chunk can fill the read. Dropping its tail loses a late
+  // correction and can make different sections look identical.
+  const anchor = snippet.slice(0, Math.min(2048, limit)).trim();
   if (anchor.length < 24) return 0;
   const prefix = text.slice(0, 262144);
-  const match = prefix.indexOf(anchor);
-  if (match < 0 || prefix.indexOf(anchor, match + 1) >= 0) return 0;
+  let literal = anchor;
+  let match = prefix.indexOf(literal);
+  if (match < 0) {
+    // Later whitespace can be normalized during indexing. Keep the
+    // original position hint only when its prefix is itself distinctive.
+    literal = anchor.slice(0, Math.min(1400, Math.floor(limit * 0.75))).trimEnd();
+    if (literal.length < 24 || literal === anchor) return 0;
+    match = prefix.indexOf(literal);
+  }
+  if (match < 0 || prefix.indexOf(literal, match + 1) >= 0) return 0;
   const desired = Math.max(
     0,
     Math.min(text.length - limit, match - Math.floor((limit - anchor.length) / 2)),

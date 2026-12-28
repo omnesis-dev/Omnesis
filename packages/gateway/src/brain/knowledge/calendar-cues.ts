@@ -45,7 +45,7 @@ export function namesCalendarDate(heading: string): boolean {
   return DATE_PATTERNS.some((pattern) => pattern.test(heading));
 }
 
-const calendarLocales = ["en", "fr", "de", "es", "it", "pt", "ja", "zh"];
+const calendarLocales = ["en", "fr", "de", "es", "it", "pt", "ja", "zh", "nl"];
 const weekdays = new Map<string, string>();
 export function weekday(word: string) {
   if (!weekdays.size) {
@@ -67,5 +67,26 @@ export function calendarLabels(text: string) {
       .normalize("NFKC")
       .toLowerCase()
       .match(/[\p{L}]+(?:-[\p{L}]+)?/gu) ?? []
-  ).filter((t) => weekday(t) !== undefined || monthWord.test(t));
+  )
+    .filter((t) => weekday(t) !== undefined || monthWord.test(t))
+    .map(monthTerm);
+}
+
+// A month in a title can match a question in a different language.
+// Compare full names, without turning a bare number into a date. This
+// only affects the local ordering of already retrieved records.
+const months = new Map<string, string>();
+export function monthTerm(term: string) {
+  if (!monthWord.test(term)) return term;
+  if (!months.size) {
+    for (const locale of calendarLocales) {
+      const format = new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" });
+      for (let i = 0; i < 12; i++) {
+        const name = format.format(Date.UTC(2000, i, 1)).toLowerCase();
+        months.set(name, "month:" + i);
+        months.set(name.normalize("NFKD").replace(/\p{M}/gu, ""), "month:" + i);
+      }
+    }
+  }
+  return months.get(term) ?? term;
 }

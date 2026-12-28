@@ -112,7 +112,12 @@ if the individual phrases crowd them out. Follow-ups can return fewer
 documents when the only new matches are weak. With three independent searches,
 a much later record can break a near tie in the last two reads. A timestamp
 never establishes that a statement is correct. The selector skips this
-adjustment for recognized numeric dates, historical phrasing and reference numbers.
+adjustment for recognized dates (including a day and named month), historical
+phrasing and reference numbers. A conflicting month or weekday stops a
+time-based replacement. A reply that omits a label can still break a tie.
+A reference search that finds only the seed
+leaves ordinary lead protections in place. When showing alternative leads,
+the agent can still see an unopened exact match among the previews.
 
 In a first selection with at least five reads, the gateway can recover a
 recent connection among the top sixteen results. The incoming hit must
@@ -125,7 +130,8 @@ A candidate supported by multiple searches can be displaced only if
 the new one beat it on one of those searches. This step protects joint
 support groups and skips explicit references, recognized historical queries
 and follow-up reads. A named month or weekday on its own can identify an
-event. The new hit has to repeat each of those labels. This can change one
+event. The new hit has to match those labels. A full month name can match
+across languages. Dates alone cannot supply the two clues. This can change one
 choice without another lookup or a larger reading budget.
 
 The collector can publish a `messageReply` description for existing messages.

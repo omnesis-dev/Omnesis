@@ -161,7 +161,7 @@ export async function recallDocuments(
   // Use only the reference itself as the second query: common words in the
   // rest of the subject swamp a short corrective reply. Preserve punctuation
   // and leading zeros for search. Compare canonical forms on the way back.
-  type Lead = { code: string; query: string; score: number; group: number };
+  type Lead = { from: string; code: string; query: string; score: number; group: number };
   const pivots = new Map<string, Lead>();
   const termsByGroup = queries.map((q) => new Set(words(q)));
   groups.forEach((group, index) => {
@@ -193,7 +193,7 @@ export async function recallDocuments(
           continue;
         const priority = score + (index ? 2 : 0);
         if (priority > (pivots.get(code)?.score ?? 0))
-          pivots.set(code, { code, query, score: priority, group: index });
+          pivots.set(code, { from: ref.documentId, code, query, score: priority, group: index });
       }
     });
   });
@@ -204,9 +204,11 @@ export async function recallDocuments(
     if (!leads.length || path.group !== leads[0]!.group) leads.push(path);
   }
   if (leads.length === 1 && paths.length > 1) leads.push(paths[1]!);
+  const protectedIds = new Set<string>();
   const follow = await Promise.all(leads.map((lead) => search(lead.query)));
   follow.forEach((group, i) => {
     const lead = leads[i]!;
+    const relatedIds = new Set<string>();
     group.forEach((ref, rank) => {
       const title = routingTerms(ref.title ?? "");
       // A near neighbour with a different reference is not corroboration.
@@ -215,8 +217,15 @@ export async function recallDocuments(
         (title.some(isRoutingReference) || !routingTerms(ref.snippet ?? "").includes(lead.code))
       )
         return;
+      if (lead.from !== ref.documentId) relatedIds.add(ref.documentId);
       add(ref, lead.score * 0.82 + 1 / (rank + 1));
     });
+    // Protect actual reference matches. A lookup that finds no other
+    // original must not turn off protections for the whole question.
+    if (relatedIds.size) {
+      protectedIds.add(lead.from);
+      for (const id of relatedIds) protectedIds.add(id);
+    }
   });
   // Corroborating title matches boost a sparse reply within this result
   // pool. Limit credit for subject-only matches, since the title can repeat
@@ -238,7 +247,6 @@ export async function recallDocuments(
   const bestFirst = (a: Candidate, b: Candidate) =>
     b.score - a.score || a.ref.documentId.localeCompare(b.ref.documentId);
   const ranked = [...seen.values()].sort(bestFirst);
-  const protectedIds = new Set<string>();
   const joint: string[][] = [];
   const focused: string[] = [];
   if (related && enabled() && (ranked.length || request.survey) && limit > 1) {
@@ -291,7 +299,7 @@ export async function recallDocuments(
     pool,
     seen,
     limit,
-    leads.length ? undefined : protectedIds,
+    protectedIds,
     joint,
     queries,
     now,
@@ -299,15 +307,33 @@ export async function recallDocuments(
     prior,
   );
   ctx.abortSignal?.throwIfAborted();
+  // A single search does not trade away a read to complete a joint
+  // claim. Offer the missing witness as a lead when requested.
+  if (showHits)
+    for (const group of joint) {
+      const missing = group.filter((id) => !selected.includes(id));
+      if (group.length > 1 && missing.length === 1) protectedIds.add(missing[0]!);
+    }
   const previews = showHits
     ? enabled()
-      ? survey(port, selected, pool, seen, groups, prior, focused, queryTerms, !request.survey)
+      ? survey(
+          port,
+          selected,
+          pool,
+          seen,
+          groups,
+          protectedIds,
+          prior,
+          focused,
+          queryTerms,
+          !request.survey,
+        )
       : null
     : undefined;
   const snippets = new Map<string, string>();
   for (const id of selected) {
     const text = seen.get(id)?.ref.snippet;
-    if (text) snippets.set(id, text.slice(0, 1400));
+    if (text) snippets.set(id, text.slice(0, 2048));
   }
   return { ids: selected, coverage, snippets, previews, captured };
 }

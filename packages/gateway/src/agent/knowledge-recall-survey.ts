@@ -4,7 +4,7 @@
 import { instantSafeEnd, withoutCutInstantAtEnd, type SearchPort } from "@omnesis/agent";
 import { MAX_UNOPENED_HITS, MAX_UNOPENED_CHARACTERS, type DocRef } from "@omnesis/core";
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
-import { fuseRanks, words, type Candidate } from "./knowledge-recall-ranking.js";
+import { fuseRanks, matchTerm, words, type Candidate } from "./knowledge-recall-ranking.js";
 
 export const MAX_SURVEY_HITS = 24;
 export const MAX_PREVIEW_BODY_BYTES = 16 * 1024;
@@ -51,10 +51,9 @@ export function surveyPassage(
   for (const at of starts) {
     const text = body
       .slice(at, at + width)
-      .normalize("NFKD")
-      .replace(/\p{M}/gu, "")
+      .normalize("NFKC")
       .toLowerCase();
-    const present = new Set(text.match(/[\p{L}\p{N}]+/gu));
+    const present = new Set(text.match(/[\p{L}\p{M}\p{N}]+/gu)?.map(matchTerm));
     let score = 0;
     for (const term of present) if (terms.has(term)) score += 4;
     if (/\p{N}/u.test(text)) score++;
@@ -112,6 +111,7 @@ export function survey(
   pool: Candidate[],
   seen: Map<string, Candidate>,
   groups: DocRef[][],
+  protectedIds: ReadonlySet<string>,
   skip: string[] = [],
   focused: string[] = [],
   terms?: ReadonlySet<string>,
@@ -119,6 +119,16 @@ export function survey(
 ) {
   const proposed = new Set([...initial, ...focused]);
   const votes = surveyRanks(groups, seen, proposed, terms);
+  // A reply found only via a reference or a direct link has no ordinary
+  // rank votes. Leave room for the strongest such lead within the cap.
+  const link = pool.find(
+    ({ ref }) =>
+      protectedIds.has(ref.documentId) &&
+      !votes.has(ref.documentId) &&
+      !skip.includes(ref.documentId) &&
+      !proposed.has(ref.documentId),
+  );
+  if (link) proposed.add(link.ref.documentId);
   for (const [id] of [...votes].sort((a, b) => b[1].weight - a[1].weight)) proposed.add(id);
   for (const hit of pool) proposed.add(hit.ref.documentId);
   const shortlist = [...proposed]
@@ -128,7 +138,9 @@ export function survey(
   if (!shortlist.length) return [];
   // The index and graph reader can lag an edit even before we capture
   // the first revision. Rebuild the exposed fields from one live snapshot.
-  const rows = port.originalPreviews?.(shortlist, new Set(focused), terms);
+  const openings = new Set(focused);
+  if (link) openings.add(link.ref.documentId);
+  const rows = port.originalPreviews?.(shortlist, openings, terms);
   if (
     !rows ||
     rows.length !== shortlist.length ||

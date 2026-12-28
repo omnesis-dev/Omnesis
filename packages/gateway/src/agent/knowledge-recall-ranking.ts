@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { calendarLabels, namesCalendarDate } from "../brain/knowledge/calendar-cues.js";
+import {
+  calendarLabels,
+  namesCalendarDate,
+  monthTerm,
+  weekday,
+} from "../brain/knowledge/calendar-cues.js";
 import { routingTerms, routingReferences } from "../brain/knowledge/cue-index.js";
 import type { DocRef } from "@omnesis/core";
 
@@ -18,6 +23,7 @@ const shortFiller = new Set(
     " ",
   ),
 );
+export const matchTerm = (t: string) => monthTerm(t).normalize("NFKD").replace(/\p{M}/gu, "");
 export const words = (value: string) =>
   [
     ...routingTerms(value),
@@ -25,7 +31,7 @@ export const words = (value: string) =>
       .slice(0, 32)
       .map((s) => s.toLowerCase())
       .filter((t) => !shortFiller.has(t)),
-  ].map((t) => t.normalize("NFKD").replace(/\p{M}/gu, ""));
+  ].map(matchTerm);
 export const overlap = (a: Set<string>, b: Set<string>) => [...a].filter((t) => b.has(t)).length;
 
 // A sparse reply or translated record can rank high without repeating the
@@ -46,6 +52,36 @@ export function fuseRanks(groups: readonly DocRef[][]) {
     }
   }
   return votes;
+}
+
+function evidenceText({ title, snippet }: DocRef) {
+  return [title?.slice(0, 192), snippet?.slice(0, 640)].join(" ");
+}
+
+function coversCalendar(labels: Set<string>, calendar: Set<string>) {
+  return !labels.size || overlap(labels, calendar) === labels.size;
+}
+
+// A near tie has several independent search votes. An undated reply
+// can still report what happened at the event. Reject a contradictory
+// weekday or month in the incoming evidence, not an omitted label.
+function calendarConflict(labels: Set<string>, ref: DocRef) {
+  if (!labels.size) return false;
+  const incoming = calendarLabels(evidenceText(ref));
+  if (!incoming.length) return false;
+  for (const days of [false, true]) {
+    const keys = (values: Iterable<string>) =>
+      new Set(
+        [...values].flatMap((t) => {
+          const day = weekday(t);
+          return (day !== undefined) === days ? [day ?? t] : [];
+        }),
+      );
+    const asked = keys(labels);
+    const shown = keys(incoming);
+    if (asked.size && shown.size && !overlap(asked, shown)) return true;
+  }
+  return false;
 }
 
 // One recent reply may carry a query term and a clue from a leading
@@ -77,13 +113,29 @@ function recentConnection(
   if (!shortlist.some((r) => anchors.has(r.ref.documentId) && age(r) <= half * 2)) return;
   const frequency = new Map<string, number>();
   const rows = shortlist.map((c, rank) => {
-    const text = [c.ref.title?.slice(0, 192), c.ref.snippet?.slice(0, 640)].join(" ");
+    const text = evidenceText(c.ref);
     const cues = new Set(words(text));
+    const calendar = calendarLabels(text);
+    // One hyphenated weekday can tokenize as two independent words.
+    // Match calendar labels whole but withhold their parts as extra clues.
+    for (const label of calendar) {
+      for (const part of label.split("-")) {
+        const key = matchTerm(part);
+        if (!terms.has(key)) cues.delete(key);
+      }
+    }
     for (const t of cues) frequency.set(t, (frequency.get(t) ?? 0) + 1);
-    return { c, cues, text, rank, id: c.ref.documentId, elapsed: age(c) };
+    return {
+      c,
+      cues,
+      calendar: new Set(calendar),
+      rank,
+      id: c.ref.documentId,
+      elapsed: age(c),
+    };
   });
   const seeds = rows.filter((r) => anchors.has(r.id) && r.elapsed <= 2 * half);
-  const others = rows.flatMap(({ c, cues, text, rank, id, elapsed }) => {
+  const others = rows.flatMap(({ c, cues, calendar, rank, id, elapsed }) => {
     if (locked.has(id) || c.codes.size || !Number.isFinite(elapsed)) return [];
     let linked = 0;
     const question = new Set([...cues].filter((t) => terms.has(t)));
@@ -105,8 +157,7 @@ function recentConnection(
     // subjects to produce one match. Common footer text earns no credit.
     // Each distinct clue can move a hit two places, up to six clues.
     const merit = 16 / (1 + elapsed / half) + 2 * Math.min(6, linked) - rank;
-    const matchesCalendar =
-      !labels.size || overlap(labels, new Set(calendarLabels(text))) === labels.size;
+    const matchesCalendar = coversCalendar(labels, calendar);
     return [{ c, id, linked, elapsed, merit, matchesCalendar }];
   });
   const old = others.filter((r) => selected.includes(r.id)).sort((a, b) => a.merit - b.merit)[0];
@@ -143,7 +194,7 @@ export function chooseOriginals(
   pool: Candidate[],
   seen: Map<string, Candidate>,
   limit: number,
-  preserve: ReadonlySet<string> | undefined,
+  preserve: ReadonlySet<string>,
   joint: string[][],
   queries: readonly string[],
   now: number,
@@ -173,12 +224,18 @@ export function chooseOriginals(
   }
   // Follow-ups should pay only for unseen, strongly ranked documents
   // and explicit dependencies. Never fill the budget with a weak tail.
-  if (alreadyRead?.length && preserve) {
+  if (alreadyRead?.length) {
     const candidates = fuseRanks(groups);
     const preferred = new Set(
       groups.slice(1).map((g) => g.find((x) => !prior.has(x.documentId))?.documentId),
     );
     const cap = Math.max(4, limit);
+    // A reference from an earlier read can reveal a full page of
+    // related entries. Retain the top unseen whole-question hit too.
+    if (preserve.size) {
+      const first = groups[0]?.slice(0, cap).find((ref) => !prior.has(ref.documentId));
+      if (first) take(seen.get(first.documentId)!);
+    }
     for (const hit of pool) {
       const id = hit.ref.documentId;
       if (preserve.has(id) || (preferred.has(id) && candidates.get(id)!.best <= cap)) take(hit);
@@ -215,37 +272,29 @@ export function chooseOriginals(
   const dated = /(?<!\p{N})(?:\p{N}{4}|\p{N}{1,2}[./-]\p{N}{1,2})(?!\p{N})/u;
   const historical =
     /\b(?:as of|before|previous(?:ly)?|earlier|original(?:ly)?|ago|yesterday|last (?:week|month|year))\b/iu;
-  const fixedTime = queries.some(
-    (q) => historical.test(q) || routingReferences(q).size || dated.test(q),
-  );
-  // The wider search for a recent connection must preserve any time
-  // expressed in words. An isolated month can also be an event name.
+  // An exact day or an explicitly historical question must block both
+  // time-based swaps. A month by itself can simply label an event.
+  const relative =
+    /(?<!\p{L})(?:last|previous|précédente?|derni(?:er|ère)|pasad[oa]|letzt(?:e[nmsr]?)?|scors[oa]|vorige)(?!\p{L})/iu;
+  const specificDay =
+    /\p{N}{1,2}(?:月|日|월|일)|(?:星期|周|週)[一二三四五六日天]|[月火水木金土日]曜日/u;
+  const timeEligible = limit >= 5 && selected.length === limit && pool.length > limit;
+  const labels = new Set(timeEligible ? queries.flatMap(calendarLabels) : []);
+  const fixedTime =
+    !timeEligible ||
+    // A reference on an unopened graph neighbor cannot date the question.
+    selected.some((id) => preserve.has(id) && seen.get(id)?.codes.size) ||
+    queries.some(
+      (q) =>
+        historical.test(q) ||
+        routingReferences(q).size ||
+        dated.test(q) ||
+        namesCalendarDate(q) ||
+        specificDay.test(q) ||
+        (labels.size && relative.test(q)),
+    );
   const finish = () => {
-    if (
-      !fixedTime &&
-      preserve &&
-      !alreadyRead?.length &&
-      selected.length === limit &&
-      limit >= 5 &&
-      pool.length > limit &&
-      !queries.some(
-        (q) =>
-          namesCalendarDate(q) ||
-          /\p{N}{1,2}(?:月|日|월|일)|(?:星期|周|週)[一二三四五六日天]|[月火水木金土日]曜日/u.test(
-            q,
-          ),
-      )
-    ) {
-      const labels = new Set(queries.flatMap(calendarLabels));
-      if (
-        labels.size &&
-        queries.some((q) =>
-          /(?<!\p{L})(?:last|previous|précédente?|derni(?:er|ère)|pasad[oa]|letzt(?:e[nmsr]?)?|scors[oa]|vorige)(?!\p{L})/iu.test(
-            q,
-          ),
-        )
-      )
-        return selected;
+    if (!fixedTime && !alreadyRead?.length) {
       const held = joint.length ? new Set([...preserve, ...joint.flat()]) : preserve;
       const offer = recentConnection(
         pool,
@@ -261,7 +310,7 @@ export function chooseOriginals(
     }
     return selected;
   };
-  if (votes && preserve && selected.length === limit && limit >= 5) {
+  if (votes && selected.length === limit && limit >= 5) {
     // Multiple keyword searches can crowd out the strongest results for
     // the whole question. Protect every subject, structural lead and the
     // strongest half. Trade only the least corroborated tail, once per missing result.
@@ -270,6 +319,7 @@ export function chooseOriginals(
       ...selected.slice(0, Math.ceil(limit / 2)),
       ...groups.flatMap((g) => g.slice(0, 1).map((x) => x.documentId)),
       ...preserve,
+      ...selected.filter((id) => overlap(seen.get(id)!.codes, queryTerms) > 0),
       ...first,
     ]);
     function protectGroups() {
@@ -331,6 +381,7 @@ export function chooseOriginals(
     for (const [id, vote] of [...votes].sort((a, b) => b[1].weight - a[1].weight)) {
       const candidate = seen.get(id)!;
       if (vote.best > 8 || candidate.codes.size || !available(candidate)) continue;
+      if (calendarConflict(labels, candidate.ref)) continue;
       const replace = tail.find(
         (old) =>
           !locked.has(old) &&

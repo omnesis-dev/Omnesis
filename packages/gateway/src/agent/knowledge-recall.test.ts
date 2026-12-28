@@ -11,6 +11,7 @@ import {
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { toolResultSchema } from "@omnesis/core";
 import { recallDocuments, recallTool, surveyPassage } from "./knowledge-recall.js";
+import { words } from "./knowledge-recall-ranking.js";
 import type { SearchPort, ToolContext, ToolHandle } from "@omnesis/agent";
 
 const ctx: ToolContext = {
@@ -223,6 +224,32 @@ it("withdraws the batch if the Lab feature is turned off during the read", async
   expect(published).not.toHaveBeenCalled();
 });
 
+it.each([1, 8])(
+  "protects the leading unseen answer against a full set of reference matches (limit %s)",
+  async (limit) => {
+    const question = "Travel box ticket status";
+    const port = fixture((q) =>
+      q === "TM-509"
+        ? [
+            ref("record", "TM509"),
+            ...Array.from({ length: limit }, (_, i) => ref("receipt" + i, "TM-509")),
+          ]
+        : [ref("decision", question), ref("record", "Travel box TM-509")],
+    );
+    const { ids } = await recallDocuments(
+      port,
+      { question, alreadyRead: ["record"], limit },
+      ctx,
+      undefined,
+      undefined,
+      undefined,
+      () => true,
+    );
+    expect(ids).toHaveLength(limit);
+    expect(ids).toContain("decision");
+    expect(ids).not.toContain("record");
+  },
+);
 it("uses a previously read document as a lead without spending another read on it", async () => {
   const port = fixture((q) =>
     q === "TM-509"
@@ -323,6 +350,50 @@ it("excludes a generated mirror even when only its exclusive document type survi
   ]);
   expect((await recallDocuments(port, { question: "Booking" }, ctx)).ids).toEqual(["message"]);
 });
+
+it.each(["unique", "repeated", "whitespace"])(
+  "opens a matching middle chunk using a distinctive live anchor (%s)",
+  async (variant) => {
+    const lead = "First section only.";
+    const key = "Glaze thickness is limited to two coats.";
+    const chunk =
+      "Drying conditions. ".padEnd(1680, "a") + " Middle ".repeat(27) + key + ".".repeat(112);
+    expect(chunk.length).toBe(2048);
+    const prior =
+      lead.padEnd(300, "-") +
+      (variant === "repeated" ? chunk.slice(0, 1600) : "b".repeat(1600)) +
+      "-".repeat(148);
+    const live = variant === "whitespace" ? chunk.replace(" Middle ", "   Middle ") : chunk;
+    const body = prior + live + "c".repeat(2048);
+    const record = { ...ref("manual", "Tile notes"), snippet: chunk };
+    const port = fixture(() => [record]);
+    const reads = new CitationReads();
+    const item = {
+      ref: ref("manual", "Tile notes"),
+      document: { id: "manual", content: body },
+      readSnapshot: { documentId: "manual", version: "v" },
+    };
+    const fetch = createFetchManyTool({
+      port: { fetch: () => Promise.resolve(item) },
+      citationReads: reads,
+    });
+    const tool = recallTool(port, fetch, () => true, undefined, Date.now, reads);
+    const result = await tool.invoke({ question: "What is the glaze thickness limit?" }, ctx);
+    expect(result).toMatchObject({
+      kind: "document.batch",
+      items: [
+        {
+          document: {
+            content: expect.stringContaining(key),
+            contentRange: { offset: 2048, returnedCharacters: 2048, truncated: true },
+          },
+        },
+      ],
+    });
+    expect(reads.resolve(ctx, item, key)).toEqual({ quote: key });
+    expect(reads.resolve(ctx, item, lead)).toBeNull();
+  },
+);
 
 it("centres the read on a more informative passage from a later lookup in the same document", async () => {
   const generic = "The quarterly manual covers many different areas.";
@@ -526,6 +597,87 @@ it("keeps the two leading whole-question hits when many literal title matches co
   expect(new Set(ids).size).toBe(6);
 });
 
+it.each([false, true])(
+  "an unproductive reference search never crowds out the main question (echo %s)",
+  async (echo) => {
+    const question = "What became of the lantern show at the harbour?";
+    const port = fixture((q) => {
+      if (q === question)
+        return [
+          ref("decision", "Moved indoors"),
+          ref("terms", "With a permit"),
+          ref("noise", "Old note"),
+        ];
+      if (q === "AB-480") return echo ? [ref("lantern4", "Harbour lantern show AB-480")] : [];
+      return Array.from({ length: 6 }, (_, i) =>
+        ref(q + i, "Harbour lantern show" + (i === 4 ? " AB-480" : "")),
+      );
+    });
+    const result = await recallDocuments(port, { question, subjects: ["lantern", "harbour"] }, ctx);
+    expect(port.search).toHaveBeenCalledTimes(4);
+    expect(result.ids).toEqual(
+      expect.arrayContaining(["decision", "terms", "lantern0", "harbour0"]),
+    );
+  },
+);
+
+it.each(["co-support", "part-of-thread"] as const)(
+  "requests a fresh preview for an untitled %s link alongside a crowded search",
+  async (edge) => {
+    const question = "Ceramic molds";
+    const port = fixture(() => Array.from({ length: 16 }, (_, i) => ref("entry" + i, question)));
+    let opening: ReadonlySet<string> | undefined;
+    port.originalPreviews = (hits, include) => {
+      opening = include;
+      return hits.map((hit) =>
+        include?.has(hit.documentId) ? { ...hit, snippet: "Amended conditions" } : hit,
+      );
+    };
+    const result = await recallDocuments(
+      port,
+      { question, includeLeads: true, limit: 8 },
+      ctx,
+      undefined,
+      () =>
+        Promise.resolve([
+          {
+            edge,
+            from: "entry0",
+            ref: ref("peer", ""),
+            ...(edge === "co-support" ? { joint: [["entry0", "peer"]] } : {}),
+          },
+        ]),
+    );
+    expect(result.ids).toContain("entry0");
+    expect(result.ids).not.toContain("peer");
+    expect(result.previews).toContainEqual(
+      expect.objectContaining({ documentId: "peer", snippet: "Amended conditions" }),
+    );
+    expect(opening?.has("peer")).toBe(true);
+  },
+);
+it("includes a terse linked correction alongside a full batch of alternatives", async () => {
+  const title = "Cedar workshop loading";
+  const port = fixture((q) =>
+    q === "WF204"
+      ? [ref("change", "WF204")]
+      : Array.from({ length: 16 }, (_, i) =>
+          ref("entry" + i, i === 5 ? title + " WF204" : i < 8 ? title : "Cedar"),
+        ),
+  );
+  const result = await recallDocuments(
+    port,
+    { question: title, includeLeads: true, limit: 8 },
+    ctx,
+  );
+  expect(result.ids).toHaveLength(8);
+  expect(port.search).toHaveBeenCalledTimes(2);
+  expect(result.ids).toContain("entry5");
+  expect(result.ids).not.toContain("change");
+  expect(result.previews?.map((r) => r.documentId)).toContain("change");
+  expect(result.previews?.length).toBeLessThanOrEqual(8);
+});
+
 it("limits weak follow-up reads but can still reach the first new item after four seen results", async () => {
   const question = "Rope and canvas";
   const port = fixture(() =>
@@ -556,6 +708,7 @@ async function datedTail(
     question?: string;
     title?: string;
     joint?: boolean;
+    archive?: boolean;
     weak?: boolean;
     now?: number;
   } = {},
@@ -581,7 +734,12 @@ async function datedTail(
             joint: [["note0", "note5"]],
           },
         ]
-      : undefined,
+      : opts.archive
+        ? () =>
+            Promise.resolve([
+              { from: "note0", edge: "part-of-thread", ref: ref("archive", "Archive AB-480") },
+            ])
+        : undefined,
     opts.now,
   );
   expect(result.ids.slice(0, 5)).toEqual(["note0", "note1", "note2", "note3", "note4"]);
@@ -589,11 +747,33 @@ async function datedTail(
   return result.ids[5];
 }
 
+it("applies event labels to near ties and keeps an unrelated graph identifier local", async () => {
+  const question = "Cedar workshop loading in February?";
+  const arrival = issueDate + thirtyDays;
+  expect(await datedTail(arrival, { question, title: "March loading notice" })).toBe("note5");
+  expect(await datedTail(arrival, { question, title: "Février loading notice" })).toBe("change");
+  expect(await datedTail(arrival, { question, title: "New loading notice" })).toBe("change");
+  expect(
+    await datedTail(arrival, {
+      question: "Cedar workshop loading for Thursday",
+      title: "Monday loading notice",
+    }),
+  ).toBe("note5");
+  expect(await datedTail(arrival, { archive: true })).toBe("change");
+});
 it("offers a comparably ranked later original in the last slot but leaves a weaker one out", async () => {
   expect(await datedTail(issueDate + thirtyDays)).toBe("change");
   expect(await datedTail(issueDate + thirtyDays, { now: issueDate })).toBe("note5");
   expect(await datedTail(issueDate + thirtyDays, { weak: true })).toBe("note5");
 });
+
+it.each(["on February 11", "on 11 February", "last Tuesday", "am 11. Februar", "3月18日"])(
+  "keeps the historical tie when three searches name a date %s",
+  async (when) => {
+    const question = "Cedar workshop loading " + when + "?";
+    expect(await datedTail(issueDate + thirtyDays, { question })).toBe("note5");
+  },
+);
 
 it("protects a dated question, a distinct reference and a jointly required original", async () => {
   const later = issueDate + thirtyDays;
@@ -951,6 +1131,11 @@ it("finds a relevant later paragraph without promoting cached search text to evi
   expect(surveyPassage(null, greeting, true, focus)).toBeUndefined();
 });
 
+it.each(["October", "octobre", "oktober"])("finds a month in an unopened lead for %s", (month) => {
+  const body = "September fee £40".padEnd(220, " ") + "\nOctober fee £28";
+  const preview = surveyPassage(body, undefined, true, new Set(words(month + " fee")));
+  expect(preview).toBe("October fee £28");
+});
 it("keeps distinct terms, number context and whole instants in a short verbatim preview", () => {
   const instruction = "Record the service window.\n\n";
   const banner = "Open open open open open. ".repeat(24);
@@ -1092,6 +1277,7 @@ async function connectionPicks(
     changed?: number;
     text?: string;
     shared?: boolean;
+    anchor?: string;
     subjects?: string[];
     joint?: boolean;
     title?: string;
@@ -1105,7 +1291,8 @@ async function connectionPicks(
     ts: i < 3 ? now - day : now - (60 + i) * day,
     snippet:
       i === 0 || extra.shared
-        ? "The fittings are for the silver alcove beside the moss basin. Copy " + i
+        ? (extra.anchor ??
+          "The fittings are for the silver alcove beside the moss basin. Copy " + i)
         : "Old inventory for room " + i,
   }));
   const change = {
@@ -1133,6 +1320,37 @@ async function connectionPicks(
   return result.ids;
 }
 
+it("treats translated months as labels without counting days or months as independent clues", async () => {
+  const request = "Glasshouse lighting delivery in octobre";
+  const text = "October. Use the cradle at the silver alcove beside the moss basin.";
+  expect(await connectionPicks({ request, text })).toContain("new");
+  expect(
+    await connectionPicks({ request, text: text.replace("October", "November") }),
+  ).not.toContain("new");
+  expect(
+    await connectionPicks({
+      anchor: "Friday in October agenda",
+      text: "Friday in October delivery",
+    }),
+  ).not.toContain("new");
+});
+
+it.each(["quarta-feira", "miércoles sábado"])(
+  "does not mistake components of %s for event details",
+  async (anchor) => {
+    expect(await connectionPicks({ anchor, text: anchor + " delivery" })).not.toContain("new");
+  },
+);
+it("matches the accentless and accented forms of a month", () => {
+  expect(words("fevrier")).toEqual(words("Février"));
+});
+it("scores translated full month names in titles without assigning them to bare numbers", async () => {
+  const port = fixture(() => [ref("first", "Autumn meeting"), ref("label", "October meeting")]);
+  const pick = async (question: string) =>
+    (await recallDocuments(port, { question, limit: 1 }, ctx)).ids;
+  expect(await pick("meeting 10 oktober")).toEqual(["label"]);
+  expect(await pick("meeting 10")).toEqual(["first"]);
+});
 it("recovers a recent connection in the last reads without another search", async () => {
   expect(await connectionPicks()).toContain("new");
 });
