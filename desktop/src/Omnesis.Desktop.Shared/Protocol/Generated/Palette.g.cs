@@ -31,6 +31,7 @@ public static class Palette
     public static readonly PaletteColor Border = new(0xDEE1E6, 0x303B49);
     public static readonly PaletteColor StrongBorder = new(0x7B8594, 0x818C9C);
     public static readonly PaletteColor Separator = new(0xE2E5E9, 0x242E3B);
+    public static readonly PaletteColor BrandLogo = new(0x1F6FEB, 0x58A6FF);
     public static readonly PaletteColor Accent = new(0x075FC4, 0x75B5FF);
     public static readonly PaletteColor AccentHover = new(0x285CAD, 0xA1CEFF);
     public static readonly PaletteColor AccentPressed = new(0x204D96, 0x75A3E4);

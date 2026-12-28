@@ -250,6 +250,7 @@ struct DesktopDescriptor: Decodable, Equatable, Identifiable {
     let description: String
     let hasAuthFlow: Bool
     let hasDiscover: Bool
+    let gatewayHosted: Bool?
     let hasResolveAccountId: Bool?
     let acceptsAuthCode: Bool?
     let multiDeviceMode: String?

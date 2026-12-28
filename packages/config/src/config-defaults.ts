@@ -128,7 +128,7 @@ export const CONFIG_DEFAULTS = {
     },
     reverification: { enabled: true, intervalDays: 14, maxPerSweep: 12, batchSize: 6 },
     provenanceRecheck: { enabled: true },
-    tasks: { autoApply: true, proposeGate: "shadow" },
+    tasks: { autoApply: true, proposeGate: "filter" },
     // Tuned on TypeSafe Jev.
     thresholds: {
       worthGate: 1.08,

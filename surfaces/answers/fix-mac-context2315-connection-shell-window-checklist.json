@@ -1,6 +1,0 @@
-{
-  "journeys": ["connection", "shell/window", "checklist"],
-  "notNeeded": {
-    "linux-windows": "The shared desktop session renews the library in place when IDs appear (session.ts #follow). The checklist reads the collector ID from that connection (readiness.ts)."
-  }
-}

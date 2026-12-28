@@ -141,10 +141,8 @@ export const BRAIN_DEFAULTS = {
   // it triggers, which are what stop a loop resting on a prior that has since
   // died. An observation resting on a dead prior is dropped without a run.
   provenanceRecheck: { enabled: true },
-  // The interest gate on new suggestions records its verdicts (`shadow`)
-  // while every suggestion is still offered; `enforce` is the operator's
-  // call once the ledger shows the verdicts are right.
-  tasks: { autoApply: true, proposeGate: "shadow" },
+  // Filter repeated unwanted suggestions. Adoption still requires explicit enforce mode.
+  tasks: { autoApply: true, proposeGate: "filter" },
   // The decision model's cut-off at each decision point, tuned on TypeSafe
   // Jev; `brain.thresholds` moves any of them for a model that scores
   // differently. Each is on its question's own scale.

@@ -83,6 +83,10 @@ struct TaskJournalPage: View {
                     // re-placing its rows without end once scrolled to its foot.
                     VStack(alignment: .leading, spacing: 0) {
                         TaskPageHeading(view: view, today: model.readDay, tasks: page.tasks)
+                        if settled, experimental, view == .today, model.referenceDay == nil, !page.automaticChanges.isEmpty {
+                            TaskChangeSummary(model: model, page: page)
+                                .id(model.today)
+                        }
                         rows
                     }
                     .padding(.bottom, Theme.Spacing.xl)

@@ -306,10 +306,9 @@ internal sealed class UserMessageView : WinView<UserMessageProps>
 
 internal sealed class AnswerView : WinView<AnswerProps>
 {
-    private static readonly TimeSpan Period = TimeSpan.FromSeconds(1.2);
     private readonly StackingPanel panel = new() { Gap = 10 };
     private readonly BlockList blocks;
-    private readonly StackPanel thinking = new() { Orientation = Orientation.Horizontal, Spacing = 5, Padding = new Thickness(0, 6, 0, 6) };
+    private readonly SwingMark thinking = new();
     private readonly PanelSlot activity = PanelSlot.Column(2);
     private readonly PanelSlot sources = PanelSlot.Column(4);
     private readonly PanelSlot actions = PanelSlot.Line(4);
@@ -318,18 +317,9 @@ internal sealed class AnswerView : WinView<AnswerProps>
     public AnswerView(AnswerEvents events, Kit kit)
     {
         blocks = new BlockList(kit, events.Link);
-        AutomationProperties.SetName(thinking, "Working on an answer");
-        for (int index = 0; index < 3; index++)
-        {
-            Border dot = new() { Width = 6, Height = 6, CornerRadius = new CornerRadius(3) };
-            dot.Wear(null, ("Background", "TextFillColorTertiaryBrush"));
-            TimeSpan delay = Period / 6 * index;
-            dot.Loaded += (_, _) => Motion.Pulse(dot, 0.25f, Period, delay);
-            thinking.Children.Add(dot);
-        }
-
+        AtEnd(thinking.Dispose);
         actions.Panel.HorizontalAlignment = HorizontalAlignment.Right;
-        foreach (UIElement part in new UIElement[] { activity.Panel, blocks.Element, children.Panel, thinking, sources.Panel, actions.Panel }) panel.Children.Add(part);
+        foreach (UIElement part in new UIElement[] { activity.Panel, blocks.Element, children.Panel, thinking.Element, sources.Panel, actions.Panel }) panel.Children.Add(part);
     }
 
     public override FrameworkElement Element => panel;
@@ -342,7 +332,7 @@ internal sealed class AnswerView : WinView<AnswerProps>
         Busy = props.Streaming == true || props.Thinking == true;
         blocks.Show(props.Blocks);
         Look.Show(blocks.Element, props.Blocks.Count > 0);
-        Look.Show(thinking, props.Thinking == true);
+        thinking.Show(props.Thinking == true);
         AutomationProperties.SetItemStatus(panel, Busy ? "Busy" : "");
     }
 

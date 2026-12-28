@@ -210,17 +210,35 @@ private struct AskThinking: View {
     }
 }
 
-/// Three dots while the agent works with nothing else moving. Appears only after a short pause.
+/// Only Ask uses Swing. Short operations elsewhere keep the standard desktop indicator.
+struct AskActivityIndicator: View {
+    var label: String?
+    var size: CGFloat = 18
+
+    var body: some View {
+        HStack(spacing: DesktopDesignTokens.Space.small) {
+            AgentSwing(size: size, color: DesktopTheme.brandLogo)
+            if let label { Text(label) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label ?? "Working")
+    }
+}
+
+/// Reserve the row while waiting for a pause. Start Swing only when it becomes visible.
 struct AskWorkingIndicator: View {
     let version: Int
     @State private var revealedVersion: Int?
 
     var body: some View {
-        DesktopActivityIndicator().controlSize(.large)
-            .opacity(revealedVersion == version ? 1 : 0)
-            .accessibilityHidden(revealedVersion != version)
-            .accessibilityLabel("Omnesis is working")
-            .accessibilityIdentifier("chat-working")
+        Color.clear.frame(width: 24, height: 24)
+            .overlay {
+                if revealedVersion == version {
+                    AskActivityIndicator(size: 24)
+                        .accessibilityLabel("Omnesis is working")
+                        .accessibilityIdentifier("chat-working")
+                }
+            }
             .task(id: version) {
                 do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                 revealedVersion = version
@@ -234,7 +252,7 @@ private struct AskCitingPill: View {
     var body: some View {
         let label = "Citing \(max(1, count)) document\(count == 1 ? "" : "s")"
         HStack(spacing: 6) {
-            DesktopActivityIndicator().controlSize(.mini)
+            AskActivityIndicator()
             Text(label).font(DesktopDesignTokens.Typography.caption).foregroundStyle(DesktopTheme.secondary)
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -255,7 +273,7 @@ private struct AskToolStep: View {
                 Text(call.argsSummary).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary)
                     .lineLimit(1)
             }
-            if call.result == nil { DesktopActivityIndicator().controlSize(.mini) }
+            if call.result == nil { AskActivityIndicator() }
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(DesktopTheme.panel, in: RoundedRectangle(cornerRadius: DesktopDesignTokens.Radius.medium))

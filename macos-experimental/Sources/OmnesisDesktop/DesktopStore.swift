@@ -41,6 +41,7 @@ final class DesktopStore {
             if state.canOpenLibrary { setupMemory.markCompleted() }
             let identityChanged = oldValue.installationId != nil && oldValue.installationId != state.installationId
             let roleChanged = oldValue.mode != nil && oldValue.mode != state.mode
+            if let sourceCatalog, !sourceCatalog.follows(state, from: oldValue) { self.sourceCatalog = nil }
             if showCollecting, !state.keepsCollectingPage(from: oldValue) { showCollecting = false }
             if roleChanged, state.mode != nil { resetUpdateObservation() }
             if let identity = state.installationId {
@@ -75,6 +76,7 @@ final class DesktopStore {
     var destination: Destination? = .ask {
         didSet {
             if destination != .settings { showCollecting = false }
+            if destination != .sources { sourceCatalog = nil }
         }
     }
     var settingsTab = "general" {
@@ -86,6 +88,8 @@ final class DesktopStore {
     /// A refreshed API rebuilds the library window. Keep only the route, never the
     /// impact review or the owner's deletion choice, which belong to the old page.
     var showCollecting = false
+    var sourceCatalog: DesktopSourceCatalogSelection?
+    var findingSources: Bool { descriptors.allSatisfy { $0.gatewayHosted == true } }
     /// Settings shown over setup, before the library opens and the sidebar exists.
     var presentSettings = false
     private(set) var nativeOwnerReady = false

@@ -364,7 +364,7 @@ function SubagentCard({ card }) {
         <span class="agent-subagent-specialist">${card.title || card.specialist}</span>
         <span class="agent-subagent-meta">
           ${running
-            ? html`<span class="agent-subagent-dots" aria-label=${t("agent.parts.working")}><span></span><span></span><span></span></span>`
+            ? html`<span class="agent-swing" aria-hidden="true"></span>`
             : null}
           <span class="agent-subagent-status">${statusLabel}</span>
           <span class="agent-subagent-counter">${formatTokenCount(tokens)} tok</span>
@@ -1027,7 +1027,7 @@ function ThinkingBlock({ text, active }) {
       <summary>
         ${THINKING_CHEVRON}
         <span class="agent-thinking-label">${t("agent.parts.thinking")}</span>
-        <span class="agent-thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span class="agent-swing" aria-hidden="true"></span>
       </summary>
       <div>${text}</div>
     </details>
@@ -1040,9 +1040,7 @@ function ThinkingBlock({ text, active }) {
  * tool call, `message.start` before the first delta, or a completed tool / sub-agent before the
  * next step. Eligibility is the caller's job (`workingIndicatorActive`); this component owns the
  * DEBOUNCE — `rev` bumps on every streamed token, re-arming the reveal timer, so the dots surface
- * only after a genuine quiet gap and never flash mid-stream. Reuses the `.agent-typing` three-dot
- * markup + CSS the old always-on pill used. Mirrors the iOS `AgentWorkingIndicator` / Android
- * `WorkingDots` reveal.
+ * only after a genuine quiet gap and never flash mid-stream. Mirrors the reveal timing on iOS and Android.
  */
 export function WorkingIndicator({ active, rev }) {
   const [revealed, setRevealed] = useState(false);
@@ -1059,7 +1057,7 @@ export function WorkingIndicator({ active, rev }) {
   }, [active, rev]);
 
   if (!revealed) return null;
-  return html`<div class="agent-typing" role="status" aria-label=${t("agent.parts.working")}><span></span><span></span><span></span></div>`;
+  return html`<div class="agent-swing agent-swing-standalone" role="status" aria-label=${t("agent.parts.working")}></div>`;
 }
 
 /**
@@ -1651,7 +1649,13 @@ export function Composer({ disabled, sendingFirst = false, onSubmit, onCancel, b
   const [armed, setArmed] = useState(() => getSlashCommand(readConversationDraft(draftKey).command));
   const armedRef = useRef(armed);
   armedRef.current = armed;
-  const [sending, setSending] = useState(false);
+  // The draft whose words are on their way to the gateway, or null.
+  const [sendingKey, setSendingKey] = useState(null);
+  const sending = sendingKey !== null;
+  // Sent words already show as a message, so the field reads empty at once.
+  // The draft keeps them until the gateway answers, and a refusal shows them again.
+  const showsEmpty = sendingFirst || sendingKey === draftKey;
+  const shownText = showsEmpty ? "" : text;
   const [storageFailed, setStorageFailed] = useState(false);
   const taRef = useRef(null);
   const canSend = !disabled && !sendingFirst && !sending && (!busy || controlsSupported) && text.trim().length > 0;
@@ -1679,7 +1683,7 @@ export function Composer({ disabled, sendingFirst = false, onSubmit, onCancel, b
   // textarea's Enter selects the first match rather than submitting.
   // `experimental` remains available to gate future experimental commands.
   // Deep Research itself is available on every gateway.
-  const menu = matchSlashCommands(sendingFirst ? "" : text, { experimental });
+  const menu = matchSlashCommands(shownText, { experimental });
 
   useEffect(() => {
     if (autoFocus) taRef.current?.focus();
@@ -1693,7 +1697,7 @@ export function Composer({ disabled, sendingFirst = false, onSubmit, onCancel, b
     ta.style.height = "auto";
     const cap = variant === "hero" ? 240 : 160;
     ta.style.height = Math.min(ta.scrollHeight, cap) + "px";
-  }, [text, variant]);
+  }, [shownText, variant]);
 
   // Arm a command from the menu: stash the descriptor as the pill, clear the
   // `/query` token so the textarea is ready for the real prompt, refocus.
@@ -1716,7 +1720,7 @@ export function Composer({ disabled, sendingFirst = false, onSubmit, onCancel, b
     const options = sendOptionsForArmed(armed?.id ?? null);
     if (mode) options.mode = mode;
     const submittedRevision = conversationDraftRevision(draftKey);
-    setSending(true);
+    setSendingKey(draftKey);
     try {
       const accepted = await onSubmit(text.trim(), options);
       if (accepted !== false) {
@@ -1729,13 +1733,13 @@ export function Composer({ disabled, sendingFirst = false, onSubmit, onCancel, b
         }
       }
     } finally {
-      setSending(false);
+      setSendingKey(null);
     }
   }
 
   return html`
     <form class=${`agent-composer agent-composer-${variant}`} onSubmit=${submit}>
-      ${armed && !sendingFirst
+      ${armed && !showsEmpty
         ? html`
           <div class="agent-composer-pills">
             <span class="agent-composer-pill" data-command=${armed.id}>
@@ -1777,7 +1781,7 @@ export function Composer({ disabled, sendingFirst = false, onSubmit, onCancel, b
         class="agent-composer-input"
         placeholder=${busy ? t("agent.parts.addFollowUp") : (placeholder ?? (variant === "hero" ? t("agent.parts.askOmnesisHero") : t("agent.parts.askOmnesis")))}
         disabled=${disabled || sending || sendingFirst}
-        value=${sendingFirst ? "" : text}
+        value=${shownText}
         onInput=${(e) => updateDraft(e.target.value)}
         onKeyDown=${(e) => {
           if (e.key === "Escape" && menu.open) {

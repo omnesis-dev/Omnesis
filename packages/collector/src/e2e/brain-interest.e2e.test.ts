@@ -519,8 +519,8 @@ describe("brain bench: the interest engine", () => {
     expect(probe.result?.negative ?? []).toEqual([]);
   }, 240_000);
 
-  test("a new suggestion is judged against the ledger: shadow records, enforce withholds and adopts, undo of an adoption is the loudest no", async () => {
-    // Shadow (the default): the verdict is recorded, the suggestion is offered as before.
+  test("a new suggestion is judged against the ledger: filter records, enforce withholds and adopts, undo of an adoption is the loudest no", async () => {
+    // The default filter records positive verdicts without adopting tasks.
     await bench.pushAndSettle([suggestionDoc(KITCHEN_SHADOW)]);
     const shadow = await suggestionFor(KITCHEN_SHADOW);
     expect(shadow).toMatchObject({ accepted: false, ignored: false });

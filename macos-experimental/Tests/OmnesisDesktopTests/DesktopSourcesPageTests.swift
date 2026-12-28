@@ -323,10 +323,74 @@ final class DesktopSourcesPageTests: XCTestCase {
         }
     }
 
+    private func joinedCatalog(port: Int = 17604, token: String = "fixture", collector: String = "collector") throws -> DesktopState {
+        try decode(DesktopState.self, #"""
+        {"phase":"ready","mode":"joined","installationId":"desktop-0000000000000001","encrypted":true,"collecting":true,
+         "connection":{"url":"http://127.0.0.1:\#(port)","token":"\#(token)","deviceId":"viewer","collectorDeviceId":"\#(collector)",
+         "capture":{"url":"https://library.example.com","fingerprint":"fixture"}}}
+        """#)
+    }
+
+    func testAddSourceKeepsSearchButDropsAPIWhileJoinedLibraryReconnects() throws {
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.state = try joinedCatalog()
+        store.destination = .sources
+        let library = try SourceRenderFixtures.library()
+        defer { library.close() }
+        store.api = library.api
+        store.sourceCatalog = DesktopSourceCatalogSelection(query: "cal")
+        store.state = DesktopState(phase: .waiting, mode: "joined", collecting: true)
+        XCTAssertNil(store.api)
+        XCTAssertNil(store.apiContext)
+        store.state = try joinedCatalog(port: 17605)
+        XCTAssertEqual(store.sourceCatalog?.query, "cal")
+        store.destination = .ask
+        XCTAssertNil(store.sourceCatalog)
+    }
+
+    func testAddSourceDoesNotResumeAcrossIdentityChangesOrLongDisconnects() throws {
+        let ready = try joinedCatalog()
+        let waiting = DesktopState(phase: .waiting, mode: "joined", collecting: true)
+        let start = ContinuousClock.now
+        for other in [
+            try joinedCatalog(token: "replaced"),
+            try joinedCatalog(collector: "replacement"),
+            DesktopState(phase: .waiting, mode: "joined", installationId: "desktop-0000000000000002"),
+            DesktopState(phase: .waiting, mode: "joined", pending: "update"),
+            DesktopState(phase: .error, mode: "joined", pairingRepairRequired: true),
+            DesktopState(phase: .accountRequired)
+        ] {
+            let selection = DesktopSourceCatalogSelection()
+            XCTAssertTrue(selection.follows(waiting, from: ready, at: start))
+            XCTAssertFalse(selection.follows(other, from: waiting, at: start + .seconds(2)))
+        }
+        let selection = DesktopSourceCatalogSelection()
+        XCTAssertTrue(selection.follows(waiting, from: ready, at: start))
+        XCTAssertTrue(selection.follows(waiting, from: waiting, at: start + .seconds(30)))
+        XCTAssertFalse(selection.follows(ready, from: waiting, at: start + .seconds(46)))
+    }
+
+    func testAddSourceSearchWaitsForCollectorsEvenWhenGatewayAdvertisesASource() async throws {
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.descriptors = try decode([DesktopDescriptor].self, #"""
+        [{"id":"example","name":"Example","description":"Example","gatewayHosted":true,"hasAuthFlow":false,"hasDiscover":false}]
+        """#)
+        XCTAssertTrue(store.findingSources)
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { DesktopAddSourceFilteredFixture() }.environment(store),
+            name: "add-source-waiting",
+            size: CGSize(width: 1000, height: 550)
+        ) { hosting in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("Finding available sources", in: hosting))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("No source matches “cal”", in: hosting))
+        }
+    }
+
     func testAddSourceGridAndFilter() async throws {
         let library = try SourceRenderFixtures.library()
         defer { library.close() }
         let store = await store(library.api)
+        XCTAssertFalse(store.findingSources)
         try await DesktopSnapshotRenderer.render(
             NavigationStack { DesktopAddSourcePage() }.environment(store),
             name: "add-source-grid",
@@ -837,6 +901,6 @@ final class DesktopSourcesPageTests: XCTestCase {
 /// The Add a source page with a query already typed.
 private struct DesktopAddSourceFilteredFixture: View {
     var body: some View {
-        DesktopAddSourcePage(query: "cal")
+        DesktopAddSourcePage(selection: DesktopSourceCatalogSelection(query: "cal"))
     }
 }

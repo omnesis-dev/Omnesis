@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window", "settings"],
-  "notNeeded": {
-    "linux-windows": "General pushes Collecting onto the shared navigation stack. Session renews the current library in place when its direct addresses change, so the page stays open."
-  }
-}

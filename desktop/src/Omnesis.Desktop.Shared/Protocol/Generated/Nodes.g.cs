@@ -1093,7 +1093,7 @@ public sealed record AnswerProps
 {
     public required IReadOnlyList<Block> Blocks { get; init; }
     public bool? Streaming { get; init; }
-    /// <summary>Nothing shows the work under way: three quiet dots after the rest.</summary>
+    /// <summary>Show the waiting mark after the answer when no other activity is visible.</summary>
     public bool? Thinking { get; init; }
 }
 

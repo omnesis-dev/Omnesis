@@ -42,9 +42,6 @@ import {
   editBody,
   emptyViewMessage,
   groupTasks,
-  autoAppliedUndoSeq,
-  historyEventLabel,
-  historyNote,
   isResolved,
   localDay,
   pendingBullet,
@@ -61,6 +58,7 @@ import {
   viewCount,
   visibleTaskViews,
 } from "../lib/tasks-model.js";
+import { AutomaticChanges, TaskHistory } from "../components/task-history.js";
 import { publishTaskCounts } from "../lib/task-counts.js";
 
 import { noteAgentNotice } from "../lib/note-agent.js";
@@ -180,6 +178,7 @@ export function TasksView({ taskView = "today", focusTaskId = null, experimental
     inFlight.current.add(task.id);
     setPending((current) => ({ ...current, [task.id]: body.action }));
     try {
+      if (body.action === "undo") return await undo(body.seq);
       return await mutate(
         () => taskAction(task.id, body),
         (err) => actionAlreadyApplied(body, err),
@@ -193,7 +192,7 @@ export function TasksView({ taskView = "today", focusTaskId = null, experimental
   async function undo(seq) {
     clearTimeout(toastTimer.current);
     setToast(null);
-    await mutate(() => undoTask(seq));
+    return mutate(() => undoTask(seq));
   }
 
   const tasks = data?.tasks ?? [];
@@ -211,7 +210,7 @@ export function TasksView({ taskView = "today", focusTaskId = null, experimental
     pending=${pending[task.id] ?? null}
     onToggle=${() => setExpandedId(expandedId === task.id ? null : task.id)}
     act=${(body) => act(task, body)}
-    onUndo=${undo}
+    onUndo=${(seq) => act(task, { action: "undo", seq })}
   />`;
   const proposals = experimental ? data?.counts?.proposals ?? 0 : 0;
 
@@ -256,6 +255,13 @@ ${countLabel(v.label, count)}</a>`;
           >${t("agent.tasks.tellOmnesisLink")}</a>`,
         })}
       </p>`}
+
+      ${view === "today" && !error && html`<${AutomaticChanges}
+        changes=${data?.automaticChanges}
+        total=${data?.automaticChangeCount}
+        pending=${pending}
+        onUndo=${(item) => act(item, { action: "undo", seq: item.event.seq })}
+      />`}
 
       ${proposals > 0 && view !== "suggested" && html`
         <p class="tasks-proposals-note">
@@ -513,7 +519,7 @@ function TaskDetail({ task, view, today, busy, chatAvailable = false, act, onUnd
           </button>`}
         </div>
         ${chat.error && html`<p class="tasks-chat-error" role="alert">${chat.error}</p>`}
-        ${mode === "history" && html`<${TaskHistory} id=${task.id} lastUpdate=${task.lastUpdate} onUndo=${onUndo} />`}
+        ${mode === "history" && html`<${TaskHistory} id=${task.id} lastUpdate=${task.lastUpdate} onUndo=${busy ? null : onUndo} />`}
       `}
   </div>`;
 }
@@ -580,33 +586,4 @@ function TaskEditor({ task, busy, act, onCancel }) {
       <button type="submit" class="btn-primary" disabled=${busy}>${t("agent.tasks.save")}</button>
     </div>
   </form>`;
-}
-
-function TaskHistory({ id, lastUpdate, onUndo }) {
-  const [state, setState] = useState({ loading: true, error: null, history: [], undoSeq: null });
-  // Re-read whenever the task changes, so an undo shows in its history.
-  useEffect(() => {
-    let live = true;
-    getTask(id)
-      .then((out) => live && setState({ loading: false, error: null, history: out?.history ?? [], undoSeq: out?.undoSeq ?? null }))
-      .catch((err) => live && setState({ loading: false, error: errorText(err), history: [], undoSeq: null }));
-    return () => { live = false; };
-  }, [id, lastUpdate]);
-  const undoable = autoAppliedUndoSeq(state.history, state.undoSeq);
-  if (state.loading) return html`<${Loading} variant="compact" label=${t("agent.tasks.loadingHistory")} />`;
-  if (state.error) return html`<div class="debug-error">${state.error}</div>`;
-  if (state.history.length === 0) return html`<div class="tasks-history-empty">${t("agent.tasks.noHistory")}</div>`;
-  return html`<ol class="tasks-history" aria-label=${t("agent.tasks.historyAria")}>
-    ${state.history.map((event) => html`<li key=${event.seq} class="tasks-history-entry">
-      <time datetime=${event.at} class="tasks-history-at">${event.at ? new Date(event.at).toLocaleString() : ""}</time>
-      <span class="tasks-history-kind">${historyEventLabel(event)}</span>
-      ${undoable === event.seq && onUndo && html`<button type="button" class="btn-tiny tasks-history-undo" onClick=${() => onUndo(event.seq)}>${t("agent.tasks.undo")}</button>`}
-      ${historyNote(event) && html`<span class="tasks-history-note">${historyNote(event)}</span>`}
-      ${event.conversationId && html`<a
-        class="tasks-history-link"
-        href=${`/portal/agent/${encodeURIComponent(event.conversationId)}`}
-        onClick=${(e) => { e.preventDefault(); navigate(`/portal/agent/${encodeURIComponent(event.conversationId)}`); }}
-      >${t("agent.tasks.openConversation")}</a>`}
-    </li>`)}
-  </ol>`;
 }

@@ -224,6 +224,43 @@ describe("the storage section", () => {
     ]);
   });
 
+  it("keeps the last choice about the limit made while the previous one is being saved", async () => {
+    const now = withStorage();
+    const answers: (() => void)[] = [];
+    tests.library.on(
+      "PATCH",
+      "/admin/storage/policy",
+      ({ body }: { body: unknown }) =>
+        new Promise((resolve) =>
+          answers.push(() => {
+            now.value = answer({ policy: body });
+            resolve(now.value);
+          }),
+        ),
+    );
+    const saved = () =>
+      tests.library.to("PATCH", "/admin/storage/policy").map(({ body }) => body as unknown);
+    const { ui } = await tests.open("storage");
+    await ui.act("storage-limit", "change", true);
+    await ui.act("storage-limit-size", "change", "20");
+    await ui.act("storage-save-limit");
+    await ui.act("storage-limit", "change", false);
+    expect(ui.get("storage-limit").props.value).toBe(false);
+    expect(saved()).toEqual([{ maxBytes: 20_000_000_000 }]);
+    answers.shift()!();
+    await ui.settle();
+    expect(ui.get("storage-limit").props.value).toBe(false);
+    expect(saved()).toEqual([{ maxBytes: 20_000_000_000 }, { maxBytes: null }]);
+
+    await ui.act("storage-limit", "change", true);
+    answers.shift()!();
+    await ui.settle();
+    expect(ui.get("storage-limit").props.value).toBe(true);
+    expect(ui.get("storage-limit-size").props.value).toBe("20");
+    expect(ui.get("storage-save-limit").props.disabled).toBe(false);
+    expect(saved()).toHaveLength(2);
+  });
+
   it("shows what a rule removes before it is saved, then asks", async () => {
     const now = withStorage();
     tests.library.on("PATCH", "/admin/storage/retention", ({ body }: { body: unknown }) => {

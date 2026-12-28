@@ -1222,32 +1222,31 @@
           does not accept other suggestions on its own. <strong>Ignore</strong> only takes the
           suggestion out of Tasks: Brain keeps tracking the loop behind it and does not suggest it
           again. Each of these can be undone from its receipt. Accepting a suggestion is where you
-          decide whether a task is worth tracking; after that, Brain keeps it current on its own. It
-          retitles a task or rewrites its description when you did not write that text, adds to a
-          description you did write, and marks a task done or sets its deadline when a source states
-          the fact explicitly and the entailment verifier confirms the quoted text establishes it.
-          Striking a task, changing anything else you wrote or edited yourself, and a completion or
-          deadline that cannot be verified are proposed instead: the task shows the proposed change
-          and its reason, with <strong>Confirm</strong> to apply it or <strong>Keep</strong> to
-          leave the task as it is. A change Brain applied reads
-          <strong>Marked done by Omnesis</strong> or <strong>Updated by Omnesis</strong> in the
-          task's history, with its reason and an <strong>Undo</strong>; undoing it also keeps Brain
-          from making that change on its own again, and the next morning brief mentions such changes
-          in one line. When a decision model is assigned, a new title applies on its own only after
-          it is checked to still name the same task, and a note that only repeats a task's history
-          is left out of it. Proposals still waiting when Brain starts are checked again: one that
-          no longer changes anything is dropped, and one Brain would now apply on its own is
-          applied. Set <code>brain.tasks.autoApply</code> to <code>false</code> to have every change
-          proposed. Your own tasks never decay. With Brain disabled, neither the Suggested view nor
-          proposed changes appear.
+          decide whether a task is worth tracking. Brain looks for a concrete obligation and checks
+          who is responsible before suggesting it. Once you accept, Brain can clarify the wording,
+          including text you wrote, while preserving the task's intent. It protects your recent
+          edits and reopenings for a day. It skips uncertain wording changes and asks about changes
+          of intent or striking a task. It can infer completion when a verifier confirms that the
+          quoted sources establish the whole outcome. Changing or removing a deadline requires
+          explicit verified evidence. Unverified completions and deadlines still need
+          <strong>Confirm</strong> or <strong>Keep</strong>.
         </p>
         <p>
-          With a decision model assigned and <code>brain.tasks.proposeGate</code> set to
-          <code>enforce</code>, a new suggestion that resembles something you reacted to is judged
-          against what you did then: clearly like suggestions you ignored, it is withheld; clearly
-          like tasks you accepted or created, it is adopted as your task at once; otherwise it is
-          suggested as usual. <code>brain.tasks.proposeGate</code> sets what the verdict does.
-          <code>shadow</code>, the default, only records it, so
+          Expand the count on <strong>Today</strong> to see the latest 100 automatic changes today.
+          Open a task for its history, reasons, evidence and <strong>Undo</strong> on the latest
+          eligible change. Keeping the original or undoing an automatic change makes Brain more
+          cautious about similar edits in recent history. Two later confirmations of that kind of
+          change restore the usual checks. Leaving a suggestion unanswered teaches it nothing. Set
+          <code>brain.tasks.autoApply</code> to <code>false</code> to have every change proposed.
+          Your own tasks never decay. With Brain disabled, neither the Suggested view nor proposed
+          changes appear.
+        </p>
+        <p>
+          With a decision model and interest learning enabled, the default
+          <code>brain.tasks.proposeGate</code> mode, <code>filter</code>, can withhold a clear match
+          to something you asked for less of or to two or more similar suggestions you ignored
+          without a matching positive reaction. You still decide which suggestions become tasks.
+          <code>shadow</code> records the decision without acting on it, so
           <strong>Debug → Brain → Interest</strong> shows what would have happened.
           <code>enforce</code> acts on it: a withheld suggestion stays tracked and comes back when
           you undo it from its history, and an adopted one reads
@@ -2780,10 +2779,11 @@ comfortably within the promised time. An empty pass is a good outcome.</pre>
               </tr>
               <tr>
                 <td><code>tasks.proposeGate</code></td>
-                <td><code>shadow</code></td>
+                <td><code>filter</code></td>
                 <td>
                   What the verdict on a new suggestion does: <code>off</code>,
-                  <code>shadow</code> (record only) or <code>enforce</code> (withhold or adopt).
+                  <code>shadow</code> (record only), <code>filter</code> (withhold only) or
+                  <code>enforce</code> (withhold or adopt).
                 </td>
               </tr>
               <tr>

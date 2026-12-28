@@ -57,6 +57,9 @@ can pair with a QR code, including WhatsApp. On Macs with the Safari extension,
 **Sources → Add a source → Web Pages** offers Safari setup alongside browser
 extension installation and pairing. After connecting a new source from the
 catalog, **Done** returns to the page where you opened the catalog.
+When a joined Mac briefly loses contact with its library, the catalog reopens
+with the same search once the Mac reconnects. Choose the source again if you
+were partway through its setup.
 
 In **Sources**, **More connections** suggests missing connections. A paired phone
 or browser counts even when offline. The assistant suggestion appears only when

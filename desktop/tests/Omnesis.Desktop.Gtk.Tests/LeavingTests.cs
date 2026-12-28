@@ -43,6 +43,7 @@ public sealed class LeavingTests : IDisposable
         { "tile", """{"title":"Connect your phone","icon":{"symbol":"phone"}}""", "activate" },
         { "text", """{"text":"Nothing has left your library"}""", "" },
         { "table", """{"label":"Sources","columns":[{"id":"a","title":"Source"}],"rows":[{"id":"r","cells":[{"text":"Local Files"}]}]}""", "activate" },
+        { "answer", """{"blocks":[],"thinking":true}""", "link" },
         { "composer", """{"placeholder":"Ask Omnesis…","value":""}""", "change send" },
     };
 

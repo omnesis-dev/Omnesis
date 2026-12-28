@@ -48,7 +48,6 @@ struct DesktopSourcesView: View {
     @Environment(DesktopStore.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.desktopLibraryNavigator) private var navigator
-    @State private var showAdd = false
     @State private var showCollecting = false
     @State private var starting: DesktopDescriptor?
     @State private var showingSafari = false
@@ -102,9 +101,10 @@ struct DesktopSourcesView: View {
     }
 
     var body: some View {
+        @Bindable var store = store
         DesktopPage(title: "Sources") {
             if hasSources, store.api != nil, !usesLibraryOnly {
-                Button { showAdd = true } label: { Label("Add a source", systemImage: "plus") }
+                Button { store.sourceCatalog = DesktopSourceCatalogSelection() } label: { Label("Add a source", systemImage: "plus") }
                     .buttonStyle(DesktopButtonStyle(primary: true))
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .accessibilityLabel("Add a source").accessibilityIdentifier("add-source")
@@ -112,7 +112,9 @@ struct DesktopSourcesView: View {
         } content: {
             content
         }
-        .desktopPage(isPresented: $showAdd) { DesktopAddSourcePage(health: health, live: live).environment(store) }
+        .desktopPage(item: $store.sourceCatalog) { selection in
+            DesktopAddSourcePage(selection: selection, health: health, live: live).environment(store)
+        }
         .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
         .desktopPage(isPresented: $showingSafari) {
             DesktopSafariCaptureGuide(capture: store.safariCapture) { showingSafari = false }
@@ -175,7 +177,6 @@ struct DesktopSourcesView: View {
             if navigator?.path.isEmpty == false { navigator?.path.removeAll() }
             opened = nil
             repairing = nil
-            showAdd = false
             starting = nil
             browsingRecent = nil
             importing = nil
@@ -505,12 +506,15 @@ struct DesktopSourcesView: View {
                 message: "Connect your mail, messages, notes and files. Your originals stay where they are."
             ) {
                 if store.api != nil {
-                    Button("Add a source") { showAdd = true }.buttonStyle(DesktopButtonStyle(primary: true))
+                    Button("Add a source") { store.sourceCatalog = DesktopSourceCatalogSelection() }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
                         .accessibilityIdentifier("add-source-empty")
                 }
             }
             let popular = DesktopAddSourceCatalog.suggestions(store.descriptors)
-            if !popular.isEmpty, store.api != nil {
+            if store.findingSources, store.api != nil {
+                DesktopFindingSources().accessibilityIdentifier("sources-finding")
+            } else if !popular.isEmpty, store.api != nil {
                 DesktopSection(title: "Pick one to start") {
                     DesktopTileGrid {
                         ForEach(popular) { descriptor in

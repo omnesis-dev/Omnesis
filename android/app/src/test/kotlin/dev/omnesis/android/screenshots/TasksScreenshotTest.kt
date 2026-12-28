@@ -14,6 +14,7 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.dto.TaskActorDto
+import dev.omnesis.android.transport.dto.AutomaticTaskChangeDto
 import dev.omnesis.android.transport.dto.TaskCountsDto
 import dev.omnesis.android.transport.dto.TaskDetailDto
 import dev.omnesis.android.transport.dto.TaskDocumentDto
@@ -157,6 +158,20 @@ class TasksScreenshotTest {
             suggested = 2, proposals = 1, carried = 1,
         ),
     )
+
+    @Test fun tasks_changes_light() = changes(false)
+    @Test fun tasks_changes_dark() = changes(true)
+
+    private fun changes(dark: Boolean) = capture("tasks_changes_" + if (dark) "dark" else "light", dark) {
+        val event = TaskEventDto(seq = 19, kind = "auto_applied", change = "edit", surface = "brain")
+        Screen(
+            todayState.copy(
+                automaticChanges = listOf(AutomaticTaskChangeDto(planned.id, planned.title, event)),
+                automaticChangeCount = 1,
+            ),
+            experimental = true,
+        )
+    }
 
     @Test
     fun tasks_agent_missing_dark() = capture("tasks_agent_missing_dark", dark = true) {
