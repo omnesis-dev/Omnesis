@@ -416,12 +416,17 @@ prepare_android_device() {
     >/dev/null 2>&1 || true
 }
 
-# Runs the journeys of one phase, `stable` or `pictures`, as Gradle's connected
-# tests, keeping their artifacts under the name in $2.
+# Runs the journeys of one phase, `stable`, `photos` or `pictures`, as Gradle's
+# connected tests, keeping their artifacts under the name in $2.
 PICTURE_JOURNEYS=PictureJourneyTest
+# These switch Image Understanding on, which only an experimental gateway has.
+PHOTO_JOURNEYS=(ChosenPhotosJourneyTest PhotoCopiesJourneyTest)
 run_android() {
   local phase="$1" name="$2"
   local package=dev.omnesis.android.journeys
+  local photo_journeys
+  photo_journeys="$(printf "$package.%s," "${PHOTO_JOURNEYS[@]}")"
+  photo_journeys="${photo_journeys%,}"
   command -v adb >/dev/null || { echo "adb is not on PATH." >&2; return 1; }
   bounded 120 adb wait-for-device
   if [[ "$(bounded 30 adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then
@@ -437,6 +442,7 @@ run_android() {
 
   local filter="${OMNESIS_JOURNEY_ONLY:+$package.$OMNESIS_JOURNEY_ONLY}"
   [[ "$phase" == pictures ]] && filter="${filter:-$package.$PICTURE_JOURNEYS}"
+  [[ "$phase" == photos ]] && filter="${filter:-$photo_journeys}"
   local attempt=0 status=0
   while :; do
     attempt=$((attempt + 1))
@@ -456,7 +462,7 @@ run_android() {
     if [[ -n "$filter" ]]; then
       args+=(-Pandroid.testInstrumentationRunnerArguments.class="$filter")
     else
-      args+=(-Pandroid.testInstrumentationRunnerArguments.notClass="$package.$PICTURE_JOURNEYS")
+      args+=(-Pandroid.testInstrumentationRunnerArguments.notClass="$package.$PICTURE_JOURNEYS,$photo_journeys")
     fi
     if [[ -n "$STAGE" ]]; then
       args+=(
@@ -521,12 +527,14 @@ run_android() {
   # when every journey ran and passed in some attempt.
   if [[ -z "${OMNESIS_JOURNEY_ONLY:-}" ]]; then
     python3 - "$ARTIFACTS/test-results/$name" "$ROOT/android/app/src/androidTest/kotlin/dev/omnesis/android/journeys" \
-      "$phase" "$PICTURE_JOURNEYS.kt" <<'PY' || return 1
+      "$phase" "$PICTURE_JOURNEYS" "${PHOTO_JOURNEYS[@]}" <<'PY' || return 1
 import pathlib, re, sys
 import xml.etree.ElementTree as ElementTree
 results, sources = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-phase, pictures = sys.argv[3:]
-selected = [source for source in sources.glob("*.kt") if (source.name == pictures) == (phase == "pictures")]
+phase, pictures, *photos = sys.argv[3:]
+def phase_of(source):
+    return "pictures" if source.stem == pictures else "photos" if source.stem in photos else "stable"
+selected = [source for source in sources.glob("*.kt") if phase_of(source) == phase]
 declared = {name for source in selected for name in re.findall(r"@Test\s+fun\s+(\w+)\s*\(", source.read_text())}
 passed, skipped = set(), set()
 for report in results.rglob("TEST-*.xml"):
@@ -694,9 +702,22 @@ if [[ "$PLATFORM" == android ]]; then
   "gateway": { "snapshotAbsence": { "minObservations": 1, "minAge": "1ms", "deletionGrace": "1ms" } }
 }
 JSON
-  start_gateway
-  wait_for_corpus
-  run_android stable stable
+  photos_only=false
+  for journey in "${PHOTO_JOURNEYS[@]}"; do
+    [[ "$only" == "$journey"* ]] && photos_only=true
+  done
+  if [[ "$photos_only" == false ]]; then
+    start_gateway
+    wait_for_corpus
+    run_android stable stable
+  fi
+  if [[ "$photos_only" == true || -z "$only" ]]; then
+    # The same gateway and corpus, started again as an experimental one.
+    "$ROOT/scripts/synth-gateway.sh" stop >/dev/null 2>&1 || true
+    OMNESIS_EXPERIMENTAL=1 start_gateway
+    wait_for_corpus
+    run_android photos photos
+  fi
   [[ -n "$only" ]] || run_picture_journeys android_pictures
   exit
 fi

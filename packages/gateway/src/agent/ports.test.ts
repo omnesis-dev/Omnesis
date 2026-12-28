@@ -70,7 +70,8 @@ let db: Db;
 beforeEach(() => {
   tmpDir = mkdtempSync(join(tmpdir(), "omnesis-ports-test-"));
   db = createFreshTestDatabase(join(tmpDir, "test.db"));
-  for (const id of ["brain", "tasks", "watches"] as const) setLabFlag(db, id, true);
+  for (const id of ["brain", "tasks", "watches", "imageUnderstanding"] as const)
+    setLabFlag(db, id, true);
 });
 
 afterEach(() => {

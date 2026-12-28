@@ -116,7 +116,7 @@ struct DocumentIconGallery: View {
             DocumentIcon(
                 documentId: id,
                 sourceId: PreviewMocks.sourceGmail.id,
-                store: AppStore.preview(),
+                store: AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding),
                 size: size,
                 pictureSize: picture
             )
@@ -130,7 +130,7 @@ struct DocumentIconGallery: View {
 @available(iOS 17.0, *)
 #Preview("Document icons — picture, failed, none") {
     DocumentIconGallery()
-        .environment(AppStore.preview())
+        .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding))
         .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
 }
 #endif

@@ -42,8 +42,10 @@ class PhotoCopyUploader(
     private val library: suspend () -> List<PhotoAssetRef>,
     private val encode: suspend (PhotoAssetRef) -> SmallCopy?,
     private val documents: DocumentsClient,
-    /** The gateway's `imageSearch` status, or null when it takes no copies. */
+    /** Asks the gateway for its `imageSearch` status: null when it takes no copies, as while Image Understanding is off. */
     private val imageSearch: suspend () -> ImageSearchStatus?,
+    /** Whether Image Understanding was on when the gateway was last asked, so a run ends once it is seen to go off. */
+    private val imageUnderstanding: () -> Boolean,
     private val hasPermission: () -> Boolean,
     private val onUnmeteredNetwork: () -> Boolean,
     private val accessGeneration: () -> Long,
@@ -79,6 +81,15 @@ class PhotoCopyUploader(
         return outcome
     }
 
+    /** Whether the gateway takes small copies now; false when it cannot be asked. */
+    suspend fun offered(): Boolean = try {
+        imageSearch() != null
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    }
+
     /**
      * Delete the copies from the gateway if the user asked for that. Returns
      * false when it could not be done now: the request stays, to be tried again.
@@ -111,6 +122,10 @@ class PhotoCopyUploader(
 
     private val allowed: Boolean
         get() = settings.photosEnabled && settings.copiesEnabled && hasPermission()
+
+    /** [allowed], and still offered as far as this run has seen. */
+    private val goesOn: Boolean
+        get() = allowed && imageUnderstanding()
 
     private suspend fun send(synced: PhotosSynced, backlog: Boolean): Outcome {
         if (!allowed) return Outcome(0, "small copies are off")
@@ -153,8 +168,8 @@ class PhotoCopyUploader(
                 if (!backlog) return Outcome(sent, "older photos wait for the next full run")
             }
             if (sent >= RUN_LIMIT || Duration.between(started, clock()) >= RUN_BUDGET) return Outcome(sent, "the rest waits for the next run")
-            // The switch, or Android's grant, can change while a run is under way.
-            if (!allowed) return Outcome(sent, "small copies are off")
+            // The switch, Android's grant and what the gateway offers can change while a run is under way.
+            if (!goesOn) return Outcome(sent, "small copies are off")
 
             val copy = encode(asset)
             if (copy == null) {
@@ -250,11 +265,11 @@ class PhotoCopyUploader(
     /** Waits [duration] out, unless the setting goes off meanwhile. */
     private suspend fun waitWhileAllowed(duration: Duration): Boolean {
         var left = duration.toMillis()
-        while (left > 0 && allowed) {
+        while (left > 0 && goesOn) {
             delay(minOf(left, 1_000))
             left -= 1_000
         }
-        return allowed
+        return goesOn
     }
 
     companion object {

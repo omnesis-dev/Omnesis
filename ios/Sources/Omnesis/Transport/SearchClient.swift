@@ -1475,7 +1475,7 @@ public struct StatusSnapshot: Decodable, Sendable {
     /// gateway that omits the field reads as `false`, so the experimental UI
     /// stays hidden rather than crashing the decode.
     public let experimental: Bool
-    public let lab: LabFlags?
+    public var lab: LabFlags?
     public let labAvailable: Bool
     /// Whether the gateway runs in developer mode (`OMNESIS_DEV_MODE`). Separate
     /// from experimental; gates the developer-annotation capture affordance

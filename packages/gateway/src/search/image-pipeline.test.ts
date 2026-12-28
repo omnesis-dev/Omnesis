@@ -66,7 +66,7 @@ describe("SearchPipeline image lane", () => {
       ids.filter((id) => packed.split("\n").includes(id)).length,
   });
   const pipeline = (search?: Search, searchConfig: SearchConfig = {}) => {
-    const p = new SearchPipeline({ indexDb: db, searchConfig });
+    const p = new SearchPipeline({ indexDb: db, searchConfig, imageUnderstanding: () => true });
     if (search) p.setImageSearch({ search });
     return p;
   };
@@ -152,9 +152,10 @@ describe("SearchPipeline image lane", () => {
       photo("quiet", indexedRelevance({ lowSignal: true })),
       photo("described", indexedRelevance({})),
     ]);
-    const semantic = (search?: Search) => {
+    const semantic = (search?: Search, on = true) => {
       const p = new SearchPipeline({
         indexDb: db,
+        imageUnderstanding: () => on,
         embedder: { embedQuery: async () => vector } as unknown as Embedder,
         usearchRead: {
           maybeRefresh: () => {},
@@ -170,6 +171,14 @@ describe("SearchPipeline image lane", () => {
       return p;
     };
     const withoutPictures = semantic();
+    // With Image Understanding off the mark makes no difference.
+    const off = (await semantic(undefined, false).search({ text: "umbrella" })).results;
+    const [marked, plain] = ["quiet", "described"].map((id) =>
+      off.find((r) => r.documentId === id),
+    );
+    expect(marked?.relevanceScore).toBeUndefined();
+    expect(marked?.scoreBreakdown?.relevanceBoost).toBe(plain?.scoreBreakdown?.relevanceBoost);
+    expect(marked?.scoreBreakdown?.vectorRank).toBeDefined();
     const words = async (text: string, search = semantic(found("quiet"))) =>
       (await search.search({ text })).results.filter((r) => r.sourceId === PHOTOS);
     expect((await words("umbrella", withoutPictures)).map((r) => r.documentId)).not.toContain(
@@ -211,6 +220,7 @@ describe("SearchPipeline image lane", () => {
     ]);
     const p = new SearchPipeline({
       indexDb: db,
+      imageUnderstanding: () => true,
       embedder: { embedQuery: async () => vector(0) } as unknown as Embedder,
       usearchRead: {
         maybeRefresh: () => {},

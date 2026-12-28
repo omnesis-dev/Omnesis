@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "../db.js";
 import { AnalyticsDb } from "../analytics-db.js";
 import { setDocumentCaption } from "../data/document-captions.js";
+import { setLabFlag } from "../lab/store.js";
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
 import {
   createExternalAnswerTools,
@@ -25,6 +26,8 @@ describe("external Answer context", () => {
   beforeEach(async () => {
     directory = mkdtempSync(join(tmpdir(), "omnesis-answer-scopes-"));
     db = createDatabase(join(directory, "corpus.db"));
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "imageUnderstanding", true);
     analytics = new AnalyticsDb(join(directory, "analytics.db"));
     await analytics.open();
     db.exec(
@@ -56,6 +59,7 @@ describe("external Answer context", () => {
     }
   });
   afterEach(async () => {
+    vi.unstubAllEnvs();
     await analytics.close();
     db.close();
     rmSync(directory, { recursive: true, force: true });

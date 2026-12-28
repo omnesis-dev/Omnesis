@@ -5,6 +5,18 @@ import { RESYNC_CONTENT_NOTES, RESYNC_CONTENTS, isResyncContent } from "@omnesis
 import type { ResyncContent, ResyncContentNote, ResyncContentSupport } from "@omnesis/types";
 
 /**
+ * Whether a source keeps small copies of its pictures: always for one that
+ * makes preview images, and only with the Image Understanding experiment on
+ * for one that keeps copies of the pictures it finds.
+ */
+export function keepsPictureCopies(
+  source: { documentPreviews?: unknown; pictureCopies?: unknown },
+  imageUnderstanding: boolean,
+): boolean {
+  return source.documentPreviews === true || (imageUnderstanding && source.pictureCopies === true);
+}
+
+/**
  * What a source's resync can be limited to.
  *
  * A content the source declares under `contentPasses` is read alone. One it
@@ -15,13 +27,14 @@ import type { ResyncContent, ResyncContentNote, ResyncContentSupport } from "@om
 export function resyncContentsOf(source: {
   contentPasses?: readonly { content: ResyncContent; note?: ResyncContentNote }[];
   documentPreviews?: unknown;
+  pictureCopies?: unknown;
   readsAttachments?: unknown;
 }): ResyncContentSupport[] {
   return RESYNC_CONTENTS.flatMap((content): ResyncContentSupport[] => {
     const own = source.contentPasses?.find((pass) => pass.content === content);
     if (own) return [{ ...own, narrow: true }];
     const comesAcross =
-      content === "pictures" ? source.documentPreviews === true : source.readsAttachments === true;
+      content === "pictures" ? keepsPictureCopies(source, true) : source.readsAttachments === true;
     return comesAcross ? [{ content, narrow: false, note: "whole-source" }] : [];
   });
 }

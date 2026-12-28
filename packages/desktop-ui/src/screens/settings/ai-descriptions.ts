@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { Screen } from "../../app/navigator.js";
-import { isAbort, LibraryRefusal, query } from "../../library/api.js";
+import { query } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { CHARGES } from "./ai-images.js";
@@ -69,13 +69,12 @@ export class ImageDescriptions extends Model {
   readonly #app: App;
   readonly #work = this.adopt(new Work());
   #state: State | undefined;
-  /** The library is of a version without image descriptions. */
-  #missing = false;
   #reads = 0;
 
   constructor(app: App) {
     super();
     this.#app = app;
+    this.own(app.library.followImageUnderstanding(() => void this.load()));
     this.every(
       1000,
       paced(
@@ -91,17 +90,18 @@ export class ImageDescriptions extends Model {
   }
 
   async load(): Promise<void> {
-    if (this.#missing) return;
     const read = ++this.#reads;
+    if (!this.#app.library.imageUnderstanding) {
+      this.#state = undefined;
+      return;
+    }
     try {
       const state = await this.#app.library.api.json("GET", "/admin/image-captions", imageCaptions);
       if (this.disposed || read !== this.#reads) return;
       this.#state = state;
       this.changed();
-    } catch (error) {
-      if (isAbort(error)) return;
+    } catch {
       // What was read before stays, and the next read follows on its own.
-      this.#missing = error instanceof LibraryRefusal && error.status === 404;
     }
   }
 

@@ -34,7 +34,7 @@ export default defineSource<WhatsAppSyncCursor>({
   unitName: "messages",
   catalogRank: 30,
   readsAttachments: true,
-  documentPreviews: true,
+  pictureCopies: true,
   contentPasses: [
     { content: "pictures", note: "may-miss-expired" },
     { content: "pdfs", note: "may-miss-expired" },

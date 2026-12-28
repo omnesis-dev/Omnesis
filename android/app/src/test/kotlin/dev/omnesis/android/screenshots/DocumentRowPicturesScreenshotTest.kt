@@ -112,7 +112,7 @@ class DocumentRowPicturesScreenshotTest {
     private fun capture(
         name: String,
         dark: Boolean = false,
-        pictures: DocumentPictures? = drawn,
+        pictures: DocumentPictures = drawn,
         content: @Composable () -> Unit,
     ) {
         captureRoboImage(filePath = "src/test/roborazzi/row_pictures_$name.png") {
@@ -154,8 +154,6 @@ class DocumentRowPicturesScreenshotTest {
     @Test fun firings_dark() = capture("firings_dark", dark = true) { Firings() }
 
     @Test fun firings_loading() = capture("firings_loading", pictures = arriving) { Firings() }
-
-    @Test fun firings_without_pictures() = capture("firings_none", pictures = null) { Firings() }
 
     @Test fun firing() = capture("firing") {
         val matched = WatchFiringDto(

@@ -17,6 +17,7 @@ import androidx.test.uiautomator.UiObject2
 import java.util.regex.Pattern
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -28,8 +29,15 @@ class ChosenPhotosJourneyTest : JourneyTest() {
     private val photos = PhonePhotos(device)
     private val allowEveryPhoto = By.res(Pattern.compile(".*:id/allow(_always)?_radio_button"))
 
+    /** A photo older than the last one read is found again only where small copies are offered. */
+    @Before
+    fun turnImageUnderstandingOn() = gateway.setImageUnderstanding(true)
+
     @After
-    fun leaveThePhoneAsItWas() = photos.deleteAll()
+    fun leaveThePhoneAndTheGatewayAsTheyWere() {
+        gateway.setImageUnderstanding(false)
+        photos.deleteAll()
+    }
 
     /**
      * Choose only the newest of three photos while turning Photos on → the app says it sees the

@@ -179,7 +179,7 @@ export function offerContentPass(
        state = 'offered', cursor = NULL, cursor_device_id = NULL, whole = 0,
        requested_at = NULL, updated_at = excluded.updated_at,
        seen = 0, added = 0, failed = 0, reason = NULL
-     WHERE source_content_passes.state NOT IN ('waiting', 'running')
+     WHERE source_content_passes.state != 'waiting'
         OR source_content_passes.whole = 0`,
   );
   db.transaction(() => {

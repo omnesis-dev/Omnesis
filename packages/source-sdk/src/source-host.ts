@@ -195,18 +195,21 @@ export interface SourceHost extends ProviderHost {
   readonly previews?: SourcePreviewSink;
 
   /**
-   * Makes the small copy of a picture. Present with {@link previews}, for a
-   * source that offers its own; one that has the bytes in hand while it syncs
+   * Makes the small copy of a picture. Present with {@link previews} while the
+   * Image Understanding experiment is on, for a source that offers its own;
+   * without it such a source makes what it can by itself. One that has the bytes in hand while it syncs
    * uses {@link pictures}, which does this and the rest.
    */
   readonly renderPicture?: PictureRenderFn;
 
   /**
    * Where a source hands over the pictures attached to its items. Present
-   * only for a source that declares `documentPreviews`; without it a source
+   * only for a source that declares `pictureCopies` (or `documentPreviews`),
+   * once the Image Understanding experiment has been on; without it a source
    * makes no small copy and no document for a picture that held no text.
-   * Once the owner switches that setting off it keeps nothing new, and only
-   * the pictures that have such a document already go on having it.
+   * Once the owner switches the experiment or the source's setting off it keeps
+   * nothing new, and only the pictures that have such a document already go on
+   * having it.
    */
   readonly pictures?: SourcePictures;
 }

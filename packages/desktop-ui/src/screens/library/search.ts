@@ -97,6 +97,12 @@ export class SearchScreen extends Screen {
     this.#query = query;
     this.#pictures = this.adopt(new Pictures(app));
     this.own(app.library.subscribe(() => this.changed()));
+    // The library finds pictures, or stops finding them, by what they show.
+    this.own(
+      app.library.followImageUnderstanding(() => {
+        if (this.#shown || this.#searching) void this.#search();
+      }),
+    );
     this.own(() => this.#searching?.abort());
     this.every(READINESS_MS, () => this.#checkReadiness());
     if (query.trim()) void this.#search();
@@ -519,6 +525,7 @@ export class SearchScreen extends Screen {
 
   /** Pictures the top of the list leaves out, and the way to see only those. */
   #pictureMatches({ answer, imagesOnly }: Shown): Children {
+    if (!this.#app.library.imageUnderstanding) return null;
     const count = answer.imageMatches ?? 0;
     const top = answer.results.slice(0, TOP).filter((result) => result.imageMatch).length;
     if (!imagesOnly && count <= top) return null;
@@ -552,7 +559,9 @@ export class SearchScreen extends Screen {
   #result(result: SearchAnswer["results"][number], query: string): UiNode {
     const { name, icon } = sourceIdentity(this.#app, result.sourceId);
     const { preview } = result;
-    const snippet = repeatsTitle(result) ? [] : snippetSpans(result.chunkText ?? "", query);
+    const understands = this.#app.library.imageUnderstanding;
+    const snippet =
+      understands && repeatsTitle(result) ? [] : snippetSpans(result.chunkText ?? "", query);
     const scores = this.#diagnostics ? scoreLine(result.scoreBreakdown) : "";
     const date = friendlyDate(this.#app.formats, result.sourceCreatedAt);
     const subtitle: Span[] = [
@@ -566,9 +575,21 @@ export class SearchScreen extends Screen {
       subtitleSpans: subtitle,
       maxLines: scores ? 5 : 4,
       icon,
-      ...(result.imageMatch ? { badge: "Matched by image" } : {}),
+      ...(understands && result.imageMatch ? { badge: "Matched by image" } : {}),
       onActivate: () => openDocument(this.#app, result.documentId, result),
-      trailing: this.#pictures.thumbnail(preview, result.title, result.imageMatch ? 84 : 64),
+      trailing: understands
+        ? this.#pictures.thumbnail(preview, result.title, result.imageMatch ? 84 : 64)
+        : preview &&
+          !this.#pictures.failed(preview) &&
+          ui.image({
+            asset: this.#pictures.asset(preview),
+            description: `Preview of ${result.title || "this item"}`,
+            ...(preview.width && preview.height
+              ? { aspectRatio: preview.width / preview.height }
+              : {}),
+            maxHeight: 64,
+            rounded: true,
+          }),
     });
   }
 

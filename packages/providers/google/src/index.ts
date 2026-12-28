@@ -172,7 +172,7 @@ export default defineProvider<GoogleContext>({
       unitName: "emails",
       catalogRank: 10,
       readsAttachments: true,
-      documentPreviews: true,
+      pictureCopies: true,
       contentPasses: [{ content: "pictures", note: "may-miss-inline" }, { content: "pdfs" }],
       urlPatterns: [{ regex: "mail\\.google\\.com/mail/.*#[^/]*/([a-f0-9]+)$" }],
       // Gmail's web app — already ingested here, so the browser-capture
@@ -332,7 +332,7 @@ export default defineProvider<GoogleContext>({
       unitName: "files",
       catalogRank: 70,
       readsAttachments: true,
-      documentPreviews: true,
+      pictureCopies: true,
       contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [
         { regex: "docs\\.google\\.com/(?:document|spreadsheets|presentation)/d/([^/]+)" },

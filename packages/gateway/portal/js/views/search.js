@@ -21,6 +21,7 @@ import { Loading } from "../components/loading.js";
 import { ResultCard } from "../components/result-card.js";
 import { ImageMatchBar } from "../components/image-match-bar.js";
 import { FacetPanel } from "../components/facets.js";
+import { useImageUnderstanding } from "../lib/image-understanding.js";
 import { PipelineDebug } from "../components/pipeline-debug.js";
 import { IndexerWarmingCard } from "../components/indexer-warming-card.js";
 import { STORAGE_PREFIXES } from "../lib/storage.js";
@@ -86,7 +87,7 @@ function syncQueryToUrl(text, imagesOnly = false) {
 /**
  * The search page. `initialQuery` comes from the URL (`/portal/search?q=…`),
  * so a link can open the page on a search, and `initialImagesOnly` from its
- * `images=1`, which keeps only picture matches; each completed search is written
+ * `images=1`, which keeps only picture matches while Image Understanding is on; each completed search is written
  * back to the URL, which then always names what the page shows.
  */
 export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}) {
@@ -122,6 +123,9 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
   // a failed load leaves the page without chips.
   const [chipInputs, setChipInputs] = useState(null);
   const [searchesImages, setSearchesImages] = useState(false);
+  const pictures = useImageUnderstanding();
+  // What the address asks for: null until the gateway says whether it can.
+  const initialPictures = initialImagesOnly ? pictures : false;
   const inputRef = useRef(null);
 
   // The unmount snapshot reads the latest committed search state.
@@ -251,11 +255,19 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
   // arrival and when a link changes it while the page is open.
   useEffect(() => {
     const shown = stateRef.current;
-    if (!initialQuery) return;
-    if (initialQuery === shown.response?.query?.original && initialImagesOnly === shown.imagesOnly) return;
+    if (!initialQuery || initialPictures === null) return;
+    if (initialQuery === shown.response?.query?.original && initialPictures === shown.imagesOnly) return;
     setQuery(initialQuery);
-    doSearch(initialQuery, shown.verbose, initialImagesOnly);
-  }, [initialQuery, initialImagesOnly]);
+    doSearch(initialQuery, shown.verbose, initialPictures);
+  }, [initialQuery, initialPictures]);
+
+  // Results kept from while Image Understanding was on are searched again
+  // once it is off, since pictures may have found some of them.
+  useEffect(() => {
+    const { response: kept, imagesOnly: keptPictures, verbose: v } = stateRef.current;
+    const text = kept?.query?.original;
+    if (pictures === false && text && (keptPictures || kept.imageMatches !== undefined)) doSearch(text, v);
+  }, [pictures]);
 
   // Diagnostic context is never cached. A capability change or a newer search
   // invalidates the in-flight response before it can attach to another query.
@@ -404,7 +416,7 @@ export function SearchView({ initialQuery = "", initialImagesOnly = false } = {}
 
       ${loading && html`<${Loading} label=${null} />`}
 
-      ${!loading && !error && hasSearched && html`<${ImageMatchBar}
+      ${pictures && !loading && !error && hasSearched && html`<${ImageMatchBar}
         response=${response}
         imagesOnly=${imagesOnly}
         onChange=${(next) => { setQuery(completedQuery ?? query); doSearch(completedQuery ?? query, verbose, next); }}

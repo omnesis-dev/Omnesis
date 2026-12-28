@@ -40,6 +40,7 @@ function start(options: Partial<ShareDeps> = {}) {
     remove: async (ids) => {
       for (const key of ids) docs.delete(key);
     },
+    imageUnderstanding: () => true,
     ...options,
   });
 }

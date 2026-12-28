@@ -124,6 +124,7 @@ describe("one watch", () => {
   });
 
   it("shows the pictures of what it found", async () => {
+    library.imageUnderstanding = true;
     const found = (id: string): object => ({ id, title: `Photo ${id}`, sourceId: "mail:two" });
     library.pictures({ d1: {}, d2: {} });
     library.on("GET", `${PATH}/firings`, {
@@ -144,6 +145,18 @@ describe("one watch", () => {
       false,
     ]);
   });
+
+  it.each([false, undefined])(
+    "shows no picture of what it found without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      library.pictures({ d1: {} });
+      await open("w1");
+      expect(ui.text()).toContain("New timetable");
+      expect(ui.all().filter(({ kind }) => kind === "image")).toEqual([]);
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
 
   it("leaves its page once removed, and offers no other way to stop it than a pause", async () => {
     library.on("DELETE", PATH, {});

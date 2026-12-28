@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { DocumentPreview, PreviewThumbnail, previewSrc } from "./document-preview.js";
+// @ts-expect-error — portal modules are plain JS without sibling declarations.
+import { resetImageUnderstanding, setImageUnderstanding } from "../lib/image-understanding.js";
 
 const PREVIEW = {
   url: "/documents/1b2c3d4e-0000-4000-8000-000000000001/preview",
@@ -47,6 +49,7 @@ describe("rendered", () => {
     else globalThis.document = originalDocument;
     if (originalWindow === undefined) delete (globalThis as { window?: unknown }).window;
     else globalThis.window = originalWindow;
+    resetImageUnderstanding();
     vi.clearAllMocks();
   });
 
@@ -54,18 +57,27 @@ describe("rendered", () => {
     act(() => render(h(DocumentPreview, { preview: PREVIEW, title: "Invented page" }), host));
     const img = host.querySelector("img.doc-preview-image");
     expect(img?.getAttribute("src")).toBe(PREVIEW.url);
-    // 1280 x 800, no taller than 480.
-    expect(img?.getAttribute("width")).toBe("768");
-    expect(img?.getAttribute("height")).toBe("480");
+    expect(img?.getAttribute("width")).toBe("1280");
+    expect(img?.getAttribute("height")).toBe("800");
     expect(img?.getAttribute("alt")).toBe("Preview of Invented page");
-    expect(host.querySelector(".doc-preview-caption")?.textContent).toMatch(/^Small copy from /);
+    expect(host.querySelector(".doc-preview-caption")?.textContent).toMatch(/^Preview captured /);
   });
 
-  test("a thumbnail shows a page from its top, and a photo around its middle", () => {
-    for (const [documentType, page] of [["webpage", true], ["photo", false]] as const) {
-      act(() => render(h(PreviewThumbnail, { preview: PREVIEW, documentType }), host));
-      expect(host.querySelector("img")?.classList.contains("preview-thumb-page")).toBe(page);
-    }
+  test("with Image Understanding on, the size given is the size shown: 1280 x 800, no taller than 480", () => {
+    setImageUnderstanding(true);
+    act(() => render(h(DocumentPreview, { preview: PREVIEW, title: "Invented page" }), host));
+    const img = host.querySelector("img.doc-preview-image");
+    expect([img?.getAttribute("width"), img?.getAttribute("height")]).toEqual(["768", "480"]);
+  });
+
+  test("a thumbnail shows a page from its top, and with Image Understanding on a photo around its middle", () => {
+    const classes = (documentType: string) => {
+      act(() => render(h(PreviewThumbnail, { preview: PREVIEW, documentType, className: "example" }), host));
+      return host.querySelector("img")?.getAttribute("class");
+    };
+    expect(["webpage", "photo"].map(classes)).toEqual(["preview-thumb example", "preview-thumb example"]);
+    act(() => setImageUnderstanding(true));
+    expect(["webpage", "photo"].map(classes)).toEqual(["preview-thumb example", "preview-thumb preview-thumb-photo example"]);
   });
 
   test("no preview renders nothing", () => {

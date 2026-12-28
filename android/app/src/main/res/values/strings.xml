@@ -1979,15 +1979,6 @@
     <string name="older_pictures_one_go">This source is read in one go and can’t be stopped.</string>
     <string name="resync_read_again">What to read again</string>
     <string name="resync_everything">Everything</string>
-    <string name="resync_delete_confirm">Delete and resync</string>
-    <string name="resync_in_place">In place</string>
-    <string name="resync_from_scratch">From scratch</string>
-    <string name="resync_in_place_body">Reads %1$s again and updates what is already here. Your records keep their place, anything you deleted stays deleted, and search keeps working meanwhile.</string>
-    <string name="resync_from_scratch_body">Deletes everything indexed from %1$s, then imports it again. Search for this source is empty until it finishes, and items you had deleted one by one come back.</string>
-    <string name="resync_brain_note">What the Brain built from %1$s will point at records that no longer exist.</string>
-    <string name="resync_footnote">In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that.</string>
-    <string name="resync_wipe_title">Resync this source?</string>
-    <string name="resync_wipe_body">All ingested documents for this source will be deleted and re-fetched from scratch. Large sources can take a while.</string>
     <string name="content_pass_running">%1$s checked, %2$s added</string>
     <string name="content_pass_stop">Stop “%1$s” for %2$s</string>
     <string name="content_pass_again">Try “%1$s” again for %2$s</string>

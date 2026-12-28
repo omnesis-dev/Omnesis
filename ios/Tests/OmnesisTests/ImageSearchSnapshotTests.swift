@@ -134,7 +134,10 @@ extension PreviewSnapshotTests {
 
     func testSearchMatchedByImage() {
         PreviewMocks.primeDocumentPreviewImages()
-        let store = AppStore.preview(sourceLabelByType: ["photos": "Photos"])
+        let store = AppStore.preview(
+            statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding,
+            sourceLabelByType: ["photos": "Photos"]
+        )
         let items = PreviewMocks.searchResultsMatchedByImage
         let view = NavigationStack {
             ScrollView {
@@ -183,7 +186,10 @@ extension PreviewSnapshotTests {
         XCTAssertEqual(DocumentPreviewSubject(documentType: nil), .picture)
         PreviewMocks.primeDocumentPreviewImages()
         let view = NavigationStack { DocumentDetailView(previewDocument: PreviewMocks.photoDocumentDetail) }
-            .environment(AppStore.preview(sourceLabelByType: ["photos": "Photos"]))
+            .environment(AppStore.preview(
+                statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding,
+                sourceLabelByType: ["photos": "Photos"]
+            ))
             .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
         snapshot(view, name: "image-photo-document")
     }
@@ -193,7 +199,7 @@ extension PreviewSnapshotTests {
         let view = CitationsDrawer(trailAnnotations: PreviewMocks.citedPhotoAnnotations, isOpen: .constant(true))
             .environment(\.documentPictures, PreviewMocks.citedPhotoPictures)
             .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
-            .environment(AppStore.preview())
+            .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding))
         snapshot(view, name: "image-ask-sources")
     }
 
@@ -206,7 +212,7 @@ extension PreviewSnapshotTests {
         ] {
             snapshot(
                 ModelPickerSheet(cap: cap, overview: overview, imageSearch: status, currentlyConfigured: state != "no-model")
-                    .environment(AppStore.preview()),
+                    .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)),
                 name: "image-model-page-\(state)"
             )
         }
@@ -217,7 +223,7 @@ extension PreviewSnapshotTests {
                     .navigationTitle("Models")
                     .navigationBarTitleDisplayMode(.inline)
             }
-            .environment(AppStore.preview()),
+            .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)),
             name: "image-models-list"
         )
         snapshot(

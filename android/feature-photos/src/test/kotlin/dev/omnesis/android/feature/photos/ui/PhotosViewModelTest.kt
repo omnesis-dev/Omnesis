@@ -182,7 +182,8 @@ class PhotosViewModelTest {
         )
     }
 
-    private class Sessions(status: ImageSearchStatus?) : PhotosSessionProvider {
+    private class Sessions(status: ImageSearchStatus?, on: Boolean = true) : PhotosSessionProvider {
+        override val imageUnderstanding = MutableStateFlow(on)
         val status = MutableStateFlow(status)
         override val imageSearch: Flow<ImageSearchStatus?> = this.status
         override fun coordinator(): PhotosSyncCoordinator? = null
@@ -197,6 +198,25 @@ class PhotosViewModelTest {
         assertEquals(null, vm.state.value.imageSearch)
         sessions.status.value = ImageSearchStatus("ready", embedded = 4)
         assertEquals(4, vm.state.value.imageSearch?.embedded)
+    }
+
+    @Test
+    fun with_image_understanding_off_what_this_phone_stored_about_copies_is_kept_and_not_shown() {
+        val settings = PhotosSettings(InMemoryKeyValueStore()).apply { photosEnabled = true; copiesEnabled = true; copiesMayExist = true }
+        val sessions = Sessions(ImageSearchStatus("ready"), on = false)
+        val vm = viewModel(settings, sessions)
+        assertFalse(vm.state.value.copiesOffered)
+        settings.copiesEnabled = false
+        vm.refresh()
+        assertFalse(vm.state.value.copiesLeftBehind)
+        settings.copiesEnabled = true
+        sessions.imageUnderstanding.value = true
+        vm.refresh()
+        assertTrue(vm.state.value.copiesOffered)
+        assertTrue(vm.state.value.copiesEnabled)
+        sessions.imageUnderstanding.value = false
+        assertFalse(vm.state.value.copiesOffered)
+        assertTrue(settings.copiesEnabled)
     }
 
     @Test

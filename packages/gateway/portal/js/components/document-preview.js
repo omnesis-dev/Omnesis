@@ -8,6 +8,7 @@
 
 import { html } from "htm/preact";
 import { useState } from "preact/hooks";
+import { useImageUnderstanding } from "../lib/image-understanding.js";
 import { t } from "../lib/i18n.js";
 import { timeAgo } from "../lib/format.js";
 
@@ -30,17 +31,18 @@ const TALLEST = 480;
 const pixels = (value) => (Number.isInteger(value) && value > 0 ? value : undefined);
 
 export function DocumentPreview({ preview, title }) {
+  const fitted = useImageUnderstanding();
   const src = previewSrc(preview);
   if (!src) return null;
+  const width = pixels(preview.width);
   const height = pixels(preview.height);
-  const scale = height ? Math.min(1, TALLEST / height) : 1;
-  const width = pixels(Math.round(preview.width * scale));
+  const scale = fitted && height ? Math.min(1, TALLEST / height) : 1;
   return html`
     <figure class="doc-preview">
       <img
         class="doc-preview-image"
         src=${src}
-        width=${width}
+        width=${width && Math.round(width * scale)}
         height=${height && Math.round(height * scale)}
         alt=${t("content.docPreview.alt", { title: title || t("content.docPreview.thisDocument") })}
         loading="lazy"
@@ -61,15 +63,17 @@ const PAGES = new Set(["webpage", "web-page"]);
  * when the image fails to load — a preview deleted since the list was read
  * shows the placeholder rather than a broken image, and `onError` lets the
  * caller drop whatever room it kept for the image. Sizing belongs to
- * `className`; the image is cropped to fill it, around its middle unless
- * `documentType` says it shows a page.
+ * `className`; the image is cropped to fill it, from its top, or around its
+ * middle for a photo: with Image Understanding on, anything `documentType`
+ * does not say is a page.
  */
 export function PreviewThumbnail({ preview, documentType, alt = "", className = "", fallback = null, onError }) {
+  const photo = useImageUnderstanding() && !PAGES.has(documentType);
   const src = previewSrc(preview);
   const [failedSrc, setFailedSrc] = useState(null);
   if (!src || failedSrc === src) return fallback;
   return html`<img
-    class=${["preview-thumb", PAGES.has(documentType) ? "preview-thumb-page" : "", className].filter(Boolean).join(" ")}
+    class=${`preview-thumb ${photo ? "preview-thumb-photo " : ""}${className}`.trim()}
     src=${src}
     alt=${alt}
     loading="lazy"

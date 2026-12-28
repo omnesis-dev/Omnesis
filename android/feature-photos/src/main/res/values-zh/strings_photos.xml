@@ -31,7 +31,6 @@
     <string name="photos_copies_wait_unreachable">无法访问你的 gateway。</string>
     <string name="photos_copies_wait_not_kept">你的 gateway 已设置为不保留照片的小尺寸副本。</string>
     <string name="photos_copies_older_on_wifi">较早的照片会通过 Wi-Fi 发送。</string>
-    <string name="photos_how_it_works_without_copies">截图和照片在这部手机上分析，提取的文字和元数据会发送到你的 gateway。原图留在这部手机上。地名可能会使用手机的定位服务。图库会逐步处理：先是截图，然后是近期照片，最后是其余照片。</string>
     <plurals name="photos_copies_sent">
         <item quantity="other">已从这部手机发送 %1$s/%2$s 份小尺寸副本</item>
     </plurals>

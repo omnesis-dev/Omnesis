@@ -33,7 +33,7 @@ import org.junit.runners.MethodSorters
  * Pictures on the phone, from a gateway that does nothing with them to one that finds, describes
  * and cites them, then back to off.
  *
- * `scripts/run-mobile-journeys.sh android` gives this class a gateway of its own ([PictureStage]).
+ * `scripts/run-mobile-journeys.sh android` gives this class a gateway of its own ([PictureStage]), with Image Understanding on.
  * The tests are one journey: they run in the order of their names, and each starts where the last
  * one left the gateway.
  */

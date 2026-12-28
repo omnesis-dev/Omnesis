@@ -51,6 +51,8 @@ export interface ShareDeps extends ExtractionDeps {
   remove: (ids: string[]) => Promise<unknown>;
   noteAgentEnabled?: () => boolean;
   /** Where the small copies of shared pictures are kept; none are made without it. */
+  /** Whether shared pictures keep a small copy: the Image Understanding experiment. */
+  imageUnderstanding?: () => boolean;
   previews?: {
     keep: DocumentPreviewService["keep"];
     /** The small copies of a note's pictures, by document id. */
@@ -224,7 +226,9 @@ export class ShareService {
     const rows = readItems(this.deps.db, id);
     if (!rows.length) missing();
     const documentIds = rows.map((r) => shareDocumentId(this.deps.db, r));
-    const previews = this.deps.previews?.refsFor(documentIds.filter((d) => d !== undefined));
+    const previews = this.keepsPictures()
+      ? this.deps.previews?.refsFor(documentIds.filter((d) => d !== undefined))
+      : undefined;
     const items = rows.map((r, i) => ({
       kind: r.item.kind,
       name: r.name,
@@ -387,7 +391,13 @@ export class ShareService {
    * that cannot be copied goes without.
    */
   private async stageSmallCopy(row: StoredItem, signal: AbortSignal): Promise<string | undefined> {
-    if (!this.deps.previews || !row.secret || !row.mimeType.startsWith("image/")) return undefined;
+    if (
+      !this.deps.previews ||
+      !this.keepsPictures() ||
+      !row.secret ||
+      !row.mimeType.startsWith("image/")
+    )
+      return undefined;
     if (signal.aborted) return undefined;
     try {
       this.renderer ??= new (await import("@omnesis/attachments")).PictureRenderer();
@@ -398,6 +408,9 @@ export class ShareService {
       log.warn(`A shared picture has no small copy: ${toErrorMessage(error)}`);
       return undefined;
     }
+  }
+  private keepsPictures(): boolean {
+    return this.deps.imageUnderstanding?.() ?? false;
   }
   /** Keep the staged small copy with its document, which exists by now. */
   private async keepSmallCopy(row: StoredItem) {

@@ -368,6 +368,7 @@ describe("a person", () => {
   });
 
   it("shows the picture of a document that has one", async () => {
+    library.imageUnderstanding = true;
     const preview = { url: "/documents/d1/preview", width: 300, height: 200 };
     library.on("POST", "/documents/bulk", {
       docs: { d1: { title: "Harbour", preview }, d2: { title: "Packing list" } },
@@ -379,6 +380,19 @@ describe("a person", () => {
       { asset: expect.any(String), description: "Preview of Harbour" },
     ]);
   });
+
+  it.each([false, undefined])(
+    "shows no picture of a document without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      const preview = { url: "/documents/d1/preview", width: 300, height: 200 };
+      library.on("POST", "/documents/bulk", { docs: { d1: { title: "Harbour", preview } } });
+      const { ui } = await openMaya();
+      expect(ui.get("person-document-d1")).toBeDefined();
+      expect(ui.all().filter(({ kind }) => kind === "image")).toEqual([]);
+      expect(library.to("GET", "/documents/d1/preview")).toEqual([]);
+    },
+  );
 
   it("filters the documents by source and by role", async () => {
     const { ui } = await openMaya();

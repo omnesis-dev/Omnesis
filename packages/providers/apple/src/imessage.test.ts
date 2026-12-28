@@ -1863,6 +1863,10 @@ describe("AppleIMessageSource", () => {
         sourceCreatedAt: "2024-03-08T11:00:00.000Z",
         metadata: { sourceUrl: "messages://open?message-guid=guid-video", lowSignal: true },
       });
+      // The people filter reads participants, so a photo keeps them as such.
+      expect(byTitle.get("IMG_0001.HEIC")!.metadata.people).toEqual(
+        parent.metadata.people!.filter((person) => person.role === "participant"),
+      );
       // Extracted text keeps the text builder, and links to its own message
       // rather than to the day's first one.
       const scan = byTitle.get("receipt.png")!;

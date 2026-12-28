@@ -49,6 +49,10 @@ configuration changes. This is experimental filter-authoring coverage.
 The provided-bookmark snapshot checks rendered consumption of a saved
 position. The journey checks that real touch input records and restores it.
 
+The Android journeys that switch Image Understanding on for the phone's own
+photos run after the main ones, on the same gateway started again with
+`OMNESIS_EXPERIMENTAL=1`.
+
 The picture journeys run last, on a gateway that holds only the invented
 pictures of `packages/collector/src/e2e/picture-stage.ts`
 (`scripts/picture-gateway.sh`). That program also runs

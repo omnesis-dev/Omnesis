@@ -746,11 +746,44 @@ describe("resync", () => {
     const child = [...latestDocs(boot.pages).values()].find(
       (d) => d.metadata.documentType === "attachment",
     )!;
-    r.remake({ ...options, pictures: fakePictures(() => false) });
-    r.sim.pushNew(CHAT.id, { text: "See you there", date: T0 + 60 });
+    let { cursor } = boot;
+    // Also once the host keeps no small copies any more.
+    for (const pictures of [fakePictures(() => false), undefined]) {
+      r.remake({ ...options, pictures });
+      r.sim.pushNew(CHAT.id, { text: "See you there", date: T0 + 60 });
+      const later = await syncAll(r.source, cursor);
+      cursor = later.cursor;
+      expect(later.pages.flatMap((p) => p.deletedExternalIds)).toEqual([]);
+      expect(latestDocs(later.pages).get(child.externalId)?.content).toBe(child.content);
+    }
+  });
+
+  it("removes the document of a file that no longer has text, unless it is a picture", async () => {
+    // Two copies of one file: deleting the first gives its document's id to the second.
+    let text = "Invented lease";
+    const r = await mediaRig(
+      [
+        from(1, T0, doc("d1", "lease.pdf", 64, "application/pdf")),
+        from(2, T0 + 60, doc("d2", "lease.pdf", 64, "application/pdf")),
+      ],
+      { d1: "first", d2: "second" },
+      {
+        extractAttachment: () => {
+          const result = { text, truncated: false, ...(text ? {} : { noText: true as const }) };
+          text = "";
+          return Promise.resolve(result);
+        },
+      },
+    );
+    const boot = await syncAll(r.source, null);
+    const [child] = [...latestDocs(boot.pages).values()].filter(
+      (d) => d.metadata.documentType === "attachment",
+    );
+    expect(child!.content).toBe("Invented lease");
+    r.sim.pushDelete(CHAT.id, [1]);
     const later = await syncAll(r.source, boot.cursor);
-    expect(later.pages.flatMap((p) => p.deletedExternalIds)).toEqual([]);
-    expect(latestDocs(later.pages).get(child.externalId)?.content).toBe(child.content);
+    expect(later.pages.flatMap((p) => p.deletedExternalIds)).toContain(child!.externalId);
+    expect(latestDocs(later.pages).has(child!.externalId)).toBe(false);
   });
 });
 

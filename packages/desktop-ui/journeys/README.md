@@ -21,7 +21,7 @@ its tray icon and its notifications (`panel.py`, which needs `python3-gi`):
 
 The `pictures` journeys need a library of their own, with invented pictures and scripted models. They
 are one journey in steps: each starts where the last one left the library, so play all of them, on a
-new library each time:
+new library each time. The first one turns Image Understanding on in Omnesis Lab, which the others need:
 
     scripts/picture-gateway.sh start /tmp/pictures
     OMNESIS_PICTURES=/tmp/pictures scripts/desktop/linux/session.sh \

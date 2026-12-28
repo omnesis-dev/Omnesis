@@ -136,35 +136,43 @@ class PhotosIntegration @Inject constructor(
         sendEvent: (String, JsonObject) -> Unit,
         deviceId: String?,
         imageSearch: suspend () -> ImageSearchStatus?,
-    ): PhotosSyncCoordinator = PhotosSyncCoordinator(
-        sourceFactory = { PhotosSource(context.contentResolver, ::analyzeAsset) },
-        analytics = analytics,
-        documents = documents,
-        settings = settings,
-        hasPermission = ::hasPermission,
-        hasFullAccess = { access() == PhotosAccess.FULL },
-        accessGeneration = { settings.accessGeneration },
-        sendEvent = sendEvent,
-        livePass = livePass,
-        prepareSync = {
-            checkNotNull(deviceId) { "Re-pair this phone before syncing Photos" }
-            preparePhotosPartition(admin, deviceId)
-            noticeChosenPhotos(access(), settings, PhotosSource(context.contentResolver, ::analyzeAsset))
-        },
-        copies = PhotoCopyUploader(
+        imageUnderstanding: () -> Boolean,
+    ): PhotosSyncCoordinator {
+        val copies = PhotoCopyUploader(
             settings = settings,
             ledger = copyLedger,
             library = { PhotosSource(context.contentResolver, ::analyzeAsset).newestFirst() },
             encode = { asset -> SmallCopyEncoder.encode(context.contentResolver, Uri.parse(asset.uri)) },
             documents = documents,
             imageSearch = imageSearch,
+            imageUnderstanding = imageUnderstanding,
             hasPermission = ::hasPermission,
             onUnmeteredNetwork = ::onUnmeteredNetwork,
             accessGeneration = { settings.accessGeneration },
             deviceId = deviceId,
             onWaitingForUnmetered = { PhotosSyncScheduler.runOnUnmeteredNetwork(context) },
-        ),
-    )
+        )
+        return PhotosSyncCoordinator(
+            sourceFactory = { PhotosSource(context.contentResolver, ::analyzeAsset) },
+            analytics = analytics,
+            documents = documents,
+            settings = settings,
+            hasPermission = ::hasPermission,
+            hasFullAccess = { access() == PhotosAccess.FULL },
+            accessGeneration = { settings.accessGeneration },
+            sendEvent = sendEvent,
+            livePass = livePass,
+            prepareSync = {
+                checkNotNull(deviceId) { "Re-pair this phone before syncing Photos" }
+                preparePhotosPartition(admin, deviceId)
+                val access = access()
+                if (access == PhotosAccess.LIMITED && copies.offered()) {
+                    noticeChosenPhotos(access, settings, PhotosSource(context.contentResolver, ::analyzeAsset))
+                }
+            },
+            copies = copies,
+        )
+    }
 
     fun onUnmeteredNetwork(): Boolean =
         context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
@@ -235,8 +243,9 @@ class PhotosIntegration @Inject constructor(
     fun launchInitialSync(coordinator: PhotosSyncCoordinator, scope: CoroutineScope) {
         if (settings.copiesDeletionPending) scope.launch { coordinator.deletePendingCopies() }
         if (!settings.photosEnabled) return
-        // Android forgets the media observer when the phone restarts or the app is force-stopped.
-        PhotosMediaObserverJobService.install(context)
+        // Android forgets the media observer when the phone restarts or the app is force-stopped, and small copies
+        // are expected soon after a photo is taken.
+        scope.launch { if (coordinator.offersCopies()) PhotosMediaObserverJobService.install(context) }
         scope.launch { syncThenSendCopies(coordinator) }
     }
 

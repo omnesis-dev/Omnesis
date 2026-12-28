@@ -52,6 +52,7 @@ function deviceResyncContents(
   if (!descriptor || descriptor.pushBased === true) return [];
   return resyncContentsOf({
     documentPreviews: descriptor.documentPreviews,
+    pictureCopies: descriptor.pictureCopies,
     readsAttachments: descriptor.readsAttachments,
   });
 }

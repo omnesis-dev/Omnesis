@@ -16,6 +16,7 @@
  */
 
 import { CAPTION_LABEL, type DocumentCaption } from "@omnesis/types";
+import { labFeatureEnabled } from "../lab/store.js";
 import type { Db } from "./types.js";
 
 export function createDocumentCaptionsTable(db: Db): void {
@@ -100,6 +101,27 @@ export function hideReplacedCaptions(
   })();
 }
 
+/**
+ * Have the index read a page of descriptions again, after what readers are
+ * given changed. The last document of the page, or null when none is left.
+ */
+export function touchDocumentCaptions(db: Db, after: string, limit: number): string | null {
+  const ids = db
+    .prepare<[string, number], { id: string }>(
+      `SELECT document_id AS id FROM document_captions
+        WHERE document_id > ? ORDER BY document_id LIMIT ?`,
+    )
+    .all(after, limit);
+  const touch = db.prepare(
+    `UPDATE document_captions SET changed_at = ${NEXT_CHANGE}
+      WHERE document_id = ? AND text <> ''`,
+  );
+  db.transaction(() => {
+    for (const { id } of ids) touch.run(id);
+  })();
+  return ids.length < limit ? null : ids.at(-1)!.id;
+}
+
 interface CaptionRow {
   document_id: string;
   text: string;
@@ -135,12 +157,13 @@ export function readStoredCaptions(
   return out;
 }
 
-/** The descriptions readers are given, by document id. */
+/** The descriptions readers are given, by document id: none while Image Understanding is off. */
 export function readDocumentCaptions(
   db: Db,
   documentIds: readonly string[],
 ): Map<string, DocumentCaption> {
   const out = new Map<string, DocumentCaption>();
+  if (documentIds.length === 0 || !labFeatureEnabled(db, "imageUnderstanding")) return out;
   for (const [id, { text, model, createdAt }] of readStoredCaptions(db, documentIds)) {
     if (text !== "") out.set(id, { text, model, createdAt });
   }

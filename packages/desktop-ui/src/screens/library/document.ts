@@ -10,7 +10,7 @@ import { isAbort } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { DocumentPictures } from "../../library/document-pictures.js";
 import { captionNote } from "../../library/picture-caption.js";
-import { Pictures, type PreviewRef } from "../../library/pictures.js";
+import { Pictures, RowPictures, type PreviewRef } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { openDocument, openPerson, showNotes } from "../links.js";
@@ -104,6 +104,7 @@ function withoutTitleSegment(
 export class DocumentScreen extends Screen {
   readonly #app: App;
   readonly #pictures: Pictures;
+  readonly #rowPictures: RowPictures;
   readonly #trailPictures: DocumentPictures;
   readonly #segmentNodes = new WeakMap<Segment, UiNode>();
   #id: string;
@@ -135,6 +136,7 @@ export class DocumentScreen extends Screen {
     this.#known = known;
     this.#itemId = known.item;
     this.#pictures = this.adopt(new Pictures(app));
+    this.#rowPictures = this.adopt(new RowPictures(app));
     this.#trailPictures = this.adopt(new DocumentPictures(app));
     this.own(app.library.subscribe(() => this.changed()));
     this.own(() => this.#request.abort());
@@ -233,7 +235,7 @@ export class DocumentScreen extends Screen {
     const connections = (name: "outbound" | "inbound" | "similar") => {
       const accept = keep(name);
       return (page: Paged<Connection>): void => {
-        this.#pictures.load(page.items.map((each) => each.preview));
+        this.#rowPictures.load(page.items.map((each) => each.preview));
         accept(page);
       };
     };
@@ -262,7 +264,7 @@ export class DocumentScreen extends Screen {
       if (signal.aborted) return;
       const identity = (item: object): string =>
         "key" in item ? String(item.key) : String((item as { id: string }).id);
-      this.#pictures.load(
+      this.#rowPictures.load(
         (page.items as readonly { preview?: PreviewRef | null }[]).map((item) => item.preview),
       );
       const known = new Set((current.items as readonly object[]).map(identity));
@@ -460,7 +462,7 @@ export class DocumentScreen extends Screen {
             facts,
             files: this.#files,
             surroundings: this.#surroundings,
-            pictures: this.#pictures,
+            pictures: this.#rowPictures,
             trailPictures: this.#trailPictures,
             loading: this.#pending > 0,
             loadingMore: this.#loadingMore,

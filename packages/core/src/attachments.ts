@@ -878,21 +878,23 @@ function sliceWholeCharacters(text: string, maxChars: number): string {
  * Whoever sent or wrote the parent keeps that role; everybody else on it is
  * `mentioned`, a role that counts as no interaction between people. A file
  * without text is found by who sent it, and an album of ten photos is one
- * message to its recipients, not eleven.
+ * message to its recipients, not eleven. With `keepRoles` everybody keeps the
+ * role the parent gives them, as on a child holding text: for a source whose
+ * people filters read the roles of these documents.
  */
 export function buildMediaAttachmentDocument(
   parentDoc: DocumentInput,
   filename: string,
-  meta: AttachmentChildMeta & { description: string },
+  meta: AttachmentChildMeta & { description: string; keepRoles?: boolean },
 ): DocumentInput {
-  const { description, ...childMeta } = meta;
+  const { description, keepRoles, ...childMeta } = meta;
   const stableId = deriveAttachmentStableId(filename, meta.sizeBytes, meta.mimeType, meta.seq ?? 0);
   return buildAttachmentChild(parentDoc, filename, childMeta, {
     externalId: attachmentDocumentIds(parentDoc.externalId, stableId)[0] as string,
     title: filename,
     content: description,
     contentHash: computeContentHash(description),
-    people: describedFilePeople(parentDoc),
+    people: keepRoles ? derivePeopleForAttachment(parentDoc, "") : describedFilePeople(parentDoc),
     lowSignal: true,
     contentState: "description",
   });

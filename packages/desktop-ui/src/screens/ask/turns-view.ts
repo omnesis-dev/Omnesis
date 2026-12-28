@@ -305,7 +305,7 @@ export class TurnsView {
       fading: card.phase === "fading" || undefined,
       current: line?.text,
       currentIcon:
-        line?.documentId === undefined
+        line?.documentId === undefined || !this.#app.library.imageUnderstanding
           ? icon
           : this.#pictures.icon(line.documentId, icon ?? { symbol: "document" }),
     });

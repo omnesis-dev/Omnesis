@@ -31,7 +31,6 @@
     <string name="photos_copies_wait_unreachable">gatewayに接続できません。</string>
     <string name="photos_copies_wait_not_kept">gatewayは写真の小さなコピーを保存しない設定になっています。</string>
     <string name="photos_copies_older_on_wifi">以前の写真はWi-Fi接続時に送信されます。</string>
-    <string name="photos_how_it_works_without_copies">スクリーンショットと写真はこのスマートフォン上で解析され、抽出したテキストとメタデータがgatewayに送信されます。元の写真はこのスマートフォンに残ります。地名にはスマートフォンの位置情報サービスが使われることがあります。ライブラリはスクリーンショット、最近の写真、残りの順に少しずつ処理されます。</string>
     <plurals name="photos_copies_sent">
         <item quantity="other">このスマートフォンから小さなコピーを%2$s枚中%1$s枚送信しました</item>
     </plurals>

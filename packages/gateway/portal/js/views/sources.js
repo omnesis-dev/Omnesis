@@ -989,6 +989,7 @@ export function SourcesView({ demo = false } = {}) {
       title: t("settings.models.older.wholeTitle", { source: sourceLabel(s.id) }),
       body: `${t("settings.models.older.longRead")} ${t("settings.models.older.nothingDeleted")}`,
       confirmLabel: t("settings.models.image.reembedConfirm"),
+      cancelLabel: t("sources.resync.cancel"),
       onConfirm: again,
     });
   }
@@ -1220,7 +1221,7 @@ export function SourcesView({ demo = false } = {}) {
         title=${confirmState?.title}
         body=${confirmState?.body}
         confirmLabel=${confirmState?.confirmLabel}
-        cancelLabel=${t("sources.resync.cancel")}
+        cancelLabel=${confirmState?.cancelLabel}
         destructive=${!!confirmState?.danger}
         onCancel=${() => setConfirmState(null)}
         onConfirm=${async () => {

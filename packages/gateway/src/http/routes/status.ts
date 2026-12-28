@@ -103,7 +103,7 @@ export interface StatusRoutesDeps {
   getDictationStatus?: () => DictationFeatureStatus;
   /** Whether a Tell Omnesis note runs an agent turn that can change tasks, and why not. */
   getNoteAgentStatus?: () => NoteAgentStatus;
-  /** Image search; `/status` carries its state only where the gateway has it. */
+  /** Image search; `/status` carries its state only while Image Understanding is on. */
   imageSearch?: Pick<ImageSearchService, "status">;
   /** Image descriptions; carried the same way. */
   imageCaptions?: Pick<ImageCaptionService, "status">;
@@ -240,6 +240,7 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       recordings: false,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     };
 
   /**
@@ -451,13 +452,17 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
     // Schema descriptor that drives the portal's structured config form. The
     // form is *generated* from this tree (see `@omnesis/config` describe), so
     // every knob in `omnesisConfigSchema` surfaces automatically — minus the
-    // subtrees declared as owned by another portal page. Static (schema-
-    // derived), so compute once. Mounted with the rest of `/admin/config*` so
+    // subtrees declared as owned by another portal page. Schema-derived, so
+    // each of its two forms, with and without what Image Understanding adds,
+    // is computed once. Mounted with the rest of `/admin/config*` so
     // the family appears or 404s as a unit — the form is only useful when a
     // store backs the PUT/PATCH it drives.
     const configSchemaDescriptor = describeConfigSchema();
+    const withImageUnderstanding = describeConfigSchema({ imageUnderstanding: true });
     app.get("/admin/config/schema", scope.admin(), (c) => {
-      return c.json(configSchemaDescriptor);
+      return c.json(
+        labStatus().imageUnderstanding ? withImageUnderstanding : configSchemaDescriptor,
+      );
     });
 
     app.put("/admin/config", scope.admin(), async (c) => {
@@ -720,8 +725,12 @@ export function mountStatusRoutes(app: RouteApp, deps: StatusRoutesDeps): void {
       capabilities: appCapabilities(getDictationStatus !== undefined, lab),
       // Presence tells a client this gateway keeps small copies of a phone's
       // pictures and can search them.
-      ...(deps.imageSearch ? { imageSearch: deps.imageSearch.status() } : {}),
-      ...(deps.imageCaptions ? { imageCaptions: deps.imageCaptions.status() } : {}),
+      ...(lab.imageUnderstanding && deps.imageSearch
+        ? { imageSearch: deps.imageSearch.status() }
+        : {}),
+      ...(lab.imageUnderstanding && deps.imageCaptions
+        ? { imageCaptions: deps.imageCaptions.status() }
+        : {}),
       transcriptionVocabulary: getTranscriptionVocabularyEnabled?.() ?? false,
       // How long the gateway believes a client's "I am showing this
       // conversation" mark without a refresh. Clients pace their own refresh

@@ -96,6 +96,7 @@ import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.docTypeLabel
 import dev.omnesis.android.ui.document.formatTimeAgo
 import dev.omnesis.android.ui.document.isFileLike
+import dev.omnesis.android.ui.document.showsDocumentPictures
 import dev.omnesis.android.ui.document.sourceTypeFromId
 import java.text.NumberFormat
 
@@ -326,6 +327,7 @@ private fun SearchField(
 /** How many pictures match when the top of the results shows fewer, and the way to see only those, then everything again. */
 @Composable
 private fun ImageMatchBar(response: SearchResponse?, imagesOnly: Boolean, onImagesOnly: (Boolean) -> Unit) {
+    if (!showsDocumentPictures) return
     val matches = picturesToOffer(response)
     if (!imagesOnly && matches == null) return
     val c = OmTheme.colors

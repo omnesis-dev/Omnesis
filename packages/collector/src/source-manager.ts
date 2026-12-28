@@ -16,6 +16,7 @@ import {
   formatConfigIssues,
   frameworkSettingsFor,
   isDrivenByHost,
+  keepsPictureCopies,
   schemaFromSettingSpecs,
 } from "@omnesis/source-sdk";
 import {
@@ -299,6 +300,8 @@ export class SourceManager {
   private _transcribeAudio?: AudioTranscribeFn;
   private _configDir: string | undefined;
   private _ingestionContext: DocumentIngestionContext | undefined;
+  /** Whether the gateway has the Image Understanding experiment on; off until it says so. */
+  private imageUnderstanding = false;
   /** Gateway-owned mode contract, retained across local re-instantiation. */
   private sourceMultiDeviceModes = new Map<string, MultiDeviceMode>();
   private reconciler: SourceConfigReconciler;
@@ -540,6 +543,23 @@ export class SourceManager {
   }
 
   /**
+   * Follow the gateway's Image Understanding switch, stated with every full
+   * snapshot and so before the first source is built. Sources that keep
+   * picture copies and already run are rebuilt when it changes: what they are
+   * lent for pictures is settled when they are created.
+   */
+  async setImageUnderstanding(on: boolean): Promise<void> {
+    if (on === this.imageUnderstanding) return;
+    this.imageUnderstanding = on;
+    const affected = [...this.registeredSourceKeys].filter((key) => {
+      const { sourceType } = parseSourceKey(key);
+      return this._descriptors.some((d) => d.id === sourceType && d.pictureCopies === true);
+    });
+    if (affected.length === 0) return;
+    await this.reconciler.rebuild(affected, `Image Understanding switched ${on ? "on" : "off"}`);
+  }
+
+  /**
    * Try again to run the sources `pattern` names that this host could not set
    * up. Without a pattern, all of them.
    */
@@ -581,7 +601,11 @@ export class SourceManager {
     const addDescriptor = this._descriptors.find(
       (d) => String(d.id) === String(request.descriptorId),
     );
-    const addTimeSettings = addTimeFrameworkSettings(addDescriptor, request.settings);
+    const addTimeSettings = addTimeFrameworkSettings(
+      addDescriptor,
+      request.settings,
+      this.imageUnderstanding,
+    );
 
     if (addDescriptor?.resolveAccountId) {
       if (request.accountIds.length !== 1) {
@@ -1288,7 +1312,8 @@ export class SourceManager {
       const { sourceType, accountId } = parseSourceKey(key);
       const descriptor = this._descriptors.find((d) => d.id === sourceType);
       if (
-        descriptor?.documentPreviews &&
+        descriptor &&
+        keepsPictureCopies(descriptor, true) &&
         !anotherEnabledKeyAddresses(this.config.sources, SourceId(key), key)
       ) {
         // A source that was switched off is not registered, so nothing above
@@ -1399,7 +1424,7 @@ export class SourceManager {
     const moved = [...this.registeredSourceKeys].filter(
       (key) => resolveSourceMaxAge(before, key) !== resolveSourceMaxAge(this.config, key),
     );
-    if (moved.length > 0) await this.reconciler.rebuild(moved);
+    if (moved.length > 0) await this.reconciler.rebuild(moved, "a changed retention cutoff");
   }
 
   // ---------------------------------------------------------------------------
@@ -1425,6 +1450,7 @@ export class SourceManager {
         extractAttachment: this._extractAttachment,
         transcribeAudio: this._transcribeAudio,
         isTranscriptionVocabularyEnabled: this._isTranscriptionVocabularyEnabled,
+        imageUnderstanding: this.imageUnderstanding,
         configDir: this.getConfigDir(),
         ingestionContext: this._ingestionContext,
         multiDeviceModes: this.sourceMultiDeviceModes,
@@ -1574,11 +1600,12 @@ export class SourceManager {
 function addTimeFrameworkSettings(
   descriptor: SourceDescriptor | undefined,
   settings: Record<string, unknown> | undefined,
+  imageUnderstanding: boolean,
 ): Partial<SourceConfig> {
   if (!settings || Object.keys(settings).length === 0) return {};
   if (!descriptor)
     throw new WsInvalidInputError("settings name a source this collector does not have");
-  const specs = frameworkSettingsFor(descriptor);
+  const specs = frameworkSettingsFor(descriptor, imageUnderstanding);
   const known = new Set(specs.map((spec) => spec.name));
   const unknown = Object.keys(settings).filter((name) => !known.has(name));
   if (unknown.length > 0) {

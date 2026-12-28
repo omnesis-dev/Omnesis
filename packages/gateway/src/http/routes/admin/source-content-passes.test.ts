@@ -25,6 +25,7 @@ import {
   type PendingContentPass,
 } from "@omnesis/types";
 import { ConfigStore } from "../../../config-store.js";
+import { setLabFlag } from "../../../lab/store.js";
 import { createServer } from "../../../server.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
 import {
@@ -64,12 +65,15 @@ let dbPath: string;
 let previews: DocumentPreviewStore;
 
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   dbPath = join(tmpdir(), `omnesis-test-${randomUUID()}.db`);
   db = createFreshTestDatabase(dbPath);
+  setLabFlag(db, "imageUnderstanding", true);
   previews = DocumentPreviewStore.open(`${dbPath}-previews`, null);
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   previews.close();
   db.close();
   for (const path of [dbPath, `${dbPath}-previews`])
@@ -280,6 +284,29 @@ function fixture(options: { alpha?: boolean; beta?: boolean; configStore?: Confi
 }
 
 describe("a source its host reads by content", () => {
+  test("with Image Understanding off nothing offers or carries a pass, and one goes on once it is on again", async () => {
+    const f = fixture();
+    const id = f.seed(MAIL);
+    const epoch = await f.sync(f.asAlpha, id);
+    await f.resync(id, { mode: "in-place", content: "pictures" });
+    const [pass] = await f.passesOf(f.asAlpha, id);
+    await f.commit(f.asAlpha, id, pass!, { cursor: { at: 7 }, wipeEpoch: epoch });
+
+    setLabFlag(db, "imageUnderstanding", false);
+    expect(await f.passesOf(f.asAlpha, id)).toEqual([]);
+    expect(await f.listed(id)).not.toHaveProperty("contentPasses");
+    expect(await f.listed(id)).not.toHaveProperty("resyncContents");
+    expect((await f.resync(id, { mode: "in-place", content: "pictures" })).status).toBe(400);
+    expect(await f.commit(f.asAlpha, id, pass!, { cursor: { at: 8 }, wipeEpoch: epoch })).toBe(
+      false,
+    );
+
+    setLabFlag(db, "imageUnderstanding", true);
+    expect(await f.passesOf(f.asAlpha, id)).toMatchObject([
+      { content: "pictures", cursor: { at: 7 } },
+    ]);
+  });
+
   test("a pictures pass resets no cursor, travels with the sync state, and advances to done", async () => {
     const f = fixture();
     const id = f.seed(MAIL);

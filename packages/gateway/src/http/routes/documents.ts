@@ -51,7 +51,7 @@ import { getSourceDocumentProfile } from "../../data/repositories/SourceDocument
 import { BadRequestError, NotFoundError } from "../errors.js";
 import { filterListDigestsFor, publishFilterLists } from "../../access/filter-lists.js";
 import { sourceFilterIndexingActive } from "../../access/filter-indexing.js";
-import { withPreviews } from "../../previews/attach.js";
+import { withPreviews, type PreviewLookup } from "../../previews/attach.js";
 import { decodePageCursor, encodePageCursor } from "../pagination-cursor.js";
 import { documentsRateLimiter } from "../../rate-limit.js";
 import { credentialRateLimitKey, isLoopbackRequest } from "./admin/internals.js";
@@ -173,6 +173,8 @@ export interface DocumentRoutesDeps {
   indexDb?: Db;
   /** Adds each listed document's `preview` when it has one. */
   previews?: DocumentPreviewService;
+  /** The pictures of documents looked up by id; none while Image Understanding is off. */
+  linkedPreviews?: PreviewLookup;
 }
 
 const FULL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -209,7 +211,7 @@ function summarizeCursor(cursor: SyncCursor): string {
  * /documents/list etc. Mirrors the original block at server.ts:2354-2538.
  */
 export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps): void {
-  const { db, documentService, sourceService, indexDb, previews } = deps;
+  const { db, documentService, sourceService, indexDb, previews, linkedPreviews } = deps;
   const ingestLimiter = documentsRateLimiter();
 
   app.post(
@@ -876,7 +878,7 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
       if (isKnowledgeDocumentReadable(db, row.id as string, row.source_id as string))
         docs[row.id as string] = row;
     }
-    for (const [id, preview] of previews?.refsFor(Object.keys(docs)) ?? []) {
+    for (const [id, preview] of linkedPreviews?.refsFor(Object.keys(docs)) ?? []) {
       docs[id]!.preview = preview;
     }
     return c.json({ docs });
@@ -889,9 +891,16 @@ export function mountDocumentCoreRoutes(app: RouteApp, deps: DocumentRoutesDeps)
  */
 export function mountDocumentRefsRoute(
   app: RouteApp,
-  deps: { db: Db; documentService: DocumentService; previews?: DocumentPreviewService },
+  deps: {
+    db: Db;
+    documentService: DocumentService;
+    /** The pictures of a document's own attachments. */
+    previews?: DocumentPreviewService;
+    /** The pictures of the documents it links; none while Image Understanding is off. */
+    linkedPreviews?: PreviewLookup;
+  },
 ): void {
-  const { db, documentService, previews } = deps;
+  const { db, documentService, previews, linkedPreviews } = deps;
 
   app.get("/documents/:id/refs", scope.read(), (c) => {
     const id = c.req.param("id");
@@ -901,8 +910,8 @@ export function mountDocumentRefsRoute(
 
     const refs = documentService.getRefs(matches[0]!);
     return c.json({
-      outbound: withPreviews(refs.outbound, previews, linkedDocumentId),
-      inbound: withPreviews(refs.inbound, previews, linkedDocumentId),
+      outbound: withPreviews(refs.outbound, linkedPreviews, linkedDocumentId),
+      inbound: withPreviews(refs.inbound, linkedPreviews, linkedDocumentId),
     });
   });
 
@@ -942,7 +951,7 @@ export function mountDocumentRefsRoute(
               sortId: page.lastSortId,
             })
           : undefined;
-      const items = withPreviews(page.items, previews, linkedDocumentId);
+      const items = withPreviews(page.items, linkedPreviews, linkedDocumentId);
       return c.json(buildPage(items, { hasMore: page.hasMore, limit, nextCursor }));
     });
   }
@@ -1064,7 +1073,7 @@ export function mountDocumentRefsRoute(
     });
     return c.json({
       ...result,
-      edges: withPreviews(result.edges, previews, (edge) => edge.otherDocId),
+      edges: withPreviews(result.edges, linkedPreviews, (edge) => edge.otherDocId),
     });
   });
 

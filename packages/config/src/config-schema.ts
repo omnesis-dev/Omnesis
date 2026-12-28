@@ -2475,7 +2475,7 @@ const sourceSettings = z
     documentPreviews: z
       .boolean()
       .describe(
-        "Keep a small copy of each picture on the gateway, for a source that makes them: it is shown with the document, and image search reads it. Turning it off keeps the copies already saved.",
+        "Save a preview image (a thumbnail) of each document that has one, for a source that makes them. Turning it off keeps the previews already saved.",
       )
       .optional(),
     /**

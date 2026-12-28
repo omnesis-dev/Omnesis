@@ -293,6 +293,7 @@ describe("an answer being written", () => {
   });
 
   it("puts the picture of a found document in the place of its icon", async () => {
+    library.imageUnderstanding = true;
     library.pictures({ a: {} });
     await begin();
     library.emit("agent.tool.start", { toolCallId: "t1", tool: "search_documents", args: {} });
@@ -331,6 +332,7 @@ describe("an answer being written", () => {
   });
 
   it("shows the plan and the researchers of an in-depth question", async () => {
+    library.imageUnderstanding = true;
     await open();
     await ui.act("chat-input", "change", "/deep");
     await ui.act("chat-command-deep-research");
@@ -582,6 +584,7 @@ describe("the sources of an answer", () => {
   });
 
   it("show the picture of a cited document that has one", async () => {
+    library.imageUnderstanding = true;
     library.pictures({ late: { caption: { text: "A stage at dusk.", model: "example-1" } } });
     await begin();
     await say("In May.");
@@ -603,7 +606,34 @@ describe("the sources of an answer", () => {
     ]);
   });
 
+  it.each([false, undefined])(
+    "show no picture and look none up without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      library.pictures({ late: { caption: { text: "A stage at dusk.", model: "example-1" } } });
+      await begin();
+      library.emit("agent.tool.start", { toolCallId: "t1", tool: "search_documents", args: {} });
+      library.emit("agent.tool.result", {
+        toolCallId: "t1",
+        tool: "search_documents",
+        result: { kind: "search.results", results: [document("late")] },
+      });
+      await ui.settle();
+      expect(ui.get("ask-tool-activity-t1-0").props.currentIcon).not.toHaveProperty(
+        "asset",
+        expect.stringContaining("/preview"),
+      );
+      await say("In May.");
+      cite("late", { ts: Date.UTC(2025, 9, 2, 8) });
+      await finish();
+      expect(kinds("image")).toEqual([]);
+      expect(ui.find("document-image-description")).toBeUndefined();
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
+
   it("show the picture of the document a cited record belongs to", async () => {
+    library.imageUnderstanding = true;
     library.pictures({ receipt: {} });
     await begin();
     await say("In May.");

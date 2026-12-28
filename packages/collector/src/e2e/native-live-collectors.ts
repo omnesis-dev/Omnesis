@@ -165,12 +165,12 @@ const DESCRIPTORS = [
       fields: [{ key: "archive", label: "Archive", type: "path", required: true }],
     },
   }),
-  descriptor(ALBUM_TYPE, "Example Album", { documentPreviews: true }),
-  descriptor(SCANS_TYPE, "Example Scans", { documentPreviews: true }),
+  descriptor(ALBUM_TYPE, "Example Album", { pictureCopies: true }),
+  descriptor(SCANS_TYPE, "Example Scans", { pictureCopies: true }),
 ];
 const PICTURE_DESCRIPTORS = [
   ...DESCRIPTORS.filter(({ id }) => id === ALBUM_TYPE || id === SCANS_TYPE),
-  descriptor(GALLERY_TYPE, "Example Gallery", { documentPreviews: true }),
+  descriptor(GALLERY_TYPE, "Example Gallery", { pictureCopies: true }),
 ];
 
 const CREDENTIALS = {

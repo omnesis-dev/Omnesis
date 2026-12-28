@@ -22,12 +22,12 @@ struct ImageMatchBadge: View {
 #Preview("Search — results matched by image") {
     ScrollView {
         ForEach(PreviewMocks.searchResultsMatchedByImage) { item in
-            SearchResultRow(item: item, store: AppStore.preview()).padding()
+            SearchResultRow(item: item, store: AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)).padding()
         }
     }
     .background(Theme.bgPrimary)
     .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
-    .environment(AppStore.preview())
+    .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding))
 }
 #endif
 #endif

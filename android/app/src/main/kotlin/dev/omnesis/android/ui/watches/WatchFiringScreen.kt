@@ -134,21 +134,22 @@ private fun WhatItMatched(row: WatchFiringRow, facts: WatchFiringFacts, loading:
         }
         return
     }
+    val inset = watchIconInset
     PicturesFor((facts.shownItems.map { it.docId } + facts.shownDocuments.map { it.id }).toSet()) {
         RowGroup(header = if (count > 1) countedHeading(heading, count) else heading) {
             facts.shownItems.forEach { item ->
-                row(leading = WATCH_ICON_SLOT) {
+                row(leading = inset) {
                     FiringItemRow(item, facts.documents.firstOrNull { it.id == item.docId }, showsExcerpt = count > 1, catalog) {
                         onOpenDocument(item.docId, item.id)
                     }
                 }
             }
             facts.shownDocuments.forEach { document ->
-                row(leading = WATCH_ICON_SLOT) {
+                row(leading = inset) {
                     GroupedRow(
                         title = document.title.ifBlank { untitled },
                         modifier = Modifier.testTag("watch-firing-document"),
-                        leading = { WatchDocumentIcon(document.id, document.sourceId, catalog) },
+                        leading = watchRowIcon(document.id, document.sourceId, catalog),
                         opensPage = true,
                         onClick = { onOpenDocument(document.id, null) },
                     )
@@ -177,7 +178,7 @@ private fun FiringItemRow(
         title = excerpt ?: where ?: stringResource(R.string.watch_matched_item),
         caption = (listOfNotNull(where.takeIf { excerpt != null }) + origin).joinToString(" · ").ifEmpty { null },
         modifier = Modifier.testTag("watch-firing-item"),
-        leading = { WatchDocumentIcon(item.docId, document?.sourceId, catalog) },
+        leading = watchRowIcon(item.docId, document?.sourceId, catalog),
         opensPage = true,
         onClick = onClick,
     )

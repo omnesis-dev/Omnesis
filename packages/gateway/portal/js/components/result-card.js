@@ -10,6 +10,7 @@ import { ScoreDetails } from "./score-details.js";
 import { PeopleBubbles } from "./people-bubbles.js";
 import { PreviewThumbnail, previewSrc } from "./document-preview.js";
 import { t } from "../lib/i18n.js";
+import { useImageUnderstanding } from "../lib/image-understanding.js";
 import { repeatsTitle } from "../lib/snippet.js";
 
 // Document types that represent a concrete file blob (vs. an email,
@@ -21,8 +22,11 @@ const FILE_LIKE_DOC_TYPES = new Set(["attachment", "file"]);
 
 export function ResultCard({ result, verbose, onClick, peopleSummary }) {
   const docType = result.documentType || "";
+  // With Image Understanding on, a card leaves out a snippet that only repeats
+  // its title, and its score unless diagnostics are shown.
+  const pictures = useImageUnderstanding();
   const chunk = result.chunkText || "";
-  const snippet = repeatsTitle(chunk, result.title, docType) ? "" : chunk;
+  const snippet = pictures && repeatsTitle(chunk, result.title, docType) ? "" : chunk;
   const truncatedSnippet = snippet.length > 300 ? snippet.slice(0, 300) + "..." : snippet;
 
   // File-like docs get a colored file-type icon + format pill. Prefer
@@ -80,20 +84,20 @@ export function ResultCard({ result, verbose, onClick, peopleSummary }) {
           `}
           ${result.author && html`<span>${result.author}</span>`}
           <span>${timeAgo(result.sourceCreatedAt)}</span>
-          ${verbose && html`<span class="result-score">${formatScore(result.score)}</span>`}
-          ${result.imageMatch === true && html`<span class="image-match-badge">${t("content.resultCard.imageMatch")}</span>`}
+          ${(verbose || !pictures) && html`<span class="result-score">${formatScore(result.score)}</span>`}
+          ${pictures && result.imageMatch === true && html`<span class="image-match-badge">${t("content.resultCard.imageMatch")}</span>`}
           ${result.refCount > 0 && html`<span class="ref-badge">${t("content.resultCard.refsCount", { count: result.refCount })}</span>`}
           ${peopleSummary && peopleSummary.people?.length > 0 && html`
             <${PeopleBubbles} people=${peopleSummary.people} totalCount=${peopleSummary.total} maxVisible=${4} />
           `}
         </div>
-        ${truncatedSnippet && html`<blockquote class="result-snippet">${truncatedSnippet}</blockquote>`}
+        ${(truncatedSnippet || !pictures) && html`<blockquote class="result-snippet">${truncatedSnippet}</blockquote>`}
         ${verbose && result.scoreBreakdown && html`<${ScoreDetails} breakdown=${result.scoreBreakdown} />`}
       </div>
       ${hasThumb && html`<${PreviewThumbnail}
         preview=${result.preview}
         documentType=${docType}
-        className=${result.imageMatch === true ? "result-thumb result-thumb-match" : "result-thumb"}
+        className=${pictures && result.imageMatch === true ? "result-thumb result-thumb-match" : "result-thumb"}
         onError=${() => setFailedThumbSrc(thumbSrc)}
       />`}
     </a>

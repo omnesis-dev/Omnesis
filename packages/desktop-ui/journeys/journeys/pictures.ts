@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { readFile } from "node:fs/promises";
+import { request } from "node:https";
 import { join } from "node:path";
 import { z } from "zod";
 import type { Journey } from "../journey.js";
@@ -11,6 +12,8 @@ const SEARCH = "image-embedder";
 const DESCRIPTIONS = "image-captioner";
 /** The scripted model is given a refused picture several times before the library gives up on it. */
 const GIVING_UP_MS = 60_000;
+/** The application asks its library what it offers at least this often. */
+const NOTICED_MS = 130_000;
 
 const places = z.object({
   albumSourceId: z.string(),
@@ -20,11 +23,47 @@ const places = z.object({
   controlPort: z.number(),
 });
 
-/** What `scripts/picture-gateway.sh` put in place. */
-async function pictures() {
+/** The folder `scripts/picture-gateway.sh` was given. */
+function pictureFolder(): string {
   const folder = process.env.OMNESIS_PICTURES;
   if (!folder) throw new Error("OMNESIS_PICTURES does not name the folder of the pictures.");
-  const read = places.parse(JSON.parse(await readFile(join(folder, "stage.json"), "utf8")));
+  return folder;
+}
+
+/** Turns Image Understanding on or off in Omnesis Lab, which these applications have no page for. */
+async function understandImages(enabled: boolean): Promise<void> {
+  const exports = await readFile(join(pictureFolder(), "env"), "utf8");
+  const value = (name: string): string => {
+    const quoted = new RegExp(`^export ${name}=(.*)$`, "mu").exec(exports)?.[1];
+    if (!quoted) throw new Error(`The library of the pictures has no ${name}.`);
+    return quoted.replaceAll(/\\(.)/gu, "$1");
+  };
+  const ca = await readFile(value("NODE_EXTRA_CA_CERTS"));
+  const status = await new Promise<number | undefined>((resolve, reject) => {
+    const asked = request(
+      new URL("/admin/lab/imageUnderstanding", value("OMNESIS_GATEWAY_URL")),
+      {
+        method: "PUT",
+        ca,
+        headers: {
+          authorization: `Bearer ${value("OMNESIS_TOKEN")}`,
+          "content-type": "application/json",
+        },
+      },
+      (answer) => {
+        answer.resume().on("end", () => resolve(answer.statusCode));
+      },
+    );
+    asked.on("error", reject).end(JSON.stringify({ enabled }));
+  });
+  if (status !== 200) throw new Error(`Image Understanding could not be switched: ${status}.`);
+}
+
+/** What `scripts/picture-gateway.sh` put in place. */
+async function pictures() {
+  const read = places.parse(
+    JSON.parse(await readFile(join(pictureFolder(), "stage.json"), "utf8")),
+  );
   const direct = async (path: string): Promise<void> => {
     const answer = await fetch(`http://127.0.0.1:${read.controlPort}${path}`, { method: "POST" });
     if (!answer.ok) throw new Error(`The picture stage answered ${path} with ${answer.status}.`);
@@ -60,6 +99,33 @@ async function without(stage: Stage, name: string): Promise<void> {
 }
 
 export const picturesJourneys: readonly Journey[] = [
+  {
+    id: "pictures-in-lab",
+    title: "See nothing of pictures until Image Understanding is turned on in Omnesis Lab",
+    areas: ["models", "sources"],
+    starts: "pictures",
+    async run(stage) {
+      await understandImages(false);
+      await stage.click("sidebar-place-settings");
+      await stage.click("settings-tabs", { part: "ai" });
+      await stage.see("model-capability-agent");
+      await stage.gone(`model-capability-${SEARCH}`, NOTICED_MS);
+      await without(stage, `model-capability-${DESCRIPTIONS}`);
+      await stage.picture("models-off");
+      await openSource(stage, "Example Album");
+      await stage.click("source-settings-read-again");
+      await stage.see("source-read-again");
+      await without(stage, "source-read-again-choice");
+      await stage.picture("source-off");
+      await stage.click("source-read-again", { part: "cancel" });
+
+      await understandImages(true);
+      await stage.click("sidebar-place-settings");
+      await stage.see(`model-capability-${SEARCH}`, NOTICED_MS);
+      await stage.see(`model-capability-${DESCRIPTIONS}`);
+      await stage.picture("models-on");
+    },
+  },
   {
     id: "image-search-on",
     title: "Choose a model elsewhere for image search, change your mind, then agree and watch",

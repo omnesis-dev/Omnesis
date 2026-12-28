@@ -32,39 +32,52 @@ export const IMAGE_SEARCH_HINT =
   "on a hit or a linked document, is a model's description of the picture, which can be " +
   "wrong; on a linked document it is only the start.";
 
+const QUERY_DESCRIPTION =
+  "Search query in the gateway's search syntax. Supports operators like " +
+  "from:NAME, to:NAME, source:TYPE, after:DATE, before:DATE, and plain " +
+  "free text. after:/before: filter by when a document was written, not by " +
+  "the date it is about. The pipeline handles tokenization, BM25, and vectors.";
+
+function searchFilterFields() {
+  return {
+    sourceIds: z.array(z.string()).optional(),
+    documentTypes: z.array(z.string()).optional(),
+    dateFrom: z
+      .string()
+      .describe(
+        "Keep documents written, sent or recorded on or after this date (YYYY-MM-DD). " +
+          "It is the document's own date, not the date it is about.",
+      )
+      .optional(),
+    dateTo: z
+      .string()
+      .describe(
+        "Keep documents written, sent or recorded on or before this date (YYYY-MM-DD). " +
+          "It is the document's own date, not the date it is about.",
+      )
+      .optional(),
+  };
+}
+
 /**
  * Build the `search_documents` argument schema. A fresh instance per call so
  * each tool owns its own schema object.
  */
 export function buildSearchDocumentsArgsSchema() {
+  return z.object({
+    query: z.string().min(1).max(1024).describe(QUERY_DESCRIPTION),
+    filters: z.object(searchFilterFields()).optional(),
+    limit: cappedLimit(50).optional(),
+  });
+}
+
+/** The same with `filters.imagesOnly`, for a caller with Image Understanding on. */
+function buildPictureSearchArgsSchema() {
   const args = z.object({
-    query: z
-      .string()
-      .max(1024)
-      .describe(
-        "Search query in the gateway's search syntax. Supports operators like " +
-          "from:NAME, to:NAME, source:TYPE, after:DATE, before:DATE, and plain " +
-          "free text. after:/before: filter by when a document was written, not by " +
-          "the date it is about. The pipeline handles tokenization, BM25, and vectors.",
-      ),
+    query: z.string().max(1024).describe(QUERY_DESCRIPTION),
     filters: z
       .object({
-        sourceIds: z.array(z.string()).optional(),
-        documentTypes: z.array(z.string()).optional(),
-        dateFrom: z
-          .string()
-          .describe(
-            "Keep documents written, sent or recorded on or after this date (YYYY-MM-DD). " +
-              "It is the document's own date, not the date it is about.",
-          )
-          .optional(),
-        dateTo: z
-          .string()
-          .describe(
-            "Keep documents written, sent or recorded on or before this date (YYYY-MM-DD). " +
-              "It is the document's own date, not the date it is about.",
-          )
-          .optional(),
+        ...searchFilterFields(),
         imagesOnly: z
           .boolean()
           .describe(
@@ -83,6 +96,17 @@ export function buildSearchDocumentsArgsSchema() {
   });
 }
 
+/** The schema that applies now: a switch in Omnesis Lab can change it between calls. */
+export function searchArgsSchemas(
+  imageUnderstanding: (() => boolean) | undefined,
+): () => z.ZodType<PictureSearchArgs> {
+  const plain = buildSearchDocumentsArgsSchema();
+  const pictures = buildPictureSearchArgsSchema();
+  return () => (imageUnderstanding?.() ? pictures : plain);
+}
+
+type PictureSearchArgs = z.infer<ReturnType<typeof buildPictureSearchArgsSchema>>;
+
 /**
  * The argument schema. Exported for consumers that need the shape (type
  * inference, tests); `createSearchDocumentsTool` builds its own instance.
@@ -93,23 +117,30 @@ export type SearchDocumentsArgs = z.infer<typeof searchDocumentsArgsSchema>;
 
 export interface SearchToolDeps {
   port: SearchPort;
+  /** Whether Image Understanding is on; absent means off. */
+  imageUnderstanding?: () => boolean;
   /** Default limit when the model omits one. */
   defaultLimit?: number;
 }
 
 export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
   const defaultLimit = deps.defaultLimit ?? 8;
-  const schema = buildSearchDocumentsArgsSchema();
+  const schema = searchArgsSchemas(deps.imageUnderstanding);
 
   return {
     name: "search_documents",
-    description:
-      "Search the user's indexed documents (email, chat, notes, calendar, files) " +
-      "by free-text query plus optional filters. Returns the most relevant " +
-      "documents with brief snippets — call fetch_document to read a full " +
-      "body. Prefer one specific search over many broad ones. " +
-      IMAGE_SEARCH_HINT,
-    schema,
+    get description() {
+      return (
+        "Search the user's indexed documents (email, chat, notes, calendar, files) " +
+        "by free-text query plus optional filters. Returns the most relevant " +
+        "documents with brief snippets — call fetch_document to read a full " +
+        "body. Prefer one specific search over many broad ones." +
+        (deps.imageUnderstanding?.() ? ` ${IMAGE_SEARCH_HINT}` : "")
+      );
+    },
+    get schema() {
+      return schema();
+    },
     summarize(args: unknown): string | undefined {
       if (!args || typeof args !== "object") return undefined;
       const a = args as Record<string, unknown>;
@@ -123,7 +154,7 @@ export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
       return a.query ? `${a.query} (${extras.join(", ")})` : extras.join(", ");
     },
     async invoke(rawArgs: unknown, ctx: ToolContext): Promise<ToolResult> {
-      const parsed = schema.safeParse(rawArgs);
+      const parsed = schema().safeParse(rawArgs);
       if (!parsed.success) {
         return {
           kind: "error",

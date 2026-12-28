@@ -74,6 +74,8 @@ export interface SourceSettingsServiceDeps {
   db: Db;
   configStore: Pick<ConfigStore, "get" | "update" | "settled">;
   sourceService: Pick<SourceService, "updateMemberConfig" | "resync">;
+  /** Whether the Image Understanding experiment is on; absent reads as off. */
+  imageUnderstanding?: () => boolean;
   collectorDescriptors: Pick<
     CollectorDescriptorCache,
     "descriptorsFor" | "lastReported" | "allLastReported"
@@ -130,7 +132,7 @@ export class SourceSettingsService {
   hasSettings(source: SourceRecord): boolean {
     const description = this.describe(source, null);
     if (!description.subject) return true;
-    if (frameworkSettingsFor(description.subject).length > 0) return true;
+    if (this.frameworkSettings(description.subject).length > 0) return true;
     if (description.pushedByDevice) return false;
     if (description.descriptor) {
       return descriptorSettingSpecs(description.descriptor).specs.length > 0;
@@ -327,13 +329,17 @@ export class SourceSettingsService {
     }
   }
 
+  private frameworkSettings(subject: FrameworkSettingsSubject) {
+    return frameworkSettingsFor(subject, this.deps.imageUnderstanding?.() ?? false);
+  }
+
   // ── Resolution ────────────────────────────────────────────────────────────
 
   private async resolve(rawId: string): Promise<Resolved> {
     const source = getSource(this.deps.db, rawId as SourceId);
     if (!source) throw new NotFoundError(`source ${rawId} not found`);
     const description = this.describe(source, await this.liveDescriptors(source));
-    const framework = frameworkSettingsFor(
+    const framework = this.frameworkSettings(
       description.subject ?? { pushBased: this.ownerPushes(source) },
     ).map((spec): SourceSettingField => ({
       ...spec,

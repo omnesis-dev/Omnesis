@@ -3,6 +3,7 @@
 
 import { getUncheckedFilterRecords } from "../api.js";
 import { html } from "htm/preact";
+import { useImageUnderstanding } from "../lib/image-understanding.js";
 import { DocumentIcon } from "./document-icon.js";
 import { Loading } from "./loading.js";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -92,6 +93,7 @@ export function CountsUnavailable({ onRetry }) {
 
 /** Owner-only, paginated inspection of the current draft’s unchecked records. */
 function UncheckedRecords({ sourceId, policy }) {
+  const pictures = useImageUnderstanding();
   const policyIdentity = JSON.stringify(policy);
   const [page, setPage] = useState(null);
   const [items, setItems] = useState([]);
@@ -119,7 +121,7 @@ function UncheckedRecords({ sourceId, policy }) {
   }, [sourceId, policyIdentity, page, attempt]);
   return html`<div class="source-filter-unchecked-records" aria-live="polite">
     ${items.length ? html`<ul>${items.map((item) => html`<li key=${item.id}>
-      <${DocumentIcon} documentId=${item.id} sourceId=${sourceId} />
+      ${pictures && html`<${DocumentIcon} documentId=${item.id} sourceId=${sourceId} />`}
       <a href=${`/portal/doc/${encodeURIComponent(item.id)}`} target="_blank" rel="noopener">${item.title || t("filters.unchecked.untitled")}</a>
       <span>${t(item.reason === "older" ? "filters.unchecked.older" : "filters.unchecked.unknown")}</span>
     </li>`)}</ul>` : null}

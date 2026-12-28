@@ -82,6 +82,7 @@ import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
+import dev.omnesis.android.ui.document.showsDocumentPictures
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -492,7 +493,7 @@ fun AgentEphemeralSearchCard(
             showSpinner = call.result == null,
         )
         if (call.result != null && results.isNotEmpty()) {
-            AgentRollingSlot(results, currentIndex, slotHeight = CompactRowPicture, animate = !freeze) { ref ->
+            AgentRollingSlot(results, currentIndex, slotHeight = slotRowHeight, animate = !freeze) { ref ->
                 SlotDocRow(ref, catalog)
             }
         }
@@ -530,7 +531,7 @@ fun AgentEphemeralTrailCard(
             showSpinner = call.result == null,
         )
         if (call.result != null && docs.isNotEmpty()) {
-            AgentRollingSlot(docs, currentIndex, slotHeight = CompactRowPicture, animate = !freeze) { doc ->
+            AgentRollingSlot(docs, currentIndex, slotHeight = slotRowHeight, animate = !freeze) { doc ->
                 SlotTrailDocRow(doc, catalog)
             }
         }
@@ -740,7 +741,7 @@ fun AgentEphemeralUrlLookupCard(
             showSpinner = call.result == null,
         )
         if (items.isNotEmpty()) {
-            AgentRollingSlot(items, currentIndex, slotHeight = CompactRowPicture, animate = !freeze) { item ->
+            AgentRollingSlot(items, currentIndex, slotHeight = slotRowHeight, animate = !freeze) { item ->
                 when (item) {
                     is UrlSlotItem.Hit -> SlotDocRow(item.ref, catalog)
                     UrlSlotItem.Miss -> Row(
@@ -1445,6 +1446,10 @@ private fun LoopCountChip(count: Int) {
         )
     }
 }
+
+/** The height of one rolling row: room for a picture where documents show theirs, else for a line of text. */
+private val slotRowHeight: Dp
+    @Composable get() = if (showsDocumentPictures) CompactRowPicture else 18.dp
 
 /** The document's picture in place of its row's 11-dp [icon]. */
 @Composable

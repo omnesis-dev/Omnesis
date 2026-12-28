@@ -267,9 +267,23 @@ describe("days already stored under both ids", () => {
     store.recordMediaOutcome(PN, "p", { kind: "empty" });
     store.recordMediaOutcome(LID, "both", { kind: "terminal", error: "gone" });
     store.recordMediaOutcome(PN, "both", { kind: "empty" });
+    for (const id of ["p", "both"]) {
+      store.recordAttachmentDocuments(PN, DAY, id, [`${PN}:${DAY}/att/${id}`]);
+    }
     store.setLIDPhone(LID, PHONE);
     expect(store.getMessageById(LID, "p")?.mediaState).toBe("pending");
     expect(store.getMessageById(LID, "both")?.mediaState).toBe("pending");
+  });
+
+  test("leave a file without text that has no document alone", () => {
+    store.addMessages([msg("a", LID), pdf("p", PN), pdf("both", LID), pdf("both", PN)]);
+    store.recordMediaOutcome(PN, "p", { kind: "empty" });
+    store.recordMediaOutcome(LID, "both", { kind: "terminal", error: "gone" });
+    store.recordMediaOutcome(PN, "both", { kind: "empty" });
+    store.setLIDPhone(LID, PHONE);
+    expect(store.getMessageById(LID, "p")?.mediaState).toBe("empty");
+    expect(store.getMessageById(LID, "both")?.mediaState).toBe("empty");
+    expect(store.hasDueMedia()).toBe(false);
   });
 
   test("leave an attachment read under the kept day alone", () => {

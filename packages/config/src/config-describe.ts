@@ -343,7 +343,15 @@ function leaf(inner: ZodAny): Pick<ConfigLeafNode, "kind" | "constraints" | "opt
   );
 }
 
-function walk(schema: ZodAny, path: string[], key?: string): ConfigNode {
+/** Knobs that do something only while the Image Understanding experiment is on. */
+const IMAGE_UNDERSTANDING_KNOBS: ReadonlySet<string> = new Set(["search.image"]);
+
+function walk(
+  schema: ZodAny,
+  path: string[],
+  hidden: ReadonlySet<string>,
+  key?: string,
+): ConfigNode {
   const { inner, description } = unwrap(schema);
   const ownedBy = path.length > 0 ? matchOwnership(path) : undefined;
   const base = { key, path, description, ownedBy };
@@ -360,14 +368,14 @@ function walk(schema: ZodAny, path: string[], key?: string): ConfigNode {
   if (inner instanceof z.ZodObject) {
     const shape = (inner as unknown as { shape: ZodObjectShape }).shape;
     const children = Object.entries(shape)
-      .filter(([k]) => !isBackendOnly([...path, k]))
-      .map(([k, v]) => walk(v as ZodAny, [...path, k], k));
+      .filter(([k]) => !isBackendOnly([...path, k]) && !hidden.has([...path, k].join(".")))
+      .map(([k, v]) => walk(v as ZodAny, [...path, k], hidden, k));
     return { ...base, kind: "object", children };
   }
 
   if (inner instanceof z.ZodRecord) {
     const valueType = (inner as unknown as { _def: { valueType: ZodAny } })._def.valueType;
-    return { ...base, kind: "record", value: walk(valueType, [...path, "*"], "*") };
+    return { ...base, kind: "record", value: walk(valueType, [...path, "*"], hidden, "*") };
   }
 
   // Rendered leaf: attach its effective literal default, or a description of
@@ -381,9 +389,15 @@ function walk(schema: ZodAny, path: string[], key?: string): ConfigNode {
   return leafNode;
 }
 
-/** Build the descriptor tree for the whole config schema (root is an object node). */
-export function describeConfigSchema(): ConfigObjectNode {
-  return walk(omnesisConfigSchema, []) as ConfigObjectNode;
+/**
+ * Build the descriptor tree for the whole config schema (root is an object
+ * node), without the knobs of an experiment that is off.
+ */
+export function describeConfigSchema(
+  experiments: { imageUnderstanding?: boolean } = {},
+): ConfigObjectNode {
+  const hidden = experiments.imageUnderstanding ? new Set<string>() : IMAGE_UNDERSTANDING_KNOBS;
+  return walk(omnesisConfigSchema, [], hidden) as ConfigObjectNode;
 }
 
 // ─────────────────────────────────────────────────────────────────────────

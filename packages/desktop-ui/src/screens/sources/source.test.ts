@@ -62,6 +62,7 @@ describe("the page of a source", () => {
   });
 
   it("shows the picture of an item that has one", async () => {
+    library.imageUnderstanding = true;
     const preview = { url: "/documents/d0/preview", width: 300, height: 200 };
     library.on("GET", "/sources/notes:local/recent", {
       documents: [
@@ -75,6 +76,26 @@ describe("the page of a source", () => {
     expect(pictures.map(({ props }) => props)).toMatchObject([
       { asset: expect.any(String), description: "Preview of Harbour" },
     ]);
+  });
+
+  it("shows pictures only while Image Understanding is on, also when it changes", async () => {
+    const preview = { url: "/documents/d0/preview", width: 300, height: 200 };
+    library.on("GET", "/sources/notes:local/recent", {
+      documents: [{ id: "d0", title: "Harbour", preview }],
+    });
+    library.on("GET", "/documents/d0/preview", null);
+    const pictures = () => ui.all().filter(({ kind }) => kind === "image").length;
+    await open();
+    expect(ui.find("source-recent-d0")).toBeDefined();
+    expect(pictures()).toBe(0);
+    expect(library.to("GET", "/documents/d0/preview")).toEqual([]);
+    await library.switchImageUnderstanding(app, true);
+    await ui.settle();
+    expect(pictures()).toBe(1);
+    expect(library.to("GET", "/documents/d0/preview")).toHaveLength(1);
+    await library.switchImageUnderstanding(app, false);
+    await ui.settle();
+    expect(pictures()).toBe(0);
   });
 
   it("shows a reading of only its PDFs, and stops it", async () => {

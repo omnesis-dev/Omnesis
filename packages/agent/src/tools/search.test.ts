@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { z } from "zod";
 import { describe, expect, it } from "vitest";
 
 import { createSearchDocumentsTool } from "./search.js";
@@ -49,6 +50,7 @@ describe("search_documents tool", () => {
   it("asks for pictures only, and says so in its summary", async () => {
     let seen: SearchPortInput | undefined;
     const tool = createSearchDocumentsTool({
+      imageUnderstanding: () => true,
       port: port(async (input) => {
         seen = input;
         return { query: input.query, durationMs: 0, results: [] };
@@ -63,6 +65,7 @@ describe("search_documents tool", () => {
   it("needs words, except to list the newest pictures", async () => {
     const seen: SearchPortInput[] = [];
     const tool = createSearchDocumentsTool({
+      imageUnderstanding: () => true,
       port: port(async (input) => {
         seen.push(input);
         return { query: input.query, durationMs: 0, results: [] };
@@ -73,6 +76,28 @@ describe("search_documents tool", () => {
     expect(await tool.invoke(newest, ctx)).toMatchObject({ kind: "search.results" });
     expect(seen).toHaveLength(1);
     expect(tool.summarize?.(newest)).toBe("pictures only");
+  });
+
+  it("knows nothing of pictures while image understanding is off, and follows the switch", async () => {
+    const seen: SearchPortInput[] = [];
+    let on = false;
+    const tool = createSearchDocumentsTool({
+      imageUnderstanding: () => on,
+      port: port(async (input) => {
+        seen.push(input);
+        return { query: input.query, durationMs: 0, results: [] };
+      }),
+    });
+    const spec = () =>
+      JSON.stringify([tool.description, z.toJSONSchema(tool.schema, { io: "input" })]);
+    expect(spec()).not.toMatch(/imagesOnly|picture/i);
+    const args = { query: "red bicycle", filters: { imagesOnly: true } };
+    await tool.invoke(args, ctx);
+    expect(seen[0]?.filters ?? {}).not.toHaveProperty("imagesOnly");
+    on = true;
+    expect(spec()).toContain("imagesOnly");
+    await tool.invoke(args, ctx);
+    expect(seen[1]?.filters).toEqual({ imagesOnly: true });
   });
 
   it("applies defaultLimit when the model omits it", async () => {

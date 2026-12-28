@@ -276,6 +276,31 @@ final class DesktopPictureTests: XCTestCase {
         )
     }
 
+    func testWithoutImageUnderstandingRowsKeepTheirIconsUntilItIsTurnedOn() async throws {
+        let library = try library(captions: nil, older: nil, understands: false)
+        let held = [
+            AnswerCitation(documentId: "harbour", sourceType: "example-drive", title: "Harbour at dusk", timestamp: "2026-11-14T18:42:00Z"),
+        ]
+        let content = try connected()
+        let page = VStack(alignment: .leading, spacing: 24) {
+            DesktopDocumentConnections(content: content, attachmentInfos: [], context: library.context) { _ in }
+            DesktopHeldAnswerSources(citations: held)
+        }.padding(24)
+        try await DrawnPage.draw(page, library.store, "picture-rows-off", width: 560, height: 640) { view in
+            try DesktopAccessibilityDriver.contains("Harbour at dusk", in: view)
+        }
+        XCTAssertFalse(library.fixture.requests.contains { $0.url?.path == "/documents/bulk" })
+        XCTAssertTrue(Self.picturesAsked(library).isEmpty)
+        var switched = false
+        try await DrawnPage.draw(page, library.store, "picture-rows-switched-on", width: 560, height: 640) { _ in
+            if !switched {
+                switched = true
+                library.store.approvals.features.imageUnderstanding = true
+            }
+            return Self.picturesAsked(library).contains("harbour")
+        }
+    }
+
     // MARK: Fixture
 
     struct Library {
@@ -342,7 +367,7 @@ final class DesktopPictureTests: XCTestCase {
     }
 
     /// Its session is never invalidated: a page may still be asking when its test ends.
-    func library(captions: String?, older: String?, refusesResync: Bool = false) throws -> Library {
+    func library(captions: String?, older: String?, refusesResync: Bool = false, understands: Bool = true) throws -> Library {
         let pictures = ["harbour": DrawnPicture.harbour.png, "lake": DrawnPicture.lake.png]
         let models = Self.overview(assigned: captions != nil && captions != Self.states[0].1, describes: captions != nil)
         let previews = "{\"docs\":{\"harbour\":{\"preview\":\(Self.preview("harbour"))},\"lake\":{\"preview\":\(Self.preview("lake"))},\"list\":{}}}"
@@ -364,6 +389,7 @@ final class DesktopPictureTests: XCTestCase {
         }
         let store = DesktopStore.preview()
         store.api = fixture.api
+        store.approvals.features.imageUnderstanding = understands
         store.sources = try JSONDecoder().decode([DesktopSource].self, from: Data(Self.sources.utf8))
         store.descriptors = try JSONDecoder().decode([DesktopDescriptor].self, from: Data("""
         [\(Self.descriptor("example-drive", "Example Drive", "#297D62")),\(Self.descriptor("example-photos", "Example Photos", "#3467C5")),

@@ -160,6 +160,7 @@ import { advanceOccWatermark } from "./data/occ-materialized.js";
 import {
   hideReplacedCaptions,
   setDocumentCaption,
+  touchDocumentCaptions,
   type DocumentCaptionWrite,
 } from "./data/document-captions.js";
 import { deleteSourceItemsStep, type SourceItemsCursor } from "./data/document-items.js";
@@ -2073,6 +2074,8 @@ export interface WriteGate extends KnowledgeWriteGate {
   hideReplacedCaptions(
     pictures: ReadonlyArray<{ documentId: string; etag: string }>,
   ): Promise<void>;
+  /** Have the index read the descriptions after `after` again, a page at a time; null once none is left. */
+  touchDocumentCaptions(after: string, limit: number): Promise<string | null>;
   /** Record a duration snapshot without fabricating token usage or a dollar cost. */
   recordLiveVoiceUsage(input: LiveVoiceUsageSample): Promise<void>;
   /** Append one decision-model answer to the decision ledger (idempotent on id). */
@@ -3343,6 +3346,7 @@ export function writeGateFromCall(call: WriterCallFn): WriteGate {
       call("cognition.recordCognitionSpend", [day, mechanism, modelId, usage, opts]),
     setDocumentCaption: (caption) => call("captions.set", [caption]),
     hideReplacedCaptions: (pictures) => call("captions.hideReplaced", [[...pictures]]),
+    touchDocumentCaptions: (after, limit) => call("captions.touch", [after, limit]),
     recordCognitionDecision: (record) => call("cognition.recordDecision", [record]),
     createOpenLoop: (input, dependencies, now) =>
       call("cognition.openLoopCreate", [input, dependencies, now]),
@@ -4185,6 +4189,7 @@ export function directWriteGate(db: Db): WriteGate {
     },
     setDocumentCaption: async (caption) => setDocumentCaption(db, caption),
     hideReplacedCaptions: async (pictures) => hideReplacedCaptions(db, pictures),
+    touchDocumentCaptions: async (after, limit) => touchDocumentCaptions(db, after, limit),
     recordCognitionDecision: async (record) => {
       insertCognitionDecision(db, record);
     },

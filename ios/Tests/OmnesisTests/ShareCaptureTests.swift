@@ -202,6 +202,22 @@ final class ShareCaptureTests: XCTestCase {
         XCTAssertThrowsError(try outbox.update(entry, refusal: 401))
     }
 
+    /// The share sheet learns from the app whether this gateway keeps small copies.
+    func testSmallCopiesAreKnownForThisPairingOnly() throws {
+        XCTAssertFalse(access.keepsSmallCopies())
+        try access.record(imageUnderstanding: true)
+        XCTAssertTrue(access.keepsSmallCopies())
+        try access.publish(credential(host: "other.example.org"))
+        XCTAssertFalse(access.keepsSmallCopies(), "another gateway has not said so")
+        try access.record(imageUnderstanding: true)
+        XCTAssertTrue(access.keepsSmallCopies())
+        try access.record(imageUnderstanding: false)
+        XCTAssertFalse(access.keepsSmallCopies())
+        try access.publish(nil)
+        XCTAssertThrowsError(try access.record(imageUnderstanding: true))
+        XCTAssertFalse(access.keepsSmallCopies())
+    }
+
     func testDowngradedPairingClearsShareAccess() throws {
         let url = try credential().url
         func pairing(_ scopes: [String]) -> Pairing {

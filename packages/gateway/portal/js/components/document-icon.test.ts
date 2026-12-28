@@ -14,6 +14,9 @@ import { DocumentIcon } from "./document-icon.js";
 // @ts-expect-error — portal is plain JS without sibling declarations.
 import { resetDocumentPreviews, useDocumentPictures } from "../lib/document-previews.js";
 
+// @ts-expect-error — portal modules are plain JS without sibling declarations.
+import { resetImageUnderstanding, setImageUnderstanding } from "../lib/image-understanding.js";
+
 const previewOf = (id: string) => ({ url: `/documents/${id}/preview`, width: 640, height: 480 });
 const icon = h("i", { class: "source" });
 const saved = { document: globalThis.document, window: globalThis.window };
@@ -24,6 +27,7 @@ beforeEach(() => {
   api.getDocumentSummariesBulk.mockReset();
   api.getDocumentsBulk.mockReset();
   resetDocumentPreviews();
+  setImageUnderstanding(true);
   const dom = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { document: dom.document, window: dom.window });
   host = dom.document.querySelector("main") as unknown as HTMLElement;
@@ -32,6 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, host));
   Object.assign(globalThis, saved);
+  resetImageUnderstanding();
   vi.useRealTimers();
 });
 
@@ -98,6 +103,30 @@ describe("DocumentIcon", () => {
     show({ preview: { url: "https://elsewhere.example.com/documents/a/preview" } });
     expect(pictures()).toEqual([]);
     expect(icons()).toBe(1);
+  });
+});
+
+describe("while Image Understanding is off, or not known to be on", () => {
+  test.each([false, null])("a row keeps its icon and asks nothing (%s)", async (enabled) => {
+    setImageUnderstanding(enabled);
+    let seen;
+    const Probe = () => { seen = useDocumentPictures(["a"]); return null; };
+    show({ documentId: "a" }, { preview: previewOf("b") });
+    await settle();
+    expect(host.innerHTML).toBe('<div><i class="source"></i><i class="source"></i></div>');
+    await act(() => render(h(Probe, null), host));
+    await settle();
+    expect(seen).toEqual({ previews: {}, captions: {} });
+    expect(api.getDocumentSummariesBulk).not.toHaveBeenCalled();
+    expect(api.getDocumentsBulk).not.toHaveBeenCalled();
+  });
+
+  test("rows follow the switch both ways while they are on the page", () => {
+    show({ preview: previewOf("a") });
+    act(() => setImageUnderstanding(false));
+    expect(pictures()).toEqual([]);
+    act(() => setImageUnderstanding(true));
+    expect(pictures()).toEqual(["/documents/a/preview"]);
   });
 });
 

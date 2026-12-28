@@ -275,30 +275,37 @@ export class DocumentPreviewService {
     }
   }
 
-  /** The wire reference of a document's preview, or undefined (also when the store fails). */
+  /** The wire reference of a document's preview, or undefined (also when it is hidden or the store fails). */
   refFor(documentId: string): DocumentPreviewRef | undefined {
     try {
       const meta = this.deps.store.describe(documentId);
-      return meta ? previewRef(meta) : undefined;
+      return meta && !this.hides(meta.sourceId) ? previewRef(meta) : undefined;
     } catch (error) {
       reportPreviewStoreFailure("describe a preview", error);
       return undefined;
     }
   }
 
-  /** Wire references for the documents of `documentIds` that have a preview; none when the store fails. */
+  /** Wire references for the documents of `documentIds` that have a preview to show; none when the store fails. */
   refsFor(documentIds: readonly string[]): Map<string, DocumentPreviewRef> {
     const out = new Map<string, DocumentPreviewRef>();
     if (documentIds.length === 0) return out;
     try {
+      const hidden = new Map<string, boolean>();
       for (const [id, meta] of this.deps.store.describeMany(documentIds)) {
-        out.set(id, previewRef(meta));
+        let hides = hidden.get(meta.sourceId);
+        if (hides === undefined) hidden.set(meta.sourceId, (hides = this.hides(meta.sourceId)));
+        if (!hides) out.set(id, previewRef(meta));
       }
     } catch (error) {
       reportPreviewStoreFailure("describe previews", error);
       out.clear();
     }
     return out;
+  }
+
+  private hides(sourceId: string): boolean {
+    return !this.admissions.has(sourceId) && this.deps.declared?.hides(sourceId) === true;
   }
 
   /** The declared rule for a source with no registration of its own, or a refusal. */

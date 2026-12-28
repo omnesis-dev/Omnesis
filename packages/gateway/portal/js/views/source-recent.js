@@ -20,6 +20,7 @@ import { sourceIcon, sourceLabel, timeAgo, docTypeLabel } from "../lib/format.js
 import { DataTable } from "../components/data-table.js";
 import { PeopleBubbles } from "../components/people-bubbles.js";
 import { PreviewThumbnail, previewSrc } from "../components/document-preview.js";
+import { useImageUnderstanding } from "../lib/image-understanding.js";
 import { repeatsTitle } from "../lib/snippet.js";
 import { ConfirmModal } from "../components/confirm-modal.js";
 import { LoadMore } from "../components/load-more.js";
@@ -217,6 +218,14 @@ export function SourceRecentView({ sourceId }) {
   `;
 }
 
+/** The start of a document's text, left out beside pictures when it only repeats the title. */
+function RowSnippet({ doc }) {
+  const pictures = useImageUnderstanding();
+  if (!doc.contentPreview) return null;
+  if (pictures && repeatsTitle(doc.contentPreview, doc.title, doc.documentType || "")) return null;
+  return html`<span class="source-recent-item-preview">${doc.contentPreview}</span>`;
+}
+
 export function DocumentList({ documents, peopleByDoc, onRequestDelete, manageDayForDoc }) {
   if (!documents || documents.length === 0) {
     return html`<div class="empty-state"><p class="muted">${t("sources.recent.noDocs")}</p></div>`;
@@ -245,9 +254,7 @@ export function DocumentList({ documents, peopleByDoc, onRequestDelete, manageDa
             <${PreviewThumbnail} preview=${doc.preview} documentType=${doc.documentType} className="source-recent-item-thumb" fallback=${thumbSlot} />
             <div class="source-recent-item-main">
               <span class="source-recent-item-title">${doc.title || t("sources.recent.untitled")}</span>
-              ${doc.contentPreview &&
-              !repeatsTitle(doc.contentPreview, doc.title, doc.documentType || "") &&
-              html`<span class="source-recent-item-preview">${doc.contentPreview}</span>`}
+              <${RowSnippet} doc=${doc} />
             </div>
             <div class="source-recent-item-meta">
               ${summary && summary.people?.length > 0 && html`

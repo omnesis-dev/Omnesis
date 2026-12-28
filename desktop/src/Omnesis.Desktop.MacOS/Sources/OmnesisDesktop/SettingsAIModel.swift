@@ -163,8 +163,11 @@ final class DesktopAISettingsModel: Identifiable {
     }
 
     private func loadImageDescriptions() async {
+        guard overview?.capabilities.contains(where: { $0.role == DesktopImageDescriptions.role }) == true else {
+            imageDescriptions = nil
+            return
+        }
         guard let context, context.isCurrent,
-              overview?.capabilities.contains(where: { $0.role == DesktopImageDescriptions.role }) == true,
               let fresh = try? await context.perform({ try await $0.admin.imageCaptions() }), context.isCurrent
         else { return }
         imageDescriptions = fresh
@@ -204,8 +207,11 @@ final class DesktopAISettingsModel: Identifiable {
 
     /// Reads how far image search is. A failed read keeps what was read before; the next one follows on its own.
     private func loadImageSearch() async {
+        guard overview?.capabilities.contains(where: { $0.role == DesktopImageSearch.role }) == true else {
+            imageSearch = nil
+            return
+        }
         guard let context, context.isCurrent,
-              overview?.capabilities.contains(where: { $0.role == DesktopImageSearch.role }) == true,
               let fresh: DesktopImageSearch = try? await context.request("GET", "admin/image-search"), context.isCurrent
         else { return }
         imageSearch = fresh

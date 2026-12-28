@@ -5,9 +5,10 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { computeContentHash } from "@omnesis/core";
 import { setDocumentCaption } from "../data/document-captions.js";
+import { setLabFlag } from "../lab/store.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import {
   getUrlTraversalHubSources,
@@ -37,10 +38,13 @@ let db: Database.Database;
 let dbPath: string;
 
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   dbPath = fixtureJoin(fixtureTmpdir(), `omnesis-test-${randomUUID()}.db`);
   db = createFreshTestDatabase(dbPath);
+  setLabFlag(db, "imageUnderstanding", true);
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   db.close();
   for (const suffix of ["", "-wal", "-shm"]) rmSync(dbPath + suffix, { force: true });
 });

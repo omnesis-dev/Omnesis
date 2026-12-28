@@ -95,6 +95,7 @@ import {
 import { throwOnOpenFailure } from "./db-helpers/internal.js";
 import { cycleProcessedAfter, cycleProcessedBefore } from "./cycle-progress.js";
 import { IMessagePreviewLedger, type PreviewLedgerEntry } from "./imessage-preview-ledger.js";
+import { renderNativeThumbnail } from "./imessage-native-thumbnails.js";
 import { renderIMessageThumbnail } from "./imessage-thumbnails.js";
 import type { IMessageReplyTarget } from "./imessage-normalizer.js";
 import type {
@@ -340,7 +341,7 @@ export interface AppleIMessageSourceOptions {
    * written without one meanwhile.
    */
   thumbnailsSwitchedOff?: boolean;
-  /** The host's small-copy maker (`host.renderPicture`), lent with `previews`. */
+  /** The host's small-copy maker (`host.renderPicture`); without it macOS' own tools make them. */
   renderPicture?: PictureRenderFn;
   /** Makes one thumbnail; `renderIMessageThumbnail` unless a test supplies one. */
   renderPreview?: (filePath: string, mimeType: string) => Promise<RenderedDocumentPreview | null>;
@@ -469,12 +470,12 @@ export class AppleIMessageSource {
     const { renderPicture } = opts;
     const renderPreview =
       opts.renderPreview ??
-      (renderPicture &&
-        ((filePath: string, mimeType: string) =>
-          renderIMessageThumbnail(filePath, mimeType, renderPicture)));
-    // Without a way to make a thumbnail there is nothing to offer.
-    this.previews = renderPreview && opts.previews;
-    this.renderPreview = renderPreview ?? (() => Promise.resolve(null));
+      ((filePath: string, mimeType: string) =>
+        renderPicture
+          ? renderIMessageThumbnail(filePath, mimeType, renderPicture)
+          : renderNativeThumbnail(filePath, mimeType));
+    this.previews = opts.previews;
+    this.renderPreview = renderPreview;
     this.previewLedgerPath = opts.previewLedgerPath;
     this.thumbnailsSwitchedOff = opts.thumbnailsSwitchedOff === true && !opts.previews;
     this.verifiedMessagesPerRun = opts.verifiedMessagesPerRun ?? VERIFIED_MESSAGES_PER_RUN;
@@ -2551,10 +2552,7 @@ export class AppleIMessageSource {
         attachmentId,
       });
       if (media && outcome.kind === "nothing-to-read") {
-        const child = buildMediaAttachmentDocument(parentDoc, filename, {
-          ...childMeta,
-          description: describeMediaAttachment(msg, mimeType, chat),
-        });
+        const child = describedChild(parentDoc, filename, childMeta, msg, chat);
         attachmentDocs.push(child);
         this.renderedDayParts.set(child.externalId, 1);
         this.notePreviewCandidate(child.externalId, parentDoc, att, mimeType, msg);
@@ -2672,11 +2670,7 @@ export class AppleIMessageSource {
       page.seen++;
       const filename = imessageAttachmentFilename(att);
       const meta = childMetadata(message, att, mimeType, seqs.get(att.attachmentRowId) ?? 0);
-      const described = () =>
-        buildMediaAttachmentDocument(parent, filename, {
-          ...meta,
-          description: describeMediaAttachment(message, mimeType, day.info),
-        });
+      const described = () => describedChild(parent, filename, meta, message, day.info);
       if (content === "pictures") {
         const child = described();
         if (this.offerPictureAgain(child.externalId, parent.externalId, att, mimeType)) {
@@ -2859,6 +2853,24 @@ function childMetadata(
     occurredAt: message.date.toISOString(),
     sourceUrl: buildIMessageSourceUrl(message.guid),
   };
+}
+
+/**
+ * The child of a file no text was read from. Everybody in the chat stays a
+ * participant on it, which is the role the source's people filter reads.
+ */
+function describedChild(
+  parent: DocumentInput,
+  filename: string,
+  meta: ReturnType<typeof childMetadata>,
+  message: ParsedIMessage,
+  chat: IMessageChatInfo,
+): DocumentInput {
+  return buildMediaAttachmentDocument(parent, filename, {
+    ...meta,
+    description: describeMediaAttachment(message, meta.mimeType, chat),
+    keepRoles: true,
+  });
 }
 
 /** The child ids a day-chat's eligible attachments get, numbered as `extractAttachments` numbers them. */

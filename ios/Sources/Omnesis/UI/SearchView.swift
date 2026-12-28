@@ -77,6 +77,12 @@ struct SearchView: View {
         .task(id: store.search.map { ObjectIdentifier($0) }) {
             if let client = store.search { await loadAnchorPerson(client) }
         }
+        .onChange(of: store.imageUnderstandingEnabled) { _, on in
+            // Results found by their pictures no longer stand once the feature is off.
+            guard !on, store.statusSnapshot != nil, imagesOnly || results.contains(where: \.imageMatch) else { return }
+            query = lastQuery
+            Task { await runSearch() }
+        }
         .task(id: results.map(\.documentId)) {
             if let found = try? await store.search?.documentPeople(ids: results.map(\.documentId)) { people = found }
         }

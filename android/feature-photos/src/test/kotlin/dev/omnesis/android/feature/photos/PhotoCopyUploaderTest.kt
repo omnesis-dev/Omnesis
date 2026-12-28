@@ -38,6 +38,7 @@ class PhotoCopyUploaderTest {
     private var now: Instant = Instant.ofEpochSecond(10_000)
     private var library = listOf<PhotoAssetRef>()
     private var status: ImageSearchStatus? = ImageSearchStatus("off")
+    private var imageUnderstanding = true
     private var permitted = true
     private var unmetered = true
     private var generation = 0L
@@ -74,13 +75,14 @@ class PhotoCopyUploaderTest {
     private fun photo(id: Int, added: Long = 100L + id, modified: Long = added) =
         PhotoAssetRef("$id", added, modified, false, "content://media/external/images/media/$id")
 
-    private fun uploader(deviceId: String = "phone-1") = PhotoCopyUploader(
+    private fun uploader(deviceId: String = "phone-1", imageSearch: suspend () -> ImageSearchStatus? = { status }) = PhotoCopyUploader(
         settings = settings,
         ledger = PhotoCopyLedger(File(folder.root, "copies")),
         library = { library.sortedByDescending { it.dateAddedSec } },
         encode = { encoded += it.id; encode(it) },
         documents = DocumentsClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")),
-        imageSearch = { status },
+        imageSearch = imageSearch,
+        imageUnderstanding = { imageUnderstanding },
         hasPermission = { permitted },
         onUnmeteredNetwork = { unmetered },
         accessGeneration = { generation },
@@ -274,6 +276,30 @@ class PhotoCopyUploaderTest {
         answers["4"] = { settings.copiesEnabled = false; MockResponse().setBody("{}") }
         run()
         assertEquals(listOf("5", "4"), uploads)
+    }
+
+    @Test
+    fun image_understanding_going_off_ends_the_run_and_its_return_carries_on_without_asking_again() {
+        library = (1..5).map { photo(it) }
+        answers["4"] = { imageUnderstanding = false; status = null; MockResponse().setBody("{}") }
+        run()
+        assertEquals(listOf("5", "4"), uploads)
+        run()
+        assertEquals("nothing is prepared while it is off", listOf("5", "4"), encoded)
+        assertTrue("the choice made on this phone is kept", settings.copiesEnabled)
+        assertTrue(settings.copiesMayExist)
+        imageUnderstanding = true
+        status = ImageSearchStatus("off")
+        assertEquals(3, run().sent)
+        assertEquals(listOf("5", "4", "3", "2", "1"), uploads)
+    }
+
+    @Test
+    fun a_gateway_that_cannot_be_asked_is_taken_to_want_no_copies() = runBlocking {
+        assertTrue(uploader().offered())
+        status = null
+        assertFalse(uploader().offered())
+        assertFalse(uploader(imageSearch = { error("offline") }).offered())
     }
 
     @Test

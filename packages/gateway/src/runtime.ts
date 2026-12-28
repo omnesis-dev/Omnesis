@@ -25,6 +25,7 @@ import {
   exitStoppedProcess,
   experimentalEnabled,
   GATEWAY_PREVIEW_STORE_FILE,
+  isImageRole,
   loadManifest,
   primeSecretFileKeyCache,
   readInstallRootKey,
@@ -595,7 +596,10 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     credentialSource: () => resolveAnthropicCredential(configDir)?.source,
   });
   anthropicCatalogService.start();
+  // Answered from the database once it is open; nothing uses the roles before.
+  let imageUnderstanding = () => false;
   const inferenceRegistry = new InferenceRegistry({
+    imageRolesEnabled: () => imageUnderstanding(),
     modelHealthPath: join(configDir, "model-health.json"),
     lifetimeSignal: boot.signal,
     getExternalCredential: (backend) =>
@@ -773,6 +777,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     encryptionKey: storageEncryption.mainDbKey,
     cacheSizeBytes: runtime.readCacheSizeBytes,
   });
+  imageUnderstanding = () => labFeatureEnabled(db, "imageUnderstanding");
 
   // Bootstrap device + admin token on first startup. Token is written to
   // <configDir>/token (mode 0600) so CLIs can pick it up, and is used to pair
@@ -1276,6 +1281,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     linkRefSource: searchLinkRefSource,
     usearchRead: usearchReadHandle,
     getSourceDocCounts,
+    imageUnderstanding,
     // Phase-0 instrumentation. Slow-search log lines emit the
     // scheduler's inflight task set so we can correlate stalls with
     // concurrent writer / background work. Cheap — one Map walk per
@@ -2133,6 +2139,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
   const modelManager = new ModelManager({
     realtimeCallingEnabled: () => labFeatureEnabled(db, "realtimeCalling"),
     watchesEnabled: () => labFeatureEnabled(db, "watches"),
+    imageUnderstandingEnabled: imageUnderstanding,
     assertStorageCanGrow: (additionalBytes) => {
       if (!storagePressureHandle)
         throw new InsufficientStorageError(
@@ -2524,6 +2531,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
         store: previewStore,
         writeGate,
         resolveAssigned: () => inferenceRegistry.resolve("image-captioner"),
+        shown: imageUnderstanding,
         assignmentValue: () => inferenceRegistry.assignmentValue("image-captioner") ?? null,
         // A local vision model on a small machine can take minutes over one picture.
         load: (resolved) =>
@@ -3690,7 +3698,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
       const verdict = await inferenceRegistry.vetAssignment(
         role,
         value,
-        allowsRemoteModels(body) ? { allowRemoteInference: true } : {},
+        isImageRole(role) && allowsRemoteModels(body) ? { allowRemoteInference: true } : {},
       );
       if (verdict.ok && role === "image-captioner") {
         const signal = AbortSignal.timeout(VISION_PROBE_TIMEOUT_MS);

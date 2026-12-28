@@ -1979,15 +1979,6 @@
     <string name="older_pictures_one_go">Esta fuente se lee de una sola vez y no se puede detener.</string>
     <string name="resync_read_again">Qué volver a leer</string>
     <string name="resync_everything">Todo</string>
-    <string name="resync_delete_confirm">Eliminar y resincronizar</string>
-    <string name="resync_in_place">Sin eliminar</string>
-    <string name="resync_from_scratch">Desde cero</string>
-    <string name="resync_in_place_body">Vuelve a leer %1$s y actualiza lo que ya hay. Tus registros conservan su lugar, lo que eliminaste sigue eliminado y la búsqueda sigue funcionando mientras tanto.</string>
-    <string name="resync_from_scratch_body">Elimina todo lo indexado de %1$s y después lo importa otra vez. La búsqueda en esta fuente queda vacía hasta que termine, y los elementos que habías eliminado uno a uno vuelven.</string>
-    <string name="resync_brain_note">Lo que el Brain creó a partir de %1$s apuntará a registros que ya no existen.</string>
-    <string name="resync_footnote">«Sin eliminar» nunca borra nada, así que no quita registros duplicados o sueltos. Para eso está «Desde cero».</string>
-    <string name="resync_wipe_title">¿Resincronizar esta fuente?</string>
-    <string name="resync_wipe_body">Se eliminarán todos los documentos de esta fuente y se volverán a obtener desde cero. Las fuentes grandes pueden tardar un rato.</string>
     <string name="content_pass_running">%1$s revisados, %2$s añadidos</string>
     <string name="content_pass_stop">Detener «%1$s» para %2$s</string>
     <string name="content_pass_again">Reintentar «%1$s» para %2$s</string>

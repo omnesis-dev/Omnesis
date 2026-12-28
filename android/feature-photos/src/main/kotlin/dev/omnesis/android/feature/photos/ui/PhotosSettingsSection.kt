@@ -77,7 +77,7 @@ fun PhotosSettingsSection(vm: PhotosViewModel = hiltViewModel()) {
     // returned from the system Settings app after granting/revoking it there.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.refresh() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val following = state.copiesEnabled || state.copiesDeletionPending
+    val following = state.imageUnderstanding && (state.copiesEnabled || state.copiesDeletionPending)
     LaunchedEffect(lifecycle, following) {
         if (following) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
@@ -104,6 +104,10 @@ fun PhotosSettingsSection(vm: PhotosViewModel = hiltViewModel()) {
 /** How often a visible page re-reads how the small copies stand. */
 private const val COPIES_REFRESH_MS = 15_000L
 
+private const val HOW_IT_WORKS =
+    "Screenshots and photos are analyzed on-device. Only extracted text and metadata reach your gateway, never images. " +
+        "Place names may use your phone’s location service. The library processes gradually: screenshots, recent photos, then the rest."
+
 /** Stateless body, split out so previews and screenshots can drive every state. */
 @Composable
 fun PhotosSettingsSectionContent(
@@ -116,17 +120,16 @@ fun PhotosSettingsSectionContent(
     showDetails: Boolean = false,
     copies: PhotoCopiesActions = PhotoCopiesActions(),
 ) {
-    // A gateway that takes no small copies leaves nothing to say about them.
-    val copiesKnown = state.imageSearch != null || state.copiesEnabled
     SourceSettings(
         title = "Photos", enabled = state.enabled,
         syncing = state.syncing,
         pass = state.pass,
         onEnable = onSetUp, onDisable = onDisable, onSync = onSyncNow,
-        copy = photosWhatsSent(offered = copiesKnown, on = state.copiesEnabled),
-        howItWorks = stringResource(if (copiesKnown) R.string.photos_how_it_works else R.string.photos_how_it_works_without_copies),
+        copy = photosWhatsSent(state.imageUnderstanding, copiesOn = state.copiesEnabled),
+        howItWorks = if (state.imageUnderstanding) stringResource(R.string.photos_how_it_works) else HOW_IT_WORKS,
         showDetails = showDetails,
         stopNote = when {
+            !state.imageUnderstanding -> null
             state.copiesEnabled -> stringResource(R.string.photos_copies_stop_note)
             state.copiesMayExist && !state.copiesDeletionPending -> stringResource(R.string.photos_copies_stop_note_off)
             else -> null

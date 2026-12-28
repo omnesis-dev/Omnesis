@@ -300,7 +300,7 @@ class PhotosParityScreenshotTest {
 
     private val indexing = ImageSearchStatus("indexing", model = embedder, images = 3_410, embedded = 1_876)
 
-    private fun copiesOff(status: ImageSearchStatus? = ready) = enabledState().copy(imageSearch = status, gatewayReachable = true)
+    private fun copiesOff(status: ImageSearchStatus? = ready) = enabledState().copy(imageUnderstanding = true, imageSearch = status, gatewayReachable = true)
 
     private fun copiesOn(status: ImageSearchStatus?, progress: PhotoCopyProgress?) =
         copiesOff(status).copy(copiesEnabled = true, copiesMayExist = progress != null, copyProgress = progress)
@@ -326,7 +326,7 @@ class PhotosParityScreenshotTest {
     @Test
     fun copies_photos_off_left_behind_light() = copies(
         "photos_copies_photos_off_left_behind_light", dark = false,
-        PhotosViewModel.UiState(imageSearch = ready, copiesMayExist = true),
+        PhotosViewModel.UiState(imageUnderstanding = true, imageSearch = ready, copiesMayExist = true),
     )
 
     @Test
@@ -364,8 +364,11 @@ class PhotosParityScreenshotTest {
         copiesOn(ready.copy(remote = true, recipient = "api.northstar.example"), PhotoCopyProgress(5_787, 5_787)),
     )
 
+    /** The page as it is without the feature, whatever this phone has stored about copies. */
     @Test
-    fun copies_old_gateway_light() = copies("photos_copies_old_gateway_light", dark = false, copiesOff(status = null))
+    fun image_understanding_off_light() = copies(
+        "photos_image_understanding_off_light", dark = false, copiesOn(ready, underWay).copy(imageUnderstanding = false),
+    )
 
     @Test
     fun copies_delete_dialog_light() = capture("photos_copies_delete_dialog_light", dark = false) { TurnOffCopiesDialog(false, {}, {}, {}) }

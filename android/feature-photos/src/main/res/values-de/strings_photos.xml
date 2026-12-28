@@ -31,7 +31,6 @@
     <string name="photos_copies_wait_unreachable">Ihr Gateway ist nicht erreichbar.</string>
     <string name="photos_copies_wait_not_kept">Ihr Gateway ist so eingestellt, dass es keine kleinen Kopien von Fotos aufbewahrt.</string>
     <string name="photos_copies_older_on_wifi">Ältere Fotos werden im WLAN gesendet.</string>
-    <string name="photos_how_it_works_without_copies">Screenshots und Fotos werden auf diesem Telefon analysiert; der erkannte Text und die Metadaten gehen an Ihr Gateway. Die Originale bleiben auf diesem Telefon. Für Ortsnamen kann der Standortdienst Ihres Telefons verwendet werden. Die Mediathek wird schrittweise verarbeitet: Screenshots, neuere Fotos, dann der Rest.</string>
     <plurals name="photos_copies_sent">
         <item quantity="one">%1$s von %2$s kleinen Kopie von diesem Telefon gesendet</item>
         <item quantity="other">%1$s von %2$s kleinen Kopien von diesem Telefon gesendet</item>

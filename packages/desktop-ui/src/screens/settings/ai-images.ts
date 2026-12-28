@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { isAbort, LibraryRefusal, query } from "../../library/api.js";
+import { query } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -68,8 +68,6 @@ export class ImageSearch extends Model {
   readonly #older: OlderPictures;
   readonly #arrived: () => void;
   #state: ImageSearchState | undefined;
-  /** The library is of a version without image search. */
-  #missing = false;
   #reads = 0;
 
   /** `arrived`: pictures were added or taken away since the last read. */
@@ -78,6 +76,7 @@ export class ImageSearch extends Model {
     this.#app = app;
     this.#arrived = arrived;
     this.#older = this.adopt(new OlderPictures(app, () => this.load()));
+    this.own(app.library.followImageUnderstanding(() => void this.load()));
     this.every(
       1000,
       paced(
@@ -95,8 +94,11 @@ export class ImageSearch extends Model {
   }
 
   async load(): Promise<void> {
-    if (this.#missing) return;
     const read = ++this.#reads;
+    if (!this.#app.library.imageUnderstanding) {
+      this.#state = undefined;
+      return;
+    }
     try {
       const state = await this.#app.library.api.json("GET", "/admin/image-search", imageSearch);
       if (this.disposed || read !== this.#reads) return;
@@ -104,10 +106,8 @@ export class ImageSearch extends Model {
       this.#state = state;
       this.changed();
       if (arrived) this.#arrived();
-    } catch (error) {
-      if (isAbort(error)) return;
+    } catch {
       // What was read before stays, and the next read follows on its own.
-      this.#missing = error instanceof LibraryRefusal && error.status === 404;
     }
   }
 

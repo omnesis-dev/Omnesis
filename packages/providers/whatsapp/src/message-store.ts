@@ -170,11 +170,6 @@ function isContentless(row: MessageRow): boolean {
   return (row.type === "system" || row.type === "unknown") && row.text === "";
 }
 
-/** Whether a row's file was read, so that a document may hold its text or describe it. */
-function hasSettledAttachment(row: MessageRow): boolean {
-  return row.type !== "audio" && (row.media_state === "done" || row.media_state === "empty");
-}
-
 /** UTC `YYYY-MM-DD` for a unix-seconds timestamp (matches SQLite `strftime(... 'unixepoch')`). */
 function messageDate(timestamp: number): string {
   return new Date(timestamp * 1000).toISOString().split("T")[0];
@@ -1423,7 +1418,23 @@ export class MessageStore {
     // The document of an attachment, holding its text or describing a picture
     // without any, hangs under the day that is going away and goes with it, so
     // the attachment is read again under this one.
-    if (hasSettledAttachment(row)) this.requeueMedia(to, row.id);
+    if (this.hasAttachmentDocument(row)) this.requeueMedia(to, row.id);
+  }
+
+  /** Whether a document holds the text of a row's file, or describes it. */
+  private hasAttachmentDocument(row: MessageRow): boolean {
+    if (row.type === "audio") return false;
+    if (row.media_state === "done") return true;
+    // A file without text has one only when it is a picture that was described.
+    return (
+      row.media_state === "empty" &&
+      this.db
+        .prepare(
+          `SELECT 1 FROM attachment_documents
+           WHERE chat_jid = ? AND date = ? AND message_id = ? LIMIT 1`,
+        )
+        .get(row.chat_jid, messageDate(row.ts), row.id) !== undefined
+    );
   }
 
   /**
@@ -1459,11 +1470,12 @@ export class MessageStore {
         quoted_id: kept.quoted_id ?? copy.quoted_id,
         mentioned_json: kept.mentioned_json ?? copy.mentioned_json,
       });
+    const copyHasDocument = this.hasAttachmentDocument(copy);
     const settled =
       kept.transcript !== null || kept.media_state === "done" || kept.media_state === "empty";
     if (
       !settled &&
-      (copy.transcript !== null || (copy.media_state === "empty" && !hasSettledAttachment(copy)))
+      (copy.transcript !== null || (copy.media_state === "empty" && !copyHasDocument))
     ) {
       this.db
         .prepare(
@@ -1479,7 +1491,7 @@ export class MessageStore {
     } else if (
       !settled &&
       kept.media_state !== "pending" &&
-      (copy.media_state === "pending" || hasSettledAttachment(copy))
+      (copy.media_state === "pending" || copyHasDocument)
     ) {
       this.db
         .prepare(

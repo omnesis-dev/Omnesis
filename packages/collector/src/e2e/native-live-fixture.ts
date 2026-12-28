@@ -429,7 +429,7 @@ async function converse(gateway: Gateway): Promise<string> {
 
 async function seed(directory: string, gateway: Gateway, nativeConfigPath: string): Promise<void> {
   const served = JSON.parse(readFileSync(join(directory, "fixture.json"), "utf8")) as Fixture;
-  for (const feature of ["watches", "recordings", "signInAnywhere"]) {
+  for (const feature of ["watches", "recordings", "signInAnywhere", "imageUnderstanding"]) {
     await json(gateway, `/admin/lab/${feature}`, { enabled: true }, "PUT");
   }
   const connections: AuthorizedMcpClient[] = [];

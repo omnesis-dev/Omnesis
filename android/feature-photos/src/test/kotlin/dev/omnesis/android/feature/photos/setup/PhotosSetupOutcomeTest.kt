@@ -31,23 +31,24 @@ class PhotosSetupOutcomeTest {
         assertTrue(PhotosSetupCopy.disclosure!!.contains("including while the app is closed"))
         assertNotNull(PhotosSetupCopy.limitedBody)
         assertEquals("Add more photos", PhotosSetupCopy.limitedActionLabel)
-        assertEquals(listOf("The original photos"), PhotosSetupCopy.ledger!!.stays)
+        assertEquals(listOf("The photos themselves"), PhotosSetupCopy.ledger!!.stays)
     }
 
     @Test
-    fun whatIsSentNamesSmallCopiesOnlyWhereTheyAreOffered() {
+    fun smallCopiesAreNamedOnlyWhereImageUnderstandingIsOn() {
         val smallCopy = "A small copy of each photo"
-        assertTrue(PhotosSetupCopy.ledger!!.sent.none { it.contains("cop", ignoreCase = true) })
+        assertEquals(PhotosSetupCopy, photosSetupCopy(imageUnderstanding = false))
+        // The choice made on this phone is kept while Image Understanding is off, and nothing is said of it.
+        for (copiesOn in listOf(false, true)) assertEquals(PhotosSetupCopy, photosWhatsSent(imageUnderstanding = false, copiesOn = copiesOn))
+        assertTrue(PhotosSetupCopy.disclosure!!.endsWith("The images stay on this phone."))
 
-        val oldGateway = photosWhatsSent(offered = false, on = false)
-        assertFalse(oldGateway.disclosure!!.contains("cop", ignoreCase = true))
-        assertFalse(smallCopy in oldGateway.ledger!!.sent)
-
-        val off = photosWhatsSent(offered = true, on = false)
+        val off = photosWhatsSent(imageUnderstanding = true, copiesOn = false)
+        assertEquals(photosSetupCopy(imageUnderstanding = true), off)
         assertTrue(off.disclosure!!.contains("sent only if you turn on"))
+        assertEquals(listOf("The original photos"), off.ledger!!.stays)
         assertFalse(smallCopy in off.ledger!!.sent)
 
-        val on = photosWhatsSent(offered = true, on = true)
+        val on = photosWhatsSent(imageUnderstanding = true, copiesOn = true)
         assertTrue(on.disclosure!!.contains("are sent while"))
         assertEquals(smallCopy, on.ledger!!.sent.last())
     }

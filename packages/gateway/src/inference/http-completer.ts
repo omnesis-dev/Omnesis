@@ -192,7 +192,12 @@ export class HttpCompleter implements CompleteCapability {
       this.modelBehavior?.reasoningBudgetTokens,
     );
     if (this.protocol === "responses") {
-      return this.completeViaResponses(responsesInput(prompt, images), maxTokens, opts?.signal);
+      return this.completeViaResponses(
+        responsesInput(prompt, images),
+        maxTokens,
+        images.length > 0,
+        opts?.signal,
+      );
     }
     let reasoningFields = modelReasoningRequestFields(
       this.modelControls,
@@ -276,8 +281,11 @@ export class HttpCompleter implements CompleteCapability {
       };
     };
 
-    let json = await this.readReply<ChatCompletionResponse>(res);
-    let content = chatText(json);
+    // A reply about pictures must be a completion: an empty text would be kept
+    // as the picture's description. Elsewhere such a reply is no text.
+    const strict = images.length > 0;
+    let json = await this.readReply<ChatCompletionResponse>(res, strict);
+    let content = chatText(json, strict);
     addUsage(json);
 
     // Some reasoning models accept the request (HTTP 200) but spend the whole
@@ -300,8 +308,8 @@ export class HttpCompleter implements CompleteCapability {
         opts?.signal,
       );
       if (retry.ok) {
-        json = await this.readReply<ChatCompletionResponse>(retry);
-        content = chatText(json);
+        json = await this.readReply<ChatCompletionResponse>(retry, strict);
+        content = chatText(json, strict);
         addUsage(json);
       }
     }
@@ -317,6 +325,7 @@ export class HttpCompleter implements CompleteCapability {
   private async completeViaResponses(
     input: unknown,
     maxTokens: number,
+    strict: boolean,
     signal?: AbortSignal,
   ): Promise<HttpCompletion> {
     const reasoningFields = modelReasoningRequestFields(
@@ -339,8 +348,8 @@ export class HttpCompleter implements CompleteCapability {
     );
     if (!res.ok) await this.throwHttpError(res);
 
-    const json = await this.readReply<ResponsesCompletionResponse>(res);
-    if (typeof json.output_text !== "string" && !Array.isArray(json.output)) {
+    const json = await this.readReply<ResponsesCompletionResponse>(res, strict);
+    if (strict && typeof json.output_text !== "string" && !Array.isArray(json.output)) {
       throw new UnreadableReplyError("the reply holds no completion");
     }
     const text =
@@ -401,9 +410,10 @@ export class HttpCompleter implements CompleteCapability {
 
   /**
    * The object a successful reply holds. An error some gateways send with a
-   * success status is thrown as the error it is.
+   * success status is thrown as the error it is when `strict`.
    */
-  private async readReply<T>(res: Response): Promise<T> {
+  private async readReply<T>(res: Response, strict: boolean): Promise<T> {
+    if (!strict) return (await res.json()) as T;
     const bytes = await readBoundedResponseBytes(res, MAX_REPLY_BYTES);
     if (!bytes) throw new UnreadableReplyError(`the reply is over ${MAX_REPLY_BYTES} bytes`);
     let json: unknown;
@@ -440,7 +450,8 @@ export class HttpCompleter implements CompleteCapability {
 }
 
 /** The text of a chat completion, '' when the model gave none. */
-function chatText(json: ChatCompletionResponse): string {
+function chatText(json: ChatCompletionResponse, strict: boolean): string {
+  if (!strict) return json.choices?.[0]?.message?.content ?? "";
   if (!Array.isArray(json.choices)) {
     throw new UnreadableReplyError("the reply holds no completion");
   }

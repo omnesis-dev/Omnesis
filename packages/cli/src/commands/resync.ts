@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { defineCommand } from "citty";
+import { defineCommand, type CommandDef } from "citty";
 import {
   RESYNC_CONTENTS,
   hasPerDeviceCursor,
@@ -14,6 +14,7 @@ import {
 import {
   c,
   gatewayFetch,
+  gatewayJson,
   resolvePatterns,
   buildCliFx,
   iconFor,
@@ -24,6 +25,8 @@ import {
   EXIT_CANCELLED,
   EXIT_USER_ERROR,
 } from "../utils.js";
+import { hiddenOption } from "../hidden-options.js";
+import { unknownOption } from "../unknown-flags.js";
 import {
   deviceLabel,
   loadSourcesAndDevices,
@@ -35,7 +38,20 @@ import {
 } from "./members.js";
 
 const USAGE =
-  "Usage: omnesis sources resync <pattern> [pattern...] [--from-scratch | --only pictures|pdfs] [--device <name|id>] [--yes]";
+  "Usage: omnesis sources resync <pattern> [pattern...] [--from-scratch] [--device <name|id>] [--yes]";
+
+/**
+ * Whether the gateway has Image Understanding on in Omnesis Lab. A gateway
+ * without the feature, or one whose status cannot be read, has it off.
+ */
+async function imageUnderstandingOn(): Promise<boolean> {
+  try {
+    const status = await gatewayJson<{ lab?: { imageUnderstanding?: boolean } }>("/status");
+    return status.lab?.imageUnderstanding === true;
+  } catch {
+    return false;
+  }
+}
 
 /** How a content is named in a sentence about a source's files. */
 const CONTENT_NAMES: Readonly<Record<ResyncContent, string>> = {
@@ -266,8 +282,8 @@ export function renderResync(
  * request per source. In place unless `--from-scratch`: nothing is deleted,
  * each source is read again from the start and every item updates the record
  * it already has. `--from-scratch` deletes the source's data first and asks
- * for confirmation. `--only` limits a resync in place to one kind of file,
- * for a source that offers it. With `--device` the resync is scoped to that member,
+ * for confirmation. `--only`, an option of Image Understanding, limits a
+ * resync in place to one kind of file, for a source that offers it. With `--device` the resync is scoped to that member,
  * which only a mode with per-device cursors allows: a device that is not a
  * member, a source whose members share one cursor, or a from-scratch resync
  * of a replicated member is refused before any request, and the gateway's
@@ -287,11 +303,10 @@ export const resyncCommand = defineCommand({
       description:
         "Delete the source's data first, then import everything again (new records; individually deleted items come back)",
     },
-    only: {
+    only: hiddenOption({
       type: "string",
-      valueHint: "pictures|pdfs",
       description: "Read only the pictures or only the PDFs again, in place",
-    },
+    }),
     device: {
       type: "string",
       description: "Resync one member only (with --from-scratch, a partitioned member only)",
@@ -300,6 +315,10 @@ export const resyncCommand = defineCommand({
     json: { type: "boolean", description: "Print JSON" },
   },
   async run(ctx) {
+    const content = ctx.args.only;
+    if (content !== undefined && !(await imageUnderstandingOn())) {
+      throw await unknownOption(resyncCommand as CommandDef, "--only");
+    }
     const patterns = ((ctx.args._ as string[] | undefined) ?? []).filter((a) => !a.startsWith("-"));
     if (patterns.length === 0) {
       throw new CliError(
@@ -310,15 +329,11 @@ export const resyncCommand = defineCommand({
           `With --from-scratch, everything indexed from the source is deleted first and imported\n` +
           `again: search for it is empty until that finishes, and items you had deleted one by one\n` +
           `come back.\n\n` +
-          `With --only pictures or --only pdfs, only those files are read again: pictures get the\n` +
-          `small copies they lack, and PDFs the text they lack. A source that cannot read them alone\n` +
-          `is read again in full, and the output says so.\n\n` +
           `With --device, only that member is resynced.\n\n` +
           `Examples:\n` +
           `  ${c.cyan}omnesis sources resync gmail:user@gmail.com${c.reset}        Resync a source in place\n` +
           `  ${c.cyan}omnesis sources resync gmail:${c.reset}                      Resync all Gmail accounts\n` +
           `  ${c.cyan}omnesis sources resync apple: --from-scratch${c.reset}       Delete and import again\n` +
-          `  ${c.cyan}omnesis sources resync gmail: --only pictures${c.reset}      Read only the pictures again\n` +
           `  ${c.cyan}omnesis sources resync health:me --device Phone${c.reset}    Resync one member only\n\n` +
           `Run ${c.cyan}omnesis sources${c.reset} to see available source IDs.`,
         EXIT_USER_ERROR,
@@ -326,7 +341,6 @@ export const resyncCommand = defineCommand({
     }
     const mode: ResyncMode = ctx.args["from-scratch"] === true ? "from-scratch" : "in-place";
     const json = ctx.args.json === true;
-    const content = ctx.args.only;
     if (content !== undefined && !isResyncContent(content)) {
       throw new CliError(
         `${c.red}--only takes ${RESYNC_CONTENTS.join(" or ")}.${c.reset}`,

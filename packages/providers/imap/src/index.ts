@@ -157,7 +157,7 @@ export default defineProvider<ImapContext>({
       description: "Email from any account that offers IMAP over TLS on port 993",
       unitName: "emails",
       readsAttachments: true,
-      documentPreviews: true,
+      pictureCopies: true,
       contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       icon: genericImapIcon,
       contract: {

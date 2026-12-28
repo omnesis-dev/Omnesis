@@ -31,7 +31,6 @@ import dev.omnesis.android.transport.dto.LinkDepth
 import dev.omnesis.android.transport.dto.ShareItem
 import dev.omnesis.android.transport.dto.ShareReceipt
 import dev.omnesis.android.transport.dto.ShareResult
-import dev.omnesis.android.ui.document.LocalDocumentPictures
 import java.util.TimeZone
 import org.junit.After
 import org.junit.Before
@@ -52,7 +51,7 @@ class ShareScreenshotTest {
     private fun capture(name: String, dark: Boolean, content: @Composable () -> Unit) {
         val mode = if (dark) "dark" else "light"
         captureRoboImage(filePath = "src/test/roborazzi/share_${name}_$mode.png") {
-            CompositionLocalProvider(LocalInspectionMode provides true, LocalDocumentPictures provides DrawnPictures()) {
+            CompositionLocalProvider(LocalInspectionMode provides true) {
                 OmnesisTheme(darkTheme = dark) { Surface(Modifier.fillMaxSize()) { content() } }
             }
         }
@@ -86,8 +85,7 @@ class ShareScreenshotTest {
                     documentId = "light", enrich = LinkDepth.FULL, refreshState = "unchanged"),
                 ShareResult("file", guide.name, "ready", hasOriginal = true, mimeType = guide.mimeType,
                     documentId = "guide", pages = 6, size = 784000),
-                ShareResult("file", "Gallery photo.jpg", "no-text", mimeType = "image/jpeg", size = 216000,
-                    documentId = "photo", preview = DrawnPicture.HARBOUR.preview),
+                ShareResult("file", "Gallery photo.jpg", "no-text", mimeType = "image/jpeg", size = 216000),
             ))), {})
             NoteHistoryRow(note.copy(id = "other", text = "Save the route for Sunday."), {}, ReceiptUi(ShareReceipt("other", "pending", listOf(
                 ShareResult("url", "Directions to the studio", "ready", url = "https://example.org/studio",

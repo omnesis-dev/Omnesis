@@ -196,8 +196,9 @@ extension VerticalAlignment {
     static let pictureCrop = VerticalAlignment(PictureCropAlignment.self)
 }
 
-/// A small tile for list rows. It holds its size while the image loads, and
-/// takes no room when the image cannot be shown.
+/// A small tile for list rows. It holds its size while the image loads. A tile
+/// whose image cannot be shown takes no room with Image Understanding, where
+/// most rows may have one, and holds its place with a glyph without it.
 @available(iOS 17.0, *)
 struct DocumentPreviewThumbnail: View {
     enum Size {
@@ -220,11 +221,16 @@ struct DocumentPreviewThumbnail: View {
     /// The most a tile grows with the text, so the words beside it keep room.
     static let maximumScale: CGFloat = 1.6
 
+    @Environment(AppStore.self) private var store: AppStore?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let preview: DocumentPreview
     var subject = DocumentPreviewSubject.picture
     var size = Size.row
+
+    private var knowsPictures: Bool {
+        store?.imageUnderstandingEnabled == true
+    }
 
     private var tile: CGSize {
         guard size != .row else { return size.base }
@@ -238,19 +244,24 @@ struct DocumentPreviewThumbnail: View {
             preview: preview,
             maxPixelSize: size == .row ? DocumentPreviewPixelSize.thumbnail : DocumentPreviewPixelSize.largeThumbnail
         ) { phase in
-            if case .failed = phase {
+            if case .failed = phase, knowsPictures {
                 Color.clear.frame(width: 0, height: 0)
             } else {
                 ZStack {
                     Theme.bgTertiary
-                    if case .loaded(let image) = phase {
-                        Color.clear.overlay(alignment: subject.cropAlignment) {
+                    switch phase {
+                    case .loaded(let image):
+                        Color.clear.overlay(alignment: (knowsPictures ? subject : .page).cropAlignment) {
                             Image(uiImage: image)
                                 .resizable()
                                 .scaledToFill()
                         }
-                    } else {
+                    case .loading:
                         Theme.bgTertiary.modifier(LoadingShimmer())
+                    case .failed:
+                        Image(systemName: "photo")
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.textMuted)
                     }
                 }
                 .frame(width: tile.width, height: tile.height)
@@ -273,10 +284,23 @@ struct DocumentPreviewThumbnail: View {
 struct DocumentPreviewBanner: View {
     static let defaultAspectRatio = 16.0 / 10.0
 
+    @Environment(AppStore.self) private var store: AppStore?
+
     let preview: DocumentPreview
     let title: String
-    var subject = DocumentPreviewSubject.picture
+    private let documentSubject: DocumentPreviewSubject
     @State private var showFullSize = false
+
+    init(preview: DocumentPreview, title: String, subject: DocumentPreviewSubject = .picture) {
+        self.preview = preview
+        self.title = title
+        documentSubject = subject
+    }
+
+    /// Without Image Understanding every preview is shown as a page's.
+    private var subject: DocumentPreviewSubject {
+        store?.imageUnderstandingEnabled == true ? documentSubject : .page
+    }
 
     private var frameAspectRatio: CGFloat {
         CGFloat(max(preview.aspectRatio ?? Self.defaultAspectRatio, subject.minimumBannerAspectRatio))
@@ -296,7 +320,7 @@ struct DocumentPreviewBanner: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!phase.isLoaded)
-                    .accessibilityLabel("Picture of \(title)")
+                    .accessibilityLabel(DocumentPreviewLabel.text(title: title, store: store))
                     .accessibilityHint("Shows the preview full size")
                     // A picture's copy is made long after the picture was.
                     if subject == .page, let when = formatTimeAgo(preview.capturedAt) {
@@ -337,6 +361,15 @@ struct DocumentPreviewBanner: View {
     }
 }
 
+/// How VoiceOver names a document's preview.
+@available(iOS 17.0, *)
+private enum DocumentPreviewLabel {
+    @MainActor
+    static func text(title: String, store: AppStore?) -> LocalizedStringKey {
+        store?.imageUnderstandingEnabled == true ? "Picture of \(title)" : "Preview image"
+    }
+}
+
 extension DocumentPreviewPhase {
     var isLoaded: Bool {
         if case .loaded = self { return true }
@@ -348,6 +381,7 @@ extension DocumentPreviewPhase {
 /// zoomed image, double-tap to reset, Done to close.
 @available(iOS 17.0, *)
 struct DocumentPreviewFullScreen: View {
+    @Environment(AppStore.self) private var store: AppStore?
     @Environment(\.dismiss) private var dismiss
 
     let preview: DocumentPreview
@@ -371,7 +405,7 @@ struct DocumentPreviewFullScreen: View {
                             .offset(offset)
                             .gesture(magnify.simultaneously(with: pan))
                             .onTapGesture(count: 2) { reset() }
-                            .accessibilityLabel("Picture of \(title)")
+                            .accessibilityLabel(DocumentPreviewLabel.text(title: title, store: store))
                     case .loading:
                         Color(white: 0.12)
                             .aspectRatio(CGFloat(preview.aspectRatio ?? DocumentPreviewBanner.defaultAspectRatio), contentMode: .fit)

@@ -541,7 +541,9 @@ export class SourceFilterScreen extends Screen {
               name: `source-filter-hidden-${item.id}`,
               title: item.title || "Untitled",
               subtitle: item.reason === "older" ? "Must be read again" : "Missing details",
-              icon: this.#pictures.icon(item.id, sourceIdentity(this.app, this.source.id).icon),
+              ...(this.app.library.imageUnderstanding && {
+                icon: this.#pictures.icon(item.id, sourceIdentity(this.app, this.source.id).icon),
+              }),
               onActivate: () => openDocument(this.app, item.id, item),
             }),
           ),

@@ -150,6 +150,12 @@ export interface CandidateGenRequest {
   commonTokenThreshold: number;
   /** The temporal lane, when the query named a time and the lane is enabled (hybrid only). */
   temporal?: TemporalLaneRequest;
+  /**
+   * Whether a document its source marked low-signal ranks below others, for
+   * its text says too little: part of Image Understanding. Without it the mark
+   * makes no difference.
+   */
+  demoteLowSignal?: boolean;
   /** The pictures the query describes, when image search is on and found any (hybrid only). */
   image?: ImageLaneRequest;
 }
@@ -217,6 +223,16 @@ function withPicturesOnly(req: CandidateGenRequest): CandidateGenRequest {
   return { ...req, allowedDocumentIds: req.allowedDocumentIds.filter((id) => isPicture.has(id)) };
 }
 
+/** `candidates` with the low-signal mark taken off, unless the search ranks by it. */
+function withLowSignal(req: CandidateGenRequest, candidates: SearchCandidate[]): SearchCandidate[] {
+  if (req.demoteLowSignal) return candidates;
+  return candidates.map((candidate) =>
+    candidate.relevanceScore === LOW_SIGNAL_RELEVANCE
+      ? { ...candidate, relevanceScore: null }
+      : candidate,
+  );
+}
+
 function runScopedCandidateGen(
   res: CandidateGenResources,
   req: CandidateGenRequest,
@@ -243,7 +259,7 @@ function runScopedCandidateGen(
       req.allowedDocumentIds,
       req.candidateLimit,
     );
-    results = singleStageFuse(candidates, req.candidateLimit);
+    results = singleStageFuse(withLowSignal(req, candidates), req.candidateLimit);
     stageReports.browse = {
       status: "ran",
       durationMs: Date.now() - start,
@@ -313,9 +329,9 @@ function runScopedCandidateGen(
     // to be near a query other than by chance; its words still find it.
     results = fuse(
       req,
-      bm25Candidates,
-      vectorCandidates.filter((c) => c.relevanceScore !== LOW_SIGNAL_RELEVANCE),
-      temporalCandidates,
+      withLowSignal(req, bm25Candidates),
+      withLowSignal(req, vectorCandidates).filter((c) => c.relevanceScore !== LOW_SIGNAL_RELEVANCE),
+      withLowSignal(req, temporalCandidates),
       imageCandidates,
       stageReports,
     );

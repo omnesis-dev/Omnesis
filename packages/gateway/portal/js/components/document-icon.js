@@ -3,7 +3,8 @@
 
 /**
  * The mark in front of a document in a row, a chip or a list: a small picture
- * of the document where the gateway keeps one, the source's icon otherwise.
+ * of the document where the gateway keeps one and Image Understanding is on,
+ * the source's icon otherwise.
  *
  * The picture lies over the icon in a box whose outer height is the icon's own
  * line, so the icon stays while the bytes load, comes back when they do not,
@@ -15,6 +16,7 @@ import { useState } from "preact/hooks";
 
 import { sourceIcon } from "../lib/format.js";
 import { useDocumentPreviews } from "../lib/document-previews.js";
+import { useImageUnderstanding } from "../lib/image-understanding.js";
 import { previewSrc } from "./document-preview.js";
 
 /**
@@ -25,7 +27,8 @@ import { previewSrc } from "./document-preview.js";
 export function DocumentIcon({ documentId, sourceId, preview, size = 13, icon = sourceIcon(sourceId, { size }) }) {
   const lookup = preview === undefined && typeof documentId === "string" && documentId.length > 0;
   const found = useDocumentPreviews(lookup ? [documentId] : []);
-  const src = previewSrc(lookup ? found[documentId] : preview);
+  const pictures = useImageUnderstanding();
+  const src = pictures ? previewSrc(lookup ? found[documentId] : preview) : null;
   const [failedSrc, setFailedSrc] = useState(null);
   const [loadedSrc, setLoadedSrc] = useState(null);
   if (!src || failedSrc === src) return icon;

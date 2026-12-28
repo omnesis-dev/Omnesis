@@ -71,7 +71,7 @@ const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 beforeAll(async () => {
   vision = await startScriptedVision();
-  harness = new MultiCollectorHarness();
+  harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
   await harness.start();
   library = new PictureLibrary(harness);
   await library.pair();

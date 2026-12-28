@@ -16,8 +16,12 @@ import type { RouteApp } from "../types.js";
 export function mountImageSearchRoutes(
   app: RouteApp,
   imageSearch: ImageSearchService,
+  enabled: () => boolean,
   olderPictures: () => OlderPictures[],
 ): void {
+  // While Image Understanding is off these routes do not exist.
+  app.use("/admin/image-search/*", async (c, next) => (enabled() ? next() : c.notFound()));
+
   app.get("/admin/image-search", scope.admin(), (c) =>
     c.json({
       ...imageSearch.status(),

@@ -57,6 +57,7 @@ function sourceDefToDescriptor(def: SourceDefinition): SourceDescriptor {
     widgetRenderer: def.widgetRenderer,
     conversational: def.conversational,
     documentPreviews: def.documentPreviews,
+    pictureCopies: def.pictureCopies,
     // Normalized: this collector speaks the settings contract, so "not
     // declared" means the source reads none, not that nothing was said.
     readsAttachments: def.readsAttachments === true,
@@ -164,6 +165,7 @@ function providerSourceToDescriptor(
     widgetRenderer: providerDef.widgetRenderer,
     conversational: sourceDef.conversational,
     documentPreviews: sourceDef.documentPreviews,
+    pictureCopies: sourceDef.pictureCopies,
     // Normalized: this collector speaks the settings contract, so "not
     // declared" means the source reads none, not that nothing was said.
     readsAttachments: sourceDef.readsAttachments === true,

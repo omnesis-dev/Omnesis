@@ -212,6 +212,8 @@ export class BrowserFindEvidence {
 export function createBrowserResultsTool(options: {
   evidence: BrowserFindEvidence;
   ports: Pick<ToolPorts, "document" | "record">;
+  /** Whether a document's picture can carry a description to quote from. */
+  imageUnderstanding?: boolean;
   limit?: number;
   onResults(results: FindSearchResult[]): void;
 }): ToolHandle {
@@ -228,7 +230,9 @@ export function createBrowserResultsTool(options: {
       "Document destinations must be a retrieved document's source URL or an exact URL in its body. " +
       "For SQL results copy a rowIdentities reference; the destination must match a provider-declared stored row URL or its bound document. " +
       "Use the document or record title, or a verbatim stored text span; other titles fall back to the evidence title. " +
-      "A snippet must be a verbatim passage from the supporting document, its image description (`caption`) or stored row text. Omit it when the row has no useful text. Never invent URLs or evidence.",
+      "A snippet must be a verbatim passage from the supporting document" +
+      (options.imageUnderstanding ? ", its image description (`caption`)" : "") +
+      " or stored row text. Omit it when the row has no useful text. Never invent URLs or evidence.",
     schema: browserResultsSchema,
     async invoke(raw, context): Promise<ToolResult> {
       const parsed = browserResultsSchema.safeParse(raw);

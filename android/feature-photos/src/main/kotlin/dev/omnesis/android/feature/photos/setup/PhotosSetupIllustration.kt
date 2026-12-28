@@ -42,11 +42,17 @@ import dev.omnesis.android.setup.ui.setupPalette
  * only the lines read from it crossing to the gateway. Every line is invented.
  */
 @Composable
-fun PhotosSetupIllustration(modifier: Modifier = Modifier) {
+fun PhotosSetupIllustration(modifier: Modifier = Modifier, imageUnderstanding: Boolean = false) {
+    // Once small copies can be sent too, only the original is sure to stay.
+    val description = if (imageUnderstanding) {
+        "The original photo stays on this phone; the text and details read from it are sent."
+    } else {
+        "A photo stays on this phone; only the text and details read from it are sent."
+    }
     val palette = setupPalette
     val tint = PhotosSetupCopy.tint
     SetupCard(
-        modifier.semantics { contentDescription = "The original photo stays on this phone; the text and details read from it are sent." },
+        modifier.semantics { contentDescription = description },
         verticalPadding = 12.dp,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

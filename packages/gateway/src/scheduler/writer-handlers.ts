@@ -148,6 +148,7 @@ import { advanceOccWatermark } from "../data/occ-materialized.js";
 import {
   hideReplacedCaptions,
   setDocumentCaption,
+  touchDocumentCaptions,
   type DocumentCaptionWrite,
 } from "../data/document-captions.js";
 import { deleteSourceItemsStep } from "../data/document-items.js";
@@ -1847,6 +1848,8 @@ export const writerHandlers = {
   ): void => recordCognitionSpend(db, day, mechanism, modelId, usage, opts),
   "captions.set": (db: Db, caption: DocumentCaptionWrite): boolean =>
     setDocumentCaption(db, caption),
+  "captions.touch": (db: Db, after: string, limit: number): string | null =>
+    touchDocumentCaptions(db, after, limit),
   "captions.hideReplaced": (db: Db, pictures: Array<{ documentId: string; etag: string }>): void =>
     hideReplacedCaptions(db, pictures),
   // Open-loop / brief / notes mutations (the Brain's tool layer).

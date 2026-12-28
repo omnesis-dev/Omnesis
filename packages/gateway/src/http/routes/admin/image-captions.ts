@@ -13,7 +13,14 @@ import type { RouteApp } from "../types.js";
 /** Every picture, or only those the model could not describe. */
 const which = z.object({ only: z.literal("failed").optional() }).strict();
 
-export function mountImageCaptionRoutes(app: RouteApp, imageCaptions: ImageCaptionService): void {
+export function mountImageCaptionRoutes(
+  app: RouteApp,
+  imageCaptions: ImageCaptionService,
+  enabled: () => boolean,
+): void {
+  // While Image Understanding is off these routes do not exist.
+  app.use("/admin/image-captions/*", async (c, next) => (enabled() ? next() : c.notFound()));
+
   app.get("/admin/image-captions", scope.admin(), (c) => c.json(imageCaptions.details()));
 
   app.post("/admin/image-captions/redescribe", scope.admin(), validateQuery(which), (c) => {

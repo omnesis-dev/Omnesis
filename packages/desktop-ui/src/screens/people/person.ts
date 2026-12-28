@@ -8,7 +8,7 @@ import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { isAbort } from "../../library/api.js";
 import { sourceIdentity, sourceTypeOf } from "../../library/catalog.js";
 import { OwnerQuestion } from "../../library/owner-question.js";
-import { Pictures } from "../../library/pictures.js";
+import { RowPictures } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { compareRoles, roleLabel, typeLabel } from "../library/document-facts.js";
@@ -94,7 +94,7 @@ export class PersonScreen extends Screen {
   readonly #id: string;
   readonly #annotations: PagedSearch<Annotation>;
   readonly #rules: PagedSearch<MergeRule>;
-  readonly #pictures: Pictures;
+  readonly #pictures: RowPictures;
   readonly #documents: PagedSearch<PersonDocument>;
   readonly #owner: OwnerQuestion;
   readonly #removing = new Set<string>();
@@ -115,7 +115,7 @@ export class PersonScreen extends Screen {
     this.#id = id;
     this.#annotations = this.adopt(personAnnotations(app, id));
     this.#rules = this.adopt(personRules(app, id));
-    this.#pictures = this.adopt(new Pictures(app));
+    this.#pictures = this.adopt(new RowPictures(app));
     this.#documents = this.adopt(personDocuments(app, id, this.#pictures));
     this.#owner = this.adopt(new OwnerQuestion(app));
     this.own(app.library.subscribe(() => this.changed()));

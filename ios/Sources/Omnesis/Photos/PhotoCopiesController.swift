@@ -9,8 +9,9 @@ import Observation
 ///
 /// Passes run one after another for as long as photos are ready, and start
 /// again when a Photos sync ends, the network changes, a pause the gateway
-/// asked for is over, or the setting is turned on. Nothing here is awaited by
-/// the document sync.
+/// asked for is over, or the setting is turned on. Nothing is sent unless the
+/// gateway has Image Understanding on. Nothing here is awaited by the document
+/// sync.
 @available(iOS 17.0, macOS 14.0, *)
 @MainActor
 @Observable
@@ -47,6 +48,8 @@ public final class PhotoCopiesController {
     /// Set in tests and previews; the app watches the real network.
     @ObservationIgnored private let fixedNetwork: PhotoCopyNetwork?
 
+    /// The gateway has the feature the copies are for. Off until it says so.
+    @ObservationIgnored private var gatewayWantsCopies = false
     @ObservationIgnored private var runtime: Runtime?
     @ObservationIgnored private var uploader: PhotoCopyUploader?
     @ObservationIgnored private var monitor: PhotoCopyNetworkMonitor?
@@ -88,6 +91,14 @@ public final class PhotoCopiesController {
         runtime = nil
         readSettings()
         endSending()
+    }
+
+    /// The gateway's feature was turned on or off, or is not known. The owner's
+    /// setting, the copies already sent and a deletion still owed are kept.
+    public func follow(gatewayWantsCopies wanted: Bool) {
+        guard wanted != gatewayWantsCopies else { return }
+        gatewayWantsCopies = wanted
+        restart()
     }
 
     /// Something may be ready to send: a sync ended or the app came forward.
@@ -197,7 +208,7 @@ public final class PhotoCopiesController {
     private func restart(sending: Bool = true) {
         let ending = passes
         endSending()
-        guard isOn, let runtime else { return }
+        guard isOn, gatewayWantsCopies, let runtime else { return }
         watchNetwork()
         let fixedNetwork = fixedNetwork
         let monitor = monitor

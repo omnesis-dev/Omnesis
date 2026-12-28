@@ -107,3 +107,38 @@ export class Pictures extends Model {
     this.#running--;
   }
 }
+
+/**
+ * Pictures beside rows that name a document, which are part of Image Understanding. While the owner
+ * has it off, none is fetched and every row looks as it does without one.
+ */
+export class RowPictures extends Pictures {
+  readonly #app: App;
+  readonly #named = new Map<string, PreviewRef>();
+
+  constructor(app: App) {
+    super(app);
+    this.#app = app;
+    this.own(
+      app.library.followImageUnderstanding((on) => {
+        if (on) super.load([...this.#named.values()]);
+        this.changed();
+      }),
+    );
+  }
+
+  override load(previews: readonly (PreviewRef | null | undefined)[]): void {
+    for (const preview of previews) if (preview) this.#named.set(identifier(preview), preview);
+    if (this.#app.library.imageUnderstanding) super.load(previews);
+  }
+
+  override icon(preview: PreviewRef | null | undefined, otherwise: Icon): Icon {
+    return this.#app.library.imageUnderstanding ? super.icon(preview, otherwise) : otherwise;
+  }
+
+  override thumbnail(
+    ...picture: Parameters<Pictures["thumbnail"]>
+  ): ReturnType<Pictures["thumbnail"]> {
+    return this.#app.library.imageUnderstanding ? super.thumbnail(...picture) : undefined;
+  }
+}

@@ -2006,6 +2006,25 @@ describe("SourceManager", () => {
     expect(existsSync(siblings)).toBe(true);
   });
 
+  test("setImageUnderstanding() rebuilds the sources that keep picture copies, once per switch", async () => {
+    const config: CollectorInternalConfig = {
+      sources: { "test-source:acct1": { enabled: true }, "other-source:acct1": { enabled: true } },
+    };
+    const descriptors = testDescriptors.map((d) =>
+      String(d.id) === "test-source" ? { ...d, pictureCopies: true } : d,
+    );
+    const manager = createManager(config, { descriptors });
+    await seedFromConfig(manager, config);
+    const built = testSourceCreations.length;
+    await manager.setImageUnderstanding(false);
+    expect(testSourceCreations).toHaveLength(built);
+    await manager.setImageUnderstanding(true);
+    await manager.setImageUnderstanding(true);
+    expect(testSourceCreations).toHaveLength(built + 1);
+    await manager.setImageUnderstanding(false);
+    expect(testSourceCreations).toHaveLength(built + 2);
+  });
+
   test("removeSources() skips cleanupCredentials when a sibling source under the same provider+account remains", async () => {
     const config: CollectorInternalConfig = {
       sources: {

@@ -4,10 +4,12 @@
 // Pictures and picture descriptions for rows that name documents without
 // describing them: what an answer cites, a task refers to or a watch saw
 // arrives as an id and a title. Every row on the page asks here, and the ids
-// asked for within one moment go to the gateway as one bulk lookup.
+// asked for within one moment go to the gateway as one bulk lookup. Nothing is
+// asked, and nothing found, while Image Understanding is off.
 
 import { useEffect, useState } from "preact/hooks";
 import { getDocumentSummariesBulk, getDocumentsBulk } from "../api.js";
+import { useImageUnderstanding } from "./image-understanding.js";
 
 /** How long rows that mount together have to join one request. */
 const GATHER_MS = 25;
@@ -76,7 +78,8 @@ function createLookup(fetchDocs, field) {
 
   return {
     /** `{ [documentId]: value }` for the listed documents that have one. */
-    use(documentIds) {
+    use(asked) {
+      const documentIds = useImageUnderstanding() ? asked : [];
       const [, rerender] = useState(0);
       useEffect(() => read(documentIds, () => rerender((n) => n + 1)), [documentIds.join("\n")]);
       const values = {};

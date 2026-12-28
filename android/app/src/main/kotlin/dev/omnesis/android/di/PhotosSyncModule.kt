@@ -30,6 +30,8 @@ object PhotosSyncModule {
 
             override fun deviceId(): String? = sessionManager.session?.pairing?.deviceId
 
+            override val imageUnderstanding = sessionManager.lab.map { it.imageUnderstanding }
+
             override val imageSearch = sessionManager.imageSearch
 
             override val describesImages = sessionManager.imageCaptions.map { it != null }

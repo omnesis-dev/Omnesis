@@ -69,7 +69,7 @@ struct DesktopPersonDocumentsSection: View {
                             }
                         }
                     }
-                    .environment(\.documentPictures, DocumentPictures(previews: Dictionary(
+                    .documentPictures(known: DocumentPictures(previews: Dictionary(
                         shown.compactMap { document in document.preview.map { (document.id, $0) } }, uniquingKeysWith: { first, _ in first }
                     )))
                 }

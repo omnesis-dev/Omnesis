@@ -39,23 +39,31 @@ struct DesktopApprovalFeatures: Equatable, Sendable {
     var tailscale = false
     /// Watches are on in Omnesis Lab.
     var watches = false
+    /// Image Understanding is on in Omnesis Lab. Without it nothing about the content of pictures shows.
+    var imageUnderstanding = false
     var capabilities: GatewayCapabilities?
 
     struct Status: Decodable {
-        struct Lab: Decodable { let watches: Bool? }
+        struct Lab: Decodable { let watches: Bool?, imageUnderstanding: Bool? }
         let tailscaleEmbed: Bool?
         let lab: Lab?
         let capabilities: GatewayCapabilities?
     }
 
-    init(tailscale: Bool = false, watches: Bool = false, capabilities: GatewayCapabilities? = nil) {
+    init(
+        tailscale: Bool = false, watches: Bool = false, imageUnderstanding: Bool = false, capabilities: GatewayCapabilities? = nil
+    ) {
         self.tailscale = tailscale
         self.watches = watches
+        self.imageUnderstanding = imageUnderstanding
         self.capabilities = capabilities
     }
 
     init(_ status: Status) {
-        self.init(tailscale: status.tailscaleEmbed == true, watches: status.lab?.watches == true, capabilities: status.capabilities)
+        self.init(
+            tailscale: status.tailscaleEmbed == true, watches: status.lab?.watches == true,
+            imageUnderstanding: status.lab?.imageUnderstanding == true, capabilities: status.capabilities
+        )
     }
 }
 
@@ -94,7 +102,7 @@ final class DesktopApprovalCenter {
     private(set) var joinRequests: [DesktopTailscaleJoinRequest] = []
     private(set) var watchRequests: [PrivacySubscriptionApprovalSummary] = []
     private(set) var watchChanges: [DesktopWatchChange] = []
-    private(set) var features = DesktopApprovalFeatures()
+    var features = DesktopApprovalFeatures()
     private(set) var working: Set<String> = []
     var failure: String?
     /// The item a notification, the sidebar or an arrival asked to open, until its page takes it.

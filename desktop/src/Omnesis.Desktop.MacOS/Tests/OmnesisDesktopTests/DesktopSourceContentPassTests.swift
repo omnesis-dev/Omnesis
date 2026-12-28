@@ -79,6 +79,32 @@ final class DesktopSourceContentPassTests: XCTestCase {
         }
     }
 
+    func testWithoutImageUnderstandingTheNativeQuestionOffersTheTwoWaysAndNoPassShows() async throws {
+        let library = try library(
+            passes: #"[{"content":"pdfs","state":"running","seen":4,"added":2,"failed":0}]"#, understands: false
+        )
+        try await DrawnPage.confirm(
+            page(library), library.store, "source-read-again-plain", press: "source-settings-read-again",
+            says: "Updating keeps everything and search keeps working."
+        )
+        XCTAssertEqual(posts(library), [])
+        try await DrawnPage.confirm(
+            page(library), library.store, "source-read-again-plain", press: "source-settings-read-again",
+            says: "Updating keeps everything and search keeps working.", answer: "Update what’s here"
+        ) { !self.posts(library).isEmpty }
+        let sent = try XCTUnwrap(library.fixture.requests.last { $0.httpMethod == "POST" })
+        XCTAssertEqual(
+            try JSONSerialization.jsonObject(with: XCTUnwrap(sent.httpBody)) as? NSDictionary, ["mode": "in-place"] as NSDictionary
+        )
+        try await DrawnPage.draw(page(library), library.store, "source-content-pass-off") { view in
+            (try? DesktopAccessibilityDriver.element("source-settings-read-again", in: view)) != nil
+                && (try? DesktopAccessibilityDriver.element("source-settings-reading-pdfs", in: view)) == nil
+        }
+        XCTAssertEqual(DesktopSourceAction.resync(.everything(.inPlace)).workingLabel(imageUnderstanding: false), "Starting over…")
+        XCTAssertEqual(DesktopSourceAction.resync(.everything(.inPlace)).workingLabel(imageUnderstanding: true), "Starting…")
+        XCTAssertEqual(DesktopSourceAction.resync(.everything(.fromScratch)).workingLabel(imageUnderstanding: true), "Starting over…")
+    }
+
     // MARK: Fixture
 
     private struct Library {
@@ -98,7 +124,7 @@ final class DesktopSourceContentPassTests: XCTestCase {
     }
 
     /// Its session is never invalidated: a page may still be asking when its test ends.
-    private func library(passes: String, refuses: Bool = false) throws -> Library {
+    private func library(passes: String, refuses: Bool = false, understands: Bool = true) throws -> Library {
         let source = """
         {"id":"\(Self.id)","type":"example-drive","accountId":"maya","enabled":true,"deviceId":"d1","config":{},"createdAt":1,"updatedAt":1,
          "resyncModes":["in-place","from-scratch"],"hasSettings":false,"contentPasses":\(passes),
@@ -118,6 +144,7 @@ final class DesktopSourceContentPassTests: XCTestCase {
         }
         let store = DesktopStore.preview()
         store.api = fixture.api
+        store.approvals.features.imageUnderstanding = understands
         let decoded = try JSONDecoder().decode(DesktopSource.self, from: Data(source.utf8))
         store.sources = [decoded]
         store.descriptors = try JSONDecoder().decode([DesktopDescriptor].self, from: Data("""

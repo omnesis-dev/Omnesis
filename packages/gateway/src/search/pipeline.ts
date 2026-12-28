@@ -157,6 +157,8 @@ const BOUND_ROW_COLUMNS = 12;
 
 export interface SearchPipelineOptions {
   indexDb: Db;
+  /** Whether the Image Understanding experiment is on. */
+  imageUnderstanding?: () => boolean;
   /** Advance the main-thread candidate snapshot after a generation publication. */
   refreshIndexSnapshot?: () => Promise<unknown>;
   embedder?: Embedder;
@@ -292,6 +294,7 @@ export class SearchPipeline {
   private inflightSummary?: SearchPipelineOptions["inflightSummary"];
   private getSourcePriorDefaults: () => Record<string, number>;
   private getSourceDocCounts: () => readonly SourceDocCount[];
+  private readonly imageUnderstanding: () => boolean;
   private boundRowResolver?: BoundRowResolver;
   private temporalIndex?: TemporalIndexReader;
   private imageSearch?: Pick<ImageSearchService, "search">;
@@ -336,6 +339,7 @@ export class SearchPipeline {
     this.inflightSummary = opts.inflightSummary;
     this.getSourcePriorDefaults = opts.getSourcePriorDefaults ?? getSourcePriorDefaults;
     this.getSourceDocCounts = opts.getSourceDocCounts ?? (() => []);
+    this.imageUnderstanding = opts.imageUnderstanding ?? (() => false);
   }
 
   /** Inject (or replace) the people-graph resolver. */
@@ -1109,6 +1113,7 @@ export class SearchPipeline {
         diversity: ctx.diversity,
         commonTokenThreshold: ctx.commonTokenThreshold,
         ...(temporal ? { temporal } : {}),
+        ...(this.imageUnderstanding() ? { demoteLowSignal: true } : {}),
         ...(image ? { image } : {}),
         ...(pictureDocumentIds !== undefined ? { pictureDocumentIds } : {}),
       },

@@ -186,7 +186,7 @@ const read = (id: string) => json<Stored>(`/documents/${id}`);
 describe("image descriptions", () => {
   beforeAll(async () => {
     server = await startVisionServer();
-    harness = new MultiCollectorHarness();
+    harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
     await harness.start();
     const { pairingCode } = await post<{ pairingCode: string }>("/admin/devices/pair", {
       kind: "ios",

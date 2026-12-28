@@ -845,11 +845,17 @@ export interface SourceDefinition<
    * PDF. A source that declares it is lent `host.previews`, through which it
    * offers each preview after the document is written; the gateway keeps
    * previews only from a collector whose descriptors declare this for the
-   * source's type. A source that finds pictures attached to its items hands
-   * them to `host.pictures` instead, which makes and offers the copy. Defaults
-   * to false.
+   * source's type. Defaults to false.
    */
   documentPreviews?: boolean;
+  /**
+   * Whether this source finds pictures attached to its items and hands them to
+   * `host.pictures`, which makes and offers a small copy of each. Part of the
+   * Image Understanding experiment: while the owner has it off the source is
+   * lent no `host.pictures` and treats a picture as if it declared nothing
+   * here. Defaults to false.
+   */
+  pictureCopies?: boolean;
   /**
    * Whether this source reads the text of attachments through
    * `host.extractAttachment`, honouring the attachment settings
@@ -1128,6 +1134,8 @@ export interface ProviderSourceEntry<
   conversational?: boolean;
   /** See `SourceDefinition.documentPreviews`. Set per-source within a provider. */
   documentPreviews?: boolean;
+  /** See `SourceDefinition.pictureCopies`. Set per-source within a provider. */
+  pictureCopies?: boolean;
   /** See `SourceDefinition.readsAttachments`. Set per-source within a provider. */
   readsAttachments?: boolean;
   /** See `SourceDefinition.contentPasses`. Set per-source within a provider. */

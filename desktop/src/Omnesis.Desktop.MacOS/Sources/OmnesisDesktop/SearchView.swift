@@ -84,6 +84,10 @@ struct DesktopSearchView: View {
                 error = nil
             }
         }
+        .onChange(of: store.imageUnderstanding) {
+            // The library finds pictures, or stops finding them, by what they show.
+            if completedQuery != nil || searching, !trimmedQuery.isEmpty { submit() }
+        }
         .toolbar {
             Button("Focus search", systemImage: "magnifyingglass") { searchFocused = true }.keyboardShortcut("f").help("Focus search")
         }
@@ -226,7 +230,7 @@ struct DesktopSearchView: View {
                             )))
                         }
                     }
-                    .environment(\.documentPictures, DocumentPictures(previews: Dictionary(
+                    .documentPictures(known: DocumentPictures(previews: Dictionary(
                         results.compactMap { result in result.preview.map { (result.documentId, $0) } }, uniquingKeysWith: { first, _ in first }
                     )))
                 }
@@ -242,7 +246,7 @@ struct DesktopSearchView: View {
     /// Pictures the top of the results leaves out, and the way to see only those, then everything again.
     @ViewBuilder
     private var pictureMatches: some View {
-        if let line = Self.pictureLine(matches: imageMatches, results: results, only: imagesOnly) {
+        if store.imageUnderstanding, let line = Self.pictureLine(matches: imageMatches, results: results, only: imagesOnly) {
             HStack(spacing: DesktopDesignTokens.Space.medium) {
                 Label(line, systemImage: "photo").font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .accessibilityIdentifier("search-pictures")
@@ -341,6 +345,7 @@ struct DesktopSearchAnswer: Decodable {
 /// One result: source icon, title, a two-line snippet with the matched words emphasised, then
 /// source, date and author.
 struct DesktopSearchResultRow: View {
+    @Environment(DesktopStore.self) private var store: DesktopStore?
     let result: SearchResultItem
     let terms: [String]
     let source: DesktopSourceIdentity
@@ -365,7 +370,9 @@ struct DesktopSearchResultRow: View {
     }
 
     var body: some View {
-        let snippet = Self.repeatsTitle(result) ? "" : DesktopHighlight.snippet(result.chunkText, terms: terms)
+        let understands = store?.imageUnderstanding == true
+        let matched = understands && result.imageMatch
+        let snippet = understands && Self.repeatsTitle(result) ? "" : DesktopHighlight.snippet(result.chunkText, terms: terms)
         Button(action: open) {
             HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
                 DesktopDocumentIcon(documentId: result.documentId, context: context, size: 40, pictureSize: 40) {
@@ -381,11 +388,13 @@ struct DesktopSearchResultRow: View {
                             .lineLimit(2).multilineTextAlignment(.leading)
                     }
                     HStack(spacing: DesktopDesignTokens.Space.small) {
-                        if result.imageMatch { DesktopImageMatchBadge() }
+                        if matched { DesktopImageMatchBadge() }
                         Text(metadata).font(DesktopDesignTokens.Typography.metadata).foregroundStyle(DesktopTheme.tertiary).lineLimit(1)
                     }
                 }
                 Spacer(minLength: DesktopDesignTokens.Space.small)
+                // With Image Understanding the picture stands in for the icon instead.
+                if !understands { DesktopPreviewThumbnail(preview: result.preview, context: context) { EmptyView() } }
                 Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(DesktopTheme.decorative)
                     .padding(.top, 6).accessibilityHidden(true)
             }
@@ -396,7 +405,7 @@ struct DesktopSearchResultRow: View {
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
         .accessibilityLabel("Read \(result.title)")
-        .accessibilityValue([snippet, result.imageMatch ? DesktopImageMatchBadge.label : "", metadata].filter { !$0.isEmpty }
+        .accessibilityValue([snippet, matched ? DesktopImageMatchBadge.label : "", metadata].filter { !$0.isEmpty }
             .joined(separator: ", "))
         .accessibilityIdentifier("search-document-" + result.documentId)
     }

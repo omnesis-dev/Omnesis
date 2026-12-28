@@ -17,6 +17,7 @@ import { DocumentPreviewStore } from "../previews/store.js";
 import { openEncryptedSqlite } from "../sqlite-encryption.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { directWriteGate, type WriteGate } from "../write-gate.js";
+import { labFeatureEnabled, setLabFlag } from "../lab/store.js";
 import { CAPTION_PROMPT } from "./prompt.js";
 import { ImageCaptionService } from "./service.js";
 import type Database from "better-sqlite3";
@@ -104,8 +105,10 @@ let gate: WriteGate;
 let diskFull: boolean;
 
 beforeEach(() => {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
   dir = join(process.env.OMNESIS_TEST_TMP ?? tmpdir(), `omnesis-captions-${randomUUID()}`);
   db = createFreshTestDatabase(`${dir}.db`);
+  setLabFlag(db, "imageUnderstanding", true);
   store = DocumentPreviewStore.open(`${dir}-previews.db`, null);
   gate = directWriteGate(db);
   model = new FakeModel();
@@ -115,6 +118,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await service.close();
   store.close();
   db.close();
@@ -133,6 +137,7 @@ function begin(): void {
     assignmentValue: () => (assigned.kind === "disabled" ? null : "local/vision-1"),
     load: () => model,
     describeExisting: () => describeExisting,
+    shown: () => labFeatureEnabled(db, "imageUnderstanding"),
     assertDiskSpace: () => {
       if (diskFull) throw new InsufficientStorageError("Storage limit reached.");
     },
@@ -261,6 +266,33 @@ describe("describing", () => {
     await vi.waitFor(() => expect(service.status().images).toBe(1));
     expect(service.details()).toMatchObject({ state: "off", model: null, waiting: 0 });
     expect(model.calls).toHaveLength(0);
+  });
+
+  test("hides its descriptions while Image Understanding is off, and has the index follow", async () => {
+    const id = picture("one", 1);
+    const change = () =>
+      db
+        .prepare<[string], number>("SELECT changed_at FROM document_captions WHERE document_id = ?")
+        .pluck()
+        .get(id)!;
+    begin();
+    await settled();
+    const first = change();
+    const switchTo = async (on: boolean, after: number) => {
+      setLabFlag(db, "imageUnderstanding", on);
+      service.configChanged();
+      await vi.waitFor(() => expect(change()).toBeGreaterThan(after));
+    };
+    await switchTo(false, first);
+    expect(textOf(id)).toBeUndefined();
+    const second = change();
+    await switchTo(true, second);
+    expect(textOf(id)).toBe("Scene 1 by vision-1.");
+    const third = change();
+    service.configChanged();
+    await quiet();
+    expect(change()).toBe(third);
+    expect(model.shown).toEqual([1]);
   });
 
   test("leaves the document itself alone, and a source sending it again keeps the text", async () => {

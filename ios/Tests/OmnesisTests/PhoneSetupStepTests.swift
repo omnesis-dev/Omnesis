@@ -71,6 +71,22 @@ final class PhoneSetupStepTests: XCTestCase {
         XCTAssertEqual(step.currentOutcome(), .notAllowed)
     }
 
+    /// Small copies are mentioned only on a gateway that can keep them.
+    func testPhotosSaysWhatLeavesThePhoneOnThisGateway() {
+        let host = FakePhoneSetupHost()
+        let step = PhotosSetupStep(host: host)
+        XCTAssertEqual(step.copy.row, "What's in them, never the images")
+        XCTAssertEqual(step.copy.ledger?.stays, ["The photos themselves"])
+        XCTAssertFalse(step.copy.fine.contains("small copies"))
+
+        host.imageUnderstandingEnabled = true
+        XCTAssertEqual(step.copy.row, "What's in them, never the originals")
+        XCTAssertEqual(step.copy.ledger?.stays, ["Your original photos"])
+        XCTAssertTrue(step.copy.fine.contains("small copies"))
+        XCTAssertEqual(step.copy.ledger?.sent, PhotosSetupStep.copy.ledger?.sent)
+        XCTAssertEqual(PhotosSetupStep.copySendingSmallCopies.ledger?.sent.last, "A small copy of each photo")
+    }
+
     func testMovementWithoutMotionHardwareIsUnavailable() async {
         let host = FakePhoneSetupHost()
         let step = MovementSetupStep(host: host)

@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -107,8 +108,12 @@ interface DocumentPictures {
     suspend fun forDocuments(ids: Collection<String>, withDescriptions: Boolean): Map<String, DocumentSummary>
 }
 
-/** Null outside a paired app, where no document shows a picture. */
+/** Null outside a paired app and while the gateway's Image Understanding is off, where no document shows a picture. */
 val LocalDocumentPictures = staticCompositionLocalOf<DocumentPictures?> { null }
+
+/** Whether documents show their pictures, and rows keep room for them. */
+val showsDocumentPictures: Boolean
+    @Composable @ReadOnlyComposable get() = LocalDocumentPictures.current != null
 
 /** Longest side, in pixels, a picture is decoded to where it is shown large. */
 private const val BANNER_PIXELS = 1400
@@ -206,15 +211,20 @@ val ListRowPicture = 40.dp
 /**
  * The square in front of a document's row: its picture once that has loaded, else [icon]. It
  * keeps its [size] whatever it holds, so the rows of a list line up and none moves when a
- * picture arrives.
+ * picture arrives. Where no document shows a picture it is the [icon] alone, at the icon's own
+ * size, or nothing when the row names none.
  */
 @Composable
 fun DocumentRowPicture(
     preview: DocumentPreview?,
     size: Dp,
     modifier: Modifier = Modifier,
-    icon: @Composable () -> Unit = { DocumentIcon(if (size > CompactRowPicture) 22.dp else 14.dp) },
+    icon: (@Composable () -> Unit)? = null,
 ) {
+    if (!showsDocumentPictures) {
+        icon?.invoke()
+        return
+    }
     val pixels = with(LocalDensity.current) { size.roundToPx() }
     val picture = if (preview == null) Picture.Missing else rememberPicture(preview, pixels * 2)
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
@@ -233,7 +243,7 @@ fun DocumentRowPicture(
                     .testTag("document.rowPicture"),
             )
         } else {
-            icon()
+            if (icon != null) icon() else DocumentIcon(if (size > CompactRowPicture) 22.dp else 14.dp)
         }
     }
 }

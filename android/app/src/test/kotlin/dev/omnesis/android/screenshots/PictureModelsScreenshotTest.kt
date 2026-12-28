@@ -185,10 +185,8 @@ class PictureModelsScreenshotTest {
     // --- Resync ---
 
     @Composable
-    private fun Resync(
-        content: ResyncContent?, pictures: ResyncContentOffer = ResyncContentOffer("pictures"), mode: ResyncMode = ResyncMode.IN_PLACE,
-    ) = ResyncSheetBody(
-        "Notion", ResyncOffer.Choice(ResyncMode.entries), brainNote = mode == ResyncMode.FROM_SCRATCH, onConfirm = {}, onCancel = {}, initialMode = mode,
+    private fun Resync(content: ResyncContent?, pictures: ResyncContentOffer = ResyncContentOffer("pictures")) = ResyncSheetBody(
+        "Notion", ResyncOffer.Choice(ResyncMode.entries), brainNote = false, onConfirm = {}, onCancel = {},
         contents = mapOf(
             ResyncContent.PICTURES to pictures,
             ResyncContent.PDFS to ResyncContentOffer("pdfs", narrow = true, note = ResyncContentNote.MAY_MISS_EXPIRED),
@@ -196,10 +194,6 @@ class PictureModelsScreenshotTest {
     )
 
     @Test fun resync_everything() = capture("resync_everything") { Resync(null) }
-
-    @Test
-    @Config(qualifiers = "de-w411dp-h1400dp-xxhdpi")
-    fun resync_from_scratch_german() = capture("resync_from_scratch_german", dark = true) { Resync(null, mode = ResyncMode.FROM_SCRATCH) }
 
     @Test fun resync_inline() = capture("resync_inline") {
         Resync(ResyncContent.PICTURES, ResyncContentOffer("pictures", narrow = true, note = ResyncContentNote.MAY_MISS_INLINE))

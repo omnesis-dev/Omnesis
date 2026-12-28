@@ -18,7 +18,7 @@ import {
   type DocumentFacts,
   type DocumentFile,
 } from "./document-facts.js";
-import type { Pictures } from "../../library/pictures.js";
+import type { RowPictures } from "../../library/pictures.js";
 import type { App } from "../../app/app.js";
 import type {
   Annotation,
@@ -50,7 +50,8 @@ export interface InspectorState {
   readonly facts: DocumentFacts;
   readonly files: readonly DocumentFile[];
   readonly surroundings: DocumentSurroundings;
-  readonly pictures: Pictures;
+  /** The pictures of its files and connections. */
+  readonly pictures: RowPictures;
   /** The pictures of the documents on the timeline. */
   readonly trailPictures: DocumentPictures;
   readonly loading: boolean;

@@ -12,6 +12,7 @@ import {
   experimentalEnabled,
   experimentalVisible,
   CAPABILITY_METADATA,
+  isImageRole,
   type ModelHealth,
   getCatalogEntry as getBundledCatalogEntry,
   getCatalogEntryByFilename,
@@ -386,6 +387,7 @@ function asNativeRuntime(role: CapabilityRole, value: string): NativeRuntime | u
 export class InferenceRegistry {
   private readonly desktopManaged = runsInManagedRuntime();
   readonly health: InferenceHealth;
+  private readonly imageRolesEnabled: () => boolean;
   private healthSelections = new Map<
     CapabilityRole,
     { signature: string; epoch: number; assignment: string; credentialFingerprint?: string }
@@ -457,6 +459,11 @@ export class InferenceRegistry {
   private consecutiveHolds = new Map<string, number>();
 
   constructor(opts: {
+    /**
+     * Whether the two image roles serve; while they do not, whatever is
+     * assigned to them rests. Absent, they always do.
+     */
+    imageRolesEnabled?: () => boolean;
     modelsDir: string;
     configDir: string;
     modelHealthPath?: string;
@@ -483,6 +490,7 @@ export class InferenceRegistry {
       opts.lifetimeSignal,
     );
     this.getExternalCredential = opts.getExternalCredential;
+    this.imageRolesEnabled = opts.imageRolesEnabled ?? (() => true);
     this.modelsDir = opts.modelsDir;
     this.configDir = opts.configDir;
     this.getManifest = opts.manifest;
@@ -681,6 +689,7 @@ export class InferenceRegistry {
    *   - bare string without `/`     → local GGUF (backward compat)
    */
   resolve(role: CapabilityRole): ResolvedAssignment {
+    if (isImageRole(role) && !this.imageRolesEnabled()) return { role, kind: "disabled" };
     return this.resolveValue(role, this.assignmentValues[this.assignmentRole(role)]);
   }
 
@@ -1613,6 +1622,7 @@ export class InferenceRegistry {
     return {
       warnings: this.health.snapshot().warnings.filter((warning) => {
         const metadata = CAPABILITY_METADATA[warning.role];
+        if (isImageRole(warning.role) && !this.imageRolesEnabled()) return false;
         return !metadata.hidden && (!metadata.experimental || experimentalVisible());
       }),
     };

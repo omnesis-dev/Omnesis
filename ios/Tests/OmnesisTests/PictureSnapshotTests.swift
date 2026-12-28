@@ -6,6 +6,16 @@ import SwiftUI
 import UIKit
 import XCTest
 
+private struct PictureProbe: View {
+    @Environment(\.documentPictures) private var pictures
+    let handed: (Int) -> Void
+
+    var body: some View {
+        handed(pictures.previews.count)
+        return Color.clear
+    }
+}
+
 /// Every place a document's picture stands in for its icon, image
 /// descriptions, and fetching older pictures. Each renders light and dark.
 extension PreviewSnapshotTests {
@@ -25,7 +35,73 @@ extension PreviewSnapshotTests {
         return view
             .environment(\.documentPictures, pictures(ids))
             .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
-            .environment(AppStore.preview(sourceLabelByType: ["photos": "Photos"]))
+            .environment(AppStore.preview(
+                statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding,
+                sourceLabelByType: ["photos": "Photos"]
+            ))
+    }
+
+    // MARK: - Without Image Understanding
+
+    /// Pictures the app already knows of are not handed to the rows, and a
+    /// document's own preview is shown as every preview was.
+    func testWithoutImageUnderstandingNothingShowsAPicture() {
+        PreviewMocks.primeDocumentPreviewImages()
+        let on = PreviewMocks.statusSnapshotImageUnderstanding
+        var optedOut = on
+        optedOut.lab = LabFlags()
+        let states: [(status: StatusSnapshot?, pictures: Int)] = [(on, 1), (optedOut, 0), (PreviewMocks.statusSnapshot, 0), (nil, 0)]
+        for (status, expected) in states {
+            var handed: Int?
+            let probe = PictureProbe { handed = $0 }
+                .documentPictures(for: [String]())
+                .environment(\.documentPictures, DocumentPictures(previews: ["a": PreviewMocks.lakePhotoPreview]))
+                .environment(AppStore.preview(statusSnapshot: status))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 100))
+            window.rootViewController = UIHostingController(rootView: probe)
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            window.isHidden = true
+            XCTAssertEqual(handed, expected)
+        }
+
+        let store = AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshot)
+        let inspector = DocumentInspectorSheet(
+            doc: PreviewMocks.documentDetail,
+            people: PreviewMocks.documentPeople,
+            refs: PreviewMocks.documentRefs,
+            attachments: PreviewMocks.documentAttachments,
+            nearDupes: PreviewMocks.documentNearDupes,
+            initialTab: .graph
+        )
+        snapshot(inspector.environment(store), name: "pictures-off-linked-documents", size: CGSize(width: 393, height: 1300))
+        let firing = NavigationStack {
+            WatchFiringContent(
+                row: PreviewMocks.watchFiringRowDelivered,
+                page: PreviewMocks.watchPage(),
+                detail: PreviewMocks.watchFiringDetail
+            )
+        }
+        snapshot(firing.environment(store), name: "pictures-off-watch-firing")
+        snapshot(
+            VStack(alignment: .leading, spacing: 24) {
+                DocumentPreviewBanner(preview: PreviewMocks.cakePhotoPreview, title: "Cake")
+                DocumentPreviewThumbnail(preview: PreviewMocks.cakePhotoPreview)
+            }
+            .padding()
+            .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
+            .environment(store),
+            name: "pictures-off-preview",
+            size: CGSize(width: 393, height: 620)
+        )
+    }
+
+    func testAnImageSharedToAGatewayThatKeepsSmallCopies() {
+        for (keeps, suffix) in [(false, "off"), (true, "on")] {
+            let draft = PreviewMocks.shareDraft(files: true)
+            draft.keepsSmallCopies = keeps
+            snapshot(ShareComposer(draft: draft), name: "picture-share-\(suffix)")
+        }
     }
 
     // MARK: - Rows
@@ -37,7 +113,7 @@ extension PreviewSnapshotTests {
 
     /// A picture that arrives replaces the icon without moving the rows.
     private func checkThatAPictureNeverChangesTheHeightOfItsRow() {
-        let store = AppStore.preview()
+        let store = AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)
         func height(_ view: some View, _ previews: [String: DocumentPreview]) -> CGFloat {
             let shown = view.environment(store)
                 .environment(\.documentPictures, DocumentPictures(previews: previews))
@@ -62,8 +138,9 @@ extension PreviewSnapshotTests {
 
     func testSearchFactsShowPictures() {
         let provenance = PreviewMocks.searchProvenanceOutline
+        let store = AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)
         let view = NavigationStack {
-            SearchBreadcrumbsView(provenance: provenance, documentId: "sample-root", store: AppStore.preview()).padding()
+            SearchBreadcrumbsView(provenance: provenance, documentId: "sample-root", store: store).padding()
         }
         let size = CGSize(width: 393, height: 380)
         snapshot(withPictures(view, for: []), name: "picture-search-facts-none", size: size)
@@ -209,7 +286,10 @@ extension PreviewSnapshotTests {
 
     func testPictureScreens() throws {
         let overview = ModelsPreviewData.overview()
-        let store = AppStore.preview(sourceLabelByType: ["gmail": "Gmail"])
+        let store = AppStore.preview(
+            statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding,
+            sourceLabelByType: ["gmail": "Gmail"]
+        )
         let describer = try XCTUnwrap(overview.capabilities.first { $0.role == PictureModelSections.describerRole })
         snapshot(
             Form {
@@ -320,7 +400,7 @@ extension PreviewSnapshotTests {
                 .navigationTitle("Models")
                 .navigationBarTitleDisplayMode(.inline)
             }
-            .environment(AppStore.preview()),
+            .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)),
             name: "picture-models-list"
         )
         let imageSearch = try XCTUnwrap(overview.capabilities.first { $0.role == ImageSearchProgressRows.role })
@@ -333,7 +413,7 @@ extension PreviewSnapshotTests {
                     pictureWork: PictureWork(older: older),
                     currentlyConfigured: true
                 )
-                .environment(AppStore.preview()),
+                .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding)),
                 name: "picture-search-page-\(name)",
                 size: CGSize(width: 393, height: older?.isEmpty == false ? 2500 : 1100),
                 ignoresSafeArea: true

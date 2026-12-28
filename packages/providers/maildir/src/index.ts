@@ -67,7 +67,7 @@ export default defineSource({
   },
   unitName: "emails",
   readsAttachments: true,
-  documentPreviews: true,
+  pictureCopies: true,
   contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
   icon: maildirIcon,
   contract: {

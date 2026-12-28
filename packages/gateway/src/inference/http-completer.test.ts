@@ -719,11 +719,20 @@ it("cancels a rate-limit backoff without issuing the next request", async () => 
   expect(globalThis.fetch).toHaveBeenCalledTimes(1);
 });
 
-describe("a successful reply that is not a completion", () => {
+describe("a successful reply about pictures that is not a completion", () => {
+  const images = [{ bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" }];
   const reply = (body: string, headers: Record<string, string> = {}) => {
     mockFetch(() => new Response(body, { status: 200, headers }));
-    return new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL }).complete("invented");
+    return new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL }).complete("invented", {
+      images,
+    });
   };
+
+  it("is no text for a request without pictures", async () => {
+    mockFetch(() => new Response("{}", { status: 200 }));
+    const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
+    expect(await completer.complete("invented")).toBe("");
+  });
 
   it.each([
     ["not JSON", "<html>busy</html>"],
@@ -753,7 +762,9 @@ describe("a successful reply that is not a completion", () => {
         ),
     );
     const completer = new HttpCompleter({ baseUrl: FAKE_URL, model: FAKE_MODEL });
-    await expect(completer.complete("invented")).rejects.toBeInstanceOf(UnreadableReplyError);
+    await expect(completer.complete("invented", { images })).rejects.toBeInstanceOf(
+      UnreadableReplyError,
+    );
     expect(sent).toBeLessThan(10);
   });
 

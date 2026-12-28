@@ -326,6 +326,7 @@ private struct WatchFiringItemRow: View {
     let item: WatchFiringItem
     let documents: [WatchFiringDocument]
     let showsExcerpt: Bool
+    @Environment(AppStore.self) private var store: AppStore?
 
     private var document: WatchFiringDocument? {
         documents.first { $0.id == item.docId }
@@ -347,7 +348,14 @@ private struct WatchFiringItemRow: View {
                         originLine
                     }
                 } else if let document {
-                    WatchFiringDocumentName(document: document) { originLine }
+                    if store?.imageUnderstandingEnabled == true {
+                        WatchFiringDocumentName(document: document) { originLine }
+                    } else {
+                        VStack(alignment: .leading, spacing: 3) {
+                            WatchFiringDocumentName(document: document) { EmptyView() }
+                            originLine
+                        }
+                    }
                 } else {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.title ?? String(localized: "Matched item")).foregroundStyle(Theme.textPrimary)

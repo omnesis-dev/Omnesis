@@ -122,7 +122,7 @@ fun ModelPickerContent(
                 outcome()
                 ProviderModels(cap, overview, system, backend, busy, previewSearch, pickAndReturn, onInstall, onCancelDownload, onUninstall)
             }
-            else -> GroupedSheetPage(modelRoleTitle(cap.role, cap.title), detail = modelRoleDescription(cap, overview)) {
+            else -> GroupedSheetPage(modelRoleTitle(cap), detail = modelRoleDescription(cap)) {
                 outcome()
                 ModelInUse(
                     cap,
@@ -327,7 +327,7 @@ private fun ClearAssignment(cap: CapabilityMeta, overview: ModelsOverview, curre
             if (fallback == null) {
                 stringResource(R.string.models_clear_assignment)
             } else {
-                stringResource(R.string.models_use_default, modelRoleTitle(fallback))
+                stringResource(R.string.models_use_default, ModelManagement.roleLabel(fallback))
             },
             enabled = !busy,
             danger = fallback == null,

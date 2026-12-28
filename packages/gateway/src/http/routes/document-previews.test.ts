@@ -27,6 +27,7 @@ import {
   SourceId,
 } from "@omnesis/types";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { setLabFlag } from "../../lab/store.js";
 import { createServer } from "../../server.js";
 import { AnalyticsDb } from "../../analytics-db.js";
 import { resetOwnedWebDomains } from "../../owned-web-domains.js";
@@ -180,6 +181,12 @@ function upload(url: string, image = webp(), overrides: Record<string, unknown> 
   });
 }
 
+/** Turns the experiment on for the rest of the test. */
+function understandImages() {
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  setLabFlag(db, "imageUnderstanding", true);
+}
+
 beforeEach(async () => {
   dbPath = join(tmpdir(), `omnesis-previews-test-${randomUUID()}.db`);
   previewPath = join(tmpdir(), `omnesis-previews-test-${randomUUID()}.previews.db`);
@@ -201,6 +208,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   await analyticsDb.close();
   store.close();
@@ -754,16 +762,24 @@ describe("previews a collector's source declares", () => {
     const mac = declaring();
     await pushDay(mac.token);
     const slow = collector("never");
-    const admission = createDeclaredPreviewAdmission({ db, descriptors: descriptorCache() });
+    const admission = createDeclaredPreviewAdmission({
+      db,
+      descriptors: descriptorCache(),
+      imageUnderstanding: () => false,
+    });
     expect(await admission.check(PHOTOS, null)).toBe("not-declared");
     expect(await admission.check(PHOTOS, undefined)).toBe("not-declared");
     expect(await admission.check("unknown-synth:x", mac.deviceId as DeviceId)).toBe("not-declared");
     expect(await admission.check(PHOTOS, mac.deviceId as DeviceId)).toBe("accepted");
     expect(await admission.check(PHOTOS, slow.deviceId as DeviceId)).toBe("pending");
+    // A source that saves previews of its own accord goes on showing them.
+    expect(admission.hides(PHOTOS)).toBe(false);
   });
 });
 
 describe("small copies from a phone", () => {
+  beforeEach(understandImages);
+
   const PHOTOS = "phone-photos:local";
 
   function phone(kind: "ios" | "android" = "ios") {
@@ -844,6 +860,31 @@ describe("small copies from a phone", () => {
     },
   );
 
+  test("are refused while Image Understanding is off, as from a gateway without it", async () => {
+    setLabFlag(db, "imageUnderstanding", false);
+    const dev = phone();
+    host(dev.deviceId);
+    await pushPhoto(dev.token, "p1");
+    const refused = await uploadPhoto(dev.token, "p1");
+    expect(refused.status).toBe(409);
+    expect(((await refused.json()) as { code: string }).code).toBe("PREVIEWS_NOT_ACCEPTED");
+  });
+
+  test("are kept unseen while Image Understanding is off", async () => {
+    const dev = phone();
+    host(dev.deviceId);
+    await pushPhoto(dev.token, "p1");
+    expect((await uploadPhoto(dev.token, "p1")).status).toBe(200);
+    const id = db.prepare("SELECT id FROM documents").pluck().get() as string;
+    const shown = async () => (await call(`/documents/${id}`, readToken)).json();
+    expect(await shown()).toHaveProperty("preview");
+    setLabFlag(db, "imageUnderstanding", false);
+    expect(await shown()).not.toHaveProperty("preview");
+    expect(store.count()).toBe(1);
+    setLabFlag(db, "imageUnderstanding", true);
+    expect(await shown()).toHaveProperty("preview");
+  });
+
   test("are refused from a phone that does not host the source", async () => {
     const mine = phone();
     host(mine.deviceId);
@@ -899,6 +940,8 @@ describe("small copies from a phone", () => {
 });
 
 describe("rows that name another document", () => {
+  beforeEach(understandImages);
+
   const plain = "https://news.example.com/no-copy";
   const pictured = "https://news.example.com/story";
 

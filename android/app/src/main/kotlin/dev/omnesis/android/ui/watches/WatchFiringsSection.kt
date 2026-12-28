@@ -41,6 +41,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.SourceIcon
@@ -57,6 +58,7 @@ import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.ListRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
+import dev.omnesis.android.ui.document.showsDocumentPictures
 /**
  * What the watch found, newest first: the latest few, then the rest on demand, so a busy watch does
  * not bury what is under them.
@@ -130,7 +132,7 @@ private fun WatchFiringRowView(row: WatchFiringRow, fromNotification: Boolean, a
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),
     ) {
         val about = row.caught?.subject()
-        WatchDocumentIcon(about?.first, about?.second, catalog)
+        watchRowIcon(about?.first, about?.second, catalog)?.invoke()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             if (fromNotification) {
                 Text(
@@ -173,14 +175,18 @@ private fun WatchFiringDto.subject(): Pair<String, String?>? {
 }
 
 /** How wide the slot of a [WatchDocumentIcon] is. */
-internal val WATCH_ICON_SLOT = ListRowPicture
+private val WATCH_ICON_SLOT = ListRowPicture
+
+/** What a row's words start after: the slot of its [WatchDocumentIcon], or nothing where documents show no pictures. */
+internal val watchIconInset: Dp
+    @Composable get() = if (showsDocumentPictures) WATCH_ICON_SLOT else 0.dp
 
 /**
  * What a firing was about, in a slot of one width whatever it holds, so a row's words never move:
  * the document's picture, else its source's icon, else a bell.
  */
 @Composable
-internal fun WatchDocumentIcon(documentId: String?, sourceId: String?, catalog: SourceCatalog) {
+private fun WatchDocumentIcon(documentId: String?, sourceId: String?, catalog: SourceCatalog) {
     DocumentRowPicture(rowPicture(documentId), WATCH_ICON_SLOT) {
         if (sourceId.isNullOrBlank()) {
             Icon(Icons.Outlined.Notifications, contentDescription = null, tint = OmTheme.colors.textMuted, modifier = Modifier.size(22.dp))
@@ -189,6 +195,11 @@ internal fun WatchDocumentIcon(documentId: String?, sourceId: String?, catalog: 
         }
     }
 }
+
+/** A [WatchDocumentIcon] for a row to start with, or null where documents show no pictures. */
+@Composable
+internal fun watchRowIcon(documentId: String?, sourceId: String?, catalog: SourceCatalog): (@Composable () -> Unit)? =
+    if (showsDocumentPictures) { { WatchDocumentIcon(documentId, sourceId, catalog) } } else null
 
 /** What became of a firing: the connected app's receipt when the gateway keeps one, else whether anyone was told. */
 private fun Resources.watchRowOutcome(row: WatchFiringRow, route: WatchRoute?, app: String?): WatchDeliveryLine? {

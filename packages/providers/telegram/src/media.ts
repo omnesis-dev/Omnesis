@@ -272,10 +272,12 @@ export class MediaPass {
       };
       // No text to show: the picture keeps the document it has without any.
       const withoutText = (reason: AttachmentInfo["reason"]): void => {
-        // The host's record of pictures can be lost; a document the day was
-        // published with and holds no text for is a described picture too.
+        // The host's record of pictures can be lost, or no longer lent; a
+        // picture the day was published with and holds no text for was
+        // described too.
         const keeps =
-          this.deps.pictures?.isDescribed(externalId) === true || published.has(externalId);
+          this.deps.pictures?.isDescribed(externalId) === true ||
+          (published.has(externalId) && isFileOfContent(mimeType, "pictures"));
         if (keeps) {
           described.push(
             buildMediaAttachmentDocument(parent, filename, {

@@ -160,6 +160,8 @@ final class AdminCoordinator {
     @ObservationIgnored
     private var onPushAvailable: @MainActor @Sendable () -> Void = {}
     @ObservationIgnored
+    private var onStatusChanged: @MainActor (StatusSnapshot?) -> Void = { _ in }
+    @ObservationIgnored
     private var onConnected: @MainActor () async -> Void = {}
 
     @ObservationIgnored
@@ -228,6 +230,11 @@ final class AdminCoordinator {
 
     func setOnPushAvailable(_ handler: @escaping @MainActor @Sendable () -> Void) {
         onPushAvailable = handler
+    }
+
+    /// Told each status as it is read, and nil once it is no longer known.
+    func setOnStatusChanged(_ handler: @escaping @MainActor (StatusSnapshot?) -> Void) {
+        onStatusChanged = handler
     }
 
     /// Read-side client exposed to views. `nil` until pairing completes.
@@ -403,6 +410,7 @@ final class AdminCoordinator {
         adminClient = nil
         searchClient = nil
         statusSnapshot = nil
+        onStatusChanged(nil)
         indexStats = nil
         watchesClient = nil
         tasksClient = nil
@@ -499,6 +507,7 @@ final class AdminCoordinator {
         guard revision == sourceRegistryRevision, searchClient === client else { return }
         if let s {
             statusSnapshot = s
+            onStatusChanged(s)
             gatewayCapabilityRevision = UUID()
             if !s.tasksAvailable { TaskWidgetAppBridge.clearSnapshot() }
         }

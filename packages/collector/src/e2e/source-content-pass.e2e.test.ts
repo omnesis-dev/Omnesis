@@ -226,7 +226,8 @@ describe("a resync limited to pictures", () => {
       emitEvent: (type, payload) => ws.emitEvent(type, payload),
     });
     const commands = createCommandDispatch();
-    commands.register("sources.snapshot", async ({ sources }) => {
+    commands.register("sources.snapshot", async ({ sources, lab }) => {
+      await manager.setImageUnderstanding(lab?.imageUnderstanding === true);
       await manager.applySourcesSnapshot(sources);
       return { ok: true, applied: sources.length };
     });
@@ -273,7 +274,7 @@ describe("a resync limited to pictures", () => {
   beforeAll(async () => {
     scratch = mkdtempSync(join(tmpdir(), "omnesis-content-pass-e2e-"));
     root = join(scratch, "Mail", "example");
-    harness = new MultiCollectorHarness();
+    harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
     await harness.start();
     const paired = await admin<{ device: { id: string }; token: string }>("/admin/devices", {
       method: "POST",

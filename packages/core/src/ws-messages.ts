@@ -524,6 +524,9 @@ const credentialsClearResponse = z.object({
 // instances to match.
 const sourcesSnapshotRequest = z.object({
   sources: z.array(sourceSnapshotEntrySchema),
+  // Which experiments that change what a collector does are on. A gateway
+  // that sends none, or not this one, has it off.
+  lab: z.object({ imageUnderstanding: z.boolean().optional() }).optional(),
 });
 const sourcesSnapshotResponse = z.object({
   ok: z.boolean(),

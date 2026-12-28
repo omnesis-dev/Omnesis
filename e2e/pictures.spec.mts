@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /**
- * Pictures in a real browser, from a gateway that does nothing with them to
- * one that finds, describes and cites them, then back to off.
+ * Pictures in a real browser, from a gateway that shows no sign of the
+ * experiment to one that finds, describes and cites them, then back to off.
  *
  * The gateway is real, and so are its two picture services; the models are
  * scripted servers and the pictures are drawn (`picture-stage.ts`). The tests
@@ -96,6 +96,29 @@ async function searchFor(page: Page, words: string): Promise<void> {
   await box.press("Enter");
 }
 
+/** Switches the experiment in Settings, the way the owner does. */
+async function switchImageUnderstanding(page: Page, on: boolean): Promise<void> {
+  await open(page, "settings/lab");
+  const experiment = page.getByRole("switch", { name: "Enable Image Understanding" });
+  await expect(experiment).toHaveAttribute("aria-checked", String(!on));
+  await experiment.click();
+  await expect(experiment).toHaveAttribute("aria-checked", String(on));
+}
+
+/** With the experiment off, neither the gateway nor Settings has anything about pictures. */
+async function expectNoSignOfPictures(page: Page): Promise<void> {
+  const status = (await (await call("/status")).json()) as Record<string, unknown>;
+  expect(status.lab).toMatchObject({ imageUnderstanding: false });
+  expect(status).not.toHaveProperty("imageSearch");
+  expect(status).not.toHaveProperty("imageCaptions");
+  expect((await call("/admin/image-search")).status).toBe(404);
+  expect((await call("/admin/image-captions")).status).toBe(404);
+
+  await open(page, "settings/models");
+  await expect(page.getByText("Embedder", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Image search|Image descriptions/)).toHaveCount(0);
+}
+
 /** The pictures inside `scope` that really arrived. */
 const loaded = (image: Locator) =>
   image.evaluate((element) => (element as HTMLImageElement).naturalWidth > 0);
@@ -106,11 +129,11 @@ test.beforeAll(async () => {
   cassettes = mkdtempSync(join(tmpdir(), "omnesis-picture-journey-"));
   writePictureCassette(cassettes);
   harness = new MultiCollectorHarness({
-    extraGatewayEnv: { OMNESIS_AGENT_FIXTURE: cassettes },
+    // Image Understanding is an experiment, offered only in experimental mode.
+    extraGatewayEnv: { OMNESIS_AGENT_FIXTURE: cassettes, OMNESIS_EXPERIMENTAL: "1" },
     gatewayConfig: { inference: { assignments: { agent: "replay" } } },
   });
   await harness.start();
-  stage = await startPictureStage({ url: harness.gatewayUrl, token: harness.bootstrapToken });
 });
 
 test.afterAll(async () => {
@@ -134,6 +157,20 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(() => {
   expect(problems).toEqual([]);
+});
+
+test("nothing about pictures shows until Image Understanding is enabled in the Lab", async ({
+  page,
+}) => {
+  await expectNoSignOfPictures(page);
+  await keep(page, "models-experiment-off");
+  await switchImageUnderstanding(page, true);
+  // The same page, without a reload, now offers both.
+  await page.locator('a[href="/portal/settings/models"]').first().click();
+  await expect(page.getByText("Image search", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Image descriptions", { exact: true }).first()).toBeVisible();
+  await keep(page, "models-experiment-on");
+  stage = await startPictureStage({ url: harness.gatewayUrl, token: harness.bootstrapToken });
 });
 
 test("image search is chosen with the keyboard alone, and shows its progress", async ({ page }) => {
@@ -365,7 +402,7 @@ test("a picture is found by what it shows, opened, and cited in an answer", asyn
   const card = page.locator(".result-card", { hasText: "IMG_3001" });
   await expect(card.getByText("Matched by image")).toBeVisible();
   await expect.poll(() => loaded(card.locator("img.result-thumb"))).toBe(true);
-  await expect(page.getByText("1 result found.")).toBeAttached();
+  await expect(page.getByText("1 results found.")).toBeAttached();
   await keep(page, "search");
 
   await card.focus();
@@ -536,4 +573,47 @@ test("copies are deleted for one source, and both models are turned off", async 
   await expect(card.locator("img")).toHaveCount(0);
   await expect(page.getByText("Matched by image")).toBeHidden();
   await keep(page, "after-turning-off");
+});
+
+test("with the experiment off again, what it wrote is kept and none of it shows", async ({
+  page,
+}) => {
+  await switchImageUnderstanding(page, false);
+  await expectNoSignOfPictures(page);
+
+  await open(page, "sources");
+  const row = page.locator("tr.source-row-v2", { hasText: "Example Album" });
+  await expect(row).toBeVisible();
+  await expect(page.locator(".source-content-pass")).toHaveCount(0);
+  await row.locator(".source-action-trigger").click();
+  await page.locator(".source-action-item", { hasText: "Resync" }).click();
+  const dialog = page.getByRole("dialog", { name: "Resync Example Album" });
+  await expect(dialog.getByRole("radio", { name: /^In place/ })).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /^Only / })).toHaveCount(0);
+  await keep(page, "resync-experiment-off");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+
+  // The record is found by its own words, plain, and not by its description's.
+  await searchFor(page, "IMG_3002");
+  const card = page.locator(".result-card", { hasText: "IMG_3002" });
+  await expect(card).toBeVisible();
+  await expect(card.locator("img.result-thumb")).toHaveCount(0);
+  await expect(page.getByText("Matched by image")).toHaveCount(0);
+  await card.click();
+  await expect(page.getByRole("heading", { name: "IMG_3002" })).toBeVisible();
+  await expect(page.getByText(/^Written by AI/)).toHaveCount(0);
+  await keep(page, "document-experiment-off");
+  // The index lets go of the description's words a moment after the switch.
+  await expect(async () => {
+    await searchFor(page, "spoked wheels");
+    await expect(page.getByText("0 results found.")).toBeAttached({ timeout: 2_000 });
+    await expect(card).toHaveCount(0);
+  }).toPass({ timeout: 30_000 });
+
+  // Back on, the kept description is searchable again once the record is indexed with it.
+  await switchImageUnderstanding(page, true);
+  await expect(async () => {
+    await searchFor(page, "spoked wheels");
+    await expect(card).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 30_000 });
 });

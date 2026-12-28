@@ -116,7 +116,9 @@ class SearchViewModel @Inject constructor(
     /** Runs the query as typed. Other words start again from every kind of result. */
     fun search() = search(_state.value.keepsImagesOnly())
 
-    private fun search(imagesOnly: Boolean) {
+    private fun search(matchingImagesOnly: Boolean) {
+        // The way back to everything is on screen only while Image Understanding is on.
+        val imagesOnly = matchingImagesOnly && session.lab.value.imageUnderstanding
         val s = _state.value
         val trimmed = s.query.trim()
         if (trimmed.isBlank()) return

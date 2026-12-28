@@ -13,37 +13,27 @@ afterEach(() => __setLocaleForTest("en"));
 
 const served = Object.values(CAPABILITY_METADATA).map((meta) => ({ ...meta }));
 
+const readsPictures = (role: string) => role.startsWith("image-");
+
 describe("capability texts", () => {
-  it("name and describe every capability exactly as the gateway does in English", () => {
+  it("are the gateway's own in English", () => {
     expect(localizeCapabilities({ capabilities: served }).capabilities).toEqual(served);
-    for (const { role, title } of served) expect(capabilityTitle(role)).toBe(title);
+    for (const { role, title } of served) expect(capabilityTitle(role)).toBe(readsPictures(role) ? title : null);
   });
 
-  it("translate every capability the gateway can send", async () => {
+  it("are translated for the capabilities that read pictures, and no other", async () => {
     await __setLocaleForTest("de");
     const { capabilities } = localizeCapabilities({ capabilities: served });
     for (const [index, capability] of capabilities.entries()) {
-      expect(capability.description, capability.role).not.toBe(served[index].description);
+      expect(capability.description !== served[index].description, capability.role).toBe(readsPictures(capability.role));
     }
     expect(capabilityTitle("image-captioner")).toBe("Bildbeschreibungen");
-  });
-
-  it("translate the text experimental mode appends", async () => {
-    const { description, experimentalDescription } = CAPABILITY_METADATA.decision;
-    const decision = {
-      ...CAPABILITY_METADATA.decision,
-      description: `${description} ${experimentalDescription}`,
-    };
-    await __setLocaleForTest("de");
-    const [translated] = localizeCapabilities({ capabilities: [decision] }).capabilities;
-    expect(translated.description).toContain("Im experimentellen Modus");
-    expect(translated.description).not.toContain("experimental mode");
   });
 
   it("keep the gateway's text for a capability or a wording the portal does not know", async () => {
     await __setLocaleForTest("de");
     const unknown = { role: "future-role", title: "Future", description: "Does something new." };
-    const reworded = { role: "ocr", title: "Text reader", description: "Reads text." };
+    const reworded = { role: "image-captioner", title: "Picture reader", description: "Reads pictures." };
     expect(localizeCapabilities({ capabilities: [unknown, reworded] }).capabilities).toEqual([unknown, reworded]);
     expect(capabilityTitle("future-role")).toBeNull();
   });

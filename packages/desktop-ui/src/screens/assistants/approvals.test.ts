@@ -80,6 +80,7 @@ describe("requests as they arrive", () => {
   });
 
   it("closes the decision on an open page when another device answered", async () => {
+    library.imageUnderstanding = true;
     answers(answer);
     library.pictures({ d1: {} });
     library.on("GET", "/admin/privacy/approvals/a1", answerDetail && { approval: answerDetail });
@@ -94,6 +95,20 @@ describe("requests as they arrive", () => {
     expect(ui.find("held-answer-approve")).toBeUndefined();
     expect(ui.get("request-gone").props.title).toContain("already answered");
   });
+
+  it.each([false, undefined])(
+    "show the sources of an answer without pictures, without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      answers(answer);
+      library.pictures({ d1: {} });
+      library.on("GET", "/admin/privacy/approvals/a1", { approval: answerDetail });
+      await open();
+      await ui.act("approval-answer-a1");
+      expect(ui.get("citation-0").props.icon).toMatchObject({ symbol: "source" });
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+    },
+  );
 
   it("says that requests could not be checked rather than that none wait", async () => {
     library.on("GET", "/admin/privacy/approvals", () => {
@@ -337,6 +352,7 @@ describe("watches", () => {
   });
 
   it("approves the revision that was read, and not one that replaced it", async () => {
+    library.imageUnderstanding = true;
     library.on("GET", "/admin/privacy/subscription-approvals", { approvals: [request] });
     library.on("GET", "/admin/privacy/subscription-approvals/w1", { approval: detail });
     library.on("POST", "/admin/privacy/subscription-approvals/w1/resolve", {});

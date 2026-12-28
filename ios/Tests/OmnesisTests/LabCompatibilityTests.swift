@@ -59,6 +59,21 @@ final class LabCompatibilityTests: XCTestCase {
         XCTAssertFalse(partial.realtimeCalling)
     }
 
+    func testImageUnderstandingIsOnOnlyWhenTheGatewaySaysSo() throws {
+        XCTAssertTrue(try status(["lab": ["imageUnderstanding": true]]).imageUnderstandingEnabled)
+        let off: [[String: Any]] = [
+            [:],
+            ["experimental": true, "labAvailable": true],
+            ["experimental": true, "lab": ["tasks": true]],
+            ["lab": ["imageUnderstanding": false]],
+            ["lab": ["imageUnderstanding": "yes"]],
+            ["lab": NSNull()],
+        ]
+        for fields in off {
+            XCTAssertFalse(try status(fields).imageUnderstandingEnabled, "\(fields)")
+        }
+    }
+
     func testCallingRequiresAnExplicitPersistedFlag() throws {
         let enabled = try JSONDecoder().decode(LabFlags.self, from: Data(#"{"realtimeCalling":true}"#.utf8))
         XCTAssertTrue(enabled.realtimeCalling)

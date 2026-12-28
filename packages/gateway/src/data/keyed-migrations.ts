@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import { createShareTables } from "../shares/storage.js";
 import {
   addRealtimeCallingLabFeature,
+  addImageUnderstandingLabFeature,
   addSignInAnywhereLabFeature,
   addSourceFiltersLabFeature,
   initializeLabFlags,
@@ -460,6 +461,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "list the documents that are pictures without reading every document",
     invalidatesSourceCursors: false,
     up: createPictureDocumentIndex,
+  },
+  {
+    key: "2026-12-28-image-understanding-lab",
+    description: "add the explicit Image Understanding Lab opt-in",
+    invalidatesSourceCursors: false,
+    up: addImageUnderstandingLabFeature,
   },
 ];
 

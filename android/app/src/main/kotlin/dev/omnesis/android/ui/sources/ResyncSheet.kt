@@ -85,11 +85,11 @@ internal fun ResyncSheetBody(
     val content = pickedContent.takeIf { it in contents && ResyncMode.IN_PLACE in modes }
     val mode = if (content != null) ResyncMode.IN_PLACE else picked.takeIf { it in modes } ?: modes.first()
     GroupedSheetBody(
-        title = stringResource(R.string.access_filter_resync, sourceName),
+        title = ResyncCopy.title(sourceName),
         cancelTitle = stringResource(R.string.source_admin_cancel),
         onCancel = onCancel,
         modifier = modifier,
-        confirm = SheetConfirm(stringResource(mode.confirm), danger = mode == ResyncMode.FROM_SCRATCH) { onConfirm(ResyncRequest(mode, device?.id, content)) },
+        confirm = SheetConfirm(ResyncCopy.confirm(mode), danger = mode == ResyncMode.FROM_SCRATCH) { onConfirm(ResyncRequest(mode, device?.id, content)) },
     ) {
         if (members.offered) {
             RowGroup(header = stringResource(R.string.source_admin_resync_what)) {
@@ -134,23 +134,40 @@ private fun HowToResync(
     onPick: (ResyncMode) -> Unit,
 ) = Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
     val c = OmTheme.colors
-    RowGroup(
-        header = stringResource(R.string.source_admin_resync_how),
-        footer = if (device == null) stringResource(mode.body, sourceName) else stringResource(mode.deviceBody, device.name, sourceName),
-    ) {
-        modes.forEach { candidate -> choice(text(candidate.title), candidate == mode, text(candidate.summary)) { onPick(candidate) } }
+    val option = resyncOption(mode, sourceName, brainNote, device)
+    RowGroup(header = stringResource(R.string.source_admin_resync_how), footer = option.body) {
+        modes.forEach { candidate ->
+            choice(ResyncCopy.option(candidate, sourceName, brainNote).title, candidate == mode, text(candidate.summary)) { onPick(candidate) }
+        }
     }
-    val small = MaterialTheme.typography.bodySmall
-    if (brainNote && mode == ResyncMode.FROM_SCRATCH) {
-        Text(stringResource(R.string.resync_brain_note, sourceName), Modifier.padding(horizontal = OmSpacing.xs), style = small, color = c.warning)
-    }
+    option.note?.let { Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.warning) }
     val footnote = when {
         mode != ResyncMode.IN_PLACE -> null
-        ResyncMode.FROM_SCRATCH in modes -> R.string.resync_footnote
-        device != null -> R.string.source_admin_member_footnote
-        else -> null
+        device != null && modes == listOf(ResyncMode.IN_PLACE) -> stringResource(R.string.source_admin_member_footnote)
+        else -> ResyncCopy.footnote(modes)
     }
-    footnote?.let { Text(stringResource(it), Modifier.padding(horizontal = OmSpacing.xs), style = small, color = c.textSecondary) }
+    footnote?.let {
+        Text(it, Modifier.padding(horizontal = OmSpacing.xs), style = MaterialTheme.typography.bodySmall, color = c.textSecondary)
+    }
+}
+
+/** What the mode does, in a few words under its name. */
+private val ResyncMode.summary: Int
+    get() = when (this) {
+        ResyncMode.IN_PLACE -> R.string.source_admin_resync_in_place_summary
+        ResyncMode.FROM_SCRATCH -> R.string.source_admin_resync_from_scratch_summary
+    }
+
+/** The option for [mode], said about [device] alone when one is picked. */
+@Composable
+private fun resyncOption(mode: ResyncMode, sourceName: String, brainNote: Boolean, device: DeviceChoice?): ResyncOption {
+    val option = ResyncCopy.option(mode, sourceName, brainNote)
+    if (device == null) return option
+    val body = when (mode) {
+        ResyncMode.IN_PLACE -> R.string.source_admin_member_in_place
+        ResyncMode.FROM_SCRATCH -> R.string.source_admin_member_from_scratch
+    }
+    return option.copy(body = stringResource(body, device.name, sourceName))
 }
 
 internal val ResyncContent.label: Int

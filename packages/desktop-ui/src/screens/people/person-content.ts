@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { pathPart } from "../../library/api.js";
-import { previewRef, type Pictures, type PreviewRef } from "../../library/pictures.js";
+import { previewRef, type PreviewRef, type RowPictures } from "../../library/pictures.js";
 import { annotation, type Annotation } from "../library/document-content.js";
 import { parseMetadata } from "../library/document-facts.js";
 import { PagedSearch, parameters } from "./paged-search.js";
@@ -130,7 +130,7 @@ export const personRules = (app: App, id: string): PagedSearch<MergeRule> =>
 export const personDocuments = (
   app: App,
   id: string,
-  pictures: Pictures,
+  pictures: RowPictures,
 ): PagedSearch<PersonDocument> =>
   new PagedSearch(async ({ cursor, signal }) => {
     const { api } = app.library;

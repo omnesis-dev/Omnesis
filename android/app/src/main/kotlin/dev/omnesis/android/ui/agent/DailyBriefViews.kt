@@ -86,6 +86,7 @@ import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
+import dev.omnesis.android.ui.document.showsDocumentPictures
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -745,7 +746,7 @@ private fun SourceChip(source: DailyBriefSourceDto, catalog: SourceCatalog, onOp
         clickLabel = "Open the document",
         tag = "dailyBrief.source.${source.id}",
         onClick = { onOpen(source.id) },
-        iconSlot = CompactRowPicture,
+        iconSlot = if (showsDocumentPictures) CompactRowPicture else 14.dp,
     ) {
         // The slot keeps its size, so chips never flow anew when a picture arrives.
         DocumentRowPicture(rowPicture(source.id), CompactRowPicture) {
@@ -795,7 +796,7 @@ private fun BriefChip(
             .border(1.dp, c.border, shape)
             .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = spoken }
-            .padding(horizontal = 9.dp, vertical = 4.dp)
+            .padding(horizontal = 9.dp, vertical = if (showsDocumentPictures) 4.dp else 6.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {

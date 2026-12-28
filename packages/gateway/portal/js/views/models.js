@@ -68,7 +68,7 @@ import { Monogram, ProviderLogo } from "../components/backend-option-card.js";
 import { navigate } from "../lib/router.js";
 import { t, tRich, getLocale } from "../lib/i18n.js";
 import { isEnabled, isConfigured, capabilityCardState } from "../lib/capability-state.js";
-import { CAPABILITY_TO_CATALOG, nativeRuntimesFor, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole, httpModelSource } from "../lib/backend-options.js";
+import { CAPABILITY_TO_CATALOG, nativeRuntimesFor, isAnthropicConfigured, catalogProviderForBackend, isDecisionRole, isImageRole, offersImageModels, httpModelSource } from "../lib/backend-options.js";
 import {
   ModelConfigModal,
   AddBackendModal,
@@ -226,7 +226,7 @@ export function CapabilityGrid({ overview, imageSearch = null, imageCaptions = n
     progress=${cap.role === IMAGE_ROLE
       ? imageSearchProgressText(imageSearch)
       : cap.role === CAPTION_ROLE ? imageCaptionsProgressText(imageCaptions) : null}
-    providerName=${assignments[cap.role]?.kind === "http" ? httpModelSource(overview, assignments[cap.role], displays[cap.role]).name : null}
+    providerName=${offersImageModels(overview) && assignments[cap.role]?.kind === "http" ? httpModelSource(overview, assignments[cap.role], displays[cap.role]).name : null}
     onOpen=${() => open(cap.role)}
   />`;
 
@@ -690,7 +690,7 @@ export function CapabilityDetail({ role, overview, imageSearch, imageCaptions, d
     : null;
   // With nothing assigned, a model the Mac already has is one click away.
   const suggested = configured ? null : nativeRuntimesFor(overview, role).find((runtime) => runtime.available);
-  const httpSource = assignment?.kind === "http" ? httpModelSource(overview, assignment, display) : null;
+  const httpSource = offersImageModels(overview) && assignment?.kind === "http" ? httpModelSource(overview, assignment, display) : null;
   const decisionLocation = assignment?.kind === "decision" ? decisionWhere(overview.inference.backends?.[assignment.backendKey]?.decision) : null;
 
   return html`
@@ -1409,7 +1409,7 @@ export function ModelsView({ section, onModelsRefresh }) {
 
   /** Ask in the shared dialog; resolves to whether the owner agreed. */
   const confirmed = (question) =>
-    new Promise((resolve) => setConfirmState({ ...question, onConfirm: () => resolve(true), onCancel: () => resolve(false) }));
+    new Promise((resolve) => setConfirmState({ ...question, cancelLabel: t("settings.models.keyForm.cancel"), onConfirm: () => resolve(true), onCancel: () => resolve(false) }));
 
   const finishCloudConsent = (approved) => {
     const pending = cloudConsentRef.current;
@@ -1487,11 +1487,13 @@ export function ModelsView({ section, onModelsRefresh }) {
           // cutover request supersedes it (gateway newest-wins) — stop the old
           // model now, keyword-only search until the rebuild completes.
           await rebuildIndex("hard");
-          flashOk(t("settings.models.switchingHard", { capability: titleOf(role), name: model }));
+          flashOk(`Switching ${role} to ${model} — hard cutover; keyword-only search until ready.`);
         } else if (role === "embedder") {
-          flashOk(t("settings.models.switchingGraceful", { capability: titleOf(role), name: model }));
-        } else {
+          flashOk(`Switching ${role} to ${model} — search stays live, switches automatically when ready.`);
+        } else if (isImageRole(role)) {
           flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: model }));
+        } else {
+          flashOk(`Switched ${role} to ${model} on "${backendKey}".`);
         }
         await refresh();
         if (isDecisionRole(role) && overview.inference.backends?.[backendKey]?.decision) void verifyDecision(backendKey, model);
@@ -1526,7 +1528,7 @@ export function ModelsView({ section, onModelsRefresh }) {
         if (mode === "hard") {
           try {
             await rebuildIndex("hard");
-            flashOk(t("settings.models.switchingHard", { capability: titleOf(role), name: entry.name }));
+            flashOk(`Switching ${role} to ${entry.name} — hard cutover; keyword-only search until ready.`);
           } catch (e) {
             flashErr(e?.message ?? String(e));
           }
@@ -1698,7 +1700,7 @@ export function ModelsView({ section, onModelsRefresh }) {
           if (!res.ok) {
             flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
           } else {
-            flashOk(t("settings.models.nowUses", { capability: titleOf(role), name: decision.value }));
+            flashOk(`Switched ${role} to ${decision.value}.`);
           }
           await refresh();
         })
@@ -1717,16 +1719,17 @@ export function ModelsView({ section, onModelsRefresh }) {
     const reset = defaultsToAgent(cap);
     const pictures = { [IMAGE_ROLE]: "settings.models.image", [CAPTION_ROLE]: "settings.models.caption" }[role];
     setConfirmState({
-      title: pictures ? t(`${pictures}.disableTitle`) : reset ? t("settings.models.cap.resetTitle", { title: cap.title }) : t("settings.models.cap.disableTitle", { title: titleOf(role) }),
-      body: pictures ? t(`${pictures}.disableBody`) : reset ? t("settings.models.cap.resetBody") : t("settings.models.cap.disableBody"),
+      title: pictures ? t(`${pictures}.disableTitle`) : reset ? t("settings.models.cap.resetTitle", { title: cap.title }) : `Disable ${role}?`,
+      body: pictures ? t(`${pictures}.disableBody`) : reset ? t("settings.models.cap.resetBody") : "This capability will be turned off until you choose a model again.",
       confirmLabel: t(reset ? "settings.models.cap.useAgentModel" : "settings.models.cap.disable"),
+      cancelLabel: pictures ? t("settings.models.keyForm.cancel") : undefined,
       destructive: !reset,
       onConfirm: async () => {
         try {
           const res = await assignCapability(role, null);
           if (!res.ok) flashErr(res.body?.errors?.[0]?.message ?? res.body?.error ?? "Failed to update config.");
           else if (pictures) flashOk(t(`${pictures}.disabled`));
-          else flashOk(reset ? t("settings.models.cap.resetSuccess") : t("settings.models.cap.disabled", { title: titleOf(role) }));
+          else flashOk(reset ? t("settings.models.cap.resetSuccess") : `Disabled ${role}.`);
           await refresh();
         } catch (e) {
           flashErr(e?.message ?? String(e));
@@ -1963,7 +1966,7 @@ export function ModelsView({ section, onModelsRefresh }) {
         destructive=${!!confirmState?.destructive}
         secondaryLabel=${confirmState?.secondaryLabel ?? null}
         secondaryDestructive=${!!confirmState?.secondaryDestructive}
-        cancelLabel=${t("settings.models.keyForm.cancel")}
+        cancelLabel=${confirmState?.cancelLabel}
         onCancel=${() => {
           confirmState?.onCancel?.();
           setConfirmState(null);

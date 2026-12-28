@@ -20,6 +20,11 @@ export interface EmbedCapability {
   dispose(): Promise<void>;
 }
 
+/** The roles whose models read pictures for search: the Image Understanding experiment. */
+export function isImageRole(role: string): role is "image-embedder" | "image-captioner" {
+  return role === "image-embedder" || role === "image-captioner";
+}
+
 /** One picture handed to an {@link ImageEmbedCapability}. */
 export interface EmbeddableImage {
   bytes: Uint8Array;

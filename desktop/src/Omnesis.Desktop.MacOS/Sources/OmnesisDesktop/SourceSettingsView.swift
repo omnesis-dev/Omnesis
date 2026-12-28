@@ -123,8 +123,8 @@ struct DesktopSourceSettingsView: View {
             }
             await keepLoaded()
         }
-        .task(id: confirmed.isWorking("resync")) {
-            if !confirmed.isWorking("resync") { await contentPasses.follow(flow.sourceId, in: store) }
+        .task(id: followsContentPasses) {
+            if followsContentPasses { await contentPasses.follow(flow.sourceId, in: store) }
         }
         .task(id: recentItemsKey) {
             if !recentItemsKey.away { await loadRecent() }
@@ -143,14 +143,11 @@ struct DesktopSourceSettingsView: View {
                 "Omnesis stops collecting it and deletes what it collected, on every computer. Your original accounts and files are not touched."
             )
         }
-        .sheet(isPresented: $resyncing) {
-            if let source {
-                DesktopSourceResyncSheet(source: source, name: name) { choice in
-                    confirmed.run("resync") { try await library { try await $0.perform { try await choice.start(
-                        sourceId: source.id,
-                        admin: $0.admin
-                    ) } } }
-                }
+        .asksToReadAgain(
+            Binding(get: { resyncing ? source : nil }, set: { if $0 == nil { resyncing = false } }), name: { _ in name }
+        ) { source, choice in
+            confirmed.run("resync") {
+                try await library { try await $0.perform { try await choice.start(sourceId: source.id, admin: $0.admin) } }
             }
         }
         .confirmationDialog("Stop collecting on \(deviceName(flow.selectedDeviceId))?", isPresented: $confirmDetach) {
@@ -216,7 +213,7 @@ struct DesktopSourceSettingsView: View {
         } else if let source {
             hero(source)
             stats(source)
-            if !contentPasses.open.isEmpty {
+            if store.imageUnderstanding, !contentPasses.open.isEmpty {
                 DesktopSourceContentPasses(sourceId: source.id, name: name, model: contentPasses)
             }
             if let error = flow.error, flow.snapshot != nil {
@@ -578,6 +575,10 @@ extension DesktopSourceSettingsView {
             if flow.snapshot != nil { return }
             do { try await Task.sleep(for: .seconds(5)) } catch { return }
         }
+    }
+
+    private var followsContentPasses: Bool {
+        store.imageUnderstanding && !confirmed.isWorking("resync")
     }
 
     /// A pushed item may arrive while this page stays open, without a collection pass.

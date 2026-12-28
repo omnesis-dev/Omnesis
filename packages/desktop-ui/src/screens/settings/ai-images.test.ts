@@ -29,6 +29,7 @@ function withImages(answer: object | (() => never), assigned = true, providers?:
     models: ["picture-embed"],
     modelRoles: { "picture-embed": ["image-embedder"] },
   });
+  tests.library.imageUnderstanding = true;
   tests.library
     .on(
       "GET",
@@ -395,13 +396,48 @@ describe("image search", () => {
     );
   });
 
-  it("asks a library without image search only once", async () => {
+  it.each([false, undefined])("is never asked about while it is off (%s)", async (on) => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-    withImages(() => {
-      throw refusal(404);
-    });
+    withImages(state());
+    tests.library.imageUnderstanding = on;
     await tests.open("ai");
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(tests.library.to("GET", "/admin/image-search")).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(tests.library.to("GET", "/admin/image-search")).toEqual([]);
+    expect(tests.library.to("GET", "/admin/image-captions")).toEqual([]);
+  });
+
+  it("appears and goes as the owner turns it on and off", async () => {
+    withImages(state());
+    tests.library.imageUnderstanding = false;
+    const listed = modelsAnswer();
+    const { library } = tests;
+    library.on("GET", "/admin/models", () =>
+      library.imageUnderstanding
+        ? modelsAnswer(
+            {},
+            { capabilities: [{ role: "image-embedder", title: "Image search", description: "x" }] },
+          )
+        : listed,
+    );
+    const { app, ui } = await tests.open("ai");
+    expect(ui.find("model-capability-image-embedder")).toBeUndefined();
+    await library.switchImageUnderstanding(app, true);
+    await ui.settle();
+    expect(ui.find("model-capability-image-embedder")).toBeDefined();
+    await library.switchImageUnderstanding(app, false);
+    await ui.settle();
+    expect(ui.find("model-capability-image-embedder")).toBeUndefined();
+  });
+
+  it("names the owner’s server beside a model only while it is on", async () => {
+    withImages(state());
+    tests.library.imageUnderstanding = false;
+    const { app, ui, page } = await open();
+    await page();
+    const subtitle = () => ui.get("model-current-image-embedder").props.subtitle;
+    expect(subtitle()).toBe("studio");
+    await tests.library.switchImageUnderstanding(app, true);
+    await ui.settle();
+    expect(subtitle()).toBe("studio · On your library’s computer");
   });
 });

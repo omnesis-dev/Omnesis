@@ -641,6 +641,19 @@ private fun AttachmentGraphRow(att: DocumentAttachment, onOpenDocument: (String)
         if (att.truncated == true) add("truncated")
     }
     GraphRow(onClick = { onOpenDocument(att.id) }) {
+        if (!showsDocumentPictures) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FileTypeIcon(mimeType = att.mimeType, filename = att.title, size = 14.dp)
+                    Text(att.title.ifBlank { att.attachmentId }, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Chevron()
+                }
+                if (meta.isNotEmpty()) {
+                    Text(meta.joinToString(" · "), fontSize = 10.sp, color = c.textMuted, modifier = Modifier.padding(start = 22.dp))
+                }
+            }
+            return@GraphRow
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             DocumentRowPicture(att.preview, ListRowPicture) { FileTypeIcon(mimeType = att.mimeType, filename = att.title, size = 20.dp) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -660,6 +673,18 @@ private fun OutboundDocGraphRow(ref: OutboundRef, display: SourceDisplayLookup, 
         if (ref.linkType != "references" && ref.linkType != "url") add(ref.linkType)
     }
     GraphRow(onClick = ref.targetDocId?.let { id -> { onOpenDocument(id) } }) {
+        if (!showsDocumentPictures) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(ref.targetTitle?.takeIf { it.isNotBlank() } ?: "(untitled)", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = c.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    Chevron()
+                }
+                if (parts.isNotEmpty()) {
+                    Text(parts.joinToString(" · "), fontSize = 10.sp, color = c.textMuted)
+                }
+            }
+            return@GraphRow
+        }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val source = ref.targetSourceId
             if (source == null) {

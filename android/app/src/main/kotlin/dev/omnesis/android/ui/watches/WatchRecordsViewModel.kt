@@ -21,6 +21,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -55,8 +56,12 @@ class WatchRecordsViewModel @Inject constructor(
     val catalog: SourceCatalog,
 ) : ViewModel() {
     init {
-        // The icons of what the firings were about. Without the catalog they fall back to a plain one.
-        session.session?.admin?.let { viewModelScope.launch { catalog.ensureLoaded(it) } }
+        // The icons of what the firings were about, which stand beside them only where documents show
+        // their pictures. Without the catalog they fall back to a plain one.
+        viewModelScope.launch {
+            session.lab.first { it.imageUnderstanding }
+            session.session?.admin?.let { catalog.ensureLoaded(it) }
+        }
     }
 
     private val watchId: String = checkNotNull(savedStateHandle["watchId"])

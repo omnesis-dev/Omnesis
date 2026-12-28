@@ -18,6 +18,13 @@ extension AppStore {
         )
     }
 
+    /// Small copies are sent, and the share sheet says one is kept, only while
+    /// the gateway has Image Understanding on.
+    func applyImageUnderstanding(_ status: StatusSnapshot?) {
+        photoCopies.follow(gatewayWantsCopies: status?.imageUnderstandingEnabled == true)
+        if let status { ShareAppBridge.record(imageUnderstanding: status.imageUnderstandingEnabled) }
+    }
+
     func startPhotoCopies(pairing: Pairing, assetIndex: AnalyzedAssetStore) {
         photoCopies.start(PhotoCopiesController.Runtime(
             scope: PhotoCopyUploader.Scope(deviceId: pairing.deviceId, accessEpoch: photosSettings.accessEpoch),

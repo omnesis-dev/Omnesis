@@ -39,9 +39,9 @@ export interface SourceConfig {
   /** Maximum extracted text length in characters (default: 500KB) */
   attachmentMaxTextLength?: number;
   /**
-   * Whether a source that makes small image copies (see the descriptor's
-   * `documentPreviews`) keeps them on the gateway, and gives a picture without
-   * readable text a document of its own. On unless set to `false`.
+   * Whether a source that makes preview images, or small copies of the pictures
+   * it finds (see the descriptor's `documentPreviews` and `pictureCopies`),
+   * saves them. On unless set to `false`.
    */
   documentPreviews?: boolean;
   /**

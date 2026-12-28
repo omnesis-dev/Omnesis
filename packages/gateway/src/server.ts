@@ -278,6 +278,7 @@ import type { DiskUsageSnapshot } from "@omnesis/core/doctor";
 import type { SqlQueryRunner } from "./sql-query-runner.js";
 import type { TlsLifecyclePort } from "./http/routes/admin/internals.js";
 import type { AgentCertificateTrust } from "./tls-lifecycle/agent-trust.js";
+import type { PreviewLookup } from "./previews/attach.js";
 import type { DocumentPreviewStore } from "./previews/store.js";
 import type { ImageCaptionService } from "./image-captions/service.js";
 import type { ImageSearchService } from "./image-search/service.js";
@@ -1634,6 +1635,9 @@ export function createServer(
       parseDuration(opts?.configStore?.get().multiDevice?.leaseTtl ?? DEFAULT_SYNC_LEASE_TTL),
     isOnline: (deviceId) => opts?.wsServer?.isConnected(deviceId) ?? false,
   });
+  // One experiment gates everything that reads pictures; asked at each use,
+  // since the owner switches it while the gateway runs.
+  const imageUnderstanding = () => labFeatureEnabled(db, "imageUnderstanding");
   const sourceService = new SourceService({
     db,
     writeGate: w,
@@ -1653,6 +1657,7 @@ export function createServer(
       : undefined,
     syncLease,
     listDevices: () => deviceService.listDevices(),
+    imageUnderstanding,
     lastReportedDescriptors: (deviceId) => collectorDescriptors.lastReported(deviceId),
     notifySourceChange,
     syncSourceSettingsToConfig,
@@ -1740,7 +1745,15 @@ export function createServer(
 
   // ── Routes ──────────────────────────────────────────────────────────
   mountMobilePermissionHealthRoute(app, mobilePermissionHealthService);
-  const labService = new LabService(db, w, async () => {
+  let imageUnderstandingApplied = imageUnderstanding();
+  const labService = new LabService(db, w, async (id) => {
+    if (id === "imageUnderstanding" && imageUnderstanding() !== imageUnderstandingApplied) {
+      opts?.imageSearch?.configChanged();
+      opts?.imageCaptions?.configChanged();
+      const applied = imageUnderstanding();
+      await sourceService.imageUnderstandingSwitched();
+      imageUnderstandingApplied = applied;
+    }
     await agentDeps.agentService?.refreshLabFeatures();
     // A delivery ticket does not outlive Watches: turned off, every ticket is
     // revoked, and the streams they hold end at their next check.
@@ -2143,6 +2156,7 @@ export function createServer(
             configStore: opts.configStore,
             sourceService,
             collectorDescriptors,
+            imageUnderstanding,
             wsServer: opts.wsServer,
           }),
         }
@@ -2172,6 +2186,7 @@ export function createServer(
         }
       : {}),
     signInAnywhere: () => labFeatureEnabled(db, "signInAnywhere"),
+    imageUnderstanding,
     isOnThisComputer: (deviceId) => getDevice(db, deviceId)?.capabilities.hostname === hostname(),
     resolveCollectorDeviceId,
     resolveCollectorDeviceIdForType,
@@ -2296,16 +2311,28 @@ export function createServer(
         assertHosts: (sourceId, auth) => sourceService.sourceAccountAuthority(sourceId, auth)(),
         assertDiskSpace: () => documentService.assertDiskSpace(),
         onDeleted: (sourceId, streamId) => sourceService.offerDeletedPictures(sourceId, streamId),
-        declared: createDeclaredPreviewAdmission({ db, descriptors: collectorDescriptors }),
+        declared: createDeclaredPreviewAdmission({
+          db,
+          descriptors: collectorDescriptors,
+          imageUnderstanding,
+        }),
       })
     : undefined;
+  const linkedPreviews: PreviewLookup | undefined = previewService && {
+    refsFor: (documentIds) =>
+      imageUnderstanding() ? previewService.refsFor(documentIds) : new Map(),
+  };
 
   // Before the document core, whose `/documents/:id` would take `/documents/previews`.
   mountDocumentPreviewRoutes(app, previewService);
   if (opts?.imageSearch) {
-    mountImageSearchRoutes(app, opts.imageSearch, () => sourceService.olderPictures());
+    mountImageSearchRoutes(app, opts.imageSearch, imageUnderstanding, () =>
+      sourceService.olderPictures(),
+    );
   }
-  if (opts?.imageCaptions) mountImageCaptionRoutes(app, opts.imageCaptions);
+  if (opts?.imageCaptions) {
+    mountImageCaptionRoutes(app, opts.imageCaptions, imageUnderstanding);
+  }
 
   // Documents core (CRUD, count/stats/recent, list/ids/exists).
   mountDocumentCoreRoutes(app, {
@@ -2315,6 +2342,7 @@ export function createServer(
     sourceService,
     indexDb: opts?.indexDb,
     ...(previewService ? { previews: previewService } : {}),
+    ...(linkedPreviews ? { linkedPreviews } : {}),
   });
 
   // The capture policy every paired browser enforces (shared pause, excluded
@@ -2350,6 +2378,7 @@ export function createServer(
       ? createGatewaySearchPort(opts.searchPipeline, opts.syncStatus, db)
       : undefined,
     indexerReadiness: opts?.indexerReadiness,
+    imageUnderstanding,
     // Read-worker gate — routes the legacy LIKE scan off the main event loop.
     ioGate: opts?.ioGate,
     ...(previewService ? { previews: previewService } : {}),
@@ -2666,6 +2695,7 @@ export function createServer(
     db,
     documentService,
     ...(previewService ? { previews: previewService } : {}),
+    ...(linkedPreviews ? { linkedPreviews } : {}),
   });
 
   // /documents/:id/graph — multi-edge-type subgraph for the portal's
@@ -2739,7 +2769,7 @@ export function createServer(
     browserFind,
     new BrowserFindStreamService({
       authority: browserFind,
-      ...(previewService ? { previews: previewService } : {}),
+      ...(linkedPreviews ? { previews: linkedPreviews } : {}),
       runner: new FindSearchService({
         searchPipeline: opts?.searchPipeline,
         getDecision: opts?.getDecision ?? (() => null),
@@ -2775,6 +2805,7 @@ export function createServer(
       cacheDir: join(opts.configDir, "share-cache"),
       noteAgentEnabled: opts.isNoteAgentEnabled,
       previews: previewService,
+      imageUnderstanding,
       project: (day) => getOmnesisNotesRuntime().project(day),
       ingest: (docs) => documentService.ingest(docs),
       remove: (ids) =>

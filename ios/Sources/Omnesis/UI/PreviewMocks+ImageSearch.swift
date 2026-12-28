@@ -9,6 +9,13 @@ import UIKit
 /// results, a photo's page and the documents an answer cites.
 @available(iOS 17.0, *)
 extension PreviewMocks {
+    /// The paired gateway has Image Understanding on.
+    static var statusSnapshotImageUnderstanding: StatusSnapshot {
+        var status = statusSnapshot
+        status.lab = LabFlags(imageUnderstanding: true)
+        return status
+    }
+
     private static func photoPreview(_ id: String, _ width: Int, _ height: Int, _ capturedAt: String) -> DocumentPreview {
         DocumentPreview(url: "/documents/\(id)/preview", contentType: "image/jpeg", width: width, height: height, capturedAt: capturedAt)
     }

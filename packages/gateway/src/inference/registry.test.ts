@@ -48,6 +48,7 @@ function makeRegistry(opts?: {
   hasAnthropicApiKey?: boolean;
   getCatalogEntry?: (id: string) => CatalogEntry | undefined;
   getAnthropicStatus?: () => BackendStatus | undefined;
+  imageRolesEnabled?: () => boolean;
 }): InferenceRegistry {
   return new InferenceRegistry({
     modelsDir,
@@ -56,6 +57,7 @@ function makeRegistry(opts?: {
     hasAnthropicApiKey: () => opts?.hasAnthropicApiKey ?? false,
     getCatalogEntry: opts?.getCatalogEntry,
     getAnthropicStatus: opts?.getAnthropicStatus,
+    imageRolesEnabled: opts?.imageRolesEnabled,
   });
 }
 
@@ -2270,7 +2272,10 @@ describe("InferenceRegistry.verifyModel", () => {
   // ── the transcriber verdict in resolution, the overview and assignment vetting ──
 
   /** The shape of a chat-only server: it lists models and has no transcription endpoint. */
-  function ollamaLike(models: string[]): InferenceRegistry {
+  function ollamaLike(
+    models: string[],
+    options?: Parameters<typeof makeRegistry>[0],
+  ): InferenceRegistry {
     globalThis.fetch = vi.fn(async (url: string | URL) => {
       const u = String(url);
       if (u.endsWith("/models")) return jsonRes({ data: models.map((id) => ({ id })) });
@@ -2282,11 +2287,16 @@ describe("InferenceRegistry.verifyModel", () => {
         );
       return jsonRes({});
     }) as unknown as typeof globalThis.fetch;
-    const reg = makeRegistry();
+    const reg = makeRegistry(options);
     reg.loadConfig({
       inference: {
         backends: { ollama: { type: "http", url: "http://localhost:11434" } },
-        assignments: { transcriber: "ollama/frozenlab/qwen3-asr:1.7b" },
+        assignments: {
+          transcriber: "ollama/frozenlab/qwen3-asr:1.7b",
+          ...(options?.imageRolesEnabled
+            ? { "image-captioner": "ollama/llava", "image-embedder": "ollama/llava" }
+            : {}),
+        },
       },
     } as OmnesisConfig);
     return reg;
@@ -2517,6 +2527,18 @@ describe("InferenceRegistry.verifyModel", () => {
     expect(resolved.reason).toBeUndefined();
     expect(reg.getOverview().backends["ollama"]!.verdicts).toBeUndefined();
     expect(reg.transcriberAwaitsVerification()).toBe(true);
+  });
+
+  it("gives the picture roles no model while Image Understanding is off, and follows the switch", async () => {
+    let on = true;
+    const reg = ollamaLike(["llava"], { imageRolesEnabled: () => on });
+    await reg.probeBackends();
+    expect(reg.resolve("image-captioner").kind).toBe("http");
+    on = false;
+    for (const role of ["image-captioner", "image-embedder"] as const)
+      expect(reg.resolve(role)).toEqual({ role, kind: "disabled" });
+    on = true;
+    expect(reg.resolve("image-captioner").kind).toBe("http");
   });
 
   it("vets an image-descriptions model by showing it pictures", async () => {

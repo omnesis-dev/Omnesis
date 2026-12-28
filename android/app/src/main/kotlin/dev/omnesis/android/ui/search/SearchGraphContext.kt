@@ -31,6 +31,7 @@ import dev.omnesis.android.transport.dto.SearchProvenance
 import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.rowPicture
+import dev.omnesis.android.ui.document.showsDocumentPictures
 
 @Composable
 internal fun SearchGraphContext(
@@ -50,7 +51,7 @@ internal fun SearchGraphContext(
                     val document = part.document
                     if (document == null) append(part.text) else {
                         val key = "doc-$index"
-                        val size = with(LocalDensity.current) { CompactRowPicture.toSp() }
+                        val size = if (showsDocumentPictures) with(LocalDensity.current) { CompactRowPicture.toSp() } else 14.sp
                         icons[key] = InlineTextContent(Placeholder(size, size, PlaceholderVerticalAlign.TextCenter)) {
                             // The placeholder keeps its size, so the words never wrap anew when a picture arrives.
                             DocumentRowPicture(rowPicture(document.documentId), CompactRowPicture) {
@@ -68,7 +69,7 @@ internal fun SearchGraphContext(
                 }
             }
             // Lines holding a picture leave it room above and below.
-            val lineHeight = if (icons.isEmpty()) 18.sp else 27.sp
+            val lineHeight = if (icons.isEmpty() || !showsDocumentPictures) 18.sp else 27.sp
             // A branch sits one level under the fact that ends with its colon.
             Row(Modifier.padding(start = (fact.depth * 16).dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(if (fact.depth == 0) "•" else "◦", fontSize = 12.sp, lineHeight = lineHeight, color = colors.textMuted, modifier = Modifier.clearAndSetSemantics {})

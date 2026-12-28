@@ -35,7 +35,7 @@ import {
 } from "@omnesis/types";
 import { brandDiscoveredAccounts } from "./discovered-accounts.js";
 import { getEnabledProviderIds, isSourceEnabled } from "./source-config-reconciler.js";
-import { buildProviderHost, buildSourceHost, sourceSavesPreviews } from "./source-host-builder.js";
+import { buildProviderHost, buildSourceHost, pictureLending } from "./source-host-builder.js";
 import type {
   CreateOptions,
   GatewayClient,
@@ -90,6 +90,8 @@ export interface SourceInstantiatorContext {
    * resolution.
    */
   configDir?: string;
+  /** Whether the gateway has the Image Understanding experiment on. */
+  imageUnderstanding?: boolean;
   /** Source-device context passed to every provider normalizer. */
   ingestionContext?: DocumentIngestionContext;
   /** Gateway-persisted modes keyed by full source ID. */
@@ -647,8 +649,7 @@ async function setupSourceDefinition(
         declaresAnalytics: Array.isArray(def.analyticsSchemas),
         providerId: String(providerId),
         previewOutbox: ctx.engine?.previews,
-        declaresPreviews: sourceSavesPreviews(def.documentPreviews, sourceConfig),
-        declaresPictures: def.documentPreviews === true,
+        ...pictureLending(def, sourceConfig, ctx.imageUnderstanding === true),
       });
       const options: CreateOptions = {
         accountId,
@@ -1003,8 +1004,7 @@ async function setupProviderDefinition(
                   declaresAnalytics: Array.isArray(sourceDef.analyticsSchemas),
                   providerId: String(providerId),
                   previewOutbox: ctx.engine?.previews,
-                  declaresPreviews: sourceSavesPreviews(sourceDef.documentPreviews, sourceConfig),
-                  declaresPictures: sourceDef.documentPreviews === true,
+                  ...pictureLending(sourceDef, sourceConfig, ctx.imageUnderstanding === true),
                 }),
               },
               context,

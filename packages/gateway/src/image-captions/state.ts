@@ -57,6 +57,8 @@ const AGAIN_SINCE = "captions_again_since";
 const AGAIN_MARKING = "captions_again_marking";
 /** The value of {@link AGAIN_MARKING} while only the failed ones are marked. */
 const FAILED_ONLY = "failed";
+/** Whether readers were given the descriptions when the index was last told to read them all. */
+const INDEXED_AS_SHOWN = "captions_indexed_as_shown";
 /** The model the last request to describe every picture again was made to. */
 const AGAIN_BY = "captions_again_by";
 /** The model last seen to read pictures, and when. */
@@ -356,6 +358,16 @@ export class CaptionState {
       which: "state IN ('described', 'nothing', 'failed') AND marked_at <= ?",
       values: [this.againSince()],
     };
+  }
+
+  /** Whether the index last read the descriptions as shown to readers; not known before the first time. */
+  indexedAsShown(): boolean | null {
+    const value = this.read(INDEXED_AS_SHOWN);
+    return value === null ? null : value === "1";
+  }
+
+  noteIndexedAsShown(shown: boolean): void {
+    this.write(INDEXED_AS_SHOWN, shown ? "1" : "0");
   }
 
   private read(key: string): string | null {

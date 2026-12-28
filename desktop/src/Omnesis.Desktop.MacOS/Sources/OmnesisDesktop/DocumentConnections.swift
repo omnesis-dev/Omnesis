@@ -41,9 +41,8 @@ struct DesktopDocumentConnections: View {
             .accessibilityIdentifier("document-connections-view")
             switch tab {
             case .kinds:
-                Group { kinds }.environment(
-                    \.documentPictures,
-                    DocumentPictures(outbound: content.outbound, inbound: content.inbound, similar: content.similar)
+                Group { kinds }.documentPictures(
+                    known: DocumentPictures(outbound: content.outbound, inbound: content.inbound, similar: content.similar)
                 )
             case .timeline:
                 DesktopDocumentTimeline(documentId: content.document.id, context: context)

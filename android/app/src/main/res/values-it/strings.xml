@@ -1969,15 +1969,6 @@
     <string name="older_pictures_one_go">Questa sorgente viene letta tutta in una volta e non può essere interrotta.</string>
     <string name="resync_read_again">Cosa rileggere</string>
     <string name="resync_everything">Tutto</string>
-    <string name="resync_delete_confirm">Elimina e risincronizza</string>
-    <string name="resync_in_place">Sul posto</string>
-    <string name="resync_from_scratch">Da zero</string>
-    <string name="resync_in_place_body">Rilegge %1$s e aggiorna ciò che è già qui. I tuoi elementi restano al loro posto, ciò che hai eliminato resta eliminato e la ricerca continua a funzionare nel frattempo.</string>
-    <string name="resync_from_scratch_body">Elimina tutto ciò che è stato indicizzato da %1$s, poi lo importa di nuovo. La ricerca in questa sorgente è vuota finché non termina, e gli elementi che avevi eliminato uno a uno tornano.</string>
-    <string name="resync_brain_note">Ciò che il Brain ha costruito da %1$s rimanderà a elementi che non esistono più.</string>
-    <string name="resync_footnote">“Sul posto” non elimina mai nulla, quindi non toglie elementi duplicati o rimasti isolati. Per questo c’è “Da zero”.</string>
-    <string name="resync_wipe_title">Risincronizzare questa sorgente?</string>
-    <string name="resync_wipe_body">Tutti i documenti di questa sorgente verranno eliminati e recuperati di nuovo da zero. Le sorgenti grandi possono richiedere tempo.</string>
     <string name="content_pass_running">%1$s controllati, %2$s aggiunti</string>
     <string name="content_pass_stop">Interrompi “%1$s” per %2$s</string>
     <string name="content_pass_again">Riprova “%1$s” per %2$s</string>

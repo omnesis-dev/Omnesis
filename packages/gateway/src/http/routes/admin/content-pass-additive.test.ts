@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   AccountId,
   SCOPE_ADMIN,
@@ -24,6 +24,7 @@ import {
   continuationExternalIds,
   type PendingContentPass,
 } from "@omnesis/types";
+import { setLabFlag } from "../../../lab/store.js";
 import { createServer } from "../../../server.js";
 import { createDevice } from "../../../data/repositories/DeviceRepository.js";
 import { requestContentPass } from "../../../data/repositories/SourceContentPassRepository.js";
@@ -43,8 +44,11 @@ let dbPath: string;
 beforeEach(() => {
   dbPath = join(tmpdir(), `omnesis-test-${randomUUID()}.db`);
   db = createFreshTestDatabase(dbPath);
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  setLabFlag(db, "imageUnderstanding", true);
 });
 afterEach(() => {
+  vi.unstubAllEnvs();
   db.close();
   for (const suffix of ["", "-wal", "-shm"]) rmSync(dbPath + suffix, { force: true });
 });

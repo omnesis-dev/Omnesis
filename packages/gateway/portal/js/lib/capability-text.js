@@ -1,43 +1,41 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-// The names and descriptions of the model capabilities, in the portal's
-// language. The gateway sends English ones with `GET /admin/models`. A
-// capability the catalogs do not know, or one a gateway of another version
-// describes differently, keeps the gateway's own text.
+// The names and descriptions of the two capabilities that read pictures, in
+// the portal's language. The gateway sends English ones with
+// `GET /admin/models`; one it words differently, as a gateway of another
+// version may, keeps the gateway's own text. Every other capability is shown
+// as the gateway names it.
 
 import { en } from "../i18n/en.js";
 import { t } from "./i18n.js";
 
-const PREFIX = "settings.models.role.";
-/** The two whose pages carry their name under a key of their own. */
-const TITLE_KEYS = {
-  "image-embedder": "settings.models.image.title",
-  "image-captioner": "settings.models.caption.title",
+const TEXT_KEYS = {
+  "image-embedder": {
+    title: "settings.models.image.title",
+    description: "settings.models.role.image-embedder.description",
+  },
+  "image-captioner": {
+    title: "settings.models.caption.title",
+    description: "settings.models.role.image-captioner.description",
+  },
 };
-const titleKey = (role) => TITLE_KEYS[role] ?? `${PREFIX}${role}.title`;
 
-/** A capability's name, or null for a role the catalogs do not know. */
+/** The name of a capability that reads pictures, or null for any other. */
 export function capabilityTitle(role) {
-  const key = titleKey(role);
-  return Object.hasOwn(en, key) ? t(key) : null;
+  return Object.hasOwn(TEXT_KEYS, role ?? "") ? t(TEXT_KEYS[role].title) : null;
 }
 
-function localized({ role, title, description, ...rest }) {
-  const text = (key, served) => (en[key] === served ? t(key) : served);
-  const described = `${PREFIX}${role}.description`;
-  const experimental = `${PREFIX}${role}.experimental`;
-  // In experimental mode the gateway appends a second text to the first.
-  const both = Object.hasOwn(en, experimental) && description === `${en[described]} ${en[experimental]}`;
-  return {
-    ...rest,
-    role,
-    title: text(titleKey(role), title),
-    description: both ? `${t(described)} ${t(experimental)}` : text(described, description),
+function localized(capability) {
+  if (!Object.hasOwn(TEXT_KEYS, capability.role)) return capability;
+  const text = (field) => {
+    const key = TEXT_KEYS[capability.role][field];
+    return en[key] === capability[field] ? t(key) : capability[field];
   };
+  return { ...capability, title: text("title"), description: text("description") };
 }
 
-/** The models overview with its capabilities named and described in the portal's language. */
+/** The models overview with those two capabilities in the portal's language. */
 export function localizeCapabilities(overview) {
   return overview?.capabilities ? { ...overview, capabilities: overview.capabilities.map(localized) } : overview;
 }

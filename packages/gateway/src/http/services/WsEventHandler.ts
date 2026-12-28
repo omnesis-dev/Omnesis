@@ -24,6 +24,7 @@ import {
 } from "../../data/repositories/SourceRepository.js";
 import { getDevice } from "../../data/repositories/DeviceRepository.js";
 import { deviceSupportsExistingSourceExecution } from "../../data/repositories/SourceMemberConfigContractRepository.js";
+import { labFeatureEnabled } from "../../lab/store.js";
 import { cursorDeviceFor } from "../../multi-device-mode.js";
 import { AgentError, type AgentService } from "../../agent/service.js";
 import type { WireChallenge } from "@omnesis/source-sdk";
@@ -525,9 +526,14 @@ export class WsEventHandler {
     const sources = listSourcesForMember(this.db, conn.deviceId).filter((source) =>
       deviceSupportsExistingSourceExecution(this.db, source, device),
     );
-    void this.wsServer?.sendCommand(conn.deviceId, "sources.snapshot", { sources }).catch(() => {
-      // Device may not handle the command; that's fine.
-    });
+    const lab = labFeatureEnabled(this.db, "imageUnderstanding")
+      ? { lab: { imageUnderstanding: true } }
+      : {};
+    void this.wsServer
+      ?.sendCommand(conn.deviceId, "sources.snapshot", { sources, ...lab })
+      .catch(() => {
+        // Device may not handle the command; that's fine.
+      });
     // A unanimous repin can move shared values into member overlays. Refresh
     // connected siblings so every host receives its current effective config.
     const refreshed = new Set([conn.deviceId]);
@@ -542,7 +548,7 @@ export class WsEventHandler {
           deviceSupportsExistingSourceExecution(this.db, source, sibling),
         );
         void this.wsServer
-          .sendCommand(member.deviceId, "sources.snapshot", { sources: memberSources })
+          .sendCommand(member.deviceId, "sources.snapshot", { sources: memberSources, ...lab })
           .catch(() => {});
       }
     }

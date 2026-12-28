@@ -4,7 +4,7 @@
 // The Models configuration flows, shared by the capability page and the
 // Backends page:
 //
-//   • ModelConfigModal   — "Choose a model for <capability>": a grid of backend
+//   • ModelConfigModal   — "Choose a <capability> model": a grid of backend
 //                          options (Local, presets, custom HTTP backends,
 //                          Codex, Claude Code, Anthropic, + Other server;
 //                          for the Decision model, the picker of
@@ -55,7 +55,8 @@ import {
   TYPESAFE_DEFAULT_MODEL,
   isClaudeCodeReady,
   httpBackendModelSummary,
-  modelCount,
+  isImageRole,
+  offersImageModels,
   isDecisionRole,
 } from "../lib/backend-options.js";
 import {
@@ -69,6 +70,7 @@ import {
 } from "./decision-models.js";
 import { formatBytes, fit } from "../lib/model-format.js";
 
+const plural = (n, noun) => `${n} ${noun}${n !== 1 ? "s" : ""}`;
 
 const ACTIVE_CODEX_UPDATE_STATES = new Set([
   "checking",
@@ -223,7 +225,7 @@ export function CodexRuntimePanel({ overview, update, loginPending = false, swit
 /** One short line under a preset in the Decision model's "Add a provider" grid. */
 function decisionPresetSubtitle(preset) {
   const count = preset.decision?.models?.length ?? 0;
-  if (count > 0) return modelCount(count);
+  if (count > 0) return plural(count, "model");
   return t(preset.kind === "local" ? "settings.modelCfg.grid.localServer" : "settings.modelCfg.grid.hostedApi");
 }
 
@@ -238,7 +240,7 @@ function renderOption(opt, mode, onSelect, compact = false) {
     case "native":
       return html`<${BackendOptionCard} key=${opt.id} fallbackGlyph=${NATIVE_GLYPH} title=${opt.runtime.name} subtitle=${t(opt.runtime.available ? "settings.modelCfg.grid.nativeSub" : "settings.modelCfg.grid.nativeSetup")} muted=${!opt.runtime.available} onClick=${pick} />`;
     case "local":
-      return html`<${BackendOptionCard} key="local" fallbackGlyph=${LOCAL_GLYPH} title=${t("settings.modelCfg.grid.localModel")} subtitle=${t("settings.modelCfg.grid.localSub", { models: modelCount(opt.count) })} onClick=${pick} />`;
+      return html`<${BackendOptionCard} key="local" fallbackGlyph=${LOCAL_GLYPH} title=${t("settings.modelCfg.grid.localModel")} subtitle=${t("settings.modelCfg.grid.localSub", { models: plural(opt.count, "model") })} onClick=${pick} />`;
     case "preset":
       return html`<${BackendOptionCard}
         key=${`preset-${opt.id}`}
@@ -274,7 +276,7 @@ function renderOption(opt, mode, onSelect, compact = false) {
             ? t("settings.modelCfg.grid.configured")
             : t("settings.modelCfg.grid.setupApiKey")
           : opt.configured
-          ? modelCount(opt.count)
+          ? plural(opt.count, "model")
           : t("settings.modelCfg.grid.needsConfig")}
         muted=${!opt.configured && mode === "pick"}
         onClick=${pick}
@@ -287,12 +289,12 @@ function renderOption(opt, mode, onSelect, compact = false) {
         title=${t("settings.modelCfg.grid.codex")}
         subtitle=${mode === "configure"
           ? opt.configured
-            ? modelCount(opt.fitCount)
+            ? plural(opt.fitCount, "model")
             : opt.loggedIn
             ? t("settings.modelCfg.grid.refreshCatalog")
             : t("settings.modelCfg.grid.loginChatGpt")
           : opt.configured
-          ? modelCount(opt.fitCount)
+          ? plural(opt.fitCount, "model")
           : opt.loggedIn
           ? t("settings.modelCfg.grid.refreshCatalog")
           : t("settings.modelCfg.grid.needsLogin")}
@@ -306,7 +308,7 @@ function renderOption(opt, mode, onSelect, compact = false) {
         providerId="claude-code"
         title=${t("settings.modelCfg.grid.claudeCode")}
         subtitle=${opt.configured
-          ? modelCount(opt.fitCount)
+          ? plural(opt.fitCount, "model")
           : !opt.installed
           ? t("settings.modelCfg.grid.useClaudeSub")
           : !opt.loggedIn
@@ -593,7 +595,7 @@ function BackendForm({ overview, preset = null, mode = "configure", checks = {},
 
 function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
   const status = overview.inference.backends[backendKey];
-  const title = roleTitleFor(overview, role) ?? role;
+  const named = isImageRole(role) ? roleTitleFor(overview, role) : role;
   const [query, setQuery] = useState("");
   const [showOthers, setShowOthers] = useState(false);
   const [custom, setCustom] = useState("");
@@ -611,7 +613,7 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
   // instead of a Use button, so the user does not try it again.
   const refusal = (m) =>
     (status?.verdicts ?? []).find((v) => v.role === role && v.model === m && !v.supported && !v.inconclusive);
-  const assigned = overview.inference.assignments?.[role];
+  const assigned = offersImageModels(overview) ? overview.inference.assignments?.[role] : null;
   const useButton = (m, label) =>
     assigned?.backendKey === backendKey && assigned.model === m
       ? html`<span class="picker-row-state">${t("settings.modelCfg.select.inUse")}</span>`
@@ -629,7 +631,7 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
         ${role === "transcriber"
           ? html`<div class="picker-note">${t("settings.modelCfg.select.transcriberHint")}</div>`
           : null}
-        ${backendRefusesRole ? html`<div class="picker-note picker-note--warn">${t("settings.modelCfg.select.cannotServe", { role: title, reason: refusal(curated.suggested[0]).detail })}</div>` : null}
+        ${backendRefusesRole ? html`<div class="picker-note picker-note--warn">${t("settings.modelCfg.select.cannotServe", { role: named, reason: refusal(curated.suggested[0]).detail })}</div>` : null}
         ${probing && curated.suggested.length === 0 ? html`<div class="picker-note">${t("settings.modelCfg.select.probing")}</div>` : null}
         ${noModelList ? html`<div class="picker-note">${t("settings.modelCfg.select.noList", { reason: status?.reason ? ` (${status.reason})` : "" })}</div>` : null}
         ${curated.suggested.map(
@@ -637,7 +639,7 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
             const refused = refusal(m);
             return refused
               ? html`<div class="picker-row picker-row--muted" key=${m}>
-                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>${t("settings.modelCfg.select.cannotUseRole", { role: title, reason: refused.detail })}</span></div></div>
+                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>${t("settings.modelCfg.select.cannotUseRole", { role: named, reason: refused.detail })}</span></div></div>
                   <button class="btn-tiny" disabled title=${refused.detail}>${t("settings.modelCfg.select.cannotUse")}</button>
                 </div>`
               : html`<div class="picker-row" key=${m}>
@@ -657,7 +659,7 @@ function BackendModelSelect({ backendKey, role, overview, onPick, onBack }) {
           ? html`<div class="picker-others">
               ${curated.others.map(
                 (m) => html`<div class="picker-row picker-row--muted" key=${`other/${m}`}>
-                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>${t("settings.modelCfg.select.notTypicallyUsed", { role: title })}</span></div></div>
+                  <div class="picker-row-info"><div class="picker-row-name">${m}${shield}</div><div class="picker-row-meta"><span>${t("settings.modelCfg.select.notTypicallyUsed", { role: named })}</span></div></div>
                   ${useButton(m, "settings.modelCfg.select.useAnyway")}
                 </div>`,
               )}
@@ -885,7 +887,7 @@ function CodexModelList({ overview, role, loginFlow, refreshing, runtimeUpdate, 
               <div class="picker-row-info">
                 <div class="picker-row-name">${t("settings.modelCfg.codex.connected")}</div>
                 <div class="picker-row-meta">
-                  <span>${t("settings.modelCfg.cli.availableCount", { models: modelCount(roleDetails.length) })}</span>
+                  <span>${t("settings.modelCfg.cli.availableCount", { models: plural(roleDetails.length, "model") })}</span>
                   ${checkedLabel ? html`<span>${checkedLabel}</span>` : null}
                 </div>
               </div>
@@ -1042,7 +1044,7 @@ function ClaudeCodeModelList({ overview, role, refreshing, switchingModel, onRef
                   <div class="picker-row-meta">
                     <span>${account ? t("settings.modelCfg.claude.signedInWith", { account }) : t("settings.modelCfg.claude.signedIn")}</span>
                     ${claudeCode.runtime?.version ? html`<span>CLI ${claudeCode.runtime.version}</span>` : null}
-                    <span>${t("settings.modelCfg.cli.availableCount", { models: modelCount(models.length) })}</span>
+                    <span>${t("settings.modelCfg.cli.availableCount", { models: plural(models.length, "model") })}</span>
                     ${checkedLabel ? html`<span>${checkedLabel}</span>` : null}
                   </div>
                 </div>
@@ -1385,7 +1387,7 @@ export function ModelConfigModal({ role, capTitle, overview, sys, codexLoginFlow
   }
 
   const size = ["select", "codex", "claude-code"].includes(step.name) ? "lg" : "md";
-  return html`<${Modal} open onClose=${onClose} title=${/\bmodel$/i.test(capTitle) ? t("settings.modelCfg.modal.choose", { capTitle }) : t("settings.modelCfg.modal.chooseModel", { capTitle })} size=${size}>${body}<//>`;
+  return html`<${Modal} open onClose=${onClose} title=${/\bmodel$/i.test(capTitle) ? t("settings.modelCfg.modal.choose", { capTitle }) : t(isImageRole(role) ? "settings.modelCfg.modal.chooseModelFor" : "settings.modelCfg.modal.chooseModel", { capTitle })} size=${size}>${body}<//>`;
 }
 
 // ── Backend management modals ───────────────────────────────────────────────

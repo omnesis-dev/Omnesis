@@ -269,7 +269,8 @@ describe("real Maildir source through a real collector", () => {
       emitEvent: (type, payload) => ws.emitEvent(type, payload),
     });
     const commands = createCommandDispatch();
-    commands.register("sources.snapshot", async ({ sources }) => {
+    commands.register("sources.snapshot", async ({ sources, lab }) => {
+      await manager.setImageUnderstanding(lab?.imageUnderstanding === true);
       await manager.applySourcesSnapshot(sources);
       return { ok: true, applied: sources.length };
     });
@@ -332,6 +333,7 @@ describe("real Maildir source through a real collector", () => {
     root = join(scratch, "Mail", "example");
     collectorConfigDir = join(scratch, "collector-config");
     harness = new MultiCollectorHarness({
+      labFeatures: [],
       // Synthetic mode is what exposes the route that runs the absence sweep
       // on demand; the source itself is the real one.
       extraGatewayEnv: { OMNESIS_SYNTHETIC: "1" },
@@ -644,6 +646,10 @@ describe("real Maildir source through a real collector", () => {
 
     const pictures = await addSource(account);
     await syncAndWait(false, pictures);
+    // Without the experiment, a picture that says nothing is no document at all.
+    expect(rows(pictures).map((row) => row.title)).toEqual(["Weekend by the harbour"]);
+    await harness.setLabFeature("imageUnderstanding", true);
+    await admin(`/admin/sources/${encodeURIComponent(pictures)}/resync`, { method: "POST" });
 
     interface Listed {
       id: string;

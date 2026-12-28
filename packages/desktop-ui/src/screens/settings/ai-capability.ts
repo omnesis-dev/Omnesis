@@ -234,7 +234,11 @@ export class CapabilityScreen extends Screen {
   ): readonly (string | undefined)[] {
     if (native) return [BUILT_IN];
     const assignment = overview.inference.assignments[this.#role];
-    if (assignment?.kind !== "http" || display.providerId !== "http") {
+    if (
+      !this.#app.library.imageUnderstanding ||
+      assignment?.kind !== "http" ||
+      display.providerId !== "http"
+    ) {
       return [providerName(display.providerLabel)];
     }
     const key = assignment.backendKey ?? "";

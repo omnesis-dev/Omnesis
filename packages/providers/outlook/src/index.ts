@@ -197,7 +197,7 @@ export default defineProvider<MicrosoftContext>({
       unitName: "emails",
       catalogRank: 100,
       readsAttachments: true,
-      documentPreviews: true,
+      pictureCopies: true,
       contentPasses: [{ content: "pictures", note: "may-miss-inline" }, { content: "pdfs" }],
       urlPatterns: [
         { regex: "outlook\\.live\\.com/mail/\\d+/id/([^/]+)" },
@@ -260,7 +260,7 @@ export default defineProvider<MicrosoftContext>({
       description: "Files from your personal Microsoft OneDrive",
       unitName: "files",
       readsAttachments: true,
-      documentPreviews: true,
+      pictureCopies: true,
       contentPasses: [{ content: "pictures" }, { content: "pdfs" }],
       urlPatterns: [
         // OneDrive personal web links, e.g.

@@ -154,6 +154,7 @@ describe("interactive-agent substrate write access", () => {
       recordings: false,
       realtimeCalling: false,
       signInAnywhere: false,
+      imageUnderstanding: false,
     };
     const { service, backend } = makeService({}, true, (id) => flags[id]);
     const taskTool: ToolHandle = {

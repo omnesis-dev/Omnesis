@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SearchProvenance } from "./search-provenance.js";
+import { resetImageUnderstanding, setImageUnderstanding } from "../lib/image-understanding.js";
 
 let host;
 const root = { documentId: "root", title: "Equipment agreement", sourceId: "example-files:account" };
@@ -21,7 +22,7 @@ beforeEach(() => {
   vi.stubGlobal("window", dom.window); vi.stubGlobal("document", dom.document);
   host = dom.document.querySelector("main");
 });
-afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); resetImageUnderstanding(); });
 const mount = (provenance, resultDocumentId = "root", knownDocuments = documents) => render(h(SearchProvenance, { provenance, resultDocumentId, documents: knownDocuments, panelId: "context" }), host);
 // Decorative source icons are separate from the readable relationship and title.
 function proseText(node) {
@@ -188,6 +189,7 @@ it("never folds the visible result into a same-named document", () => {
   expect(proseText(host)).toContain("image001.png");
 });
 it("shows the picture of a linked document that has one, and the source's icon otherwise", () => {
+  setImageUnderstanding(true);
   mount(
     { copies: [root, copy], paths: [] },
     "root",

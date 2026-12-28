@@ -119,6 +119,11 @@ struct DesktopModelsView: View {
         .desktopSettingsKeepsCurrent(every: { model.refreshInterval }, id: model.context?.id) {
             if loadModels { await model.load() }
         }
+        .onChange(of: store.imageUnderstanding) { _, on in
+            // The library lists the work with pictures only while the owner has it on.
+            if !on, case .capability(let role) = route, DesktopImageDescriptions.readsPictures(role) { route = nil }
+            if loadModels { model.context?.run { _ in await model.load() } }
+        }
         .onAppear { model.observe = { [weak store] in store?.observeModelOverview($0) } }
     }
 

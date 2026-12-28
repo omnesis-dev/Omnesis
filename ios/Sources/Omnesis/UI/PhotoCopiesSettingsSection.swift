@@ -81,8 +81,8 @@ struct PhotoCopiesStatusLines: Equatable {
 #if canImport(SwiftUI) && canImport(UIKit)
 import SwiftUI
 
-/// Photos' opt-in to small copies, in its settings. Shown when the gateway
-/// can search images, for as long as the setting is on, and while the gateway
+/// Photos' opt-in to small copies, in its settings. Part of Image
+/// Understanding: within it, shown when the gateway can search images, for as long as the setting is on, and while the gateway
 /// may hold copies to delete, even after Photos itself is turned off.
 @available(iOS 17.0, *)
 struct PhotoCopiesSettingsSection: View {
@@ -124,7 +124,7 @@ struct PhotoCopiesSettingsSection: View {
     }
 
     var body: some View {
-        if isOffered || offersDeletion || copies.isDeletionPending {
+        if store.imageUnderstandingEnabled, isOffered || offersDeletion || copies.isDeletionPending {
             Section {
                 if isOffered {
                     toggle
@@ -238,7 +238,7 @@ enum PhotoCopiesPreview {
         imageSearch: ImageSearchStatus?
     )
         -> AppStore {
-        var status = PreviewMocks.statusSnapshot
+        var status = PreviewMocks.statusSnapshotImageUnderstanding
         status.imageSearch = imageSearch
         let store = AppStore.preview(
             pairedDeviceId: "preview-phone",

@@ -31,7 +31,6 @@
     <string name="photos_copies_wait_unreachable">Ваш gateway недоступен.</string>
     <string name="photos_copies_wait_not_kept">Ваш gateway настроен не хранить маленькие копии фото.</string>
     <string name="photos_copies_older_on_wifi">Более старые фото отправляются по Wi-Fi.</string>
-    <string name="photos_how_it_works_without_copies">Снимки экрана и фото анализируются на этом телефоне, а извлечённый текст и метаданные отправляются на ваш gateway. Оригиналы остаются на этом телефоне. Для названий мест может использоваться служба геолокации телефона. Медиатека обрабатывается постепенно: снимки экрана, недавние фото, затем остальное.</string>
     <plurals name="photos_copies_sent">
         <item quantity="one">Маленьких копий отправлено с этого телефона: %1$s из %2$s</item>
         <item quantity="few">Маленьких копий отправлено с этого телефона: %1$s из %2$s</item>

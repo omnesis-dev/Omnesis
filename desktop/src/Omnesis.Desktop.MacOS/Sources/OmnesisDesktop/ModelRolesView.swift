@@ -152,7 +152,7 @@ struct DesktopModelCapabilityPage: View {
         .confirmationDialog(
             pendingTitle,
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
-            titleVisibility: .visible,
+            titleVisibility: store.imageUnderstanding ? .visible : .automatic,
             presenting: pending
         ) { choice in
             Button(role == DesktopImageSearch.role ? "Send copies and use" : "Use \(choice.model.isEmpty ? choice.title : choice.model)") {

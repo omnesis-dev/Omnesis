@@ -9,6 +9,7 @@ import {
   accountStateDir,
   buildProviderHost,
   buildSourceHost,
+  pictureLending,
   sourceSavesPreviews,
 } from "./source-host-builder.js";
 import type { GatewayClient } from "@omnesis/source-sdk";
@@ -47,6 +48,21 @@ describe("the account state directory", () => {
     expect(() =>
       accountStateDir({ providerBaseId: "../acme", accountId: "local", configDir: "/cfg" }),
     ).toThrow();
+  });
+});
+
+describe("what a source is lent for its pictures", () => {
+  const copies = { pictureCopies: true };
+  const previews = { documentPreviews: true };
+  const off = { documentPreviews: false };
+  it.each([
+    ["copies, experiment on", copies, undefined, true, true, true],
+    ["copies, experiment on, switched off by the owner", copies, off, true, false, true],
+    ["copies, experiment off", copies, undefined, false, false, "if-kept"],
+    ["previews, experiment off", previews, undefined, false, true, "if-kept"],
+    ["neither", {}, undefined, true, false, false],
+  ] as const)("%s", (_, declared, config, on, declaresPreviews, declaresPictures) => {
+    expect(pictureLending(declared, config, on)).toEqual({ declaresPreviews, declaresPictures });
   });
 });
 
@@ -370,7 +386,7 @@ describe("document previews", () => {
       },
       renderPicture,
     };
-    const host = (declaresPreviews: boolean, declaresPictures: boolean) =>
+    const host = (declaresPreviews: boolean, declaresPictures: boolean | "if-kept") =>
       buildSourceHost({
         ...inputs("/cfg"),
         sourceId: "acme-mail:person@example.com",
@@ -394,6 +410,9 @@ describe("document previews", () => {
     expect(desks[0]!.ledgerPath).toBe(
       join("/cfg", "acme", "person@example.com", "pictures-acme-mail.db"),
     );
+
+    // Without Image Understanding a source makes its own previews by itself.
+    expect(host(true, "if-kept").renderPicture).toBeUndefined();
 
     const undeclared = host(false, false);
     expect(undeclared.pictures).toBeUndefined();

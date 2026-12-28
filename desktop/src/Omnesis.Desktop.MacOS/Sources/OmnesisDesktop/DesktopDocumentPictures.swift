@@ -16,9 +16,15 @@ extension EnvironmentValues {
     }
 }
 
+extension DesktopStore {
+    /// Whether the owner turned on Image Understanding in Omnesis Lab; false until the library says so.
+    var imageUnderstanding: Bool { approvals.features.imageUnderstanding }
+}
+
 /// Looks up the pictures of a list of documents and hands them to the rows below through the environment, one
 /// request for the whole list. Each document is asked about once; a lookup that failed is repeated when the
-/// list next changes, since the rows read well without it.
+/// list next changes, since the rows read well without it. While Image Understanding is off nothing is asked
+/// and the rows have no pictures.
 private struct DesktopDocumentPicturesModifier: ViewModifier {
     @Environment(DesktopStore.self) private var store: DesktopStore?
     @Environment(\.documentPictures) private var given
@@ -29,10 +35,11 @@ private struct DesktopDocumentPicturesModifier: ViewModifier {
     @State private var asked: Set<String> = []
 
     func body(content: Content) -> some View {
-        content
-            .environment(\.documentPictures, given.merging(found))
+        let shown = store?.imageUnderstanding == true
+        return content
+            .environment(\.documentPictures, shown ? given.merging(found) : DocumentPictures())
             // Not tied to the view's task: a document that arrives while a lookup runs must not cancel it.
-            .onChange(of: documentIds, initial: true) { _, ids in
+            .onChange(of: shown ? documentIds : [], initial: true) { _, ids in
                 (context ?? store?.apiContext)?.run { context in await lookUp(ids, in: context) }
             }
     }
@@ -52,7 +59,21 @@ private struct DesktopDocumentPicturesModifier: ViewModifier {
     }
 }
 
+/// Hands the rows below the pictures their list already came with, while Image Understanding is on.
+private struct DesktopKnownPicturesModifier: ViewModifier {
+    @Environment(DesktopStore.self) private var store: DesktopStore?
+    let known: DocumentPictures
+
+    func body(content: Content) -> some View {
+        content.environment(\.documentPictures, store?.imageUnderstanding == true ? known : DocumentPictures())
+    }
+}
+
 extension View {
+    func documentPictures(known: DocumentPictures) -> some View {
+        modifier(DesktopKnownPicturesModifier(known: known))
+    }
+
     /// `described` also asks what a model wrote about the pictures, for rows that show it.
     func documentPictures(
         for documentIds: some Sequence<String>, described: Bool = false, context: DesktopAPIContext? = nil

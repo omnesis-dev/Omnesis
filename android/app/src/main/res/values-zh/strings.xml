@@ -1962,15 +1962,6 @@
     <string name="older_pictures_one_go">此数据源会一次性读完，无法停止。</string>
     <string name="resync_read_again">重新读取的内容</string>
     <string name="resync_everything">全部</string>
-    <string name="resync_delete_confirm">删除并重新同步</string>
-    <string name="resync_in_place">就地更新</string>
-    <string name="resync_from_scratch">从头开始</string>
-    <string name="resync_in_place_body">重新读取 %1$s，并更新已有内容。你的记录保持原位，已删除的内容仍为已删除，期间搜索照常可用。</string>
-    <string name="resync_from_scratch_body">删除从 %1$s 索引的全部内容，然后重新导入。完成之前，搜索中找不到此数据源的内容；你逐条删除的项目会恢复。</string>
-    <string name="resync_brain_note">Brain 根据 %1$s 建立的内容将指向已不存在的记录。</string>
-    <string name="resync_footnote">“就地更新”不会删除任何内容，因此不会清除重复或残留的记录。要清除它们，请使用“从头开始”。</string>
-    <string name="resync_wipe_title">要重新同步此数据源吗？</string>
-    <string name="resync_wipe_body">此数据源的所有文档都会被删除，并从头重新获取。大型数据源可能需要一些时间。</string>
     <string name="content_pass_running">已检查 %1$s，已添加 %2$s</string>
     <string name="content_pass_stop">停止 %2$s 的“%1$s”</string>
     <string name="content_pass_again">重试 %2$s 的“%1$s”</string>

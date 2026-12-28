@@ -181,6 +181,7 @@ export async function startPictureStage(gateway: {
     },
   };
 
+  await admin("/admin/lab/imageUnderstanding", "PUT", { enabled: true });
   const recipient = outsideAddress();
   const vision = await startVisionModel(behaviour);
   const farVision = await startVisionModel(behaviour, recipient);

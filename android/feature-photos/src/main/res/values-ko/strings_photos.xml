@@ -31,7 +31,6 @@
     <string name="photos_copies_wait_unreachable">gateway에 연결할 수 없습니다.</string>
     <string name="photos_copies_wait_not_kept">gateway가 사진의 작은 사본을 보관하지 않도록 설정되어 있습니다.</string>
     <string name="photos_copies_older_on_wifi">이전 사진은 Wi-Fi에서 전송됩니다.</string>
-    <string name="photos_how_it_works_without_copies">스크린샷과 사진은 이 휴대전화에서 분석되며, 추출한 텍스트와 메타데이터가 gateway로 전송됩니다. 원본은 이 휴대전화에 남습니다. 장소 이름에는 휴대전화의 위치 서비스가 사용될 수 있습니다. 라이브러리는 스크린샷, 최근 사진, 나머지 순으로 차례차례 처리됩니다.</string>
     <plurals name="photos_copies_sent">
         <item quantity="other">이 휴대전화에서 작은 사본 %1$s/%2$s개를 보냈습니다</item>
     </plurals>

@@ -116,7 +116,7 @@ function album(mode: Mode, machine: Machine) {
     name: `Album (${mode})`,
     description: "Invented photos",
     authType: "local",
-    documentPreviews: true,
+    pictureCopies: true,
     contentPasses: [{ content: "pictures" }],
     multiDevice:
       mode === "replicated" ? { mode, replicaVersionPolicy: "source-updated-at" } : { mode },
@@ -228,7 +228,8 @@ function startCollector(host: Omit<Host, "collector">): Collector {
     emitEvent: (type, payload) => ws.emitEvent(type, payload),
   });
   const commands = createCommandDispatch();
-  commands.register("sources.snapshot", async ({ sources }) => {
+  commands.register("sources.snapshot", async ({ sources, lab }) => {
+    await manager.setImageUnderstanding(lab?.imageUnderstanding === true);
     await manager.applySourcesSnapshot(sources);
     return { ok: true, applied: sources.length };
   });
@@ -394,6 +395,7 @@ async function runTo(host: Host, mode: Mode, photo: number): Promise<void> {
 beforeAll(async () => {
   scratch = mkdtempSync(join(tmpdir(), "omnesis-older-interrupted-e2e-"));
   harness = new MultiCollectorHarness({
+    labFeatures: ["imageUnderstanding"],
     gatewayConfig: { multiDevice: { leaseTtl: `${LEASE_TTL_MS}ms` } },
   });
   await harness.start();

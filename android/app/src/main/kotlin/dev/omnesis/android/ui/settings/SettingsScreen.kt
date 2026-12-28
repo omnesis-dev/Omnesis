@@ -80,7 +80,6 @@ import dev.omnesis.android.feature.activitysegments.ui.ActivitySegmentsSettingsS
 import dev.omnesis.android.feature.appusage.ui.AppUsageSettingsSection
 import dev.omnesis.android.feature.health.ui.HealthSettingsSection
 import dev.omnesis.android.feature.photos.ui.PhotosSettingsSection
-import dev.omnesis.android.pairing.PairingTlsMode
 import dev.omnesis.android.setup.ui.LocalOpenModels
 import dev.omnesis.android.session.GatewayNotices
 import dev.omnesis.android.setup.ui.LocalOpenPhoneSetupStep

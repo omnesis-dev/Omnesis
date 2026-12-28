@@ -108,7 +108,9 @@ const topicOf: { readonly [K in WaitingKind]: Topic } = {
 
 const libraryStatus = z.looseObject({
   tailscaleEmbed: z.boolean().nullish(),
-  lab: z.looseObject({ watches: z.boolean().nullish() }).nullish(),
+  lab: z
+    .looseObject({ watches: z.boolean().nullish(), imageUnderstanding: z.boolean().nullish() })
+    .nullish(),
   capabilities: z.record(z.string(), z.unknown()).nullish(),
 });
 
@@ -116,10 +118,16 @@ const libraryStatus = z.looseObject({
 export interface LibraryFeatures {
   readonly tailscale: boolean;
   readonly watches: boolean;
+  readonly imageUnderstanding: boolean;
   has(capability: string): boolean;
 }
 
-const noFeatures: LibraryFeatures = { tailscale: false, watches: false, has: () => false };
+const noFeatures: LibraryFeatures = {
+  tailscale: false,
+  watches: false,
+  imageUnderstanding: false,
+  has: () => false,
+};
 
 const POLL_WAITING_MS = 5_000;
 const POLL_IDLE_MS = 30_000;
@@ -476,6 +484,7 @@ export class Approvals extends Model {
       this.#features = {
         tailscale: status.tailscaleEmbed === true,
         watches: status.lab?.watches === true,
+        imageUnderstanding: status.lab?.imageUnderstanding === true,
         has: (capability) => Object.hasOwn(capabilities, capability),
       };
     } catch (error) {

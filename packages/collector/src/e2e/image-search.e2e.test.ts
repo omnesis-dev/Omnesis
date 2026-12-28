@@ -156,6 +156,7 @@ describe("image search", () => {
     cassettes = mkdtempSync(join(tmpdir(), "omnesis-picture-cassettes-"));
     writePictureCassette(cassettes, "1002", PICTURE_NOTE);
     harness = new MultiCollectorHarness({
+      labFeatures: ["imageUnderstanding"],
       extraGatewayEnv: { OMNESIS_AGENT_FIXTURE: cassettes },
       gatewayConfig: { inference: { assignments: { agent: "replay" } } },
     });
@@ -289,6 +290,18 @@ describe("image search", () => {
   test("a restart asks the model about no photo again", async () => {
     server.pictures.length = 0;
     await harness.restartGateway();
+    await reaches({ state: "ready", embedded: 4 });
+    await finds("lighthouse", ["IMG_1001"]);
+    expect(server.pictures).toEqual([]);
+  });
+
+  test("switched off in Omnesis Lab, photos are found by their text alone, and on again as before", async () => {
+    server.pictures.length = 0;
+    await harness.setLabFeature("imageUnderstanding", false);
+    expect(await imageStatus()).toBeUndefined();
+    await finds("lighthouse", []);
+    expect((await search("IMG_1001")).map((hit) => hit.title)).toContain("IMG_1001");
+    await harness.setLabFeature("imageUnderstanding", true);
     await reaches({ state: "ready", embedded: 4 });
     await finds("lighthouse", ["IMG_1001"]);
     expect(server.pictures).toEqual([]);

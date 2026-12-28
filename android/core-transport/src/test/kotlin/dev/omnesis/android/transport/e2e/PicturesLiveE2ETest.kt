@@ -33,7 +33,7 @@ import org.junit.rules.TemporaryFolder
 
 /**
  * Pictures from before the gateway kept small copies, and what a model says of them, against a
- * live gateway. `native-live-pictures.ts` scripts what each reading of the album brings.
+ * live gateway with Image Understanding on. `native-live-pictures.ts` scripts what each reading of the album brings.
  */
 class PicturesLiveE2ETest {
     @get:Rule val cached = TemporaryFolder()
@@ -43,10 +43,11 @@ class PicturesLiveE2ETest {
     private lateinit var search: SearchClient
 
     @Before
-    fun setUp() {
+    fun setUp() = runBlocking<Unit> {
         live = LiveGateway.open()
         admin = AdminClient(live.http)
         search = SearchClient(live.http)
+        admin.setLabFeature("imageUnderstanding", true)
     }
 
     private suspend fun older(sourceId: String): OlderPictures? = admin.olderPictures()?.singleOrNull { it.sourceId == sourceId }

@@ -229,6 +229,8 @@ export interface SourceServiceDeps {
   /** The sync lease of handoff and replicated sources; absent, nothing is lease-gated. */
   syncLease?: SyncLeaseRegistry;
   listDevices: () => readonly DeviceRecord[];
+  /** Whether the Image Understanding experiment is on; absent reads as off. */
+  imageUnderstanding?: () => boolean;
   /** What a collector last said about the source types it hosts; see `CollectorDescriptorCache`. */
   lastReportedDescriptors?: (deviceId: DeviceId) => readonly CollectorDescriptor[] | null;
   notifySourceChange: <K extends "source.added" | "source.removed" | "source.updated">(
@@ -1024,6 +1026,7 @@ export class SourceService {
    * source's otherwise.
    */
   pendingContentPasses(rawId: string, auth: { deviceId: DeviceId | null }): PendingContentPass[] {
+    if (!this.imageUnderstanding()) return [];
     const row = this.cursorRowFor(rawId, auth);
     const stream = this.streamFor(rawId, auth);
     return pendingContentPasses(this.deps.db, rawId, stream, stream === row ? null : row);
@@ -1043,6 +1046,7 @@ export class SourceService {
     >,
     auth: { deviceId: DeviceId | null },
   ): Promise<boolean> {
+    if (!this.imageUnderstanding()) return false;
     const cursorRow = this.cursorRowFor(sourceId, auth);
     const gate = await this.pageLeaseGate(sourceId, auth);
     if (gate.rejected || !gate.reconcile) return false;
@@ -1924,7 +1928,9 @@ export class SourceService {
       return [];
     };
     const disputedById = countDisputedBySource(this.deps.db);
-    const passesById = this.contentPassesBySource();
+    const passesById = this.imageUnderstanding()
+      ? this.contentPassesBySource()
+      : new Map<string, StoredContentPass[]>();
     return sources.map((s) => {
       const members = membersOf(s);
       const host = devices.find((d) => d.id === s.deviceId);
@@ -1975,12 +1981,20 @@ export class SourceService {
     return bySource;
   }
 
-  /** What an in-place resync reaching these of a source's hosts can be limited to. */
+  private imageUnderstanding(): boolean {
+    return this.deps.imageUnderstanding?.() ?? false;
+  }
+
+  /**
+   * What an in-place resync reaching these of a source's hosts can be limited
+   * to: nothing while Image Understanding is off.
+   */
   private resyncContentsFor(
     source: SourceRecord,
     hosts: readonly DeviceId[],
     devices: readonly DeviceRecord[] = this.deps.listDevices(),
   ): ResyncContentSupport[] {
+    if (!this.imageUnderstanding()) return [];
     return sourceResyncContents(
       source.type,
       source.config,
@@ -3078,6 +3092,19 @@ export class SourceService {
   }
 
   /**
+   * Image Understanding was switched: every connected collector learns of it,
+   * and once on, what the sources synced without small copies is offered.
+   */
+  async imageUnderstandingSwitched(): Promise<void> {
+    this.deps.statusCache.bump();
+    for (const device of this.deps.listDevices()) {
+      if (this.deps.wsServer?.isConnected(device.id)) this.pushSourcesSnapshotTo(device.id);
+    }
+    if (!this.imageUnderstanding()) return;
+    await this.offerPicturesAgain(this.deps.statusCache.listSources.map(({ id }) => String(id)));
+  }
+
+  /**
    * Push this device's authoritative source list over WS. Collectors treat
    * the snapshot as the full statement of what they should host — a source
    * absent from it is unregistered locally (sync loop stopped, instance
@@ -3092,7 +3119,11 @@ export class SourceService {
     const sources = listSourcesForMember(db, deviceId).filter(
       (source) => device !== null && deviceSupportsExistingSourceExecution(db, source, device),
     );
-    void wsServer.sendCommand(deviceId, "sources.snapshot", { sources }).catch((err) => {
+    const snapshot = {
+      sources,
+      ...(this.imageUnderstanding() ? { lab: { imageUnderstanding: true } } : {}),
+    };
+    void wsServer.sendCommand(deviceId, "sources.snapshot", snapshot).catch((err) => {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes("not connected")) {
         // Offline is fine: the device receives the same snapshot on reconnect.

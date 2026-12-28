@@ -1,33 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 Adrien Conrath -->
-<!-- What each model role is called and does, as the gateway says it in English. -->
+<!-- What the two picture models are called and do, as the gateway says it in English. -->
 <resources>
-    <string name="model_role_embedder">Embedder</string>
-    <string name="model_role_embedder_about">Turns your documents into vectors so search can find things by meaning, not just exact words.</string>
     <string name="model_role_image_search">Image search</string>
     <string name="model_role_image_search_about">Finds photos and picture attachments by what they show. Reads the small copies your gateway keeps, with a model that understands both pictures and words. Text search works the same with or without it.</string>
     <string name="model_role_image_descriptions">Image descriptions</string>
     <string name="model_role_image_descriptions_about">Writes a short description of each photo and picture attachment, so text search and the assistant can use what it shows. Reads the small copies your gateway keeps, with a chat model that understands pictures.</string>
-    <string name="model_role_agent">Agent</string>
-    <string name="model_role_agent_about">The model for chats and Tell Omnesis notes from the portal and companion apps. Also powers every step of Deep Research — the planner, the parallel readers, and the final cited report.</string>
-    <string name="model_role_privacy_reviewer">Privacy reviewer</string>
-    <string name="model_role_privacy_reviewer_about">Checks answers against your privacy policy without using tools before sharing them with external agents. Uses the Agent model unless you choose a different model here.</string>
-    <string name="model_role_transcriber">Transcriber</string>
-    <string name="model_role_transcriber_about">Converts voice notes and audio into searchable text as sources sync.</string>
-    <string name="model_role_ocr">OCR</string>
-    <string name="model_role_ocr_about">Reads text out of pictures and scanned PDFs so they become searchable.</string>
-    <string name="model_role_brain_agent">Brain agent</string>
-    <string name="model_role_brain_agent_about">Uses the Agent model for background work unless you choose another model here. Turn on Brain in Omnesis Lab to enable task suggestions, memory maintenance and model-based people judgements.</string>
-    <string name="model_role_watch_compiler">Watch compiler</string>
-    <string name="model_role_watch_compiler_about">Turns requests into Watches using read tools over your corpus. Uses the Agent model unless you choose another model here.</string>
-    <string name="model_role_watch_judge">Watch judge</string>
-    <string name="model_role_watch_judge_about">Evaluates evidence when Watches is on in Omnesis Lab. Uses the Agent model by default. Choose a different model here if Agent uses Replay or a Responses-only HTTP backend.</string>
-    <string name="model_role_entailment_verifier">Entailment verifier</string>
-    <string name="model_role_entailment_verifier_about">Checks whether quoted evidence supports a memory claim. Uses the Agent model unless you choose another model here. A small, fast chat model can handle this check.</string>
-    <string name="model_role_speech_to_speech">Speech to speech</string>
-    <string name="model_role_speech_to_speech_about">Listens and speaks during live calls. Uses OpenAI Live; the separately configured agent handles research and tools. Audio is sent to OpenAI.</string>
-    <string name="model_role_decision">Decision model</string>
-    <string name="model_role_decision_about">Makes small routing and scoring decisions: whether an Apple Watch capture asks for a response or is a note to save, and, when the mention worth gate is on, which email dates time queries leave out. Runs on a decision model — Ollaya or Ollama on the gateway’s computer, TypeSafe Jev, or a hosted decision API — which receives the transcript or email excerpt.</string>
-    <string name="model_role_decision_about_experimental">In experimental mode, the model also receives evidence from Watches with decision nodes, routes browser Find and helps the Brain prioritize, check memory and task changes, and select observations for briefs using the supplied context. A local or HTTP chat model that returns token log-probabilities can serve it too, though it may need the decision thresholds moved to match its scores.</string>
 </resources>

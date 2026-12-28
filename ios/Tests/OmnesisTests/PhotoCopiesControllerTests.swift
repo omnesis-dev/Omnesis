@@ -21,14 +21,16 @@ final class PhotoCopiesControllerTests: XCTestCase {
         try await super.tearDown()
     }
 
-    private func controller(network: PhotoCopyNetwork = .unmetered) -> PhotoCopiesController {
-        PhotoCopiesController(
+    private func controller(network: PhotoCopyNetwork = .unmetered, gatewayWantsCopies: Bool = true) -> PhotoCopiesController {
+        let controller = PhotoCopiesController(
             settings: settings,
             store: PhotoCopyStore(directory: directory),
             fixedNetwork: network,
             makeLibrary: { [library] in library },
             pairedGateway: { [gateway] in gateway }
         )
+        controller.follow(gatewayWantsCopies: gatewayWantsCopies)
+        return controller
     }
 
     private func start(_ controller: PhotoCopiesController) async throws {
@@ -47,6 +49,42 @@ final class PhotoCopiesControllerTests: XCTestCase {
         await controller.resumeAndWait()
         XCTAssertTrue(gateway.uploads.isEmpty)
         XCTAssertTrue(library.renders.isEmpty)
+    }
+
+    /// The owner's setting outlives the gateway's feature, and neither sends alone.
+    func testCopiesAreSentOnlyWhileTheGatewayHasTheFeature() async throws {
+        settings.copiesEnabled = true
+        let controller = controller(gatewayWantsCopies: false)
+        try await start(controller)
+        await controller.resumeAndWait()
+        XCTAssertTrue(gateway.uploads.isEmpty)
+        XCTAssertTrue(library.renders.isEmpty)
+
+        controller.follow(gatewayWantsCopies: true)
+        await controller.resumeAndWait()
+        XCTAssertEqual(gateway.uploads.count, 2, "the feature takes effect without a restart")
+
+        controller.follow(gatewayWantsCopies: false)
+        await controller.resumeAndWait()
+        XCTAssertNil(controller.tally)
+        XCTAssertTrue(controller.isOn)
+        XCTAssertTrue(settings.copiesEnabled)
+        XCTAssertTrue(gateway.deletions.isEmpty)
+
+        controller.follow(gatewayWantsCopies: true)
+        await controller.resumeAndWait()
+        XCTAssertEqual(gateway.uploads.count, 2, "copies the gateway still has are not sent twice")
+    }
+
+    func testADeletionStillOwedIsDeliveredWithoutTheFeature() async throws {
+        settings.copiesDeletionPending = true
+        let controller = controller(gatewayWantsCopies: false)
+        controller.resume()
+        for _ in 0 ..< 200 where controller.isDeletionPending {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(gateway.deletions, ["photos:local"])
+        XCTAssertFalse(settings.copiesDeletionPending)
     }
 
     func testTurningOnSendsWhatIsAlreadySynced() async throws {

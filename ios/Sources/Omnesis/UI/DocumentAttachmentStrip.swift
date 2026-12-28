@@ -182,6 +182,8 @@ struct AttachmentThumbnail: View {
     /// scale 1; a smaller tile draws them proportionally smaller.
     static let referenceSize = DocumentAttachmentTile.baseSize
 
+    @Environment(AppStore.self) private var store: AppStore?
+
     let attachment: DocumentAttachment
     let size: CGSize
     var scale: CGFloat = 1
@@ -215,6 +217,11 @@ struct AttachmentThumbnail: View {
         max(28 * scale * proportion, 18)
     }
 
+    private var cropAlignment: Alignment {
+        guard kind == .image || kind == .video else { return DocumentPreviewSubject.page.cropAlignment }
+        return store?.imageUnderstandingEnabled == true ? DocumentPreviewSubject.picture.cropAlignment : .center
+    }
+
     var body: some View {
         ZStack {
             Theme.bgTertiary
@@ -222,12 +229,11 @@ struct AttachmentThumbnail: View {
                 DocumentPreviewPicture(preview: preview, maxPixelSize: DocumentPreviewPixelSize.thumbnail) { phase in
                     switch phase {
                     case .loaded(let image):
-                        Color.clear
-                            .overlay(alignment: (kind == .image || kind == .video ? DocumentPreviewSubject.picture : .page).cropAlignment) {
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                            }
+                        Color.clear.overlay(alignment: cropAlignment) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                        }
                     case .loading:
                         Color.clear
                     case .failed:

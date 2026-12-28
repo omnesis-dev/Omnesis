@@ -176,7 +176,7 @@ private fun DecisionHomePane(
     ui: DecisionUiState,
     actions: DecisionActions,
     onChange: () -> Unit,
-) = GroupedSheetPage(modelRoleTitle(cap.role, cap.title), detail = modelRoleDescription(cap, overview)) {
+) = GroupedSheetPage(cap.title, detail = cap.description) {
     val assignment = DecisionSetup.assignment(overview)
     val display = overview.assignmentDisplays[DecisionSetup.ROLE]
     val assigned = DecisionSetup.assignedBackend(overview)

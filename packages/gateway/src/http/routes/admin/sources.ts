@@ -269,7 +269,10 @@ export function mountSourceRoutes(app: RouteApp, deps: AdminRoutesDeps): void {
         const descriptor = Array.isArray(declared.settings)
           ? {
               ...declared,
-              frameworkSettings: frameworkSettingsFor(declared as FrameworkSettingsSubject),
+              frameworkSettings: frameworkSettingsFor(
+                declared as FrameworkSettingsSubject,
+                deps.imageUnderstanding?.() ?? false,
+              ),
             }
           : declared;
         const icon = (descriptor.icon ?? {}) as Record<string, unknown>;

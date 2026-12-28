@@ -1962,15 +1962,6 @@
     <string name="older_pictures_one_go">このソースは一度にまとめて読み取られるため、停止できません。</string>
     <string name="resync_read_again">もう一度読み取るもの</string>
     <string name="resync_everything">すべて</string>
-    <string name="resync_delete_confirm">削除して再同期</string>
-    <string name="resync_in_place">そのまま更新</string>
-    <string name="resync_from_scratch">最初から</string>
-    <string name="resync_in_place_body">%1$sをもう一度読み取り、今あるデータを更新します。レコードの位置は変わらず、削除したものは削除されたままで、その間も検索は使えます。</string>
-    <string name="resync_from_scratch_body">%1$sからインデックスしたすべてを削除してから、もう一度取り込みます。完了するまでこのソースの検索結果は空になり、個別に削除した項目は元に戻ります。</string>
-    <string name="resync_brain_note">Brainが%1$sから作成した内容は、存在しなくなったレコードを指すことになります。</string>
-    <string name="resync_footnote">「そのまま更新」は何も削除しないため、重複したレコードや不要なレコードは消えません。それらを消すには「最初から」を使います。</string>
-    <string name="resync_wipe_title">このソースを再同期しますか？</string>
-    <string name="resync_wipe_body">このソースのすべてのドキュメントを削除し、最初から取得し直します。大きなソースでは時間がかかることがあります。</string>
     <string name="content_pass_running">%1$s件を確認、%2$s件を追加</string>
     <string name="content_pass_stop">%2$sの「%1$s」を停止</string>
     <string name="content_pass_again">%2$sの「%1$s」を再試行</string>

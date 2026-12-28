@@ -1962,15 +1962,6 @@
     <string name="older_pictures_one_go">이 소스는 한 번에 전체를 읽으므로 중지할 수 없습니다.</string>
     <string name="resync_read_again">다시 읽을 내용</string>
     <string name="resync_everything">전체</string>
-    <string name="resync_delete_confirm">삭제하고 다시 동기화</string>
-    <string name="resync_in_place">그대로 업데이트</string>
-    <string name="resync_from_scratch">처음부터</string>
-    <string name="resync_in_place_body">%1$s을(를) 다시 읽고 이미 있는 내용을 업데이트합니다. 기록의 위치는 그대로이고, 삭제한 항목은 삭제된 상태로 유지되며, 그동안에도 검색은 계속 작동합니다.</string>
-    <string name="resync_from_scratch_body">%1$s에서 색인된 모든 내용을 삭제한 다음 다시 가져옵니다. 끝날 때까지 이 소스의 검색 결과는 비어 있고, 하나씩 삭제했던 항목은 되돌아옵니다.</string>
-    <string name="resync_brain_note">Brain이 %1$s에서 만든 내용은 더 이상 존재하지 않는 기록을 가리키게 됩니다.</string>
-    <string name="resync_footnote">‘그대로 업데이트’는 아무것도 삭제하지 않으므로 중복되거나 남은 기록을 지우지 않습니다. 그럴 때는 ‘처음부터’를 사용하세요.</string>
-    <string name="resync_wipe_title">이 소스를 다시 동기화하시겠습니까?</string>
-    <string name="resync_wipe_body">이 소스의 모든 문서를 삭제하고 처음부터 다시 가져옵니다. 큰 소스는 시간이 걸릴 수 있습니다.</string>
     <string name="content_pass_running">%1$s개 확인, %2$s개 추가</string>
     <string name="content_pass_stop">%2$s의 ‘%1$s’ 중지</string>
     <string name="content_pass_again">%2$s의 ‘%1$s’ 다시 시도</string>

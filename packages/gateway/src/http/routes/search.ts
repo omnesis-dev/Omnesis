@@ -6,7 +6,12 @@ import { SCOPE_ADMIN, SCOPE_READ, scopeSatisfies } from "@omnesis/types";
 import { scope } from "../scope.js";
 import { validateJson } from "../validate.js";
 import { agentSearchContextBody, searchBody } from "../schemas/index.js";
-import { BadRequestError, ForbiddenError, ServiceUnavailableError } from "../errors.js";
+import {
+  BadRequestError,
+  ForbiddenError,
+  ServiceUnavailableError,
+  ValidationError,
+} from "../errors.js";
 import { searchRateLimiter } from "../../rate-limit.js";
 import { hiddenSourceIdsToExclude } from "../../search/hidden-sources.js";
 import { withPreviews, type PreviewLookup } from "../../previews/attach.js";
@@ -44,6 +49,8 @@ export interface SearchRoutesDeps {
   ioGate?: SearchIoGate;
   /** Adds each result's document `preview` when it has one. */
   previews?: PreviewLookup;
+  /** Whether a search may ask for pictures only: the Image Understanding experiment. */
+  imageUnderstanding?: () => boolean;
 }
 
 /** Attach each result's document `preview`, read in one lookup for the whole page. */
@@ -144,6 +151,14 @@ export function mountSearchRoutes(app: RouteApp, deps: SearchRoutesDeps): void {
     delete body.cognitiveProjection;
     // `literal` is likewise for in-process callers that pass prose, not a typed query.
     delete body.literal;
+    if (!deps.imageUnderstanding?.()) {
+      if (body.text === "") {
+        throw new ValidationError("Validation failed", [
+          { path: "/text", message: "must be a non-empty string" },
+        ]);
+      }
+      delete body.imagesOnly;
+    }
 
     try {
       const graphContext =

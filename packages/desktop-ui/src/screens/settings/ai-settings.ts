@@ -51,6 +51,8 @@ export class AiSettings extends Model {
     this.#app = app;
     this.descriptions = this.adopt(new ImageDescriptions(app));
     this.images = this.adopt(new ImageSearch(app, () => void this.descriptions.load()));
+    // The library lists the work with pictures only while the owner has it on.
+    this.own(app.library.followImageUnderstanding(() => void this.load()));
     this.every(
       1000,
       paced(

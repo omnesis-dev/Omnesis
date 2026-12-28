@@ -15,6 +15,8 @@ final class ShareDraft {
     var destination = ""
     var skipped = 0
     var ask = Set<UUID>()
+    /// The gateway keeps a small copy of a shared image.
+    var keepsSmallCopies = false
     private var changes: [UUID] = []
     var save: () -> Void = {}
     var close: () -> Void = {}
@@ -309,9 +311,11 @@ struct ShareComposer: View {
                 localized: "Choose what to keep. Transcription requires gateway dictation. Trim longer recordings to fit the 32 MB limit."
             ))
         } else if part.isImage {
-            Text(String(localized: """
+            Text(draft.keepsSmallCopies ? String(localized: """
             Saves readable QR codes as text and runs OCR if configured. The gateway keeps a small copy of the image \
             and discards the original. The models you chose for images may process it.
+            """) : String(localized: """
+            Saves readable QR codes as text and runs OCR if configured. The gateway then discards the image.
             """))
         } else if part.kind == .file, !part.keepOriginal {
             Text(String(localized: "The gateway discards the original after text extraction, even if the file can’t be read."))

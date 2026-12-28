@@ -62,6 +62,7 @@ export const bundles = {
       "*search*.e2e.test.ts",
       "image-captions.e2e.test.ts",
       "image-captions-bad-server.e2e.test.ts",
+      "image-understanding-lab.e2e.test.ts",
       "image-captions-interrupted.e2e.test.ts",
       "shared-pictures.e2e.test.ts",
       "older-pictures-described.e2e.test.ts",

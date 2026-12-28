@@ -75,7 +75,7 @@ cat >"$OMNESIS_CONFIG_DIR/omnesis.json" <<'JSON'
   "inference": { "assignments": { "agent": "replay" } }
 }
 JSON
-OMNESIS_AGENT_FIXTURE="$folder/cassettes" "$root/scripts/synth-gateway.sh" start --bare
+OMNESIS_EXPERIMENTAL=1 OMNESIS_AGENT_FIXTURE="$folder/cassettes" "$root/scripts/synth-gateway.sh" start --bare
 
 NODE_EXTRA_CA_CERTS="$OMNESIS_CONFIG_DIR/tls/cert.pem" nohup \
   "$tsx" "$stage" "$url" "$OMNESIS_CONFIG_DIR/token" "$folder/stage.json" \

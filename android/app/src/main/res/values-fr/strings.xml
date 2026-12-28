@@ -1979,15 +1979,6 @@
     <string name="older_pictures_one_go">Cette source est lue d’une seule traite et ne peut pas être arrêtée.</string>
     <string name="resync_read_again">Ce qui est relu</string>
     <string name="resync_everything">Tout</string>
-    <string name="resync_delete_confirm">Supprimer et resynchroniser</string>
-    <string name="resync_in_place">Sur place</string>
-    <string name="resync_from_scratch">Depuis zéro</string>
-    <string name="resync_in_place_body">Relit %1$s et met à jour ce qui est déjà là. Vos enregistrements gardent leur place, ce que vous avez supprimé reste supprimé et la recherche continue de fonctionner.</string>
-    <string name="resync_from_scratch_body">Supprime tout ce qui a été indexé depuis %1$s, puis l’importe à nouveau. La recherche dans cette source est vide jusqu’à la fin, et les éléments que vous aviez supprimés un par un reviennent.</string>
-    <string name="resync_brain_note">Ce que le Brain a construit à partir de %1$s renverra à des enregistrements qui n’existent plus.</string>
-    <string name="resync_footnote">« Sur place » ne supprime jamais rien et n’élimine donc pas les doublons ni les enregistrements orphelins. « Depuis zéro » est fait pour cela.</string>
-    <string name="resync_wipe_title">Resynchroniser cette source ?</string>
-    <string name="resync_wipe_body">Tous les documents de cette source seront supprimés et récupérés à nouveau depuis zéro. Les grandes sources peuvent prendre du temps.</string>
     <string name="content_pass_running">%1$s vérifiés, %2$s ajoutés</string>
     <string name="content_pass_stop">Arrêter « %1$s » pour %2$s</string>
     <string name="content_pass_again">Réessayer « %1$s » pour %2$s</string>

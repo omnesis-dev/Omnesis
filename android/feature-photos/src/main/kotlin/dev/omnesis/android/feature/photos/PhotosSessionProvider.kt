@@ -20,12 +20,15 @@ interface PhotosSessionProvider {
     /** The active pairing's gateway-assigned device id, or null while unpaired. */
     fun deviceId(): String?
 
+    /** Whether the gateway's owner turned Image Understanding on. Small copies are offered, sent and spoken of only then. */
+    val imageUnderstanding: Flow<Boolean> get() = flowOf(false)
+
     /** Whether, and how far, the gateway can find pictures by what they show; null when it cannot say or takes no copies. */
     val imageSearch: Flow<ImageSearchStatus?> get() = flowOf(null)
 
     /** Whether the gateway can write descriptions of pictures, which outlive the copies they were written from. */
     val describesImages: Flow<Boolean> get() = flowOf(false)
 
-    /** Read [imageSearch] again. False when the gateway could not be asked, which leaves the last value. */
+    /** Read [imageUnderstanding] and [imageSearch] again. False when the gateway could not be asked, which leaves the last value. */
     suspend fun refreshImageSearch(): Boolean = true
 }

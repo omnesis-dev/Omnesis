@@ -228,10 +228,7 @@ struct SettingsView: View {
                 .sheet(isPresented: departurePresented) {
                     SourceDepartureConfirmation(
                         sourceName: departure.sourceId.map(pushHealthLabel(for:)) ?? "Source",
-                        note: departure.sourceId == PhotosSetupStep.sourceId ? Self.smallCopiesDepartureNote(
-                            isOn: store.photoCopies.isOn,
-                            mayHaveCopies: store.photoCopies.mayHaveCopies
-                        ) : nil
+                        note: departureNote
                     ) {
                         guard departure.confirm() != nil, let action = pendingDepartureAction else { return }
                         pendingDepartureAction = nil
@@ -619,11 +616,20 @@ extension SettingsView {
         }
         .groupedRows()
         PhotoCopiesSettingsSection()
-        sourceInformation(
-            copy: store.photoCopies.isOn ? PhotosSetupStep.copySendingSmallCopies : PhotosSetupStep.copy,
-            explanation: Self.photosFooterText,
-            departure: Self.photosDepartureFooter
-        )
+        if store.imageUnderstandingEnabled {
+            sourceInformation(
+                copy: store.photoCopies.isOn ? PhotosSetupStep.copySendingSmallCopies : PhotosSetupStep.copyOfferingSmallCopies,
+                explanation: Self.photosAndCopiesFooterText,
+                departure: Self.photosDepartureFooter
+            )
+        } else {
+            sourceInformation(copy: PhotosSetupStep.copy, explanation: Self.photosFooterText)
+        }
+    }
+
+    private var departureNote: String? {
+        guard store.imageUnderstandingEnabled, departure.sourceId == PhotosSetupStep.sourceId else { return nil }
+        return Self.smallCopiesDepartureNote(isOn: store.photoCopies.isOn, mayHaveCopies: store.photoCopies.mayHaveCopies)
     }
 
     /// What leaving Photos means for the copies the gateway may hold.
@@ -652,6 +658,13 @@ extension SettingsView {
     }
 
     private static let photosFooterText =
+        "Screenshots and photos are OCR'd and analyzed entirely on-device — only extracted text "
+            + "and metadata are sent to your gateway, never images. Geotagged photos are "
+            + "reverse-geocoded to a place name, which may use your phone's location service. "
+            + "New photos process quickly; the full library backfill happens gradually in "
+            + "priority order (screenshots, then recent, then the rest)."
+
+    private static let photosAndCopiesFooterText =
         "Screenshots and photos are OCR'd and analyzed entirely on-device. The extracted text "
             + "and metadata are sent to your gateway, and a small copy of each photo only while "
             + "“Find photos by what they show” is on. Originals are never sent. Geotagged photos are "

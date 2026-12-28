@@ -1,33 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 Adrien Conrath -->
-<!-- What each model role is called and does, as the gateway says it in English. -->
+<!-- What the two picture models are called and do, as the gateway says it in English. -->
 <resources>
-    <string name="model_role_embedder">Modelo de embeddings</string>
-    <string name="model_role_embedder_about">Transforma seus documentos em vetores para que a busca encontre pelo significado, e não só pelas palavras exatas.</string>
     <string name="model_role_image_search">Busca de imagens</string>
     <string name="model_role_image_search_about">Encontra fotos e imagens anexadas pelo que elas mostram. Lê as cópias pequenas que seu gateway guarda, com um modelo que entende imagens e palavras. A busca de texto funciona igual com ou sem ele.</string>
     <string name="model_role_image_descriptions">Descrições de imagens</string>
     <string name="model_role_image_descriptions_about">Escreve uma descrição curta de cada foto e imagem anexada, para que a busca de texto e o assistente possam usar o que ela mostra. Lê as cópias pequenas que seu gateway guarda, com um modelo de chat que entende imagens.</string>
-    <string name="model_role_agent">Agente</string>
-    <string name="model_role_agent_about">O modelo para conversas e notas do Tell Omnesis pelo portal e pelos apps complementares. Também faz cada etapa do Deep Research: o planejamento, as leituras em paralelo e o relatório final com citações.</string>
-    <string name="model_role_privacy_reviewer">Revisor de privacidade</string>
-    <string name="model_role_privacy_reviewer_about">Verifica as respostas de acordo com sua política de privacidade, sem usar ferramentas, antes de compartilhá-las com agentes externos. Usa o modelo Agente, a menos que você escolha outro aqui.</string>
-    <string name="model_role_transcriber">Transcrição</string>
-    <string name="model_role_transcriber_about">Converte notas de voz e áudio em texto pesquisável durante a sincronização das fontes.</string>
-    <string name="model_role_ocr">OCR</string>
-    <string name="model_role_ocr_about">Lê o texto de imagens e PDFs digitalizados para que possam ser pesquisados.</string>
-    <string name="model_role_brain_agent">Agente do Brain</string>
-    <string name="model_role_brain_agent_about">Usa o modelo Agente para o trabalho em segundo plano, a menos que você escolha outro aqui. Ative o Brain no Omnesis Lab para ter sugestões de tarefas, manutenção da memória e avaliações sobre pessoas feitas por um modelo.</string>
-    <string name="model_role_watch_compiler">Compilador de Watches</string>
-    <string name="model_role_watch_compiler_about">Transforma pedidos em Watches usando ferramentas de leitura sobre seus dados. Usa o modelo Agente, a menos que você escolha outro aqui.</string>
-    <string name="model_role_watch_judge">Avaliador de Watches</string>
-    <string name="model_role_watch_judge_about">Avalia as evidências quando Watches está ativado no Omnesis Lab. Usa o modelo Agente por padrão. Escolha outro aqui se o Agente usar o Replay ou um backend HTTP que só aceita Responses.</string>
-    <string name="model_role_entailment_verifier">Verificador de evidências</string>
-    <string name="model_role_entailment_verifier_about">Verifica se a evidência citada sustenta uma afirmação da memória. Usa o modelo Agente, a menos que você escolha outro aqui. Um modelo de chat pequeno e rápido dá conta dessa verificação.</string>
-    <string name="model_role_speech_to_speech">Voz para voz</string>
-    <string name="model_role_speech_to_speech_about">Ouve e fala durante chamadas ao vivo. Usa o OpenAI Live; o agente configurado separadamente cuida das pesquisas e ferramentas. O áudio é enviado à OpenAI.</string>
-    <string name="model_role_decision">Modelo de decisão</string>
-    <string name="model_role_decision_about">Toma pequenas decisões de encaminhamento e pontuação: se uma captura do Apple Watch pede uma resposta ou é uma nota para salvar e, quando o filtro de relevância de menções está ativado, quais datas dos e-mails ficam fora das buscas por data. Funciona com um modelo de decisão (Ollaya ou Ollama no computador do gateway, TypeSafe Jev ou uma API de decisão hospedada) que recebe a transcrição ou o trecho do e-mail.</string>
-    <string name="model_role_decision_about_experimental">No modo experimental, o modelo também recebe evidências dos Watches com nós de decisão, encaminha as buscas do Find no navegador e ajuda o Brain a priorizar, verificar mudanças na memória e nas tarefas e escolher observações para os briefs com o contexto recebido. Um modelo de chat local ou HTTP que retorne log-probabilidades de tokens também pode atender, mas talvez seja preciso ajustar os limites de decisão às pontuações dele.</string>
 </resources>

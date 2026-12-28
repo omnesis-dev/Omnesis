@@ -53,6 +53,7 @@ import dev.omnesis.android.ui.document.CompactRowPicture
 import dev.omnesis.android.ui.document.DocumentRowPicture
 import dev.omnesis.android.ui.document.PicturesFor
 import dev.omnesis.android.ui.document.rowPicture
+import dev.omnesis.android.ui.document.showsDocumentPictures
 import dev.omnesis.android.ui.watches.WatchSignalBus
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
@@ -517,7 +518,12 @@ private fun SubscriptionApprovalBody(
         detail.firingEstimate?.let { estimate ->
             item { TrustedTextCard("Expected activity", estimate.explanation) }
             val samples = estimate.samples.filter { it.title != null }
-            if (samples.isNotEmpty()) item { WatchSamplesCard(samples) }
+            if (samples.isNotEmpty()) {
+                item {
+                    if (showsDocumentPictures) WatchSamplesCard(samples)
+                    else TrustedTextCard("Examples from replay", samples.joinToString("\n") { it.title.orEmpty() })
+                }
+            }
         }
         item { TrustedTextCard("What to watch for", detail.condition.description) }
         detail.workflow.purpose.trim().takeIf { it.isNotEmpty() }?.let { purpose ->

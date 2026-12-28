@@ -10,9 +10,10 @@
  * and that decision is worth being able to read on its own.
  */
 
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "@omnesis/core";
+import { keepsPictureCopies } from "@omnesis/source-sdk";
 import { safePathSegment, ProviderId, SourceId } from "@omnesis/types";
 import type { DocumentIngestionContext } from "@omnesis/types";
 import type { AttachmentExtractFn, AudioTranscribeFn } from "@omnesis/core";
@@ -69,8 +70,8 @@ export function buildProviderHost(input: HostInputs): ProviderHost {
 }
 
 /**
- * Whether a source saves preview images: it declares `documentPreviews` in its
- * descriptor and its settings have not switched them off
+ * Whether a source saves preview images: its descriptor declares that it makes
+ * them and its settings have not switched them off
  * (`sources.<id>.documentPreviews: false`). A source switched off gets no
  * `host.previews`, which is how it learns to make none; the previews it saved
  * before stay where they are.
@@ -80,6 +81,37 @@ export function sourceSavesPreviews(
   sourceConfig: { documentPreviews?: boolean } | undefined,
 ): boolean {
   return declaresPreviews === true && sourceConfig?.documentPreviews !== false;
+}
+
+/** What a source is lent for its pictures; see {@link buildSourceHost}. */
+export interface PictureLending {
+  /** Whether it saves previews now; see {@link sourceSavesPreviews}. */
+  declaresPreviews: boolean;
+  /**
+   * Whether it is lent `host.pictures`, whatever its settings say: one
+   * switched off keeps nothing new and only knows which pictures already have
+   * a document. `if-kept` lends it only to a source with such a record.
+   */
+  declaresPictures: boolean | "if-kept";
+}
+
+/**
+ * While Image Understanding is off, only a source that makes previews of its
+ * own saves any, and `host.pictures` is there only for one that kept pictures
+ * while it was on, so the documents it gave them stay.
+ */
+export function pictureLending(
+  declared: { documentPreviews?: boolean; pictureCopies?: boolean },
+  sourceConfig: { documentPreviews?: boolean } | undefined,
+  imageUnderstanding: boolean,
+): PictureLending {
+  return {
+    declaresPreviews: sourceSavesPreviews(
+      keepsPictureCopies(declared, imageUnderstanding),
+      sourceConfig,
+    ),
+    declaresPictures: keepsPictureCopies(declared, true) && (imageUnderstanding || "if-kept"),
+  };
 }
 
 /**
@@ -116,15 +148,7 @@ export function buildSourceHost(
     /** Where previews wait for their pages; see `PreviewOutbox`. */
     previewOutbox?: Pick<PreviewOutbox, "sinkFor"> &
       Partial<Pick<PreviewOutbox, "picturesFor" | "renderPicture">>;
-    /** Whether it saves previews now; see {@link sourceSavesPreviews}. */
-    declaresPreviews?: boolean;
-    /**
-     * Whether its descriptor declares `documentPreviews`, whatever its settings
-     * say. One switched off is still lent `host.pictures`, which then keeps
-     * nothing new and only knows which pictures already have a document.
-     */
-    declaresPictures?: boolean;
-  },
+  } & Partial<PictureLending>,
 ): SourceHost {
   const base = buildProviderHost(input);
   try {
@@ -139,6 +163,9 @@ export function buildSourceHost(
   }
   const saving = input.declaresPreviews === true;
   const providerId = input.providerId ?? `${input.providerBaseId}:${input.accountId}`;
+  const ledgerPath = pictureLedgerPath(base.stateDir, input.sourceType);
+  const lendsPictures =
+    input.declaresPictures === "if-kept" ? existsSync(ledgerPath) : input.declaresPictures;
   const checkExistingExternalIds = knownDocumentCheck(input.gateway, providerId, input.sourceId);
   return {
     ...base,
@@ -200,17 +227,17 @@ export function buildSourceHost(
             providerId,
           })
         : undefined,
-    renderPicture: saving ? input.previewOutbox?.renderPicture : undefined,
-    pictures:
-      saving || input.declaresPictures
-        ? input.previewOutbox?.picturesFor?.({
-            sourceId: input.sourceId,
-            providerId,
-            ledgerPath: pictureLedgerPath(base.stateDir, input.sourceType),
-            saving,
-            storedDocuments: checkExistingExternalIds,
-          })
-        : undefined,
+    renderPicture:
+      saving && input.declaresPictures === true ? input.previewOutbox?.renderPicture : undefined,
+    pictures: lendsPictures
+      ? input.previewOutbox?.picturesFor?.({
+          sourceId: input.sourceId,
+          providerId,
+          ledgerPath,
+          saving,
+          storedDocuments: checkExistingExternalIds,
+        })
+      : undefined,
   };
 }
 

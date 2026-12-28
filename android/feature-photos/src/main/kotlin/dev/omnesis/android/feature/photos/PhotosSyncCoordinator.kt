@@ -156,6 +156,9 @@ class PhotosSyncCoordinator(
         copies?.run(synced ?: return, backlog)
     }
 
+    /** Whether the gateway takes small copies of photos now; false when it cannot be asked. */
+    suspend fun offersCopies(): Boolean = copies?.offered() == true
+
     /** Delete the small copies on the gateway if the user asked for that; false when it is still owed. */
     suspend fun deletePendingCopies(): Boolean = copies?.deletePending() ?: false
 

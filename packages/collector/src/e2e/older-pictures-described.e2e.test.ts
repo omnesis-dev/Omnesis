@@ -181,7 +181,8 @@ describe("older pictures", () => {
       if (source) await manager.applySourcesSnapshot([source], { merge: true });
       return { ok: true, applied: Boolean(source) };
     };
-    commands.register("sources.snapshot", async ({ sources }) => {
+    commands.register("sources.snapshot", async ({ sources, lab }) => {
+      await manager.setImageUnderstanding(lab?.imageUnderstanding === true);
       await manager.applySourcesSnapshot(sources);
       return { ok: true, applied: sources.length };
     });
@@ -228,7 +229,7 @@ describe("older pictures", () => {
   beforeAll(async () => {
     scratch = mkdtempSync(join(tmpdir(), "omnesis-older-pictures-e2e-"));
     vision = await startVisionServer();
-    harness = new MultiCollectorHarness();
+    harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
     await harness.start();
     await send("PATCH", "/admin/config", {
       inference: { backends: { vision: { type: "http", url: vision.url } } },

@@ -61,7 +61,8 @@ struct SourceDetailView: View {
                 Task {
                     await run(.resync) {
                         let answer = try await store.resync(sourceId: sourceId, request)
-                        await store.refreshSources()
+                        // The pass over what was asked for is under way.
+                        if store.imageUnderstandingEnabled { await store.refreshSources() }
                         return answer.map { ActionOutcome(text: sourceActionNote($0, names: deviceNames)) }
                     }
                 }

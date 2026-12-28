@@ -31,7 +31,6 @@
     <string name="photos_copies_wait_unreachable">Your gateway cannot be reached.</string>
     <string name="photos_copies_wait_not_kept">Your gateway is set not to keep small copies of photos.</string>
     <string name="photos_copies_older_on_wifi">Older photos are sent on Wi-Fi.</string>
-    <string name="photos_how_it_works_without_copies">Screenshots and photos are analyzed on this phone, and the extracted text and metadata go to your gateway. Originals stay on this phone. Place names may use your phone’s location service. The library processes gradually: screenshots, recent photos, then the rest.</string>
     <plurals name="photos_copies_sent">
         <item quantity="one">%1$s of %2$s small copy sent from this phone</item>
         <item quantity="other">%1$s of %2$s small copies sent from this phone</item>

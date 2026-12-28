@@ -197,6 +197,27 @@ final class DesktopImageSearchTests: XCTestCase {
         }
     }
 
+    func testWithoutImageUnderstandingResultsSayNothingOfPictures() async throws {
+        let library = try library(search: Self.ready, understands: false)
+        let response = try JSONDecoder().decode(SearchResponse.self, from: Data("""
+        {"results":[
+          {"documentId":"harbour","sourceId":"\(Self
+            .drive)","documentType":"file","title":"IMG_2041.jpg","sourceCreatedAt":"2026-11-14T18:42:00Z",
+           "chunkText":"File IMG_2041.jpg","score":0.9,"imageMatch":true,"preview":\(Self.preview("harbour"))}]}
+        """.utf8))
+        let page = DesktopSearchView(
+            initialQuery: "boats", initialCompletedQuery: "boats", initialResults: response.results,
+            initialImageMatches: 12, context: library.context
+        )
+        // The small copy of a web page showed at the end of its row before pictures were searchable.
+        try await DrawnPage.draw(page, library.store, "image-search-results-off", height: 480) { view in
+            let spoken = try DesktopAccessibilityDriver.element("search-document-harbour", in: view).accessibilityTextValue() ?? ""
+            return spoken.contains("File IMG_2041.jpg") && !spoken.contains("Matched by picture")
+                && (try? DesktopAccessibilityDriver.element("search-pictures", in: view)) == nil
+                && Self.askedForPictures(library, 1)
+        }
+    }
+
     func testAPersonsDocumentsShowTheirPicture() async throws {
         let library = try library(search: Self.ready)
         let model = DesktopPersonModel()
@@ -325,7 +346,7 @@ final class DesktopImageSearchTests: XCTestCase {
     /// A library that answers what these pages read, and gives the pictures drawn for it. Its session is never
     /// invalidated: a page may still be asking when its test ends, and a request on an invalidated session ends the
     /// whole test process.
-    private func library(search: String, extraPresets: Bool = false) throws -> Library {
+    private func library(search: String, extraPresets: Bool = false, understands: Bool = true) throws -> Library {
         let pictures = ["harbour": DrawnPicture.harbour.png, "lake": DrawnPicture.lake.png]
         let models = Self.overviewJSON(assigned: search != Self.off, extraPresets: extraPresets)
         let previews = "{\"docs\":{\"harbour\":{\"preview\":\(Self.preview("harbour"))},\"lake\":{\"preview\":\(Self.preview("lake"))},\"list\":{}}}"
@@ -349,6 +370,7 @@ final class DesktopImageSearchTests: XCTestCase {
         }
         let store = DesktopStore.preview()
         store.api = fixture.api
+        store.approvals.features.imageUnderstanding = understands
         store.sources = try JSONDecoder().decode([DesktopSource].self, from: Data("""
         [{"id":"\(Self.drive)","type":"example-drive","accountId":"maya@example.com","enabled":true,"deviceId":"d1"},
          {"id":"example-photos:phone","type":"example-photos","accountId":"local","enabled":true,"deviceId":"d2","pushBased":true}]

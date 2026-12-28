@@ -442,9 +442,9 @@ private fun DetailBody(
                 contents = detail.resyncContents,
             )
             ResyncOffer.WipeOnly -> ConfirmDialog(
-                title = stringResource(R.string.resync_wipe_title),
-                body = stringResource(R.string.resync_wipe_body),
-                confirmLabel = stringResource(R.string.source_detail_resync),
+                title = ResyncCopy.WIPE_ONLY_TITLE,
+                body = ResyncCopy.WIPE_ONLY_BODY,
+                confirmLabel = ResyncCopy.WIPE_ONLY_CONFIRM,
                 onConfirm = { resyncing = false; onResync(ResyncRequest(ResyncMode.FROM_SCRATCH)) },
                 onDismiss = { resyncing = false },
             )

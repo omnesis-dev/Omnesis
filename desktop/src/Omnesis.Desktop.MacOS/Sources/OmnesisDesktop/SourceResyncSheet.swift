@@ -63,6 +63,52 @@ enum DesktopSourceResync: Hashable {
     }
 }
 
+/// The question before a source is read again: a native confirmation, or the sheet once Image Understanding adds
+/// kinds of content that can be read on their own.
+private struct DesktopSourceResyncQuestion: ViewModifier {
+    @Environment(DesktopStore.self) private var store
+    @Binding var source: DesktopSource?
+    let name: @MainActor (DesktopSource) -> String
+    let start: @MainActor (DesktopSource, DesktopSourceResync) -> Void
+
+    func body(content: Content) -> some View {
+        let sheet = store.imageUnderstanding
+        return content
+            .confirmationDialog(
+                "Read \(source.map { name($0) } ?? "this source") again?",
+                isPresented: Binding(get: { !sheet && source != nil }, set: { if !$0 { source = nil } }),
+                presenting: source
+            ) { source in
+                let modes = DesktopSourceResync.modes(source)
+                if modes.contains(.inPlace) { Button("Update what’s here") { start(source, .everything(.inPlace)) } }
+                if modes.contains(.fromScratch) {
+                    Button("Delete and start over", role: .destructive) { start(source, .everything(.fromScratch)) }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { source in
+                Text(DesktopSourceResync.modes(source).contains(.fromScratch)
+                    ? "Updating keeps everything and search keeps working. Starting over deletes what Omnesis collected from "
+                    + "\(name(source)), then imports it again."
+                    : "Omnesis reads \(name(source)) again and updates what it already has. Nothing is deleted.")
+            }
+            .sheet(item: Binding(get: { sheet ? source : nil }, set: { source = $0 })) { source in
+                DesktopSourceResyncSheet(source: source, name: name(source)) { start(source, $0) }
+            }
+            // What a source can read again on its own comes and goes with it.
+            .onChange(of: sheet) { Task { await store.refresh() } }
+    }
+}
+
+extension View {
+    /// Asks how to read `source` again while there is one, and calls `start` with the answer.
+    func asksToReadAgain(
+        _ source: Binding<DesktopSource?>, name: @escaping @MainActor (DesktopSource) -> String,
+        start: @escaping @MainActor (DesktopSource, DesktopSourceResync) -> Void
+    ) -> some View {
+        modifier(DesktopSourceResyncQuestion(source: source, name: name, start: start))
+    }
+}
+
 /// Asks how to read a source again. A sheet, because a native confirmation shows at most three buttons and a
 /// source can have four ways besides Cancel.
 struct DesktopSourceResyncSheet: View {

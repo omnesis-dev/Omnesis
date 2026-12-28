@@ -269,6 +269,7 @@ struct ModelsView: View {
         }) else { return }
         guard !Task.isCancelled, store.admin === client else { return }
         overview = fresh
+        guard store.imageUnderstandingEnabled else { return }
         // Pictures arrive by themselves, and older ones when they are asked for.
         await store.refreshGatewayStats()
         await refreshDescriptions()

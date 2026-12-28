@@ -2,8 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { readFileSync } from "node:fs";
+import { vi } from "vitest";
 import { LibraryApi, LibraryRefusal, type LibraryRequest } from "../library/api.js";
 import { sourceMeta } from "./source-pictures.js";
+import type { App } from "../app/app.js";
 import type { LifecycleState } from "../app/lifecycle.js";
 
 export interface StubRequest {
@@ -47,6 +49,9 @@ export const readyState: LifecycleState = {
  */
 export class StubLibrary {
   readonly requests: StubRequest[] = [];
+  /** What the library says of Image Understanding; undefined for one that does not know it. */
+  imageUnderstanding: boolean | undefined;
+  #switched = 0;
   readonly #answers = new Map<string, Answer>();
   readonly #original = {
     json: LibraryApi.prototype.json,
@@ -94,6 +99,19 @@ export class StubLibrary {
     });
   }
 
+  /** Turns Image Understanding on or off, and lets the application notice. */
+  async switchImageUnderstanding(app: App, on: boolean): Promise<void> {
+    this.imageUnderstanding = on;
+    // What the library offers is read again only after a while.
+    const later = Date.now() + ++this.#switched * 120_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    try {
+      await app.library.approvals.refresh();
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
   /** The requests made to one path, oldest first. */
   to(method: string, path: string): StubRequest[] {
     return this.requests.filter((request) => request.method === method && request.path === path);
@@ -117,6 +135,10 @@ export class StubLibrary {
     if (answer === undefined) throw refusal(404);
     const value: unknown = typeof answer === "function" ? await answer(request) : answer;
     options.signal?.throwIfAborted();
+    if (request.path === "/status" && this.imageUnderstanding !== undefined) {
+      const status = value as { lab?: object };
+      return { ...status, lab: { ...status.lab, imageUnderstanding: this.imageUnderstanding } };
+    }
     return value;
   }
 }

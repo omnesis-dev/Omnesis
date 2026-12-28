@@ -125,7 +125,7 @@ struct PrivacySubscriptionApprovalDetailView: View {
                         }
                         if let estimate = detail.firingEstimate {
                             trustedTextSection(title: "Expected activity", text: estimate.explanation)
-                            WatchSamplesSection(samples: estimate.samples)
+                            examples(estimate.samples)
                         }
                         trustedTextSection(
                             title: "What to watch for",
@@ -220,6 +220,16 @@ struct PrivacySubscriptionApprovalDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.warning.opacity(0.1))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.medium))
+    }
+
+    @ViewBuilder
+    private func examples(_ samples: [PrivacyWatchFiringEstimate.Sample]) -> some View {
+        let titles = samples.compactMap(\.title)
+        if store.imageUnderstandingEnabled {
+            WatchSamplesSection(samples: samples)
+        } else if !titles.isEmpty {
+            trustedTextSection(title: "Examples from replay", text: titles.joined(separator: "\n"))
+        }
     }
 
     private func trustedTextSection(

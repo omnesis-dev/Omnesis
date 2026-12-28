@@ -1979,15 +1979,6 @@
     <string name="older_pictures_one_go">Diese Quelle wird in einem Durchgang gelesen und kann nicht gestoppt werden.</string>
     <string name="resync_read_again">Was erneut gelesen wird</string>
     <string name="resync_everything">Alles</string>
-    <string name="resync_delete_confirm">Löschen und neu synchronisieren</string>
-    <string name="resync_in_place">An Ort und Stelle</string>
-    <string name="resync_from_scratch">Von Grund auf</string>
-    <string name="resync_in_place_body">Liest %1$s erneut und aktualisiert, was bereits da ist. Ihre Einträge behalten ihren Platz, was Sie gelöscht haben, bleibt gelöscht, und die Suche funktioniert währenddessen weiter.</string>
-    <string name="resync_from_scratch_body">Löscht alles, was aus %1$s indexiert wurde, und importiert es dann erneut. Bis zum Abschluss liefert die Suche für diese Quelle nichts, und einzeln gelöschte Elemente kommen zurück.</string>
-    <string name="resync_brain_note">Was das Brain aus %1$s aufgebaut hat, verweist dann auf Einträge, die es nicht mehr gibt.</string>
-    <string name="resync_footnote">„An Ort und Stelle“ löscht nie etwas und entfernt daher keine doppelten oder verwaisten Einträge. Dafür ist „Von Grund auf“ da.</string>
-    <string name="resync_wipe_title">Diese Quelle neu synchronisieren?</string>
-    <string name="resync_wipe_body">Alle Dokumente dieser Quelle werden gelöscht und von Grund auf neu abgerufen. Bei großen Quellen kann das eine Weile dauern.</string>
     <string name="content_pass_running">%1$s geprüft, %2$s hinzugefügt</string>
     <string name="content_pass_stop">„%1$s“ für %2$s stoppen</string>
     <string name="content_pass_again">„%1$s“ für %2$s erneut versuchen</string>

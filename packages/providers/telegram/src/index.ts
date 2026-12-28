@@ -167,7 +167,7 @@ export function buildTelegramProvider(
         description: "Sync your Telegram chats through your own Telegram API app (QR sign-in)",
         unitName: "messages",
         readsAttachments: true,
-        documentPreviews: true,
+        pictureCopies: true,
         contentPasses: [
           { content: "pictures", note: "may-miss-expired" },
           { content: "pdfs", note: "may-miss-expired" },

@@ -5,10 +5,12 @@
  * Previews admitted for a source with no registration of its own.
  *
  * A phone sends the previews of the documents it pushes, so an upload from a
- * phone is admitted when that phone hosts the source.
+ * phone is admitted when that phone hosts the source, while the Image
+ * Understanding experiment is on.
  *
  * A source that makes preview images for its documents says so in its
- * descriptor (`documentPreviews`), and the collector hosting it reports its
+ * descriptor (`documentPreviews`, or `pictureCopies` for one that makes them
+ * only for that experiment), and the collector hosting it reports its
  * descriptors to the gateway when it connects. An upload is admitted here
  * when the device that sent it is a collector whose current descriptors
  * declare previews for the uploaded source's type. Nothing else about the
@@ -24,6 +26,7 @@
  */
 
 import { trySourceId, type DeviceId } from "@omnesis/types";
+import { keepsPictureCopies } from "@omnesis/source-sdk";
 import { getSource, isSourceMember } from "../data/repositories/SourceRepository.js";
 import type Database from "better-sqlite3";
 import type { CollectorDescriptorCache } from "../http/services/CollectorDescriptorCache.js";
@@ -34,22 +37,45 @@ export type DeclaredPreviewVerdict = "accepted" | "not-declared" | "pending";
 
 export interface DeclaredPreviewAdmission {
   check(sourceId: string, deviceId: DeviceId | null | undefined): Promise<DeclaredPreviewVerdict>;
+  /**
+   * Whether the previews of this source are there only for the Image
+   * Understanding experiment and it is off, so that they are kept unseen. One
+   * from a source no collector has described yet is shown.
+   */
+  hides(sourceId: string): boolean;
 }
 
 export function createDeclaredPreviewAdmission(deps: {
   db: Db;
-  descriptors: Pick<CollectorDescriptorCache, "descriptorsFor">;
+  descriptors: Pick<CollectorDescriptorCache, "descriptorsFor" | "allLastReported">;
+  /** Whether the Image Understanding experiment is on. */
+  imageUnderstanding: () => boolean;
 }): DeclaredPreviewAdmission {
+  const deviceKind = (deviceId: DeviceId): string | undefined =>
+    deps.db
+      .prepare<[string], { kind: string }>("SELECT kind FROM devices WHERE id = ?")
+      .get(deviceId)?.kind;
   return {
+    hides(sourceId) {
+      if (deps.imageUnderstanding()) return false;
+      const id = trySourceId(sourceId);
+      const source = id ? getSource(deps.db, id) : null;
+      if (!source) return false;
+      for (const descriptors of deps.descriptors.allLastReported().values()) {
+        const described = descriptors.find((d) => d.id === source.type);
+        if (described) return !keepsPictureCopies(described, false);
+      }
+      const kind = source.deviceId ? deviceKind(source.deviceId) : undefined;
+      return kind === "ios" || kind === "android";
+    },
     async check(sourceId, deviceId) {
       if (!deviceId) return "not-declared";
       const id = trySourceId(sourceId);
       const source = id ? getSource(deps.db, id) : null;
       if (!source) return "not-declared";
-      const kind = deps.db
-        .prepare<[string], { kind: string }>("SELECT kind FROM devices WHERE id = ?")
-        .get(deviceId)?.kind;
+      const kind = deviceKind(deviceId);
       if (kind === "ios" || kind === "android") {
+        if (!deps.imageUnderstanding()) return "not-declared";
         return source.deviceId === deviceId || isSourceMember(deps.db, source.id, deviceId)
           ? "accepted"
           : "not-declared";
@@ -57,7 +83,9 @@ export function createDeclaredPreviewAdmission(deps: {
       if (kind !== "collector") return "not-declared";
       const descriptors = await deps.descriptors.descriptorsFor(deviceId);
       if (!descriptors) return "pending";
-      return descriptors.some((d) => d.id === source.type && d.documentPreviews === true)
+      return descriptors.some(
+        (d) => d.id === source.type && keepsPictureCopies(d, deps.imageUnderstanding()),
+      )
         ? "accepted"
         : "not-declared";
     },

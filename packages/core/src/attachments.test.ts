@@ -803,6 +803,11 @@ describe("buildMediaAttachmentDocument", () => {
     ]);
   });
 
+  test("with keepRoles a chat's participants stay participants", () => {
+    const doc = buildMediaAttachmentDocument(parent, "IMG_0001.HEIC", { ...meta, keepRoles: true });
+    expect(doc.metadata.people).toEqual([parent.metadata.people![0]]);
+  });
+
   test("whoever sent or wrote the message keeps that role, the rest are mentioned", () => {
     const people: DocumentInput["metadata"]["people"] = [
       { role: "sender", name: "Maya Reeves", emails: ["maya@example.com"] },

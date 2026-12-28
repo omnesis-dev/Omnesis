@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -28,13 +29,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.screenshots.DrawnPicture
+import dev.omnesis.android.ui.document.DocumentDetailViewModel.DocumentBundle
 import dev.omnesis.android.transport.dto.DocumentAttachment
+import dev.omnesis.android.transport.dto.DocumentCaption
+import dev.omnesis.android.transport.dto.DocumentDetail
 import dev.omnesis.android.transport.dto.DocumentPreview
 import dev.omnesis.android.transport.dto.DocumentSummary
+import dev.omnesis.android.ui.common.Loadable
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,6 +96,51 @@ class DocumentPicturesTest {
     fun without_a_gateway_nothing_is_shown() {
         compose.setContent { OmnesisTheme(darkTheme = false) { DocumentPictureThumbnail(DrawnPicture.HARBOUR.preview) } }
         assertEquals(0, shown("document.picture"))
+    }
+
+    @Test
+    fun where_no_document_shows_a_picture_a_row_has_its_icon_alone() {
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                PicturesFor(setOf("p1")) {
+                    Column {
+                        Row(Modifier.testTag("icon")) {
+                            DocumentRowPicture(DrawnPicture.HARBOUR.preview, ListRowPicture) { Box(Modifier.size(14.dp)) }
+                        }
+                        Row(Modifier.testTag("nothing")) { DocumentRowPicture(rowPicture("p1"), ListRowPicture) }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("icon").assertWidthIsEqualTo(14.dp).assertHeightIsEqualTo(14.dp)
+        compose.onNodeWithTag("nothing").assertWidthIsEqualTo(0.dp)
+        assertEquals(0, shown("document.rowPicture"))
+    }
+
+    /** A gateway serves a document's own picture to every client; only one with Image Understanding on has it shown. */
+    @Test
+    fun the_page_of_a_document_with_a_picture_shows_it_only_where_pictures_are_on() {
+        val document = DocumentDetail(
+            id = "board", providerId = "files", sourceId = "files:local", externalId = "7", title = "board.jpg", content = "Design. Build.", sourceCreatedAt = "2026-03-04T07:00:00Z",
+            preview = DrawnPicture.WHITEBOARD.preview, caption = DocumentCaption("Three boxes joined by arrows.", "studio/vision-2", "2026-03-04T08:00:00Z"),
+        )
+        var pictures by mutableStateOf<DocumentPictures?>(null)
+        compose.setContent {
+            CompositionLocalProvider(LocalDocumentPictures provides pictures) {
+                OmnesisTheme(darkTheme = false) {
+                    DocumentDetailContent(
+                        Loadable.Content(DocumentBundle(doc = document, people = emptyList(), attachments = emptyList())), onBack = {}, onRetry = {},
+                    )
+                }
+            }
+        }
+        assertTrue(compose.onAllNodesWithText("board.jpg").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(0, shown("document.picture.banner"))
+        assertEquals(0, shown("document.imageDescription"))
+        compose.runOnIdle { pictures = Pictures() }
+        compose.waitUntil(10_000) { shown("document.picture.banner") == 1 && shown("document.imageDescription") == 1 }
+        compose.runOnIdle { pictures = null }
+        compose.waitUntil(10_000) { shown("document.picture.banner") == 0 && shown("document.imageDescription") == 0 }
     }
 
     @Test

@@ -138,7 +138,7 @@ const received = (id: string) =>
 
 beforeAll(async () => {
   server = await startModels();
-  harness = new MultiCollectorHarness();
+  harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
   await harness.start();
   await json("/admin/config", "PATCH", {
     inference: { backends: { models: { type: "http", url: server.url } } },

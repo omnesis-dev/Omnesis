@@ -321,6 +321,7 @@ describe("a document", () => {
   });
 
   it("shows the pictures of the documents around it, and what a model wrote about its own", async () => {
+    library.imageUnderstanding = true;
     const preview = (id: string) => ({ url: `/documents/${id}/preview`, width: 300, height: 200 });
     const caption = { text: "Two people on a ridge.", model: "example-1", createdAt: "2026-03-01" };
     library.pictures({ s1: {}, l1: {} });
@@ -363,6 +364,34 @@ describe("a document", () => {
     ).toMatchObject([{ description: "Preview of Photo s1", maxHeight: 72 }]);
     expect(library.to("POST", "/documents/bulk")).toHaveLength(1);
   });
+
+  it.each([false, undefined])(
+    "shows the documents around it without pictures, without Image Understanding (%s)",
+    async (on) => {
+      library.imageUnderstanding = on;
+      const preview = { url: "/documents/s1/preview", width: 300, height: 200 };
+      library.on("GET", "/documents/doc-1/near-dupes", {
+        edges: [{ otherDocId: "s1", otherSourceId: SOURCE, jaccard: 1, preview }],
+      });
+      library.on("GET", "/documents/doc-1/trail", {
+        events: ["s1", "l2"].map((id) => ({
+          eventId: id,
+          kind: "document",
+          doc: { documentId: id, title: `Photo ${id}`, sourceId: SOURCE },
+        })),
+      });
+      library.pictures({ s1: {} });
+      const { ui } = await open();
+      const rows = ui.all().filter(({ name }) => name?.startsWith("document-connection-"));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.props.icon).not.toHaveProperty("asset", expect.stringContaining("/preview"));
+      await ui.act("document-connections-view", "select", "timeline");
+      expect(ui.text()).toContain("Photo s1");
+      expect(ui.all().filter(({ kind }) => kind === "image")).toEqual([]);
+      expect(library.to("POST", "/documents/bulk")).toEqual([]);
+      expect(library.to("GET", "/documents/s1/preview")).toEqual([]);
+    },
+  );
 
   it("builds the timeline when it is asked for, and again after a failure", async () => {
     library.on("GET", "/documents/doc-1/near-dupes", {

@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { SCOPE_READ, SCOPE_WRITE_ALL } from "@omnesis/types";
 import { setDocumentCaption } from "../../data/document-captions.js";
 import { createDevice } from "../../data/repositories/DeviceRepository.js";
@@ -16,6 +16,7 @@ import {
   prepareDocumentsForWrite,
   upsertDocuments,
 } from "../../data/repositories/DocumentRepository.js";
+import { setLabFlag } from "../../lab/store.js";
 import { createServer } from "../../server.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import type { DocumentInput, Scope } from "@omnesis/types";
@@ -34,6 +35,8 @@ let app: ReturnType<typeof createServer>;
 beforeEach(() => {
   path = join(tmpdir(), `omnesis-document-captions-${randomUUID()}.db`);
   db = createFreshTestDatabase(path);
+  vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+  setLabFlag(db, "imageUnderstanding", true);
   app = createServer(db, path);
   upsertDocuments(
     db,
@@ -62,6 +65,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   db.close();
   for (const suffix of ["", "-wal", "-shm"]) rmSync(path + suffix, { force: true });
 });
@@ -81,6 +85,16 @@ function get(route: string, scopes: readonly Scope[], body?: unknown) {
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
+
+test("nothing carries a description while Image Understanding is off", async () => {
+  setLabFlag(db, "imageUnderstanding", false);
+  const one = await get(`/documents/${id("kite")}`, [SCOPE_READ]);
+  const bulk = await get("/documents/bulk", [SCOPE_READ], { ids: [id("kite")] });
+  for (const response of [one, bulk]) {
+    expect(response.status).toBe(200);
+    expect(await response.text()).not.toMatch(/caption|red kite/);
+  }
+});
 
 test("a document carries its description, and one without has no such field", async () => {
   const kite = await (await get(`/documents/${id("kite")}`, [SCOPE_READ])).json();

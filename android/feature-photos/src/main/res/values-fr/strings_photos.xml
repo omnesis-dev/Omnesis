@@ -31,7 +31,6 @@
     <string name="photos_copies_wait_unreachable">Votre gateway est injoignable.</string>
     <string name="photos_copies_wait_not_kept">Votre gateway est réglé pour ne pas conserver de petites copies des photos.</string>
     <string name="photos_copies_older_on_wifi">Les photos plus anciennes sont envoyées en Wi-Fi.</string>
-    <string name="photos_how_it_works_without_copies">Les captures d’écran et les photos sont analysées sur ce téléphone, et le texte et les métadonnées extraits vont à votre gateway. Les originaux restent sur ce téléphone. Les noms de lieux peuvent utiliser le service de localisation du téléphone. La photothèque est traitée progressivement : captures d’écran, photos récentes, puis le reste.</string>
     <plurals name="photos_copies_sent">
         <item quantity="one">Petite copie envoyée depuis ce téléphone : %1$s sur %2$s</item>
         <item quantity="other">Petites copies envoyées depuis ce téléphone : %1$s sur %2$s</item>

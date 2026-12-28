@@ -56,7 +56,7 @@ struct TimelineDocumentPicture: View {
     CitationsDrawer(trailAnnotations: PreviewMocks.citedPhotoAnnotations, isOpen: .constant(true))
         .environment(\.documentPictures, PreviewMocks.citedPhotoPictures)
         .environment(\.documentPreviewSource, PreviewMocks.documentPreviewSource)
-        .environment(AppStore.preview())
+        .environment(AppStore.preview(statusSnapshot: PreviewMocks.statusSnapshotImageUnderstanding))
 }
 #endif
 #endif

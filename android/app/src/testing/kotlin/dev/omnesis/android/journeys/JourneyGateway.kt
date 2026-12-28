@@ -80,6 +80,12 @@ class JourneyGateway private constructor(
         }
     }
 
+    /** Switches Image Understanding in Omnesis Lab, which only an experimental gateway has. */
+    fun setImageUnderstanding(on: Boolean) {
+        val body = buildJsonObject { put("enabled", on) }.toString().toRequestBody(JSON)
+        request(Request.Builder().url("$url/admin/lab/imageUnderstanding").put(body))
+    }
+
     /** The documents the app's Photos source has on the gateway, by the photo's id in MediaStore. */
     fun photoDocuments(): Map<String, PhotoDocument> {
         val recent = request(Request.Builder().url("$url/sources/photos:local/recent?limit=100").get())["documents"]?.jsonArray

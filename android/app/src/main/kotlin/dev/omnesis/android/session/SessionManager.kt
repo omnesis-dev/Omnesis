@@ -770,9 +770,18 @@ class SessionManager @Inject constructor(
         val distribution = distributionSourceIntegration.buildSession(analytics, documents, socket::sendEvent)
         val appUsage = appUsageIntegration.buildCoordinator(analytics, documents, socket::sendEvent)
         val activitySegments = activitySegmentsIntegration.buildCoordinator(analytics, documents, socket::sendEvent)
-        val photos = photosIntegration.buildCoordinator(analytics, documents, admin, socket::sendEvent, pairing.deviceId) {
-            gateway.status().imageSearch.also { if (session?.gateway === gateway) _imageSearch.value = it }
-        }
+        val photos = photosIntegration.buildCoordinator(
+            analytics, documents, admin, socket::sendEvent, pairing.deviceId,
+            imageSearch = {
+                val status = gateway.status()
+                if (session?.gateway === gateway) {
+                    _lab.value = status.effectiveLabFlags
+                    _imageSearch.value = status.imageSearch
+                }
+                status.imageSearch.takeIf { status.effectiveLabFlags.imageUnderstanding }
+            },
+            imageUnderstanding = { lab.value.imageUnderstanding },
+        )
         // Answers a gateway "Sync now" from the dispatch itself, so a source
         // no feature takes on is refused rather than falsely acked. Wired
         // before `start()` — a command arriving on the first frame would

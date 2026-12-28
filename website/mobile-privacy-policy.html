@@ -196,10 +196,12 @@
               >Only the extracted text and metadata are sent to your gateway, unless you turn on
               “Find photos by what they show”.</strong
             >
-            That setting is off by default. While it is on, the app also sends your gateway a small
-            copy of each photo, at most 768 pixels on its longer side and without the location or
-            camera data embedded in the file. The original never leaves your device. You can turn
-            the setting off at any time and delete the copies from your gateway.
+            That setting exists only when the experimental Image Understanding feature has been
+            turned on for your gateway, and it is off by default. While it is on, the app also sends
+            your gateway a small copy of each photo, at most 768 pixels on its longer side and
+            without the location or camera data embedded in the file. The original never leaves your
+            device. You can turn the setting off at any time and delete the copies from your
+            gateway.
           </li>
           <li>
             <strong>Web pages you read in Safari</strong> (iOS and iPadOS) — once you turn on the
@@ -468,11 +470,12 @@
           configured OCR or speech services when selected. Those services may be remote depending on
           the gateway operator's configuration. Temporary uploads are discarded after processing.
           The original of a standalone image is always discarded after recognition, including when
-          it fails. The gateway keeps a small copy of the image, at most 768 pixels on its longer
-          side. If the gateway operator has chosen models for image search or image descriptions,
-          those models receive the small copy, and they may be remote. You can keep an original
-          document or audio file with the note. Documents can contain embedded pictures. Deleting
-          the note removes its attachments from the gateway.
+          it fails. If the experimental Image Understanding feature has been turned on for the
+          gateway, the gateway keeps a small copy of the image, at most 768 pixels on its longer
+          side. If the gateway operator has then chosen models for image search or image
+          descriptions, those models receive the small copy, and they may be remote. You can keep an
+          original document or audio file with the note. Documents can contain embedded pictures.
+          Deleting the note removes its attachments from the gateway.
         </p>
         <p>
           Link enrichment lets your gateway contact websites, including media and preview services.

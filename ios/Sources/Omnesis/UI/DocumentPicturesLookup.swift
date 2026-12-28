@@ -22,8 +22,8 @@ extension EnvironmentValues {
 /// Looks up the kept pictures of a list of documents and hands them to the rows
 /// below through the environment, one request for the whole list. Each document
 /// is asked about once; a lookup that failed is asked again when the list next
-/// changes or shows. The store is optional, as in the rows: without one the
-/// list keeps its icons.
+/// changes or shows. The store is optional, as in the rows: without one, or on a
+/// gateway without Image Understanding, the list keeps its icons.
 @available(iOS 17.0, *)
 private struct DocumentPicturesModifier: ViewModifier {
     @Environment(AppStore.self) private var store: AppStore?
@@ -36,13 +36,17 @@ private struct DocumentPicturesModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .environment(\.documentPictures, given.merging(found))
+            .environment(\.documentPictures, isOn ? given.merging(found) : DocumentPictures())
             // Not tied to the view's task: a list that grows while a lookup runs
             // must not cancel it, since those documents are already marked asked.
-            .onChange(of: documentIds, initial: true) {
-                wanted = documentIds
+            .onChange(of: isOn ? documentIds : [], initial: true) { _, ids in
+                wanted = ids
                 Task { await lookUp() }
             }
+    }
+
+    private var isOn: Bool {
+        store?.imageUnderstandingEnabled == true
     }
 
     private func lookUp() async {

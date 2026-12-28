@@ -148,9 +148,7 @@ struct DesktopSourcesView: View {
                 )).environment(store)
             }
         }
-        .sheet(item: $resyncing) { source in
-            DesktopSourceResyncSheet(source: source, name: name(source)) { choice in perform(.resync(choice), on: source) }
-        }
+        .asksToReadAgain($resyncing, name: name) { source, choice in perform(.resync(choice), on: source) }
         .confirmationDialog(
             "Stop collecting \(detaching.map { name($0.source) } ?? "this source") on \(detaching.map { computer($0.deviceId) } ?? "this computer")?",
             isPresented: Binding(get: { detaching != nil }, set: { if !$0 { detaching = nil } }),
@@ -347,7 +345,7 @@ struct DesktopSourcesView: View {
         let id = row.source.id
         if let action = runningAction[id] {
             switch running.phase(id) {
-            case .working: state = (.working, action.workingLabel)
+            case .working: state = (.working, action.workingLabel(imageUnderstanding: store.imageUnderstanding))
             case .done: state = (.ready, action.doneLabel)
             case .idle, .failed: break
             }
@@ -678,14 +676,13 @@ enum DesktopSourceAction: Equatable {
     }
 
     /// What the source's state says while the action runs.
-    var workingLabel: String {
+    func workingLabel(imageUnderstanding: Bool) -> String {
         switch self {
         case .sync: "Collecting…"
         case .pause: "Pausing…"
         case .resume: "Resuming…"
         case .remove: "Removing…"
-        case .resync(.everything(.fromScratch)): "Starting over…"
-        case .resync: "Starting…"
+        case .resync(let choice): choice.deletes || !imageUnderstanding ? "Starting over…" : "Starting…"
         case .join: "Adding computer…"
         case .detach: "Stopping…"
         }

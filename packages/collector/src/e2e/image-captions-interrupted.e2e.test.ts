@@ -72,7 +72,7 @@ async function killWhileDescribing(after: number): Promise<string[]> {
 
 beforeAll(async () => {
   vision = await startScriptedVision();
-  harness = new MultiCollectorHarness();
+  harness = new MultiCollectorHarness({ labFeatures: ["imageUnderstanding"] });
   await harness.start();
   library = new PictureLibrary(harness);
   await library.pair();

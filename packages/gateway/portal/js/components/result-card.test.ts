@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { parseHTML } from "linkedom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ResultCard } from "./result-card.js";
+import { resetImageUnderstanding, setImageUnderstanding } from "../lib/image-understanding.js";
 
 let host;
 beforeEach(() => {
@@ -15,7 +16,7 @@ beforeEach(() => {
   vi.stubGlobal("window", dom.window);
   host = dom.document.querySelector("main");
 });
-afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(() => render(null, host)); vi.unstubAllGlobals(); resetImageUnderstanding(); });
 
 it("presents the indexed snippet as a quote while retaining its result link and score", () => {
   render(h(ResultCard, { result: {
@@ -25,7 +26,7 @@ it("presents the indexed snippet as a quote while retaining its result link and 
   expect(host.querySelector("blockquote.result-snippet").textContent).toBe("<script>example</script> quoted evidence");
   expect(host.querySelector("script")).toBeNull();
   expect(host.querySelector(".result-card").getAttribute("href")).toBe("/portal/doc/doc-example");
-  expect(host.querySelector(".result-score")).toBeNull();
+  expect(host.querySelector(".result-score").textContent).toBe("70%");
 });
 
 it("retains the snippet length bound inside the quote", () => {
@@ -73,6 +74,7 @@ it("gives the thumbnail's column back to the text when the image fails to load",
 });
 
 it("marks a result its picture matched, and no other", () => {
+  setImageUnderstanding(true);
   const result = { documentId: "doc-example", sourceId: "example-photos:account", title: "Harbour at dusk", chunkText: "" };
   render(h(ResultCard, { result: { ...result, imageMatch: true } }), host);
   expect(host.querySelector(".image-match-badge").textContent).toBe("Matched by image");
@@ -80,13 +82,17 @@ it("marks a result its picture matched, and no other", () => {
   expect(host.querySelector(".image-match-badge")).toBeNull();
 });
 
-it("shows the score only with diagnostics", () => {
+it("shows the score only with diagnostics while Image Understanding is on", () => {
+  setImageUnderstanding(true);
   const result = { documentId: "doc-example", sourceId: "example-notes:account", title: "Trail map", score: 0.7 };
+  render(h(ResultCard, { result }), host);
+  expect(host.querySelector(".result-score")).toBeNull();
   render(h(ResultCard, { result, verbose: true }), host);
   expect(host.querySelector(".result-score").textContent).toBe("70%");
 });
 
-it("leaves out a snippet that only repeats the title", () => {
+it("leaves out a snippet that only repeats the title while Image Understanding is on", () => {
+  setImageUnderstanding(true);
   const snippet = (over) => {
     render(h(ResultCard, { result: { documentId: "doc-example", sourceId: "example-photos:account", documentType: "photo", title: "IMG_0042.HEIC", ...over } }), host);
     return host.querySelector(".result-snippet")?.textContent;
@@ -94,4 +100,14 @@ it("leaves out a snippet that only repeats the title", () => {
   expect(snippet({ chunkText: "Photo IMG_0042.HEIC" })).toBeUndefined();
   expect(snippet({ chunkText: "# IMG_0042.HEIC\n" })).toBeUndefined();
   expect(snippet({ chunkText: "Photo IMG_0042.HEIC in Lisbon" })).toBe("Photo IMG_0042.HEIC in Lisbon");
+});
+
+it.each([false, null])("keeps the plain card while Image Understanding is off (%s)", (enabled) => {
+  setImageUnderstanding(enabled);
+  const result = { documentId: "doc-example", sourceId: "example-photos:account", documentType: "photo", title: "IMG_0042.HEIC", score: 0.7, imageMatch: true, preview: { url: "/documents/doc-example/preview" } };
+  render(h(ResultCard, { result: { ...result, chunkText: "Photo IMG_0042.HEIC" } }), host);
+  expect(host.querySelector(".image-match-badge")).toBeNull();
+  expect(host.querySelector(".result-score").textContent).toBe("70%");
+  expect(host.querySelector(".result-snippet").textContent).toBe("Photo IMG_0042.HEIC");
+  expect(host.querySelector("img.result-thumb").getAttribute("class")).toBe("preview-thumb result-thumb");
 });

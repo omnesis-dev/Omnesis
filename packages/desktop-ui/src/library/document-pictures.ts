@@ -6,7 +6,7 @@ import { Model } from "../runtime/model.js";
 import { ui, type Children } from "../runtime/element.js";
 import { isAbort } from "./api.js";
 import { captionNote, pictureCaption, type PictureCaption } from "./picture-caption.js";
-import { Pictures, previewRef, type PreviewRef } from "./pictures.js";
+import { previewRef, RowPictures, type PreviewRef } from "./pictures.js";
 import type { App } from "../app/app.js";
 import type { Icon } from "../protocol/shapes.js";
 
@@ -26,12 +26,14 @@ const described = z.looseObject({
 /**
  * The small pictures of documents a page only names: what an answer cites, a watch found or an
  * assistant asked for arrives as an identifier and a title. A page says which documents it shows
- * with `load`, and draws each with `icon` or `draw`. One without a picture keeps its icon.
+ * with `load`, and draws each with `icon` or `draw`. One without a picture keeps its icon, and so
+ * does every one while Image Understanding is off.
  */
 export class DocumentPictures extends Model {
   readonly #app: App;
-  readonly #pictures: Pictures;
+  readonly #pictures: RowPictures;
   readonly #descriptions: boolean;
+  readonly #named = new Set<string>();
   readonly #asked = new Set<string>();
   readonly #previews = new Map<string, PreviewRef>();
   readonly #captions = new Map<string, PictureCaption>();
@@ -42,8 +44,9 @@ export class DocumentPictures extends Model {
     super();
     this.#app = app;
     this.#descriptions = descriptions;
-    this.#pictures = this.adopt(new Pictures(app));
+    this.#pictures = this.adopt(new RowPictures(app));
     this.own(() => this.#closed.abort());
+    this.own(app.library.followImageUnderstanding(() => void this.load([...this.#named])));
   }
 
   /**
@@ -51,6 +54,8 @@ export class DocumentPictures extends Model {
    * list that waits for it keeps its height while the pictures themselves arrive.
    */
   async load(documentIds: readonly string[]): Promise<void> {
+    for (const id of documentIds) this.#named.add(id);
+    if (!this.#app.library.imageUnderstanding) return;
     const fresh = [...new Set(documentIds)].filter((id) => !this.#asked.has(id));
     for (const id of fresh) this.#asked.add(id);
     const requests: Promise<void>[] = [];
@@ -67,6 +72,7 @@ export class DocumentPictures extends Model {
 
   /** The picture of a document below its title, with its description. */
   draw(documentId: string, title: string, maxHeight = 140): Children {
+    if (!this.#app.library.imageUnderstanding) return undefined;
     const preview = this.#previews.get(documentId);
     if (!preview || this.#pictures.failed(preview)) return undefined;
     return [

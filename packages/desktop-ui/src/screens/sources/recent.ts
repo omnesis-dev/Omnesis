@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { isAbort, pathPart, query } from "../../library/api.js";
-import { Pictures, previewRef } from "../../library/pictures.js";
+import { previewRef, RowPictures } from "../../library/pictures.js";
 import { Model } from "../../runtime/model.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
@@ -36,7 +36,7 @@ type RecentItem = z.infer<typeof recent>["documents"][number];
 export class RecentItems extends Model {
   readonly #app: App;
   readonly #sourceId: string;
-  readonly #pictures: Pictures;
+  readonly #pictures: RowPictures;
   #failed = false;
   #items: RecentItem[] | undefined;
   #all = false;
@@ -46,7 +46,7 @@ export class RecentItems extends Model {
     super();
     this.#app = app;
     this.#sourceId = sourceId;
-    this.#pictures = this.adopt(new Pictures(app));
+    this.#pictures = this.adopt(new RowPictures(app));
     this.every(REFRESH_MS, () => this.#read());
   }
 

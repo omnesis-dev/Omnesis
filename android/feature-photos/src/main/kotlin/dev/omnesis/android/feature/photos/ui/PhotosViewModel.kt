@@ -61,6 +61,8 @@ class PhotosViewModel @Inject constructor(
          */
         val membershipRefusal: String? = null,
         val membershipPending: String? = null,
+        /** The gateway's Image Understanding is on; off, nothing below is shown whatever this phone has stored. */
+        val imageUnderstanding: Boolean = false,
         /** Small copies of the photos are kept on the gateway, to find them by what they show. */
         val copiesEnabled: Boolean = false,
         /** The gateway's side of that; null when it takes no copies. */
@@ -80,10 +82,10 @@ class PhotosViewModel @Inject constructor(
         val onUnmeteredNetwork: Boolean = false,
     ) {
         /** The setting has something to say: the gateway takes small copies, or it is on already. */
-        val copiesOffered: Boolean get() = enabled && (imageSearch != null || copiesEnabled)
+        val copiesOffered: Boolean get() = imageUnderstanding && enabled && (imageSearch != null || copiesEnabled)
 
         /** Copies sent earlier can be deleted, or are about to be, with the setting off. */
-        val copiesLeftBehind: Boolean get() = !copiesEnabled && (copiesMayExist || copiesDeletionPending)
+        val copiesLeftBehind: Boolean get() = imageUnderstanding && !copiesEnabled && (copiesMayExist || copiesDeletionPending)
     }
 
     private val _state = MutableStateFlow(UiState(enabled = settings.photosEnabled).withCopies())
@@ -101,6 +103,9 @@ class PhotosViewModel @Inject constructor(
     }
 
     private fun observeImageSearch() {
+        viewModelScope.launch {
+            sessions.imageUnderstanding.collect { on -> _state.update { it.copy(imageUnderstanding = on) } }
+        }
         viewModelScope.launch {
             sessions.imageSearch.collect { status -> _state.update { it.copy(imageSearch = status) } }
         }

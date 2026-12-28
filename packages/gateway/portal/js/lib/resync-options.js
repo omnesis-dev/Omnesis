@@ -88,18 +88,20 @@ export function resyncOptions({ source, label, device = null, brainNote = false 
   const offered = offeredModes(source, device);
   const copy = {
     [RESYNC_IN_PLACE]: {
-      title: t("sources.resync.inPlaceTitle"),
+      title: "In place",
       body: device
-        ? t("sources.resync.inPlaceDeviceBody", { device: device.name, label })
-        : t("sources.resync.inPlaceBody", { label }),
+        ? `${device.name} reads ${label} again and updates what it already sent. Your records keep their place, anything you deleted stays deleted, and search keeps working meanwhile.`
+        : `Reads ${label} again and updates what is already here. Your records keep their place, anything you deleted stays deleted, and search keeps working meanwhile.`,
       note: null,
     },
     [RESYNC_FROM_SCRATCH]: {
-      title: t("sources.resync.scratchTitle"),
+      title: "From scratch",
       body: device
-        ? t("sources.resync.scratchDeviceBody", { device: device.name, label })
-        : t("sources.resync.scratchBody", { label }),
-      note: brainNote ? t("sources.resync.brainNote", { label }) : null,
+        ? `Deletes everything ${device.name} sent for ${label}, then imports it again from that device. What it sent is missing from search until it finishes, items you had deleted one by one come back, and what other devices sent stays.`
+        : `Deletes everything indexed from ${label}, then imports it again. Search for this source is empty until it finishes, and items you had deleted one by one come back.`,
+      note: brainNote
+        ? `What the Brain built from ${label} will point at records that no longer exist.`
+        : null,
     },
   };
   const modes = [RESYNC_IN_PLACE, RESYNC_FROM_SCRATCH]
@@ -107,9 +109,10 @@ export function resyncOptions({ source, label, device = null, brainNote = false 
     .map((id) => ({ id, ...copy[id] }));
   let footnote = Array.isArray(source?.resyncModes) ? null : t("sources.resync.unavailable");
   if (modes.length === 2) {
-    footnote = t("sources.resync.scratchClears");
+    footnote =
+      "In place never deletes, so it does not clear duplicate or stray records. From scratch is the tool for that.";
   } else if (modes.length === 1 && modes[0].id === RESYNC_IN_PLACE && device) {
-    footnote = t("sources.resync.wholeScratchClears");
+    footnote = `Nothing is deleted. To clear duplicate or stray records, resync the whole source from scratch.`;
   }
   const contents = offeredContents(source, device).map(({ content, narrow, note }) => ({
     id: content,

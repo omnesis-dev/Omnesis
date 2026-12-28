@@ -7,7 +7,7 @@ import {
   renderReadOnlyRetrievalPlaybook,
   renderTemporalRetrievalGuidance,
 } from "@omnesis/agent";
-import { CITATION_GROUNDING } from "./citation-grounding.js";
+import { citationGrounding } from "./citation-grounding.js";
 import {
   buildSystemPrompt,
   renderSourceRestrictedAnswerSection,
@@ -16,12 +16,22 @@ import {
 
 describe("buildSystemPrompt — showing a picture", () => {
   test("a picture is cited with a note and no quote, also when its document has no text", () => {
-    const rule = buildSystemPrompt({})
+    const rule = buildSystemPrompt({ imageUnderstanding: true })
       .split("\n")
       .find((line) => line.startsWith("- A picture you tell the user about"));
     expect(rule).toContain("with a `note` and no `quote`");
     expect(rule).toContain("little or no text");
-    expect(CITATION_GROUNDING).toContain("A picture offered as a possible match is the exception");
+    expect(citationGrounding(true)).toContain(
+      "A picture offered as a possible match is the exception",
+    );
+  });
+
+  test("without the experiment no surface's prompt mentions a picture match", () => {
+    for (const audience of ["interactive", "subagent"] as const)
+      expect(buildSystemPrompt({ audience })).not.toMatch(
+        /imagesOnly|a picture you|picture match/i,
+      );
+    expect(citationGrounding()).not.toMatch(/picture/i);
   });
 });
 

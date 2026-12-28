@@ -100,7 +100,12 @@ export interface ImageCaptionDeps {
   /** The document store, for reading. */
   db: Db;
   store: DocumentPreviewStore;
-  writeGate: Pick<WriteGate, "setDocumentCaption" | "hideReplacedCaptions">;
+  writeGate: Pick<
+    WriteGate,
+    "setDocumentCaption" | "hideReplacedCaptions" | "touchDocumentCaptions"
+  >;
+  /** Whether readers are given the descriptions; without it they always are. */
+  shown?: () => boolean;
   /** The `image-captioner` assignment as it stands, and the value it was set to. */
   resolveAssigned: () => ResolvedAssignment;
   assignmentValue: () => string | null;
@@ -375,6 +380,7 @@ export class ImageCaptionService {
     await this.sortNewPictures();
     if (!this.reconciled) await this.reconcile();
     while (this.state.markAgain(PAGE)) await this.step();
+    await this.followShown();
     const assigned = this.assigned();
     if (!assigned) {
       this.state.unassigned();
@@ -484,6 +490,22 @@ export class ImageCaptionService {
       await this.step();
     }
     this.reconciled = true;
+  }
+
+  /**
+   * Once readers are given the descriptions, or no longer are, have the index
+   * read them all again: it holds the words as they were given to it.
+   */
+  private async followShown(): Promise<void> {
+    const shown = this.deps.shown?.() ?? true;
+    if (this.state.indexedAsShown() === shown) return;
+    for (let after: string | null = ""; after !== null;) {
+      after = await this.deps.writeGate.touchDocumentCaptions(after, PAGE);
+      await this.step();
+    }
+    this.state.noteIndexedAsShown(shown);
+    // Switched meanwhile: the next pass starts over.
+    if ((this.deps.shown?.() ?? true) !== shown) this.wakeRequested = true;
   }
 
   /** Let other work run between two steps of a long list. */

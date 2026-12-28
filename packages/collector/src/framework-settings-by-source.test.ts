@@ -13,7 +13,12 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { frameworkSettingsFor, isDrivenByHost, serializeDescriptor } from "@omnesis/source-sdk";
+import {
+  frameworkSettingsFor,
+  isDrivenByHost,
+  keepsPictureCopies,
+  serializeDescriptor,
+} from "@omnesis/source-sdk";
 import { allDefinitions, extractDescriptors } from "./source-descriptors.js";
 
 const SCHEDULED = ["syncInterval", "maxAge"];
@@ -101,15 +106,21 @@ describe("Omnesis's settings for every source", () => {
   });
 
   test.each(descriptors.map((d) => [String(d.id), d] as const))("%s", (id, descriptor) => {
-    const offered = frameworkSettingsFor(serializeDescriptor(descriptor)).map((s) => s.name);
+    const names = (imageUnderstanding: boolean) =>
+      frameworkSettingsFor(serializeDescriptor(descriptor), imageUnderstanding).map((s) => s.name);
+    const offered = names(true);
     expect(offered).toEqual(EXPECTED[id]);
+    // Without the experiment, only a source that makes previews offers the choice.
+    expect(names(false)).toEqual(
+      offered.filter((name) => name !== "documentPreviews" || descriptor.documentPreviews === true),
+    );
     // Each one offered is one the source acts on: the interval only for a
     // source the collector schedules (the sync engine never arms a timer for
     // any other), attachment limits only for one that reads attachments,
     // previews only for one that makes them.
     expect(offered.includes("syncInterval")).toBe(isDrivenByHost(descriptor));
     expect(offered.includes("extractAttachments")).toBe(descriptor.readsAttachments === true);
-    expect(offered.includes("documentPreviews")).toBe(descriptor.documentPreviews === true);
+    expect(offered.includes("documentPreviews")).toBe(keepsPictureCopies(descriptor, true));
     expect(offered.includes("maxAge")).toBe(descriptor.maxAgeApplies !== false);
   });
 });

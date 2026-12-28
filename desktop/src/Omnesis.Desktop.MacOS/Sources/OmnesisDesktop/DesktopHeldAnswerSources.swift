@@ -27,7 +27,7 @@ struct DesktopHeldAnswerSources: View {
         let source = store.sourceIdentity(type: citation.sourceType)
         return HStack(alignment: .top, spacing: DesktopDesignTokens.Space.medium) {
             DesktopDocumentIcon(documentId: pictureId(citation), size: 20, pictureSize: 34) {
-                DesktopIdentityIcon(art: source.art, size: 20)
+                DesktopIdentityIcon(art: source.art, size: 20).accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(shown(citation.title) ?? "Untitled").font(DesktopDesignTokens.Typography.body.weight(.medium))

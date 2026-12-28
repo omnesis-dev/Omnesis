@@ -2013,15 +2013,6 @@
     <string name="older_pictures_one_go">Этот источник читается целиком за один раз, остановить это нельзя.</string>
     <string name="resync_read_again">Что прочитать заново</string>
     <string name="resync_everything">Всё</string>
-    <string name="resync_delete_confirm">Удалить и синхронизировать заново</string>
-    <string name="resync_in_place">На месте</string>
-    <string name="resync_from_scratch">С нуля</string>
-    <string name="resync_in_place_body">Заново читает %1$s и обновляет то, что уже есть. Записи остаются на месте, удалённое вами остаётся удалённым, а поиск тем временем продолжает работать.</string>
-    <string name="resync_from_scratch_body">Удаляет всё, что проиндексировано из %1$s, а затем импортирует заново. До завершения поиск по этому источнику пуст, а удалённые вами по одному элементы вернутся.</string>
-    <string name="resync_brain_note">То, что Brain построил на основе %1$s, будет ссылаться на записи, которых больше нет.</string>
-    <string name="resync_footnote">Режим «На месте» ничего не удаляет, поэтому не убирает повторяющиеся или лишние записи. Для этого есть режим «С нуля».</string>
-    <string name="resync_wipe_title">Синхронизировать этот источник заново?</string>
-    <string name="resync_wipe_body">Все документы этого источника будут удалены и получены заново с нуля. Для больших источников это может занять время.</string>
     <string name="content_pass_running">Проверено: %1$s, добавлено: %2$s</string>
     <string name="content_pass_stop">Остановить «%1$s» для %2$s</string>
     <string name="content_pass_again">Повторить «%1$s» для %2$s</string>

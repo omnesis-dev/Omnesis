@@ -17,32 +17,15 @@ struct LinkedDocumentRow: View {
     let facts: [String]
     /// How alike the two documents are, where that is why they are linked.
     var match: String?
+    /// Whether an icon or a picture stands before the title.
+    var showsIcon = true
 
     var body: some View {
         NavigationLink {
             DocumentDetailView(documentId: documentId ?? "", presetTitle: title)
         } label: {
-            HStack(spacing: 10) {
-                DocumentIcon(documentId: documentId, sourceId: sourceId ?? "", store: store, size: 20, pictureSize: 34)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title.flatMap { $0.isEmpty ? nil : $0 } ?? "(untitled)")
-                        .scaledFont(size: 13, weight: .medium)
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if !facts.isEmpty {
-                        Text(facts.joined(separator: " · "))
-                            .scaledFont(size: 10)
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-                Spacer()
-                if let match {
-                    Text(match).scaledFont(size: 11, weight: .semibold).foregroundStyle(Theme.accent)
-                }
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.textMuted)
+            Group {
+                if showsIcon { withIcon } else { withoutIcon }
             }
             .padding(.vertical, 8)
             .overlay(alignment: .bottom) {
@@ -52,6 +35,55 @@ struct LinkedDocumentRow: View {
         }
         .buttonStyle(.plain)
         .disabled(documentId == nil)
+    }
+
+    private var withIcon: some View {
+        HStack(spacing: 10) {
+            DocumentIcon(documentId: documentId, sourceId: sourceId ?? "", store: store, size: 20, pictureSize: 34)
+            VStack(alignment: .leading, spacing: 2) {
+                titleLine
+                factsLine
+            }
+            Spacer()
+            if let match {
+                Text(match).scaledFont(size: 11, weight: .semibold).foregroundStyle(Theme.accent)
+            }
+            chevron
+        }
+    }
+
+    private var withoutIcon: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                titleLine
+                Spacer()
+                chevron
+            }
+            factsLine
+        }
+    }
+
+    private var titleLine: some View {
+        Text(title.flatMap { $0.isEmpty ? nil : $0 } ?? "(untitled)")
+            .scaledFont(size: 13, weight: .medium)
+            .foregroundStyle(Theme.textPrimary)
+            .lineLimit(1)
+            .truncationMode(.middle)
+    }
+
+    @ViewBuilder
+    private var factsLine: some View {
+        if !facts.isEmpty {
+            Text(facts.joined(separator: " · "))
+                .scaledFont(size: 10)
+                .foregroundStyle(Theme.textMuted)
+        }
+    }
+
+    private var chevron: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Theme.textMuted)
     }
 }
 
@@ -63,7 +95,8 @@ extension LinkedDocumentRow {
             documentId: ref.targetDocId,
             sourceId: ref.targetSourceId,
             title: ref.targetTitle,
-            facts: [ref.targetSourceId.map { store.sourceDisplayName(forType: sourceTypeFromId($0)) }, kind].compactMap(\.self)
+            facts: [ref.targetSourceId.map { store.sourceDisplayName(forType: sourceTypeFromId($0)) }, kind].compactMap(\.self),
+            showsIcon: store.imageUnderstandingEnabled
         )
     }
 

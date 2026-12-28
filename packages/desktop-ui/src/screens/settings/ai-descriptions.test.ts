@@ -29,6 +29,7 @@ async function open(answer: object, assigned = true) {
     models: ["see"],
     modelRoles: { see: [ROLE] },
   });
+  tests.library.imageUnderstanding = true;
   tests.library
     .on(
       "GET",

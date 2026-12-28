@@ -15,6 +15,9 @@ vi.mock("../api.js", async (original) => ({ ...(await original<object>()), ...ap
 // @ts-expect-error — portal modules are plain JS.
 import { GraphTimelinePanel } from "./graph-card.js";
 
+// @ts-expect-error — portal modules are plain JS without sibling declarations.
+import { resetImageUnderstanding, setImageUnderstanding } from "../lib/image-understanding.js";
+
 const saved = { document: globalThis.document, window: globalThis.window };
 let host: HTMLElement;
 
@@ -22,10 +25,12 @@ beforeEach(() => {
   const dom = parseHTML("<html><body><main></main></body></html>");
   Object.assign(globalThis, { document: dom.document, window: dom.window });
   host = dom.document.querySelector("main") as unknown as HTMLElement;
+  setImageUnderstanding(true);
 });
 afterEach(() => {
   act(() => render(null, host));
   Object.assign(globalThis, saved);
+  resetImageUnderstanding();
 });
 
 test("linked and similar documents show the picture their row carries, and nothing is looked up", async () => {

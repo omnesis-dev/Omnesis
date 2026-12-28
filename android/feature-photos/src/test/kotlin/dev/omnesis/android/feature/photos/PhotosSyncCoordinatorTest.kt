@@ -15,8 +15,10 @@ import dev.omnesis.android.transport.dto.SourceRecord
 import dev.omnesis.android.transport.client.AdminClient
 import dev.omnesis.android.transport.client.AnalyticsClient
 import dev.omnesis.android.transport.client.DocumentsClient
+import dev.omnesis.android.transport.dto.ImageSearchStatus
 import dev.omnesis.android.transport.dto.OmnesisJson
 import dev.omnesis.android.transport.http.GatewayHttp
+import java.io.File
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
@@ -86,6 +88,7 @@ class PhotosSyncCoordinatorTest {
         accessGeneration: () -> Long = { 0L },
         analysisCalls: MutableList<AnalysisTier>? = null,
         now: Instant = fixedClock(),
+        copies: PhotoCopyUploader? = null,
         prepareSync: suspend () -> Unit = {},
     ): PhotosSyncCoordinator {
         val http = GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")
@@ -109,6 +112,7 @@ class PhotosSyncCoordinatorTest {
             livePass = livePass,
             clock = { now },
             prepareSync = prepareSync,
+            copies = copies,
         )
     }
 
@@ -191,20 +195,45 @@ class PhotosSyncCoordinatorTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
-    fun `a session start watches for new photos again only while Photos is on`() = runTest {
+    fun `a session start watches for new photos again only while Photos is on and small copies are offered`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val scheduler = context.getSystemService(JobScheduler::class.java)
         val settings = PhotosSettings(InMemoryKeyValueStore())
-        val c = coordinator(settings, prepareSync = { error("no gateway in this test") })
+        var status: ImageSearchStatus? = null
+        val c = coordinator(settings, copies = copies(settings) { status }, prepareSync = { error("no gateway in this test") })
+        fun start() {
+            PhotosIntegration(context, settings).launchInitialSync(c, this)
+            advanceUntilIdle()
+        }
 
-        PhotosIntegration(context, settings).launchInitialSync(c, this)
+        settings.photosEnabled = true
+        start()
+        assertNull(scheduler.getPendingJob(PhotosMediaObserverJobService.JOB_ID))
+
+        status = ImageSearchStatus("off")
+        settings.photosEnabled = false
+        start()
         assertNull(scheduler.getPendingJob(PhotosMediaObserverJobService.JOB_ID))
 
         settings.photosEnabled = true
-        PhotosIntegration(context, settings).launchInitialSync(c, this)
+        start()
         assertNotNull(scheduler.getPendingJob(PhotosMediaObserverJobService.JOB_ID))
-        advanceUntilIdle()
     }
+
+    private fun copies(settings: PhotosSettings, imageSearch: suspend () -> ImageSearchStatus?) = PhotoCopyUploader(
+        settings = settings,
+        ledger = PhotoCopyLedger(File(ApplicationProvider.getApplicationContext<Context>().cacheDir, "copies-test")),
+        library = { error("no copy is due in this test") },
+        encode = { error("no copy is due in this test") },
+        documents = DocumentsClient(GatewayHttp(OkHttpClient(), server.url("/").toString(), "tok")),
+        imageSearch = imageSearch,
+        imageUnderstanding = { true },
+        hasPermission = { true },
+        onUnmeteredNetwork = { true },
+        accessGeneration = { 0L },
+        deviceId = "this",
+        onWaitingForUnmetered = {},
+    )
 
     @Test
     fun `an unavailable full-library snapshot is skipped, not turned into a deletion`() = runTest {

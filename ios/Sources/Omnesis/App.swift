@@ -954,6 +954,10 @@ public final class AppStore {
         statusSnapshot?.watchesEnabled == true
     }
 
+    public var imageUnderstandingEnabled: Bool {
+        statusSnapshot?.imageUnderstandingEnabled == true
+    }
+
     /// Whether the paired gateway runs in developer mode (`OMNESIS_DEV_MODE`).
     /// Reveals the developer-annotation capture affordance (shake-to-annotate).
     /// Defaults to `false` until `/status` has been fetched, and for any gateway
@@ -1269,6 +1273,9 @@ public final class AppStore {
             await self?.runPhotosBackfillTask()
         }
         adminCoord.setOnError { [weak self] msg in self?.lastError = msg }
+        adminCoord.setOnStatusChanged { [weak self] status in
+            self?.applyImageUnderstanding(status)
+        }
         adminCoord.setOnPushAvailable { [weak self] in
             self?.requestNotificationDrain()
         }
@@ -2363,6 +2370,8 @@ public final class AppStore {
         #if canImport(Photos)
         guard photosEnabled else { return }
         await syncCoord.syncOne(sourceId: "photos:local")
+        // A launch into the background has not read the gateway's features yet.
+        if photoCopies.isOn { await adminCoord.refreshGatewayStats() }
         await photoCopies.resumeAndWait()
         let now = Date()
         let due = photosSettings.lastReconcileAt.map { now.timeIntervalSince($0) >= 24 * 60 * 60 } ?? true
