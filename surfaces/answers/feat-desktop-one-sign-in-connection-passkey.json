@@ -1,0 +1,9 @@
+{
+  "journeys": ["connection/passkey"],
+  "notNeeded": {
+    "ios": "Only the portal's approval page sends the approval inside the passkey proof itself. These apps approve through the ordinary decision, which carries the same acknowledgement of the collector, and their passkey confirmation covers whatever request it was asked for.",
+    "android": "Only the portal's approval page sends the approval inside the passkey proof itself. These apps approve through the ordinary decision, which carries the same acknowledgement of the collector, and their passkey confirmation covers whatever request it was asked for.",
+    "macos": "Only the portal's approval page sends the approval inside the passkey proof itself. These apps approve through the ordinary decision, which carries the same acknowledgement of the collector, and their passkey confirmation covers whatever request it was asked for.",
+    "linux-windows": "Only the portal's approval page sends the approval inside the passkey proof itself. These apps approve through the ordinary decision, which carries the same acknowledgement of the collector, and their passkey confirmation covers whatever request it was asked for."
+  }
+}
