@@ -152,6 +152,7 @@ final class DesktopDeviceLeavingTests: XCTestCase {
         ) { view in
             XCTAssertNotNil(try DesktopAccessibilityDriver.element("device-remove-data-stays", in: view))
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("What’s in your library stays", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.contains("Choose what happens", in: view), "There is nothing to choose")
         }
     }
 

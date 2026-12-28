@@ -214,7 +214,7 @@ final class DesktopOnboardingUXTests: XCTestCase {
 
     func testStoppingSaysWhatStopsWorkingAndHowItComesBack() {
         let home = DesktopGeneralSettingsView.stopExplanation(home: true)
-        for part in ["phone", "browser extension", "assistants", "Start Omnesis", "open Omnesis again"] {
+        for part in ["phone", "browser extension", "assistants", "until you start it or open Omnesis again"] {
             XCTAssertTrue(home.contains(part), "The confirmation names \(part)")
         }
         XCTAssertTrue(DesktopGeneralSettingsView.stopExplanation(home: false).contains("open Omnesis again"))

@@ -191,12 +191,13 @@ struct DesktopCollectingView: View {
             message: "Sign in again to go on collecting. Its sources and what they collected stay."
         ) {
             if store.accountProgress == nil {
-                stopButton
+                stopButton.fixedSize()
                 Button("Reconnect This Mac") {
                     guard !model.working else { return }
                     Task { await model.start(store: store, reconnect: true) }
                 }
                 .buttonStyle(DesktopButtonStyle(primary: true)).disabled(model.working || store.busy)
+                .fixedSize()
                 .accessibilityIdentifier("collecting-reconnect")
             }
         }

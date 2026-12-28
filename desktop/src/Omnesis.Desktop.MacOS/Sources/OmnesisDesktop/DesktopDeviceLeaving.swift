@@ -146,7 +146,7 @@ struct DesktopForgetDeviceView: View {
     var body: some View {
         DesktopPage(
             title: "Forget \(device.name)",
-            subtitle: "It leaves your devices for good. Choose what happens to what it collected.",
+            subtitle: "It leaves your devices for good." + (impact.offersDeletion ? " Choose what happens to what it collected." : ""),
             width: DesktopDesignTokens.Layout.formWidth
         ) {
             if let failure { DesktopInlineFailure(message: failure).accessibilityIdentifier("device-remove-failure") }
