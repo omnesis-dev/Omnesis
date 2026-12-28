@@ -193,7 +193,15 @@ export type ChatMessage =
   | { role: "assistant"; parts: ReadonlyArray<AssistantPart> };
 
 export type UserPart =
-  { kind: "text"; text: string } | { kind: "tool_result"; toolCallId: string; result: ToolResult };
+  | { kind: "text"; text: string }
+  | {
+      kind: "tool_result";
+      toolCallId: string;
+      result: ToolResult;
+      /** Internal history only. Reusing these citations requires a fresh read.
+       * This adds no evidence and never authorizes access. */
+      rereadCitations?: true;
+    };
 
 export type AssistantPart =
   | { kind: "text"; text: string }

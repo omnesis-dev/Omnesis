@@ -64,8 +64,17 @@ export function priorRecallIds(history: readonly ChatMessage[]): ReadonlySet<str
         pending.clear();
         continue;
       }
-      if (pending.take(part.toolCallId) !== "recall") continue;
+      const matched = pending.take(part.toolCallId);
+      if (!matched) continue;
       const { result } = part;
+      if (part.rereadCitations) {
+        if (result.kind === "annotate.recorded") ids.add(result.documentId);
+        if (result.kind === "annotate.batch")
+          for (const item of result.items) {
+            if (item.kind === "annotate.recorded") ids.add(item.documentId);
+          }
+      }
+      if (matched !== "recall") continue;
       if (result.kind === "search.results") {
         for (const hit of result.results) ids.add(hit.documentId);
       } else if (result.kind === "document.batch") {

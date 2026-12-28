@@ -629,6 +629,9 @@ export class AgentSession {
             ? await Promise.all([pending, opts.modelNote])
             : ([undefined, opts.modelNote] as const);
         signal.throwIfAborted();
+        // An opening need not include a recall tool call. Preserve the
+        // obligation to read again, even if the next turn has no Brain.
+        turn.offeredOriginals = this.speaksFor?.kind === "operator" && !!context?.sourcePassages;
         const read = () => {
           const systemPrompt = this.turnPrompt(text, context?.systemPromptSection);
           const modelNote = [note, context?.modelNote].filter(Boolean).join("\n\n");
@@ -1045,11 +1048,10 @@ export class AgentSession {
         };
         turn.pendingAssistantParts.push(part);
         turn.pendingToolUses.start(event.payload);
-        const argsSummary =
-          event.payload.argsSummary ?? truncate(JSON.stringify(event.payload.args), 200);
-        log.info(
-          `session ${this.sessionId} turn ${turn.messageId} → tool ${event.payload.tool}(${argsSummary})`,
-        );
+        // UI summaries and raw arguments can include private quotations.
+        // Only log a registered name, never an arbitrary model-supplied string.
+        const name = this.tools.find((tool) => tool.name === event.payload.tool)?.name;
+        log.info(`session ${this.sessionId} turn ${turn.messageId} → tool ${name ?? "unknown"}`);
         break;
       }
       case "agent.tool.result": {
@@ -1057,9 +1059,7 @@ export class AgentSession {
         // match a preceding tool_use would corrupt the history into a
         // shape Anthropic rejects on the next turn.
         if (!turn.pendingToolUses.take(event.payload.toolCallId)) {
-          log.warn(
-            `session ${this.sessionId} dropped orphan tool_result for ${event.payload.toolCallId}`,
-          );
+          log.warn(`session ${this.sessionId} turn ${turn.messageId} dropped orphan tool_result`);
           break;
         }
         // Crossing from assistant to user: the model has finished emitting
@@ -1071,6 +1071,11 @@ export class AgentSession {
           kind: "tool_result",
           toolCallId: event.payload.toolCallId,
           result: event.payload.result,
+          ...(turn.offeredOriginals &&
+          (event.payload.result.kind === "annotate.batch" ||
+            event.payload.result.kind === "annotate.recorded")
+            ? { rereadCitations: true as const }
+            : {}),
         });
 
         // Citation update: only annotate results contribute to the Citations
@@ -1279,6 +1284,7 @@ interface TurnState {
   pendingAssistantParts: AssistantPart[];
   pendingUserParts: UserPart[];
   pendingToolUses: PendingToolUses;
+  offeredOriginals?: boolean;
   /** New cited-doc refs added during this turn — keyed by refKey. */
   addedCitationsThisTurn: Map<string, DocRef>;
   /**
@@ -1411,10 +1417,6 @@ function extractCitationsFromResult(result: unknown): RecordedCitation[] {
 
 function refKey(ref: DocRef): string {
   return `${ref.sourceType}:${ref.sourceId}:${ref.documentId}`;
-}
-
-function truncate(s: string, n: number): string {
-  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
 }
 
 function defaultIdGen(): string {

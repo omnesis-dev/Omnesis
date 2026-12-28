@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { z } from "zod";
 
 import {
   InferenceUrlPolicyError,
+  LogLevel,
+  setLogLevel,
   type AgentEvent,
   type DocRef,
   type ToolResult,
@@ -46,6 +48,61 @@ function newSession(events: AgentEvent[]): {
 }
 
 describe("AgentSession", () => {
+  it.each(["summary", "raw arguments"])(
+    "keeps multiline citations in session events and out of INFO logs (%s)",
+    async (mode) => {
+      const ref = { documentId: "private-id", sourceType: "fixture", sourceId: "fixture:local" };
+      const quote = "# Private studio\nRoom seven";
+      const args = { annotations: [{ documentId: ref.documentId, quote, note: "Private note" }] };
+      const tool = createAnnotateManyTool({
+        port: { fetch: async () => ({ ref, document: { content: quote } }) },
+      });
+      const argsSummary = mode === "summary" ? tool.summarize!(args) : undefined;
+      if (mode === "summary") expect(argsSummary).toContain(quote);
+      const events: AgentEvent[] = [
+        {
+          type: "agent.tool.start",
+          payload: {
+            sessionId: "$SESSION",
+            messageId: "$MSG",
+            toolCallId: "cite",
+            tool: tool.name,
+            args,
+            argsSummary,
+          },
+        },
+        {
+          type: "agent.message.end",
+          payload: { sessionId: "$SESSION", messageId: "$MSG", stopReason: "end_turn" },
+        },
+      ];
+      const session = new AgentSession({
+        sessionId: "S",
+        backend: new ReplayBackend({ fixtures: [fx(events)] }),
+        tools: [tool],
+        systemPrompt: "test",
+      });
+      const captured: AgentEvent[] = [];
+      session.subscribe((event) => captured.push(event));
+      const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      setLogLevel(LogLevel.INFO);
+      try {
+        await session.send("cite").completion;
+        const log = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
+        expect(log).toContain("→ tool annotate_many");
+        expect(log).not.toMatch(/private-id|Private studio|Room seven|Private note/);
+        expect(captured.find((e) => e.type === "agent.tool.start")?.payload).toMatchObject({
+          args,
+          ...(argsSummary ? { argsSummary } : {}),
+        });
+        expect(captured.find((e) => e.type === "agent.citation")?.payload.quote).toBe(quote);
+      } finally {
+        setLogLevel(LogLevel.WARN);
+        stderr.mockRestore();
+      }
+    },
+  );
+
   it.each([{ kind: "operator" }, { kind: "integration", slug: "fixture" }, undefined] as const)(
     "prepares private passages for the actual turn without materializing them for a plain backend (%j)",
     async (caller) => {
@@ -1148,6 +1205,92 @@ describe("AgentSession", () => {
     expect(byId.d2!.entries[0]!.toolCallId).toBe("tc#1");
   });
 
+  it.each([true, false])(
+    "carries a fresh read obligation through resume only for a turn that supplied originals (%s)",
+    async (automatic) => {
+      const shared = { sessionId: "$SESSION", messageId: "$MSG", toolCallId: "cite" };
+      const ref = { documentId: "d", sourceId: "files", sourceType: "fixture" };
+      const quote = "Pick up at the east door.";
+      const events: AgentEvent[] = [
+        {
+          type: "agent.message.start",
+          payload: { sessionId: "$SESSION", messageId: "$MSG", role: "assistant" },
+        },
+        {
+          type: "agent.tool.start",
+          payload: {
+            ...shared,
+            tool: "annotate_many",
+            args: { annotations: [{ documentId: "d", quote }] },
+          },
+        },
+        {
+          type: "agent.tool.result",
+          payload: {
+            ...shared,
+            durationMs: 1,
+            result: {
+              kind: "annotate.batch",
+              items: [{ kind: "annotate.recorded", ref, documentId: "d", quote }],
+            },
+          },
+        },
+        {
+          type: "agent.message.end",
+          payload: { sessionId: "$SESSION", messageId: "$MSG", stopReason: "end_turn" },
+        },
+      ];
+      const session = new AgentSession({
+        sessionId: "old",
+        caller: { kind: "operator" },
+        backend: new ReplayBackend({ fixtures: [fx(events)] }),
+        tools: [],
+        systemPrompt: "test",
+      });
+      await session.send("Which door?", {
+        prepareContext: () =>
+          Promise.resolve({
+            sourcePassages: automatic
+              ? () => ({ section: "opening for this turn only", confirm: () => {} })
+              : undefined,
+          }),
+      }).completion;
+      const history = JSON.stringify(session.historySnapshot());
+      expect(history).not.toContain("opening for this turn only");
+      const tool = createAnnotateManyTool({
+        port: {
+          fetch: (id) =>
+            Promise.resolve({
+              ref,
+              document: { id, content: quote + " Correction, use the side door." },
+            }),
+        },
+      });
+      const resumed = new AgentSession({
+        sessionId: "next",
+        backend: new ReplayBackend({ fixtures: [fx([])] }),
+        systemPrompt: "test",
+        tools: [tool],
+        initialHistory: JSON.parse(history),
+      });
+      const guard = resumed.modelContextSnapshot().tools[0]!;
+      for (const text of [{ quote }, { note: "prior location" }]) {
+        const result = await guard.invoke(
+          { annotations: [{ documentId: "d", ...text }] },
+          { sessionId: "next", messageId: "again" },
+        );
+        expect(result).toMatchObject({
+          kind: "annotate.batch",
+          items: [
+            automatic
+              ? { kind: "error", code: "citation_read_required" }
+              : { kind: "annotate.recorded" },
+          ],
+        });
+      }
+    },
+  );
+
   it.each(["first", "last"])(
     "keeps colliding recall results on resume when recall finishes %s, then releases the provider id",
     async (order) => {
@@ -1235,7 +1378,15 @@ describe("AgentSession", () => {
         payload: { sessionId: "$SESSION", messageId: "$MSG", stopReason: "end_turn" },
       },
     ]);
-    await session.send("hi").completion;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await session.send("hi").completion;
+      const logged = String(warn.mock.calls);
+      expect(logged).toContain("dropped orphan tool_result");
+      expect(logged).not.toMatch(/tc_ghost|no preceding start/);
+    } finally {
+      warn.mockRestore();
+    }
     // The session must NOT have written a user/tool_result block; otherwise
     // the next turn would carry an orphan tool_result in the request body.
     for (const msg of session.historySnapshot()) {

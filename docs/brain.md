@@ -1252,6 +1252,10 @@ extend the deadline for choosing a highlight.
 Opening uses the same transport, permission and quote checks as repeat
 questions below. A matching repeat group takes precedence. Neither path
 grants a read of a neighbor, an attachment or a linked wiki page.
+When the host offers original text in a turn, its cited documents need a
+fresh read before reuse. The history stores that obligation alongside the
+citation result. It survives resume without saving an extra copy of the
+opening. A matching quote may still be present after a correction.
 
 ### Repeat questions in owner chat
 
