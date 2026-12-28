@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { type ChatBackend, type TurnInput } from "@omnesis/agent";
-import { AgentService } from "./service.js";
+import { AgentService, type AgentServiceDeps } from "./service.js";
 import { FsConversationStore } from "./conversation-store.js";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -56,7 +56,9 @@ function reply(ask = false): ChatBackend {
     },
   };
 }
-async function fixture() {
+async function fixture(
+  options: Partial<Pick<AgentServiceDeps, "labEnabled" | "systemPrompt">> = {},
+) {
   const directory = await mkdtemp(join(tmpdir(), "omnesis-realtime-controls-"));
   const store = new FsConversationStore(directory);
   const inputs: TurnInput[] = [];
@@ -76,6 +78,7 @@ async function fixture() {
     },
     systemPrompt: "Shared instructions",
     store,
+    ...options,
   });
   cleanups.push(async () => {
     await service.dispose();
@@ -116,6 +119,28 @@ it("defers durable queued text during voice and drains it exactly once after lea
   expect(voice.context.tools.some((tool) => tool.name === "ask_clarification")).toBe(true);
   await f.service.submitMessage("token:owner", voice.sessionId, queued);
   expect(f.inputs).toHaveLength(1);
+});
+
+it("holds queued text until an expired voice lease has its replacement Lab prompt", async () => {
+  const replacement = Promise.withResolvers<string>();
+  let brain = true;
+  const f = await fixture({
+    labEnabled: (id) => id === "brain" && brain,
+    systemPrompt: () => (brain ? "Initial instructions" : replacement.promise),
+  });
+  const voice = await f.service.openRealtimeSession("token:owner", {});
+  await f.service.submitMessage("token:owner", voice.sessionId, submission("after-expiry"));
+  brain = false;
+  const refresh = f.service.refreshLabFeatures();
+  expect(voice.expired.aborted).toBe(true);
+  await expect(
+    f.service.openRealtimeSession("token:owner", { conversationId: voice.sessionId }),
+  ).rejects.toMatchObject({ code: "session_busy" });
+  replacement.resolve("Replacement instructions");
+  await refresh;
+  await vi.waitFor(() => expect(f.inputs).toHaveLength(1));
+  expect(f.inputs[0]!.systemPrompt).toContain("Replacement instructions");
+  expect(f.inputs[0]!.systemPrompt).not.toContain("Initial instructions");
 });
 
 it("keeps queued submissions ordered across canonical voice cancellation and close", async () => {

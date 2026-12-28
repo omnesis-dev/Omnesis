@@ -3,9 +3,9 @@
 
 /** A second, independent development story. No background writer or reader key is needed. */
 export const zone = "America/St_Johns";
-export const studio = "example-notes:studio";
-export const building = "example-notes:building";
-export const teams = "example-events:crew";
+const studio = "example-notes:studio";
+const building = "example-notes:building";
+const teams = "example-events:crew";
 const personal = "example-events:personal";
 export const when = (stamp: string) => "2026-12-" + stamp + ":00-03:30";
 
@@ -183,12 +183,12 @@ export const pages = {
   stage: claim("p39", "Stage access", "Tilda chose russet for the raised stage map.", "poster"),
 };
 export type Task = keyof typeof commitments;
-export type Fact = keyof typeof pages;
+type Fact = keyof typeof pages;
 export type Booking = {
   [K in Doc]: (typeof documents)[K]["form"] extends "event" ? K : never;
 }[Doc];
 export type Item = Booking | Task | Fact;
-export type Probe = { id: string; question: string; exclude?: string[]; tasks?: false };
+type Probe = { id: string; question: string; exclude?: string[]; tasks?: false };
 export type Step = {
   at: string;
   put?: Doc[];

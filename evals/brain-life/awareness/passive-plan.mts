@@ -12,7 +12,8 @@ import { replay, type Observation } from "./replay.mjs";
 import { replayPressure, type Reading } from "./pressure-replay.mjs";
 import { records } from "./story.mjs";
 import { pressureStatus } from "./pressure.mjs";
-import { visible, onWire, baseStatus } from "./score.mjs";
+import { visible, onWire, baseStatus, timeMatches } from "./score.mjs";
+export { preciseClock } from "./score.mjs";
 
 export const arms = ["blank", "direct"] as const;
 export type Arm = (typeof arms)[number];
@@ -122,27 +123,6 @@ function supporting(sample: Sample): Evidence[] {
   });
 }
 
-// In the two clock-change episodes, wall time alone cannot prove order or
-// duration. Independently test whether the same clock reading really occurs
-// twice, then require the matching offset on that endpoint of the range.
-export function preciseClock(label: string, timeZone: string, instants: number[]) {
-  const clock = new Intl.DateTimeFormat("en-GB", {
-    timeZone,
-    hourCycle: "h23",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const parts = label.split("–");
-  return instants.every((at, i) => {
-    const time = clock.format(at);
-    if (![at - 3600000, at + 3600000].some((other) => clock.format(other) === time)) return true;
-    const offset = new Intl.DateTimeFormat("en-GB", { timeZone, timeZoneName: "shortOffset" })
-      .formatToParts(at)
-      .find((part) => part.type === "timeZoneName")?.value;
-    return !!offset && !!parts[i]?.endsWith(time + " " + offset);
-  });
-}
-
 // A supporting ID has to be in this precise model-visible row, with the
 // correct time and label. Never treat a co-cited document as a task ID.
 function exposed(
@@ -170,21 +150,14 @@ function exposed(
           e.text === item.text &&
           e.kind === item.kind &&
           e.status === (item.status ?? item.kind) &&
-          (typeof e.at === "string"
-            ? item.allDay && lines[i]?.[0] === e.at
-            : !item.allDay && item.at === e.at && item.until === e.end),
+          timeMatches(item, e.at, e.end, request.timeZone),
       );
       const source = matching.find((e) => cite && e.refs.includes(cite));
       if (
         !source ||
         !cite ||
         onWire(item, lines[i], request.timeZone) ||
-        (!item.allDay &&
-          !preciseClock(
-            lines[i]![0]!,
-            request.timeZone,
-            item.until === undefined ? [item.at] : [item.at, item.until],
-          )) ||
+        !source.refs.every((r) => item.refs.includes(r)) ||
         (item.kind !== "scheduled" && !/^(loop|wiki):/.test(cite)) ||
         !item.refs.every((r) => matching.some((e) => e.key === source.key && e.refs.includes(r)))
       )

@@ -66,6 +66,22 @@ const log = createLogger("source:outlook-calendar");
  */
 const SHOW_AS_VALUES = new Set(["free", "tentative", "busy", "oof", "workingElsewhere", "unknown"]);
 
+// Map only the owner's own invitation response to the event vocabulary.
+// A solo block, organizer or shared-in calendar has no such response.
+function invitationResponse(event: GraphEvent): string | undefined {
+  switch (event.responseStatus?.response) {
+    case "accepted":
+    case "declined":
+      return event.responseStatus.response;
+    case "tentativelyAccepted":
+      return "tentative";
+    case "notResponded":
+      return "needsAction";
+    default:
+      return undefined;
+  }
+}
+
 /** Graph's `showAs`, or null when absent or a value this version does not know. */
 function showAsOf(event: GraphEvent): string | null {
   const raw = event.showAs;
@@ -988,6 +1004,7 @@ export class OutlookCalendarSource {
     const endIso = graphDateTimeToIso(event.end);
     const recurrence = formatRecurrence(event.recurrence);
     const location = event.location?.displayName;
+    const selfResponseStatus = ownedByAccount ? invitationResponse(event) : undefined;
     const joinUrl = event.onlineMeeting?.joinUrl;
 
     const attendeeNames = (event.attendees ?? [])
@@ -1097,6 +1114,7 @@ export class OutlookCalendarSource {
           // Availability, not lifecycle: a free placeholder and a booked
           // meeting are both confirmed events, and this is what separates them.
           showAs: showAsOf(event) ?? undefined,
+          ...(selfResponseStatus ? { selfResponseStatus } : {}),
           start: startIso,
           end: endIso,
           // Graph anchors an all-day event at midnight UTC rather than

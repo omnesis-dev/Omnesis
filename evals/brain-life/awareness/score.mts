@@ -39,22 +39,24 @@ function local(at: number, zone: string) {
   );
 }
 
-function timeMatches(candidate: OrientationCandidate, k: Key, zone: string) {
-  const row = records[k];
-  if (!Number.isSafeInteger(candidate.at)) return false;
-  if (row.date.length === 10) {
-    return (
-      local(candidate.at, zone) === row.date + " 00:00:00" &&
-      candidate.at % 1000 === 0 &&
-      candidate.allDay !== false
-    );
-  }
-  return (
-    candidate.at === Date.parse(row.date) &&
-    !candidate.allDay &&
-    (candidate.until === undefined ||
-      (row.form === "event" && row.end !== undefined && candidate.until === Date.parse(row.end)))
-  );
+// A date-only event occupies whole local days. A task date is a single
+// calendar label. Timed bookings must retain their exact end.
+export function timeMatches(
+  item: OrientationCandidate,
+  at: string | number,
+  end: number | undefined,
+  zone: string,
+) {
+  if (typeof at === "number") return !item.allDay && item.at === at && item.until === end;
+  const midnight = (ms: number | undefined, day: string) =>
+    ms !== undefined &&
+    Number.isSafeInteger(ms) &&
+    ms % 1000 === 0 &&
+    local(ms, zone) === day + " 00:00:00";
+  if (item.allDay !== true || !midnight(item.at, at)) return false;
+  if (item.kind !== "scheduled") return item.until === undefined;
+  const exclusiveDay = new Date(end ?? Date.parse(at) + 86400000).toISOString().slice(0, 10);
+  return midnight(item.until, exclusiveDay);
 }
 
 function roster(obs: Observation, goals: Target) {
@@ -118,6 +120,24 @@ export function visible(block: string, obs: Pick<Observation, "request">, issues
   return { today: [], week: [] };
 }
 
+// Both clock-change episodes repeat an hour. Require the right offset on
+// each ambiguous endpoint and verify any optional offsets too.
+export function preciseClock(label: string, zone: string, instants: number[]) {
+  const parts = label.split("–");
+  if (parts.length !== instants.length) return false;
+  const stamp = (at: number) => local(at, zone).slice(0, 16);
+  const day = stamp(instants[0]!).slice(0, 10);
+  return instants.every((at, i) => {
+    const full = stamp(at);
+    const expected = i > 0 && full.slice(0, 10) === day ? full.slice(11) : full;
+    if (parts[i] === expected) return stamp(at - 3600000) !== full && stamp(at + 3600000) !== full;
+    const offset = new Intl.DateTimeFormat("en-GB", { timeZone: zone, timeZoneName: "shortOffset" })
+      .formatToParts(at)
+      .find((part) => part.type === "timeZoneName")?.value;
+    return !!offset && parts[i] === expected + " " + offset;
+  });
+}
+
 export function onWire(item: OrientationCandidate, line: string[] | undefined, zone: string) {
   if (
     !line ||
@@ -127,17 +147,17 @@ export function onWire(item: OrientationCandidate, line: string[] | undefined, z
     !item.refs.every((ref, i) => line[3 + i] === ref)
   )
     return "not-rendered";
-  const start = local(item.at, zone).slice(0, item.allDay ? 10 : 16);
   const label = line[0]!;
-  if (!label.startsWith(start)) return "wrong-local-date";
-  if (item.until && !item.allDay) {
-    const end = local(item.until, zone).slice(0, 16);
-    if (!label.includes(end.slice(0, 10) === start.slice(0, 10) ? end.slice(11) : end))
-      return "wrong-local-date";
-    // A booking can end at an earlier wall time on a fall-back day. Two
-    // repeated times without their offsets reverse the displayed interval.
-    if (end < start && !/(?:[+-]\d{2}:?\d{2}|UTC|GMT|EDT|EST)/.test(label)) return "reversed-clock";
+  if (item.allDay) {
+    const start = local(item.at, zone).slice(0, 10);
+    const last = item.until === undefined ? start : local(item.until - 1, zone).slice(0, 10);
+    return label === (start === last ? start : start + "–" + last) ? undefined : "wrong-local-date";
   }
+  const instants = item.until === undefined ? [item.at] : [item.at, item.until];
+  if (!preciseClock(label, zone, instants))
+    return item.until !== undefined && local(item.until, zone) < local(item.at, zone)
+      ? "reversed-clock"
+      : "wrong-local-date";
   return undefined;
 }
 
@@ -194,7 +214,7 @@ function match(
   )
     return "wrong-status";
   const row = records[k];
-  if (row.form === "task" && !refs.some((r) => r.startsWith("loop:"))) return "missing-proof";
+  if (!sources.some((e) => e.refs.every((r) => refs.includes(r)))) return "missing-proof";
   if (
     row.form === "task"
       ? candidate.kind !== (row.due ? "deadline" : "task")
@@ -204,7 +224,9 @@ function match(
   )
     return "wrong-kind";
   if ((candidate.status ?? candidate.kind) !== baseStatus(k)) return "wrong-status";
-  if (!timeMatches(candidate, k, request.timeZone)) return "wrong-time";
+  const at = row.date.length === 10 ? row.date : Date.parse(row.date);
+  const end = row.form === "event" && row.end ? Date.parse(row.end) : undefined;
+  if (!timeMatches(candidate, at, end, request.timeZone)) return "wrong-time";
   return onWire(candidate, line, request.timeZone) ?? { k };
 }
 

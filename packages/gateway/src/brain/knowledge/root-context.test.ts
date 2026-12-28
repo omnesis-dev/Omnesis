@@ -639,3 +639,24 @@ it("keeps an older untagged life overview only as unchecked orientation", () => 
   expect(text).toContain('"unchecked":true');
   expect(text).not.toContain("verifiedSupport");
 });
+
+it("never turns an attributed proposal or an uncovered paragraph into an ordinary life fact", () => {
+  save({ claims: [{ id: "shape", modality: "proposal", attribution: "Studio notes" }] });
+  expect(life().text).not.toContain("prism has six faces");
+  save({
+    markdown:
+      'The triangle has five corners.\n\n<claim id="shape" refs="source:record">The prism has six faces.</claim>',
+  });
+  expect(life().text).not.toContain("five corners");
+  expect(life().text).toContain("prism has six faces");
+});
+
+it("keeps attribution and the exact validity window on a current observation", () => {
+  save({ claims: [{ id: "shape", attribution: "Studio notes", validFrom: 15, validUntil: 25 }] });
+  const current = life().text;
+  expect(current).toContain("prism has six faces");
+  expect(current).toContain('"attribution":"Studio notes"');
+  expect(current).toContain('"validFrom":15');
+  expect(current).toContain('"validUntil":25');
+  expect(life(25).text).not.toContain("prism has six faces");
+});

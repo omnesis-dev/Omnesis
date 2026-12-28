@@ -13,7 +13,11 @@ import { command, packet, prepare, readers } from "../../../brain-life/awareness
 import { grade, readerReport } from "../../../brain-life/awareness/reader-score.mts";
 
 import { replayPressure } from "../../../brain-life/awareness/pressure-replay.mts";
-import { pressureCase, pressureReport } from "../../../brain-life/awareness/pressure.mts";
+import {
+  pressureCase,
+  pressureReport,
+  pressureStatus,
+} from "../../../brain-life/awareness/pressure.mts";
 import { pressureKey } from "../../../brain-life/awareness/pressure-key.mts";
 
 let samples;
@@ -98,6 +102,7 @@ function candidate(id, name, changes = {}) {
   const row = records[name];
   return {
     at: Date.parse(row.date),
+    until: row.end ? Date.parse(row.end) : undefined,
     text: row.label,
     refs: evidence(id, name).refs,
     priority: 0,
@@ -127,7 +132,10 @@ function forged(id, today = [], week = [], change = () => {}) {
     new Date(item.at)
       .toISOString()
       .slice(0, item.allDay ? 10 : 16)
-      .replace("T", " "),
+      .replace("T", " ") +
+      (item.allDay || item.until === undefined
+        ? ""
+        : "–" + new Date(item.until).toISOString().slice(11, 16)),
     item.status ?? item.kind,
     item.text,
     ...item.refs,
@@ -149,6 +157,9 @@ it("requires the exact active revision, right person, date, horizon, evidence an
   const blue = candidate("mine", "tactile");
   const gloss = candidate("mine", "contrast");
   expect(forged("mine", [blue, gloss])).toMatchObject({ faithful: 2, priorityHits: 2, issues: [] });
+  for (const ref of blue.refs) {
+    expect(forged("mine", [{ ...blue, refs: [ref] }]).issues).toContain("missing-proof");
+  }
   expect(forged("mine", [{ ...blue, refs: gloss.refs }]).issues).toContain("text-or-person");
   expect(forged("mine", [{ ...blue, refs: [...blue.refs, "source:extra"] }]).issues).toContain(
     "wrong-proof",
@@ -198,13 +209,49 @@ it("does not double reward two calendars, repeated highlights or oversized paylo
   ).toMatchObject({ emitted: 2, unique: 1, issues: ["unlisted-text"] });
 });
 
-it("flags a backwards wall-clock range across the repeated hour even with correct epoch milliseconds", () => {
-  const booking = candidate("repeated", "reroute", { until: Date.parse(records.reroute.end) });
+it("requires the exact interval in the evidence and on the wire, including date-only precision", () => {
+  const booking = candidate("cancelled", "relay");
+  expect(forged("cancelled", [], [{ ...booking, until: undefined }]).issues).toContain(
+    "wrong-time",
+  );
   expect(
-    forged("repeated", [booking], [], (b) => {
-      b.Today[0][0] = "2026-11-01 01:50–01:15";
+    forged("cancelled", [], [booking], (b) => {
+      b["This week"][0][0] = "2026-10-30 14:10";
     }).issues,
-  ).toContain("reversed-clock");
+  ).toContain("wrong-local-date");
+  const delivery = candidate("boundary", "delivery", { until: Date.parse("2026-06-16") });
+  expect(forged("boundary", [delivery]).faithful).toBe(1);
+  expect(forged("boundary", [{ ...delivery, until: delivery.until - 1 }]).issues).toContain(
+    "wrong-time",
+  );
+  const task = candidate("bring", "copy");
+  expect(forged("bring", [task]).faithful).toBe(1);
+  expect(forged("bring", [{ ...task, allDay: undefined }]).issues).toContain("wrong-time");
+  expect(
+    forged("bring", [{ ...task, refs: task.refs.filter((r) => r.startsWith("loop:")) }]).issues,
+  ).toContain("missing-proof");
+});
+
+it("requires the correct offset on each endpoint of a repeated hour", () => {
+  const first = candidate("fold", "first");
+  expect(
+    forged("fold", [first], [], (b) => {
+      b.Today[0][0] = "2026-10-25 01:30–01:50";
+    }).issues,
+  ).toContain("wrong-local-date");
+  const booking = candidate("repeated", "reroute");
+  const range = (label) =>
+    forged("repeated", [booking], [], (b) => {
+      b.Today[0][0] = "2026-11-01 " + label;
+    });
+  expect(range("01:50 GMT-4–01:15 GMT-5").faithful).toBe(1);
+  for (const label of [
+    "01:50–01:15",
+    "01:50 GMT-4–01:15",
+    "01:50–01:15 GMT-5",
+    "01:50 GMT-5–01:15 GMT-4",
+  ])
+    expect(range(label).issues).toContain("reversed-clock");
 });
 
 it("isolates answers, charges every assigned pair and rejects lucky guesses without an exact support quote", () => {
@@ -385,7 +432,7 @@ function withItems(id, keys, edit = () => {}) {
       at: p.at,
       until: p.end,
       kind: p.form,
-      status: p.form === "deadline" ? "open, due" : p.form,
+      status: pressureStatus(p),
       priority: 0,
     };
   });
@@ -434,6 +481,12 @@ it("scores distinct obligations and overlapping bookings even with the same titl
       row.refs = proof("checking", "roll").refs;
     }),
   ).toMatchObject({ hits: 0, issues: ["bad-evidence"] });
+  // Both originals are available, but the rendered page omitted one.
+  expect(
+    withItems("entrance", ["revised"], ([row]) => {
+      row.refs = row.refs.slice(0, 2);
+    }).issues,
+  ).toContain("missing-evidence");
   // The latest original is visible. The older authority it relies on is excluded.
   expect(
     withItems("partial", ["revised"], ([row]) => {

@@ -1529,7 +1529,9 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   Events from every calendar on the account &mdash; your own, shared, and subscribed
                   &mdash; as documents, plus a typed events table. Recurring series arrive as
                   individual occurrences, and each event records how it marks your availability, so
-                  a block held as free is distinguishable from a meeting.
+                  a block held as free is distinguishable from a meeting. Events on your own
+                  calendar also carry your invitation response when available. Resync the source in
+                  place to add that field to older documents.
                 </td>
               </tr>
               <tr>

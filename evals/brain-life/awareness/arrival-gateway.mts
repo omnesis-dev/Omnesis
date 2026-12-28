@@ -20,7 +20,7 @@ import { citation, evidence, receipts } from "./arrival-proof.mjs";
 
 export const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const count = z.number().int().nonnegative();
-export const arm = z.enum(["blank", "direct"]);
+const arm = z.enum(["blank", "direct"]);
 export const issuedAction = z.enum([
   "answer",
   "fetch_many",
@@ -53,6 +53,7 @@ export const usage = z.strictObject({
   ms: count,
 });
 export const LIMIT = 4;
+export const exposure = z.enum(["ready", "missing-overview", "missing-highlights", "mismatch"]);
 export type Job = {
   question: string;
   arm: z.infer<typeof arm>;
@@ -65,6 +66,7 @@ export type Driver = {
   guard?: Guard;
   stop: AbortSignal;
   run: RunModel;
+  observe: (state: z.infer<typeof exposure>) => void;
   issue: (action: string) => void;
   begin: (number: number, info: z.infer<typeof round>) => void;
   finish: (number: number, meter: z.infer<typeof usage>) => void;
@@ -79,6 +81,32 @@ const instructions = [
 ].join("\n");
 
 type View = Pick<ReturnType<typeof captureOwnerOrientation>, "overview" | "text">;
+// Measure the actual first owner prompt before either arm replaces its
+// highlights. An omitted section must survive even an unbilled restart.
+export function observeOpening<T>(
+  system: string,
+  direct: View,
+  observe: Driver["observe"],
+  prepare: () => T,
+): T {
+  let state: z.infer<typeof exposure> = "mismatch";
+  try {
+    if (!direct.overview || !system.includes(direct.overview)) {
+      state = "missing-overview";
+      throw Error(state);
+    }
+    if (direct.text === direct.overview || !system.includes(direct.text)) {
+      state = "missing-highlights";
+      throw Error(state);
+    }
+    const result = prepare();
+    state = "ready";
+    return result;
+  } finally {
+    observe(state);
+  }
+}
+
 // Neither the question nor page hints are blanked. Swap a single byte-exact
 // interval in the actual owner prompt, after checking it against the same DB.
 export function materialize(
@@ -208,11 +236,16 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
     const measured: RunModel = async (system, input, signal, schema) => {
       number++;
       phase("context");
-      const prompt = materialize(system, state.direct, state.blank, job.arm, number);
-      const history = messages.parse(JSON.parse(input));
-      const shape = hash([prompt.shape, history[0], schema]);
-      if (number === 1 && job.expectedShape && job.expectedShape !== shape)
-        throw Error("Unpaired conversation prompt");
+      const prepare = () => {
+        const prompt = materialize(system, state.direct, state.blank, job.arm, number);
+        const history = messages.parse(JSON.parse(input));
+        const shape = hash([prompt.shape, history[0], schema]);
+        if (number === 1 && job.expectedShape && job.expectedShape !== shape)
+          throw Error("Unpaired conversation prompt");
+        return { prompt, history, shape };
+      };
+      const { prompt, history, shape } =
+        number === 1 ? observeOpening(system, state.direct, driver.observe, prepare) : prepare();
       if (number > 1) {
         const last = history.at(-1);
         if (last?.role !== "tool" || !last.content) throw Error("Missing delivered result");

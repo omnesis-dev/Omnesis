@@ -318,6 +318,12 @@ export function withCallerResolver(
   return deps;
 }
 
+// Cookies have no device identity of their own. Their original credential
+// still determines which audience an answer or conversation speaks for.
+function credentialDevice(auth: AuthContext) {
+  return auth.authMethod === "portal-session" ? auth.credentialDeviceId : auth.deviceId;
+}
+
 /**
  * Who owns a `/answer` request, what it may be answered from, and the device
  * authority its release is checked against.
@@ -347,7 +353,7 @@ function answerCaller(
 } {
   const tokenId = auth.tokenId;
   if (!tokenId) throw new BadRequestError("missing token id");
-  const deviceId = auth.authMethod === "portal-session" ? auth.credentialDeviceId : auth.deviceId;
+  const deviceId = credentialDevice(auth);
   if (!deviceId) return { ownerId: tokenAnswerOwnerId(tokenId) };
   if (!deps.deviceAnswerScope) {
     throw new ServiceUnavailableError("device answer access is not configured on this gateway");
@@ -426,8 +432,8 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
    * Which audience a session speaks for.
    *
    * A request arriving on a device that declares itself an agent integration is
-   * that integration; everything else — a portal cookie, a phone, an admin
-   * token minted for the operator's own use — is the operator. The declaration
+   * that integration, including via a portal cookie. A phone or an admin
+   * token minted for the operator's own use speaks for the operator. The declaration
    * is the device's own capability rather than anything the request asserts, so
    * a caller cannot name itself into a different audience.
    *
@@ -438,14 +444,14 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
    * enforce was unreachable in production. So a missing resolver is not a quiet
    * fallback to the widest audience — it fails closed to nobody and says so.
    */
-  const toolCallerOf = (c: { get: (k: "auth") => { deviceId: string | null } }): ToolCaller => {
+  const toolCallerOf = (c: { get: (k: "auth") => AuthContext }): ToolCaller => {
     if (!deps.harnessOf) {
       log.error(
         "agent routes mounted without a caller resolver — every caller speaks for nobody until the gateway supplies one (see withCallerResolver)",
       );
       return UNATTRIBUTED_CALLER;
     }
-    const deviceId = c.get("auth").deviceId;
+    const deviceId = credentialDevice(c.get("auth"));
     const harness = deviceId ? (deps.harnessOf(deviceId) ?? null) : null;
     return harness !== null ? { kind: "integration", slug: harness } : { kind: "operator" };
   };

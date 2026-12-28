@@ -1168,8 +1168,8 @@ reads enabled, the agent gets the life overview, a short directory of other
 recent pages, and two highlights lists when there is evidence to display.
 Use the overview to recognize people and subjects before searching. The
 directory avoids repeating linked titles and fits in 1,800 characters.
-An older untagged overview is marked unchecked. A stale or oversized
-overview falls back to whole, independently supported observations under
+An older untagged overview is marked unchecked. A stale, qualified, partially
+tagged or oversized overview falls back to whole, independently supported observations under
 their page and heading, or just the route to the root. No prompt text
 confers permission to cite a source.
 
@@ -1199,6 +1199,11 @@ controls any further internal requests. Background work, integrations and
 unattended openings do not receive the two lists. Turning off the Brain
 leaves retained pages readable without new highlights. The morning brief
 has a separate delivery schedule and history.
+
+A live speech provider may bind its tool list at call setup. Changing the
+Brain, Tasks or Watches setting then expires that call. Start another
+call to use the new list. Queued text waits for the refreshed tools and
+prompt. Text conversations use the new settings on the following turn.
 
 ### Maintaining the life overview
 

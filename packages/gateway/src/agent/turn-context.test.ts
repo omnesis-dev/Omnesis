@@ -392,6 +392,41 @@ it("injects the overview for spoken turns only, with the standing clock on openi
   }
 });
 
+it.each([true, false])(
+  "expires a live voice manifest when Brain changes and reopens with matching recall and orientation (initially %s)",
+  async (enabled) => {
+    const { reads, state } = orientationFixture();
+    state.brain = enabled;
+    const { service, backend, inputs } = fixture(
+      reads,
+      true,
+      () => state.brain,
+      () => state.tasks,
+      true,
+    );
+    const voice = await service.openRealtimeSession(client, {});
+    expect(voice.context.tools.some((tool) => tool.name === "knowledge_recall")).toBe(enabled);
+    await service.refreshLabFeatures();
+    expect(voice.expired.aborted).toBe(false);
+    state.brain = !enabled;
+    await service.refreshLabFeatures();
+    expect(voice.expired.aborted).toBe(true);
+    await expect(voice.run("late", backend, new AbortController().signal)).rejects.toMatchObject({
+      code: "session_busy",
+    });
+    const fresh = await service.openRealtimeSession(client, { conversationId: voice.sessionId });
+    try {
+      expect(fresh.context.tools.some((tool) => tool.name === "knowledge_recall")).toBe(!enabled);
+      expect(fresh.context.systemPrompt.includes("knowledge_recall")).toBe(!enabled);
+      await fresh.run("new question", backend, new AbortController().signal);
+      expect(inputs).toHaveLength(1);
+      expect(inputs[0]!.systemPrompt.includes("private orientation new question")).toBe(!enabled);
+    } finally {
+      await fresh.close();
+    }
+  },
+);
+
 it("keeps the owner recall prompt and registry together across refresh, profile swap and voice attachment", async () => {
   let enabled = true;
   const { service, open, send, inputs } = fixture(
@@ -677,6 +712,29 @@ it("checks the privacy generation when the model consumes context after a separa
     userMessage: "question\n\nseparate note",
     modelNote: "separate note",
   });
+});
+
+it("cancels the standing profile read if the voice tool manifest expires during setup", async () => {
+  let brain = false;
+  const started = Promise.withResolvers<AbortSignal>();
+  const profile = Promise.withResolvers<string>();
+  const { service } = fixture(
+    {
+      profileSection: (_, signal) => {
+        started.resolve(signal);
+        return profile.promise;
+      },
+    },
+    true,
+    () => brain,
+  );
+  const opening = service.openRealtimeSession(client, {});
+  const signal = await started.promise;
+  brain = true;
+  await service.refreshLabFeatures();
+  await expect(opening).rejects.toMatchObject({ code: "session_expired" });
+  expect(signal.aborted).toBe(true);
+  profile.resolve("late profile");
 });
 
 it("opens voice without the standing profile if the underlying evidence is erased during setup", async () => {

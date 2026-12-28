@@ -99,15 +99,38 @@ function populate(db: Db, id: string) {
     });
     guides.set(page.id, page.guide);
   }
-  const markdown = overview
-    .map((line) =>
-      line.replace(/^\[\[(w\d+)\]\]$/, (_, node: string) => {
-        const ref = "wiki:" + node + "#claim:route";
-        if (!guides.has(node)) throw Error("Missing overview link");
-        versions[ref] = 1;
-        return '<claim id="' + node + '" refs="' + ref + '">' + guides.get(node) + "</claim>";
-      }),
-    )
+  // Source the standing narrative as well as the seven page pointers.
+  // Keep the same non-question-specific biography in every world.
+  const paragraphs = overview
+    .join("\n\n")
+    .split(/(\[\[w\d+\]\])/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const biography = writeSource(
+    db,
+    {
+      form: "page",
+      source: "example-notes:cooperative",
+      id: "survey",
+      date: at("10:00", 3),
+      title: "Programme handbook",
+      label: paragraphs.filter((p) => !p.startsWith("[[")).join("\n\n"),
+    },
+    Date.parse(at("10:15", 3)),
+  );
+  const original = "source:" + biography.id;
+  const version = readKnowledgeSourceRevision(db, biography.id);
+  if (!version) throw Error("Missing handbook");
+  versions[original] = version;
+  const markdown = paragraphs
+    .map((line, i) => {
+      const node = /^\[\[(w\d+)\]\]$/.exec(line)?.[1];
+      if (!node) return '<claim id="s' + i + '" refs="' + original + '">' + line + "</claim>";
+      const ref = "wiki:" + node + "#claim:route";
+      if (!guides.has(node)) throw Error("Missing overview link");
+      versions[ref] = 1;
+      return '<claim id="' + node + '" refs="' + ref + '">' + guides.get(node) + "</claim>";
+    })
     .join("\n\n");
   if (markdown.length < 7200 || markdown.length > 8000)
     throw Error("Expected a full life overview");
@@ -188,7 +211,7 @@ export function inventory(db: Db) {
   const { events, pages } = history("s1a");
   if (
     views.size !== pages.length + 1 ||
-    originals.size !== events.length + 2 * pages.length ||
+    originals.size !== 1 + events.length + 2 * pages.length ||
     new Set(library.map((l) => l.key)).size !== rows.length
   )
     throw Error("Unexpected arrival inventory");

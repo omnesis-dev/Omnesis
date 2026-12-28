@@ -251,3 +251,33 @@ it("unwinds the snapshot on cancellation without returning a partial result", ()
   expect(db.inTransaction).toBe(false);
   expect(read()).toHaveLength(1);
 });
+
+it("keeps a later day visible when a busy day fills the front or back of the week", () => {
+  for (let i = 0; i < 32; i++) {
+    put("Early crowd " + i, { scheduledAt: "2026-03-03T09:00:00Z" });
+    put("Late crowd " + i, { scheduledAt: "2026-03-07T09:00:00Z" });
+  }
+  put("Check kiln", { dueAt: "2026-03-05T11:00:00Z" });
+  for (const today of ["2026-03-02", "2026-03-08"]) {
+    const rows = read(week("America/New_York", today));
+    expect(rows.filter((row) => row.text === "Check kiln")).toHaveLength(1);
+    expect(rows.length).toBeLessThanOrEqual(120);
+  }
+});
+
+it("honors a changed RSVP and cancellation on an otherwise active document projection", () => {
+  const slot = { documentType: "event", scheduledAt: "2026-03-08T15:30:00Z" };
+  for (const [response, expected] of [
+    ["accepted", "scheduled"],
+    ["needsAction", "invitation"],
+    ["tentative", "tentative"],
+    ["declined", undefined],
+  ] as const) {
+    put("Trial", { ...slot, extra: { selfResponseStatus: response } });
+    expect(read()[0]?.status).toBe(expected);
+  }
+  put("Trial", { ...slot, extra: { status: "tentative" } });
+  expect(read()[0]?.status).toBe("tentative");
+  put("Trial", { ...slot, extra: { status: "cancelled" } });
+  expect(read()).toEqual([]);
+});

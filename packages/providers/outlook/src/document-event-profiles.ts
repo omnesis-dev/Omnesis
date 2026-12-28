@@ -65,11 +65,11 @@ export const outlookEmailDocumentEventProfile: DocumentEventProfile = {
 };
 
 /**
- * The Outlook Calendar output revision. Every stored event already carries
+ * Revision 3 adds the owner’s invitation response. Every stored event already carries
  * the id of its calendar, so the calendar filter reads records of any
  * revision.
  */
-export const OUTLOOK_CALENDAR_OUTPUT_REVISION = 2;
+export const OUTLOOK_CALENDAR_OUTPUT_REVISION = 3;
 
 /** Profile path of the calendar an Outlook event belongs to. */
 export const OUTLOOK_CALENDAR_FIELD = "extra.calendarId";
@@ -86,6 +86,13 @@ export const outlookCalendarDocumentEventProfile: DocumentEventProfile = {
       description:
         "The event's lifecycle state. A cancelled event is retracted from the index rather than written, so only a confirmed one reaches a document.",
       allowedValues: ["confirmed"],
+    },
+    {
+      path: "extra.selfResponseStatus",
+      type: "string",
+      description:
+        "The account owner's RSVP on their own calendar. An unanswered invitation has needsAction. Shared calendars omit this field.",
+      allowedValues: ["needsAction", "declined", "tentative", "accepted"],
     },
     {
       path: "extra.showAs",

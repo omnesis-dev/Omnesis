@@ -8,4 +8,6 @@ With Brain enabled, owner conversations refresh a life overview and up to three 
 
 Owner recall can follow a message to its original request and look for missing evidence without rereading unchanged text. A live conversation keeps the permissions of the person or integration that opened it. After an upgrade, review and resend a pending message if its original audience could not be verified.
 
+Outlook Calendar stores your invitation response on events from your own calendars. Resync in place for older events. Shared calendars omit the response.
+
 Keyword search now accounts for the average passage length as the first documents arrive in an empty index, so a very short match is less likely to hide a more complete passage.

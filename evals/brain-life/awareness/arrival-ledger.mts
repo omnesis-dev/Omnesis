@@ -13,6 +13,7 @@ import { snapshots } from "./arrival-story.mjs";
 import { fixture } from "./arrival-fixture.mjs";
 import {
   exchange,
+  exposure,
   hash,
   issuedAction,
   LIMIT,
@@ -22,7 +23,7 @@ import {
   usage,
 } from "./arrival-gateway.mjs";
 
-const version = "arrival-v1";
+const version = "arrival-v2";
 const rawHash = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
 const sources = (files: string[]) =>
   hash(files.map((f) => rawHash(readFileSync(new URL(f, import.meta.url)))));
@@ -122,6 +123,7 @@ const outcome = z.discriminatedUnion("state", [
 export type Case = {
   id: string;
   arm: "direct" | "blank";
+  exposures: z.infer<typeof exposure>[];
   calls: { info: z.infer<typeof round>; usage?: z.infer<typeof usage> }[];
   result?: z.infer<typeof outcome>;
 };
@@ -209,13 +211,29 @@ export async function manual(config: Config, drive = withModel, perform = exchan
         const order = i % 2 ? (["direct", "blank"] as const) : (["blank", "direct"] as const);
         return order.map((arm) => {
           const id = w.id + "-" + arm;
+          const exposures: Case["exposures"] = [];
+          for (let n = 1; ; n++) {
+            const opening = take(id + "." + n + ".opening");
+            if (opening === undefined) break;
+            if (pending) throw Error("Noncontiguous openings");
+            const ticket = hash([fingerprint, id, exposures]);
+            const record = z
+              .strictObject({ ticket: z.literal(ticket), state: exposure })
+              .parse(opening);
+            exposures.push(record.state);
+          }
           const calls: Case["calls"] = [];
           for (let n = 1; n <= LIMIT; n++) {
-            const ticket = hash([fingerprint, id, n, calls]);
+            const ticket = hash([fingerprint, id, exposures, n, calls]);
             const begin = take(id + "." + n + ".start"),
               meter = take(id + "." + n + ".usage");
             if (begin === undefined && meter === undefined) continue;
-            if (pending || calls.length + 1 !== n || (n > 1 && !calls.at(-1)?.usage))
+            if (
+              pending ||
+              exposures.at(-1) !== "ready" ||
+              calls.length + 1 !== n ||
+              (n > 1 && !calls.at(-1)?.usage)
+            )
               throw Error("Noncontiguous calls");
             const { info } = z
               .strictObject({ ticket: z.literal(ticket), info: round })
@@ -233,7 +251,10 @@ export async function manual(config: Config, drive = withModel, perform = exchan
             answer === undefined
               ? undefined
               : z
-                  .strictObject({ ticket: z.literal(hash([fingerprint, id, calls])), outcome })
+                  .strictObject({
+                    ticket: z.literal(hash([fingerprint, id, exposures, calls])),
+                    outcome,
+                  })
                   .parse(answer).outcome;
           if (
             result &&
@@ -244,7 +265,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                 (calls.length !== result.receipt.actions.length || calls.some((c) => !c.usage))))
           )
             throw Error("Unexpected terminal receipt");
-          return { id: w.id, arm, calls, result };
+          return { id: w.id, arm, exposures, calls, result };
         });
       });
       if (files.size || unused.size) throw Error("Unrecognized arrival files");
@@ -262,7 +283,8 @@ export async function manual(config: Config, drive = withModel, perform = exchan
         for (const entry of rows.filter((c) => !c.calls.length).slice(0, config.max)) {
           stop.throwIfAborted();
           verify();
-          const { calls } = entry;
+          const { calls, exposures } = entry;
+          const previous = exposures.length;
           const id = entry.id + "-" + entry.arm;
           const world = plan.worlds.find((w) => w.id === entry.id)!;
           const packed = readFileSync(join(root, entry.id + ".db.gz"));
@@ -296,7 +318,21 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                     }
                   : undefined,
                 phase: (name) => {
-                  phase = name;
+                  // Translation diagnostics can include camel-cased wire fields.
+                  // Keep every terminal receipt parseable, including failures.
+                  const normalized = name.toLowerCase();
+                  phase = /^[a-z0-9_-]+$/.test(normalized) ? normalized : "unknown";
+                },
+                observe: (value) => {
+                  if ((stage === "live" && !admitted) || blocked || previous !== exposures.length)
+                    throw Error("Invalid opening");
+                  verify();
+                  const state = exposure.parse(value);
+                  put(id + "." + (previous + 1) + ".opening", {
+                    ticket: hash([fingerprint, id, exposures]),
+                    state,
+                  });
+                  exposures.push(state);
                 },
                 issue: (name) => {
                   if (issued.length + 1 !== calls.length || !calls.at(-1)?.usage)
@@ -308,6 +344,8 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                     (stage === "live" && !admitted) ||
                     blocked ||
                     stop.aborted ||
+                    exposures.length !== previous + 1 ||
+                    exposures.at(-1) !== "ready" ||
                     n !== calls.length + 1 ||
                     n > LIMIT ||
                     (n > 1 && !calls.at(-1)?.usage)
@@ -316,7 +354,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                   verify();
                   admitted = false;
                   const info = round.parse(raw);
-                  ticket = hash([fingerprint, id, n, calls]);
+                  ticket = hash([fingerprint, id, exposures, n, calls]);
                   put(id + "." + n + ".start", { ticket, info });
                   calls.push({ info });
                 },
@@ -342,7 +380,10 @@ export async function manual(config: Config, drive = withModel, perform = exchan
             result = { state: "failed", issued, phase: blocked ? "guard" : phase };
           }
           verify();
-          put(id + ".end", { ticket: hash([fingerprint, id, calls]), outcome: result });
+          put(id + ".end", {
+            ticket: hash([fingerprint, id, exposures, calls]),
+            outcome: outcome.parse(result),
+          });
           entry.result = result;
           verify();
           if (result.state === "failed") throw Error("Reserved arrival failed at " + result.phase);

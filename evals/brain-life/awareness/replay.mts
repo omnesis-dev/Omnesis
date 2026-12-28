@@ -174,7 +174,7 @@ function command(db: Db, op: TaskCommand, now: number) {
     throw Error("Commitment replay failed");
 }
 
-export type Evidence = { key: Key; refs: string[]; active: boolean };
+type Evidence = { key: Key; refs: string[]; active: boolean };
 function mutate(db: Db, sources: Map<string, Source>, change: Change, now: number) {
   const { key, action } = change;
   const row = records[key];

@@ -60,6 +60,8 @@ const policy = () =>
     ...[
       "passive-ledger.mts",
       "passive-plan.mts",
+      "score.mts",
+      "pressure.mts",
       "passive-score.mts",
       "passive-key.mts",
       "passive-questions.json",

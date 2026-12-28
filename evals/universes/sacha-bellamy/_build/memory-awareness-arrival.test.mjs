@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { it, expect, onTestFinished, vi } from "vitest";
-import { realpathSync, writeFileSync, rmSync, mkdtempSync } from "node:fs";
+import { realpathSync, writeFileSync, readFileSync, rmSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -14,7 +14,11 @@ import { question } from "../../../brain-life/awareness/arrival-questions.mts";
 import { readKnowledgeNodeDocumentContext } from "@omnesis/gateway/src/brain/knowledge/document-context.js";
 import { prepareTurnContext } from "@omnesis/gateway/src/agent/turn-context.js";
 import { command, manual } from "../../../brain-life/awareness/arrival-ledger.mts";
-import { materialize, script } from "../../../brain-life/awareness/arrival-gateway.mts";
+import {
+  materialize,
+  observeOpening,
+  script,
+} from "../../../brain-life/awareness/arrival-gateway.mts";
 import { assess, report } from "../../../brain-life/awareness/arrival-score.mts";
 import { receipts } from "../../../brain-life/awareness/arrival-proof.mts";
 
@@ -109,6 +113,25 @@ it("replaces only highlights in the real operator prompt and guards its entire c
   );
   expect(JSON.parse(first.text)).toMatchObject({ tool: "fetch_many" });
 }, 30000);
+
+it("distinguishes missing context from an unpaired opening without forwarding a partial prompt", () => {
+  const direct = { overview: "root", text: "root+day" };
+  const observe = vi.fn();
+  const send = (system) =>
+    observeOpening(system, direct, observe, () => materialize(system, direct, direct, "direct", 1));
+  expect(() => send("base")).toThrow();
+  expect(() => send("base root")).toThrow();
+  expect(() => send("base root+day root+day")).toThrow();
+  expect(send("base root+day At most 8 responses remain including this one.").highlightBytes).toBe(
+    4,
+  );
+  expect(observe.mock.calls.flat()).toEqual([
+    "missing-overview",
+    "missing-highlights",
+    "mismatch",
+    "ready",
+  ]);
+});
 
 function proofCase(mode) {
   return withImage("s4b", ({ stored, db }) => {
@@ -270,7 +293,10 @@ it("checks every counterfactual against the active records and keeps incomplete 
       : id === "s5b"
         ? { ask: "Reed boat or mending crew?" }
         : { unknown: true };
-    const positive = answer(id, reply, readings);
+    const positive = {
+      ...answer(id, reply, readings),
+      exposures: i === 0 ? ["missing-highlights", "ready"] : ["ready"],
+    };
     expect(assess(positive).strong).toBe(true);
     return [positive, { id, arm: "blank", calls: [] }];
   });
@@ -278,6 +304,10 @@ it("checks every counterfactual against the active records and keeps incomplete 
   expect(output.direct).toMatchObject({
     assigned: 12,
     proven: 12,
+    firstDispatch: { ready: 11, "missing-highlights": 1 },
+    firstPassProven: 11,
+    firstPassProvenWithinOneRead: 11,
+    restarts: 1,
     details: { assigned: 20, correct: 20 },
   });
   expect(output.blank.states).toEqual({ pending: 12 });
@@ -304,6 +334,7 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   const meter = { inputTokens: 110, cachedTokens: 30, outputTokens: 7, ms: 8 };
   const attempt = vi.fn(async (job, driver) => {
     if (await driver.guard(driver.stop)) throw Error("Blocked");
+    driver.observe("ready");
     driver.begin(1, info);
     if (job.arm === "blank") throw Error("lost response");
     driver.finish(1, meter);
@@ -313,15 +344,46 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   await manual(command(["freeze", root, guard], {}), drive, attempt);
   check.mockResolvedValueOnce(1);
   await expect(manual(live, drive, attempt)).rejects.toThrow(/guard/);
+  const read = async () => (await manual(command(["report", root], {}))).rows;
+  expect((await read())[0]).toMatchObject({ exposures: [], calls: [] });
+  await expect(
+    manual(live, drive, async (_job, driver) => {
+      await driver.guard(driver.stop);
+      driver.phase("context");
+      driver.observe("missing-overview");
+      driver.begin(1, info);
+    }),
+  ).rejects.toThrow(/before admission at context/);
+  expect((await read())[0]).toMatchObject({ exposures: ["missing-overview"], calls: [] });
   await expect(manual(live, drive, attempt)).rejects.toThrow(/Reserved/);
   const done = await manual(live, drive, attempt);
   expect(done.rows[0].result.state).toBe("failed");
+  expect(done.rows[0].exposures).toEqual(["missing-overview", "ready"]);
   expect(done.rows[1].result.state).toBe("complete");
   expect(report(done.rows).blank.costs.unknown).toBe(1);
   expect(report(done.rows).direct.costs.input).toBe(110);
   expect(noRun).not.toHaveBeenCalled();
-  expect(check).toHaveBeenCalledTimes(3);
+  expect(check).toHaveBeenCalledTimes(4);
+  await expect(
+    manual(live, drive, async (_job, driver) => {
+      await driver.guard(driver.stop);
+      driver.observe("ready");
+      driver.begin(1, info);
+      driver.finish(1, meter);
+      driver.phase("request-translation-arguments-annotate_many-too_small-annotations-documentId");
+      throw Error("invalid response");
+    }),
+  ).rejects.toThrow(/Reserved arrival failed.*documentid/);
+  await expect(manual(live, drive, attempt)).rejects.toThrow(/Reserved arrival failed/);
+  const resumed = await read();
+  expect(resumed[2].result.phase).toContain("documentid");
+  expect(resumed[3].calls).toHaveLength(1);
+  const opening = join(root, "s1a-blank.1.opening");
+  const saved = readFileSync(opening);
+  rmSync(opening);
+  await expect(manual(live, drive, attempt)).rejects.toThrow(/seal/);
+  writeFileSync(opening, saved, { mode: 0o600, flag: "wx" });
   rmSync(join(root, "s1a-blank.1.start"));
   await expect(manual(live, drive, attempt)).rejects.toThrow(/seal/);
-  expect(attempt).toHaveBeenCalledTimes(3);
+  expect(attempt).toHaveBeenCalledTimes(4);
 }, 60000);

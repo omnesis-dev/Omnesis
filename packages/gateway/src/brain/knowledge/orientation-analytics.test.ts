@@ -151,6 +151,78 @@ it("gives local today an independent bounded seek when the week is full, includi
   expect(Buffer.byteLength(JSON.stringify(wide))).toBeLessThanOrEqual(12 * 1024);
 });
 
+it("preserves the next appointment after both a full week page and a full local morning", async () => {
+  const crowd = (day: string) =>
+    Array.from({ length: MAX_SCHEDULE_ENTRIES }, (_, i) =>
+      projection({
+        documentExternalId: day + "-" + i,
+        ...canonicalizeInterval({ start: day + "T12:00:00Z" }),
+      }),
+    );
+  const next = projection({
+    documentExternalId: "later",
+    ...canonicalizeInterval({ start: "2026-03-08T15:15:00Z" }),
+  });
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(crowd("2026-03-03"))
+    .mockResolvedValueOnce(crowd("2026-03-08"))
+    .mockResolvedValueOnce([next]);
+  const rows = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    request,
+    new AbortController().signal,
+  );
+  expect(queryTemporalProjections).toHaveBeenCalledTimes(3);
+  expect(queryTemporalProjections).toHaveBeenNthCalledWith(
+    3,
+    expect.objectContaining({
+      fromMs: request.now,
+      after: expect.objectContaining({ startMs: request.now, originRank: -1 }),
+      limit: MAX_SCHEDULE_ENTRIES,
+    }),
+  );
+  expect(rows).toHaveLength(MAX_SCHEDULE_ENTRIES);
+  expect(rows.map((r) => r.externalId)).toEqual(
+    expect.arrayContaining(["later", "2026-03-03-0", "2026-03-08-0"]),
+  );
+});
+
+it("seeks through Sunday when the first page omits tomorrow entirely", async () => {
+  const wednesday = { ...request, now: Date.parse("2026-03-04T16:30:00Z") };
+  const crowded = Array.from({ length: MAX_SCHEDULE_ENTRIES }, (_, i) =>
+    projection({
+      documentExternalId: "older-" + i,
+      ...canonicalizeInterval({ start: "2026-03-02" }),
+    }),
+  );
+  const queryTemporalProjections = vi
+    .fn<AnalyticsDb["queryTemporalProjections"]>()
+    .mockResolvedValueOnce(crowded)
+    .mockResolvedValueOnce([
+      projection({ ...canonicalizeInterval({ start: "2026-03-05" }) }),
+      projection({
+        documentExternalId: "following-week",
+        ...canonicalizeInterval({ start: "2026-03-09" }),
+      }),
+    ]);
+  const rows = await readAnalyticsSchedule(
+    { queryTemporalProjections },
+    wednesday,
+    new AbortController().signal,
+  );
+  expect(queryTemporalProjections).toHaveBeenCalledTimes(2);
+  expect(queryTemporalProjections).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      fromMs: Date.parse("2026-03-04T05:00:00Z"),
+      toMs: Date.parse("2026-03-09T04:00:00Z"),
+    }),
+  );
+  expect(rows[0]?.externalId).toBe(externalId);
+  expect(rows.some((r) => r.externalId === "following-week")).toBe(false);
+});
+
 let db: Database.Database;
 beforeEach(() => {
   db = new Database(":memory:");

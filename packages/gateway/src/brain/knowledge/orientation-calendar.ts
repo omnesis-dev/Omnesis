@@ -8,6 +8,7 @@ import {
 } from "@omnesis/core";
 import { z } from "zod";
 import { DOCUMENTS_SOURCE_EXTERNAL_ID_INDEX } from "../../data/migration-187-documents-source-external-index.js";
+import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import {
@@ -15,6 +16,7 @@ import {
   localProjectionBounds,
   MAX_SCHEDULE_ENTRIES,
 } from "./orientation-analytics.js";
+import { localDay, shiftDay } from "./orientation-clock.js";
 import { isClaimIdentifier } from "./references.js";
 import type {
   OrientationCandidate,
@@ -27,6 +29,8 @@ type Projection = {
   id: string;
   source: string;
   documentType: string | null;
+  eventStatus: string | null;
+  selfResponseStatus: string | null;
   created: string | null;
   updated: string | null;
   kind: string;
@@ -40,7 +44,8 @@ type Projection = {
 };
 
 const LABEL_LIMIT = 180;
-const SAMPLE_SIZE = 24;
+const NEARBY_SAMPLE = 24;
+const DAILY_SAMPLE = 8;
 
 function originalGuard(window: OrientationWindow) {
   const allowed = brainSourceInclusionSql(window.excludedSources, "d.source_id");
@@ -68,6 +73,8 @@ function sample(db: Database.Database, window: OrientationWindow, order: "ASC" |
       ORDER BY start_ms ${order}, end_exclusive_ms ${order}, rowid ${order} LIMIT ?
     )
     SELECT d.id, d.source_id source, json_extract(d.metadata,'$.documentType') documentType,
+      json_extract(d.metadata,'$.extra.status') eventStatus,
+      json_extract(d.metadata,'$.extra.selfResponseStatus') selfResponseStatus,
       d.source_created_at created,d.source_updated_at updated,p.kind, p.modality, p.label, p.precision,
       p.start_ms startMs, p.end_exclusive_ms endExclusiveMs,
       p.start_canonical startCanonical, p.end_canonical endCanonical
@@ -83,7 +90,8 @@ function sample(db: Database.Database, window: OrientationWindow, order: "ASC" |
       AND ${allowed.sql}
   `);
   const low = window.weekStart - MAX_TIME_ZONE_SHIFT_MS;
-  return (from: number, to: number) => rows.iterate(from, to, SAMPLE_SIZE, low, ...allowed.params);
+  return (from: number, to: number, limit: number) =>
+    rows.iterate(from, to, limit, low, ...allowed.params);
 }
 
 function candidate(row: Projection, window: OrientationWindow): OrientationCandidate | undefined {
@@ -108,6 +116,15 @@ function candidate(row: Projection, window: OrientationWindow): OrientationCandi
   )
     return;
   const deadline = row.kind === "deadline" || row.kind === "expiry";
+  // A provider can project the same booking through either store. A
+  // still-active time slot alone does not establish the owner's RSVP.
+  let status: string = row.modality;
+  if (row.documentType === "event" && (row.kind === "event" || row.kind === "appointment")) {
+    if (row.selfResponseStatus === "declined" || row.eventStatus === "cancelled") return;
+    if (row.eventStatus === "tentative" || row.selfResponseStatus === "tentative")
+      status = "tentative";
+    else if (row.selfResponseStatus === "needsAction") status = "invitation";
+  }
   // Prefer recently edited records to otherwise equivalent bookings.
   // An edit does not establish that the event moved or actually happened.
   const changed = Date.parse(row.updated ?? "");
@@ -126,7 +143,7 @@ function candidate(row: Projection, window: OrientationWindow): OrientationCandi
           ? `Reminder — ${label}`
           : label,
     refs: [ref],
-    status: row.modality,
+    status,
     subject: `${ref}:${row.kind}:${startMs}`,
     priority: (deadline ? 85 : 65) + (recentEdit ? 8 : 0),
   };
@@ -209,13 +226,15 @@ function readEventTwin(db: Database.Database, window: OrientationWindow) {
       eventFingerprint(doc.title, interval.startCanonical, interval.endCanonical)
     )
       return;
-    const lead = candidate(
+    return candidate(
       {
         id: doc.id,
         source: doc.source,
         created: doc.created,
         updated: doc.updated,
         documentType: "event",
+        eventStatus: extra.status ?? null,
+        selfResponseStatus: extra.selfResponseStatus ?? null,
         label: doc.title,
         kind: "event",
         modality: "scheduled",
@@ -223,10 +242,6 @@ function readEventTwin(db: Database.Database, window: OrientationWindow) {
       },
       window,
     );
-    if (lead && (extra.status === "tentative" || extra.selfResponseStatus === "tentative"))
-      lead.status = "tentative";
-    else if (lead && extra.selfResponseStatus === "needsAction") lead.status = "invitation";
-    return lead;
   };
 }
 
@@ -243,23 +258,39 @@ export function calendarCandidates(
     const before = sample(db, window, "DESC");
     const after = sample(db, window, "ASC");
     const result: OrientationCandidate[] = [];
-    function collect(range: ReturnType<typeof sample>, from: number, to: number) {
+    function collect(
+      range: ReturnType<typeof sample>,
+      from: number,
+      to: number,
+      limit = DAILY_SAMPLE,
+    ) {
       check();
-      for (const row of range(from, to)) {
+      for (const row of range(from, to, limit)) {
         check();
         const item = candidate(row, window);
         if (item) result.push(item);
       }
     }
-    // No standalone index on end_exclusive_ms. Look back at a bounded
-    // tail for spans ending this week. Keep an independent budget on both
-    // sides of now so a busy morning cannot crowd out the next engagement.
-    const low = window.weekStart - MAX_TIME_ZONE_SHIFT_MS;
+    // Keep both sides of now, each other civil day, both padding bands
+    // for day-only UTC keys and the tail of longer spans independent.
+    // In all, at most 2 × 24 + 9 × 8 index entries. A crowded Tuesday
+    // cannot hide Thursday's only booking or spend today's budget.
+    const { weekStart, weekEnd, todayStart, tomorrowStart, timeZone } = window;
+    const low = weekStart - MAX_TIME_ZONE_SHIFT_MS;
     collect(before, Number.MIN_SAFE_INTEGER, low);
-    collect(before, low, window.todayStart);
-    collect(before, window.todayStart, window.now);
-    collect(after, window.now, window.tomorrowStart);
-    collect(after, window.tomorrowStart, window.weekEnd + MAX_TIME_ZONE_SHIFT_MS);
+    collect(before, low, weekStart);
+    const first = localDay(weekStart, timeZone);
+    for (let i = 0; i < 7; i++) {
+      const { fromMs, toExclusiveMs } = resolveTemporalRange({
+        from: shiftDay(first, i),
+        timeZone,
+      });
+      if (fromMs === todayStart) {
+        collect(before, todayStart, window.now, NEARBY_SAMPLE);
+        collect(after, window.now, tomorrowStart, NEARBY_SAMPLE);
+      } else collect(fromMs < todayStart ? before : after, fromMs, toExclusiveMs);
+    }
+    collect(after, weekEnd, weekEnd + MAX_TIME_ZONE_SHIFT_MS);
     if (window.schedule?.length) {
       check();
       const twin = readEventTwin(db, window);

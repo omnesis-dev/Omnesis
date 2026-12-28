@@ -427,10 +427,18 @@ export type AgentEventListener = (seq: number, event: WsEvent) => void;
 export interface RealtimeAgentSession {
   sessionId: string;
   context: ReturnType<AgentSession["modelContextSnapshot"]>;
+  /** The provider snapshots tools at setup. Reopen when that manifest expires. */
+  expired: AbortSignal;
   run(text: string, backend: ChatBackend, signal: AbortSignal): Promise<void>;
   subscribe(listener: (event: AgentEvent) => void): () => void;
   cancel(): void;
   close(): Promise<void>;
+}
+
+interface RealtimeOwner {
+  features: string;
+  expiry: AbortController;
+  deferredRelease?: () => void;
 }
 
 export interface CreateSessionResult {
@@ -988,7 +996,7 @@ export class AgentService {
   private readonly listeners = new Map<CallerId, Set<AgentEventListener>>();
   /** How to end each listener's stream when this service is disposed. */
   private readonly listenerEnds = new Map<AgentEventListener, () => void>();
-  private readonly realtimeOwners = new Map<string, symbol>();
+  private readonly realtimeOwners = new Map<string, RealtimeOwner>();
   private readonly voiceOwners = new Map<string, symbol>();
   private readonly voiceSubmissionIds = new Map<string, Set<string>>();
   private readonly voiceMutationBatches = new Map<
@@ -1688,10 +1696,37 @@ export class AgentService {
   }
 
   private labRefreshGeneration = 0;
+  private refreshingLab = false;
 
-  /** Refresh live conversations without interrupting an admitted turn. */
+  private realtimeFeatures(): string {
+    return [this.labEnabled("brain"), this.labEnabled("tasks"), this.labEnabled("watches")].join(
+      "/",
+    );
+  }
+
+  /** Text turns can adopt new tools on the next turn. A live provider cannot. */
   async refreshLabFeatures(): Promise<void> {
     const generation = ++this.labRefreshGeneration;
+    this.refreshingLab = true;
+    try {
+      if (this.realtimeOwners.size) {
+        const features = this.realtimeFeatures();
+        for (const owner of this.realtimeOwners.values()) {
+          if (owner.features !== features) owner.expiry.abort();
+        }
+      }
+      await this.refreshLivePrompts(generation);
+    } finally {
+      // Keep queued text behind the lease until the replacement prompt is
+      // ready. A newer refresh takes responsibility for any pending release.
+      if (generation === this.labRefreshGeneration) {
+        this.refreshingLab = false;
+        for (const owner of this.realtimeOwners.values()) owner.deferredRelease?.();
+      }
+    }
+  }
+
+  private async refreshLivePrompts(generation: number): Promise<void> {
     for (const [sessionId, entry] of this.sessions) {
       // Never promote an automatic opening into an interactive turn while
       // changing Lab settings. A resume builds the latest prompt and tools.
@@ -3543,7 +3578,7 @@ export class AgentService {
       spendMechanism?: string;
       modelNote?: string;
       backend?: ChatBackend;
-      owner?: symbol;
+      owner?: RealtimeOwner;
       submissionIds?: string[];
     } = {},
   ): { messageId: string; userMessageId: string; completion: Promise<void> } {
@@ -4262,6 +4297,10 @@ export class AgentService {
     const { sessionId, entry, owner } = await this.withResumeGate(
       options.conversationId ?? "__realtime_create__",
       async () => {
+        // A warm conversation may still hold the previous manifest while
+        // its replacement is being built. Never stamp it with the new flags.
+        if (this.refreshingLab) throw new AgentError("session_busy", "conversation is busy");
+        const features = this.realtimeFeatures();
         let created: CreateSessionResult;
         try {
           created = await this.createSessionUnlocked(callerId, {
@@ -4280,6 +4319,8 @@ export class AgentService {
         }
         const sessionId = created.sessionId;
         const entry = this.requireSession(sessionId);
+        if (features !== this.realtimeFeatures())
+          throw new AgentError("session_expired", "voice call ended");
         if (
           entry.session.busy ||
           this.deepResearchActive.has(sessionId) ||
@@ -4292,7 +4333,10 @@ export class AgentService {
           throw new AgentError("session_busy", "conversation is busy");
         if (entry.meta.terminalFailure)
           throw new AgentError("context_window_exceeded", entry.meta.terminalFailure.message);
-        const owner = Symbol("realtime");
+        const owner: RealtimeOwner = {
+          features,
+          expiry: new AbortController(),
+        };
         this.realtimeOwners.set(sessionId, owner);
         return { sessionId, entry, owner };
       },
@@ -4314,6 +4358,10 @@ export class AgentService {
       resolveReleased = resolve;
     });
     const release = () => {
+      if (this.refreshingLab && owner.expiry.signal.aborted) {
+        owner.deferredRelease = release;
+        return;
+      }
       unsubscribeFailure();
       resolveReleased();
       if (this.realtimeOwners.get(sessionId) === owner) {
@@ -4332,17 +4380,20 @@ export class AgentService {
         this.labEnabled,
         entry.session.timeZone,
       );
-      const standing = prepare ? await prepare(new AbortController().signal) : undefined;
+      const standing = prepare ? await prepare(owner.expiry.signal) : undefined;
+      owner.expiry.signal.throwIfAborted();
       if (this.disposing || this.sessions.get(sessionId) !== entry)
         throw new AgentError("session_busy", "voice call ended");
       context = entry.session.modelContextSnapshot(standing?.systemPromptSection);
     } catch (error) {
       release();
+      if (owner.expiry.signal.aborted) throw new AgentError("session_expired", "voice call ended");
       throw error;
     }
-    return {
+    const lease: RealtimeAgentSession = {
       sessionId,
       context,
+      expired: owner.expiry.signal,
       subscribe: (listener) => entry.session.subscribe(listener),
       run: async (text, backend, signal) => {
         if (closed || signal.aborted || this.disposing)
@@ -4398,6 +4449,8 @@ export class AgentService {
         return released;
       },
     };
+    lease.expired.addEventListener("abort", () => void lease.close(), { once: true });
+    return lease;
   }
 
   conversationControls(sessionId: string) {

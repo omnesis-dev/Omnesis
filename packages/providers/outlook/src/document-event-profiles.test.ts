@@ -71,6 +71,7 @@ function richEvent(overrides: Partial<GraphEvent> = {}): GraphEvent {
     isAllDay: false,
     isCancelled: false,
     showAs: "busy",
+    responseStatus: { response: "tentativelyAccepted" },
     type: "singleInstance",
     location: { displayName: "Harbourview room" },
     organizer: { emailAddress: { name: "Maya Reeves", address: "maya@example.com" } },
@@ -129,6 +130,7 @@ describe("the profile matches what the normalizer writes", () => {
     // never match, and nothing downstream would say so.
     const docs = await drain(graphServing([richEvent()]));
     const extra = extraOf(docs[0]!);
+    expect(extra.selfResponseStatus).toBe("tentative");
     for (const field of outlookCalendarDocumentEventProfile.metadataFields ?? []) {
       expect(field.path.startsWith("extra.")).toBe(true);
       const key = field.path.slice("extra.".length);

@@ -32,6 +32,9 @@ async function main() {
     exchanges: rows.length,
     complete: completed.length,
     pending: rows.filter((r) => !r.calls.length).length,
+    observed: rows.filter((r) => r.exposures.length).length,
+    firstDispatchReady: rows.filter((r) => r.exposures[0] === "ready").length,
+    restarts: rows.reduce((n, r) => n + Math.max(0, r.exposures.length - 1), 0),
     starts: rows.flatMap((r) => r.calls).length,
     maxPerTurn: LIMIT,
   };

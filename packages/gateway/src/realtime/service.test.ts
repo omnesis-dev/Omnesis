@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { toolInputJsonSchema, type ChatBackend, type ToolContext } from "@omnesis/agent";
-import { AgentError, AgentService } from "../agent/service.js";
+import { AgentError, AgentService, type AgentServiceDeps } from "../agent/service.js";
 import { FsConversationStore } from "../agent/conversation-store.js";
 import { captureActivity, nameStall } from "../observability/stall-test-utils.js";
 import { RealtimeService, realtimeBackend } from "./service.js";
@@ -47,7 +47,7 @@ const config = (url = "https://api.openai.com"): OmnesisConfig => ({
     assignments: { "speech-to-speech": "cloud/gpt-live-1" },
   },
 });
-async function fixture() {
+async function fixture(labEnabled?: AgentServiceDeps["labEnabled"]) {
   const directory = await mkdtemp(join(tmpdir(), "omnesis-realtime-test-"));
   const store = new FsConversationStore(directory);
   const ordinary = {
@@ -99,6 +99,7 @@ async function fixture() {
   };
   const spend = vi.fn();
   const agent = new AgentService({
+    labEnabled,
     backendFactory: () => ordinary,
     ports: { search: { search }, document: { fetch }, sql: { run: sql } },
     systemPrompt: "Shared core instructions: use evidence and preserve citations.",
@@ -357,6 +358,48 @@ describe("direct realtime Omnesis runtime", () => {
         type: "error",
         error: { code: change === "revoke" ? "pairing_rejected" : "unavailable", fatal: true },
       });
+    },
+  );
+  it("withholds the provider manifest when Lab changes before an opened lease reaches the socket", async () => {
+    let brain = false;
+    const f = await fixture((id) => id !== "brain" || brain);
+    const lease = await f.agent.openRealtimeSession("token:fixture", {});
+    const setup = Promise.withResolvers<typeof lease>();
+    vi.spyOn(f.agent, "openRealtimeSession").mockReturnValueOnce(setup.promise);
+    f.open();
+    f.socket.emit("open");
+    brain = true;
+    await f.agent.refreshLabFeatures();
+    setup.resolve(lease);
+    await setup.promise;
+    expect(f.socket.sent).toEqual([]);
+    expect(f.events.at(-1)).toMatchObject({
+      type: "error",
+      error: { code: "session_expired", fatal: true, retryable: true },
+    });
+    expect(f.peer.close).toHaveBeenCalledOnce();
+    expect(f.socket.close).toHaveBeenCalledOnce();
+  });
+  it.each(["brain", "tasks", "watches"])(
+    "keeps unrelated Lab changes live and expires a call mid-turn when %s is disabled",
+    async (feature) => {
+      const disabled = new Set<string>();
+      const f = await fixture((id) => !disabled.has(id));
+      await ready(f, undefined, 2);
+      disabled.add("recordings");
+      await f.agent.refreshLabFeatures();
+      expect(f.peer.close).not.toHaveBeenCalled();
+      await speech(f);
+      disabled.add(feature);
+      await f.agent.refreshLabFeatures();
+      expect(f.events.at(-1)).toMatchObject({
+        type: "error",
+        error: { code: "session_expired", fatal: true, retryable: true },
+      });
+      expect(f.peer.close).toHaveBeenCalledExactlyOnceWith(1011, "voice_error:session_expired");
+      expect(f.socket.close).toHaveBeenCalledOnce();
+      call(f, "run_sql", { sql: "SELECT 1" }, "late");
+      expect(f.sql).not.toHaveBeenCalled();
     },
   );
   it.each(["unassign", "reassign", "rotate-key"])(

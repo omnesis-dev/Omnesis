@@ -277,6 +277,7 @@ export class RealtimeService {
       this.log.info(
         `Call ${diagnosticId} closed reason=${closeReason} durationMs=${Date.now() - openedAt} audioFrames=${audioFrames} audioBytes=${audioBytes} forwardedFrames=${forwardedFrames} speechStarts=${speechStarts} speechStops=${speechStops} outputFrames=${outputFrames} outputBytes=${outputBytes}`,
       );
+      agentSession?.expired.removeEventListener("abort", expire);
       abort.abort();
       unsubscribe?.();
       void agentSession?.close();
@@ -335,6 +336,7 @@ export class RealtimeService {
       report(firstFailure);
       close();
     };
+    const expire = () => fail("lab_features_changed", undefined, callError("session_expired"));
     const lifetime = setTimeout(() => {
       fail("call_duration_limit", undefined, callError("call_limit_reached"));
     }, MAX_CALL_MS);
@@ -430,6 +432,8 @@ export class RealtimeService {
         // lease for close() before checking, then withhold the whole prompt
         // and tool manifest if the socket no longer has authority.
         if (!requireAuthority()) return;
+        if (opened.expired.aborted) return expire();
+        opened.expired.addEventListener("abort", expire, { once: true });
         sessionId = opened.sessionId;
         // Compatibility for older iOS callers; canonical conversation state stays on ordinary SSE.
         unsubscribe = opened.subscribe((event) => {

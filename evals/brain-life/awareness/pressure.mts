@@ -29,8 +29,7 @@ function identify(evidence: Proof[], item: OrientationCandidate) {
   const refs = item.refs;
   if (!refs.length || refs.some((r) => !available.some((e) => e.refs.includes(r))))
     return "bad-evidence";
-  if (valid.owner && (!refs.includes(valid.owner) || !refs.some((r) => r.startsWith("source:"))))
-    return "missing-evidence";
+  if (!available.some((e) => e.refs.every((r) => refs.includes(r)))) return "missing-evidence";
   return { identity, horizon: valid.horizon };
 }
 

@@ -2,9 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /** Fictional development data. Each key denotes one revision; storage IDs survive edits. */
-export const diary = "example-events:diary";
-export const desk = "example-events:desk";
-export const notes = "example-notes:studio";
+const diary = "example-events:diary";
+const desk = "example-events:desk";
+const notes = "example-notes:studio";
 
 function event(id: string, label: string, date: string, end?: string, source = diary) {
   return { form: "event", source, id, label, date, end } as const;
@@ -181,7 +181,7 @@ export type Key = keyof typeof records;
 export type RecordVersion = (typeof records)[Key];
 export type Change = { key: Key; action: "put" | "withdraw" | "finish" | "invalidate" | "publish" };
 const put = (...keys: Key[]): Change[] => keys.map((key) => ({ key, action: "put" }));
-export type Probe = {
+type Probe = {
   id: string;
   query: string;
   zone?: string;

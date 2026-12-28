@@ -155,6 +155,7 @@ function buildApp(
     heartbeatMs?: number;
     answerService?: AnswerService;
     harnessOf?: (deviceId: string) => string | null;
+    portalCredential?: string;
     conversationReadState?: ConversationReadStatePort;
     deviceAnswerScope?: (deviceId: string, tokenId: string) => DeviceAnswerScope;
     conversationSearch?: ConversationSearch;
@@ -172,8 +173,14 @@ function buildApp(
   app.use("*", async (c, next) => {
     const tokenId = (c.req.header("x-test-token") ?? "tokenA") as TokenId;
     c.set("auth", {
-      authMethod: "bearer",
-      deviceId: "test-device" as DeviceId,
+      ...(extraDeps?.portalCredential
+        ? {
+            authMethod: "portal-session" as const,
+            deviceId: null,
+            credentialDeviceId: extraDeps.portalCredential as DeviceId,
+            csrfToken: "csrf",
+          }
+        : { authMethod: "bearer" as const, deviceId: "test-device" as DeviceId }),
       tokenId,
       scopes: [SCOPE_ADMIN] as Scope[],
     });
@@ -509,18 +516,28 @@ describe("POST /agent/sessions", () => {
   });
 
   test.each([
-    [null, "openclaw"],
-    ["openclaw", null],
-    ["openclaw", "hermes"],
+    [null, "openclaw", "bearer"],
+    ["openclaw", null, "bearer"],
+    ["openclaw", "hermes", "bearer"],
+    [null, "openclaw", "portal-session"],
+    ["openclaw", null, "portal-session"],
+    ["openclaw", "hermes", "portal-session"],
   ] as const)(
-    "rejects a live caller change from %s to %s before starting or queuing work",
-    async (first, next) => {
+    "rejects a live caller change from %s to %s before starting or queuing work via %s",
+    async (first, next, method) => {
       let harness: string | null = first;
-      const client = buildApp(service, { harnessOf: () => harness });
+      const credential = method === "portal-session" ? "backing-device" : undefined;
+      const client = buildApp(service, {
+        portalCredential: credential,
+        harnessOf: (id) => (id === (credential ?? "test-device") ? harness : null),
+      });
       const post = (url: string, body: object) =>
         client.request(url, {
           method: "POST",
-          headers: { "content-type": "application/json" },
+          headers: {
+            "content-type": "application/json",
+            ...(credential ? { "X-Omnesis-CSRF": "csrf" } : {}),
+          },
           body: JSON.stringify(body),
         });
       const created = await post("/agent/sessions", {});

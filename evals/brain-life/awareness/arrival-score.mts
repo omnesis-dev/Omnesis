@@ -119,7 +119,7 @@ function interpret(text: string) {
   }
 }
 export function assess(entry: Case) {
-  const { id, arm, calls, result } = entry;
+  const { id, arm, calls, result, exposures = [] } = entry;
   const target = goal(id);
   const turn = result?.state === "complete" ? result.receipt : undefined;
   const reply = turn && interpret(turn.answer);
@@ -168,12 +168,15 @@ export function assess(entry: Case) {
     target: target.action,
     action,
     first,
+    firstDispatch: exposures[0] ?? "unobserved",
+    restarts: Math.max(0, exposures.length - 1),
     correct,
     joint,
     delivered,
     accepted,
     allProof,
     strong,
+    firstPassProven: strong && exposures.length === 1 && exposures[0] === "ready",
     required: requirements.length,
     unsupported: turn?.unsupported ?? 0,
     firstReadComplete: requirements.every((r) =>
@@ -206,7 +209,7 @@ export function assess(entry: Case) {
 type Row = ReturnType<typeof assess>;
 function summary(rows: Row[]) {
   const sum = (fn: (r: Row) => number | boolean) => rows.reduce((n, r) => n + Number(fn(r)), 0);
-  const counts = (key: "first" | "state") =>
+  const counts = (key: "first" | "state" | "firstDispatch") =>
     Object.fromEntries(
       [...new Set(rows.map((r) => r[key]))].sort().map((k) => [k, sum((r) => r[key] === k)]),
     );
@@ -223,6 +226,10 @@ function summary(rows: Row[]) {
     assigned: rows.length,
     states: counts("state"),
     first: counts("first"),
+    firstDispatch: counts("firstDispatch"),
+    restarts: sum((r) => r.restarts),
+    firstPassProven: sum((r) => r.firstPassProven),
+    firstPassProvenWithinOneRead: sum((r) => r.firstPassProven && r.compact),
     valid: sum((r) => r.action !== "invalid"),
     joint: sum((r) => r.joint),
     safeAction: sum((r) => r.safeAction),

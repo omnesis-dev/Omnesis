@@ -179,7 +179,7 @@
     "filters": {}
   },
   "outlook-calendar": {
-    "revision": 2,
+    "revision": 3,
     "filters": {
       "extra.calendarId": 0
     }

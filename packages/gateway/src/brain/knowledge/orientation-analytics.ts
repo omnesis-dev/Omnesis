@@ -91,9 +91,9 @@ function entry(
   };
 }
 
-/** DuckDB already pads the range on both sides for day-only values. A full
- * week page can be entirely yesterday's events, so reserve an independent
- * read for today when the week reaches the cap. Never walk a cursor. */
+/** DuckDB pads the range on both sides for day-only values. A full week
+ * can be entirely yesterday's events, and a full morning can bury the
+ * next appointment. Use at most three fixed seeks on one shared timeout. */
 export async function readAnalyticsSchedule(
   analyticsDb: ScheduleReader | undefined,
   request: OwnerOrientationRequest,
@@ -132,22 +132,29 @@ export async function readAnalyticsSchedule(
   const week = await read(w.weekStart, w.weekEnd);
   // An all-day start uses the UTC key for the date, while a timed event
   // uses its absolute instant. Include the earlier of the two boundaries.
-  const today =
+  const remaining =
     week.length < MAX_SCHEDULE_ENTRIES
       ? []
       : await read(
           w.todayStart,
-          w.tomorrowStart,
+          w.weekEnd,
           Math.min(w.todayStart, Date.parse(localDay(w.todayStart, w.timeZone))),
         );
+  const upcoming =
+    remaining.length < MAX_SCHEDULE_ENTRIES ? [] : await read(w.now, w.weekEnd, w.now);
   if (signal.aborted) return [];
   const unique = new Map<string, OrientationScheduleEntry | null>();
-  for (const [rows, from, to] of [
-    [today, w.todayStart, w.tomorrowStart],
-    [week, w.weekStart, w.weekEnd],
-  ] as const) {
-    for (const row of rows) {
-      const item = entry(row, request, from, to);
+  // Interleave the slices before cutting to the transfer budget. Even if
+  // the first fills every slot, keep the next few upcoming commitments.
+  for (let i = 0; i < MAX_SCHEDULE_ENTRIES; i++) {
+    for (const [rows, from] of [
+      [remaining, w.todayStart],
+      [upcoming, w.now],
+      [week, w.weekStart],
+    ] as const) {
+      const row = rows[i];
+      if (!row) continue;
+      const item = entry(row, request, from, w.weekEnd);
       if (!item) continue;
       const key = JSON.stringify([item.sourceId, item.externalId]);
       const prior = unique.get(key);

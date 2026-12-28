@@ -165,3 +165,43 @@ it("reserves today's instant even when the stored date is two labels behind acro
     }),
   );
 });
+
+it("reserves each local day for deadlines and plans even if the padded weekend and Monday are full", () => {
+  const local = orientationWindow({
+    ...window,
+    timeZone: "UTC",
+    now: Date.parse("2026-03-02T08:00:00Z"),
+  });
+  for (let i = 0; i < 30; i++) {
+    createTask("earlier_" + i, { deadline: "2026-02-28" });
+    createTask("monday_" + i, { deadline: "2026-03-02", scheduledFor: "2026-03-02" });
+  }
+  createTask("near", { deadline: "2026-03-03" });
+  createTask("later", { deadline: null, scheduledFor: "2026-03-07" });
+  createTask("edge", { deadline: "2026-03-09T01:00:00+03:00" });
+  createTask("outside", { deadline: "2026-03-09" });
+  const rows = read(local);
+  expect(rows.filter((row) => row.at === local.todayStart)).toHaveLength(16);
+  expect(rows.filter((row) => row.at !== local.todayStart)).toMatchObject([
+    { kind: "deadline", refs: ["loop:near"] },
+    { kind: "task", refs: ["loop:later"] },
+    { kind: "deadline", refs: ["loop:edge"], at: local.weekEnd - 2 * 3600000 },
+  ]);
+});
+
+it("refuses the entire task when a linked original is suppressed in its own stream", () => {
+  db.exec(`
+    INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,metadata,
+      source_created_at,source_updated_at,ingested_at,updated_at)
+    VALUES ('ticket','fixture','board:one','stub','Reservation','Counter receipt','v1','{}',
+      '2026-03-02','2026-03-02','2026-03-02','2026-03-02');
+    INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+      VALUES ('fixture','board:one','stub','elsewhere',1);
+  `);
+  createTask("dispatch", { docs: ["ticket"] });
+  expect(read()).toMatchObject([{ refs: ["loop:dispatch", "source:ticket"] }]);
+  expect(read({ excludedSources: ["board"] })).toEqual([]);
+  db.exec(`INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at)
+    VALUES ('fixture','board:one','stub','',2)`);
+  expect(read()).toEqual([]);
+});

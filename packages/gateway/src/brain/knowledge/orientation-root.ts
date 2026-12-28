@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { getKnowledgeClaims, getKnowledgeNode, listKnowledgeNodes } from "./storage-read.js";
+import { parseClaimMarkup } from "./claims.js";
+import { uncoveredKnowledgeSpans } from "./coverage.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { ownerRouteLookup } from "./page-directory.js";
 import { parseClaimReference } from "./references.js";
@@ -48,17 +50,24 @@ export function ownerLifeOverview(
         allowSourceRead: orientationSourceBudget(db, check),
       })
     : { verifiedSupport: [], truncated: false };
+  // A plain rendering loses attribution, validity intervals and modality.
+  // Only whole, structurally covered observations can take that short path.
+  const parsed = parseClaimMarkup(root.markdown);
   const whole =
+    parsed.text === root.plainText &&
+    parsed.claims.length === claims.length &&
+    (!claims.length || !uncoveredKnowledgeSpans(parsed).length) &&
     !truncated &&
     verifiedSupport.length === claims.length &&
     root.validity === "current" &&
     claims.every(
       (c) =>
-        c.verification !== "stale" &&
-        c.verification !== "rejected" &&
+        c.verification === "verified" &&
         c.epistemicStatus === "asserted" &&
-        (c.validFrom === null || c.validFrom <= now) &&
-        (c.validUntil === null || c.validUntil > now),
+        c.modality === "observation" &&
+        c.attribution === null &&
+        c.validFrom === null &&
+        c.validUntil === null,
     );
   // Legacy roots may predate tagged claims. Retain their navigation
   // context, explicitly marked as an unchecked lead.
