@@ -625,7 +625,8 @@ async function hostPictures(
 
 /**
  * Pairs both computers, leaves the study's sign-in to Example lapsed and gives
- * it its pictures. With `tls`, the provider of `example-files` is on HTTPS.
+ * it its pictures, so the gateway has Image Understanding switched on. With
+ * `tls`, the provider of `example-files` is on HTTPS.
  */
 export async function startFixtureCollectors(
   gatewayUrl: string,
