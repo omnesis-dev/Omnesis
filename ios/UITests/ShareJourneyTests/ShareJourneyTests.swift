@@ -16,6 +16,10 @@ final class ShareJourneyTests: XCTestCase {
         let send = sender.buttons["Share sample " + sample]
         XCTAssertTrue(send.waitForExistence(timeout: 20))
         send.tap()
+        // A busy simulator can take a long time to open the system chooser. Look for the
+        // app only once its cells can be there, so a late chooser is not taken for a missing app.
+        let chooser = sender.collectionViews["activityCollectionView"]
+        XCTAssertTrue(chooser.waitForExistence(timeout: 60), sender.debugDescription)
         let choice = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'NotesQA'")).firstMatch
         if !choice.waitForExistence(timeout: 4) || !choice.isHittable {
             let more = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'")).firstMatch
@@ -23,7 +27,7 @@ final class ShareJourneyTests: XCTestCase {
                 more.tap()
             } else {
                 for _ in 0 ..< 3 where !choice.isHittable {
-                    sender.collectionViews.firstMatch.swipeLeft()
+                    chooser.swipeLeft()
                 }
             }
         }
