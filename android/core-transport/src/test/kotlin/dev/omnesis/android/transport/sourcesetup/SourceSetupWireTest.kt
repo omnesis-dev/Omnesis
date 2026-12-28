@@ -49,6 +49,10 @@ class SourceSetupWireTest {
         val throughPage = stepFor("auth-challenge-redirect-page") as SignInStep.Page
         assertEquals("https://signin.example.com/return", throughPage.signInPage)
         assertFalse(throughPage.finishesOnCollector)
+        assertEquals(listOf(SignInWay.Kind.GATEWAY, SignInWay.Kind.PAGE, SignInWay.Kind.LOOPBACK), throughPage.ways.map { it.kind })
+        assertEquals(listOf(false, true, false), throughPage.ways.map { it.isCurrent })
+        assertEquals(listOf(true, false, false), throughPage.ways.map { it.isPassedOver })
+        assertEquals(listOf("https://omnesis.example.com/oauth/callback", "localhost"), throughPage.ways[1].skip)
         assertEquals(SignInStep.Scan("fictional-pairing-payload", "Scan code"), stepFor("auth-challenge-qr"))
         val code = stepFor("auth-challenge-code") as SignInStep.Code
         assertEquals("question-code", code.id)
@@ -91,6 +95,26 @@ class SourceSetupWireTest {
             assertFalse(more, page(more).finishesOnGateway)
             assertNull(more, page(more).otherWay)
         }
+    }
+
+    @Test
+    fun `the ways to come back are read tolerantly`() {
+        fun ways(json: String) = (step(
+            """{"state":"awaiting","pendingChallenge":{"id":"q","challenge":{"kind":"redirect","url":"https://example.com/a","via":"page"$json}}}""",
+        ) as SignInStep.Page).ways
+        assertEquals(
+            listOf(
+                SignInWay(SignInWay.Kind.GATEWAY, "https://g.example.org/oauth/callback", listOf("localhost", "a b"), isCurrent = true),
+                SignInWay(SignInWay.Kind.LOOPBACK, "http://localhost:3000/cb", emptyList(), isPassedOver = true),
+            ),
+            ways(
+                ""","ways":[{"via":"gateway","address":"https://g.example.org/oauth/callback","skip":["localhost","a b"],"current":true,"later":{"x":1}},
+                {"via":"a-new-way","address":"https://x.example.org","skip":[]},{"address":"https://x.example.org","skip":[]},
+                {"via":"page","skip":[]},{"via":"page","address":"","skip":[]},{"via":"page","address":"https://x.example.org"},7,null,
+                {"via":"loopback","address":"http://localhost:3000/cb","skip":[],"current":null,"passedOver":true}]""",
+            ),
+        )
+        for (none in listOf("", ""","ways":null""", ""","ways":[]""", ""","ways":"page"""")) assertEquals(none, emptyList<SignInWay>(), ways(none))
     }
 
     @Test
@@ -173,6 +197,13 @@ class SourceSetupWireTest {
         assertEquals(
             mapOf("clientId" to "abc", "addresses" to "http://localhost:1/cb https://g.example.org/cb "),
             spec.filled(mapOf("clientId" to " abc "), emptyMap()),
+        )
+        val typed = mapOf("clientId" to "abc")
+        assertEquals("nobody who skipped the guide registered them", typed, spec.filled(typed, emptyMap(), sawSteps = false))
+        assertEquals(
+            "sent before, so still registered",
+            setOf("clientId", "addresses"),
+            spec.filled(typed, mapOf("addresses" to "http://localhost:1/cb"), sawSteps = false).keys,
         )
         assertNull(spec.choiceOn(spec.steps.single()))
     }

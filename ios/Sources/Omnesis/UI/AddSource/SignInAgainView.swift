@@ -20,17 +20,17 @@ struct SignInAgainView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(flow.group.accountId)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Theme.textPrimary)
-                            .textSelection(.enabled)
-                        AddSourceLead(text: AddSourceCopy.signInOn(flow.deviceName))
-                        if !sourceNames.isEmpty {
-                            AddSourceLead(text: AddSourceCopy.affects(sourceNames.joined(separator: ", ")))
+                    // The step of a sign-in says this under its own title.
+                    if !showsStep {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(flow.group.accountId)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(Theme.textPrimary)
+                                .textSelection(.enabled)
+                            ForEach(context, id: \.self) { AddSourceLead(text: $0) }
                         }
+                        .padding(.bottom, Theme.Spacing.lg)
                     }
-                    .padding(.bottom, Theme.Spacing.lg)
                     stage
                 }
                 .padding(Theme.Spacing.lg)
@@ -39,7 +39,7 @@ struct SignInAgainView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.bgPrimary.ignoresSafeArea())
-            .navigationTitle(flow.providerName)
+            .navigationTitle(showsStep ? "" : flow.providerName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(AddSourceCopy.close) { dismiss() } }
@@ -50,6 +50,16 @@ struct SignInAgainView: View {
         .interactiveDismissDisabled(isSigningIn)
         .onDisappear { flow.leave() }
         .omnesisColorScheme()
+    }
+
+    /// The computer the sign-in is for, and the sources it feeds.
+    private var context: [String] {
+        let affected = sourceNames.isEmpty ? [] : [AddSourceCopy.affects(sourceNames.joined(separator: ", "))]
+        return [AddSourceCopy.signInOn(flow.deviceName)] + affected
+    }
+
+    private var showsStep: Bool {
+        flow.stage == .signIn && flow.signIn != nil
     }
 
     private var isSigningIn: Bool {
@@ -76,7 +86,8 @@ struct SignInAgainView: View {
                     signIn: signIn,
                     providerName: flow.providerName,
                     machine: flow.deviceName,
-                    widgetOrigins: flow.offer?.widgetOrigins ?? .init()
+                    offer: flow.offer,
+                    context: [flow.group.accountId] + context
                 )
             }
         case .signInFailed(let problem):
@@ -96,7 +107,7 @@ struct SignInAgainView: View {
             AddSourceNote(
                 tone: .success,
                 title: AddSourceCopy.renewedTitle(flow.providerName),
-                text: AddSourceCopy.renewedTail
+                text: AddSourceCopy.isReading
             )
             SignInAftermath(notices: record.notices, accessEndsAt: record.accessEndsAt)
             Button(AddSourceCopy.done) { dismiss() }.buttonStyle(GroupedConfirmButtonStyle())

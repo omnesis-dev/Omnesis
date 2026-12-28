@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,10 +34,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.theme.OmSpacing
-import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.sourcesetup.SignInAddress
 import dev.omnesis.android.transport.sourcesetup.SignInChallenge
 import dev.omnesis.android.transport.sourcesetup.SignInStep
+import dev.omnesis.android.transport.sourcesetup.SourceOffer
 import dev.omnesis.android.transport.sourcesetup.WidgetOrigins
 import dev.omnesis.android.transport.sourcesetup.matchesPattern
 import dev.omnesis.android.ui.access.AccessPrimaryButton
@@ -57,16 +56,25 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun SignInStepContent(
     signIn: SourceSignIn,
+    /** Null while what the computers offer is not known. */
+    offer: SourceOffer?,
+    /** The title while the provider asks for nothing. */
+    name: String,
     providerName: String,
     /** The computer the source runs on. */
     machine: String?,
-    widgetOrigins: WidgetOrigins,
     widgetHost: WidgetHost?,
+    /** What else the person has to know about this sign-in. */
+    underTitle: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { signIn.isInFront() }
     LaunchedEffect(signIn.opening) { signIn.opening?.let { signIn.show(it, context) } }
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
+        val (asked, instructions) = signIn.stepWords(providerName)
+        val title = asked?.ifEmpty { null } ?: name
+        SourceHeading(offer, title, instructions)
+        underTitle?.invoke()
         if (signIn.isReconnecting || signIn.isCodeWaiting) SetupNote(NoteTone.WARNING, text = stringResource(R.string.add_source_reconnecting))
         when (val step = signIn.step) {
             SignInStep.Starting -> SetupWorking(stringResource(R.string.add_source_starting))
@@ -75,22 +83,37 @@ internal fun SignInStepContent(
             is SignInStep.Page -> if (signIn.hasReturned) {
                 if (!signIn.isCodeWaiting) SetupWorking(stringResource(R.string.add_source_code_submitted))
             } else {
-                key(step.url) { PageStep(signIn, step, providerName, machine) }
+                key(step.url) { PageStep(signIn, step, machine) }
             }
-            is SignInStep.Scan -> ScanStep(step, providerName)
+            is SignInStep.Scan -> ScanStep(step, title)
             is SignInStep.Code -> key(step.id) { CodeStep(signIn, step.id, step.challenge) }
             is SignInStep.Fields -> key(step.id) { FieldsStep(signIn, step.id, step.challenge) }
-            is SignInStep.Widget -> WidgetStep(signIn, step, widgetOrigins, widgetHost)
-            is SignInStep.Unsupported -> {
-                SetupHeading(step.title, step.instructions)
-                SetupNote(NoteTone.WARNING, text = stringResource(R.string.add_source_unsupported_step))
-            }
+            is SignInStep.Widget -> WidgetStep(signIn, step, offer?.widgetOrigins ?: WidgetOrigins(), widgetHost)
+            is SignInStep.Unsupported -> SetupNote(NoteTone.WARNING, text = stringResource(R.string.add_source_unsupported_step))
         }
         signIn.status?.let { SetupLead(it) }
         signIn.note?.let { SetupWorking(it.text()) }
         signIn.answerProblem?.let { SetupNote(NoteTone.DANGER, text = it.text()) }
     }
 }
+
+/** What the step asks for and how to do it, in the source's own words; nothing while there is nothing to do. */
+@Composable
+private fun SourceSignIn.stepWords(providerName: String): Pair<String?, String?> =
+    when (val step = step) {
+        is SignInStep.Page ->
+            if (hasReturned) null to null
+            else (step.title ?: stringResource(R.string.add_source_complete_provider, providerName)) to step.instructions
+        is SignInStep.Scan ->
+            if (step.title != null) step.title to step.instructions
+            else stringResource(R.string.add_source_scan_with, providerName) to
+                (step.instructions ?: stringResource(R.string.add_source_linked_devices, providerName))
+        is SignInStep.Code -> step.challenge.title to step.challenge.instructions
+        is SignInStep.Fields -> step.challenge.title to step.challenge.instructions
+        is SignInStep.Widget -> step.title to step.instructions
+        is SignInStep.Unsupported -> step.title to step.instructions
+        SignInStep.Starting, is SignInStep.Waiting, is SignInStep.Finishing -> null to null
+    }
 
 /** Opens a page the provider named, unless it is not a web page at all. */
 internal fun UriHandler.openWebPage(address: String) {
@@ -99,113 +122,39 @@ internal fun UriHandler.openWebPage(address: String) {
 
 /** A page to sign in on, in a browser. */
 @Composable
-private fun PageStep(signIn: SourceSignIn, page: SignInStep.Page, providerName: String, machine: String?) {
+private fun PageStep(signIn: SourceSignIn, page: SignInStep.Page, machine: String?) {
     val browser = LocalUriHandler.current
-    SetupHeading(page.title ?: stringResource(R.string.add_source_complete_provider, providerName), page.instructions)
-    if (page.finishesOnCollector && !signIn.comesBack) {
-        LoopbackHandover(signIn, page, machine ?: stringResource(R.string.add_source_loopback_machine))
-        return
+    val collector = machine ?: stringResource(R.string.add_source_loopback_machine).capitalizedFirst()
+    var isPasting by rememberSaveable { mutableStateOf(false) }
+    val ways = @Composable { SignInWays(signIn, page, collector, isPasting) { isPasting = it } }
+    if (page.finishesOnCollector && !signIn.comesBack) return ways()
+    // Pasting has a button of its own for the page.
+    if (!isPasting) {
+        AccessPrimaryButton(stringResource(R.string.add_source_open_sign_in), enabled = signIn.opening == null) {
+            if (signIn.comesBack) signIn.openPage() else browser.openWebPage(page.url)
+        }
+        when {
+            signIn.isAwaitingReturn -> SetupWorking(stringResource(R.string.add_source_awaiting_return))
+            signIn.comesBack -> SetupLead(stringResource(R.string.add_source_comes_back))
+            else -> SetupLead(stringResource(R.string.add_source_return_here))
+        }
     }
-    AccessPrimaryButton(stringResource(R.string.add_source_open_sign_in), enabled = signIn.opening == null) {
-        if (signIn.comesBack) signIn.openPage() else browser.openWebPage(page.url)
-    }
-    SetupLead(stringResource(if (signIn.comesBack) R.string.add_source_comes_back else R.string.add_source_return_here))
-    if (page.acceptsPaste || signIn.otherWay != null) {
+    if (page.acceptsPaste || signIn.otherWay != null || page.ways.isNotEmpty()) {
         var isOpen by rememberSaveable { mutableStateOf(false) }
-        SetupFold(stringResource(R.string.add_source_not_back), isOpen, { isOpen = !isOpen }) {
-            if (page.acceptsPaste) PasteForm(signIn)
-            OtherWay(signIn)
+        val toggle = {
+            isOpen = !isOpen
+            isPasting = false
         }
-    }
-}
-
-/** Starts the sign-in over on the next address the provider can send it back to, when there is one. */
-@Composable
-private fun OtherWay(signIn: SourceSignIn) {
-    if (signIn.otherWay == null) return
-    SetupLead(stringResource(R.string.add_source_other_way_body))
-    SetupQuietButton(stringResource(R.string.add_source_other_way), onClick = signIn::goAnotherWay)
-}
-
-/**
- * A sign-in whose last page only loads on the collector's own computer: the link goes there, and
- * this screen waits. Going on here stays possible.
- */
-@Composable
-private fun LoopbackHandover(signIn: SourceSignIn, page: SignInStep.Page, machine: String) {
-    val browser = LocalUriHandler.current
-    val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
-    var continuesHere by rememberSaveable { mutableStateOf(false) }
-    var isCopied by rememberSaveable { mutableStateOf(false) }
-    val shareLabel = stringResource(R.string.add_source_share_link)
-    SetupNote(
-        NoteTone.WARNING,
-        title = stringResource(R.string.add_source_loopback_title, machine),
-        text = stringResource(R.string.add_source_loopback_screen_waits, machine),
-    )
-    AccessPrimaryButton(stringResource(R.string.add_source_copy_link), enabled = true) {
-        clipboard.setText(AnnotatedString(page.url))
-        isCopied = true
-    }
-    GroupedSecondaryButton(shareLabel) {
-        context.share(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, page.url), shareLabel)
-    }
-    if (isCopied) Text(stringResource(R.string.add_source_link_copied), style = SetupSmall, color = OmTheme.colors.success)
-    SetupWorking(stringResource(R.string.add_source_loopback_waiting, machine))
-    SetupFold(stringResource(R.string.add_source_continue_here), continuesHere, { continuesHere = !continuesHere }) {
-        SetupLead(
-            stringResource(
-                if (page.acceptsPaste) R.string.add_source_continue_here_paste else R.string.add_source_continue_here_open,
-                machine,
-            ),
-        )
-        GroupedSecondaryButton(stringResource(R.string.add_source_open_here)) { browser.openWebPage(page.url) }
-        if (page.acceptsPaste) PasteForm(signIn)
-    }
-    OtherWay(signIn)
-}
-
-/** Takes the address of the browser's last page, or the code in it. */
-@Composable
-private fun PasteForm(signIn: SourceSignIn) {
-    val scope = rememberCoroutineScope()
-    // The code is a credential while it lasts, so it is not written to saved state.
-    var text by remember { mutableStateOf("") }
-    val send = { scope.launch { signIn.submitCode(text) }; Unit }
-    Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
-        RowGroup {
-            row {
-                GroupedContent {
-                    GroupedTextField(
-                        label = stringResource(R.string.add_source_paste_label),
-                        value = text,
-                        onChange = { text = it },
-                        placeholder = stringResource(R.string.add_source_paste_placeholder),
-                        onSend = send,
-                    )
-                }
-            }
-        }
-        GroupedSecondaryButton(
-            stringResource(if (signIn.isSending) R.string.add_source_submitting else R.string.add_source_submit_code),
-            enabled = !signIn.isSending && text.isNotBlank(),
-            onClick = send,
-        )
+        SetupFold(stringResource(R.string.add_source_not_back), isOpen, toggle) { ways() }
     }
 }
 
 /** A code another app has to scan. */
 @Composable
-private fun ScanStep(step: SignInStep.Scan, providerName: String) {
+private fun ScanStep(step: SignInStep.Scan, title: String) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val title = step.title ?: stringResource(R.string.add_source_scan_with, providerName)
     val shareLabel = stringResource(R.string.add_source_share_code)
-    SetupHeading(
-        title,
-        step.instructions ?: if (step.title == null) stringResource(R.string.add_source_linked_devices, providerName) else null,
-    )
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { QrCodeView(step.data, side = 240, description = title) }
     SetupLead(stringResource(R.string.add_source_qr_same_phone))
     GroupedSecondaryButton(shareLabel) {
@@ -231,7 +180,6 @@ private fun CodeStep(signIn: SourceSignIn, id: String, challenge: SignInChalleng
             }
         }
     }
-    SetupHeading(challenge.title, challenge.instructions)
     RowGroup {
         row {
             GroupedContent {
@@ -250,7 +198,6 @@ private fun FieldsStep(signIn: SourceSignIn, id: String, challenge: SignInChalle
     val scope = rememberCoroutineScope()
     var values by remember { mutableStateOf(challenge.prefill) }
     var problems by remember { mutableStateOf<Map<String, Words>>(emptyMap()) }
-    SetupHeading(challenge.title, challenge.instructions)
     RowGroup {
         challenge.fields.forEach { field ->
             row { SetupFormField(field, values[field.name].orEmpty(), problems[field.name]?.text()) { values = values + (field.name to it) } }
@@ -274,13 +221,24 @@ private fun SendButton(signIn: SourceSignIn, isReady: Boolean, onClick: () -> Un
 /** A sign-in that did not go through, and what can be done about it. */
 @Composable
 internal fun SignInFailedContent(problem: SignInProblem, canChangeCredentials: Boolean, host: SignInHost) {
+    if (problem.isDeclined) {
+        val nothing = stringResource(R.string.add_source_cancelled_body)
+        val said = problem.remedy?.takeIf { it != nothing }
+        SetupNote(NoteTone.NEUTRAL, if (said == null) problem.message.text() else nothing, said ?: nothing)
+        AccessPrimaryButton(stringResource(R.string.add_source_try_again), enabled = true, onClick = host::retrySignIn)
+        return
+    }
     SetupNote(
         NoteTone.DANGER,
         title = problem.message.text(),
         details = listOfNotNull(problem.remedy, problem.wait?.let { stringResource(R.string.add_source_try_again_in, it.text()) }),
     )
-    AccessPrimaryButton(stringResource(R.string.add_source_sign_in_again), enabled = true, onClick = host::retrySignIn)
-    if (canChangeCredentials) GroupedSecondaryButton(stringResource(R.string.add_source_use_different_creds), onClick = host::changeCredentials)
+    if (canChangeCredentials) {
+        AccessPrimaryButton(stringResource(R.string.add_source_enter_again), enabled = true, onClick = host::changeCredentials)
+        SetupQuietButton(stringResource(R.string.add_source_sign_in_again), onClick = host::retrySignIn)
+    } else {
+        AccessPrimaryButton(stringResource(R.string.add_source_sign_in_again), enabled = true, onClick = host::retrySignIn)
+    }
 }
 
 /** A catalogue phrase at the start of a line. */

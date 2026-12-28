@@ -19,6 +19,7 @@ import {
   collectCredentialFields,
   fetchCredentialsStatus,
   isSameHostAsCollector,
+  reenterCredentials,
 } from "../credentials-wizard.js";
 import {
   fetchUnionDescriptors,
@@ -124,16 +125,26 @@ export const reauthCommand = defineCommand({
     // `accountId` rides along so the provider's authFlow knows which
     // existing account is being re-authed (and can reuse stored
     // per-account parameters); `acceptsAuthCode` gates the paste prompt.
-    const outcome = await runAuthFlowDetailed(
-      { deviceId: descSnapshot.deviceId },
-      driverSourceType,
-      {},
-      {
-        acceptsAuthCode: driverDescriptor.acceptsAuthCode,
-        accountId,
-        credentials,
-      },
-    );
+    const signIn = () =>
+      runAuthFlowDetailed(
+        { deviceId: descSnapshot.deviceId },
+        driverSourceType,
+        {},
+        {
+          acceptsAuthCode: driverDescriptor.acceptsAuthCode,
+          accountId,
+          credentials,
+        },
+      );
+    let outcome = await signIn();
+    while (
+      outcome.credentialRejected &&
+      isInteractive() &&
+      driverDescriptor.credentials &&
+      (await reenterCredentials(descSnapshot.deviceId, driverDescriptor.credentials.fileKey))
+    ) {
+      outcome = await signIn();
+    }
     const renewed = outcome.accountIds;
     if (!renewed) {
       throw new CliError(`${c.red}Re-auth aborted.${c.reset}`, EXIT_FAILURE);

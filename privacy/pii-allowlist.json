@@ -2896,6 +2896,16 @@
   ],
   "names": [
     {
+      "value": "Enter Them Again",
+      "paths": ["packages/desktop-ui/src/screens/sources/setup.test.ts"],
+      "reason": "title of a button, not a person"
+    },
+    {
+      "value": "Try Again",
+      "paths": ["packages/desktop-ui/src/screens/sources/sign-in.test.ts"],
+      "reason": "title of a button, not a person"
+    },
+    {
       "value": "Pause Collecting",
       "paths": ["packages/desktop-ui/src/screens/tray-model.test.ts"],
       "reason": "title of a menu item, not a person"

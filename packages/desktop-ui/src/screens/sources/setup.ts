@@ -7,8 +7,22 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { companionGuide } from "./guide.js";
 import { paramShape, settingShape, sourceField } from "./fields.js";
 import { spokenError } from "./health.js";
-import { deviceInSentence, deviceName, sourceIcon, sourceName, thisCollector } from "./identity.js";
-import { SetupFlow, type Recovery, type SetupStage, type SetupTarget } from "./setup-flow.js";
+import {
+  accountLabel,
+  deviceInSentence,
+  deviceName,
+  sourceIcon,
+  sourceName,
+  thisCollector,
+} from "./identity.js";
+import {
+  SetupFlow,
+  type Outcome,
+  type Recovery,
+  type SetupStage,
+  type SetupTarget,
+} from "./setup-flow.js";
+import { NOTHING_CONNECTED } from "./sign-in.js";
 import type { App } from "../../app/app.js";
 import type { DevicePairing } from "../devices/pairing.js";
 import type { SourceRow } from "../../library/library.js";
@@ -17,6 +31,7 @@ const recoveries: { readonly [R in Recovery]: { name: string; title: string } } 
   retry: { name: "source-recovery-sign-in", title: "Try Again" },
   finish: { name: "source-recovery-registration", title: "Try Again" },
   credentials: { name: "source-recovery-credentials", title: "Check Your Access Key" },
+  reenter: { name: "source-recovery-credentials", title: "Enter Them Again" },
   account: { name: "source-recovery-account", title: "Use Another Account" },
 };
 
@@ -92,11 +107,12 @@ export class SourceSetupScreen extends Screen {
 
   #title(): string {
     const target = this.#target;
-    if (this.#flow.stage.kind === "done") {
-      return target?.purpose === "move" ? `${this.#name} moved` : `${this.#name} is connected`;
+    const { stage, deviceId } = this.#flow;
+    if (stage.kind === "done") {
+      if (target?.purpose === "move") return `${this.#name} moved`;
+      return stage.outcome.added.length > 0 ? `${this.#name} added` : `${this.#name} is connected`;
     }
     if (target?.purpose === "signIn") return `Sign in to ${this.#name} again`;
-    const { stage, deviceId } = this.#flow;
     if (stage.kind !== "move" && target?.purpose !== "move") return `Connect ${this.#name}`;
     const moves =
       deviceId === undefined
@@ -134,7 +150,9 @@ export class SourceSetupScreen extends Screen {
       case "move":
         return this.#move(stage.source, () => this.#flow.decide("move"));
       case "done":
-        return this.#done(stage.paused);
+        return this.#done(stage.outcome);
+      case "cancelled":
+        return this.#cancelled(stage);
       case "failed":
         return this.#failed(stage);
     }
@@ -391,59 +409,115 @@ export class SourceSetupScreen extends Screen {
     ];
   }
 
-  #done(paused: boolean): Children {
+  /** The accounts as the owner knows them. One that is all there is of its kind has no name. */
+  #named(accounts: readonly string[]): string[] {
+    return accounts.flatMap((accountId) => {
+      const row = this.#app.library.sources?.find(
+        (source) => source.type === this.#type && source.accountId === accountId,
+      );
+      const id = `${this.#type}:${accountId}`;
+      return accountLabel(this.#app, row ?? { id, type: this.#type, accountId }) ?? [];
+    });
+  }
+
+  #outcome({ added, renewed, paused }: Outcome): { title: string; message?: string } {
+    const list = new Intl.ListFormat("en");
+    if (paused) {
+      return { title: "Still paused", message: "Resume it from Sources when you’re ready." };
+    }
+    const were = renewed.length > 1 ? "were" : "was";
+    const again = `${list.format(this.#named(renewed)) || this.#name} ${were} already connected`;
+    const fresh = `${renewed.length > 1 ? "Their" : "Its"} sign-in was renewed.`;
+    if (added.length > 0) {
+      const accounts = this.#named(added);
+      const reading = `Omnesis is reading ${added.length > 1 ? "them" : "it"} now`;
+      const more = renewed.length > 0 ? `${again}. ${fresh}` : "";
+      return accounts.length > 0
+        ? { title: `Connected as ${list.format(accounts)}`, message: `${reading}. ${more}`.trim() }
+        : { title: reading, ...(more ? { message: more } : {}) };
+    }
+    if (renewed.length > 0) return { title: again, message: fresh };
+    return {
+      title: "Collecting now",
+      message: "New items appear in your library as Omnesis reads them.",
+    };
+  }
+
+  #done(outcome: Outcome): Children {
     return ui.statusCard({
       name: "source-setup-added",
-      kind: paused ? "paused" : "ready",
-      title: paused ? "Still paused" : "Collecting now",
-      message: paused
-        ? "Resume it from Sources when you’re ready."
-        : "New items appear in your library as Omnesis reads them.",
+      kind: outcome.paused ? "paused" : "ready",
+      ...this.#outcome(outcome),
       actions: ui.button({
         name: "source-setup-done",
         title: "Done",
         style: "suggested",
         isDefault: true,
-        onActivate: () => this.#leave(),
+        onActivate: () => this.#finish(),
       }),
     });
   }
 
   /** Setup and the catalogue it was chosen from close together, back to the page that opened them. */
-  #leave(): void {
+  #finish(): void {
     this.#app.nav.leave(this.#catalogue ?? this);
+  }
+
+  #cancelled({ message }: Extract<SetupStage, { kind: "cancelled" }>): Children {
+    return [
+      ui.statusCard({
+        name: "source-auth-cancelled",
+        kind: "off",
+        // A provider that gave a reason may have turned the account down itself.
+        title: message === NOTHING_CONNECTED ? "Sign-in cancelled" : "Nothing was connected",
+        message,
+        actions: ui.button({
+          ...recoveries.retry,
+          style: "suggested",
+          onActivate: () => this.#flow.recover("retry"),
+        }),
+      }),
+      this.#leave("Close"),
+    ];
   }
 
   #failed({ title, message, offers }: Extract<SetupStage, { kind: "failed" }>): Children {
     const flow = this.#flow;
-    const signsInAgain = this.#target?.purpose === "signIn";
-    const entered = flow.params.length + flow.addTimeSettings.length > 0;
-    return ui.statusCard({
-      name: "source-auth-attention",
-      kind: "failed",
-      title,
-      message,
-      actions: [
-        offers.map((offer, index) =>
+    return [
+      ui.statusCard({
+        name: "source-auth-attention",
+        kind: "failed",
+        title,
+        message,
+        actions: offers.map((offer, index) =>
           ui.button({
             ...recoveries[offer],
             ...(index === 0 ? { style: "suggested" as const } : {}),
             onActivate: () => flow.recover(offer),
           }),
         ),
-        entered &&
-          !signsInAgain &&
-          ui.button({
-            name: "source-setup-form",
-            title: "Change What You Entered",
-            onActivate: () => flow.startOver(),
-          }),
+      }),
+      this.#leave(this.#target?.purpose === "signIn" ? "Cancel Sign-In" : "Cancel"),
+    ];
+  }
+
+  /** Away from a setup that stopped, or back to its form. */
+  #leave(title: string): UiNode {
+    const flow = this.#flow;
+    const entered = flow.params.length + flow.addTimeSettings.length > 0;
+    return ui.stack(
+      { direction: "horizontal", justify: "start", wrap: true },
+      ui.button({
+        name: "source-setup-cancel",
+        title,
+        onActivate: () => this.#app.nav.leave(this),
+      }),
+      (this.#target ? this.#target.purpose !== "signIn" && entered : true) &&
         ui.button({
-          name: "source-setup-cancel",
-          title: signsInAgain ? "Cancel Sign-In" : "Cancel",
-          onActivate: () => this.#app.nav.leave(this),
+          name: "source-setup-form",
+          title: entered ? "Change What You Entered" : "Start Over",
+          onActivate: () => flow.startOver(),
         }),
-      ],
-    });
+    );
   }
 }

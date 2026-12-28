@@ -4,12 +4,12 @@
 import type { GatewayI18nKey } from "./en.js";
 
 export const pt: Record<GatewayI18nKey, string> = {
-  "oauth.callback.headingSuccess": "Autorização recebida",
-  "oauth.callback.headingError": "Falha na autorização",
+  "oauth.callback.headingSuccess": "Login recebido",
+  "oauth.callback.headingCancelled": "Login cancelado",
+  "oauth.callback.headingError": "O login não foi concluído",
   "oauth.callback.title": "{heading} — Omnesis",
-  "oauth.callback.reference": "Referência:",
-  "oauth.callback.closeWindow": "Você pode fechar esta janela e voltar ao Omnesis.",
-  "oauth.callback.error.access_denied": "Você recusou autorizar o Omnesis.",
+  "oauth.callback.closeWindow": "Você pode fechar esta página e voltar ao Omnesis.",
+  "oauth.callback.error.access_denied": "Nada foi conectado.",
   "oauth.callback.error.invalid_request":
     "O provedor OAuth rejeitou a solicitação por estar malformada.",
   "oauth.callback.error.invalid_client":
@@ -26,15 +26,17 @@ export const pt: Record<GatewayI18nKey, string> = {
     "O provedor OAuth está temporariamente indisponível.",
   "oauth.callback.error.generic":
     "O provedor OAuth retornou um erro. Tente de novo pelo app Omnesis.",
-  "oauth.callback.missingState": "Faltam state/flowId no retorno",
-  "oauth.callback.missingCode": "Falta o código",
-  "oauth.callback.flowNotFound": "Fluxo não encontrado ou expirado",
+  "oauth.callback.missingState":
+    "Esta página foi aberta sem um login em andamento. Comece o login pelo Omnesis.",
+  "oauth.callback.missingCode":
+    "O provedor devolveu você sem concluir o login. Comece de novo pelo Omnesis.",
+  "oauth.callback.flowNotFound": "Este login terminou ou expirou. Comece de novo pelo Omnesis.",
   "oauth.callback.answeredOnCollector":
     "Este login é respondido na máquina que executa o collector, não aqui.",
-  "oauth.callback.alreadyUsed":
-    "Esta autorização já foi usada ou o fluxo não aguarda mais um código.",
-  "oauth.callback.success": "Autorização recebida. Você pode fechar esta janela.",
-  "oauth.callback.deliveryFailed": "Falha ao entregar o código ao collector",
+  "oauth.callback.alreadyUsed": "Este login já foi recebido.",
+  "oauth.callback.success": "O Omnesis está concluindo o login.",
+  "oauth.callback.deliveryFailed":
+    "O Omnesis não conseguiu passar este login ao computador que executa a fonte. Tente de novo pelo Omnesis.",
   "oauth.consent.eyebrow": "Pedido de acesso ao Omnesis",
   "oauth.consent.title": "Autorizar {clientName}",
   "oauth.consent.heading": "{clientName} quer se conectar",

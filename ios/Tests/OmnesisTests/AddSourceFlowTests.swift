@@ -55,7 +55,9 @@ final class AddSourceFlowTests: XCTestCase {
         XCTAssertEqual(gateway.added.first?.accountIds, ["me"])
         XCTAssertEqual(gateway.signInRequests.first?.sourceType, "mail")
         XCTAssertNil(gateway.signInRequests.first?.accountId)
-        XCTAssertEqual(report(flow)?.lines.first?.title, AddSourceCopy.addedTitle("Example Mail (me)"))
+        XCTAssertEqual(report(flow)?.lines, [
+            .init(title: "Example Mail added", detail: "Connected as me. Omnesis is reading it now."),
+        ])
     }
 
     /// Nothing opens itself over a setup until the person leaves it, not even
@@ -98,6 +100,16 @@ final class AddSourceFlowTests: XCTestCase {
         await wait { self.report(flow) != nil }
         XCTAssertTrue(gateway.calls.contains("finish studio example me"))
         XCTAssertTrue(gateway.added.isEmpty)
+        XCTAssertEqual(report(flow)?.lines, [
+            .init(title: "me was already connected.", detail: "Its sign-in was renewed."),
+        ])
+    }
+
+    func testSeveralAccountsOfOneSourceEachKeepTheirLine() {
+        var report = AddSourceReport()
+        report.add("Example Mail", account: "one")
+        report.add("Example Mail", account: "two")
+        XCTAssertEqual(Set(report.lines.map(\.id)).count, 2)
     }
 
     func testSeveralComputersAreOfferedAndAFailingOneCanBeSwapped() async {
@@ -147,6 +159,7 @@ final class AddSourceFlowTests: XCTestCase {
         XCTAssertEqual(gateway.added.first?.accountIds, ["vault"])
         XCTAssertEqual(gateway.added.first?.params, ["path": "~/notes", "limit": "5"])
         XCTAssertEqual(gateway.added.first?.settings?.keys.sorted(), ["syncInterval"])
+        XCTAssertEqual(report(flow)?.lines, [.init(title: "Example Mail (vault) added", detail: "Omnesis is reading it now.")])
     }
 
     func testDiscoveredAccountsAreOfferedAndNoneMeansSigningIn() async {
@@ -178,7 +191,13 @@ final class AddSourceFlowTests: XCTestCase {
             gateway.records = [.success(finished(["me"]))]
             let flow = flow(gateway)
             flow.start()
-            await wait { if case .credentials = flow.stage { true } else { false } }
+            await wait {
+                if case .credentials = flow.stage {
+                    true
+                } else {
+                    false
+                }
+            }
             guard case .credentials(let ask) = flow.stage else { return }
             XCTAssertEqual(ask.spec.fields.first?.defaultValue, "https://gateway.example.org/cb")
             flow.submitCredentials(["id": "abc"])
@@ -186,6 +205,92 @@ final class AddSourceFlowTests: XCTestCase {
             XCTAssertEqual(gateway.calls.contains("save example-app id=abc"), !perAccount)
             XCTAssertEqual(gateway.signInRequests.first?.credentials, perAccount ? ["id": "abc"] : nil)
         }
+    }
+
+    private let spec = SourceCredentialsSpec(
+        fileKey: "example-app",
+        required: true,
+        fields: [.init(name: "id", label: "Client id")],
+        wizard: .init(intro: "Intro", why: "Why", steps: [.init(title: "Create the app", body: "Do it.")])
+    )
+
+    private func refusingCredentials() -> (ScriptedAddSourceGateway, SignInRecord) {
+        let gateway = gateway(offer { $0.credentials = spec })
+        gateway.credentials = [.init(fileKey: "example-app", providerName: "Example", configured: true, spec: spec)]
+        var refused = SignInRecord(state: "error")
+        refused.errorMessage = "Example turned the client id down."
+        refused.errorDetail = .init(code: "credential-rejected")
+        gateway.records = [.success(refused)]
+        return (gateway, refused)
+    }
+
+    func testCredentialsTurnedDownAreEnteredAgainOnTheirFields() async {
+        let (gateway, refused) = refusingCredentials()
+        let flow = flow(gateway)
+        flow.start()
+        await wait { flow.stage == .signInFailed(.init(refused)) }
+        XCTAssertTrue(SourceSignIn.Problem(refused).areCredentialsRejected)
+        flow.changeCredentials()
+        await wait {
+            if case .credentials = flow.stage {
+                true
+            } else {
+                false
+            }
+        }
+        guard case .credentials(let ask) = flow.stage else { return }
+        XCTAssertTrue(ask.opensOnFields)
+        gateway.records = [.success(finished(["me"]))]
+        flow.submitCredentials(["id": "abc"])
+        await wait { self.report(flow) != nil }
+        XCTAssertTrue(gateway.calls.contains("save example-app id=abc"))
+        XCTAssertEqual(gateway.signInRequests.count, 2)
+    }
+
+    func testCredentialsTurnedDownWhileSigningInAgainAreEnteredAgainToo() async {
+        let (gateway, refused) = refusingCredentials()
+        let flow = SignInAgainFlow(group: group, deviceName: "Studio", gateway: gateway)
+        await flow.start()
+        await wait { flow.stage == .signInFailed(.init(refused)) }
+        flow.changeCredentials()
+        await wait {
+            if case .credentials = flow.stage {
+                true
+            } else {
+                false
+            }
+        }
+        guard case .credentials(let ask) = flow.stage else { return }
+        XCTAssertTrue(ask.opensOnFields)
+        gateway.records = [.success(finished(["me"]))]
+        flow.submitCredentials(["id": "abc"])
+        await wait {
+            if case .done = flow.stage {
+                true
+            } else {
+                false
+            }
+        }
+        XCTAssertTrue(gateway.calls.contains("save example-app id=abc"))
+        XCTAssertEqual(gateway.signInRequests.last?.accountId, "me")
+    }
+
+    func testMissingCredentialsOpenTheWholeGuide() async {
+        let (gateway, _) = refusingCredentials()
+        var missing = SignInRecord(state: "error")
+        missing.errorDetail = .init(code: "missing-credentials", fileKey: "example-app")
+        gateway.records = [.success(missing)]
+        let flow = flow(gateway)
+        flow.start()
+        await wait {
+            if case .credentials = flow.stage {
+                true
+            } else {
+                false
+            }
+        }
+        guard case .credentials(let ask) = flow.stage else { return }
+        XCTAssertFalse(ask.opensOnFields)
     }
 
     func testAnotherComputerJoinsASharedSource() async {
@@ -275,7 +380,13 @@ final class AddSourceFlowTests: XCTestCase {
         gateway.records = [.success(asking)]
         let signIn = SourceSignIn(gateway: gateway, interval: .milliseconds(2))
         let run = Task { await signIn.run(SignInRequest(sourceType: "mail", deviceId: "studio"), acceptsAuthCode: false) }
-        await wait { if case .code = signIn.step { true } else { false } }
+        await wait {
+            if case .code = signIn.step {
+                true
+            } else {
+                false
+            }
+        }
         guard case .code(let question) = signIn.step else { return }
         await signIn.answer(question, with: ["code": "123456"])
         XCTAssertTrue(gateway.calls.contains("answer q-1 code=123456"))
@@ -300,7 +411,13 @@ final class AddSourceFlowTests: XCTestCase {
         gateway.records = [.success(finished(["other", "me"]))]
         let flow = SignInAgainFlow(group: group, deviceName: "Studio", gateway: gateway)
         await flow.start()
-        await wait { if case .done = flow.stage { true } else { false } }
+        await wait {
+            if case .done = flow.stage {
+                true
+            } else {
+                false
+            }
+        }
         XCTAssertEqual(gateway.signInRequests.first?.accountId, "me")
         XCTAssertTrue(gateway.calls.contains("finish studio example me"))
     }

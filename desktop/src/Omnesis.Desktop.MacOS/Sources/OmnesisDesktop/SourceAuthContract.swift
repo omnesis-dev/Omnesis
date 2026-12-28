@@ -51,6 +51,8 @@ struct AuthSnapshot: Decodable {
         let page: String?
         /// What to start over without, to have the sign-in end another way. Only the library reads it.
         let otherWay: [String]?
+        /// Every way the sign-in can come back, when there are several.
+        let ways: SourceReturnWays?
         /// The library lets this sign-in come back to the Mac that opens it.
         let catchable: Bool?
         let renderer: String?

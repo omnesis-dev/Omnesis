@@ -4,12 +4,12 @@
 import type { GatewayI18nKey } from "./en.js";
 
 export const ko: Record<GatewayI18nKey, string> = {
-  "oauth.callback.headingSuccess": "승인을 받았습니다",
-  "oauth.callback.headingError": "승인 실패",
+  "oauth.callback.headingSuccess": "로그인을 받았습니다",
+  "oauth.callback.headingCancelled": "로그인을 취소했습니다",
+  "oauth.callback.headingError": "로그인이 완료되지 않았습니다",
   "oauth.callback.title": "{heading} — Omnesis",
-  "oauth.callback.reference": "참조:",
-  "oauth.callback.closeWindow": "이 창을 닫고 Omnesis로 돌아가도 됩니다.",
-  "oauth.callback.error.access_denied": "Omnesis 승인을 거부했습니다.",
+  "oauth.callback.closeWindow": "이 페이지를 닫고 Omnesis로 돌아가도 됩니다.",
+  "oauth.callback.error.access_denied": "아무것도 연결되지 않았습니다.",
   "oauth.callback.error.invalid_request": "OAuth 제공업체가 잘못된 형식의 요청이라며 거부했습니다.",
   "oauth.callback.error.invalid_client": "OAuth 클라이언트 자격 증명이 잘못 구성되었습니다.",
   "oauth.callback.error.invalid_grant": "인증 부여가 거부되었습니다.",
@@ -21,14 +21,18 @@ export const ko: Record<GatewayI18nKey, string> = {
   "oauth.callback.error.temporarily_unavailable": "OAuth 제공업체를 일시적으로 사용할 수 없습니다.",
   "oauth.callback.error.generic":
     "OAuth 제공업체가 오류를 반환했습니다. Omnesis 앱에서 다시 시도하세요.",
-  "oauth.callback.missingState": "콜백에 state/flowId가 없습니다",
-  "oauth.callback.missingCode": "코드가 없습니다",
-  "oauth.callback.flowNotFound": "흐름을 찾을 수 없거나 만료되었습니다",
+  "oauth.callback.missingState":
+    "로그인을 시작하지 않은 채 이 페이지가 열렸습니다. Omnesis에서 로그인을 시작하세요.",
+  "oauth.callback.missingCode":
+    "제공업체가 로그인을 마치지 않고 돌려보냈습니다. Omnesis에서 다시 시작하세요.",
+  "oauth.callback.flowNotFound":
+    "이 로그인은 끝났거나 만료되었습니다. Omnesis에서 다시 시작하세요.",
   "oauth.callback.answeredOnCollector":
     "이 로그인은 여기가 아니라 collector를 실행 중인 컴퓨터에서 처리합니다.",
-  "oauth.callback.alreadyUsed": "이미 사용된 승인이거나 흐름이 더 이상 코드를 기다리지 않습니다.",
-  "oauth.callback.success": "승인을 받았습니다. 이 창을 닫아도 됩니다.",
-  "oauth.callback.deliveryFailed": "collector에 코드를 전달하지 못했습니다",
+  "oauth.callback.alreadyUsed": "이 로그인은 이미 받았습니다.",
+  "oauth.callback.success": "Omnesis가 로그인을 마무리하고 있습니다.",
+  "oauth.callback.deliveryFailed":
+    "소스를 실행하는 컴퓨터에 로그인을 전달하지 못했습니다. Omnesis에서 다시 시도하세요.",
   "oauth.consent.eyebrow": "Omnesis 접근 요청",
   "oauth.consent.title": "{clientName} 승인",
   "oauth.consent.heading": "{clientName}에서 연결을 요청합니다",

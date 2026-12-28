@@ -157,8 +157,8 @@ afterEach(async () => {
 test("comes back by itself, after a decline and a cancelled try", async () => {
   const declined = await browserAfter(() => press("source-setup-continue"));
   expect((await follow(declined.decline)).body).toContain("You didn’t sign in");
-  await shown("source-auth-attention");
-  expect(opened.ui.get("source-auth-attention").props.message).toContain("You declined it");
+  await shown("source-auth-cancelled");
+  expect(opened.ui.get("source-auth-cancelled").props.title).toBe("Sign-in cancelled");
 
   const cancelled = await browserAfter(() => press("source-recovery-sign-in"));
   await press("source-cancel-sign-in");
@@ -213,6 +213,7 @@ test("takes a pasted address for a browser that did not come back", async () => 
   await press("source-cancel-sign-in");
   const page = await browserAfter(() => press("source-setup-continue"));
   await opened.ui.act("source-auth-help", "toggle", true);
+  await press("source-auth-paste");
   await opened.ui.act("source-auth-answer", "change", cancelled.approve);
   await press("source-auth-submit");
   await shown("source-auth-refused");
@@ -224,10 +225,12 @@ test("takes a pasted address for a browser that did not come back", async () => 
   expect(await isAdded()).toBe(true);
 }, 90_000);
 
-test("signs in another way when the owner asks for it", async () => {
+test("signs in the way the owner picks from the list", async () => {
   await browserAfter(() => press("source-setup-continue"));
   await opened.ui.act("source-auth-help", "toggle", true);
-  const page = await browserAfter(() => press("source-auth-other-way"));
+  const ways = opened.ui.all().filter(({ name }) => name?.startsWith("source-auth-way-"));
+  const throughPage = ways.find(({ props }) => props.title === "Omnesis sign-in page");
+  const page = await browserAfter(() => press(throughPage!.name!));
   expect(page.approve.startsWith(computers.signInPage)).toBe(true);
   await follow(`${page.to}/oauth/callback${new URL(page.approve).search}`);
   await shown("source-setup-done");

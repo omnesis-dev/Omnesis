@@ -1782,8 +1782,7 @@
     <string name="add_source_sign_in_covers">本次登录包含 %1$s 个尚未添加的 %2$s 账号。请选择要添加的账号。</string>
     <string name="add_source_already_list">已添加：%1$s</string>
     <string name="add_source_connect_different">使用其他 %1$s 账号</string>
-    <string name="add_source_added_title">已添加 %1$s。</string>
-    <string name="add_source_added_tail">很快就会开始同步。</string>
+    <string name="add_source_added_title">已添加 %1$s</string>
     <string name="add_source_joined_title">%1$s 现在会读取 %2$s。</string>
     <string name="add_source_updated_title">已更改 %1$s 上的设置。</string>
     <string name="add_source_updated_tail">从下次同步开始生效。</string>
@@ -1811,16 +1810,10 @@
     <string name="add_source_scan_with">用 %1$s 扫描此二维码</string>
     <string name="add_source_linked_devices">在手机上打开 %1$s，使用其关联设备设置。</string>
     <string name="add_source_loopback_machine">读取此数据源的电脑</string>
-    <string name="add_source_loopback_title">请在 %1$s 上完成此登录</string>
     <string name="add_source_copy_link">复制链接</string>
     <string name="add_source_link_copied">链接已复制。请在另一台电脑上打开。</string>
-    <string name="add_source_continue_here">仍在此处继续</string>
-    <string name="add_source_continue_here_open">最后一页无法在此浏览器中加载。到达该页后，请复制其地址，并在 %1$s 的浏览器中打开。</string>
-    <string name="add_source_continue_here_paste">最后一页无法在此浏览器中加载。到达该页后，请复制其地址，粘贴到下方，或在 %1$s 的浏览器中打开。</string>
-    <string name="add_source_open_here">在此打开登录页面</string>
-    <string name="add_source_paste_label">最后一个页面的网址，或其中的代码</string>
-    <string name="add_source_paste_placeholder">https://…?code=… — 或仅代码</string>
-    <string name="add_source_submit_code">提交代码</string>
+    <string name="add_source_paste_label">最后一页的地址</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">正在提交…</string>
     <string name="add_source_code_submitted">代码已发送。正在完成登录…</string>
     <string name="add_source_code_already">此次登录已有代码，无需再粘贴。</string>
@@ -1862,7 +1855,7 @@
     <string name="add_source_all_added">在 %2$s 上找到的 %1$s 账户均已添加。</string>
     <string name="add_source_adding">正在添加来源…</string>
     <string name="add_source_checking">正在检查…</string>
-    <string name="add_source_renewed_tail">其来源将在下次同步时继续。</string>
+    <string name="add_source_renewed_tail">其登录已更新。</string>
     <string name="add_source_refused_member_paused">已在 %1$s 上设置，但处于暂停状态。请在“来源”中恢复。</string>
     <string name="add_source_refused_member">已在 %1$s 上设置。</string>
     <string name="add_source_refused_paused">在 %1$s 上已暂停。请先在“来源”中恢复，再添加到 %2$s。</string>
@@ -1878,7 +1871,6 @@
     <string name="add_source_open_sign_in">打开登录页面</string>
     <string name="add_source_return_here">完成后请返回这里。此屏幕会自动继续。</string>
     <string name="add_source_comes_back">登录完成后，此手机会带您回到这里。</string>
-    <string name="add_source_declined">您拒绝了登录，因此未连接任何内容。</string>
     <string name="add_source_refused_by_provider">提供商结束了登录，未授予访问权限。</string>
     <string name="sign_in_page_done_title">返回 Omnesis</string>
     <string name="sign_in_page_done">Omnesis 已收到登录信息，正在完成登录。您可以关闭此页面。</string>
@@ -1886,7 +1878,6 @@
     <string name="sign_in_page_refused">未连接任何内容。您可以关闭此页面并返回 Omnesis。</string>
     <string name="add_source_loopback_screen_waits">此登录的最后一页只能在 %1$s 上加载。请在那台电脑的任意浏览器中打开此链接。此屏幕会继续等待并自动继续。</string>
     <string name="add_source_loopback_waiting">正在等待在 %1$s 上登录…</string>
-    <string name="add_source_share_link">分享链接</string>
     <string name="add_source_share_code">分享二维码</string>
     <string name="add_source_qr_same_phone">如果用于扫描的应用就在此手机上，请将二维码分享到另一块屏幕上再扫描。</string>
     <string name="add_source_unsupported_step">此应用无法显示这个登录步骤。请更新应用，然后重新登录。</string>
@@ -1897,7 +1888,6 @@
     <string name="add_source_wrong_account">你以 %1$s 登录，但此来源属于 %2$s。请重新登录并选择该账户。</string>
     <string name="add_source_scope_missing">此手机无权管理来源。</string>
     <string name="add_source_empty_body">从这里添加你的第一个来源。</string>
-    <string name="add_source_use_different_creds">更改凭据</string>
     <string name="source_admin_details">详情</string>
     <string name="source_admin_device_offline">离线</string>
     <string name="source_admin_detach_shared_details">如果执行时每台设备各自保存数据，则此设备发送的内容会被删除。</string>
@@ -1909,9 +1899,25 @@
     <string name="add_source_connect_computer">连接电脑</string>
     <string name="add_source_more_sources">更多数据源</string>
     <string name="add_source_move_instead">移到另一台电脑</string>
-    <string name="add_source_not_back">没有自动返回？</string>
-    <string name="add_source_other_way">用其他方式登录</string>
-    <string name="add_source_other_way_body">如果页面打不开，或服务商拒绝登录，请换一种方式。</string>
+    <string name="add_source_not_back">没有返回？</string>
+    <string name="add_source_other_way">试试其他方式</string>
+    <string name="add_source_ways_title">请选择让登录返回的其他方式。</string>
+    <string name="add_source_ways_title_elsewhere">请选择让登录返回的方式。</string>
+    <string name="add_source_way_gateway">你的 gateway</string>
+    <string name="add_source_way_page">Omnesis 登录页面</string>
+    <string name="add_source_way_phone">此手机</string>
+    <string name="add_source_way_current">正在使用</string>
+    <string name="add_source_way_passed_over">上次已跳过</string>
+    <string name="add_source_paste_yourself">自行粘贴</string>
+    <string name="add_source_paste_yourself_body">在任意浏览器中完成登录，然后粘贴最后一页的地址。</string>
+    <string name="add_source_open_in_browser">在浏览器中打开</string>
+    <string name="add_source_awaiting_return">正在等待登录。如果你关闭了页面，请重新打开。</string>
+    <string name="add_source_connected_as">已连接为 %1$s。Omnesis 正在读取。</string>
+    <string name="add_source_reading_now">Omnesis 正在读取。</string>
+    <string name="add_source_already_connected">%1$s 之前已连接。</string>
+    <string name="add_source_cancelled_title">登录已取消</string>
+    <string name="add_source_cancelled_body">未连接任何内容。</string>
+    <string name="add_source_enter_again">重新输入</string>
     <string name="add_source_now_shared">现在另一台电脑也可以读取 %1$s。</string>
     <string name="source_detail_sync_now">立即同步</string>
     <string name="source_detail_recent_items">最近条目</string>

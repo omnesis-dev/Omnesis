@@ -164,14 +164,15 @@ final class SignInAgainFlow: SignInHost {
 
     func changeCredentials() {
         guard let fileKey = offer?.credentials?.fileKey else { return }
-        Task { await askForCredentials(fileKey) }
+        Task { await askForCredentials(fileKey, again: true) }
     }
 
-    private func askForCredentials(_ fileKey: String) async {
+    private func askForCredentials(_ fileKey: String, again: Bool = false) async {
         stage = .working(AddSourceCopy.checking)
         do {
-            let ask = try await gateway.credentialsAsk(fileKey: fileKey, on: host)
+            var ask = try await gateway.credentialsAsk(fileKey: fileKey, on: host)
             guard !hasLeft else { return }
+            ask?.opensOnFields = again
             stage = ask.map { .credentials($0) } ?? .failed(AddSourceCopy.errorFallback)
         } catch {
             if !hasLeft { stage = .failed(AddSourceFailure.message(for: error)) }

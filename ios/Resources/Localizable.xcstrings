@@ -1219,60 +1219,60 @@
         }
       }
     },
-    "%@ added.": {
+    "%@ added": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ hinzugefügt."
+            "value": "%@ hinzugefügt"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ añadida."
+            "value": "%@ añadida"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ ajoutée."
+            "value": "%@ ajoutée"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ aggiunta."
+            "value": "%@ aggiunta"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@を追加しました。"
+            "value": "%@を追加しました"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@이(가) 추가되었습니다."
+            "value": "%@ 추가됨"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ adicionada."
+            "value": "%@ adicionada"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ добавлен."
+            "value": "Источник %@ добавлен"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已添加 %@。"
+            "value": "已添加 %@"
           }
         }
       }
@@ -5739,6 +5739,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 想更改此 Watch 触发时的处理方式"
+          }
+        }
+      }
+    },
+    "%@ was already connected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ war bereits verbunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ya estaba conectada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ était déjà connecté."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ era già collegato."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@はすでに接続されていました。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@은(는) 이미 연결되어 있었습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ já estava conectada."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Аккаунт %@ уже был подключён."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 之前已连接。"
           }
         }
       }
@@ -13863,60 +13921,60 @@
         }
       }
     },
-    "Address of the last page, or the code in it": {
+    "Address of the last page": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adresse der letzten Seite oder der darin enthaltene Code"
+            "value": "Adresse der letzten Seite"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dirección de la última página o el código que contiene"
+            "value": "Dirección de la última página"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adresse de la dernière page, ou le code qu’elle contient"
+            "value": "Adresse de la dernière page"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Indirizzo dell’ultima pagina, o il codice che contiene"
+            "value": "Indirizzo dell’ultima pagina"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "最後のページのアドレス、またはその中のコード"
+            "value": "最後のページのアドレス"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "마지막 페이지의 주소 또는 그 안의 코드"
+            "value": "마지막 페이지의 주소"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Endereço da última página ou o código contido nele"
+            "value": "Endereço da última página"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Адрес последней страницы или код из него"
+            "value": "Адрес последней страницы"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "最后一个页面的网址，或其中的代码"
+            "value": "最后一页的地址"
           }
         }
       }
@@ -24651,64 +24709,6 @@
         }
       }
     },
-    "Change the credentials": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zugangsdaten ändern"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cambiar las credenciales"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modifier les identifiants"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modifica le credenziali"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "認証情報を変更"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "자격 증명 변경"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Alterar as credenciais"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Изменить учётные данные"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更改凭据"
-          }
-        }
-      }
-    },
     "Change the name": {
       "localizations": {
         "de": {
@@ -26739,6 +26739,64 @@
         }
       }
     },
+    "Choose another way for the sign-in to come back.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie einen anderen Weg, auf dem die Anmeldung zurückkommt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige otra forma de que vuelva el inicio de sesión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez un autre chemin de retour pour la connexion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli un altro modo per far tornare l’accesso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインインが戻る別の方法を選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인이 돌아올 다른 방법을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha outra forma de o login voltar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите другой способ возврата после входа."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择让登录返回的其他方式。"
+          }
+        }
+      }
+    },
     "Choose at least one permission.": {
       "localizations": {
         "de": {
@@ -26851,6 +26909,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "选择其他数据源"
+          }
+        }
+      }
+    },
+    "Choose how the sign-in comes back.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wählen Sie, auf welchem Weg die Anmeldung zurückkommt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige de qué forma vuelve el inicio de sesión."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez le chemin de retour pour la connexion."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scegli in che modo far tornare l’accesso."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインインが戻る方法を選んでください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인이 돌아올 방법을 선택하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escolha de que forma o login volta."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Выберите способ возврата после входа."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择让登录返回的方式。"
           }
         }
       }
@@ -30103,64 +30219,6 @@
         }
       }
     },
-    "Complete %@ sign-in to continue.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schließen Sie die Anmeldung bei %@ ab, um fortzufahren."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completa el inicio de sesión de %@ para continuar."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminez la connexion à %@ pour continuer."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completa l'accesso a %@ per continuare."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "続行するには%@のサインインを完了してください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "계속하려면 %@ 로그인을 완료하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conclua o login do %@ para continuar."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Чтобы продолжить, выполните вход в %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请完成 %@ 登录以继续。"
-          }
-        }
-      }
-    },
     "Completed": {
       "localizations": {
         "de": {
@@ -31495,6 +31553,64 @@
         }
       }
     },
+    "Connected as %@. Omnesis is reading it now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden als %@. Omnesis liest die Daten jetzt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado como %@. Omnesis la está leyendo ahora."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connecté en tant que %@. Omnesis la lit en ce moment."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connesso come %@. Omnesis la sta leggendo ora."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@として接続しました。Omnesisが読み取っています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@(으)로 연결되었습니다. 지금 Omnesis가 읽고 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conectado como %@. O Omnesis está lendo agora."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Подключено как %@. Omnesis уже читает данные."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已以 %@ 的身份连接。Omnesis 正在读取。"
+          }
+        }
+      }
+    },
     "Connected: %@": {
       "localizations": {
         "de": {
@@ -32361,64 +32477,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "继续编辑"
-          }
-        }
-      }
-    },
-    "Continue here anyway": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Trotzdem hier fortfahren"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continuar aquí de todos modos"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continuer ici quand même"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continua comunque qui"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このままここで続ける"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "그래도 여기에서 계속"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Continuar aqui mesmo assim"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Всё равно продолжить здесь"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "仍在此处继续"
           }
         }
       }
@@ -38107,64 +38165,6 @@
         }
       }
     },
-    "Didn’t come back by itself?": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nicht automatisch zurückgekehrt?"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "¿No ha vuelto solo?"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pas de retour automatique ?"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Non è tornato da solo?"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自動で戻りませんでしたか？"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "자동으로 돌아오지 않았나요?"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Não voltou sozinho?"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Не вернулось само?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有自动返回？"
-          }
-        }
-      }
-    },
     "Different for each way": {
       "localizations": {
         "de": {
@@ -41587,6 +41587,64 @@
         }
       }
     },
+    "Enter them again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut eingeben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volver a introducirlas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les saisir à nouveau"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inseriscile di nuovo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "もう一度入力"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다시 입력"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inserir novamente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ввести заново"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新输入"
+          }
+        }
+      }
+    },
     "Error": {
       "localizations": {
         "de": {
@@ -44313,6 +44371,64 @@
         }
       }
     },
+    "Finish in any browser, then paste the last page’s address.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließen Sie die Anmeldung in einem beliebigen Browser ab und fügen Sie dann die Adresse der letzten Seite ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Termina en cualquier navegador y pega la dirección de la última página."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminez dans n’importe quel navigateur, puis collez l’adresse de la dernière page."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Completa in un browser qualsiasi, poi incolla l’indirizzo dell’ultima pagina."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "任意のブラウザで完了し、最後のページのアドレスを貼り付けます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아무 브라우저에서나 완료한 다음 마지막 페이지의 주소를 붙여넣으세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conclua em qualquer navegador e cole o endereço da última página."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завершите вход в любом браузере, затем вставьте адрес последней страницы."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在任意浏览器中完成，然后粘贴最后一个页面的网址。"
+          }
+        }
+      }
+    },
     "Finish the sign-in in the window that opens.": {
       "localizations": {
         "de": {
@@ -44367,64 +44483,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在打开的窗口中完成登录。"
-          }
-        }
-      }
-    },
-    "Finish this sign-in on %@": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schließen Sie diese Anmeldung auf %@ ab"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Termina este inicio de sesión en %@"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Terminez cette connexion sur %@"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Completa questo accesso su %@"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "このサインインは%@で完了してください"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@에서 이 로그인을 완료하세요"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Conclua este login em %@"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Завершите этот вход на %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "请在 %@ 上完成此登录"
           }
         }
       }
@@ -49707,64 +49765,6 @@
         }
       }
     },
-    "If the page does not open, or the provider refuses the sign-in, try another way.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wenn sich die Seite nicht öffnet oder der Anbieter die Anmeldung ablehnt, versuchen Sie es anders."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si la página no se abre o el proveedor rechaza el inicio de sesión, prueba de otra manera."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Si la page ne s’ouvre pas ou si le fournisseur refuse la connexion, essayez autrement."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se la pagina non si apre o il fornitore rifiuta l’accesso, prova in un altro modo."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ページが開かない場合や、プロバイダーがサインインを拒否した場合は、別の方法をお試しください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "페이지가 열리지 않거나 제공업체가 로그인을 거부하면 다른 방법을 시도하세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se a página não abrir ou o provedor recusar o login, tente de outra forma."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Если страница не открывается или сервис отклоняет вход, попробуйте другой способ."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "如果页面打不开，或服务商拒绝登录，请换一种方式。"
-          }
-        }
-      }
-    },
     "If the sign-in page shows a code, enter it here": {
       "localizations": {
         "de": {
@@ -53361,6 +53361,64 @@
         }
       }
     },
+    "It did not come back?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht zurückgekommen?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿No ha vuelto?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elle n’est pas revenue ?"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è tornato?"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "戻ってきませんか？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "돌아오지 않았나요?"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não voltou?"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход не вернулся?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有返回？"
+          }
+        }
+      }
+    },
     "It expired before anyone decided": {
       "localizations": {
         "de": {
@@ -53647,64 +53705,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "只会告知 Watch 已触发。匹配到的内容仅在你的隐私策略允许时共享。"
-          }
-        }
-      }
-    },
-    "It starts syncing shortly.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die Synchronisierung beginnt in Kürze."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Empezará a sincronizarse en breve."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La synchronisation commence sous peu."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La sincronizzazione inizierà a breve."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "まもなく同期が始まります。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "곧 동기화가 시작됩니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A sincronização começa em instantes."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Синхронизация скоро начнётся."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "很快就会开始同步。"
           }
         }
       }
@@ -55681,60 +55681,60 @@
         }
       }
     },
-    "Its sources continue at the next sync.": {
+    "Its sign-in was renewed.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die zugehörigen Quellen laufen mit der nächsten Synchronisierung weiter."
+            "value": "Die Anmeldung wurde erneuert."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sus fuentes continúan en la próxima sincronización."
+            "value": "Se renovó su inicio de sesión."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ses sources reprennent à la prochaine synchronisation."
+            "value": "Sa connexion a été renouvelée."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le sue sorgenti riprendono alla prossima sincronizzazione."
+            "value": "L’accesso è stato rinnovato."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "関連するソースは次の同期から再開します。"
+            "value": "サインインを更新しました。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "해당 소스는 다음 동기화부터 계속됩니다."
+            "value": "로그인이 갱신되었습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "As fontes dela continuam na próxima sincronização."
+            "value": "O login foi renovado."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Его источники продолжат работу при следующей синхронизации."
+            "value": "Вход обновлён."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "其来源将在下次同步时继续。"
+            "value": "其登录已更新。"
           }
         }
       }
@@ -71225,6 +71225,64 @@
         }
       }
     },
+    "Nothing was connected.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde nichts verbunden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se conectó nada."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’a été connecté."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non è stato collegato nulla."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何も接続されていません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "아무것도 연결되지 않았습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada foi conectado."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего не подключено."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有连接任何内容。"
+          }
+        }
+      }
+    },
     "Nothing was connected. You can close this page and go back to Omnesis.": {
       "localizations": {
         "de": {
@@ -73719,6 +73777,64 @@
         }
       }
     },
+    "Omnesis is reading it now.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis liest die Daten jetzt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis la está leyendo ahora."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis la lit en ce moment."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis la sta leggendo ora."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisが読み取っています。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지금 Omnesis가 읽고 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis está lendo agora."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis уже читает данные."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 正在读取。"
+          }
+        }
+      }
+    },
     "Omnesis is still trying to deliver it.": {
       "localizations": {
         "de": {
@@ -74759,6 +74875,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omnesis 以你已安装的 Claude Code 自身的登录状态运行它，从不查看、存储或转发你的 Claude 凭据。"
+          }
+        }
+      }
+    },
+    "Omnesis sign-in page": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis-Anmeldeseite"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Página de inicio de sesión de Omnesis"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page de connexion Omnesis"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pagina di accesso di Omnesis"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesisのサインインページ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 로그인 페이지"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Página de login do Omnesis"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Страница входа Omnesis"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 登录页面"
           }
         }
       }
@@ -78069,64 +78243,6 @@
         }
       }
     },
-    "Open the sign-in page here": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anmeldeseite hier öffnen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir aquí la página de inicio de sesión"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ouvrir la page de connexion ici"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Apri qui la pagina di accesso"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "サインインページをここで開く"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "여기에서 로그인 페이지 열기"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abrir a página de login aqui"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Открыть страницу входа здесь"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在此打开登录页面"
-          }
-        }
-      }
-    },
     "Open this person": {
       "localizations": {
         "de": {
@@ -80327,6 +80443,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "仅有过往数据"
+          }
+        }
+      }
+    },
+    "Paste it yourself": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selbst einfügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pegarla tú"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coller vous-même"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Incolla tu"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分で貼り付ける"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "직접 붙여넣기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colar você mesmo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вставить вручную"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自行粘贴"
           }
         }
       }
@@ -98659,64 +98833,6 @@
         }
       }
     },
-    "Share link": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Link teilen"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartir enlace"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Partager le lien"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Condividi link"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "リンクを共有"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "링크 공유"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Compartilhar link"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Поделиться ссылкой"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "分享链接"
-          }
-        }
-      }
-    },
     "Share matching content": {
       "localizations": {
         "de": {
@@ -99355,64 +99471,6 @@
         }
       }
     },
-    "Sign in another way": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anders anmelden"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Iniciar sesión de otra forma"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se connecter autrement"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accedi in un altro modo"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "別の方法でサインイン"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "다른 방법으로 로그인"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fazer login de outra forma"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Войти другим способом"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用其他方式登录"
-          }
-        }
-      }
-    },
     "Sign in on %@ instead": {
       "localizations": {
         "de": {
@@ -99467,6 +99525,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "改为在 %@ 上登录"
+          }
+        }
+      }
+    },
+    "Sign in to %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bei %@ anmelden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia sesión en %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se connecter à %@"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accedi a %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@にサインイン"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에 로그인"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fazer login em %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Войти в %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录 %@"
           }
         }
       }
@@ -99815,6 +99931,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "退出 Tailscale 登录？"
+          }
+        }
+      }
+    },
+    "Sign-in cancelled": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmeldung abgebrochen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicio de sesión cancelado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connexion annulée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accesso annullato"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインインをキャンセルしました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인 취소됨"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Login cancelado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вход отменён"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录已取消"
           }
         }
       }
@@ -100685,6 +100859,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "大小"
+          }
+        }
+      }
+    },
+    "Skipped last time": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Letztes Mal übersprungen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omitida la última vez"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignoré la dernière fois"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saltato l’ultima volta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回スキップ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지난번에 건너뜀"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ignorado da última vez"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропущено в прошлый раз"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次已跳过"
           }
         }
       }
@@ -103817,64 +104049,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "存储保护已启用"
-          }
-        }
-      }
-    },
-    "Submit code": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Code senden"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar código"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Envoyer le code"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Invia codice"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "コードを送信"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "코드 제출"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enviar código"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Отправить код"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "提交代码"
           }
         }
       }
@@ -111883,6 +112057,64 @@
         }
       }
     },
+    "The last page may not load. Its address is all you need.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die letzte Seite wird eventuell nicht geladen. Sie brauchen nur ihre Adresse."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede que la última página no se cargue. Solo necesitas su dirección."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dernière page peut ne pas se charger. Seule son adresse est nécessaire."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’ultima pagina potrebbe non caricarsi. Ti serve solo il suo indirizzo."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最後のページは表示されないことがあります。必要なのはそのアドレスだけです。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "마지막 페이지가 열리지 않을 수 있습니다. 주소만 있으면 됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A última página pode não carregar. Você só precisa do endereço dela."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последняя страница может не загрузиться. Нужен только её адрес."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最后一个页面可能无法加载。你只需要它的网址。"
+          }
+        }
+      }
+    },
     "The last page of this sign-in only loads on %@. Open this link in any browser there. This screen keeps waiting and continues by itself.": {
       "localizations": {
         "de": {
@@ -111937,122 +112169,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "此登录的最后一页只能在 %@ 上加载。请在那台电脑的任意浏览器中打开此链接。此屏幕会继续等待并自动继续。"
-          }
-        }
-      }
-    },
-    "The last page will not load in this browser. When you reach it, copy its address and open it in a browser on %@.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die letzte Seite wird in diesem Browser nicht geladen. Kopieren Sie dann ihre Adresse und öffnen Sie sie in einem Browser auf %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La última página no se cargará en este navegador. Cuando llegues a ella, copia su dirección y ábrela en un navegador en %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La dernière page ne se chargera pas dans ce navigateur. Une fois dessus, copiez son adresse et ouvrez-la dans un navigateur sur %@."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L'ultima pagina non si caricherà in questo browser. Quando ci arrivi, copia il suo indirizzo e aprilo in un browser su %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最後のページはこのブラウザでは読み込めません。表示されたらそのアドレスをコピーし、%@のブラウザで開いてください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "마지막 페이지는 이 브라우저에서 열리지 않습니다. 그 페이지에 도달하면 주소를 복사해 %@의 브라우저에서 여세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A última página não vai carregar neste navegador. Quando chegar a ela, copie o endereço e abra-o em um navegador em %@."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Последняя страница не загрузится в этом браузере. Когда дойдёте до неё, скопируйте её адрес и откройте его в браузере на %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最后一页无法在此浏览器中加载。到达该页后，请复制其地址，并在 %@ 的浏览器中打开。"
-          }
-        }
-      }
-    },
-    "The last page will not load in this browser. When you reach it, copy its address, then paste it below or open it in a browser on %@.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Die letzte Seite wird in diesem Browser nicht geladen. Kopieren Sie dann ihre Adresse und fügen Sie sie unten ein oder öffnen Sie sie in einem Browser auf %@."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La última página no se cargará en este navegador. Cuando llegues a ella, copia su dirección y pégala abajo, o ábrela en un navegador en %@."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La dernière page ne se chargera pas dans ce navigateur. Une fois dessus, copiez son adresse, puis collez-la ci-dessous ou ouvrez-la dans un navigateur sur %@."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L'ultima pagina non si caricherà in questo browser. Quando ci arrivi, copia il suo indirizzo e incollalo qui sotto, oppure aprilo in un browser su %@."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最後のページはこのブラウザでは読み込めません。表示されたらそのアドレスをコピーし、下に貼り付けるか、%@のブラウザで開いてください。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "마지막 페이지는 이 브라우저에서 열리지 않습니다. 그 페이지에 도달하면 주소를 복사해 아래에 붙여 넣거나 %@의 브라우저에서 여세요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "A última página não vai carregar neste navegador. Quando chegar a ela, copie o endereço e cole-o abaixo, ou abra-o em um navegador em %@."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Последняя страница не загрузится в этом браузере. Когда дойдёте до неё, скопируйте её адрес и вставьте его ниже или откройте в браузере на %@."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "最后一页无法在此浏览器中加载。到达该页后，请复制其地址，粘贴到下方，或在 %@ 的浏览器中打开。"
           }
         }
       }
@@ -119829,6 +119945,122 @@
         }
       }
     },
+    "This iPad": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses iPad"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este iPad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet iPad"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo iPad"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このiPad"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 iPad"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este iPad"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот iPad"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 iPad"
+          }
+        }
+      }
+    },
+    "This iPhone": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses iPhone"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este iPhone"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet iPhone"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questo iPhone"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このiPhone"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 iPhone"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este iPhone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот iPhone"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此 iPhone"
+          }
+        }
+      }
+    },
     "This iPhone stops sending this source. What is already in Omnesis stays, unless other devices also send it and each keeps its own data; then what this iPhone sent is deleted.": {
       "localizations": {
         "de": {
@@ -123943,6 +124175,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "请在%@后重试。"
+          }
+        }
+      }
+    },
+    "Try another way": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anderen Weg versuchen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probar otra forma"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essayer autrement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prova un altro modo"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別の方法を試す"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 방법 시도"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentar de outra forma"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Попробовать другой способ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尝试其他方式"
           }
         }
       }
@@ -128757,6 +129047,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在使用智能体的模型"
+          }
+        }
+      }
+    },
+    "Using this one": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wird gerade verwendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En uso"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisé en ce moment"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In uso"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用中"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용 중"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em uso"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Используется сейчас"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在使用"
           }
         }
       }
@@ -135895,64 +136243,6 @@
         }
       }
     },
-    "You declined the sign-in, so nothing was connected.": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Du hast die Anmeldung abgelehnt, daher wurde nichts verbunden."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rechazaste el inicio de sesión, así que no se conectó nada."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vous avez refusé la connexion, donc rien n’a été relié."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hai rifiutato l’accesso, quindi non è stato collegato nulla."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "サインインを拒否したため、何も接続されていません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "로그인을 거절하여 아무것도 연결되지 않았습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Você recusou o login, então nada foi conectado."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Вы отклонили вход, поэтому ничего не подключено."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "你拒绝了登录，因此没有连接任何内容。"
-          }
-        }
-      }
-    },
     "You denied this watch request.": {
       "localizations": {
         "de": {
@@ -136993,6 +137283,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "你的设备在 Tailscale 上以此名称看到 gateway，它也是地址的一部分。更改名称会更改地址。"
+          }
+        }
+      }
+    },
+    "Your gateway": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ihr Gateway"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu gateway"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre gateway"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il tuo gateway"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "あなたのgateway"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 gateway"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seu gateway"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш gateway"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 gateway"
           }
         }
       }
@@ -140657,60 +141005,60 @@
         }
       }
     },
-    "https://…?code=… — or just the code": {
+    "https://…?code=…": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… — oder nur den Code"
+            "value": "https://…?code=…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… — o solo el código"
+            "value": "https://…?code=…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… ou seulement le code"
+            "value": "https://…?code=…"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… — oppure solo il codice"
+            "value": "https://…?code=…"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… — またはコードのみ"
+            "value": "https://…?code=…"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… — 또는 코드만"
+            "value": "https://…?code=…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… — ou só o código"
+            "value": "https://…?code=…"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… или только код"
+            "value": "https://…?code=…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "https://…?code=… — 或仅代码"
+            "value": "https://…?code=…"
           }
         }
       }

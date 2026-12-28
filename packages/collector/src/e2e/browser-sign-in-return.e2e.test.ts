@@ -338,6 +338,8 @@ describe.skipIf(!available)("a sign-in brought back by the browser extension", (
       await expect.poll(() => begun().length, WAIT).toBe(before + 1);
       const { flowId } = begun().at(-1)!.payload as { flowId: string };
       const { url } = await challenge(flowId, deadRedirect);
+      await portal.getByText("It did not come back?").click(WAIT);
+      await portal.locator(".add-source-way", { hasText: "Paste it yourself" }).click();
       await portal.locator(".add-source-auth-code-form input").waitFor(WAIT);
       expect(await portal.getByRole("link", { name: "Sign in", exact: true }).count()).toBe(0);
       const page = await browser.context.newPage();
@@ -357,7 +359,8 @@ describe.skipIf(!available)("a sign-in brought back by the browser extension", (
     await page.click("#decline");
     await expectSignInPage(page, "refused", "Sign-in declined");
     expect(await flow(flowId)).toMatchObject({ state: "error", errorDetail: { code: "denied" } });
-    await portal.locator(".sources-banner-v2.error").waitFor(WAIT);
+    await portal.getByText("Sign-in cancelled").waitFor(WAIT);
+    expect(await portal.locator(".sources-banner-v2.error").count()).toBe(0);
   }, 120_000);
 
   test("a worker stopped while the person signs in still brings it back", async () => {

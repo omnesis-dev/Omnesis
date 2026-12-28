@@ -17,13 +17,3 @@ export const prose = (app: App, text: string, tone?: TextTone): UiNode =>
       if (canFollow(url)) app.run(app.call("openUrl", { url }));
     },
   });
-
-/** What the owner has to enter somewhere else exactly as it is, which a provider writes as code. */
-export const exactValues = (text: string): string[] => [
-  ...new Set(
-    inlineSpans(text)
-      .filter(({ code }) => code)
-      .map(({ text: value }) => value.trim())
-      .filter(Boolean),
-  ),
-];

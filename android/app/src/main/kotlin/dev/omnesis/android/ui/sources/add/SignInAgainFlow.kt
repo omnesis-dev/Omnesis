@@ -60,6 +60,9 @@ class SignInAgainFlow(
         private set
 
     private var accountCredentials: Map<String, String>? = null
+
+    /** What was picked in the credentials guide, for when they have to be entered again. */
+    private var credentialChoices: Map<String, String> = emptyMap()
     private var hasLeft = false
 
     /** Finds the source's sign-in on its computer and starts it. */
@@ -139,11 +142,12 @@ class SignInAgainFlow(
     }
 
     override fun changeCredentials() {
-        offer?.credentials?.let { askForCredentials(it.fileKey) }
+        offer?.credentials?.let { askForCredentials(it.fileKey, again = true) }
     }
 
-    private fun askForCredentials(fileKey: String) = perform(Stage.Working(words(R.string.add_source_checking))) {
-        gateway.credentialsUnder(fileKey, SourceHost(group.deviceId, deviceName))?.let { Stage.Credentials(it) }
+    private fun askForCredentials(fileKey: String, again: Boolean = false) = perform(Stage.Working(words(R.string.add_source_checking))) {
+        gateway.credentialsUnder(fileKey, SourceHost(group.deviceId, deviceName))
+            ?.let { Stage.Credentials(it.copy(opensOnFields = again, choices = credentialChoices)) }
             ?: Stage.Failed(words(R.string.add_source_error_fallback))
     }
 
@@ -151,6 +155,7 @@ class SignInAgainFlow(
         val ask = (stage as? Stage.Credentials)?.ask ?: return
         if (isSavingCredentials) return
         credentialsProblem = null
+        credentialChoices = ask.choicesIn(fields)
         if (ask.isAccount) {
             accountCredentials = fields
             goTo(newSignIn())

@@ -18,7 +18,7 @@
 
 import { describe, test, expect, vi } from "vitest";
 // @ts-expect-error — sibling .js modules, no .d.ts in the portal tree.
-import { deliverCredentialFields } from "./credentials-wizard.js";
+import { credentialFieldsToSend, deliverCredentialFields } from "./credentials-wizard.js";
 // @ts-expect-error — sibling .js modules, no .d.ts in the portal tree.
 import { isAccountRegistered, shouldOpenCredentialsWizard } from "./add-source.js";
 
@@ -185,5 +185,28 @@ describe("the gate that decides whether the wizard opens", () => {
 
   test("an unknown fileKey never opens it", () => {
     expect(shouldOpenCredentialsWizard({ perAccount: true }, undefined, false)).toBe(false);
+  });
+});
+
+describe("what the form sends", () => {
+  const options = [{ value: "a.example.com" }, { value: "b.example.com" }];
+  const spec = (domain: object, step: object) => ({
+    fields: [{ name: "id" }, { name: "returns", hidden: true, ...domain }],
+    wizard: { steps: [step] },
+  });
+  const values = { id: " abc ", returns: "a.example.com" };
+
+  test("leaves out an address no step had the user register", () => {
+    const listed = spec({}, {});
+    expect(credentialFieldsToSend(listed, values, true)).toEqual({
+      id: "abc",
+      returns: "a.example.com",
+    });
+    expect(credentialFieldsToSend(listed, values, false)).toEqual({ id: "abc" });
+  });
+
+  test("keeps the one the user can choose on the form itself", () => {
+    const chosen = spec({ options }, { choose: "returns" });
+    expect(credentialFieldsToSend(chosen, values, false).returns).toBe("a.example.com");
   });
 });

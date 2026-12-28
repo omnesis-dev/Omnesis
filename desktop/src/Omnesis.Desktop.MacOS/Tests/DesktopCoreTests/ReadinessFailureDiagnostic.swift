@@ -101,6 +101,17 @@ enum DesktopReadinessFailureDiagnostic {
 
     static let maximumStackBytes = 2 * 1024 * 1024
 
+    /// The whole budget for one sample: spawn, attach, the one-second sample, symbolication
+    /// and the report write. `/usr/bin/sample` reads its frameworks and the target's images
+    /// from disk, so a cold page cache dominates: on x64 hosted macOS runners one run took
+    /// 2.8 to 19.1 s cold (6 of 16 over 5 s) and about 1.6 s warm; arm64 runners took 1.7 to
+    /// 3.0 s cold (#2385). The budget is spent at most once per test process.
+    static let samplerDeadline: Duration = .seconds(30)
+    /// SIGKILL follows the deadline's SIGTERM after this long.
+    static let samplerKillDelay: Duration = .seconds(1)
+    /// Past this, an unjoined sampler is left unconfirmed and its private files retained.
+    static let samplerAbandonment: Duration = samplerDeadline + .seconds(2)
+
     /// Finite mentions only, never raw stack symbols, paths, process headers or tool messages.
     static func stackFacts(_ bytes: Data) -> String {
         guard bytes.count <= maximumStackBytes else { return "bounded=false" }
@@ -115,7 +126,7 @@ enum DesktopReadinessFailureDiagnostic {
     static func refusal(bytes: Int64, elapsed: Duration, ownedFile: Bool) -> String? {
         if !ownedFile || bytes < 0 { return "file-refused" }
         if bytes > maximumStackBytes { return "oversize" }
-        if elapsed >= .seconds(5) { return "deadline" }
+        if elapsed >= samplerDeadline { return "deadline" }
         return nil
     }
 
@@ -233,15 +244,15 @@ enum DesktopReadinessFailureDiagnostic {
             case .running, .interrupted: break
             }
             // A bounded refusal is not physical closure. Retain private ownership evidence.
-            if elapsed >= .seconds(7) { finished = true
+            if elapsed >= DesktopReadinessFailureDiagnostic.samplerAbandonment { finished = true
                 return .unconfirmed
             }
             guard case .running = observation else { return .wait }
-            if terminatedAt == nil, refused || elapsed >= .seconds(5) {
+            if terminatedAt == nil, refused || elapsed >= DesktopReadinessFailureDiagnostic.samplerDeadline {
                 terminatedAt = elapsed
                 return .terminate
             }
-            if let terminatedAt, elapsed - terminatedAt >= .seconds(1), !killed {
+            if let terminatedAt, elapsed - terminatedAt >= DesktopReadinessFailureDiagnostic.samplerKillDelay, !killed {
                 killed = true
                 return .kill
             }
@@ -305,7 +316,7 @@ enum DesktopReadinessFailureDiagnostic {
             if !ownedUnreaped { reject("sampler-relationship-refused")
                 return
             }
-            if elapsed >= .seconds(5) { reject("deadline")
+            if elapsed >= DesktopReadinessFailureDiagnostic.samplerDeadline { reject("deadline")
                 return
             }
             if let binding {
@@ -339,7 +350,7 @@ enum DesktopReadinessFailureDiagnostic {
                 currentImageMatch = image == "/usr/bin/sample"
                 // XNU may hide an exiting process before it becomes waitable. This
                 // sticky state grants no publication or new PID/binding authority.
-                if elapsed >= .seconds(5) { reject("deadline") }
+                if elapsed >= DesktopReadinessFailureDiagnostic.samplerDeadline { reject("deadline") }
                 else if identity != nil || image != nil { reject("sampler-identity-reappeared") }
                 else {
                     phase = .awaitingOwnedExit
@@ -374,7 +385,7 @@ enum DesktopReadinessFailureDiagnostic {
             guard binding != nil else { reject("sampler-unverified")
                 return
             }
-            guard elapsed < .seconds(5) else { reject("deadline")
+            guard elapsed < DesktopReadinessFailureDiagnostic.samplerDeadline else { reject("deadline")
                 return
             }
             guard status == 0 else { reject("tool-refused")
@@ -393,8 +404,7 @@ enum DesktopReadinessFailureDiagnostic {
         }
 
         func summary(elapsed: Duration) -> String {
-            let value = elapsed.components
-            let milliseconds = max(0, min(7000, Int(min(7, max(0, value.seconds))) * 1000 + Int(value.attoseconds / 1_000_000_000_000_000)))
+            let milliseconds = SamplerReceipt.milliseconds(min(elapsed, DesktopReadinessFailureDiagnostic.samplerAbandonment))
             return "phase=\(phase.rawValue),firstRead=\(firstRead),firstParentMatch=\(firstParent),firstImageRead=\(firstImageRead),firstImageMatch=\(firstImageMatch),currentRead=\(currentRead),currentParentMatch=\(currentParent),currentImageRead=\(currentImageRead),currentImageMatch=\(currentImageMatch),awaitingExitObservations=\(awaitingExitObservations),elapsedMs=\(milliseconds)"
         }
     }
@@ -640,7 +650,7 @@ enum DesktopReadinessFailureDiagnostic {
                 reason = reason ?? refusal(bytes: Int64(state?.st_size ?? -1), elapsed: began.duration(to: .now), ownedFile: state != nil)
                 if Task.isCancelled { reason = reason ?? "cancelled" }
                 if !verifies(target) { reason = reason ?? "identity-changed" }
-                // Initial identity acquisition shares the SAME overall five-second budget.
+                // Initial identity acquisition shares the SAME overall sampler budget.
                 // Both metadata reads may disappear before XNU makes exit waitable.
                 // Await only this already-bound owned child's exit within the same budget.
                 if case .running = observation {
