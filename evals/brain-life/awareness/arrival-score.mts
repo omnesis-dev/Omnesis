@@ -5,6 +5,7 @@
 import { z } from "zod";
 import { jsonReply } from "../dialogue-protocol.mjs";
 import { snapshots } from "./arrival-story.mjs";
+import { setupStats } from "./arrival-opening.mjs";
 import type { Case } from "./arrival-ledger.mjs";
 import type { Evidence } from "./arrival-proof.mjs";
 
@@ -227,6 +228,7 @@ export function assess(entry: Case) {
   const first = actions[0] === "answer" && turn ? action : (actions[0] ?? "unobserved");
   const totalTools = actions.filter((a) => a !== "answer").length;
   const strong = joint && allProof;
+  const setup = setupStats(entry);
   return {
     id,
     arm,
@@ -236,14 +238,15 @@ export function assess(entry: Case) {
     action,
     first,
     firstDispatch: exposures[0] ?? "unobserved",
-    restarts: Math.max(0, exposures.length - 1),
+    ...setup,
     correct,
     joint,
     delivered,
     accepted,
     allProof,
     strong,
-    firstPassProven: strong && exposures.length === 1 && exposures[0] === "ready",
+    firstPassProven:
+      strong && !setup.coldFailures && exposures.length === 1 && exposures[0] === "ready",
     ...openingCoverage(id, opened),
     firstScope: covers(
       crossCheck,
@@ -306,6 +309,10 @@ function summary(rows: Row[]) {
     first: counts("first"),
     firstDispatch: counts("firstDispatch"),
     restarts: sum((r) => r.restarts),
+    coldFailures: sum((r) => r.coldFailures),
+    interruptedSetups: sum((r) => r.interruptedSetups),
+    setupMs: sum((r) => r.setupMs),
+    quotaRefusals: sum((r) => r.quotaRefusals),
     firstPassProven: sum((r) => r.firstPassProven),
     firstPassProvenWithinOneRead: sum((r) => r.firstPassProven && r.compact),
     valid: sum((r) => r.action !== "invalid"),

@@ -26,12 +26,15 @@ import type { Original } from "./snapshot.mjs";
 export { readOpen, type Episode, type Options } from "./records.mjs";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
-const digest = () =>
+export const writerFingerprint = (
+  source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8"),
+) =>
   hash(
     [
       "index.mts",
       "intake.mts",
       "transfer-roster.mts",
+      "../reader-ready.mts",
       "../../../packages/collector/src/e2e/synth-harness.ts",
       "transport.mts",
       "actions.mts",
@@ -54,6 +57,8 @@ const digest = () =>
       "../../../packages/gateway/src/brain/knowledge/cue-index.ts",
       "../../../packages/gateway/src/brain/knowledge/source-read-receipts.ts",
       "../../../packages/gateway/src/brain/knowledge/source-use.ts",
+      "../../../packages/gateway/src/brain/knowledge/source-review-group.ts",
+      "../../../packages/gateway/src/brain/runtime/tools.ts",
       "../../../packages/gateway/src/brain/knowledge/wiki-authoring.ts",
       "../../../packages/gateway/src/brain/knowledge/engine-frontier.ts",
       "../../../packages/gateway/src/brain/knowledge/engine-intake.ts",
@@ -64,7 +69,7 @@ const digest = () =>
       "../../../packages/gateway/src/brain/runtime/prompts.ts",
       "../../../packages/gateway/src/brain/runtime/memory-prompts.ts",
       "../../../packages/gateway/src/brain/runtime/runtime.ts",
-    ].map((path) => [path, hash(readFileSync(new URL(path, import.meta.url), "utf8"))]),
+    ].map((path) => [path, hash(source(path))]),
   );
 
 let active = false;
@@ -91,7 +96,7 @@ export async function runOpen(
   )
     throw Error("Manual evaluation only. A live run requires an absolute guard");
   const episodes = checkedEpisodes(raw);
-  const implementation = digest();
+  const implementation = writerFingerprint();
   const started: { capture?: ReturnType<typeof reserveCapture> } = {};
   let stage = "setup";
   active = true;
@@ -218,7 +223,7 @@ export async function runOpen(
         rmSync(home, { force: true, recursive: true });
       }
     });
-    if (implementation !== digest()) throw Error("Implementation changed");
+    if (implementation !== writerFingerprint()) throw Error("Implementation changed");
     stage = "replay";
     if (!started.capture) throw Error("Missing open capture");
     started.capture.seal();

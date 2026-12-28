@@ -1865,6 +1865,7 @@ it("checks child progress identities without counting the same read twice", asyn
 it("binds dialogue capture to the reader, history guard and model-visible preview budget", () => {
   const baseline = captureFingerprint("dev", (file) => file);
   for (const changed of [
+    "evals/brain-life/reader-ready.mts",
     "packages/core/src/agent-protocol.ts",
     "packages/gateway/src/agent/service.ts",
     "packages/gateway/src/agent/ports.ts",

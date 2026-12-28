@@ -425,6 +425,35 @@ it("checks every counterfactual against the active records and keeps incomplete 
       exposures: i === 0 ? ["missing-highlights", "ready"] : ["ready"],
     };
     expect(assess(positive)).toMatchObject({ strong: true, readScope: true, citedScope: false });
+    if (i === 1) {
+      const quota = { state: "quota", phase: "guard", ms: 20 };
+      const ready = { state: "ready", phase: "send", ms: 100 };
+      const failed = { state: "failed", phase: "index", ms: 400 };
+      expect(assess({ ...positive, setups: [quota, ready] })).toMatchObject({
+        firstPassProven: true,
+        restarts: 0,
+        quotaRefusals: 1,
+        setupMs: 120,
+        coldFailures: 0,
+      });
+      expect(assess({ ...positive, setups: [quota, failed, ready] })).toMatchObject({
+        strong: true,
+        firstPassProven: false,
+        firstDispatch: "ready",
+        restarts: 1,
+        quotaRefusals: 1,
+        setupMs: 520,
+        coldFailures: 1,
+      });
+      expect(assess({ ...positive, setups: [{ state: "interrupted" }, ready] })).toMatchObject({
+        strong: true,
+        firstPassProven: false,
+        restarts: 1,
+        coldFailures: 1,
+        interruptedSetups: 1,
+        setupMs: 100,
+      });
+    }
     const guides = ["gw21", "gw87", "gw17", "gw60", "gw25", "gw96"];
     const guide = guides[Math.floor(i / 2)];
     const why = evidence.get(guide);
@@ -626,7 +655,28 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   check.mockResolvedValueOnce(1);
   await expect(manual(live, drive, attempt)).rejects.toThrow(/guard/);
   const read = async () => (await manual(command(["report", root], {}))).rows;
-  expect((await read())[0]).toMatchObject({ exposures: [], calls: [] });
+  expect((await read())[0]).toMatchObject({
+    exposures: [],
+    calls: [],
+    setups: [{ state: "quota" }],
+  });
+  await expect(
+    manual(live, drive, async (_job, driver) => {
+      driver.phase("index");
+      throw Error("wait for readiness");
+    }),
+  ).rejects.toThrow(/before admission at index/);
+  const stillPending = (await read())[0];
+  expect(stillPending).toMatchObject({
+    exposures: [],
+    calls: [],
+    setups: [{ state: "quota" }, { state: "failed", phase: "index", ms: expect.any(Number) }],
+  });
+  expect(assess(stillPending)).toMatchObject({
+    coldFailures: 1,
+    quotaRefusals: 1,
+    firstDispatch: "unobserved",
+  });
   await expect(
     manual(live, drive, async (_job, driver) => {
       await driver.guard(driver.stop);
@@ -640,6 +690,12 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   const done = await manual(live, drive, attempt);
   expect(done.rows[0].result.state).toBe("failed");
   expect(done.rows[0].exposures).toEqual(["missing-overview", "ready"]);
+  expect(report(done.rows).blank).toMatchObject({
+    coldFailures: 1,
+    quotaRefusals: 1,
+    restarts: 2,
+    setupMs: expect.any(Number),
+  });
   expect(done.rows[1].result.state).toBe("complete");
   expect(report(done.rows).blank.costs.unknown).toBe(1);
   expect(report(done.rows).direct.costs.input).toBe(110);

@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { formatCognitionRunEnvelope } from "@omnesis/core";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { MODEL } from "../../../brain-life/dialogue-protocol.mts";
-import { runOpen } from "../../../brain-life/open/index.mts";
+import { runOpen, writerFingerprint } from "../../../brain-life/open/index.mts";
 import {
   checkedEpisodes,
   hash,
@@ -26,6 +26,15 @@ import {
 } from "../../../brain-life/open/records.mts";
 import { session } from "../../../brain-life/open/transport.mts";
 import { scripted } from "../../../brain-life/open/dry.mts";
+
+it("binds the writer to readiness, review, and saved-action helpers", () => {
+  const baseline = writerFingerprint((path) => path);
+  for (const helper of ["reader-ready.mts", "source-review-group.ts", "runtime/tools.ts"]) {
+    expect(writerFingerprint((path) => (path.endsWith(helper) ? "changed" : path))).not.toBe(
+      baseline,
+    );
+  }
+});
 
 const at = "2026-06-05T11:00:00.000Z";
 const source = {

@@ -38,6 +38,7 @@ function fingerprint() {
     ),
     "../gateway.mts",
     "../open/transfer-roster.mts",
+    "../reader-ready.mts",
     "../qualification-custody.mts",
     "../luna.mts",
     "../../watch/codex.ts",

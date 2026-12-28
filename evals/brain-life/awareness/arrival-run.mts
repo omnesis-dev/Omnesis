@@ -25,12 +25,16 @@
  * Use the original checkout to verify earlier journals before rescoring.
  */
 import { command, manual } from "./arrival-ledger.mjs";
+import { setupStats } from "./arrival-opening.mjs";
 import { LIMIT } from "./arrival-gateway.mjs";
 
 async function main() {
   const config = command(process.argv.slice(2), process.env);
   const { rows, fingerprint, plan } = await manual(config);
   const completed = rows.filter((r) => r.result?.state === "complete");
+  const setups = rows.map(setupStats);
+  const total = (key: keyof ReturnType<typeof setupStats>) =>
+    setups.reduce((n, r) => n + r[key], 0);
   const counts = {
     fingerprint,
     mode: plan.mode,
@@ -39,7 +43,11 @@ async function main() {
     pending: rows.filter((r) => !r.calls.length).length,
     observed: rows.filter((r) => r.exposures.length).length,
     firstDispatchReady: rows.filter((r) => r.exposures[0] === "ready").length,
-    restarts: rows.reduce((n, r) => n + Math.max(0, r.exposures.length - 1), 0),
+    restarts: total("restarts"),
+    coldFailures: total("coldFailures"),
+    interruptedSetups: total("interruptedSetups"),
+    setupMs: total("setupMs"),
+    quotaRefusals: total("quotaRefusals"),
     starts: rows.flatMap((r) => r.calls).length,
     maxPerTurn: LIMIT,
   };

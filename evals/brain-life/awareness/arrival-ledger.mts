@@ -24,7 +24,7 @@ import {
   usage,
 } from "./arrival-gateway.mjs";
 
-const version = "arrival-v7";
+const version = "arrival-v8";
 // Each arm comes first three times. Every ordered pair of consecutive
 // presentations also occurs three times across these twelve histories.
 export const orders = [
@@ -62,6 +62,7 @@ const contract = () =>
     "../qualification-custody.mts",
     "../luna.mts",
     "../open/transfer-roster.mts",
+    "../reader-ready.mts",
     "../gateway.mts",
     "../../watch/codex.ts",
   ]);
@@ -111,7 +112,14 @@ const outcome = z.discriminatedUnion("state", [
     phase: z.string().regex(/^[a-z0-9_-]+$/),
   }),
 ]);
+const setupReceipt = z.strictObject({
+  state: z.union([exposure, z.literal("failed"), z.literal("quota")]),
+  ms: z.number().int().nonnegative().safe(),
+  phase: z.string().regex(/^[a-z0-9_-]+$/),
+});
+type Setup = z.infer<typeof setupReceipt> | { state: "interrupted" };
 export type Case = {
+  setups: Setup[];
   id: string;
   arm: (typeof orders)[number][number];
   exposures: z.infer<typeof exposure>[];
@@ -220,25 +228,33 @@ export async function manual(config: Config, drive = withModel, perform = exchan
         return order.map((arm) => {
           const id = w.id + "-" + arm;
           const exposures: Case["exposures"] = [];
+          const setups: Setup[] = [];
           for (let n = 1; ; n++) {
-            const opening = take(id + "." + n + ".opening");
-            if (opening === undefined) break;
+            const beginning = take(id + "." + n + ".setup");
+            if (beginning === undefined) break;
             if (pending) throw Error("Noncontiguous openings");
-            const ticket = hash([fingerprint, id, exposures]);
-            const record = z
-              .strictObject({ ticket: z.literal(ticket), state: exposure })
+            const ticket = hash([fingerprint, id, setups]);
+            z.strictObject({ ticket: z.literal(ticket) }).parse(beginning);
+            const opening = take(id + "." + n + ".opening");
+            if (opening === undefined) {
+              setups.push({ state: "interrupted" });
+              continue;
+            }
+            const { record } = z
+              .strictObject({ ticket: z.literal(ticket), record: setupReceipt })
               .parse(opening);
-            exposures.push(record.state);
+            setups.push(record);
+            if (record.state !== "failed" && record.state !== "quota") exposures.push(record.state);
           }
           const calls: Case["calls"] = [];
           for (let n = 1; n <= LIMIT; n++) {
-            const ticket = hash([fingerprint, id, exposures, n, calls]);
+            const ticket = hash([fingerprint, id, setups, n, calls]);
             const begin = take(id + "." + n + ".start"),
               meter = take(id + "." + n + ".usage");
             if (begin === undefined && meter === undefined) continue;
             if (
               pending ||
-              exposures.at(-1) !== "ready" ||
+              setups.at(-1)?.state !== "ready" ||
               calls.length + 1 !== n ||
               (n > 1 && !calls.at(-1)?.usage)
             )
@@ -260,7 +276,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
               ? undefined
               : z
                   .strictObject({
-                    ticket: z.literal(hash([fingerprint, id, exposures, calls])),
+                    ticket: z.literal(hash([fingerprint, id, setups, calls])),
                     outcome,
                   })
                   .parse(answer).outcome;
@@ -273,7 +289,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                 (calls.length !== result.receipt.actions.length || calls.some((c) => !c.usage))))
           )
             throw Error("Unexpected terminal receipt");
-          return { id: w.id, arm, exposures, calls, result };
+          return { id: w.id, arm, exposures, setups, calls, result };
         });
       });
       if (files.size || unused.size) throw Error("Unrecognized arrival files");
@@ -292,7 +308,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
         for (const entry of rows.filter((c) => !c.calls.length).slice(0, config.max)) {
           stop.throwIfAborted();
           verify();
-          const { calls, exposures } = entry;
+          const { calls, exposures, setups } = entry;
           const previous = exposures.length;
           const id = entry.id + "-" + entry.arm;
           const world = plan.worlds.find((w) => w.id === entry.id)!;
@@ -312,6 +328,23 @@ export async function manual(config: Config, drive = withModel, perform = exchan
             ticket = "";
           const issued: z.infer<typeof issuedAction>[] = [];
           let result: z.infer<typeof outcome>;
+          // Seal startup before launching the gateway. Even an interrupted
+          // restore remains visible on resume without charging a model call.
+          const prefix = id + "." + (setups.length + 1);
+          const admission = hash([fingerprint, id, setups]);
+          put(prefix + ".setup", { ticket: admission });
+          setups.push({ state: "interrupted" });
+          const started = performance.now();
+          function note(state: z.infer<typeof setupReceipt>["state"]) {
+            verify();
+            const record = setupReceipt.parse({
+              state,
+              phase,
+              ms: Math.round(performance.now() - started),
+            });
+            put(prefix + ".opening", { ticket: admission, record });
+            setups[setups.length - 1] = record;
+          }
           try {
             const received = await perform(
               {
@@ -327,8 +360,9 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                 run: stage === "dry" ? script : run,
                 guard: check
                   ? async (signal) => {
+                      blocked = true;
                       const code = await check(signal);
-                      if (code !== 0) blocked = true;
+                      blocked = code !== 0;
                       admitted = code === 0;
                       return code;
                     }
@@ -342,12 +376,8 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                 observe: (value) => {
                   if ((stage === "live" && !admitted) || blocked || previous !== exposures.length)
                     throw Error("Invalid opening");
-                  verify();
                   const state = exposure.parse(value);
-                  put(id + "." + (previous + 1) + ".opening", {
-                    ticket: hash([fingerprint, id, exposures]),
-                    state,
-                  });
+                  note(state);
                   exposures.push(state);
                 },
                 issue: (name) => {
@@ -370,7 +400,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                   verify();
                   admitted = false;
                   const info = round.parse(raw);
-                  ticket = hash([fingerprint, id, exposures, n, calls]);
+                  ticket = hash([fingerprint, id, setups, n, calls]);
                   put(id + "." + n + ".start", { ticket, info });
                   calls.push({ info });
                 },
@@ -392,13 +422,15 @@ export async function manual(config: Config, drive = withModel, perform = exchan
               throw Error("Unconfirmed actions");
             result = { state: "complete", receipt: receipt.parse(received) };
           } catch {
-            if (!calls.length)
+            if (!calls.length) {
+              if (setups.at(-1)?.state === "interrupted") note(blocked ? "quota" : "failed");
               throw Error("Arrival stopped before admission at " + (blocked ? "guard" : phase));
+            }
             result = { state: "failed", issued, phase: blocked ? "guard" : phase };
           }
           verify();
           put(id + ".end", {
-            ticket: hash([fingerprint, id, exposures, calls]),
+            ticket: hash([fingerprint, id, setups, calls]),
             outcome: outcome.parse(result),
           });
           entry.result = result;

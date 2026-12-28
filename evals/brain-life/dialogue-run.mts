@@ -179,6 +179,7 @@ export function captureFingerprint(split: DialogueSplit, source: (file: string) 
     "evals/brain-life/dialogue-documents.mts",
     "evals/brain-life/dialogue-bridge.mts",
     "evals/brain-life/dialogue-gateway.mts",
+    "evals/brain-life/reader-ready.mts",
     "evals/brain-life/dialogue-trace.mts",
     // The gateway and session bind the tools to the caller and prior reads.
     // The protocol and time labels determine which alternatives actually fit.
