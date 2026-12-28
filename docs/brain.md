@@ -1213,6 +1213,12 @@ unattended openings do not receive the two lists. Turning off the Brain
 leaves retained pages readable without new highlights. The morning brief
 has a separate delivery schedule and history.
 
+The owner prompt gives a short guide to choosing between tools. Parameter
+lists stay with the tools themselves. The guide follows the active graph,
+calendar, communication and task capabilities. The full attribution,
+sensitive-data, operator and verification rules still apply. A request
+for live outside information stops at the limits of the indexed records.
+
 ### Repeat questions in owner chat
 
 A successful ordinary chat with up to three cited originals can leave a

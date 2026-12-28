@@ -141,6 +141,57 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(noPanel).toContain("# How to answer");
   });
 
+  test("gives only the active owner short cross-tool routes, without losing the source checks", () => {
+    const base = {
+      ownerRecall: true,
+      brainEnabled: true,
+      memoryWrites: true,
+      tasksEnabled: false,
+      watchesEnabled: false,
+      temporal: false,
+      messageCounts: false,
+    };
+    const short = buildSystemPrompt(base);
+    const full = buildSystemPrompt({
+      ...base,
+      graphContext: true,
+      temporal: true,
+      messageCounts: true,
+      tasksEnabled: true,
+      watchesEnabled: true,
+    });
+    const tools = (prompt: string) =>
+      prompt.slice(
+        prompt.indexOf("# Your tools"),
+        prompt.indexOf("# Read-only retrieval playbook"),
+      );
+    for (const prompt of [short, full]) {
+      const routes = tools(prompt);
+      expect(routes).toContain("canonical documentId");
+      expect(routes).toContain("each passage");
+      expect(routes).toContain("trace_connections");
+      expect(routes).toContain("membershipIncomplete");
+      expect(routes).toContain("rowIdentities[i]");
+      expect(routes.length).toBeLessThan(5000);
+      expect(prompt).toContain("identify what would require a live check");
+      expect(prompt).not.toContain("use your own search or browse tools");
+      expect(prompt).toContain("No web search");
+      expect(prompt).not.toContain("Interactive retrieval additions");
+    }
+    for (const tool of ["temporal_query", "count_messages", "entity_context", "watches_list"]) {
+      expect(tools(short)).not.toContain(tool);
+      expect(tools(full)).toContain(tool);
+    }
+    expect(tools(short)).toContain("breadcrumb");
+    expect(tools(short)).not.toContain("defaults to depth 2");
+    expect(tools(full)).toContain("defaults to depth 2");
+    expect(tools(full)).toContain("Labels are not ids");
+    expect(tools(full)).not.toContain("breadcrumb");
+    expect(tools(buildSystemPrompt({ ...base, citationSurface: false }))).not.toMatch(
+      /annotate_many|cite_record|finalAnswer/,
+    );
+  });
+
   test("keeps loop tool summaries consistent with navigation and snapshot authority", () => {
     const prompt = buildSystemPrompt({ experimental: true });
     const summary = prompt.split("- **`list_loops")[1]?.split("\n")[0];

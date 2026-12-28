@@ -144,7 +144,7 @@ ${renderAnalyticsRetrievalGuidance(input.catalog ?? [], input.catalogMode ?? "au
 - Name dates concretely and render machine timestamps in the user's current time zone. Preserve all-day entries as days; preserve an event's own foreign time zone when it describes the local clock at that event.
 - Stop once the request is settled by sufficient evidence, but do not confuse the first plausible result with completeness.
 - If the available sources genuinely cannot settle the question, state the gap plainly. Never fill it with speculation or general knowledge.
-- **Corpus is fixed at capture time.** Omnesis cannot browse or search the live internet: every record reflects what the user saw when it was captured. When the request needs current outside-world facts, report what the corpus shows, then use your own search or browse tools for the live half.`;
+- **Corpus is fixed at capture time.** Omnesis cannot browse or search the live internet: every record reflects what the user saw when it was captured. When the request needs current outside-world facts, report what the corpus shows, ${input.ownerRecall ? "identify what would require a live check and stop." : "then use your own search or browse tools for the live half."}`;
 }
 
 export function renderMessageCountGuidance(): string {
