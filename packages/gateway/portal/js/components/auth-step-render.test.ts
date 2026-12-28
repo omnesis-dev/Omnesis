@@ -112,12 +112,22 @@ describe("a sign-in that connected nothing", () => {
 
   test("declining is no failure and can be tried again", async () => {
     const onRetry = vi.fn();
-    await show({ done: true, error: "Refused.", code: "denied" }, { onRetry });
+    await show({ done: true, error: "Nothing was connected.", code: "denied" }, { onRetry });
     expect(host.textContent).toContain("Sign-in cancelled");
     expect(host.textContent).toContain("Nothing was connected.");
     expect(host.querySelector(".error")).toBeNull();
     await press(button("Try again")!);
     expect(onRetry).toHaveBeenCalled();
+  });
+
+  test("a refusal that says why keeps its reason and what to do", async () => {
+    const state = { done: true, error: "The code expired.", remedy: "Start again.", code: "denied" };
+    await show(state, { onRetry: vi.fn() });
+    expect(host.textContent).toContain("Nothing was connected");
+    expect(host.textContent).toContain("The code expired.");
+    expect(host.textContent).toContain("Start again.");
+    expect(host.textContent).not.toContain("Sign-in cancelled");
+    expect(host.querySelector(".error")).toBeNull();
   });
 
   test("a refused client ID or secret leads to entering them again", async () => {
