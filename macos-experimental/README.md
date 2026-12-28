@@ -88,6 +88,11 @@ After a denied check becomes readable, the access page requests a sync once
 and offers **Retry sync** if the request fails. A readable check only confirms
 access. The **Sources** page reports collection progress.
 
+If WhatsApp is unlinked, choose **Sign in again** on its **Sources** card.
+On your phone, open WhatsApp → **Settings → Linked Devices → Link a Device**
+and scan the new QR code. The card reconnects the existing account on the
+computer that reported the problem.
+
 The source access coach asks only for descriptor-declared scopes. Opening System
 Settings or restarting collection never grants access, and a readable source root
 does not clear a retained error for an unreadable descendant.
