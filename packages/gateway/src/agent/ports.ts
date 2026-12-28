@@ -26,6 +26,7 @@ import {
   withoutCutInstantAtEnd,
 } from "@omnesis/agent";
 import {
+  CAPTION_LABEL,
   deriveRecordCitationFields,
   experimentalVisible,
   parseSourceKey,
@@ -56,6 +57,7 @@ import { permittedSourceIds } from "../access/permitted-sources.js";
 import { documentAccessGrant } from "../access/document-inclusion.js";
 import { decideDocumentAccess } from "../access/filter-decision.js";
 import { withCaptions } from "../data/caption-view.js";
+import { readLabelledDescriptions } from "../data/document-captions.js";
 import { matchDocumentIdPrefix } from "../data/like-prefix-seek.js";
 import {
   reconstructBoundDocumentRef,
@@ -84,6 +86,8 @@ import type {
   ColumnType,
   DocRef,
   EventTrail,
+  TrailEvent,
+  TrailEventDoc,
   GraphVertex,
   RecordReference,
 } from "@omnesis/core";
@@ -188,6 +192,7 @@ export function createGatewaySearchPort(
             text: parsed?.text ?? input.query,
             ...(input.literal ? { literal: true } : {}),
             limit: input.limit,
+            ...(input.filters?.imagesOnly ? { imagesOnly: true } : {}),
             ...(input.timeZone ? { timeZone: input.timeZone } : {}),
             filters: requestedFilters
               ? {
@@ -267,6 +272,7 @@ export function createGatewaySearchPort(
       if (ownConversationDocId) {
         results = results.filter((r) => r.documentId !== ownConversationDocId);
       }
+      if (db) attachImageDescriptions(db, results);
       // Breadcrumb is attached here in the AGENT search port only — never on
       // the public /search route — so portal / iOS search payloads stay lean.
       // Graph context replaces it: the facts on the leading hits cover the
@@ -376,8 +382,66 @@ function attachBreadcrumbs(
         (knowledgeReads || !isKnowledgeReadSource(n.sourceId ?? "")) &&
         !taskDocumentHidden(db, n.documentId),
     );
-    if (visible.length > 0) r.breadcrumb = visible.map(oneHopNeighborToBreadcrumb);
+    if (visible.length > 0)
+      r.breadcrumb = describeNeighbors(db, visible, oneHopNeighborToBreadcrumb);
   }
+}
+
+/**
+ * Put its description on every hit that is a described picture, however it
+ * was found: a photo found by its file name or its looks says nothing of what
+ * it shows otherwise. A snippet that is the description already says it.
+ */
+function attachImageDescriptions(db: Db, refs: readonly DocRef[]): void {
+  const missing = refs.filter((ref) => !ref.snippet?.startsWith(CAPTION_LABEL));
+  const descriptions = readLabelledDescriptions(
+    db,
+    missing.map((ref) => ref.documentId),
+    "whole",
+  );
+  for (const ref of missing) {
+    const imageDescription = descriptions.get(ref.documentId);
+    if (imageDescription) ref.imageDescription = imageDescription;
+  }
+}
+
+/** Project neighbours, each picture among them with the start of its description. */
+function describeNeighbors<T extends { imageDescription?: string }>(
+  db: Db,
+  neighbors: readonly OneHopNeighbor[],
+  project: (neighbor: OneHopNeighbor) => T,
+): T[] {
+  const descriptions = readLabelledDescriptions(
+    db,
+    neighbors.map((neighbor) => neighbor.documentId),
+    "start",
+  );
+  return neighbors.map((neighbor) => {
+    const imageDescription = descriptions.get(neighbor.documentId);
+    return { ...project(neighbor), ...(imageDescription ? { imageDescription } : {}) };
+  });
+}
+
+/** Put the start of its description on every picture of a trail, nested ones included. */
+function describeTrail(db: Db, trail: EventTrail): EventTrail {
+  const docs: TrailEventDoc[] = [];
+  const collect = (events: readonly TrailEvent[]): void => {
+    for (const event of events) {
+      if (event.doc) docs.push(event.doc);
+      collect(event.attachments);
+    }
+  };
+  collect(trail.events);
+  const descriptions = readLabelledDescriptions(
+    db,
+    docs.map((doc) => doc.documentId),
+    "start",
+  );
+  for (const doc of docs) {
+    const imageDescription = descriptions.get(doc.documentId);
+    if (imageDescription) doc.imageDescription = imageDescription;
+  }
+  return trail;
 }
 
 /**
@@ -693,13 +757,15 @@ export function createGatewayDocumentPort(
                 : {},
           );
           if (expansion.neighbors.length > 0) {
-            result.neighbors = expansion.neighbors
-              .filter(
+            result.neighbors = describeNeighbors(
+              db,
+              expansion.neighbors.filter(
                 (n) =>
                   (options?.knowledgeReads !== false || !isKnowledgeReadSource(n.sourceId ?? "")) &&
                   !taskDocumentHidden(db, n.documentId),
-              )
-              .map((n) => oneHopNeighborToDocRef(n, syncStatus));
+              ),
+              (n) => oneHopNeighborToDocRef(n, syncStatus),
+            );
             result.neighborsTruncated = expansion.truncated;
           }
         }
@@ -802,6 +868,7 @@ export function createGatewayDocumentByUrlPort(
         mimeType: extraMimeType(metadata),
         unitName: unitNameFor(syncStatus, row.sourceId),
       };
+      attachImageDescriptions(db, [ref]);
       return { url, durationMs: Date.now() - t0, ref };
     },
   };
@@ -1361,7 +1428,7 @@ export function createGatewayTrailPort(
         (edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to),
       );
       await attachRecordFields(db, analytics, graph);
-      return eventTrailFromGraph(graph);
+      return describeTrail(db, eventTrailFromGraph(graph));
     },
   };
 }

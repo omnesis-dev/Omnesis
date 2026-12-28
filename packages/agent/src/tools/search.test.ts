@@ -46,6 +46,35 @@ describe("search_documents tool", () => {
     expect(result.candidates).toBe(17);
   });
 
+  it("asks for pictures only, and says so in its summary", async () => {
+    let seen: SearchPortInput | undefined;
+    const tool = createSearchDocumentsTool({
+      port: port(async (input) => {
+        seen = input;
+        return { query: input.query, durationMs: 0, results: [] };
+      }),
+    });
+    const args = { query: "red bicycle", filters: { imagesOnly: true } };
+    await tool.invoke(args, ctx);
+    expect(seen?.filters).toEqual({ imagesOnly: true });
+    expect(tool.summarize?.(args)).toBe("red bicycle (pictures only)");
+  });
+
+  it("needs words, except to list the newest pictures", async () => {
+    const seen: SearchPortInput[] = [];
+    const tool = createSearchDocumentsTool({
+      port: port(async (input) => {
+        seen.push(input);
+        return { query: input.query, durationMs: 0, results: [] };
+      }),
+    });
+    expect(await tool.invoke({ query: "" }, ctx)).toMatchObject({ code: "invalid_args" });
+    const newest = { query: "", filters: { imagesOnly: true } };
+    expect(await tool.invoke(newest, ctx)).toMatchObject({ kind: "search.results" });
+    expect(seen).toHaveLength(1);
+    expect(tool.summarize?.(newest)).toBe("pictures only");
+  });
+
   it("applies defaultLimit when the model omits it", async () => {
     let seen: SearchPortInput | undefined;
     const tool = createSearchDocumentsTool({

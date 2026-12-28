@@ -69,7 +69,7 @@ interface Shown {
   /** The whole request, so more of the same results can be asked for. */
   readonly text: string;
   readonly answer: SearchAnswer;
-  /** Only what a picture matched. */
+  /** Only pictures. */
   readonly imagesOnly: boolean;
   /** The library had no more than it returned. */
   readonly complete: boolean;
@@ -139,7 +139,7 @@ export class SearchScreen extends Screen {
     });
   }
 
-  /** Everything that matches, unless `imagesOnly` keeps what a picture matched. */
+  /** Everything that matches, unless `imagesOnly` keeps only the pictures. */
   async #search(imagesOnly = false): Promise<void> {
     const text = this.#text;
     if (!text) return;

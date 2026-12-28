@@ -27,6 +27,7 @@
 import { sourceTypeOf, type SourceFilter } from "@omnesis/types";
 import { filterFieldsFor } from "../access/filter-fields.js";
 import { compileSourceFilter } from "../access/filter-sql.js";
+import { countPictureDocuments, packedPictureDocumentIds } from "../data/picture-documents.js";
 import { filterReadableDocumentIds, type DocumentAccessGrant } from "../access/filter-decision.js";
 import {
   knowledgeDocumentsReadable,
@@ -134,6 +135,12 @@ export interface FilterRecheckReads {
     limit: number,
   ): Promise<string[] | null>;
   filterReadableDocumentIds(grant: DocumentAccessGrant, documentIds: string[]): Promise<string[]>;
+}
+
+/** Where a search learns which documents are pictures. */
+export interface PictureDocumentReads {
+  packedPictureDocumentIds(): Promise<string>;
+  countPictureDocuments(ids: string[]): Promise<number>;
 }
 
 const log = createLogger("gateway:search");
@@ -252,6 +259,24 @@ export class SearchPipeline {
       readable = filterReadableDocumentIds(this.gatewayDb, grant, ids);
     }
     return hits.filter((hit) => readable.has(hit.documentId));
+  }
+  /** Where the pictures are listed; without it, on {@link gatewayDb} on this thread. */
+  private pictureDocumentReads?: PictureDocumentReads;
+  setPictureDocumentReads(reads: PictureDocumentReads): void {
+    this.pictureDocumentReads = reads;
+  }
+
+  private async pictureDocumentIds(): Promise<string> {
+    if (this.pictureDocumentReads) return this.pictureDocumentReads.packedPictureDocumentIds();
+    if (this.gatewayDb) return packedPictureDocumentIds(this.gatewayDb);
+    throw new Error("No corpus handle to list the pictures from.");
+  }
+
+  /** How many of the image lane's documents a search for pictures only would keep. */
+  private async pictureCount(ids: string[]): Promise<number> {
+    if (ids.length === 0) return 0;
+    if (this.pictureDocumentReads) return this.pictureDocumentReads.countPictureDocuments(ids);
+    return this.gatewayDb ? countPictureDocuments(this.gatewayDb, ids) : ids.length;
   }
   /** Where hits are fenced; without it, on {@link gatewayDb} on this thread. */
   private knowledgeReadability?: KnowledgeReadabilityReads;
@@ -916,9 +941,11 @@ export class SearchPipeline {
     //      a search worker when the pool can take it.
     //   4. RefCount (this thread), then the bounded finalize.
 
-    const mode: "browse" | "hybrid" = shouldBrowse(effectiveText, allowedDocumentIds, filters)
-      ? "browse"
-      : "hybrid";
+    const mode: "browse" | "hybrid" =
+      (query.imagesOnly && !effectiveText.trim()) ||
+      shouldBrowse(effectiveText, allowedDocumentIds, filters)
+        ? "browse"
+        : "hybrid";
 
     // The temporal lane: when the query names a time, read the windows it
     // names and, alongside the embeddings, the documents the time index
@@ -1014,11 +1041,12 @@ export class SearchPipeline {
             ),
           )
         : undefined;
-    const [, eventDocumentIds, temporalIntent, image] = await Promise.all([
+    const [, eventDocumentIds, temporalIntent, image, pictureDocumentIds] = await Promise.all([
       embedding(),
       eventDocuments,
       reading,
       imageMatches,
+      query.imagesOnly ? this.pictureDocumentIds() : undefined,
     ]);
     signal?.throwIfAborted();
     const temporalWindows = temporalIntent?.windows.map((w) => ({
@@ -1082,7 +1110,7 @@ export class SearchPipeline {
         commonTokenThreshold: ctx.commonTokenThreshold,
         ...(temporal ? { temporal } : {}),
         ...(image ? { image } : {}),
-        ...(query.imagesOnly ? { imagesOnly: true } : {}),
+        ...(pictureDocumentIds !== undefined ? { pictureDocumentIds } : {}),
       },
       signal,
     );
@@ -1111,6 +1139,7 @@ export class SearchPipeline {
     if (cg.timing.imageCandidates !== undefined)
       ctx.timing.imageCandidates = cg.timing.imageCandidates;
     for (const notice of cg.notices) notices.push(notice);
+    const matchedPictures = cg.imageDocumentIds && (await this.pictureCount(cg.imageDocumentIds));
 
     // RefCount enriches both paths and never re-sorts, so the pool order the
     // core produced is what the finalize slices.
@@ -1156,7 +1185,11 @@ export class SearchPipeline {
           }),
         );
       } else {
-        ctx.results = dedupeByContentHashWith(cg.contentHashByDoc, ctx.results, ctx.limit);
+        // Pictures that read the same, such as ten photos of one email, show
+        // different things, so a search for pictures lists each of them.
+        ctx.results = query.imagesOnly
+          ? ctx.results.slice(0, ctx.limit)
+          : dedupeByContentHashWith(cg.contentHashByDoc, ctx.results, ctx.limit);
         if (
           options?.graphContext &&
           v2.enabled &&
@@ -1246,9 +1279,7 @@ export class SearchPipeline {
 
     return {
       results: ctx.results,
-      ...(ctx.timing.imageCandidates !== undefined
-        ? { imageMatches: ctx.timing.imageCandidates }
-        : {}),
+      ...(matchedPictures !== undefined ? { imageMatches: matchedPictures } : {}),
       models: {
         embedding: this.embedder ? this.embeddingModelId : undefined,
       },

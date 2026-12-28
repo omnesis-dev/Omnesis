@@ -35,6 +35,7 @@ import {
   type ResolvedAssignment,
 } from "@omnesis/core";
 import { readStoredCaptions } from "../data/document-captions.js";
+import { pictureDocumentsAmong } from "../data/picture-documents.js";
 import { InsufficientStorageError } from "../http/errors.js";
 import { UnreadableReplyError } from "../inference/http-completer.js";
 import { IMAGE_CAPTIONER_BACKEND_REASON } from "../inference/registry.js";
@@ -438,7 +439,7 @@ export class ImageCaptionService {
       const page = this.state.unsorted(PAGE);
       if (page.length === 0) return;
       const ids = page.map(({ documentId }) => documentId);
-      const pictures = pictureDocuments(this.deps.db, ids);
+      const pictures = pictureDocumentsAmong(this.deps.db, ids);
       const stored = readStoredCaptions(this.deps.db, ids);
       const replaced = page.filter(({ documentId, etag }) => {
         const caption = stored.get(documentId);
@@ -507,7 +508,7 @@ export class ImageCaptionService {
         signal.throwIfAborted();
         if (this.alreadyDone(picture)) continue;
         // A deleted document's copy goes after it, and is nobody's to see meanwhile.
-        if (!pictureDocuments(this.deps.db, [picture.documentId]).has(picture.documentId)) {
+        if (!pictureDocumentsAmong(this.deps.db, [picture.documentId]).has(picture.documentId)) {
           this.mark(picture, "other");
           continue;
         }
@@ -673,24 +674,6 @@ async function ask(
 
 const REMOTE_NOT_ALLOWED =
   "This model runs on another machine, and this gateway does not allow that. Choose the model again in the portal, under Settings → Models, to allow it.";
-
-/**
- * Those of `ids` that are pictures: a photo or a screenshot, or a file whose
- * type is an image. A web page or a video has a picture too, but is not one.
- */
-function pictureDocuments(db: Db, ids: readonly string[]): Set<string> {
-  return new Set(
-    db
-      .prepare<string[], { id: string }>(
-        `SELECT id FROM documents
-          WHERE id IN (${ids.map(() => "?").join(",")})
-            AND (metadata ->> '$.documentType' IN ('photo', 'screenshot')
-                 OR metadata ->> '$.extra.mimeType' LIKE 'image/%')`,
-      )
-      .all(...ids)
-      .map(({ id }) => id),
-  );
-}
 
 /** Who receives the pictures, or null when it is this machine. */
 function recipientOf(resolved: ResolvedAssignment): string | null {

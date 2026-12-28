@@ -36,7 +36,7 @@ public final class SearchClient: Sendable {
     /// `verbose` requests the gateway's debug block (model readiness,
     /// query length). iOS always sends `true` because the
     /// search view renders a per-search pipeline footer below results.
-    /// `imagesOnly` asks for the documents whose picture matched and no others.
+    /// `imagesOnly` asks for the documents that are pictures and no others.
     public func search(
         text: String,
         limit: Int? = nil,

@@ -27,7 +27,7 @@ struct SearchView: View {
     /// "no results found" empty state.
     @State private var hasSearched = false
     @State private var lastQuery: String = ""
-    /// The results are narrowed to documents whose picture matched.
+    /// The results are narrowed to pictures.
     @State private var imagesOnly = false
     /// The people on each result, by document; extra to the results, so they show without it.
     @State private var people: [String: DocumentPeople] = [:]

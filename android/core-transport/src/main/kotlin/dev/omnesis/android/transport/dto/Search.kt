@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
 data class SearchBody(
     val text: String,
     val limit: Int? = null,
-    /** Only documents whose picture matched. Sent only when asked for, since older gateways do not know it. */
+    /** Only documents that are pictures. Sent only when asked for, since older gateways do not know it. */
     val imagesOnly: Boolean? = null,
     val verbose: Boolean? = null,
     val includeGraphContext: Boolean? = null,

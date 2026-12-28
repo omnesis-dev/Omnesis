@@ -15,7 +15,7 @@
  * no description to every reader.
  */
 
-import type { DocumentCaption } from "@omnesis/types";
+import { CAPTION_LABEL, type DocumentCaption } from "@omnesis/types";
 import type { Db } from "./types.js";
 
 export function createDocumentCaptionsTable(db: Db): void {
@@ -149,6 +149,36 @@ export function readDocumentCaptions(
 
 export function readDocumentCaption(db: Db, documentId: string): DocumentCaption | undefined {
   return readDocumentCaptions(db, [documentId]).get(documentId);
+}
+
+/** Enough of a description to recognise the picture by. */
+const DESCRIPTION_START_CHARS = 150;
+
+/**
+ * The descriptions as an agent reads them beside other documents, each opening
+ * with the label that names its author. `start` keeps only the first words: a
+ * linked document is a pointer, and its whole description is a read away.
+ */
+export function readLabelledDescriptions(
+  db: Db,
+  documentIds: readonly string[],
+  extent: "whole" | "start",
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [id, { text }] of readDocumentCaptions(db, documentIds)) {
+    const words = text.replace(/\s+/g, " ").trim();
+    out.set(id, `${CAPTION_LABEL} ${extent === "whole" ? words : startOf(words)}`);
+  }
+  return out;
+}
+
+function startOf(words: string): string {
+  if (words.length <= DESCRIPTION_START_CHARS) return words;
+  const cut = words.slice(0, DESCRIPTION_START_CHARS);
+  const lastSpace = cut.lastIndexOf(" ");
+  // Languages written without spaces have no word to end on, only a character.
+  const kept = lastSpace > DESCRIPTION_START_CHARS / 2 ? cut.slice(0, lastSpace) : cut;
+  return `${kept.replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
 
 export interface CaptionChange {

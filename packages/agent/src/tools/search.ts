@@ -25,18 +25,21 @@ import type { ToolContext, ToolHandle } from "../backend.js";
 export const IMAGE_SEARCH_HINT =
   "When the user has image search on, photos and picture attachments are also " +
   'found by what they show: to look for one, describe the scene ("red bicycle"). ' +
-  `A hit whose text opens with "${CAPTION_LABEL}" matched a model's ` +
-  "description of the picture, which can be wrong.";
+  "When the user asks for a picture (a photo, a screenshot, an image), set " +
+  "filters.imagesOnly, which returns nothing but pictures; leave it out of every other " +
+  "search, and search again without it when no picture answers. " +
+  `Text opening with "${CAPTION_LABEL}", in a hit's snippet or as \`imageDescription\` ` +
+  "on a hit or a linked document, is a model's description of the picture, which can be " +
+  "wrong; on a linked document it is only the start.";
 
 /**
  * Build the `search_documents` argument schema. A fresh instance per call so
  * each tool owns its own schema object.
  */
 export function buildSearchDocumentsArgsSchema() {
-  return z.object({
+  const args = z.object({
     query: z
       .string()
-      .min(1)
       .max(1024)
       .describe(
         "Search query in the gateway's search syntax. Supports operators like " +
@@ -62,9 +65,21 @@ export function buildSearchDocumentsArgsSchema() {
               "It is the document's own date, not the date it is about.",
           )
           .optional(),
+        imagesOnly: z
+          .boolean()
+          .describe(
+            "Return only documents that are pictures: photos, screenshots and image files. " +
+              "They still match by their text, their description or what they show. With an " +
+              "empty query, lists the newest ones.",
+          )
+          .optional(),
       })
       .optional(),
     limit: cappedLimit(50).optional(),
+  });
+  return args.refine(({ query, filters }) => query.length > 0 || filters?.imagesOnly === true, {
+    path: ["query"],
+    message: "query must not be empty, except with filters.imagesOnly",
   });
 }
 
@@ -100,8 +115,12 @@ export function createSearchDocumentsTool(deps: SearchToolDeps): ToolHandle {
       const a = args as Record<string, unknown>;
       if (typeof a.query !== "string") return undefined;
       const extras: string[] = [];
+      if ((a.filters as { imagesOnly?: unknown } | undefined)?.imagesOnly === true) {
+        extras.push("pictures only");
+      }
       if (typeof a.limit === "number") extras.push(`limit=${a.limit}`);
-      return extras.length > 0 ? `${a.query} (${extras.join(", ")})` : a.query;
+      if (extras.length === 0) return a.query;
+      return a.query ? `${a.query} (${extras.join(", ")})` : extras.join(", ");
     },
     async invoke(rawArgs: unknown, ctx: ToolContext): Promise<ToolResult> {
       const parsed = schema.safeParse(rawArgs);

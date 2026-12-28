@@ -65,6 +65,8 @@ export interface SearchPortFilters {
   documentTypes?: string[];
   dateFrom?: string;
   dateTo?: string;
+  /** Only documents that are pictures. */
+  imagesOnly?: boolean;
 }
 
 export interface SearchPortResult {

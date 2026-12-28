@@ -132,7 +132,7 @@ export interface SearchQuery {
   };
   /** Per-request override of `SearchConfig.image` (e.g. to compare with and without the lane). */
   image?: SearchImageConfig;
-  /** Return only documents whose picture shows what the text describes. */
+  /** Return only documents that are pictures, however they match; with no words, the newest. */
   imagesOnly?: boolean;
 }
 
@@ -374,8 +374,9 @@ export interface ResolvedSourcePriorsConfig {
 export interface SearchResponse {
   results: SearchResultItem[];
   /**
-   * Documents whose picture matched, before the results were ranked and cut to
-   * the limit. Present when image search ran; at most 50.
+   * Pictures that matched by what they show, before the results were ranked
+   * and cut to the limit; a page whose screenshot matched is not counted.
+   * Present when image search ran; at most 50.
    */
   imageMatches?: number;
   /** Per-stage model identifiers for display in the pipeline debug tree. */

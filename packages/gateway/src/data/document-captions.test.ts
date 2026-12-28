@@ -3,12 +3,14 @@
 
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { CAPTION_LABEL } from "@omnesis/types";
 import { withCaptions } from "./caption-view.js";
 import {
   createDocumentCaptionsTable,
   hideReplacedCaptions,
   listCaptionChanges,
   readDocumentCaption,
+  readLabelledDescriptions,
   readStoredCaptions,
   setDocumentCaption,
 } from "./document-captions.js";
@@ -185,4 +187,15 @@ describe("the device's own description", () => {
     describePicture(id);
     expect(view(id).content).toBe("Photo\nTaken in spring");
   });
+});
+
+test("a description cut short ends on a whole word, or a whole character without spaces", () => {
+  const start = (text: string) => {
+    const id = put("boat");
+    describePicture(id, text);
+    return readLabelledDescriptions(db, [id], "start").get(id);
+  };
+  expect(start("A red\n kite.")).toBe(`${CAPTION_LABEL} A red kite.`);
+  expect(start("harbour ".repeat(40))).toBe(`${CAPTION_LABEL} ${"harbour ".repeat(18).trim()}…`);
+  expect(start(`a${"\u{1F6B2}".repeat(100)}`)).toBe(`${CAPTION_LABEL} a${"\u{1F6B2}".repeat(74)}…`);
 });

@@ -205,6 +205,45 @@ describe("image search", () => {
     ]);
   });
 
+  test("a search for pictures only leaves out everything else that matches", async () => {
+    const content = "The lighthouse tour leaves at nine.";
+    await post("/documents", {
+      documents: [
+        {
+          providerId: "notes",
+          sourceId: "notes:local",
+          externalId: "tour",
+          title: "Lighthouse tour",
+          content,
+          contentHash: `sha256:${createHash("sha256").update(content).digest("hex")}`,
+          metadata: { documentType: "note" },
+          sourceCreatedAt: "2026-05-02T12:00:00.000Z",
+          sourceUpdatedAt: "2026-05-02T12:00:00.000Z",
+        },
+      ],
+    });
+    const titles = async (text: string, imagesOnly: boolean) =>
+      (await post<{ results: Hit[] }>("/search", { text, imagesOnly })).results
+        .map((hit) => hit.title)
+        .sort();
+    await vi.waitFor(
+      async () =>
+        expect(await titles("lighthouse", false)).toEqual(["IMG_1001", "Lighthouse tour"]),
+      WAIT,
+    );
+    expect(await titles("lighthouse", true)).toEqual(["IMG_1001"]);
+    // Found by its name, not by what it shows.
+    expect(await titles("1002", true)).toEqual(["IMG_1002"]);
+    expect(await titles("source:notes", true)).toEqual([]);
+    expect(await titles("source:photos", true)).toEqual(["IMG_1001", "IMG_1001", "IMG_1002"]);
+    expect(await titles("", true)).toEqual(["IMG_1001", "IMG_1001", "IMG_1002"]);
+    const wordless = await call("/search", harness.bootstrapToken, {
+      method: "POST",
+      body: JSON.stringify({ text: "" }),
+    });
+    expect(wordless.status).toBe(400);
+  });
+
   test("a photo taken later is found without any request", async () => {
     await takePhoto(android, "1003", "tractor");
     await finds("tractor", ["IMG_1003"]);

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { UnsupportedSearchFilterError } from "@omnesis/agent";
+import { CAPTION_LABEL } from "@omnesis/types";
 import { setDocumentCaption } from "../data/document-captions.js";
 import { setLabFlag } from "../lab/store.js";
 import { LEDGER_PROFILE, publishProfile } from "../access/filter-test-utils.js";
@@ -84,6 +85,19 @@ function seedLink(sourceDocId: string, linkType: string, targetDocId: string) {
        (source_doc_id, link_type, raw_target, normalized_target, target_doc_id, resolved_at, created_at)
      VALUES (?, ?, ?, ?, ?, '2026-03-01', '2026-03-01')`,
   ).run(sourceDocId, linkType, targetDocId, targetDocId, targetDocId);
+}
+
+const LONG_DESCRIPTION = `A red kite ${"over a quiet harbour ".repeat(12)}at dusk.`;
+
+function describePicture(documentId: string, text: string) {
+  setDocumentCaption(db, {
+    documentId,
+    text,
+    pictureEtag: '"a"',
+    model: "vision-1",
+    promptVersion: 1,
+    createdAt: "2026-03-05T10:00:00.000Z",
+  });
 }
 
 function insertDocument(args: {
@@ -296,14 +310,7 @@ describe("createGatewayDocumentPort.fetch", () => {
     const port = createGatewayDocumentPort(db);
     const before = await port.fetch("invented-photo");
     expect(before?.document).not.toHaveProperty("caption");
-    setDocumentCaption(db, {
-      documentId: "invented-photo",
-      text: "A red kite over a harbour.",
-      pictureEtag: '"a"',
-      model: "vision-1",
-      promptVersion: 1,
-      createdAt: "2026-03-05T10:00:00.000Z",
-    });
+    describePicture("invented-photo", "A red kite over a harbour.");
     const after = await port.fetch("invented-photo");
     expect(after?.document).toMatchObject({
       content: "harbour.png",
@@ -919,6 +926,80 @@ describe("createGatewaySearchPort.search", () => {
       title: "Q4-Vendor-Assessment.pdf",
       edge: "contains",
     });
+  });
+
+  test("asks for pictures only when the call does", async () => {
+    const seen: unknown[] = [];
+    const pipeline = {
+      search: async (query: { imagesOnly?: boolean }) => {
+        seen.push(query.imagesOnly);
+        return { timing: { totalMs: 1 }, results: [] };
+      },
+    } as unknown as SearchPipeline;
+    const port = createGatewaySearchPort(pipeline);
+    await port.search({ query: "kite", filters: { imagesOnly: true } });
+    await port.search({ query: "kite" });
+    expect(seen).toEqual([true, undefined]);
+  });
+
+  test("says what a found picture shows, unless its snippet already does", async () => {
+    for (const id of ["by-name", "by-description", "plain"]) {
+      insertDocument({ id, sourceId: "files:test", title: `${id}.png`, content: id });
+    }
+    describePicture("by-name", LONG_DESCRIPTION);
+    describePicture("by-description", "A red kite.");
+    const hit = (documentId: string, chunkText: string) => ({
+      ...baseItem,
+      documentId,
+      sourceId: "files:test",
+      chunkText,
+    });
+    const port = createGatewaySearchPort(
+      fakePipelineMulti([
+        hit("by-name", "by-name.png"),
+        hit("by-description", `${CAPTION_LABEL} A red kite.`),
+        hit("plain", "plain"),
+      ]),
+      undefined,
+      db,
+    );
+    const { results } = await port.search({ query: "kite" });
+    expect(results.map((ref) => ref.imageDescription)).toEqual([
+      `${CAPTION_LABEL} ${LONG_DESCRIPTION}`,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  test("a linked picture carries the start of its description", async () => {
+    insertDocument({ id: "seed-hit", sourceId: "gmail:self", title: "Trip", content: "x" });
+    insertDocument({ id: "att-1", sourceId: "gmail:self", title: "IMG_1.jpg", content: "y" });
+    seedLink("seed-hit", "contains", "att-1");
+    describePicture("att-1", LONG_DESCRIPTION);
+    const start = expect.stringMatching(
+      new RegExp(`^${CAPTION_LABEL.replace(/[()]/g, "\\$&")} A red kite .{100,150}…$`),
+    ) as string;
+
+    const search = createGatewaySearchPort(
+      fakePipeline({ ...baseItem, documentId: "seed-hit", sourceId: "gmail:self" }),
+      undefined,
+      db,
+    );
+    const { results } = await search.search({ query: "trip" });
+    expect(results[0]?.breadcrumb?.[0]).toMatchObject({
+      documentId: "att-1",
+      imageDescription: start,
+    });
+
+    const read = await createGatewayDocumentPort(db).fetch("seed-hit", { includeNeighbors: true });
+    expect(read?.neighbors?.[0]).toMatchObject({ documentId: "att-1", imageDescription: start });
+
+    const trail = await createGatewayTrailPort(db, noAnalytics).build(["seed-hit"]);
+    const docs = trail.events.flatMap((event) => [event, ...event.attachments]).map((e) => e.doc);
+    expect(docs.find((doc) => doc?.documentId === "att-1")?.imageDescription).toEqual(start);
+    expect(docs.find((doc) => doc?.documentId === "seed-hit")).not.toHaveProperty(
+      "imageDescription",
+    );
   });
 
   test("graph context replaces the breadcrumb", async () => {

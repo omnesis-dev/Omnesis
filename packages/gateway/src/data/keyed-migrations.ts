@@ -65,6 +65,7 @@ import { createWatchActivityByWatchIndexes } from "./migration-watch-activity-by
 import { KEYED_SCHEMA_VERSION } from "./schema-version.js";
 import { createDocumentDeletionsTable } from "./document-deletions.js";
 import { createDocumentCaptionsTable } from "./document-captions.js";
+import { createPictureDocumentIndex } from "./picture-documents.js";
 import { createDocumentItemTables } from "./document-items.js";
 import type { Db } from "./types.js";
 
@@ -453,6 +454,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
         ON knowledge_work(subject_kind,reason,status,last_error)
         WHERE subject_kind='source' AND reason IN ('discovery','upgrade')`);
     },
+  },
+  {
+    key: "2026-12-28-picture-documents",
+    description: "list the documents that are pictures without reading every document",
+    invalidatesSourceCursors: false,
+    up: createPictureDocumentIndex,
   },
 ];
 

@@ -10,6 +10,7 @@ import {
   EMBEDDING_DIM,
   indexedRelevance,
   upsertChunks,
+  setIndexedDocument,
 } from "../indexer/db.js";
 import { SearchPipeline } from "./pipeline.js";
 import { closeTempDb } from "./test-utils.js";
@@ -59,6 +60,11 @@ describe("SearchPipeline image lane", () => {
   });
   afterEach(() => closeTempDb(db));
 
+  const pictures = (packed: string) => ({
+    packedPictureDocumentIds: async () => packed,
+    countPictureDocuments: async (ids: string[]) =>
+      ids.filter((id) => packed.split("\n").includes(id)).length,
+  });
   const pipeline = (search?: Search, searchConfig: SearchConfig = {}) => {
     const p = new SearchPipeline({ indexDb: db, searchConfig });
     if (search) p.setImageSearch({ search });
@@ -78,13 +84,53 @@ describe("SearchPipeline image lane", () => {
     expect(r.stages?.image).toMatchObject({ status: "ran", candidates: 1, compared: 40 });
   });
 
-  it("returns only what the pictures matched when asked, and says how many did", async () => {
-    const p = pipeline(found("photo", "scan"));
-    const r = await p.search({ text: "kite", imagesOnly: true });
-    expect(ids(r)).toEqual(["photo", "scan"]);
-    expect(r.imageMatches).toBe(2);
-    expect(ids(await p.search({ text: "source:gmail", imagesOnly: true }))).toEqual([]);
-    expect(ids(await pipeline().search({ text: "kite", imagesOnly: true }))).toEqual([]);
+  it("returns only pictures when asked, found by their words or their looks", async () => {
+    const chunk = (documentId: string, content: string) => ({
+      id: `${documentId}-0`,
+      documentId,
+      chunkIndex: 0,
+      content,
+      embedding: new Float32Array(EMBEDDING_DIM),
+      sourceId: PHOTOS,
+      documentType: "photo",
+      title: documentId,
+      sourceCreatedAt: "2026-06-03T10:00:00Z",
+    });
+    upsertChunks(db, [chunk("named", "kite festival poster"), chunk("other", "IMG_0413")]);
+    const only = (search?: Search) => {
+      const p = pipeline(search);
+      // The scan's document is not a picture, though its picture matches.
+      p.setPictureDocumentReads(pictures("photo\nnamed\nother"));
+      return p;
+    };
+    const both = await only(found("photo", "scan")).search({ text: "kite", imagesOnly: true });
+    expect(ids(both)).toEqual(["named", "photo"]);
+    expect(both.imageMatches).toBe(1);
+    // The offer to show only pictures counts what that search would keep.
+    expect((await only(found("photo", "scan")).search({ text: "kite" })).imageMatches).toBe(1);
+    // Without an image model the words still find one.
+    expect(ids(await only().search({ text: "kite", imagesOnly: true }))).toEqual(["named"]);
+    expect(ids(await only().search({ text: "kite" }))).toEqual(["email", "named"]);
+  });
+
+  it("lists the newest pictures when there are no words, within the other filters", async () => {
+    const p = pipeline(found("photo"));
+    p.setPictureDocumentReads(pictures("photo\nscan"));
+    expect(ids(await p.search({ text: "", imagesOnly: true }))).toEqual(["photo", "scan"]);
+    const from = async (sourceId: string) =>
+      ids(await p.search({ text: "", imagesOnly: true, filters: { sourceIds: [sourceId] } }));
+    expect(await from("drive:maya@example.com")).toEqual(["scan"]);
+    expect(await from("gmail:maya@example.com")).toEqual([]);
+    p.setPictureDocumentReads(pictures(""));
+    expect(ids(await p.search({ text: "kite", imagesOnly: true }))).toEqual([]);
+  });
+
+  it("lists pictures that read the same each on their own, up to the limit", async () => {
+    for (const id of ["photo", "scan"]) setIndexedDocument(db, id, "same-words", 1);
+    const p = pipeline();
+    p.setPictureDocumentReads(pictures("photo\nscan"));
+    expect(ids(await p.search({ text: "", imagesOnly: true }))).toEqual(["photo", "scan"]);
+    expect((await p.search({ text: "", imagesOnly: true, limit: 1 })).results).toHaveLength(1);
   });
 
   it("finds a low-signal photo by its words or its picture, never by its meaning", async () => {
@@ -135,6 +181,47 @@ describe("SearchPipeline image lane", () => {
     expect((await words("quiet", withoutPictures)).map((r) => r.documentId)).toContain("quiet");
     const quiet = (await words("umbrella")).find((r) => r.documentId === "quiet");
     expect(quiet).toMatchObject({ imageMatch: true, relevanceScore: 0 });
+  });
+
+  it("finds pictures by meaning in a large library where other text is nearer", async () => {
+    const vector = (angle: number) => {
+      const v = new Float32Array(EMBEDDING_DIM);
+      v[0] = Math.cos(angle);
+      v[1] = Math.sin(angle);
+      return v;
+    };
+    const doc = (documentId: string, angle: number, relevanceScore?: number) => ({
+      id: `${documentId}-0`,
+      documentId,
+      chunkIndex: 0,
+      content: `about ${documentId}`,
+      embedding: vector(angle),
+      sourceId: PHOTOS,
+      documentType: "photo",
+      title: documentId,
+      sourceCreatedAt: "2026-06-02T10:00:00Z",
+      relevanceScore,
+    });
+    const lowSignal = indexedRelevance({ lowSignal: true });
+    const unnamed = Array.from({ length: 600 }, (_, i) => `unnamed${i}`);
+    upsertChunks(db, [
+      doc("sunset", 0.5),
+      // Nearer to the words, and without a meaning of their own.
+      ...unnamed.map((id) => doc(id, 0.2, lowSignal)),
+    ]);
+    const p = new SearchPipeline({
+      indexDb: db,
+      embedder: { embedQuery: async () => vector(0) } as unknown as Embedder,
+      usearchRead: {
+        maybeRefresh: () => {},
+        size: () => 1_000_000,
+        // The graph's nearest chunks hold no picture at all.
+        search: () => [],
+      } as VectorReadSource,
+    });
+    p.setPictureDocumentReads(pictures(["sunset", ...unnamed].join("\n")));
+    const r = await p.search({ text: "evening sky over water", imagesOnly: true });
+    expect(ids(r)).toEqual(["sunset"]);
   });
 
   it("applies the search's filters to pictures", async () => {

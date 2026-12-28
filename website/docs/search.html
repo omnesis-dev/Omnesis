@@ -416,6 +416,14 @@
           and show a picture by citing its document. They read only text: unless the picture has a
           description, they can say that it matches, not what is in it.
         </p>
+        <p>
+          A search can also be for pictures only. “Show only pictures” above the results keeps the
+          photos, screenshots and image files among everything that matches, whether they were found
+          by their text, their description or what they show, and leaves out page screenshots, which
+          belong to a page. Over the HTTP API it is <code>"imagesOnly": true</code> in the body of
+          <code>POST /search</code>; with an empty <code>text</code> it lists the newest ones. The
+          agent and connected agents have the same filter and use it when you ask for a picture.
+        </p>
         <h3 id="image-descriptions">Image descriptions</h3>
         <p>
           With an <a href="operating#image-descriptions">image description model</a> assigned, each
@@ -424,7 +432,9 @@
           document receive the description with it and can cite the picture for what it says; such a
           citation never shows the description as a quote of the document. A result found this way
           shows the matching passage of the description, labelled
-          <em>Image description (written by AI)</em>.
+          <em>Image description (written by AI)</em>. An agent gets the description with every
+          picture it finds, however it found it, and the start of it with every picture linked to
+          what it found, such as a photo attached to an email.
         </p>
         <p>
           A description can be wrong, so it is kept apart from the document's own text and labelled

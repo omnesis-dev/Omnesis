@@ -46,6 +46,7 @@ import { boundedExactVectorCandidates } from "./vector-bounded-exact.js";
 import { temporalLaneCandidates, type TemporalLaneRequest } from "./temporal-lane.js";
 import { imageLaneCandidates, type ImageLaneRequest } from "./image-lane.js";
 import type { RowReaders } from "./row-job.js";
+import { unpackDocumentIds } from "../data/picture-documents.js";
 import { LOW_SIGNAL_RELEVANCE } from "../indexer/db.js";
 import type { VectorReadSource } from "../indexer/usearch-index.js";
 import type { ResolvedDiversityConfig, ResolvedSearchSettings } from "./search-config.js";
@@ -102,8 +103,11 @@ export interface CandidateGenRequest {
   scopeAuthorization?: ScopeSearchAuthorization;
   /** `browse` lists documents newest-first; `hybrid` runs bm25 + vector. */
   mode: "hybrid" | "browse";
-  /** Keep only what the image lane found. */
-  imagesOnly?: boolean;
+  /**
+   * The documents that are pictures, when the search is for pictures only
+   * (`packedPictureDocumentIds`): every lane is limited to them.
+   */
+  pictureDocumentIds?: string;
   /** MATCH text for BM25. */
   bm25Text: string;
   /** Escape literal terms and prefix-match the last one for typed previews. */
@@ -162,6 +166,8 @@ export interface CandidateGenResult {
    * runs without touching `index.db`. Null-prototype object.
    */
   contentHashByDoc: Record<string, string>;
+  /** What the image lane found, for the caller to tell how many are pictures. */
+  imageDocumentIds?: string[];
   /** Reports for the stages this core ran (browse OR bm25/vector/fusion/boost/diversity). */
   stageReports: StageReports;
   /** Timings the caller merges into the response (SQL-only for vector). */
@@ -197,9 +203,18 @@ export function runCandidateGen(
   return withScopeSearchAuthorization(
     res.indexDb,
     req.scopeAuthorization,
-    () => runScopedCandidateGen(res, req, checkpoint),
+    () => runScopedCandidateGen(res, withPicturesOnly(req), checkpoint),
     checkpoint,
   );
+}
+
+/** `req` with its picture restriction folded into the documents every lane may return. */
+function withPicturesOnly(req: CandidateGenRequest): CandidateGenRequest {
+  if (req.pictureDocumentIds === undefined) return req;
+  const pictures = unpackDocumentIds(req.pictureDocumentIds);
+  if (!req.allowedDocumentIds) return { ...req, allowedDocumentIds: pictures };
+  const isPicture = new Set(pictures);
+  return { ...req, allowedDocumentIds: req.allowedDocumentIds.filter((id) => isPicture.has(id)) };
 }
 
 function runScopedCandidateGen(
@@ -212,6 +227,7 @@ function runScopedCandidateGen(
   const notices: SearchNotice[] = [];
   const timing: CandidateGenResult["timing"] = {};
   let vectorDegraded = false;
+  let imageDocumentIds: string[] | undefined;
   let results: SearchResultItem[];
 
   if (req.mode === "browse") {
@@ -221,10 +237,12 @@ function runScopedCandidateGen(
     // diversity are skipped (they'd re-rank by priors) — the caller only
     // enriches ref counts afterward.
     const start = Date.now();
-    // Without words there is nothing for a picture to match.
-    const candidates = req.imagesOnly
-      ? []
-      : browseByRecency(res.indexDb, req.filters, req.allowedDocumentIds, req.candidateLimit);
+    const candidates = browseByRecency(
+      res.indexDb,
+      req.filters,
+      req.allowedDocumentIds,
+      req.candidateLimit,
+    );
     results = singleStageFuse(candidates, req.candidateLimit);
     stageReports.browse = {
       status: "ran",
@@ -288,17 +306,16 @@ function runScopedCandidateGen(
 
     checkpoint();
     const imageCandidates = req.image ? runImage(res, req, req.image, stageReports, timing) : [];
+    if (req.image) imageDocumentIds = imageCandidates.map(({ documentId }) => documentId);
 
     // Fusion → Boost → Diversity, exactly as the post-fusion stages ran.
     // A low-signal document ("Photo IMG_2041") says too little for its meaning
     // to be near a query other than by chance; its words still find it.
     results = fuse(
       req,
-      req.imagesOnly ? [] : bm25Candidates,
-      req.imagesOnly
-        ? []
-        : vectorCandidates.filter((c) => c.relevanceScore !== LOW_SIGNAL_RELEVANCE),
-      req.imagesOnly ? [] : temporalCandidates,
+      bm25Candidates,
+      vectorCandidates.filter((c) => c.relevanceScore !== LOW_SIGNAL_RELEVANCE),
+      temporalCandidates,
       imageCandidates,
       stageReports,
     );
@@ -335,7 +352,15 @@ function runScopedCandidateGen(
     results.map((r) => r.documentId),
   );
 
-  return { results, contentHashByDoc, stageReports, timing, vectorDegraded, notices };
+  return {
+    results,
+    contentHashByDoc,
+    ...(imageDocumentIds ? { imageDocumentIds } : {}),
+    stageReports,
+    timing,
+    vectorDegraded,
+    notices,
+  };
 }
 
 /**
@@ -434,7 +459,8 @@ function runVector(
           alwaysOverFetch,
           readers: res.rowReaders,
           cost,
-          ...(req.scopeAuthorization
+          sparseDocuments: req.pictureDocumentIds !== undefined,
+          ...(req.scopeAuthorization || req.pictureDocumentIds !== undefined
             ? {
                 expectedModelId: req.queryModelId ?? activeModelId,
                 filteredAnnMaxCandidates: req.vectorConfig.filteredAnnMaxCandidates,
