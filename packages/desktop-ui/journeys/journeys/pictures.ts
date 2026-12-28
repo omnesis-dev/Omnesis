@@ -121,6 +121,7 @@ export const picturesJourneys: readonly Journey[] = [
 
       await understandImages(true);
       await stage.click("sidebar-place-settings");
+      await stage.click("settings-tabs", { part: "ai" });
       await stage.see(`model-capability-${SEARCH}`, NOTICED_MS);
       await stage.see(`model-capability-${DESCRIPTIONS}`);
       await stage.picture("models-on");
