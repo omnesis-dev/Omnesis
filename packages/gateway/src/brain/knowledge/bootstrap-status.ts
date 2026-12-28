@@ -13,8 +13,8 @@ import { historyHorizonFloor } from "./history-horizon.js";
 import { readLegacyConversionStatus } from "./owner-conversion.js";
 import type Database from "better-sqlite3";
 
-/** Durable admission and coverage milestones; never legacy processed-document markers. */
-export function readKnowledgeBootstrapStatus(
+/** Admission depends on daily counters, not work history or corpus coverage. */
+export function readKnowledgeDiscoveryState(
   db: Database.Database,
   settings: BootstrapSettingsView,
   now: number,
@@ -24,22 +24,7 @@ export function readKnowledgeBootstrapStatus(
     .prepare<[string], { value: string }>("SELECT value FROM cognition_engine_state WHERE key=?")
     .get("bootstrap_started_at");
   const startedAt = marker && Number.isFinite(Number(marker.value)) ? Number(marker.value) : null;
-  const seeds = {
-    ...historicalKnowledgeAdmissions(db, now),
-    ...db
-      .prepare<
-        [string],
-        { pending: number; batched: number; completed: number; deferred: number; parked: number }
-      >(
-        `
-      SELECT COALESCE(SUM(status='pending'),0) AS pending,COALESCE(SUM(status='batched'),0) AS batched,
-      COALESCE(SUM(status='completed'),0) AS completed,COALESCE(SUM(status='deferred'),0) AS deferred,
-      COALESCE(SUM(status='deferred' AND last_error=?),0) AS parked
-      FROM knowledge_work WHERE subject_kind='source' AND reason IN ('discovery','upgrade')`,
-      )
-      .get(KNOWLEDGE_WORK_PARKED)!,
-  };
-  const notBefore = historyHorizonFloor(now, settings.horizonMs);
+  const seeds = historicalKnowledgeAdmissions(db, now);
   const windowOpen = bootstrapWindowOpen(settings.activeHours, now);
   const budget = budgetSettings ? cognitionBudgetVerdict(db, budgetSettings, now) : null;
   const state = !settings.enabled
@@ -66,6 +51,41 @@ export function readKnowledgeBootstrapStatus(
             : seeds.today >= settings.maxRunsPerDay
               ? "Historical discovery reached today's admission backstop."
               : "Historical discovery is enabled. Coverage records interpretation and organization separately; an empty queue does not prove corpus completion.";
+  return { state, reason, startedAt, windowOpen, budget, seeds };
+}
+
+/** Durable admission and coverage milestones; never legacy processed-document markers. */
+export function readKnowledgeBootstrapStatus(
+  db: Database.Database,
+  settings: BootstrapSettingsView,
+  now: number,
+  budgetSettings?: CognitionBudgetSettings,
+  full = true,
+) {
+  const {
+    state,
+    reason,
+    startedAt,
+    windowOpen,
+    budget,
+    seeds: admissions,
+  } = readKnowledgeDiscoveryState(db, settings, now, budgetSettings);
+  const seeds = {
+    ...admissions,
+    ...db
+      .prepare<
+        [string],
+        { pending: number; batched: number; completed: number; deferred: number; parked: number }
+      >(
+        `
+      SELECT COALESCE(SUM(status='pending'),0) AS pending,COALESCE(SUM(status='batched'),0) AS batched,
+      COALESCE(SUM(status='completed'),0) AS completed,COALESCE(SUM(status='deferred'),0) AS deferred,
+      COALESCE(SUM(status='deferred' AND last_error=?),0) AS parked
+      FROM knowledge_work WHERE subject_kind='source' AND reason IN ('discovery','upgrade')`,
+      )
+      .get(KNOWLEDGE_WORK_PARKED)!,
+  };
+  const notBefore = historyHorizonFloor(now, settings.horizonMs);
   return {
     mode: "knowledge" as const,
     state,
@@ -85,13 +105,15 @@ export function readKnowledgeBootstrapStatus(
     },
     budget,
     providerOutage: readProviderOutage(db, now),
-    batches: db
-      .prepare(
-        `SELECT b.status,COUNT(*) AS count FROM knowledge_batches b
+    batches: full
+      ? db
+          .prepare(
+            `SELECT b.status,COUNT(*) AS count FROM knowledge_batches b
       WHERE EXISTS(SELECT 1 FROM knowledge_work w WHERE w.batch_id=b.id AND w.reason IN ('discovery','upgrade')) GROUP BY b.status`,
-      )
-      .all(),
-    retrieval: readRetrievalReconsiderationStatus(db),
+          )
+          .all()
+      : undefined,
+    retrieval: full ? readRetrievalReconsiderationStatus(db) : undefined,
     revisionCoverage: db
       .prepare(
         `SELECT phase,status,COUNT(*) AS count FROM knowledge_discovery_coverage WHERE policy_version=? GROUP BY phase,status`,
@@ -103,18 +125,20 @@ export function readKnowledgeBootstrapStatus(
       )
       .all(),
     /** Legacy owners converted, and those the sweep set aside by reason. */
-    conversionProgress: readLegacyConversionStatus(db),
+    conversionProgress: full ? readLegacyConversionStatus(db) : undefined,
     recentWindowMs: settings.knowledgeRecentWindowMs ?? 30 * 86_400_000,
     /** Documents dated before `notBefore` are outside review, not pending. */
     horizon: { horizonMs: settings.horizonMs, notBefore },
     /** Sources the Brain never processes; their documents are excluded, not pending. */
     excludedSources: settings.excludedSources ?? [],
-    inventory: readKnowledgeInventoryStatus(
-      db,
-      settings.knowledgeRecentWindowMs ?? 30 * 86_400_000,
-      notBefore,
-      settings.excludedSources ?? [],
-    ),
+    inventory: full
+      ? readKnowledgeInventoryStatus(
+          db,
+          settings.knowledgeRecentWindowMs ?? 30 * 86_400_000,
+          notBefore,
+          settings.excludedSources ?? [],
+        )
+      : undefined,
     corpusCompletion: "not-measured" as const,
   };
 }

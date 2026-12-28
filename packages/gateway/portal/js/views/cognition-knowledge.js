@@ -8,9 +8,10 @@ import { formatNumber } from "../lib/locale-format.js";
 import { BrainSplitView, InspectorClose } from "./cognition-layout.js";
 import { useCursorPage } from "../lib/use-cursor-page.js";
 import { KnowledgeInfiniteScroll } from "./knowledge-infinite-scroll.js";
-import { useEffect, useState, useRef } from "preact/hooks";
+import { useEffect, useState, useRef, useMemo } from "preact/hooks";
 import {
   getKnowledgeLibrary,
+  getCognitionLoop,
   getKnowledgeLibraryRetirement,
   getKnowledgeNode,
   getKnowledgeHistory,
@@ -161,6 +162,18 @@ export function KnowledgeTab({ selectedId, developer = false }) {
   const [selectedClaim, setSelectedClaim] = useState(null);
   const [refresh, setRefresh] = useState(0),
     [activeTab, setActiveTab] = useState("overview");
+  // The placeholder, header and activity share one canonical loop snapshot.
+  // A new selection or refresh gets a fresh reader, including on Back.
+  const readLoop = useMemo(() => {
+    let request;
+    return () => {
+      request ??= getCognitionLoop(selectedId, { includeChildren: false }).catch((error) => {
+        request = null;
+        throw error;
+      });
+      return request;
+    };
+  }, [selectedId, refresh]);
   const page = useCursorPage({
     resetKey: JSON.stringify([kind, loopState, refresh]),
     pageSize: 30,
@@ -440,7 +453,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
           ? html`<div class="brain-inspector-toolbar kn-inspector-toolbar">
             ${(detail?.node.kind ?? detailKind) === "observation" && html`<a href=${`/portal/debug/brain/observations/${encodeURIComponent(selectedId)}`}>${t("brain.library.observationsDelivery")}</a>`}
             <${InspectorClose} href=${knowledgeSelectionHref(null, kind, loopState)} label=${t("brain.library.closeDocument")} /></div>${(!detail && detailKind === "loop" && !selectedId.startsWith("retired-loop:")) &&
-              html`<${LoopContext}
+              html`<${LoopContext} readLoop=${readLoop}
                 id=${selectedId}
                 refresh=${refresh}
                 onReady=${setCanonicalLoopId}
@@ -461,7 +474,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                   ? detail.node.libraryType === "retired-loop" ? html`<${RetiredLoopDetail} node=${detail.node} developer=${developer} />` : html`<${KnowledgeDetail}
                         ...${detail}
                         references=${references}
-                        headerContent=${detail.node.kind === "loop" && html`<${LoopContext}
+                        headerContent=${detail.node.kind === "loop" && html`<${LoopContext} readLoop=${readLoop}
                           id=${selectedId}
                           refresh=${refresh}
                           onReady=${setCanonicalLoopId}
@@ -469,7 +482,7 @@ export function KnowledgeTab({ selectedId, developer = false }) {
                           embedded
                         />`}
                         overviewRenderer=${detail.node.kind === "observation" ? (content) => html`<${ObservationDetail} key=${selectedId} id=${selectedId} content=${content} embedded />` : null}
-                        overviewContent=${detail.node.kind === "loop" && html`<${LoopActivity}
+                        overviewContent=${detail.node.kind === "loop" && html`<${LoopActivity} readLoop=${readLoop}
                           id=${selectedId} refresh=${refresh} synthesisText=${detail.node.plainText ?? null}
                         />`}
                         hideTitle=${detail.node.kind === "loop" && canonicalLoopId === selectedId}

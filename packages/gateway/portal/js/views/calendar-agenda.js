@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { html } from "htm/preact";
+import { useState } from "preact/hooks";
 import { sourceIconUrl } from "../lib/format.js";
 import { MOMENT_KINDS, kindMeta } from "../lib/time-index-labels.js";
 import { TimeIndexPills } from "../components/time-index-pills.js";
@@ -35,7 +36,7 @@ export function CalendarEntryRow({
     document?.source_id ??
     document?.sourceType;
   const icon = sourceIconUrl(sourceId);
-  const date = isMomentWindow(entry)
+  const date = !showDate ? null : isMomentWindow(entry)
     ? entryDayKeys(entry, null, timeZone)[0]
     : dayKeyInTimeZone(entryStartMs(entry), timeZone);
   const mention = entry.origin === "mention";
@@ -113,19 +114,33 @@ function EntryGroup({ label, entries, documents, timeZone, onOpen }) {
   </section>`;
 }
 
-export function MentionSection({
+export function MentionSection(props) {
+  if (!props.entries.length) return null;
+  return html`<${MentionDisclosure} key=${`${props.id}-${props.expanded}`} ...${props} />`;
+}
+
+function MentionDisclosure({
+  loadEvidence,
   entries,
   documents = {},
   timeZone,
   onOpen,
   expanded = false,
   showDate = false,
-  id = "mentions",
 }) {
-  if (!entries.length) return null;
-  const groups = groupMentionDocuments(entries);
+  // Keep the summary available without building hundreds of hidden rows.
+  const [open, setOpen] = useState(expanded);
+  const groups = open ? groupMentionDocuments(entries) : [];
   const deadlineCount = entries.filter((entry) => entry.kind === "deadline").length;
-  return html`<details key=${`${id}-${expanded}`} class="calendar-mentions" open=${expanded}>
+  return html`<details
+    class="calendar-mentions"
+    open=${open}
+    onToggle=${(event) => {
+      const next = event.currentTarget.hasAttribute("open");
+      setOpen(next);
+      if (next) void loadEvidence?.(entries);
+    }}
+  >
     <summary>
       ${t("content.calendarAgenda.mentionsSummary")} <span>${entries.length}</span>
       ${deadlineCount > 0 &&
@@ -167,6 +182,7 @@ export function MentionSection({
 }
 
 export function DaySection({
+  loadEvidence,
   day,
   entries,
   documents,
@@ -214,6 +230,7 @@ export function DaySection({
               documents=${documents}
               timeZone=${timeZone}
               onOpen=${onOpen}
+              loadEvidence=${loadEvidence}
               expanded=${mentionsExpanded}
             />
           `}

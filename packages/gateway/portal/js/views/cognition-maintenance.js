@@ -15,7 +15,7 @@ import { useCursorPage } from "../lib/use-cursor-page.js";
 import { Segmented } from "../components/segmented.js";
 import { BrainSplitView, InspectorClose, InspectorSections } from "./cognition-layout.js";
 import { KnowledgeIcon } from "../lib/knowledge-link-icons.js";
-import { getKnowledgeStatus, getKnowledgeBatches, getKnowledgeBatch, getKnowledgeNode, getDocumentSummariesBulk } from "../api.js";
+import { getKnowledgeStatus, getKnowledgeBatches, getKnowledgeBatch } from "../api.js";
 import { knowledgeReferenceHref, knowledgePath, readable } from "./knowledge-reader.js";
 import { summarizeMaintenance, batchStatusLabel, maintenanceTierLabel, maintenanceReasonLabel } from "./knowledge-maintenance-model.js";
 
@@ -68,36 +68,13 @@ export function WaitingWork({ status, reason, tier }) {
 }
 /** One maintenance batch: its inputs, their outcomes and the checks behind them. Exported for tests. */
 export function BatchDetail({ id, closeHref }) {
-  const [names, setNames] = useState({});
-  const [references, setReferences] = useState({});
   const [state, setState] = useState({ loading: true });
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let alive = true;
     setState({ loading: true });
-    setNames({});
-    setReferences({});
-    getKnowledgeBatch(id).then(async (data) => {
-      if (!alive) return;
-      setState({ data });
-      const ids = [...new Set((data.frontier ?? []).map((item) => item.nodeId))].slice(0, 50);
-      const sourceIds = ids.filter((item) => item.startsWith("source:")).map((item) => item.slice(7));
-      const [sources, nodes] = await Promise.all([
-        getDocumentSummariesBulk(sourceIds).catch(() => ({ docs: {} })),
-        Promise.allSettled(ids.filter((item) => !item.startsWith("source:")).map((item) => getKnowledgeNode(item))),
-      ]);
-      if (!alive) return;
-      const next = {}, metadata = {};
-      for (const [sourceId, doc] of Object.entries(sources.docs ?? {})) {
-        next[`source:${sourceId}`] = doc.title;
-        metadata[`source:${sourceId}`] = { kind: "source", sourceId: doc.source_id };
-      }
-      for (const result of nodes) if (result.status === "fulfilled") {
-        next[result.value.id] = result.value.title;
-        metadata[result.value.id] = { kind: result.value.kind };
-      }
-      setNames(next);
-      setReferences(metadata);
+    getKnowledgeBatch(id).then((data) => {
+      if (alive) setState({ data });
     }).catch((error) => { if (alive) setState({ error: error.message }); });
     return () => { alive = false; };
   }, [id, retry]);
@@ -122,8 +99,8 @@ export function BatchDetail({ id, closeHref }) {
       ${result.decisions?.legacyIncomplete && html`<p class="cognition-dim">${t("brain.activity.maintenance.incomplete")}</p>`}
       <h3>${t("brain.activity.maintenance.inputOutcomes")}</h3>
       ${frontier.length > 0 ? html`<ul class="km-node-list">${frontier.map((item) => html`<li key=${`${item.nodeId}:${item.inputFingerprint}`}>
-        <a href=${item.nodeId.startsWith("source:") ? knowledgeReferenceHref(item.nodeId) : knowledgePath(item.nodeId)}><${KnowledgeIcon} ...${references[item.nodeId] ?? {}} />${names[item.nodeId] ?? (item.nodeId.startsWith("source:") ? t("brain.activity.maintenance.sourceDoc") : t("brain.activity.maintenance.knowledgePage"))}</a>
-        <${DecisionContextDetails} flat key=${item.inputFingerprint} contextKey=${item.nodeId} title=${names[item.nodeId] ?? t("brain.activity.maintenance.inputChecks")} decisions=${decisionsForFrontierItem(result.decisions?.items ?? [], frontier, item)} />
+        <a href=${item.nodeId.startsWith("source:") ? knowledgeReferenceHref(item.nodeId) : knowledgePath(item.nodeId)}><${KnowledgeIcon} ...${item.subjectRef ?? {}} />${item.subjectRef?.title ?? (item.nodeId.startsWith("source:") ? t("brain.activity.maintenance.sourceDoc") : t("brain.activity.maintenance.knowledgePage"))}</a>
+        <${DecisionContextDetails} flat key=${item.inputFingerprint} contextKey=${item.nodeId} title=${item.subjectRef?.title ?? t("brain.activity.maintenance.inputChecks")} decisions=${decisionsForFrontierItem(result.decisions?.items ?? [], frontier, item)} />
         <span class=${`km-node-result ${item.status === "changed" ? "is-changed" : ""}`}>${resultLabel(item.status)}</span>
       </li>`)}</ul>` : html`<p class="kn-caption">${t("brain.activity.maintenance.noChecks")}</p>`}
       ${(result.decisions?.items ?? []).some((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length)) && html`<${DecisionList} title=${t("brain.activity.maintenance.otherChecks")} decisions=${result.decisions.items.filter((decision) => !frontier.some((item) => decisionsForFrontierItem([decision], frontier, item).length))} audit=${result.decisions} />`}

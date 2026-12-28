@@ -353,8 +353,10 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
       "preserved";
   });
   const libraryRequests: string[] = [];
+  let loopReads = 0;
   const trackLibraryRequests = (request: import("@playwright/test").Request) => {
     const path = new URL(request.url()).pathname;
+    if (path === "/admin/brain/loops/browser-materials") loopReads++;
     if (path === "/admin/brain/knowledge/library" || path === "/admin/brain/knowledge/status")
       libraryRequests.push(request.url());
   };
@@ -374,6 +376,7 @@ test("knowledge library, readable page, evidence, history and mobile navigation"
   await expect(page.locator(".kn-loop-activity")).toBeVisible();
   await expect(page.locator(".kn-loop-activity details")).toHaveCount(0);
   await expect(page.locator(".kn-loop-activity")).toContainText("Confidence");
+  expect(loopReads).toBe(1);
   await page.getByRole("button", { name: "Raw", exact: true }).click();
   await expect(page.locator(".kn-raw-content")).toContainText('<claim id="outcome"');
   await openOutcomeActivity(page);
@@ -1203,7 +1206,7 @@ test("Brain overview settles slow live reads and the parent breadcrumb returns h
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   let pulseRequests = 0;
-  await page.route("**/admin/brain/pulse", async (route) => {
+  await page.route("**/admin/brain/pulse?view=activity", async (route) => {
     pulseRequests++;
     const response = await route.fetch();
     // Keep the real gateway response, but deliver it after the 15s poll tick.
@@ -1222,4 +1225,11 @@ test("Brain overview settles slow live reads and the parent breadcrumb returns h
   expect(pulseRequests).toBe(1);
   expect(errors).toEqual([]);
   await page.screenshot({ path: info.outputPath("brain-overview-loaded.png"), fullPage: true });
+  const documents: string[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest()) documents.push(new URL(request.url()).pathname);
+  });
+  await page.locator('.brain-index a[href="/portal/debug/brain/runs"]').click();
+  await expect(page.locator(".brain-run-health")).toBeVisible();
+  expect(documents).toEqual([]);
 });

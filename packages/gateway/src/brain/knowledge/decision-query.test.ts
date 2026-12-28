@@ -124,6 +124,24 @@ it("keeps legacy judgements discoverable after run pruning and pages cross-ledge
 });
 
 describe("run synthesis decision audit", () => {
+  it("skips frontier history when no legacy discovery decision falls within the run", () => {
+    const { db, entry } = fixture();
+    try {
+      recordKnowledgeDecision(db, { ...entry, runId: "run_demo" }, 150);
+      recordKnowledgeDecision(db, { ...entry, id: "earlier" }, 99);
+      recordKnowledgeDecision(db, { ...entry, id: "later" }, 201);
+      db.exec("DROP TABLE knowledge_frontier");
+      expect(listKnowledgeDecisionsForRun(db, "run_demo")).toMatchObject({
+        items: [{ id: entry.id, association: "recorded" }],
+        legacyIncomplete: false,
+      });
+      recordKnowledgeDecision(db, { ...entry, id: "other", purpose: "review" }, 120);
+      expect(listKnowledgeDecisionsForRun(db, "run_demo").legacyIncomplete).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+
   it("returns explicit admission receipts separately, including unavailable and threshold recommendations", () => {
     const { db, entry } = fixture();
     try {

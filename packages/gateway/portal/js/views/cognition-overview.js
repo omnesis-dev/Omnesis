@@ -82,7 +82,7 @@ function Snapshot({ title, state, children, href, link }) {
 export function BrainOverview({ pulse }) {
   const budget = useLoader(getCognitionBudget, []);
   const knowledge = useLoader(getKnowledgeStatus, []);
-  const discovery = useLoader(getCognitionBootstrap, []);
+  const discovery = useLoader(() => getCognitionBootstrap("state"), []);
   useAutoReload(budget.reload, 60_000);
   useAutoReload(knowledge.reload, 60_000);
   useAutoReload(discovery.reload, 60_000);

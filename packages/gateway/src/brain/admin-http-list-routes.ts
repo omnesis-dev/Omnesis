@@ -20,7 +20,9 @@ import type {
   BootstrapTimelineProbe,
   BootstrapSettingsView,
   BootstrapStatus,
+  CachedScanProbe,
 } from "./bootstrap-status.js";
+import type { KnowledgeDiscoveryTimeline } from "./knowledge/discovery-timeline.js";
 import type { CognitionBudgetSettings } from "./cognition/budget.js";
 
 /**
@@ -102,11 +104,9 @@ export function mountCognitionListAdminRoutes(
     startBootstrap?: ((now: number) => Promise<number>) | undefined;
     /** Shared cache for the expensive month-by-month scan. */
     timelineProbe?: BootstrapTimelineProbe | undefined;
-    knowledgeTimelineProbe?:
-      | import("./bootstrap-status.js").CachedScanProbe<
-          import("./knowledge/discovery-timeline.js").KnowledgeDiscoveryTimeline
-        >
-      | undefined;
+    knowledgeTimelineProbe?: (
+      settings: BootstrapSettingsView,
+    ) => CachedScanProbe<KnowledgeDiscoveryTimeline> | undefined;
     /** Shared cache for the expensive backlog probe. */
     backlogProbe?: BootstrapBacklogProbe | undefined;
   },
@@ -190,7 +190,7 @@ export function mountCognitionListAdminRoutes(
     requireVisible();
     const settings = options.getBootstrapSettings?.();
     if (settings?.knowledge) {
-      const probe = options.knowledgeTimelineProbe;
+      const probe = options.knowledgeTimelineProbe?.(settings);
       if (!probe) throw new NotFoundError("Not found");
       const value = c.req.query("cached") === "1" ? probe.peek() : await probe.get();
       return c.json(
@@ -213,10 +213,25 @@ export function mountCognitionListAdminRoutes(
     requireVisible();
     const settings = options.getBootstrapSettings?.();
     if (!settings) throw new NotFoundError("Not found");
-    if (settings.knowledge)
+    if (settings.knowledge) {
+      // Preserve the complete snapshot for API clients. The portal can show
+      // admission controls independently of the corpus-wide import scan.
+      const view = c.req.query("view");
+      if (view === "state")
+        return c.json(
+          await query.knowledgeDiscoveryState(settings, now(), options.getBudgetSettings?.()),
+        );
+      if (view === "inventory")
+        return c.json({ inventory: await query.knowledgeInventory(settings, now()) });
       return c.json(
-        await query.knowledgeBootstrapStatus(settings, now(), options.getBudgetSettings?.()),
+        await query.knowledgeBootstrapStatus(
+          settings,
+          now(),
+          options.getBudgetSettings?.(),
+          view !== "summary",
+        ),
       );
+    }
     return c.json(bootstrapStatusDto(await query.bootstrapStatus(settings, now())));
   });
 
@@ -231,7 +246,7 @@ export function mountCognitionListAdminRoutes(
     requireVisible();
     const settings = options.getBootstrapSettings?.();
     if (settings?.knowledge) {
-      const probe = options.knowledgeTimelineProbe;
+      const probe = options.knowledgeTimelineProbe?.(settings);
       if (!probe) throw new NotFoundError("Not found");
       const value = c.req.query("cached") === "1" ? probe.peek() : await probe.get();
       return c.json(
