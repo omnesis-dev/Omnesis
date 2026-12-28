@@ -254,7 +254,7 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
   const [phase, setPhase] = useState("auth"); // auth | finalizing | done | error | mismatched | wizard
   const [errorMessage, setErrorMessage] = useState(null);
   const [resolvedAccountId, setResolvedAccountId] = useState(null);
-  const [credsEntry, setCredsEntry] = useState(null);
+  const [creds, setCreds] = useState(null); // { entry, startAtForm }
   /**
    * Credential threaded into the next auth attempt. Held on a ref rather than
    * state: it is written and read within one event, and a state setter would
@@ -283,7 +283,7 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
     return () => { cancelled = true; };
   }, [group.deviceId, group.deviceName]);
 
-  const { authState, start, startAnotherWay, cancel, reset } = useAuthFlow({
+  const { authState, start, startAnotherWay, retry: retrySignIn, cancel, reset } = useAuthFlow({
     deviceId: group.deviceId,
     onAccount: async (accountId, accountIds) => {
       // The user might have signed in to a DIFFERENT account in the
@@ -311,27 +311,29 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
         setPhase("error");
       }
     },
-    onError: (msg) => {
-      setErrorMessage(msg);
-      setPhase("error");
+    onError: () => {
+      // AuthStep shows how the sign-in ended.
     },
-    onMissingCredentials: async ({ fileKey }) => {
-      try {
-        const status = await getCredentialsStatus(group.deviceId);
-        const entry = (status.items || []).find((e) => e.fileKey === fileKey);
-        if (entry) {
-          setCredsEntry(entry);
-          setPhase("wizard");
-        } else {
-          setErrorMessage(`Missing credentials for ${fileKey}.`);
-          setPhase("error");
-        }
-      } catch (e) {
-        setErrorMessage(String(e?.message || e));
+    onMissingCredentials: ({ fileKey }) => openCredentials(fileKey),
+  });
+
+  /** The provider's credentials form; `startAtForm` skips its guide. */
+  async function openCredentials(fileKey, startAtForm = false) {
+    try {
+      const status = await getCredentialsStatus(group.deviceId);
+      const entry = (status.items || []).find((e) => e.fileKey === fileKey);
+      if (entry) {
+        setCreds({ entry, startAtForm });
+        setPhase("wizard");
+      } else {
+        setErrorMessage(`Missing credentials for ${fileKey}.`);
         setPhase("error");
       }
-    },
-  });
+    } catch (e) {
+      setErrorMessage(String(e?.message || e));
+      setPhase("error");
+    }
+  }
 
   // Kick off the auth flow once we have a descriptor. `start` is a new
   // closure on every render; intentionally excluded from the dep array
@@ -392,7 +394,9 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
               : !descriptor
                 ? html`<${Loading} variant="detail" count=${2} label=${t("content.reauth.loading")} />`
               : phase === "auth"
-                ? html`<${AuthStep} descriptor=${descriptor} state=${authState} collectorName=${deviceName} onOtherWay=${startAnotherWay} onCancel=${handleClose} />`
+                ? html`<${AuthStep} descriptor=${descriptor} state=${authState} collectorName=${deviceName} onOtherWay=${startAnotherWay} onRetry=${retrySignIn}
+                    onEnterAgain=${descriptor.credentials ? () => openCredentials(descriptor.credentials.fileKey, true) : null}
+                    onCancel=${handleClose} />`
                 : phase === "finalizing"
                   ? html`<div class="add-source-loading">${t("content.reauth.refreshingSources")}</div>`
                   : phase === "done"
@@ -433,12 +437,13 @@ function ReauthModal({ group, descriptors, descLoadError, providerName, onClose,
                         : null}
         </div>
       </div>
-      ${phase === "wizard" && credsEntry && html`<${CredentialsWizard}
-        entry=${credsEntry}
+      ${phase === "wizard" && creds && html`<${CredentialsWizard}
+        entry=${creds.entry}
+        startAtForm=${creds.startAtForm}
         deviceId=${group.deviceId}
-        collectOnly=${!!credsEntry.spec?.perAccount}
+        collectOnly=${!!creds.entry.spec?.perAccount}
         onClose=${(updated, fields) => {
-          setCredsEntry(null);
+          setCreds(null);
           if (updated) {
             // Resume the auth flow. A per-account credential was not saved —
             // it rides along so the provider can store it under the account

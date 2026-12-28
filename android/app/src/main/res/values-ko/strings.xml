@@ -1782,8 +1782,7 @@
     <string name="add_source_sign_in_covers">이 로그인에는 아직 추가하지 않은 %2$s 계정 %1$s개가 포함됩니다. 추가할 계정을 선택하세요.</string>
     <string name="add_source_already_list">이미 추가됨: %1$s</string>
     <string name="add_source_connect_different">다른 %1$s 계정 사용</string>
-    <string name="add_source_added_title">%1$s이(가) 추가되었습니다.</string>
-    <string name="add_source_added_tail">곧 동기화가 시작됩니다.</string>
+    <string name="add_source_added_title">%1$s 추가됨</string>
     <string name="add_source_joined_title">이제 %1$s에서 %2$s을(를) 읽습니다.</string>
     <string name="add_source_updated_title">%1$s의 설정이 변경되었습니다.</string>
     <string name="add_source_updated_tail">다음 동기화부터 적용됩니다.</string>
@@ -1811,16 +1810,10 @@
     <string name="add_source_scan_with">%1$s(으)로 이 코드 스캔</string>
     <string name="add_source_linked_devices">휴대전화에서 %1$s을(를) 열고 연결된 기기 설정을 사용하세요.</string>
     <string name="add_source_loopback_machine">이 소스를 읽는 컴퓨터</string>
-    <string name="add_source_loopback_title">%1$s에서 이 로그인을 완료하세요</string>
     <string name="add_source_copy_link">링크 복사</string>
     <string name="add_source_link_copied">링크를 복사했습니다. 다른 컴퓨터에서 여세요.</string>
-    <string name="add_source_continue_here">그래도 여기에서 계속</string>
-    <string name="add_source_continue_here_open">마지막 페이지는 이 브라우저에서 열리지 않습니다. 그 페이지에 도달하면 주소를 복사해 %1$s의 브라우저에서 여세요.</string>
-    <string name="add_source_continue_here_paste">마지막 페이지는 이 브라우저에서 열리지 않습니다. 그 페이지에 도달하면 주소를 복사해 아래에 붙여 넣거나 %1$s의 브라우저에서 여세요.</string>
-    <string name="add_source_open_here">여기에서 로그인 페이지 열기</string>
-    <string name="add_source_paste_label">마지막 페이지의 주소 또는 그 안의 코드</string>
-    <string name="add_source_paste_placeholder">https://…?code=… — 또는 코드만</string>
-    <string name="add_source_submit_code">코드 제출</string>
+    <string name="add_source_paste_label">마지막 페이지의 주소</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">제출 중…</string>
     <string name="add_source_code_submitted">코드를 보냈습니다. 로그인을 마무리하는 중…</string>
     <string name="add_source_code_already">이 로그인의 코드는 이미 받았습니다. 더 붙여넣을 것이 없습니다.</string>
@@ -1862,7 +1855,7 @@
     <string name="add_source_all_added">%2$s에서 찾은 %1$s 계정이 모두 이미 추가되어 있습니다.</string>
     <string name="add_source_adding">소스를 추가하는 중…</string>
     <string name="add_source_checking">확인하는 중…</string>
-    <string name="add_source_renewed_tail">해당 소스는 다음 동기화부터 계속됩니다.</string>
+    <string name="add_source_renewed_tail">로그인이 갱신되었습니다.</string>
     <string name="add_source_refused_member_paused">%1$s에 이미 설정되어 있지만 일시 중지되었습니다. 소스에서 재개하세요.</string>
     <string name="add_source_refused_member">%1$s에 이미 설정되어 있습니다.</string>
     <string name="add_source_refused_paused">%1$s에서 일시 중지되었습니다. %2$s에 추가하기 전에 소스에서 재개하세요.</string>
@@ -1878,7 +1871,6 @@
     <string name="add_source_open_sign_in">로그인 페이지 열기</string>
     <string name="add_source_return_here">완료한 뒤 여기로 돌아오세요. 이 화면은 자동으로 진행됩니다.</string>
     <string name="add_source_comes_back">로그인을 마치면 이 휴대전화가 여기로 다시 데려옵니다.</string>
-    <string name="add_source_declined">로그인을 거부하여 아무것도 연결되지 않았습니다.</string>
     <string name="add_source_refused_by_provider">제공업체가 액세스 권한을 주지 않고 로그인을 종료했습니다.</string>
     <string name="sign_in_page_done_title">Omnesis로 돌아가기</string>
     <string name="sign_in_page_done">Omnesis가 로그인을 받아 마무리하고 있습니다. 이 페이지를 닫아도 됩니다.</string>
@@ -1886,7 +1878,6 @@
     <string name="sign_in_page_refused">아무것도 연결되지 않았습니다. 이 페이지를 닫고 Omnesis로 돌아가세요.</string>
     <string name="add_source_loopback_screen_waits">이 로그인의 마지막 페이지는 %1$s에서만 열립니다. 그 컴퓨터의 아무 브라우저에서나 이 링크를 여세요. 이 화면은 계속 기다렸다가 자동으로 진행됩니다.</string>
     <string name="add_source_loopback_waiting">%1$s에서 로그인을 기다리는 중…</string>
-    <string name="add_source_share_link">링크 공유</string>
     <string name="add_source_share_code">코드 공유</string>
     <string name="add_source_qr_same_phone">스캔할 앱이 이 휴대폰에 있다면 코드를 다른 화면으로 공유해 거기서 스캔하세요.</string>
     <string name="add_source_unsupported_step">이 앱에서는 이 로그인 단계를 표시할 수 없습니다. 앱을 업데이트한 뒤 다시 로그인하세요.</string>
@@ -1897,7 +1888,6 @@
     <string name="add_source_wrong_account">%1$s(으)로 로그인했지만 이 소스는 %2$s의 것입니다. 다시 로그인해 그 계정을 선택하세요.</string>
     <string name="add_source_scope_missing">이 휴대폰은 소스를 관리할 수 없습니다.</string>
     <string name="add_source_empty_body">여기에서 첫 소스를 추가하세요.</string>
-    <string name="add_source_use_different_creds">자격 증명 변경</string>
     <string name="source_admin_details">세부 정보</string>
     <string name="source_admin_device_offline">오프라인</string>
     <string name="source_admin_detach_shared_details">실행 시점에 기기마다 자체 데이터를 따로 보관하고 있으면 이 기기가 보낸 데이터는 삭제됩니다.</string>
@@ -1909,9 +1899,25 @@
     <string name="add_source_connect_computer">컴퓨터 연결</string>
     <string name="add_source_more_sources">더 많은 소스</string>
     <string name="add_source_move_instead">다른 컴퓨터로 옮기기</string>
-    <string name="add_source_not_back">자동으로 돌아오지 않았나요?</string>
-    <string name="add_source_other_way">다른 방법으로 로그인</string>
-    <string name="add_source_other_way_body">페이지가 열리지 않거나 제공업체가 로그인을 거부하면 다른 방법을 시도하세요.</string>
+    <string name="add_source_not_back">돌아오지 않았나요?</string>
+    <string name="add_source_other_way">다른 방법 시도</string>
+    <string name="add_source_ways_title">로그인이 돌아올 다른 방법을 선택하세요.</string>
+    <string name="add_source_ways_title_elsewhere">로그인이 돌아올 방법을 선택하세요.</string>
+    <string name="add_source_way_gateway">내 gateway</string>
+    <string name="add_source_way_page">Omnesis 로그인 페이지</string>
+    <string name="add_source_way_phone">이 휴대전화</string>
+    <string name="add_source_way_current">사용 중</string>
+    <string name="add_source_way_passed_over">지난번에 건너뜀</string>
+    <string name="add_source_paste_yourself">직접 붙여넣기</string>
+    <string name="add_source_paste_yourself_body">아무 브라우저에서나 로그인을 완료한 다음 마지막 페이지의 주소를 붙여넣으세요.</string>
+    <string name="add_source_open_in_browser">브라우저에서 열기</string>
+    <string name="add_source_awaiting_return">로그인을 기다리는 중입니다. 페이지를 닫았다면 다시 여세요.</string>
+    <string name="add_source_connected_as">%1$s(으)로 연결되었습니다. Omnesis가 지금 읽고 있습니다.</string>
+    <string name="add_source_reading_now">Omnesis가 지금 읽고 있습니다.</string>
+    <string name="add_source_already_connected">%1$s은(는) 이미 연결되어 있었습니다.</string>
+    <string name="add_source_cancelled_title">로그인 취소됨</string>
+    <string name="add_source_cancelled_body">아무것도 연결되지 않았습니다.</string>
+    <string name="add_source_enter_again">다시 입력</string>
     <string name="add_source_now_shared">이제 다른 컴퓨터에서도 %1$s을(를) 읽을 수 있습니다.</string>
     <string name="source_detail_sync_now">지금 동기화</string>
     <string name="source_detail_recent_items">최근 항목</string>
@@ -1926,6 +1932,8 @@
     <string name="source_detail_remove_footer">Omnesis가 이 소스에서 색인한 모든 데이터를 모든 기기에 걸쳐 삭제합니다. 원본은 그대로 유지됩니다.</string>
     <string name="source_detail_about">이 소스 정보</string>
     <string name="source_detail_gone">이 소스는 더 이상 없습니다</string>
+    <string name="source_detail_removed">%1$s 소스를 제거했습니다</string>
+    <string name="source_detail_removed_body">Omnesis가 이 소스에서 색인한 내용을 백그라운드에서 삭제하고 있습니다. 원본은 그대로 유지됩니다.</string>
     <string name="source_detail_searchable">%1$d%% 검색 가능</string>
     <string name="source_detail_synced">%1$s 동기화됨</string>
     <string name="source_detail_last_synced">마지막 동기화 %1$s</string>

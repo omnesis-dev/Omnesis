@@ -223,10 +223,11 @@ async function startFilesSignIn(tls?: ServerTls): Promise<FilesSignIn> {
 }
 
 function filesChallenge(files: FilesSignIn, flowId: string, options: ReturnOptions | undefined) {
-  const { returnTo, otherWay } = chooseReturn(
+  const { returnTo, otherWay, ways } = chooseReturn(
     `${FILES_REDIRECT} ${files.page}`,
     "",
     options ?? { localhost: "paste", page: false, gateways: [], skip: [] },
+    FILES_REDIRECT,
   );
   const redirectUri = returnTo.via === "page" ? returnTo.page : FILES_REDIRECT;
   files.redirects.set(flowId, redirectUri);
@@ -245,6 +246,7 @@ function filesChallenge(files: FilesSignIn, flowId: string, options: ReturnOptio
     url: url.toString(),
     ...returnTo,
     ...(otherWay ? { otherWay } : {}),
+    ...(ways ? { ways } : {}),
   };
 }
 

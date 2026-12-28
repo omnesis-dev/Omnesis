@@ -315,7 +315,7 @@ export function describeWatchRoute(route: WatchRoute): string {
         ? `Firings go to the connection's hook at ${route.host}, which is suspended after a day of failed deliveries until the owner saves it again in Omnesis.`
         : `Firings go to the connection's hook at ${route.host}, which the owner set in Omnesis.`;
     case "poll":
-      return "Firings wait in Omnesis for the app's next check (check_watch_firings or MCP Events events/poll); the owner is told about one nobody asks about within 30 minutes.";
+      return "Firings wait in Omnesis for the app's next check (check_watch_firings or MCP Events events/poll).";
     case "none":
       return "Nothing receives this watch's firings yet, so the owner is told about each one instead.";
   }

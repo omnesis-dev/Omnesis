@@ -501,7 +501,9 @@ describe("credentials with no terminal", () => {
       },
     ]);
     expect(bodies("/admin/sources/add")).toEqual([]);
-    expect(logged.join("\n")).toContain("Re-authenticated mail-synth:maya@example.com.");
+    expect(logged.join("\n")).toContain(
+      "maya@example.com was already connected. Its sign-in was renewed.",
+    );
     expect(logged.join("\n")).not.toContain("already configured");
 
     finalize = async () => {

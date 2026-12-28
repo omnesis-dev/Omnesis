@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -48,10 +49,11 @@ import dev.omnesis.android.designsystem.theme.OmnesisColors
 
 /** How much a message matters, in its colour and icon. */
 internal enum class NoteTone(val icon: ImageVector) {
-    INFO(Icons.Filled.Info), SUCCESS(Icons.Filled.CheckCircle), WARNING(Icons.Filled.Warning), DANGER(Icons.Filled.Error);
+    INFO(Icons.Filled.Info), NEUTRAL(Icons.Filled.RemoveCircle), SUCCESS(Icons.Filled.CheckCircle), WARNING(Icons.Filled.Warning), DANGER(Icons.Filled.Error);
 
     fun color(c: OmnesisColors): Color = when (this) {
         INFO -> c.accent
+        NEUTRAL -> c.textSecondary
         SUCCESS -> c.success
         WARNING -> c.warning
         DANGER -> c.danger

@@ -2671,12 +2671,14 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           Omnesis ships no Google OAuth client. Google requires a security assessment before one
           shared client may read Gmail, so each installation registers its own client, in a Google
           Cloud project you own, and signs in through it. The first time you add a Google source,
-          the add flow walks you through the registration, which takes about five minutes: create a
-          project, enable the Gmail, Google Calendar, Google Drive and People APIs, configure the
-          consent screen for External users, publish it, then create an OAuth client of type
-          <strong>Desktop app</strong> and paste its client ID and secret. In the portal the same
-          wizard opens when you choose <strong>+ Add source</strong> for a Google source and no
-          client is configured. Additional Google accounts reuse the client you registered.
+          the add flow walks you through the registration, which takes about ten minutes, with a
+          link to each page: create a project, enable the Gmail, Google Calendar, Google Drive and
+          People APIs, describe the app for External users, give the home page and privacy policy
+          links, publish it, then create an OAuth client of type <strong>Desktop app</strong> and
+          paste its client ID and secret. In the portal the same wizard opens when you choose
+          <strong>+ Add source</strong> for a Google source and no client is configured. If Google
+          later refuses the client ID or secret, adding or signing in again offers to enter them
+          once more. Additional Google accounts reuse the client you registered.
         </p>
         <div class="term">
           <div class="term-bar"><span></span><span></span><span></span></div>
@@ -2703,7 +2705,7 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
           <code>https://omnesis.dev</code> as the home page,
           <code>https://omnesis.dev/privacy</code> as the privacy policy, and add
           <code>omnesis.dev</code> as an authorized domain, or use any public page you control.
-          Don't submit the app for verification.
+          Leave the terms of service link and the logo empty. Don't submit the app for verification.
         </p>
 
         <h3 id="credential-broker">Credentials from a broker</h3>

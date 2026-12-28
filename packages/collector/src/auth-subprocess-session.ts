@@ -147,11 +147,12 @@ export function makeSession(inputs: SessionInputs): AuthSession {
   };
   let issued = 0;
   const nextId = () => `c${++issued}`;
-  /** A redirect also carries the next way to try, which only the host knows. */
+  /** A redirect also carries the other ways to try, which only the host knows. */
   const onWire = (challenge: AuthChallenge): WireChallenge => {
     const wire = toWireChallenge(challenge);
-    const otherWay = returnChoice?.otherWay;
-    return wire.kind === "redirect" && otherWay ? { ...wire, otherWay } : wire;
+    if (wire.kind !== "redirect") return wire;
+    const { otherWay, ways } = returnChoice ?? {};
+    return { ...wire, ...(otherWay ? { otherWay } : {}), ...(ways ? { ways } : {}) };
   };
   return {
     // A re-auth names the account it is renewing; anything else is a first

@@ -59,7 +59,13 @@ final class SignInOnThisPhoneTests: XCTestCase {
         gateway.records = records.map { .success($0) }
         let signIn = SourceSignIn(gateway: gateway, browser: browser, interval: .milliseconds(2))
         let run = Task { await signIn.run(SignInRequest(sourceType: "mail", deviceId: "studio"), acceptsAuthCode: true) }
-        await wait("the page") { if case .page = signIn.step { true } else { false } }
+        await wait("the page") {
+            if case .page = signIn.step {
+                true
+            } else {
+                false
+            }
+        }
         return (signIn, run)
     }
 
@@ -122,7 +128,7 @@ final class SignInOnThisPhoneTests: XCTestCase {
         await open(signIn)
         _ = try await browse("error=access_denied&state=s-1")
         let outcome = await run.value
-        XCTAssertEqual(outcome, .failed(.init(message: AddSourceCopy.signInDeclined)))
+        XCTAssertEqual(outcome, .failed(.declined))
         await wait("the refusal") { self.gateway.calls.contains("cancel flow-1 denied") }
         XCTAssertFalse(browser.isOpen)
     }
@@ -198,7 +204,7 @@ final class SignInOnThisPhoneTests: XCTestCase {
         browser.end()
         await wait("the page to be closed") { signIn.visit.phase == .closed }
         startsOver(with: record(state: "s-2", via: "gateway"))
-        signIn.signInAnotherWay()
+        signIn.signInAnotherWay(without: ["way-1"])
         await wait("the gateway's way") { self.browser.opened.count == 2 && self.browser.isOpen }
         XCTAssertEqual(gateway.signInRequests.map(\.returns.skip), [nil, ["way-1"]])
         XCTAssertTrue(gateway.calls.contains("cancel flow-1"))
@@ -216,13 +222,36 @@ final class SignInOnThisPhoneTests: XCTestCase {
         XCTAssertFalse(gateway.calls.contains { $0.hasPrefix("code") })
     }
 
+    func testAPickedWayIsStartedWithWhatItsRowGave() async {
+        var first = record(state: "s-1", otherWay: ["way-1"])
+        first.pendingChallenge?.challenge.ways = [
+            ReturnWay(via: .loopback, address: "http://localhost:\(port)/cb", skip: ["b", "c"], isCurrent: true),
+            ReturnWay(via: .gateway, address: "https://gateway.example.com/oauth/callback", skip: ["a", "c"]),
+        ]
+        let (signIn, run) = await started(first)
+        signIn.signInAnotherWay(without: ["not", "listed"])
+        startsOver(with: record(state: "s-2", via: "gateway"))
+        signIn.signInAnotherWay(without: ["a", "c"])
+        await wait("the gateway's way") { self.browser.isOpen }
+        XCTAssertEqual(gateway.signInRequests.map(\.returns.skip), [nil, ["a", "c"]])
+        XCTAssertTrue(gateway.calls.contains("cancel flow-1"))
+        XCTAssertEqual(browser.opened.count, 1)
+        _ = await finish(run)
+    }
+
     func testAQuestionAfterTheGatewaysPageIsNotHiddenByIt() async {
         let (signIn, run) = await started(record(state: "s-1", via: "gateway", otherWay: ["way-1"]))
         await open(signIn)
         var asking = SignInRecord(state: "awaiting")
         asking.pendingChallenge = .init(id: "q", challenge: .init(kind: "code", title: "Enter the code"))
         gateway.records = [.success(asking)]
-        await wait("the question") { if case .code = signIn.step { true } else { false } }
+        await wait("the question") {
+            if case .code = signIn.step {
+                true
+            } else {
+                false
+            }
+        }
         XCTAssertFalse(browser.isOpen)
         XCTAssertEqual(signIn.visit.phase, .notOpened)
         _ = await finish(run)
@@ -231,7 +260,7 @@ final class SignInOnThisPhoneTests: XCTestCase {
     func testASignInThatFinishedWhileAnotherWayWasAskedForIsNotStartedAgain() async {
         let (signIn, run) = await started(record(state: "s-1", via: "gateway", otherWay: ["way-1"]))
         gateway.records = [.success(SignInRecord(state: "completed"))]
-        gateway.whileReading = { signIn.signInAnotherWay() }
+        gateway.whileReading = { signIn.signInAnotherWay(without: ["way-1"]) }
         let outcome = await run.value
         XCTAssertEqual(outcome, .finished(SignInRecord(state: "completed")))
         XCTAssertEqual(gateway.signInRequests.count, 1)
@@ -246,7 +275,7 @@ final class SignInOnThisPhoneTests: XCTestCase {
             await open(signIn)
             startsOver(with: record(state: "s-2", via: "page"))
             try browseWithoutYielding("\(late)&state=s-1")
-            signIn.signInAnotherWay()
+            signIn.signInAnotherWay(without: ["way-1"])
             await wait("the sign-in page") { self.gateway.signInRequests.count == earlier + 2 && self.browser.isOpen }
             var holder = await hold()
             for _ in 0 ..< 100 where holder == nil {

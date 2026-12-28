@@ -50,9 +50,9 @@ describe("gateway i18n catalogs", () => {
   });
 
   test("gateway HTML renderers and push notifiers localize in Italian", async () => {
-    const cbHtml = renderOauthCallbackPage("success", "OK", undefined, "it");
+    const cbHtml = renderOauthCallbackPage("success", "OK", "it");
     expect(cbHtml).toContain('<html lang="it">');
-    expect(cbHtml).toContain("Autorizzazione ricevuta");
+    expect(cbHtml).toContain("Accesso ricevuto");
 
     const goneHtml = renderConsentGonePage({ nonce: "n", locale: "it" });
     expect(goneHtml).toContain('<html lang="it">');

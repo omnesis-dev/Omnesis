@@ -3,6 +3,7 @@
 
 package dev.omnesis.android.screenshots
 
+import android.content.ContextWrapper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -51,6 +52,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Test
@@ -162,6 +164,11 @@ class AddSourceScreenshotTest {
         "url":"https://accounts.example.com/authorize?state=example&redirect_uri=http%3A%2F%2Flocalhost%3A3103%2Fcallback"}""",
     )
 
+    private val refusedCredentials = record(
+        """{"state":"error","errorMessage":"Example Mail did not accept this client ID or secret.",
+        "errorDetail":{"code":"credential-rejected","remedy":"Copy both again from the app's Keys tab."}}""",
+    )
+
     private fun page(via: String) = asking(
         """{"kind":"redirect","title":"Sign in to Example Mail","instructions":"Choose the account to read, then allow access.",
         "url":"https://accounts.example.com/authorize?client_id=example","via":"$via"}""",
@@ -220,8 +227,9 @@ class AddSourceScreenshotTest {
                 "Create the client",
                 "Under **Return addresses**, add every address in this list:\n  • `http://localhost:3103/callback`\n  • `$gateway`\n" +
                     "  • `https://signin.example.com/return`\n\nOmnesis picks the one that works from the browser you are using.",
+                "https://developer.example.com/apps",
             ),
-            "choice" to SourceCredentialsSpec.Step("Create the app", "**Callback domain**: `omnesis.example.org`, with no scheme or path.", choose = "domain"),
+            "choice" to SourceCredentialsSpec.Step("Create the app", "**Callback domain**: `omnesis.example.org`, with no scheme or path.", "https://developer.example.com/apps", choose = "domain"),
         )
         val domain = SourceCredentialsSpec.Field(
             "domain", "Callback domain", defaultValue = "omnesis.example.org", hidden = true,
@@ -259,6 +267,12 @@ class AddSourceScreenshotTest {
 
     @Test
     fun `a sign-in that comes back to this phone`() {
+        val waiting = flow(mail) { records = listOf(returning) }
+        (waiting.stage as AddSourceFlow.Stage.SigningIn).signIn.run {
+            openPage()
+            runBlocking { show(checkNotNull(opening), ContextWrapper(null)) }
+        }
+        captureFlow("sign_in_returns_waiting", waiting)
         for ((name, back) in listOf("opens" to null, "code_sent" to SignInReturn.Code("example", null), "declined" to SignInReturn.Refused(denied = true))) {
             val browser = FakeSignInBrowser()
             val flow = flow(mail, browser) { records = listOf(returning) }
@@ -286,14 +300,15 @@ class AddSourceScreenshotTest {
             "add_source_failed",
             flow(mail.copy(credentials = credentials)) {
                 credentials = listOf(credentialsEntry(configured = true))
-                records = listOf(
-                    record(
-                        """{"state":"error","errorMessage":"Example Mail turned the client secret down.",
-                        "errorDetail":{"code":"credential-rejected","remedy":"Copy it again from the app's Keys tab.","retryAfterMs":300000}}""",
-                    ),
-                )
+                records = listOf(refusedCredentials)
             },
         )
+        captureFlow("add_source_added", flow(mail) { records = listOf(record("""{"state":"completed","resolvedAccountId":"maya@example.com"}""")) })
+        captureFlow("add_source_renewed", flow(mail) { records = listOf(record("""{"state":"completed","resolvedAccountId":"david@example.com"}""")) })
+        val again = CredentialsAsk(mail.name, credentials, studio.name, opensOnFields = true)
+        capture("add_source_credentials_again") {
+            AddSourceFrame(mail.name, {}) { SetupPage { CredentialsWizard(again, isSaving = false, problem = null) {} } }
+        }
     }
 
     @Test
@@ -330,9 +345,10 @@ class AddSourceScreenshotTest {
             "page" to page("loopback"),
             "wrong_account" to record("""{"state":"completed","resolvedAccountId":"jamie@example.com"}"""),
             "done" to record("""{"state":"completed","resolvedAccountId":"maya@example.com"}"""),
+            "refused_credentials" to refusedCredentials,
         )
         for ((name, record) in records) {
-            val gateway = ScriptedSetupGateway(catalogue).also { it.records = listOf(record) }
+            val gateway = ScriptedSetupGateway(catalogue.copy(offers = listOf(mail.copy(credentials = credentials)))).also { it.records = listOf(record) }
             val flow = SignInAgainFlow(group, studio.name, gateway, scope, scope, FakeSignInBrowser()).apply { start() }
             capture("sign_in_again_$name") { SignInAgainContent(flow, "Example Mail, Example Calendar", null) {} }
             flow.leave()

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { isWebCapturePolicy, type WebCapturePolicy } from "@omnesis/provider-web/capture-policy";
+import {
+  GATEWAY_ADDRESSES_QUERY,
+  isWebCapturePolicy,
+  type WebCapturePolicy,
+} from "@omnesis/provider-web/capture-policy";
 import { boundedRequest } from "./bounded-request.js";
 import { normalizeGatewayUrl } from "./pairing.js";
 import { boundedGatewayReason } from "./response-body.js";
@@ -45,6 +49,11 @@ export class CapturePolicyClient {
 
   read(): Promise<WebCapturePolicy> {
     return this.policyRequest("GET", "/web-capture-policy");
+  }
+
+  /** The policy together with the gateway's other addresses; a gateway that has no such list sends none. */
+  readWithAddresses(): Promise<WebCapturePolicy> {
+    return this.policyRequest("GET", `/web-capture-policy?${GATEWAY_ADDRESSES_QUERY}=1`);
   }
 
   async addExcludedDomain(domain: string, purge: boolean): Promise<ExcludedDomainResult> {

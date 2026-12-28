@@ -1799,8 +1799,7 @@
     <string name="add_source_sign_in_covers">Este inicio de sesión abarca %1$s cuentas de %2$s aún sin añadir. Elige las que quieres añadir.</string>
     <string name="add_source_already_list">Ya añadidas: %1$s</string>
     <string name="add_source_connect_different">Usar otra cuenta de %1$s</string>
-    <string name="add_source_added_title">%1$s añadida.</string>
-    <string name="add_source_added_tail">Empezará a sincronizarse en breve.</string>
+    <string name="add_source_added_title">%1$s: fuente añadida</string>
     <string name="add_source_joined_title">%1$s ya lee %2$s.</string>
     <string name="add_source_updated_title">Ajustes cambiados en %1$s.</string>
     <string name="add_source_updated_tail">Se aplican a partir de su próxima sincronización.</string>
@@ -1828,16 +1827,10 @@
     <string name="add_source_scan_with">Escanea este código con %1$s</string>
     <string name="add_source_linked_devices">Abre %1$s en tu teléfono y usa su ajuste de dispositivos vinculados.</string>
     <string name="add_source_loopback_machine">el ordenador que lee esta fuente</string>
-    <string name="add_source_loopback_title">Termina este inicio de sesión en %1$s</string>
     <string name="add_source_copy_link">Copiar enlace</string>
     <string name="add_source_link_copied">Enlace copiado. Ábrelo en el otro equipo.</string>
-    <string name="add_source_continue_here">Continuar aquí de todos modos</string>
-    <string name="add_source_continue_here_open">La última página no se cargará en este navegador. Cuando llegues a ella, copia su dirección y ábrela en un navegador en %1$s.</string>
-    <string name="add_source_continue_here_paste">La última página no se cargará en este navegador. Cuando llegues a ella, copia su dirección y pégala abajo, o ábrela en un navegador en %1$s.</string>
-    <string name="add_source_open_here">Abrir aquí la página de inicio de sesión</string>
-    <string name="add_source_paste_label">Dirección de la última página o el código que contiene</string>
-    <string name="add_source_paste_placeholder">https://…?code=… — o solo el código</string>
-    <string name="add_source_submit_code">Enviar código</string>
+    <string name="add_source_paste_label">Dirección de la última página</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">Enviando…</string>
     <string name="add_source_code_submitted">Código enviado. Terminando el acceso…</string>
     <string name="add_source_code_already">Este inicio de sesión ya tiene su código. No hay nada más que pegar.</string>
@@ -1879,7 +1872,7 @@
     <string name="add_source_all_added">Todas las cuentas de %1$s encontradas en %2$s ya están añadidas.</string>
     <string name="add_source_adding">Añadiendo la fuente…</string>
     <string name="add_source_checking">Comprobando…</string>
-    <string name="add_source_renewed_tail">Sus fuentes continúan en la próxima sincronización.</string>
+    <string name="add_source_renewed_tail">Se ha renovado su inicio de sesión.</string>
     <string name="add_source_refused_member_paused">Ya está configurada en %1$s, pero en pausa. Reanúdala desde Fuentes.</string>
     <string name="add_source_refused_member">Ya está configurada en %1$s.</string>
     <string name="add_source_refused_paused">En pausa en %1$s. Reanúdala desde Fuentes antes de añadirla a %2$s.</string>
@@ -1895,7 +1888,6 @@
     <string name="add_source_open_sign_in">Abrir la página de inicio de sesión</string>
     <string name="add_source_return_here">Vuelve aquí después. Esta pantalla continúa sola.</string>
     <string name="add_source_comes_back">Cuando termines de iniciar sesión, este teléfono te traerá de vuelta aquí.</string>
-    <string name="add_source_declined">Rechazaste el inicio de sesión, así que no se conectó nada.</string>
     <string name="add_source_refused_by_provider">El proveedor terminó el inicio de sesión sin dar acceso.</string>
     <string name="sign_in_page_done_title">De vuelta a Omnesis</string>
     <string name="sign_in_page_done">Omnesis tiene el inicio de sesión y lo está terminando. Puedes cerrar esta página.</string>
@@ -1903,7 +1895,6 @@
     <string name="sign_in_page_refused">No se conectó nada. Puedes cerrar esta página y volver a Omnesis.</string>
     <string name="add_source_loopback_screen_waits">La última página de este inicio de sesión solo se carga en %1$s. Abre este enlace allí en cualquier navegador. Esta pantalla sigue esperando y continúa sola.</string>
     <string name="add_source_loopback_waiting">Esperando el inicio de sesión en %1$s…</string>
-    <string name="add_source_share_link">Compartir enlace</string>
     <string name="add_source_share_code">Compartir el código</string>
     <string name="add_source_qr_same_phone">Si la app que lo escanea está en este teléfono, comparte el código en otra pantalla y escanéalo desde allí.</string>
     <string name="add_source_unsupported_step">Esta app no puede mostrar este paso del inicio de sesión. Actualiza la app y vuelve a iniciar sesión.</string>
@@ -1914,7 +1905,6 @@
     <string name="add_source_wrong_account">Has iniciado sesión como %1$s, pero esta fuente pertenece a %2$s. Vuelve a iniciar sesión y elige esa cuenta.</string>
     <string name="add_source_scope_missing">Este teléfono no tiene permiso para gestionar fuentes.</string>
     <string name="add_source_empty_body">Añade aquí tu primera fuente.</string>
-    <string name="add_source_use_different_creds">Cambiar las credenciales</string>
     <string name="source_admin_details">Detalles</string>
     <string name="source_admin_device_offline">Sin conexión</string>
     <string name="source_admin_detach_shared_details">Si en el momento de hacerlo cada dispositivo guarda sus propios datos, se elimina lo que envió este dispositivo.</string>
@@ -1926,9 +1916,25 @@
     <string name="add_source_connect_computer">Conectar un ordenador</string>
     <string name="add_source_more_sources">Más fuentes</string>
     <string name="add_source_move_instead">Moverla a otro ordenador</string>
-    <string name="add_source_not_back">¿No ha vuelto solo?</string>
-    <string name="add_source_other_way">Iniciar sesión de otra forma</string>
-    <string name="add_source_other_way_body">Si la página no se abre o el proveedor rechaza el inicio de sesión, prueba de otra manera.</string>
+    <string name="add_source_not_back">¿No ha vuelto?</string>
+    <string name="add_source_other_way">Probar otra forma</string>
+    <string name="add_source_ways_title">Elige otra forma de que vuelva el inicio de sesión.</string>
+    <string name="add_source_ways_title_elsewhere">Elige de qué forma vuelve el inicio de sesión.</string>
+    <string name="add_source_way_gateway">Tu gateway</string>
+    <string name="add_source_way_page">Página de inicio de sesión de Omnesis</string>
+    <string name="add_source_way_phone">Este teléfono</string>
+    <string name="add_source_way_current">En uso</string>
+    <string name="add_source_way_passed_over">Omitida la última vez</string>
+    <string name="add_source_paste_yourself">Pegar la dirección tú mismo</string>
+    <string name="add_source_paste_yourself_body">Termina en cualquier navegador y pega la dirección de la última página.</string>
+    <string name="add_source_open_in_browser">Abrir en el navegador</string>
+    <string name="add_source_awaiting_return">Esperando el inicio de sesión. Si has cerrado la página, vuelve a abrirla.</string>
+    <string name="add_source_connected_as">Conectado como %1$s. Omnesis ya lo está leyendo.</string>
+    <string name="add_source_reading_now">Omnesis ya lo está leyendo.</string>
+    <string name="add_source_already_connected">%1$s ya estaba conectada.</string>
+    <string name="add_source_cancelled_title">Inicio de sesión cancelado</string>
+    <string name="add_source_cancelled_body">No se ha conectado nada.</string>
+    <string name="add_source_enter_again">Introducirlas de nuevo</string>
     <string name="add_source_now_shared">Ahora otro ordenador puede leer %1$s.</string>
     <string name="source_detail_sync_now">Sincronizar ahora</string>
     <string name="source_detail_recent_items">Elementos recientes</string>
@@ -1943,6 +1949,8 @@
     <string name="source_detail_remove_footer">Elimina todo lo que Omnesis indexó de esta fuente, en todos los dispositivos. Los originales se quedan donde están.</string>
     <string name="source_detail_about">Acerca de esta fuente</string>
     <string name="source_detail_gone">Esta fuente ya no existe</string>
+    <string name="source_detail_removed">Se quitó la fuente %1$s</string>
+    <string name="source_detail_removed_body">Omnesis está eliminando en segundo plano lo que indexó de esta fuente. Los originales se quedan donde están.</string>
     <string name="source_detail_searchable">%1$d %% listo para buscar</string>
     <string name="source_detail_synced">Sincronizado %1$s</string>
     <string name="source_detail_last_synced">última sincronización %1$s</string>

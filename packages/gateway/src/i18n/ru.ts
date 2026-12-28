@@ -4,12 +4,12 @@
 import type { GatewayI18nKey } from "./en.js";
 
 export const ru: Record<GatewayI18nKey, string> = {
-  "oauth.callback.headingSuccess": "Авторизация получена",
-  "oauth.callback.headingError": "Авторизация не удалась",
+  "oauth.callback.headingSuccess": "Вход получен",
+  "oauth.callback.headingCancelled": "Вход отменён",
+  "oauth.callback.headingError": "Вход не завершён",
   "oauth.callback.title": "{heading} — Omnesis",
-  "oauth.callback.reference": "Код обращения:",
-  "oauth.callback.closeWindow": "Закройте это окно и вернитесь в Omnesis.",
-  "oauth.callback.error.access_denied": "Вы отклонили авторизацию Omnesis.",
+  "oauth.callback.closeWindow": "Закройте эту страницу и вернитесь в Omnesis.",
+  "oauth.callback.error.access_denied": "Ничего не подключено.",
   "oauth.callback.error.invalid_request":
     "Провайдер OAuth отклонил запрос как неправильно сформированный.",
   "oauth.callback.error.invalid_client": "Учётные данные клиента OAuth настроены неверно.",
@@ -21,15 +21,16 @@ export const ru: Record<GatewayI18nKey, string> = {
   "oauth.callback.error.server_error": "Провайдер OAuth вернул внутреннюю ошибку.",
   "oauth.callback.error.temporarily_unavailable": "Провайдер OAuth временно недоступен.",
   "oauth.callback.error.generic": "Провайдер OAuth вернул ошибку. Повторите из приложения Omnesis.",
-  "oauth.callback.missingState": "В обратном вызове нет state/flowId",
-  "oauth.callback.missingCode": "Нет кода",
-  "oauth.callback.flowNotFound": "Процесс не найден или истёк",
+  "oauth.callback.missingState": "Эта страница открыта без начатого входа. Начните вход в Omnesis.",
+  "oauth.callback.missingCode":
+    "Провайдер вернул вас, не завершив вход. Начните его заново в Omnesis.",
+  "oauth.callback.flowNotFound": "Этот вход завершён или истёк. Начните его заново в Omnesis.",
   "oauth.callback.answeredOnCollector":
     "Этот вход завершается на машине, где работает collector, а не здесь.",
-  "oauth.callback.alreadyUsed":
-    "Эта авторизация уже использована, или процесс больше не ждёт кода.",
-  "oauth.callback.success": "Авторизация получена. Можно закрыть это окно.",
-  "oauth.callback.deliveryFailed": "Не удалось передать код в collector",
+  "oauth.callback.alreadyUsed": "Этот вход уже получен.",
+  "oauth.callback.success": "Omnesis завершает вход.",
+  "oauth.callback.deliveryFailed":
+    "Omnesis не удалось передать этот вход на компьютер, где работает источник. Повторите попытку в Omnesis.",
   "oauth.consent.eyebrow": "Запрос доступа к Omnesis",
   "oauth.consent.title": "Авторизация {clientName}",
   "oauth.consent.heading": "{clientName} хочет подключиться",

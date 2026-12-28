@@ -11,7 +11,7 @@ export const copyText = (app: App, text: string): void =>
 /** Text that the owner takes elsewhere exactly as it is, with a button that copies it. */
 export const copyable = (
   app: App,
-  code: { name?: string; label: string; text: string; wrap?: boolean },
+  code: { name?: string; label?: string; text: string; wrap?: boolean },
 ): UiNode =>
   ui.code({
     ...code,

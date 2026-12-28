@@ -724,7 +724,7 @@ export function AddSourceFlow({
   // the `snapshot` state setter in `applyDeviceSelection`.
   const snapshotRef = useRef({ configured: {} });
 
-  const { authState, start: startAuthRun, startAnotherWay, cancel: cancelAuthRun, reset: resetAuthState } =
+  const { authState, start: startAuthRun, startAnotherWay, retry: retryAuthRun, cancel: cancelAuthRun, reset: resetAuthState } =
     useAuthFlow({
       deviceId,
       onAccount: (accountId, accountIds) => {
@@ -753,26 +753,29 @@ export function AddSourceFlow({
         // AuthStep already renders the error from authState.
       },
       onMissingCredentials: ({ fileKey }) => {
-        // Async fetch creds entry, then open the wizard.
-        (async () => {
-          try {
-            const status = await getCredentialsStatus(deviceIdRef.current);
-            const entry = (status.items || []).find((e) => e.fileKey === fileKey);
-            const ctx = flowContextRef.current;
-            if (entry && ctx.descriptor) {
-              setCredsWizard({
-                entry,
-                descriptor: ctx.descriptor,
-                collectedParams: ctx.params,
-                perAccount: !!ctx.descriptor.credentials?.perAccount,
-              });
-            }
-          } catch {
-            /* fall through — show generic error state */
-          }
-        })();
+        void openCredsWizard(fileKey);
       },
     });
+
+  /** The credentials form for the running sign-in; `startAtForm` skips its guide. */
+  async function openCredsWizard(fileKey, startAtForm = false) {
+    try {
+      const status = await getCredentialsStatus(deviceIdRef.current);
+      const entry = (status.items || []).find((e) => e.fileKey === fileKey);
+      const ctx = flowContextRef.current;
+      if (entry && ctx.descriptor) {
+        setCredsWizard({
+          entry,
+          descriptor: ctx.descriptor,
+          collectedParams: ctx.params,
+          perAccount: !!ctx.descriptor.credentials?.perAccount,
+          startAtForm,
+        });
+      }
+    } catch {
+      /* the sign-in keeps showing how it ended */
+    }
+  }
 
   useEffect(() => {
     (async () => {
@@ -1532,6 +1535,10 @@ export function AddSourceFlow({
       state=${authState}
       collectorName=${collectorName}
       onOtherWay=${startAnotherWay}
+      onRetry=${retryAuthRun}
+      onEnterAgain=${descriptor?.credentials
+        ? () => openCredsWizard(descriptor.credentials.fileKey, true)
+        : null}
       onCancel=${cancelAuth}
     />`,
     adding: () => html`<div class="add-source-loading">Registering source…</div>`,
@@ -1580,6 +1587,7 @@ export function AddSourceFlow({
         entry=${credsWizard.entry}
         deviceId=${deviceId}
         collectOnly=${credsWizard.perAccount}
+        startAtForm=${credsWizard.startAtForm}
         onClose=${(updated, fields) => {
           const pending = credsWizard;
           setCredsWizard(null);
@@ -2123,6 +2131,13 @@ function DiscoverStep({ descriptor, discovered, selected, onToggle, onBack, onCo
   `;
 }
 
+/** The accounts of `sourceIds`, without the stand-in a source with no accounts uses. */
+function accountNames(descriptor, sourceIds) {
+  return sourceIds
+    .map((id) => id.slice(descriptor.id.length + 1))
+    .filter((account) => account && account !== "local");
+}
+
 /**
  * What the flow carried out, and what it could not. A selection is settled
  * account by account, so an add, a join and a refusal can all belong to the
@@ -2135,17 +2150,16 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
   const resumed = result?.resumed || null;
   const updated = result?.updated || [];
   const renewed = result?.renewed || [];
+  const renewedNames = accountNames(descriptor, renewed);
   const refused = result?.refused || [];
   return html`
     <div class="add-source-form">
       ${added.length > 0 && html`
         <div class="sources-banner-v2 info add-source-done">
           <strong>${t("sources.add.doneAddedTitle", { name: descriptor.name })}</strong>
+          ${" "}${accountNames(descriptor, added).map((account) => t("sources.add.doneConnectedAs", { account })).join(" ")}
           ${" "}${t("sources.add.doneAddedTail")}
         </div>
-        <ul class="add-source-result-list">
-          ${added.map((id) => html`<li key=${id}><code>${id}</code></li>`)}
-        </ul>
       `}
       ${joined.map(({ source, device, members }) => html`
         <div class="sources-banner-v2 info add-source-done" key=${source.id}>
@@ -2157,11 +2171,9 @@ function DoneStep({ descriptor, result, onAddAnother, onClose }) {
       `)}
       ${renewed.length > 0 && html`
         <div class="sources-banner-v2 info add-source-done">
-          <strong>${t("content.reauth.doneTitle", { provider: descriptor.provider.name })}</strong>
-          ${" "}${t("content.reauth.doneBody", {
-            count: renewed.length,
-            noun: t(renewed.length === 1 ? "content.reauth.sourceSingular" : "content.reauth.sourcePlural"),
-          })}
+          ${(renewedNames.length > 0 ? renewedNames : [descriptor.name]).map((account) => html`
+            <div key=${account}>${t("sources.add.doneRenewed", { account })}</div>
+          `)}
         </div>
       `}
       ${updated.map((entry) => html`

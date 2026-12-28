@@ -42,10 +42,21 @@ export function friendlyOauthError(raw: string, locale: SupportedLocale = DEFAUL
   return gt(locale, "oauth.callback.error.generic");
 }
 
+/** Whether `raw`, an OAuth `error=` value, says the user declined. */
+export function isDenial(raw: string): boolean {
+  return raw.trim().toLowerCase() === "access_denied";
+}
+
+const HEADING_KEYS = {
+  success: "oauth.callback.headingSuccess",
+  cancelled: "oauth.callback.headingCancelled",
+  error: "oauth.callback.headingError",
+} as const;
+
 /**
  * Render a small self-contained HTML page for the OAuth callback
- * landing. Inputs that come from query strings (the flow id, state
- * field) flow only through `escapeHtml` — never untrusted markup.
+ * landing. The message flows only through `escapeHtml` — never untrusted
+ * markup.
  *
  * The page renders identically across providers / errors so a
  * crafted callback can't choose a "richer" branch with more attack
@@ -54,19 +65,15 @@ export function friendlyOauthError(raw: string, locale: SupportedLocale = DEFAUL
  * user's browser AFTER an external redirect.
  */
 export function renderOauthCallbackPage(
-  status: "success" | "error",
+  status: "success" | "cancelled" | "error",
   message: string,
-  flowId?: string,
   locale: SupportedLocale = DEFAULT_LOCALE,
 ): string {
-  const isSuccess = status === "success";
-  const heading = gt(
-    locale,
-    isSuccess ? "oauth.callback.headingSuccess" : "oauth.callback.headingError",
-  );
-  const accent = isSuccess ? "#1f8a4c" : "#c0392b";
+  const heading = gt(locale, HEADING_KEYS[status]);
+  // A received sign-in can still fail and a cancelled one is the user's choice,
+  // so only a failure gets a colour.
+  const accent = status === "error" ? "#c0392b" : "#1a1a1a";
   const safeMessage = escapeHtml(message);
-  const safeFlow = flowId ? escapeHtml(flowId) : "";
   return `<!DOCTYPE html>
 <html lang="${locale}">
 <head>
@@ -80,7 +87,6 @@ export function renderOauthCallbackPage(
   main { max-width: 480px; margin: 0 auto; background: #fff; border-radius: 8px; padding: 32px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
   h1 { margin: 0 0 12px; font-size: 18px; color: ${accent}; }
   p { margin: 0 0 12px; line-height: 1.5; }
-  code { background: #f0f0f0; padding: 1px 6px; border-radius: 3px; font-size: 12px; }
   .hint { color: #666; font-size: 13px; }
 </style>
 </head>
@@ -88,7 +94,6 @@ export function renderOauthCallbackPage(
 <main>
   <h1>${escapeHtml(heading)}</h1>
   <p>${safeMessage}</p>
-  ${safeFlow ? `<p class="hint">${escapeHtml(gt(locale, "oauth.callback.reference"))} <code>${safeFlow}</code></p>` : ""}
   <p class="hint">${escapeHtml(gt(locale, "oauth.callback.closeWindow"))}</p>
 </main>
 </body>

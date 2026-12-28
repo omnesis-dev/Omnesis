@@ -157,8 +157,8 @@ describe("OAuth callback rendering", () => {
   });
 
   test("friendlyOauthError maps known codes; otherwise generic refusal", () => {
-    expect(friendlyOauthError("access_denied")).toBe("You declined to authorize Omnesis.");
-    expect(friendlyOauthError("ACCESS_DENIED")).toBe("You declined to authorize Omnesis.");
+    expect(friendlyOauthError("access_denied")).toBe("Nothing was connected.");
+    expect(friendlyOauthError("ACCESS_DENIED")).toBe("Nothing was connected.");
     expect(friendlyOauthError("server_error")).toMatch(/internal error/i);
     expect(friendlyOauthError("invalid_grant")).toMatch(/grant.*rejected/i);
     // Unknown codes never echo.
@@ -166,11 +166,10 @@ describe("OAuth callback rendering", () => {
     expect(friendlyOauthError("totally-made-up")).toMatch(/Please retry/);
   });
 
-  test("renderOauthCallbackPage never echoes raw markup, even when message + flowId carry it", () => {
+  test("renderOauthCallbackPage never echoes raw markup, even when the message carries it", () => {
     const html = renderOauthCallbackPage(
       "error",
-      "<img src=x onerror=alert(1)>",
-      "<script>alert(2)</script>",
+      "<img src=x onerror=alert(1)><script>alert(2)</script>",
     );
     // Raw script / img tags must not appear in the rendered HTML.
     expect(html).not.toContain("<script>alert(2)");
@@ -184,18 +183,17 @@ describe("OAuth callback rendering", () => {
     expect(html).toContain('content="no-referrer"');
   });
 
-  test("renderOauthCallbackPage success vs error swap the heading + accent without changing the layout", () => {
-    const ok = renderOauthCallbackPage("success", "Authorization received");
-    const fail = renderOauthCallbackPage("error", "Authorization failed");
-    expect(ok).toContain("Authorization received");
-    expect(fail).toContain("Authorization failed");
+  test("renderOauthCallbackPage swaps the heading, and only a failure is coloured", () => {
+    const ok = renderOauthCallbackPage("success", "Finishing.");
+    const cancelled = renderOauthCallbackPage("cancelled", "Nothing was connected.");
+    const fail = renderOauthCallbackPage("error", "Try again.");
+    expect(ok).toContain("<h1>Sign-in received</h1>");
+    expect(cancelled).toContain("<h1>Sign-in cancelled</h1>");
+    expect(fail).toContain("<h1>The sign-in did not finish</h1>");
     // Identical structural prelude (no branch-specific scripts / asset deps).
-    const headOk = ok.split("<body>")[0];
-    const headFail = fail
-      .split("<body>")[0]
-      .replace("Authorization failed", "Authorization received")
-      .replace("#c0392b", "#1f8a4c");
-    expect(headOk).toBe(headFail);
+    const prelude = (html: string) => html.split("<body>")[0]!.replace(/<title>.*<\/title>/, "");
+    expect(prelude(cancelled)).toBe(prelude(ok));
+    expect(prelude(fail).replace("#c0392b", "#1a1a1a")).toBe(prelude(ok));
   });
 });
 

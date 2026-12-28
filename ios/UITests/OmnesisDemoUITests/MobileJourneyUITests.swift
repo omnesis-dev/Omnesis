@@ -23,6 +23,8 @@ final class MobileJourneyUITests: XCTestCase {
     private static let documentLine = "Draft the migration plan by Friday"
     private static let agentQuestion = "Where was I on September 2?"
     private static let agentAnswer = "Studio Northstar"
+    private static let removedAccount = "7000000"
+    private static let removedSource = "strava-activities:7000000"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -181,6 +183,46 @@ final class MobileJourneyUITests: XCTestCase {
         }
     }
 
+    /// Menu → Sources → a source another device hosts → Remove whole source →
+    /// the page confirms it → back, and the list no longer has it, first as a
+    /// source and then as one being removed.
+    func testRemovingASourceConfirmsItAndTakesItOffTheList() throws {
+        XCTAssertTrue(try gateway.hasSource(Self.removedSource), "the gateway has no \(Self.removedSource) to remove")
+        try launchPaired()
+        let sources = app.buttons["menu.sources"]
+        openMenu(until: sources)
+        retap(until: sources, has: "enabled == false", or: "tapping Sources never left the menu") {
+            sources.tap()
+        }
+        let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.removedAccount)).firstMatch
+        XCTAssertTrue(app.buttons["sources.add"].waitForExistence(timeout: 60), "Sources never opened")
+        scroll(to: row, "the source to remove")
+        let remove = app.buttons["Remove whole source"].firstMatch
+        retap(until: app.buttons["About this source"], has: "exists == true", or: "the row did not open its source") {
+            if row.isHittable { row.tap() }
+        }
+        scroll(to: remove, "Remove whole source")
+        let question = app.staticTexts["Remove whole source?"]
+        retap(until: question, has: "exists == true", or: "removing a source did not ask first") { remove.tap() }
+        // The page's own row, under the sheet, has the same words.
+        let confirm = app.buttons.matching(identifier: "Remove whole source").allElementsBoundByIndex.last { $0.isHittable }
+        try XCTUnwrap(confirm, "the question has no button that removes").tap()
+
+        let back = app.buttons["source.removed.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 60), "nothing confirmed that the source was removed")
+        XCTAssertTrue(element(containing: "was removed").exists)
+        XCTAssertFalse(try gateway.hasSource(Self.removedSource), "the gateway still lists \(Self.removedSource)")
+        // The confirmation is the person's to close, whatever the list behind it does meanwhile.
+        XCTAssertFalse(back.waitForNonExistence(timeout: 8), "the confirmation closed by itself")
+        tap(back, "Back to sources")
+        XCTAssertTrue(app.buttons["sources.add"].waitForExistence(timeout: 30), "Sources did not come back")
+        XCTAssertFalse(row.exists, "the removed source is still listed")
+        XCTAssertTrue(
+            element(containing: "It can be added again once this has finished.").waitForNonExistence(timeout: 90),
+            "the list never noticed that the removal had finished"
+        )
+    }
+
     /// Ask screen → type a question → send → the agent's answer streams in.
     /// The gateway's replay backend answers from a recorded scenario, so no
     /// model runs.
@@ -284,6 +326,13 @@ final class MobileJourneyUITests: XCTestCase {
         retap(until: composer, has: "hasKeyboardFocus == false", or: "tapping Send never sent the question") {
             tap(app.buttons["agentSendButton"], "the Send button")
         }
+    }
+
+    private func scroll(to element: XCUIElement, _ what: String) {
+        for _ in 0 ..< 12 where !(element.waitForExistence(timeout: 2) && element.isHittable) {
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.isHittable, "\(what) never came into view")
     }
 
     private func launchPaired(pairedUrl: URL? = nil) throws {

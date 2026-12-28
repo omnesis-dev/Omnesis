@@ -193,7 +193,10 @@ export const CAPTURE_STATUS_MESSAGE: PopupToContentMessage = { type: "capture-st
 /** Acknowledgement returned for a {@link PopupToSwMessage}. */
 export type PauseAck = { ok: true } | { ok: false; reason: string };
 
-export type PairingStateAck = { ok: true; warning?: string } | { ok: false; reason: string };
+export type PairingStateAck =
+  | { ok: true; warning?: string }
+  /** `unanswered`: the gateway did not answer, rather than refuse. */
+  | { ok: false; reason: string; unanswered?: true };
 
 /** Runtime guard for version-skewed content scripts and stored handoffs. */
 function isCaptureEmission(value: unknown): value is CaptureEmission {

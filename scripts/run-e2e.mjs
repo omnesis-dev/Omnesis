@@ -65,6 +65,7 @@ const SERIAL_E2E_FILES = [
   // CPU-starved neighbour can stretch past the suite's waits.
   "packages/collector/src/e2e/browser-extension.e2e.test.ts",
   "packages/collector/src/e2e/browser-sign-in-return.e2e.test.ts",
+  "packages/collector/src/e2e/browser-addresses.e2e.test.ts",
   // Brain Bench suites whose assertions are about TIMING — the cognition
   // virtual clock, day and budget boundaries, debounce and fold windows.
   // Their claims are true of a quiet machine; a neighbour competing for CPU

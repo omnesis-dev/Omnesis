@@ -4,12 +4,12 @@
 import type { GatewayI18nKey } from "./en.js";
 
 export const es: Record<GatewayI18nKey, string> = {
-  "oauth.callback.headingSuccess": "Autorización recibida",
-  "oauth.callback.headingError": "Falló la autorización",
+  "oauth.callback.headingSuccess": "Inicio de sesión recibido",
+  "oauth.callback.headingCancelled": "Inicio de sesión cancelado",
+  "oauth.callback.headingError": "El inicio de sesión no terminó",
   "oauth.callback.title": "{heading} — Omnesis",
-  "oauth.callback.reference": "Referencia:",
-  "oauth.callback.closeWindow": "Puedes cerrar esta ventana y volver a Omnesis.",
-  "oauth.callback.error.access_denied": "Has rechazado autorizar a Omnesis.",
+  "oauth.callback.closeWindow": "Puedes cerrar esta página y volver a Omnesis.",
+  "oauth.callback.error.access_denied": "No se ha conectado nada.",
   "oauth.callback.error.invalid_request":
     "El proveedor OAuth rechazó la solicitud por estar mal formada.",
   "oauth.callback.error.invalid_client":
@@ -25,14 +25,18 @@ export const es: Record<GatewayI18nKey, string> = {
     "El proveedor OAuth no está disponible temporalmente.",
   "oauth.callback.error.generic":
     "El proveedor OAuth devolvió un error. Vuelve a intentarlo desde la app Omnesis.",
-  "oauth.callback.missingState": "Falta state/flowId en la respuesta",
-  "oauth.callback.missingCode": "Falta el código",
-  "oauth.callback.flowNotFound": "Flujo no encontrado o caducado",
+  "oauth.callback.missingState":
+    "Esta página se abrió sin un inicio de sesión. Empiézalo desde Omnesis.",
+  "oauth.callback.missingCode":
+    "El proveedor te devolvió sin terminar el inicio de sesión. Empiézalo de nuevo desde Omnesis.",
+  "oauth.callback.flowNotFound":
+    "Este inicio de sesión ha terminado o caducado. Empiézalo de nuevo desde Omnesis.",
   "oauth.callback.answeredOnCollector":
     "Este inicio de sesión se completa en el equipo que ejecuta el collector, no aquí.",
-  "oauth.callback.alreadyUsed": "Esta autorización ya se usó o el flujo ya no espera un código.",
-  "oauth.callback.success": "Autorización recibida. Puedes cerrar esta ventana.",
-  "oauth.callback.deliveryFailed": "No se pudo entregar el código al collector",
+  "oauth.callback.alreadyUsed": "Este inicio de sesión ya se recibió.",
+  "oauth.callback.success": "Omnesis está terminando el inicio de sesión.",
+  "oauth.callback.deliveryFailed":
+    "Omnesis no pudo pasar este inicio de sesión al ordenador que ejecuta la fuente. Inténtalo de nuevo desde Omnesis.",
   "oauth.consent.eyebrow": "Solicitud de acceso a Omnesis",
   "oauth.consent.title": "Autorizar a {clientName}",
   "oauth.consent.heading": "{clientName} quiere conectarse",

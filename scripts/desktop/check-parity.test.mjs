@@ -14,7 +14,7 @@ import {
   sharedNames,
 } from "./check-parity.mjs";
 
-const swift = "macos-experimental/Sources/OmnesisDesktop";
+const swift = "desktop/src/Omnesis.Desktop.MacOS/Sources/OmnesisDesktop";
 const shared = "packages/desktop-ui/src/screens/notes/notes.ts";
 const surface = (folder, extension) => ({
   title: folder,
@@ -33,7 +33,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "omnesis-parity-"));
   write("surfaces/surfaces.json", {
     surfaces: {
-      macos: surface("macos-experimental/Sources/", ".swift"),
+      macos: surface("desktop/src/Omnesis.Desktop.MacOS/Sources/", ".swift"),
       "linux-windows": surface("packages/desktop-ui/src/", ".ts"),
     },
     groups: {},

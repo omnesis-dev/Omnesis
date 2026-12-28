@@ -14,7 +14,7 @@
     <string name="watch_route_stream_closed">Срабатывания идут в push-поток приложения. Сейчас он закрыт, поэтому они ждут, пока приложение переподключится, а о срабатывании, ждущем 10 минут, Omnesis сообщит вам.</string>
     <string name="watch_route_connection_hook_suspended">Срабатывания идут на хук подключения на %1$s. Он приостановлен после суток неудачных доставок, пока вы не сохраните его снова в разделе «Настройки → Доступ».</string>
     <string name="watch_route_connection_hook">Срабатывания идут на хук подключения на %1$s, заданный в разделе «Настройки → Доступ».</string>
-    <string name="watch_route_poll">Срабатывания ждут в Omnesis, пока приложение их не проверит. О срабатывании, о котором никто не спросил за 30 минут, Omnesis сообщит вам.</string>
+    <string name="watch_route_poll">Срабатывания ждут в Omnesis, пока приложение их не проверит.</string>
     <string name="watch_route_none">Срабатывания этого Watch никто не получает. Приложение в последнее время не подписывалось на них и не проверяло их, поэтому о каждом срабатывании Omnesis сообщает вам.</string>
     <string name="watch_route_summary_suspended">Доставка приостановлена</string>
     <string name="watch_route_summary_connected">%1$s подключён</string>
@@ -26,7 +26,7 @@
     <string name="watch_outcome_no_session_since">С %1$s нет подключённых сеансов. %2$s получит это, когда начнётся сеанс.</string>
     <string name="watch_outcome_no_session">Ни один сеанс %1$s не подключён. Он получит это, когда начнётся сеанс.</string>
     <string name="watch_outcome_waiting_check">Ждём проверки: %1$s</string>
-    <string name="watch_outcome_waiting_check_detail">%1$s сам проверяет новые срабатывания и получит это при следующей проверке. Если за 30 минут никто о нём не спросит, Omnesis сообщит вам.</string>
+    <string name="watch_outcome_waiting_check_detail">%1$s сам проверяет новые срабатывания и получит это при следующей проверке.</string>
     <string name="watch_outcome_sending">Отправка в %1$s…</string>
     <string name="watch_outcome_sending_detail">Omnesis всё ещё пытается доставить его.</string>
     <string name="watch_outcome_received_at">Получено: %1$s, %2$s</string>

@@ -115,6 +115,12 @@ struct JourneyGateway {
         }
     }
 
+    /// Whether the gateway lists a source, which one being removed no longer is.
+    func hasSource(_ id: String) throws -> Bool {
+        let items = try read("/admin/sources")["items"] as? [[String: Any]] ?? []
+        return items.contains { $0["id"] as? String == id }
+    }
+
     /// The Drive field a folder filter matches on.
     static let folderField = "extra.folderIds"
 

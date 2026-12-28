@@ -376,7 +376,7 @@ internal fun CodeRow(code: String, label: String, modifier: Modifier = Modifier)
 
 /** Copies [text], and says for a moment that it did. */
 @Composable
-private fun CopyButton(text: String, secret: Boolean = false) {
+internal fun CopyButton(text: String, secret: Boolean = false) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     var copied by remember { mutableStateOf(false) }

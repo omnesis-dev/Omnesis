@@ -78,12 +78,8 @@ export function registrableDomain(host: string): string {
 
 const code = (value: string) => `\`${value}\``;
 
-function sentenceList(values: readonly string[]): string {
-  const shown = values.map(code);
-  return shown.length < 2
-    ? (shown[0] ?? "")
-    : `${shown.slice(0, -1).join(", ")} and ${shown.at(-1)}`;
-}
+/** Values to copy, one per line. */
+const lines = (values: readonly string[]) => values.map(code).join("\n");
 
 /**
  * `spec` as a client gets it. With `gatewayOrigins`, the steps that have a
@@ -92,7 +88,7 @@ function sentenceList(values: readonly string[]): string {
  * text and nothing is saved. Unchanged for a provider that registers none.
  *
  * Tokens in a template: `{returnAddresses}`, one address per line;
- * `{returnDomains}`, their domains in a sentence; `{returnDomain}`, the one
+ * `{returnDomains}`, their domains, one per line; `{returnDomain}`, the one
  * host name suggested to a provider that takes one.
  */
 export function presentReturnAddresses(
@@ -118,8 +114,8 @@ export function presentReturnAddresses(
   const domains = [...new Set([...hosts, SIGN_IN_PAGE_HOST].map(registrableDomain))];
   const written = (template: string) =>
     template
-      .replaceAll("{returnAddresses}", addresses.map(code).join("\n"))
-      .replaceAll("{returnDomains}", sentenceList(domains))
+      .replaceAll("{returnAddresses}", lines(addresses))
+      .replaceAll("{returnDomains}", lines(domains))
       .replaceAll("{returnDomain}", domain);
 
   const common = { name: RETURN_ADDRESSES_FIELD, required: false, hidden: true };
@@ -170,10 +166,25 @@ export interface ReturnOptions {
   skip: string[];
 }
 
+/** One way a sign-in can come back, as a client lists them for the user to pick from. */
+export interface ReturnWay {
+  via: SignInReturnTo["via"];
+  /** The registered address the browser ends on. */
+  address: string;
+  /** What a client sends as `returns.skip` to start over on this way. */
+  skip: string[];
+  /** The way this sign-in uses. */
+  current?: boolean;
+  /** Turned down before another way brought an earlier sign-in back. */
+  passedOver?: boolean;
+}
+
 export interface ReturnChoice {
   returnTo: SignInReturnTo;
   /** The `skip` that leads to the next way, when there is another one to try. */
   otherWay?: string[];
+  /** Every way this sign-in could use, in the order they are tried, when there are several. */
+  ways?: ReturnWay[];
 }
 
 /** The name of a way in `skip`, and of an address among those passed over. */
@@ -190,11 +201,14 @@ export function returnName(returnTo: SignInReturnTo): string {
  * and `localhost` comes last where the user would have to paste, or before the
  * page on the collector's own computer. Among the gateway's addresses and the
  * page, one that was passed over before goes last.
+ *
+ * `localhostAddress` is the provider's address on the collector's computer.
  */
 export function chooseReturn(
   registered: string,
   passedOver: string,
   options: ReturnOptions,
+  localhostAddress: string,
 ): ReturnChoice {
   const entries = words(registered);
   const isRegistered = (address: string) =>
@@ -229,9 +243,22 @@ export function chooseReturn(
 
   const left = ways.filter((way) => !options.skip.includes(returnName(way)));
   const returnTo = left[0] ?? ways.at(-1) ?? { via: "loopback" };
-  return left.length > 1
-    ? { returnTo, otherWay: [...options.skip, returnName(returnTo)] }
-    : { returnTo };
+  const names = ways.map(returnName);
+  const listed = ways.map((way): ReturnWay => {
+    const name = returnName(way);
+    return {
+      via: way.via,
+      address: way.via === "loopback" ? localhostAddress : name,
+      skip: names.filter((other) => other !== name),
+      ...(name === returnName(returnTo) ? { current: true } : {}),
+      ...(passed.has(name) ? { passedOver: true } : {}),
+    };
+  });
+  return {
+    returnTo,
+    ...(left.length > 1 ? { otherWay: [...options.skip, returnName(returnTo)] } : {}),
+    ...(listed.length > 1 ? { ways: listed } : {}),
+  };
 }
 
 const words = (value: string): string[] => value.split(/[\s,]+/u).filter(Boolean);

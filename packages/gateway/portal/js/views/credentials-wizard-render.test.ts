@@ -69,8 +69,9 @@ test("renders setup Markdown and copies every exact value across wizard steps", 
 
   await click(".creds-wizard-btn-primary");
   expect(host.querySelector(".creds-wizard-step-body strong")!.textContent).toBe("OAuth");
-  expect(host.querySelector(".creds-wizard-step-body a code")!.textContent).toBe("http://localhost:3002/oauth2callback");
-  expect(host.querySelector(".creds-wizard-step-body a code")!.parentElement!.getAttribute("href")).toBe("http://localhost:3002/oauth2callback");
+  // An address to register is a value to copy, not a page to open.
+  expect(host.querySelector(".creds-wizard-step-body code")!.textContent).toBe("http://localhost:3002/oauth2callback");
+  expect(host.querySelector(".creds-wizard-step-body a code")).toBeNull();
   expect(host.querySelector('a[href="https://example.org/help"]')).not.toBeNull();
   expect(host.querySelector("a .agent-value-copy-btn")).toBeNull();
   await click(".agent-value-copy-btn");
