@@ -1,0 +1,6 @@
+{
+  "journeys": ["desktop-controls"],
+  "notNeeded": {
+    "winui": "The change works around a race inside GTK's icon cache (GTK issue 6885). The Windows application draws with WinUI and never uses GTK icons, so it cannot meet it; nothing it shows changes."
+  }
+}
