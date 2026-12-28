@@ -77,7 +77,7 @@ describe("Image search on the Models tab", () => {
     expect(host.textContent).toContain("a model that understands both pictures and words");
     expect(host.textContent.match(/by what they show\b/g)).toHaveLength(2); // the description, and the phone's switch
     expect(host.querySelectorAll(".image-search-steps li").length).toBe(3);
-    expect(host.querySelector(".image-search-steps a").getAttribute("href")).toBe("https://omnesis.dev/docs/operating#image-search");
+    expect(host.querySelector(".image-search-steps a").getAttribute("href")).toBe("https://omnesis.dev/docs/experimental#image-search");
     expect(host.textContent).toContain("Phone photos are included only after you turn on");
     expect(button("Read all pictures again")).toBeUndefined();
   });

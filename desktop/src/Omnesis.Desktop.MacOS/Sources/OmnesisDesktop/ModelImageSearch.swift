@@ -84,7 +84,7 @@ struct DesktopImageSearchSection: View {
     @State private var problem: String?
 
     private static let again = "again"
-    private static let guide = URL(string: "https://omnesis.dev/docs/operating#image-search")
+    private static let guide = URL(string: "https://omnesis.dev/docs/experimental#image-search")
     private static let steps = [
         "1. Start a server with vLLM, or get a key from Jina or Voyage.",
         "2. Add its address or key below.",

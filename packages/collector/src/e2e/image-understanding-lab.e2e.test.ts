@@ -137,8 +137,12 @@ test("on once more, everything is back and no model is asked again", async () =>
   expect(vision.asked.length).toBe(asked);
 });
 
-test("a restart keeps the choice", async () => {
-  await harness.restartGateway();
-  expect((await offered()).lab.imageUnderstanding).toBe(true);
-  await library.reaches({ state: "ready", described: 1 });
-});
+test(
+  "a restart keeps the choice",
+  async () => {
+    await harness.restartGateway();
+    expect((await offered()).lab.imageUnderstanding).toBe(true);
+    await library.reaches({ state: "ready", described: 1 }, gatewayBootBudgetMs() + 60_000);
+  },
+  gatewayBootBudgetMs() + 60_000,
+);

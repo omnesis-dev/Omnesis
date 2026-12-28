@@ -18,7 +18,7 @@ import type { App } from "../../app/app.js";
 
 export const IMAGE_ROLE = "image-embedder";
 
-const SETUP_GUIDE = "https://omnesis.dev/docs/operating#image-search";
+const SETUP_GUIDE = "https://omnesis.dev/docs/experimental#image-search";
 
 const INDEXING_MS = 3000;
 const IDLE_MS = 30_000;

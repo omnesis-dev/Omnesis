@@ -15,7 +15,7 @@ import { t } from "../lib/i18n.js";
 import { formatByteSize, formatNumber } from "../lib/locale-format.js";
 import { OlderPictures } from "./older-pictures.js";
 
-const SETUP_DOCS_URL = "https://omnesis.dev/docs/operating#image-search";
+const SETUP_DOCS_URL = "https://omnesis.dev/docs/experimental#image-search";
 
 /** What image search needs, and how to get there from nothing. */
 export function ImageModelSteps() {
