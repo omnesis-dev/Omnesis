@@ -105,14 +105,16 @@ export function inspectHighlights(system: string, view: View, library: readonly 
  * the model boundary while preserving every other byte of the conversation.
  * The maintained arms must still have the same surrounding prompt. */
 export const neutral = "?";
-export function restoreQuestion(input: string, question: string) {
+export function restoreQuestion(input: string, question: string, pageNote = "") {
   const history: unknown = JSON.parse(input);
   const first = z.object({ role: z.literal("user"), content: z.string() }).passthrough();
   const [user, ...rest] = z.tuple([first]).rest(z.unknown()).parse(history);
   if (user.content !== neutral && !user.content.startsWith(neutral + "\n\n"))
     throw Error("Control question changed");
+  const suffix = user.content.slice(neutral.length);
+  if (suffix && pageNote) throw Error("Unexpected control note");
   return JSON.stringify([
-    { ...user, content: question + user.content.slice(neutral.length) },
+    { ...user, content: question + (pageNote ? "\n\n" + pageNote : suffix) },
     ...rest,
   ]);
 }

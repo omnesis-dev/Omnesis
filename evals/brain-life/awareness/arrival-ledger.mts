@@ -24,7 +24,7 @@ import {
   usage,
 } from "./arrival-gateway.mjs";
 
-const version = "arrival-v5";
+const version = "arrival-v6";
 // Each arm comes first three times. Every ordered pair of consecutive
 // presentations also occurs three times across these twelve histories.
 export const orders = [

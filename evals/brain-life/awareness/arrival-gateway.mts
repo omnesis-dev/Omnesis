@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import Database from "better-sqlite3";
 import { z } from "zod";
+import { namedPagesNote } from "@omnesis/gateway/src/brain/knowledge/page-directory.js";
 import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/owner-orientation.js";
 import { dialogue, MAX_ROUNDS, MODEL, type Guard, type RunModel } from "../dialogue-protocol.mjs";
 import { openBridge } from "../dialogue-bridge.mjs";
@@ -286,7 +287,16 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
         const blank = captureOwnerOrientation(source, request(""));
         if (hash(roster.rows) !== job.inventoryHash || hash(blank) !== job.blank)
           throw Error("Changed arrivals");
-        return { roster, blank, direct: captureOwnerOrientation(source, request(job.question)) };
+        // Suggestions normally run alongside the brief. A neutral prompt
+        // suppresses both. Restore the very same suggestions in the
+        // controls without conferring a read grant for hidden passages.
+        const pageNote = namedPagesNote(source, job.question, true);
+        return {
+          roster,
+          blank,
+          pageNote,
+          direct: captureOwnerOrientation(source, request(job.question)),
+        };
       } finally {
         source.close();
       }
@@ -310,7 +320,9 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
       })();
       const { actual, opened } = shown;
       const prepare = () => {
-        const input = liveQuestion ? submitted : restoreQuestion(submitted, job.question);
+        const input = liveQuestion
+          ? submitted
+          : restoreQuestion(submitted, job.question, state.pageNote);
         const prompt = materialize(system, actual, state.blank, job.arm, number, state.direct);
         const history = messages.parse(JSON.parse(input));
         const shape = hash([prompt.shape, history[0], schema]);
