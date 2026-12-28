@@ -14,7 +14,7 @@
     <string name="watch_route_stream_closed">触发发送到应用的推送流。它当前已关闭，因此触发会等到应用重新连接；若某个触发等待 10 分钟，Omnesis 会告知你。</string>
     <string name="watch_route_connection_hook_suspended">触发发送到该连接位于 %1$s 的钩子。投递失败一天后它已暂停，需在“设置 → 访问权限”中重新保存。</string>
     <string name="watch_route_connection_hook">触发发送到该连接位于 %1$s 的钩子，在“设置 → 访问权限”中设置。</string>
-    <string name="watch_route_poll">触发会在 Omnesis 中等待，直到应用下次来检查。若 30 分钟内无人询问某个触发，Omnesis 会告知你。</string>
+    <string name="watch_route_poll">触发会在 Omnesis 中等待，直到应用下次来检查。</string>
     <string name="watch_route_none">没有任何对象接收此 Watch 的触发。该应用近期既未订阅也未检查，因此每次触发时 Omnesis 都会告知你。</string>
     <string name="watch_route_summary_suspended">投递已暂停</string>
     <string name="watch_route_summary_connected">%1$s 已连接</string>
@@ -26,7 +26,7 @@
     <string name="watch_outcome_no_session_since">自 %1$s 起没有会话连接。%2$s 会在会话启动时获取。</string>
     <string name="watch_outcome_no_session">%1$s 没有任何会话连接。它会在会话启动时获取。</string>
     <string name="watch_outcome_waiting_check">等待 %1$s 检查</string>
-    <string name="watch_outcome_waiting_check_detail">%1$s 会自行检查新触发，并在下次检查时获取。若 30 分钟内无人询问，Omnesis 会告知你。</string>
+    <string name="watch_outcome_waiting_check_detail">%1$s 会自行检查新触发，并在下次检查时获取。</string>
     <string name="watch_outcome_sending">正在发送给 %1$s…</string>
     <string name="watch_outcome_sending_detail">Omnesis 仍在尝试投递。</string>
     <string name="watch_outcome_received_at">%1$s 已接收（%2$s）</string>

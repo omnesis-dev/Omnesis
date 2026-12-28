@@ -14,7 +14,7 @@
     <string name="watch_route_stream_closed">発火はアプリのプッシュストリームに送られます。現在は閉じているため、アプリが再接続するまで発火は待機し、10分待っている場合はOmnesisがあなたに知らせます。</string>
     <string name="watch_route_connection_hook_suspended">発火は%1$sにある接続のフックに送られます。1日間配信に失敗したため停止中で、設定 → アクセスで再び保存するまで再開しません。</string>
     <string name="watch_route_connection_hook">発火は%1$sにある接続のフック(設定 → アクセスで設定)に送られます。</string>
-    <string name="watch_route_poll">発火はアプリが次に確認するまでOmnesisで待機します。30分以内に誰も問い合わせない場合は、Omnesisがあなたに知らせます。</string>
+    <string name="watch_route_poll">発火はアプリが次に確認するまでOmnesisで待機します。</string>
     <string name="watch_route_none">このWatchの発火を受け取るものがありません。アプリは購読も最近の確認もしていないため、発火するたびにOmnesisがあなたに知らせます。</string>
     <string name="watch_route_summary_suspended">配信停止中</string>
     <string name="watch_route_summary_connected">%1$sが接続中</string>
@@ -26,7 +26,7 @@
     <string name="watch_outcome_no_session_since">%1$s以降、接続中のセッションがありません。セッションが始まると%2$sが受け取ります。</string>
     <string name="watch_outcome_no_session">%1$sのセッションは接続されていません。セッションが始まると受け取ります。</string>
     <string name="watch_outcome_waiting_check">%1$sの確認を待っています</string>
-    <string name="watch_outcome_waiting_check_detail">%1$sは自分で新しい発火を確認し、次の確認時にこれを受け取ります。30分以内に誰も問い合わせない場合は、Omnesisがあなたに知らせます。</string>
+    <string name="watch_outcome_waiting_check_detail">%1$sは自分で新しい発火を確認し、次の確認時にこれを受け取ります。</string>
     <string name="watch_outcome_sending">%1$sに送信中…</string>
     <string name="watch_outcome_sending_detail">Omnesisは引き続き配信を試みています。</string>
     <string name="watch_outcome_received_at">%1$sが受信（%2$s）</string>
