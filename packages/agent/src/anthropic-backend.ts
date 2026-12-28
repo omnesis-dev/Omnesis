@@ -86,9 +86,9 @@ import type {
   ChatMessage,
   ReasoningBound,
   ToolHandle,
+  ToolPublication,
   TurnInput,
   UserPart,
-  ToolPublication
 } from "./backend.js";
 
 /**

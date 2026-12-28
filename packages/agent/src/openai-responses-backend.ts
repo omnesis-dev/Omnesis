@@ -85,8 +85,13 @@ import {
   retryHttpOutputBudget,
 } from "./http-output-budget.js";
 import type { ModelTokenLimits, ModelControls, ModelBehaviorValues } from "@omnesis/core/models";
-import type { ChatBackend, ChatMessage, ToolHandle, TurnInput,
-  ToolPublication } from "./backend.js";
+import type {
+  ChatBackend,
+  ChatMessage,
+  ToolHandle,
+  ToolPublication,
+  TurnInput,
+} from "./backend.js";
 
 const log = createLogger("agent:http-responses");
 

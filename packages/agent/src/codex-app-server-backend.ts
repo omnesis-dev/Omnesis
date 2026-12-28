@@ -80,8 +80,7 @@ import {
   assertManagedCodexWorkspace,
   managedCodexThreadConfig,
 } from "./codex-managed-process.js";
-import type { ChatBackend, ToolCaller, ToolHandle, TurnInput,
-  ToolPublication } from "./backend.js";
+import type { ChatBackend, ToolCaller, ToolHandle, ToolPublication, TurnInput } from "./backend.js";
 
 export { isSupportedCodexCliVersion } from "./codex-compat.js";
 
