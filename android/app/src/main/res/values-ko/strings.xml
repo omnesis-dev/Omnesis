@@ -1906,6 +1906,7 @@
     <string name="add_source_way_gateway">내 gateway</string>
     <string name="add_source_way_page">Omnesis 로그인 페이지</string>
     <string name="add_source_way_phone">이 휴대전화</string>
+    <string name="add_source_way_current">사용 중</string>
     <string name="add_source_way_passed_over">지난번에 건너뜀</string>
     <string name="add_source_paste_yourself">직접 붙여넣기</string>
     <string name="add_source_paste_yourself_body">아무 브라우저에서나 로그인을 완료한 다음 마지막 페이지의 주소를 붙여넣으세요.</string>

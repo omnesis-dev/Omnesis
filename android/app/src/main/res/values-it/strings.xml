@@ -1913,6 +1913,7 @@
     <string name="add_source_way_gateway">Il tuo gateway</string>
     <string name="add_source_way_page">Pagina di accesso di Omnesis</string>
     <string name="add_source_way_phone">Questo telefono</string>
+    <string name="add_source_way_current">In uso</string>
     <string name="add_source_way_passed_over">Saltato l’ultima volta</string>
     <string name="add_source_paste_yourself">Incolla tu l’indirizzo</string>
     <string name="add_source_paste_yourself_body">Completa l’accesso in qualsiasi browser, poi incolla l’indirizzo dell’ultima pagina.</string>

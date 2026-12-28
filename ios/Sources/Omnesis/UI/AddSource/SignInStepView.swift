@@ -223,8 +223,8 @@ struct SignInOnComputer: View {
     }
 }
 
-/// The ways a sign-in can come back, with the one in use marked. Another way
-/// starts the sign-in over; pasting shows what it needs under the list.
+/// The ways a sign-in can come back, with the one in use marked. A tap on another
+/// way starts the sign-in over at once; pasting unfolds what it needs under the list.
 private struct SignInWays: View {
     /// Stands over the list when there is something to choose.
     let title: String
@@ -241,7 +241,7 @@ private struct SignInWays: View {
         )
         VStack(alignment: .leading, spacing: Theme.Spacing.lg) {
             AddSourceGroup(options, title: options.count > 1 ? title : nil) { option in
-                SignInWayRow(option: option, isSelected: isSelected(option)) { choose(option) }
+                SignInWayRow(option: option, isPasting: isPasting) { choose(option) }
             }
             if isPasting {
                 SignInPasteForm(signIn: signIn, page: page)
@@ -249,48 +249,47 @@ private struct SignInWays: View {
         }
     }
 
-    private func isSelected(_ option: SignInOption) -> Bool {
-        switch option.action {
-        case .paste: isPasting
-        case .stay, .useComputer: !isPasting
-        case .startOver: false
-        }
-    }
-
     private func choose(_ option: SignInOption) {
         switch option.action {
         case .startOver(let skip): signIn.signInAnotherWay(without: skip)
         case .paste: withAnimation(.snappy(duration: 0.2)) { isPasting.toggle() }
-        case .stay, .useComputer: withAnimation(.snappy(duration: 0.2)) { isPasting = false }
+        case .stay, .useComputer: break
         }
     }
 }
 
-/// One way in the list. The one in use does nothing when tapped; pasting can be left again.
+/// One way in the list. The one in use is not a button: a chevron marks the rows a tap does something for.
 private struct SignInWayRow: View {
     let option: SignInOption
-    let isSelected: Bool
+    let isPasting: Bool
     let action: () -> Void
 
     var body: some View {
-        if isSelected, option.action != .paste {
-            row.accessibilityElement(children: .combine).accessibilityAddTraits(.isSelected)
-        } else {
-            Button(action: action) { row.contentShape(.rect) }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+        switch option.action {
+        case .stay, .useComputer:
+            row(value: isPasting ? nil : AddSourceCopy.wayCurrent, valueColor: Theme.accent)
+        case .startOver:
+            tappable(value: option.isPassedOver ? AddSourceCopy.wayPassedOver : nil)
+        case .paste:
+            tappable(isOpen: isPasting)
+                .accessibilityValue(isPasting ? String(localized: "Expanded") : String(localized: "Collapsed"))
         }
     }
 
-    private var row: some View {
-        GroupedRow(
-            title: option.title,
-            caption: option.detail,
-            symbol: isSelected ? "checkmark.circle.fill" : "circle",
-            symbolColor: isSelected ? Theme.accent : Theme.textMuted,
-            detail: option.isPassedOver && !isSelected ? AddSourceCopy.wayPassedOver : nil
-        )
-        .frame(maxWidth: .infinity, alignment: .leading)
+    private func tappable(value: String? = nil, isOpen: Bool? = nil) -> some View {
+        Button(action: action) {
+            HStack(spacing: Theme.Spacing.md) {
+                row(value: value)
+                GroupedChevron(isOpen: isOpen)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func row(value: String? = nil, valueColor: Color = Theme.textSecondary) -> some View {
+        GroupedRow(title: option.title, caption: option.detail, value: value, valueColor: valueColor)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

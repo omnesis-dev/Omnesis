@@ -1923,6 +1923,7 @@
     <string name="add_source_way_gateway">Ihr Gateway</string>
     <string name="add_source_way_page">Omnesis-Anmeldeseite</string>
     <string name="add_source_way_phone">Dieses Telefon</string>
+    <string name="add_source_way_current">Wird gerade verwendet</string>
     <string name="add_source_way_passed_over">Letztes Mal übersprungen</string>
     <string name="add_source_paste_yourself">Selbst einfügen</string>
     <string name="add_source_paste_yourself_body">Schließen Sie die Anmeldung in einem beliebigen Browser ab und fügen Sie dann die Adresse der letzten Seite ein.</string>

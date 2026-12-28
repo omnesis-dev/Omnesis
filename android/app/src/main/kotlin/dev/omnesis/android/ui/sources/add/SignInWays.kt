@@ -35,12 +35,14 @@ import dev.omnesis.android.designsystem.theme.OmTheme
 import dev.omnesis.android.transport.sourcesetup.SignInStep
 import dev.omnesis.android.transport.sourcesetup.SignInWay
 import dev.omnesis.android.ui.access.AccessPrimaryButton
+import dev.omnesis.android.ui.common.DisclosureHead
 import dev.omnesis.android.ui.common.GroupedContent
 import dev.omnesis.android.ui.common.GroupedOutcome
+import dev.omnesis.android.ui.common.GroupedRow
 import dev.omnesis.android.ui.common.GroupedSecondaryButton
 import dev.omnesis.android.ui.common.GroupedSection
 import dev.omnesis.android.ui.common.GroupedTextField
-import dev.omnesis.android.ui.common.PickRow
+import dev.omnesis.android.ui.common.LinkRow
 import dev.omnesis.android.ui.common.RowGroup
 import kotlinx.coroutines.launch
 
@@ -55,7 +57,6 @@ internal fun SignInWays(signIn: SourceSignIn, page: SignInStep.Page, collector: 
     val finishesElsewhere = page.finishesOnCollector && !signIn.comesBack
     // With no list of ways, the computer the last page loads on is still one to pick.
     val isUnlisted = page.ways.isEmpty()
-    val keep = if (isPasting) ({ onPaste(false) }) else null
     Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.lg)) {
         Column(verticalArrangement = Arrangement.spacedBy(OmSpacing.sm)) {
             // Where the last page loads elsewhere the list is the step itself, not a way out of one that failed.
@@ -63,25 +64,27 @@ internal fun SignInWays(signIn: SourceSignIn, page: SignInStep.Page, collector: 
             Text(stringResource(title), Modifier.semantics { heading() }, style = SetupBody, color = c.textSecondary)
             GroupedSection {
                 page.ways.forEach { way ->
-                    PickRow(
-                        way.name(collector, isCaught = signIn.catchesLoopback),
-                        selected = way.isCurrent && !isPasting,
-                        caption = way.address,
-                        extra = if (way.isPassedOver) ({ PassedOver() }) else null,
-                        onPick = if (way.isCurrent) keep else ({ signIn.goThrough(way) }),
-                    )
+                    val name = way.name(collector, isCaught = signIn.catchesLoopback)
+                    if (way.isCurrent) {
+                        WayInUse(name, way.address, isMarked = !isPasting)
+                    } else {
+                        LinkRow(
+                            name,
+                            way.address,
+                            value = if (way.isPassedOver) stringResource(R.string.add_source_way_passed_over) else null,
+                        ) { signIn.goThrough(way) }
+                    }
                 }
-                if (isUnlisted && finishesElsewhere) PickRow(collector, selected = !isPasting, onPick = keep)
+                if (isUnlisted && finishesElsewhere) WayInUse(collector, isMarked = !isPasting)
                 if (isUnlisted && signIn.otherWay != null) {
-                    PickRow(stringResource(R.string.add_source_other_way), selected = false, onPick = signIn::goAnotherWay)
+                    LinkRow(stringResource(R.string.add_source_other_way), onClick = signIn::goAnotherWay)
                 }
                 if (page.acceptsPaste) {
-                    PickRow(
+                    DisclosureHead(
                         stringResource(R.string.add_source_paste_yourself),
-                        selected = isPasting,
+                        open = isPasting,
                         caption = stringResource(R.string.add_source_paste_yourself_body),
-                        onPick = if (isPasting) null else ({ onPaste(true) }),
-                    )
+                    ) { onPaste(!isPasting) }
                 }
             }
         }
@@ -89,9 +92,15 @@ internal fun SignInWays(signIn: SourceSignIn, page: SignInStep.Page, collector: 
     }
 }
 
+/** The way the sign-in is on, which a tap has nothing to do for. */
 @Composable
-private fun PassedOver() =
-    Text(stringResource(R.string.add_source_way_passed_over), style = MaterialTheme.typography.bodySmall, color = OmTheme.colors.textSecondary)
+private fun WayInUse(name: String, address: String? = null, isMarked: Boolean) = GroupedRow(
+    name,
+    address,
+    value = if (isMarked) stringResource(R.string.add_source_way_current) else null,
+    modifier = Modifier.semantics(mergeDescendants = true) {},
+    valueColor = OmTheme.colors.accent,
+)
 
 /** What to call a way: a sign-in that ends on `localhost` ends on this phone, or on the [collector]'s computer. */
 @Composable

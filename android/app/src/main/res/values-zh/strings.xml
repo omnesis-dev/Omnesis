@@ -1906,6 +1906,7 @@
     <string name="add_source_way_gateway">你的 gateway</string>
     <string name="add_source_way_page">Omnesis 登录页面</string>
     <string name="add_source_way_phone">此手机</string>
+    <string name="add_source_way_current">正在使用</string>
     <string name="add_source_way_passed_over">上次已跳过</string>
     <string name="add_source_paste_yourself">自行粘贴</string>
     <string name="add_source_paste_yourself_body">在任意浏览器中完成登录，然后粘贴最后一页的地址。</string>

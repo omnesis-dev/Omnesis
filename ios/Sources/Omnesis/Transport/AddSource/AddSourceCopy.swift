@@ -710,6 +710,10 @@ extension AddSourceCopy {
         NSLocalizedString("Choose another way for the sign-in to come back.", comment: "")
     }
 
+    static var wayCurrent: String {
+        NSLocalizedString("Using this one", comment: "")
+    }
+
     static var wayPassedOver: String {
         NSLocalizedString("Skipped last time", comment: "")
     }

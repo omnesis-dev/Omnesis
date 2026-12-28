@@ -1906,6 +1906,7 @@
     <string name="add_source_way_gateway">あなたのgateway</string>
     <string name="add_source_way_page">Omnesisのサインインページ</string>
     <string name="add_source_way_phone">このスマートフォン</string>
+    <string name="add_source_way_current">使用中</string>
     <string name="add_source_way_passed_over">前回スキップ</string>
     <string name="add_source_paste_yourself">自分で貼り付ける</string>
     <string name="add_source_paste_yourself_body">任意のブラウザでサインインを完了し、最後のページのアドレスを貼り付けてください。</string>

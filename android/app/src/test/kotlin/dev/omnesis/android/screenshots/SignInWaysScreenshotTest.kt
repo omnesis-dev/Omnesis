@@ -11,10 +11,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -133,10 +134,9 @@ class SignInWaysScreenshotTest {
         val flow = shown("loopback", ways(SignInWay.Kind.LOOPBACK), otherWay = listOf("localhost"))
         compose.onNodeWithText("Paste it yourself").assertDoesNotExist()
         openHelp()
-        compose.onNodeWithText("This phone").assertIsSelected().assertIsNotEnabled()
+        compose.onNodeWithText("This phone").assert(hasText("Using this one")).assertHasNoClickAction()
         assertTitle("Choose another way for the sign-in to come back.")
-        compose.onNodeWithText("Skipped last time").assertIsNotSelected()
-        compose.onNodeWithText("Using this one", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("https://gateway.example.com/oauth/callback").assert(hasText("Skipped last time")).assertHasClickAction()
         compose.onAllNodesWithText("Your gateway").assertCountEquals(2)
         compose.onNodeWithText("Open in the browser").assertDoesNotExist()
         shoot("sign_in_ways")
@@ -156,7 +156,9 @@ class SignInWaysScreenshotTest {
         assertEquals(listOf(url), opened)
         compose.onNodeWithText("Continue").performScrollTo()
         shoot("sign_in_ways_paste")
-        compose.onNodeWithText("This phone").performScrollTo().performClick()
+        compose.onNodeWithText("Using this one").assertDoesNotExist()
+        compose.onNodeWithText("Paste it yourself").performScrollTo().performClick()
+        compose.onNodeWithText("Using this one").assertExists()
         compose.onNodeWithText("Open the sign-in page").assertExists()
         assertEquals(1, gateway.signInRequests.size)
         flow.leave()
@@ -177,7 +179,7 @@ class SignInWaysScreenshotTest {
     @Test
     fun `where nothing comes back, the collector's computer and pasting stand side by side`() {
         val flow = shown("loopback", catchable = false)
-        compose.onNodeWithText("Studio desktop").assertIsSelected()
+        compose.onNodeWithText("Studio desktop").assert(hasText("Using this one")).assertHasNoClickAction()
         assertBelow("Paste it yourself", "Copy link")
         assertTitle("Choose how the sign-in comes back.")
         compose.onNodeWithText("Paste it yourself").performScrollTo().performClick()
@@ -190,7 +192,7 @@ class SignInWaysScreenshotTest {
     fun `a taken address leaves the list on the screen`() {
         val flow = shown("loopback", ways(SignInWay.Kind.LOOPBACK), browser = FakeSignInBrowser().apply { isAddressTaken = true })
         compose.onNodeWithText("Open the sign-in page").performClick()
-        compose.onNodeWithText("Studio desktop").assertIsSelected()
+        compose.onNodeWithText("Studio desktop").assert(hasText("Using this one")).assertHasNoClickAction()
         assertBelow("Paste it yourself", "Copy link")
         assertTitle("Choose how the sign-in comes back.")
         shoot("sign_in_ways_elsewhere")

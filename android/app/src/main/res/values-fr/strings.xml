@@ -1923,6 +1923,7 @@
     <string name="add_source_way_gateway">Votre gateway</string>
     <string name="add_source_way_page">Page de connexion Omnesis</string>
     <string name="add_source_way_phone">Ce téléphone</string>
+    <string name="add_source_way_current">Utilisée en ce moment</string>
     <string name="add_source_way_passed_over">Ignorée la dernière fois</string>
     <string name="add_source_paste_yourself">Coller l’adresse vous-même</string>
     <string name="add_source_paste_yourself_body">Terminez dans n’importe quel navigateur, puis collez l’adresse de la dernière page.</string>

@@ -1957,6 +1957,7 @@
     <string name="add_source_way_gateway">Ваш gateway</string>
     <string name="add_source_way_page">Страница входа Omnesis</string>
     <string name="add_source_way_phone">Этот телефон</string>
+    <string name="add_source_way_current">Используется сейчас</string>
     <string name="add_source_way_passed_over">Пропущен в прошлый раз</string>
     <string name="add_source_paste_yourself">Вставить самостоятельно</string>
     <string name="add_source_paste_yourself_body">Завершите вход в любом браузере, затем вставьте адрес последней страницы.</string>
