@@ -93,6 +93,8 @@ The report’s `comparisons` section follows these three steps in order. Each co
 
 Read counts compare only situations where both sides proved the answer. Check `fewerReads` and `moreReads` separately since equal gains and losses cancel in `retrievalDelta`. Token deltas cover only `metered` pairs, where both exchanges completed with usage for every request. All deltas are sums of the variant minus the baseline. Total input includes cached tokens. The older `pairs` field still compares completed `blank` and `direct` exchanges, combining selection and opening.
 
+Freezing binds a digest of the managed CLI version and its sanitized model entry. A live batch must prepare a matching catalog before any exchange starts. Dry rehearsals and reports require no model access.
+
 For the three controls the gateway receives a neutral placeholder so automatic opening cannot give a hidden read receipt. The bridge restores the question and its normal page suggestions from the frozen database before inference. It checks the original overview and highlights and changes just the highlights for the assigned condition. It checks the surrounding prompt, question and tool schema for consistency. The direct condition uses the real question throughout. Its opening may drop optional timing hints to fit the shared limit. It must match the source body, ID and position for every marked row.
 
 ```sh

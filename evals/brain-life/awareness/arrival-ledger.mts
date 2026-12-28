@@ -7,7 +7,7 @@ import { isAbsolute, join } from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import { z } from "zod";
 import { exclusive, freezeGuard, sealResult, verifyResultSeal } from "../qualification-custody.mjs";
-import { withModel } from "../dialogue-bridge.mjs";
+import { checkModel, modelStamp, withModel } from "../dialogue-bridge.mjs";
 import { MODEL } from "../dialogue-protocol.mjs";
 import { candidate } from "./arrival-candidate.mjs";
 import { snapshots } from "./arrival-story.mjs";
@@ -24,7 +24,7 @@ import {
   usage,
 } from "./arrival-gateway.mjs";
 
-const version = "arrival-v6";
+const version = "arrival-v7";
 // Each arm comes first three times. Every ordered pair of consecutive
 // presentations also occurs three times across these twelve histories.
 export const orders = [
@@ -92,6 +92,10 @@ const assignment = z.strictObject({
   version: z.literal(version),
   mode: z.enum(["dry", "live"]),
   model: z.literal(MODEL),
+  catalog: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .nullable(),
   guard: z.string().nullable(),
   location: z.string(),
   contract: z.string(),
@@ -172,6 +176,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
         model: MODEL,
         mode: stage === "dry" ? "dry" : "live",
         guard: pin(config),
+        catalog: stage === "freeze" && drive === withModel ? await modelStamp() : null,
         location,
         contract: contract(),
         candidate: revision,
@@ -279,7 +284,8 @@ export async function manual(config: Config, drive = withModel, perform = exchan
     };
     if ((stage === "live" || stage === "dry") && current.rows.some((c) => !c.calls.length)) {
       const guard = stage === "live" ? config.guard : undefined;
-      await drive(guard, async (run, check, stop) => {
+      await drive(guard, async (run, check, stop, stamp) => {
+        if (stage === "live" && drive === withModel) checkModel(current.plan.catalog ?? "", stamp);
         if ((stage === "live") !== !!check) throw Error("Missing quota guard");
         const { fingerprint, plan, rows } = current;
         for (const entry of rows.filter((c) => !c.calls.length).slice(0, config.max)) {

@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { exclusive, freezeGuard, sealResult, verifyResultSeal } from "../qualification-custody.mjs";
-import { withModel } from "../dialogue-bridge.mjs";
+import { checkModel, modelStamp, withModel } from "../dialogue-bridge.mjs";
 import { MODEL } from "../dialogue-protocol.mjs";
 import { candidate } from "./arrival-candidate.mjs";
 import { exchange, digest, limit, type Driver } from "./return-gateway.mjs";
@@ -271,9 +271,13 @@ async function main() {
     const { load, put } = journal(root, location, source);
     if (config.stage === "report") return { source, ...report(load().rows) };
     const live = config.stage === "live";
+    const catalog = live ? await modelStamp() : undefined;
     const pin = () =>
       config.stage === "live"
-        ? freezeGuard({ stage: "live", root, guard: config.guard, candidate: source })
+        ? digest([
+            catalog,
+            freezeGuard({ stage: "live", root, guard: config.guard, candidate: source }),
+          ])
         : undefined;
     const guard = pin();
     const state = live ? load() : undefined;
@@ -286,7 +290,8 @@ async function main() {
     if (!selected.length) return { source, pending: 0 };
     await withModel(
       config.stage === "live" ? config.guard : undefined,
-      async (run, check, stop) => {
+      async (run, check, stop, stamp) => {
+        if (live) checkModel(catalog ?? "", stamp);
         if (live !== !!check) throw Error("Missing quota guard");
         for (const trial of selected) {
           stop.throwIfAborted();

@@ -123,11 +123,26 @@ export async function openBridge(session: ReturnType<typeof dialogue>) {
   }
 }
 
+export async function modelStamp() {
+  const { codexCatalogStamp } = await import("../watch/codex.js");
+  return codexCatalogStamp([MODEL]);
+}
+
+export function checkModel(expected: string, actual?: string) {
+  if (!/^[a-f0-9]{64}$/.test(expected) || actual !== expected)
+    throw Error("The managed model catalog or CLI version changed");
+}
+
 // The CLI receives no gateway credentials. Only the explicit live command
 // supplies a guard and can prepare the managed, native-tool-free model.
 export async function withModel(
   guard: string | undefined,
-  work: (run: RunModel, check: Guard | undefined, signal: AbortSignal) => Promise<void>,
+  work: (
+    run: RunModel,
+    check: Guard | undefined,
+    signal: AbortSignal,
+    stamp?: string,
+  ) => Promise<void>,
 ) {
   if (guard) accessSync(guard, constants.X_OK);
   const cwd = mkdtempSync(join(tmpdir(), "dialogue-cli-"));
@@ -151,7 +166,7 @@ export async function withModel(
         if (path) rmSync(path, { force: true });
       }
     };
-    await work(run, quotaGuard(guard, cwd), stop.signal);
+    await work(run, quotaGuard(guard, cwd), stop.signal, runtime.stamp);
     // A gateway failure between model rounds may be caught and recorded by
     // work(). Never let a cancelled batch return as an ordinary paid failure
     // that a caller can follow with another batch and a fresh controller.

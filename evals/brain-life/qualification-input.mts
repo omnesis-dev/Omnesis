@@ -50,13 +50,15 @@ function datasets() {
   });
 }
 
-export function openQualification(config: Command, location: string) {
+export function openQualification(config: Command, location: string, initialCatalog?: string) {
   const { root, candidate, stage } = config;
   const path = join(root, "qualification.json");
   const fresh = stage === "freeze";
   const saved = fresh
     ? undefined
-    : (readPrivate(path) as { plan: { nonce: string; guard: string } });
+    : (readPrivate(path) as { plan: { nonce: string; guard: string; catalog: string } });
+  const catalog = fresh ? initialCatalog : saved!.plan.catalog;
+  if (!catalog || !/^[0-9a-f]{64}$/.test(catalog)) throw Error("Missing managed model identity");
   const nonce = fresh ? randomUUID() : saved!.plan.nonce;
   const guard = fresh ? freezeGuard(config) : saved!.plan.guard;
   if (!/^[a-f0-9-]{36}$/.test(nonce) || !/^[0-9a-f]{64}$/.test(guard))
@@ -65,7 +67,8 @@ export function openQualification(config: Command, location: string) {
   if (stage !== "report") check();
   const inputs = datasets();
   const plan = {
-    format: "blind-dialogue-v1",
+    format: "blind-dialogue-v2",
+    catalog,
     candidate,
     location,
     nonce,
@@ -95,6 +98,7 @@ export function openQualification(config: Command, location: string) {
     root,
     suites,
     binding,
+    catalog,
     admit() {
       check();
       if (digest(readPrivate(path)) !== digest(manifest)) throw Error("Changed qualification plan");

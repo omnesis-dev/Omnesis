@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 /** Explicit, manual owner-chat evaluation. No test or CI entry point. */
-import { withModel } from "./dialogue-bridge.mjs";
+import { checkModel, withModel } from "./dialogue-bridge.mjs";
 import { runConversation } from "./dialogue-gateway.mjs";
 import { dialogue } from "./dialogue-protocol.mjs";
 import {
@@ -20,11 +20,13 @@ export async function captureDialogues(
   log: ReturnType<typeof journal>,
   probes: ReturnType<typeof snapshot>["probes"],
   rowsFor: (id: string) => ReturnType<typeof snapshot>["rows"],
+  expectedModel?: string,
 ) {
   if (mode !== log.mode || (mode === "live") !== !!guard) throw Error("Incompatible capture mode");
   const ids = log.select(selector, cap);
   if (ids.length)
-    await withModel(guard, async (run, check, signal) => {
+    await withModel(guard, async (run, check, signal, stamp) => {
+      if (expectedModel !== undefined) checkModel(expectedModel, stamp);
       if (mode === "live" && !check) throw Error("Missing quota guard");
       for (const id of ids) {
         signal.throwIfAborted();

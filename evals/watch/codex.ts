@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -49,7 +50,7 @@ export function parseTurn(stdout: string) {
 
 // The model catalog can opt back into native tools independently of the
 // process flags. Use the same pinned binary and tool policy as the agent.
-export async function prepareCodex(cwd: string, models: string[]) {
+async function resolveCatalog(models: string[]) {
   const { command, packageVersion } = await resolveManagedCodexNativeCommand(
     await resolveCodexRuntimeCommand(),
   );
@@ -62,9 +63,23 @@ export async function prepareCodex(cwd: string, models: string[]) {
     models,
     packageVersion ?? "",
   );
+  const stamp = createHash("sha256")
+    .update(JSON.stringify([packageVersion, catalog]))
+    .digest("hex");
+  return { command, catalog, stamp };
+}
+
+// Record only a digest of the managed version and the exact sanitized
+// entries. The full cache and machine paths never enter the experiment.
+export async function codexCatalogStamp(models: string[]) {
+  return (await resolveCatalog(models)).stamp;
+}
+
+export async function prepareCodex(cwd: string, models: string[]) {
+  const { command, catalog, stamp } = await resolveCatalog(models);
   const path = join(cwd, "catalog.json");
   await writeFile(path, JSON.stringify(catalog), { flag: "wx", mode: 0o600 });
-  return { command, cwd, path };
+  return { command, cwd, path, stamp };
 }
 
 // Only synthetic prompts cross this boundary. Keep model input off argv and

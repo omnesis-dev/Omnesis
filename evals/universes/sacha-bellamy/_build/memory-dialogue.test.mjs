@@ -14,7 +14,13 @@ import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.j
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { createSearchManyTool } from "@omnesis/agent/src/tools/search-many.js";
 import { recallTool } from "@omnesis/gateway/src/agent/knowledge-recall.js";
-import { openBridge, quotaGuard, withModel } from "../../../brain-life/dialogue-bridge.mts";
+import {
+  checkModel,
+  modelStamp,
+  openBridge,
+  quotaGuard,
+  withModel,
+} from "../../../brain-life/dialogue-bridge.mts";
 import { captureQueue } from "../../../brain-life/qualification-plan.mts";
 import {
   dialogue,
@@ -56,8 +62,21 @@ vi.mock("node:child_process", async (load) => ({
 }));
 vi.mock("../../../watch/codex.ts", async (load) => ({
   ...(await load()),
-  prepareCodex: async (cwd) => ({ command: "stub", path: "catalog", cwd }),
+  codexCatalogStamp: async () => "e".repeat(64),
+  prepareCodex: async (cwd) => ({ command: "stub", path: "catalog", cwd, stamp: "e".repeat(64) }),
 }));
+it("checks the exact prepared model identity before a guarded batch", async () => {
+  const frozen = await modelStamp();
+  expect(frozen).toBe("e".repeat(64));
+  await withModel(process.execPath, async (_run, _guard, _signal, stamp) => {
+    expect(() => checkModel(frozen, stamp)).not.toThrow();
+    for (const changed of [undefined, "f".repeat(64), "", frozen + "x"]) {
+      expect(() => checkModel(frozen, changed)).toThrow(/model catalog/);
+    }
+    expect(() => checkModel("", "")).toThrow(/model catalog/);
+  });
+  expect(exec).not.toHaveBeenCalled();
+});
 it("credits a reconnect only on a successful completed dialogue turn", async () => {
   const recording = [
     { type: "thread.started" },

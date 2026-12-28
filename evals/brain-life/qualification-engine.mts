@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { existsSync } from "node:fs";
-import { withModel } from "./dialogue-bridge.mjs";
+import { checkModel, modelStamp, withModel } from "./dialogue-bridge.mjs";
 import { originalEvidence } from "./dialogue-evidence.mjs";
 import { assignment, dryGrade, gradeOnce } from "./dialogue-judge.mjs";
 import { settings } from "./dialogue-run.mjs";
@@ -38,6 +38,7 @@ async function capture(run: Qualification, guard: string, progress: Progress) {
         },
         data.probes,
         rowsFor,
+        run.catalog,
       );
     });
   }
@@ -66,7 +67,8 @@ async function grade(run: Qualification, guard: string, progress: Progress) {
   if (verify(run).stage !== "grade" || !work.length)
     throw Error("Inconsistent qualification grades");
   run.admit();
-  await withModel(guard, async (invoke, check, stop) => {
+  await withModel(guard, async (invoke, check, stop, stamp) => {
+    checkModel(run.catalog, stamp);
     if (!check) throw Error("Missing qualification guard");
     for (const { suite, item } of work) {
       let admitted = false;
@@ -89,7 +91,11 @@ async function grade(run: Qualification, guard: string, progress: Progress) {
 }
 
 export async function qualify(config: Command, location: string, progress: Progress) {
-  const run = openQualification(config, location);
+  const run = openQualification(
+    config,
+    location,
+    config.stage === "freeze" ? await modelStamp() : undefined,
+  );
   let current = verify(run);
   if (config.stage === "freeze") {
     if (current.stage !== "capture") throw Error("Expected a fresh qualification");
