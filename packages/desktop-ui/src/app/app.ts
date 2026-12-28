@@ -34,6 +34,8 @@ export interface AppOptions {
   /** Where what the owner is writing waits while the application opens itself again. */
   readonly handoverPath?: string | undefined;
   readonly onError?: ((error: unknown) => void) | undefined;
+  /** A line about what the application did, free of the owner's content, for diagnosing it. */
+  readonly onNote?: ((line: string) => void) | undefined;
 }
 
 /** How long the owner can still be expecting the answer to a question asked before setup. */
@@ -131,7 +133,11 @@ export class App {
     const showTray = (shows: boolean): void => {
       this.#showsTray = shows;
       if (shows && !this.#tray) {
-        this.#tray = new Tray(this, (error) => options.onError?.(error));
+        this.#tray = new Tray(
+          this,
+          (error) => options.onError?.(error),
+          (line) => options.onNote?.(line),
+        );
         this.#tray.subscribe(runtime.invalidate);
       }
       runtime.invalidate();
