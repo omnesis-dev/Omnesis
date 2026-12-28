@@ -1747,7 +1747,9 @@
           A request the provider refuses as too long is handed on the same way, so settled work is
           kept. After <code>brain.knowledge.maxStalledHandoffs</code> handoffs in a row that settle
           nothing, the batch fails the ordinary way. <code>omnesis brain run &lt;id&gt;</code> shows
-          the largest request input and why a run handed off.
+          the largest request input and why a run handed off. If the agent finishes a turn early
+          after successfully resolving part of a batch, a new run can pick up the remaining work.
+          Each run counts toward the budget. Reading a record alone does not qualify as progress.
         </p>
         <p>
           Bounded organization passes also consider already-interpreted sources together. They can

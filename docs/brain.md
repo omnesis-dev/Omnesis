@@ -1492,11 +1492,15 @@ Ready urgent evidence blocked by an existing reserved batch raises that batch's
 priority without clearing its retry deadline; adopted work can also raise priority.
 Organization reviews retain their bounded preference while the same batch finishes
 the resulting repairs.
-A maintenance turn that reaches its tool-call limit after settling frontier inputs
-continues in a new run on the same durable batch. Completed inputs and reservations
-remain intact, each segment keeps its transcript and spend, and the successor must
-pass the usual admission budget. A cap reached without settled-input progress
-retains the ordinary failure policy.
+A maintenance turn can stop while there are still inputs to settle. The
+gateway can continue it in a new run on the same batch after a tool-call limit
+or a normal end to a turn with successful tools. The writer verifies that the
+same run still owns the work and that more inputs are marked changed, unchanged
+or skipped than at admission. Simply reading a record earns no continuation.
+A normal stop with a failed tool, partial batch error, deferral or cancellation
+keeps the ordinary failure policy. Completed inputs and reservations remain
+intact. Each segment keeps its transcript and spend. The next run still has
+to pass the usual admission budget.
 
 The same continuation bounds a maintenance run's context. Every model request
 reports its input size, and a run whose latest request reaches its budget ends once
@@ -1512,7 +1516,7 @@ request as too long for the window ends the run the same way instead of failing
 it. Either handoff continues after settled progress, and up to
 `maxStalledHandoffs` consecutive times without it, because a fresh context can
 succeed where a full one could not; past that the ordinary failure policy applies.
-The run record keeps the handoff reason (`tool_iteration_cap`, `context_budget` or
+The run record keeps the handoff reason (`tool_iteration_cap`, `partial_progress`, `context_budget` or
 `context_window_exceeded`) and its context occupancy: the largest and the latest
 request input and the reported window. `/admin/brain/runs` serves both;
 `omnesis brain run` prints the peak and latest input, the window and the reason; and the gateway logs one line per context handoff.

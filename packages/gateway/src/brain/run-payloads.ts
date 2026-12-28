@@ -466,7 +466,12 @@ export const cognitionSynthesisRunPayloadSchema = z.preprocess(
       continuedByRunId: z.string().min(1).optional(),
       /** Why this segment ended and handed its batch to `continuedByRunId`. */
       handoffReason: z
-        .enum(["tool_iteration_cap", "context_budget", "context_window_exceeded"])
+        .enum([
+          "tool_iteration_cap",
+          "partial_progress",
+          "context_budget",
+          "context_window_exceeded",
+        ])
         .optional(),
       /** Consecutive context handoffs before this segment that settled no input. */
       stalledHandoffs: z.number().int().positive().optional(),

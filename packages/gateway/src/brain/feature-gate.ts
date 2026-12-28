@@ -62,6 +62,7 @@ import type {
   CognitionContextBudget,
   CognitionPromptBuilder,
   CognitionRunExecutionContext,
+  CognitionRunDriverDeps,
 } from "./run-driver.js";
 import type { ClaimedCognitionRun, Clock } from "./storage/types.js";
 
@@ -622,11 +623,8 @@ export async function bootBriefs(deps: {
     const promptBuilder = rq.promptBuilder ?? runtimeSeams.promptBuilder;
     const systemPrompt = rq.systemPrompt ?? runtimeSeams.systemPrompt;
     const buildOwnTools = runtimeSeams.buildOwnTools;
-    const validateRun = knowledge
-      ? (
-          run: ClaimedCognitionRun,
-          context?: CognitionRunExecutionContext,
-        ): string | null | Promise<string | null> => {
+    const validateRun: CognitionRunDriverDeps["validateRun"] = knowledge
+      ? (run, context) => {
           if (run.kind !== "synthesis") return runtimeSeams.validateRun?.(run, context) ?? null;
           const payload = run.payload as { focus?: unknown; batchId?: unknown };
           if (payload.focus !== "knowledge-maintenance" || typeof payload.batchId !== "string")
@@ -636,9 +634,12 @@ export async function bootBriefs(deps: {
               "SELECT status FROM knowledge_batches WHERE id=? AND run_id=?",
             )
             .get(payload.batchId, run.id);
-          return batch?.status === "completed" || batch?.status === "abandoned"
-            ? null
-            : "Knowledge batch still has unresolved input versions; continue the durable frontier on retry";
+          if (batch?.status === "completed" || batch?.status === "abandoned") return null;
+          const message =
+            "Knowledge batch still has unresolved input versions; continue the durable frontier on retry";
+          return batch?.status === "pending" || batch?.status === "running"
+            ? { kind: "unfinished-maintenance", message }
+            : message;
         }
       : runtimeSeams.validateRun;
 

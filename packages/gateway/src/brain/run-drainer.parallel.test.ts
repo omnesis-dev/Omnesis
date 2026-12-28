@@ -238,63 +238,75 @@ test("fills vacant capacity when the planner enqueues after the first run starte
   expect(work.live()).toBe(0);
 });
 
-test("continues a paid tool-capped segment on its frontier and rechecks the run budget", async () => {
-  await enqueue("segment");
-  db.exec(
-    "INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status) VALUES('batch-segment','source:done','done','{}',0,'offered'),('batch-segment','source:remaining','remaining','{}',0,'offered')",
-  );
-  const starts: string[] = [];
-  const drain = setup(
-    async (run) => {
-      starts.push(run.id);
-      db.exec("UPDATE knowledge_frontier SET status='unchanged' WHERE node_id='source:done'");
-      return {
-        ...success,
-        ok: false,
-        modelId: "scripted",
-        usage: { promptTokens: 100, completionTokens: 20 },
-        failure: {
-          code: "tool_iteration_cap",
-          message: "Tool cap reached",
-          retryable: false,
-          backend: "scripted",
-          model: "scripted",
-        },
-      };
-    },
-    {
-      exhausted: () =>
-        Number(
-          (
-            db.prepare("SELECT COALESCE(SUM(runs),0) AS n FROM cognition_spend").get() as {
-              n: number;
-            }
-          ).n,
-        ) >= 1,
-    },
-  );
-  await drain.run();
-  expect(starts).toEqual(["segment"]);
-  expect(getCognitionRun(db, "segment")?.status).toBe("completed");
-  const batch = db
-    .prepare("SELECT run_id FROM knowledge_batches WHERE id='batch-segment'")
-    .get() as { run_id: string };
-  expect(batch.run_id).not.toBe("segment");
-  expect(getCognitionRun(db, batch.run_id)).toMatchObject({
-    status: "pending",
-    attempts: 0,
-    nextAttemptAt: 100,
-  });
-  expect(
-    db.prepare("SELECT node_id,status FROM knowledge_frontier ORDER BY node_id").all(),
-  ).toEqual([
-    { node_id: "source:done", status: "unchanged" },
-    { node_id: "source:remaining", status: "offered" },
-  ]);
-  expect(
-    db.prepare("SELECT SUM(runs) AS runs,SUM(prompt_tokens) AS tokens FROM cognition_spend").get(),
-  ).toEqual({ runs: 1, tokens: 100 });
-});
+test.each(["tool_iteration_cap", "partial_progress"] as const)(
+  "continues a paid segment after %s on its frontier and rechecks the run budget",
+  async (reason) => {
+    await enqueue("segment");
+    db.exec(
+      "INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status) VALUES('batch-segment','source:done','done','{}',0,'offered'),('batch-segment','source:remaining','remaining','{}',0,'offered')",
+    );
+    const starts: string[] = [];
+    const drain = setup(
+      async (run) => {
+        starts.push(run.id);
+        db.exec("UPDATE knowledge_frontier SET status='unchanged' WHERE node_id='source:done'");
+        return {
+          ...success,
+          ok: false,
+          modelId: "scripted",
+          usage: { promptTokens: 100, completionTokens: 20 },
+          ...(reason === "partial_progress"
+            ? { unfinishedMaintenance: true as const, errorMessage: "Remaining inputs" }
+            : {
+                failure: {
+                  code: reason,
+                  message: "Tool cap reached",
+                  retryable: false,
+                  backend: "scripted",
+                  model: "scripted",
+                },
+              }),
+        };
+      },
+      {
+        exhausted: () =>
+          Number(
+            (
+              db.prepare("SELECT COALESCE(SUM(runs),0) AS n FROM cognition_spend").get() as {
+                n: number;
+              }
+            ).n,
+          ) >= 1,
+      },
+    );
+    await drain.run();
+    expect(starts).toEqual(["segment"]);
+    expect(getCognitionRun(db, "segment")).toMatchObject({
+      status: "completed",
+      payload: { handoffReason: reason },
+    });
+    const batch = db
+      .prepare("SELECT run_id FROM knowledge_batches WHERE id='batch-segment'")
+      .get() as { run_id: string };
+    expect(batch.run_id).not.toBe("segment");
+    expect(getCognitionRun(db, batch.run_id)).toMatchObject({
+      status: "pending",
+      attempts: 0,
+      nextAttemptAt: 100,
+    });
+    expect(
+      db.prepare("SELECT node_id,status FROM knowledge_frontier ORDER BY node_id").all(),
+    ).toEqual([
+      { node_id: "source:done", status: "unchanged" },
+      { node_id: "source:remaining", status: "offered" },
+    ]);
+    expect(
+      db
+        .prepare("SELECT SUM(runs) AS runs,SUM(prompt_tokens) AS tokens FROM cognition_spend")
+        .get(),
+    ).toEqual({ runs: 1, tokens: 100 });
+  },
+);
 
 test("a tool cap without settled frontier progress remains a terminal failure", async () => {
   await enqueue("stalled");

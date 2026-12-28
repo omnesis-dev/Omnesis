@@ -15,6 +15,11 @@ import {
   type CognitionRunDriverDeps,
 } from "./run-driver.js";
 import { knowledgeFrontierPreflight } from "./knowledge/engine-frontier.js";
+import {
+  KNOWLEDGE_REFERENCE_BATCH_BYTES,
+  readKnowledgeReferenceBatch,
+} from "./knowledge/reference-batch.js";
+import { KnowledgeStorageError } from "./knowledge/types.js";
 import { FsCognitionTranscriptStore } from "./transcripts.js";
 import type { ChatBackend, TurnInput } from "@omnesis/agent";
 import type { ClaimedCognitionRun } from "./storage/types.js";
@@ -1311,6 +1316,94 @@ describe("CognitionRunDriver", () => {
       },
     });
   });
+
+  test.each([
+    "clean",
+    "no work",
+    "pending",
+    "failed",
+    "batch failure",
+    "reference failure",
+    "deferred reference",
+    "aborted",
+    "other run",
+  ] as const)(
+    "considers a durable early handoff only on a clean maintenance turn (%s)",
+    async (mode) => {
+      const controller = new AbortController();
+      const driver = makeDriver({
+        resolveBackend: () =>
+          scriptedBackend((input) => {
+            const events = happyScript("Short segment")(input);
+            if (mode === "no work") return events;
+            const ids = {
+              sessionId: input.sessionId,
+              messageId: input.messageId,
+              toolCallId: "piece",
+            };
+            const error = {
+              kind: "error" as const,
+              code: "refused",
+              message: "No matching revision",
+            };
+            const refs = ["source:first", "source:second"];
+            const batch = mode === "reference failure" || mode === "deferred reference";
+            let result: ToolResult;
+            if (mode === "failed") result = error;
+            else if (mode === "batch failure") result = { kind: "document.batch", items: [error] };
+            else {
+              const read = (ref: string) => {
+                if (mode === "reference failure" && ref === refs[1])
+                  throw new KnowledgeStorageError("reference_invalid", error.message);
+                // Two complete views fit separately, but not together.
+                const text =
+                  mode === "deferred reference"
+                    ? "a".repeat(KNOWLEDGE_REFERENCE_BATCH_BYTES / 2)
+                    : "First record.";
+                return { ref, text, revision: "v1", verified: true, stale: false };
+              };
+              result = {
+                kind: "structured",
+                resultType: "knowledge_reference",
+                data: batch ? readKnowledgeReferenceBatch(refs, read) : read(refs[0]!),
+              };
+            }
+            events.splice(1, 0, {
+              type: "agent.tool.start",
+              payload: {
+                ...ids,
+                ...(mode === "batch failure"
+                  ? { tool: "fetch_many", args: { documents: [{ documentId: "first" }] } }
+                  : { tool: "knowledge_reference", args: { ref: batch ? refs : refs[0] } }),
+              },
+            });
+            if (mode !== "pending")
+              events.splice(2, 0, {
+                type: "agent.tool.result",
+                payload: { ...ids, durationMs: 0, result },
+              });
+            return events;
+          }),
+        validateRun: () => {
+          if (mode === "aborted") controller.abort();
+          return { kind: "unfinished-maintenance", message: "Input versions remain" };
+        },
+      });
+      const run =
+        mode === "other run"
+          ? claimed()
+          : claimed({
+              kind: "synthesis",
+              payload: { focus: "knowledge-maintenance", batchId: "batch" },
+            });
+      const outcome = await driver.execute(run, { signal: controller.signal });
+      expect(outcome.ok).toBe(false);
+      expect(outcome.errorMessage).toBe("Input versions remain");
+      expect(outcome.unfinishedMaintenance).toBe(
+        mode === "clean" || mode === "deferred reference" ? true : undefined,
+      );
+    },
+  );
 
   test("fails closed when post-turn validation reports incomplete durable work", async () => {
     const driver = makeDriver({

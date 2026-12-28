@@ -16,6 +16,7 @@
  * generic envelope that keeps the driver testable on its own.
  */
 
+import { z } from "zod";
 import {
   AgentSession,
   classifyAgentTurn,
@@ -113,6 +114,9 @@ export interface CognitionRunOutcome {
   deferredUntil?: number;
   /** Progress already committed; yield without advancing semantic time. */
   continuation?: boolean;
+  /** A normal maintenance stop left the batch open. The writer still has to
+   * prove that this attempt actually settled more of its assigned frontier. */
+  unfinishedMaintenance?: true;
   /** Backend enforced a tool cap, including tool-level Codex refusals. */
   toolLimitReached?: boolean;
   /**
@@ -149,12 +153,29 @@ function wholeDocument(item: ToolResult) {
   return range?.truncated === true ? undefined : item;
 }
 
+// A batched knowledge_reference uses a structured envelope even when one
+// lookup failed. Deferred references are pagination, not failed lookups.
+const referenceBatch = z.object({ items: z.array(z.object({ ok: z.boolean() })) });
+
+function hasBatchError(result: ToolResult): boolean {
+  if (result.kind === "structured" && result.resultType === "knowledge_reference")
+    return referenceBatch.safeParse(result.data).data?.items.some((item) => !item.ok) ?? false;
+  return (
+    (result.kind === "document.batch" ||
+      result.kind === "search.batch" ||
+      result.kind === "annotate.batch") &&
+    result.items.some((item) => item.kind === "error")
+  );
+}
+
 /**
  * What a preflight decided before any model turn. `{ deferUntil }` holds the
  * run, without spending an attempt, until that time.
  */
 export type CognitionPreflightVerdict =
   "complete" | "continue" | "defer" | "yield" | { deferUntil: number };
+
+type RunValidation = null | string | { kind: "unfinished-maintenance"; message: string };
 
 export interface CognitionRunDriverDeps {
   /**
@@ -194,7 +215,7 @@ export interface CognitionRunDriverDeps {
   validateRun?: (
     run: ClaimedCognitionRun,
     context: CognitionRunExecutionContext,
-  ) => string | null | Promise<string | null>;
+  ) => RunValidation | Promise<RunValidation>;
   clock?: Clock;
 }
 
@@ -421,11 +442,7 @@ export class CognitionRunDriver {
           const requested = requestedDocs.get(event.payload.toolCallId);
           requestedDocs.delete(event.payload.toolCallId);
           const result = event.payload.result;
-          if (
-            (result.kind === "document.batch" || result.kind === "search.batch") &&
-            result.items.some((item) => item.kind === "error")
-          )
-            batchError = true;
+          batchError ||= hasBatchError(result);
           if (requested && result.kind === "document.batch")
             result.items.forEach((item, index) => {
               const id = (requested[index] as { documentId?: unknown } | null)?.documentId;
@@ -506,6 +523,8 @@ export class CognitionRunDriver {
     });
 
     let ok = true;
+    let normalStop = false;
+    let unfinishedMaintenance = false;
     let errorMessage: string | undefined;
     let failure: AgentTerminalFailure | undefined;
     let context: AgentContextAssessment | undefined;
@@ -519,6 +538,7 @@ export class CognitionRunDriver {
       });
       const terminal = await completion;
       context = terminal.context;
+      normalStop = terminal.stopReason === "end_turn";
       const turn = classifyAgentTurn(terminal);
       if (turn.status === "failed") {
         ok = false;
@@ -591,15 +611,24 @@ export class CognitionRunDriver {
     }
     if (ok && this.deps.validateRun) {
       try {
-        const validationError = await this.deps.validateRun(run, {
+        const clean = toolErrors === 0 && !batchError && !handedOff && outstandingTools.size === 0;
+        const verdict = await this.deps.validateRun(run, {
           modelId: backend.model,
-          ...(toolErrors === 0 && !batchError && !handedOff && outstandingTools.size === 0
-            ? { wholeReads }
-            : {}),
+          ...(clean ? { wholeReads } : {}),
         });
-        if (validationError !== null) {
+        if (verdict !== null) {
           ok = false;
-          errorMessage = validationError;
+          errorMessage = typeof verdict === "string" ? verdict : verdict.message;
+          // A clean early stop can yield work. Never trust the model's
+          // progress report or promote a failed or canceled turn.
+          unfinishedMaintenance =
+            typeof verdict !== "string" &&
+            verdict.kind === "unfinished-maintenance" &&
+            run.kind === "synthesis" &&
+            normalStop &&
+            clean &&
+            toolCalls > 0 &&
+            !opts.signal?.aborted;
         }
       } catch (err) {
         ok = false;
@@ -654,6 +683,7 @@ export class CognitionRunDriver {
       ...(failure !== undefined ? { failure } : {}),
       ...(toolLimitReached ? { toolLimitReached: true } : {}),
       ...(contextHandoff ? { contextHandoff } : {}),
+      ...(unfinishedMaintenance ? { unfinishedMaintenance: true } : {}),
       ...(context !== undefined ? { context } : {}),
       modelId: backend.model,
       usage: runUsage,
