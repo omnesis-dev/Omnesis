@@ -269,6 +269,8 @@ export class Approvals extends Model {
         requestId: shown.requestId,
         approve,
         ...(approve && trustSignIn !== undefined ? { trustSignIn } : {}),
+        // The page said that its collector joins as well.
+        ...(approve && shown.companion ? { companion: true } : {}),
       },
     };
     await this.#decide("devices", `device:${shown.requestId}`, () =>

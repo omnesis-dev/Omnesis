@@ -116,13 +116,21 @@ export function CloudPairingRequest({
         await approve({
           requestId: request.requestId,
           ...(trustSignIn === undefined ? {} : { trustSignIn }),
+          ...(request.companion ? { companion: true } : {}),
         });
       else
         await decideCloudPairing(
           request.requestId,
           accept,
           trustSignIn,
-          ...(accept && stepUpRequired ? [{ stepUpAnnounced: true }] : []),
+          ...(accept && (stepUpRequired || request.companion)
+            ? [
+                {
+                  ...(stepUpRequired ? { stepUpAnnounced: true } : {}),
+                  ...(request.companion ? { companion: true } : {}),
+                },
+              ]
+            : []),
         );
       if (!accept) onDenied(request);
       await onDecision();

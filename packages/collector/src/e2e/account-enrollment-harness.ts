@@ -1172,13 +1172,20 @@ export class EnrollmentGateway {
     return (await this.json<{ items: never[] }>("/admin/cloud-pairing/requests")).items;
   }
 
-  async decide(requestId: string, approve: boolean, trustSignIn?: boolean): Promise<void> {
+  /** `companion`: the approver showed that the request's collector joins as well. */
+  async decide(
+    requestId: string,
+    approve: boolean,
+    trustSignIn?: boolean,
+    companion = false,
+  ): Promise<void> {
     await this.json("/admin/cloud-pairing/decision", {
       method: "POST",
       body: JSON.stringify({
         requestId,
         approve,
         ...(trustSignIn === undefined ? {} : { trustSignIn }),
+        ...(companion ? { companion: true } : {}),
       }),
     });
   }

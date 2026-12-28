@@ -623,7 +623,7 @@ describe("a computer that brings its collector", () => {
     const companion = { kind: "collector", name: "Fictional computer" };
     expect(f.requests.list()).toMatchObject([{ kind: "cli", companion }]);
     expect(f.requests.approvalView(c.app.value.requestId)).toMatchObject({ companion });
-    await f.requests.decide(c.app.value.requestId, true);
+    await f.requests.decide(c.app.value.requestId, true, { companion: true });
     expect(f.requests.poll(c.app.value.requestId, c.app.value.secret)).toMatchObject({
       status: "approved",
       pairingCode: "code-for-cli",
@@ -637,6 +637,57 @@ describe("a computer that brings its collector", () => {
         enrollment: { method: "approved", devicePublicKey: c.publicKey },
       },
     ]);
+  });
+
+  test("lets in the app alone when whoever approved was not told about the collector", async () => {
+    const f = owned();
+    const c = computer(f.requests.issueChallenge().challenge);
+    await f.requests.start(c.request);
+    await f.requests.decide(c.app.value.requestId, true);
+    const answer = f.requests.poll(c.app.value.requestId, c.app.value.secret);
+    expect(answer).toMatchObject({ status: "approved", pairingCode: "code-for-cli" });
+    expect(answer).not.toHaveProperty("companionPairingCode");
+    expect(f.createPairing).toHaveBeenCalledTimes(1);
+  });
+
+  test("gets no code at all when it is declined", async () => {
+    const f = owned();
+    const c = computer(f.requests.issueChallenge().challenge);
+    await f.requests.start(c.request);
+    await f.requests.decide(c.app.value.requestId, false, { companion: true });
+    const answer = f.requests.poll(c.app.value.requestId, c.app.value.secret);
+    expect(answer.status).toBe("denied");
+    expect(answer).not.toHaveProperty("companionPairingCode");
+    expect(f.createPairing).not.toHaveBeenCalled();
+  });
+
+  test("waits again, with no code shown, when only the first of the two could be made", async () => {
+    const f = owned();
+    const c = computer(f.requests.issueChallenge().challenge);
+    await f.requests.start(c.request);
+    const make = f.createPairing.getMockImplementation()!;
+    f.createPairing.mockImplementationOnce(make).mockRejectedValueOnce(new Error("disk full"));
+    const { requestId, secret } = c.app.value;
+    await expect(f.requests.decide(requestId, true, { companion: true })).rejects.toThrow();
+    expect(f.requests.poll(requestId, secret)).toMatchObject({ status: "pending" });
+    expect(f.requests.poll(requestId, secret)).not.toHaveProperty("pairingCode");
+    await f.requests.decide(requestId, true, { companion: true });
+    expect(f.requests.poll(requestId, secret)).toMatchObject({
+      status: "approved",
+      companionPairingCode: "code-for-collector",
+    });
+  });
+
+  test("cannot be added to a request that already waits", async () => {
+    const f = owned();
+    const c = computer(f.requests.issueChallenge().challenge);
+    await f.requests.start({ ...c.request, companion: undefined });
+    await f.requests.start(c.request);
+    expect(f.requests.list()[0]).not.toHaveProperty("companion");
+    await f.requests.decide(c.app.value.requestId, true, { companion: true });
+    expect(f.requests.poll(c.app.value.requestId, c.app.value.secret)).not.toHaveProperty(
+      "companionPairingCode",
+    );
   });
 
   test("never joins without a person, even with a sign-in the gateway trusts", async () => {

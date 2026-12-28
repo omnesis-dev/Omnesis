@@ -148,6 +148,8 @@ export const passkeyApprovalSchema = z
     requestId: z.string().uuid(),
     proof: gatewayPasskeySignInProofSchema,
     trustSignIn: z.boolean().optional(),
+    /** The page told the owner that the request's collector joins as well. */
+    companion: z.boolean().optional(),
     /** The requesting browser's own signature, required for a portal's request. */
     deviceSignature: deviceSignatureSchema.optional(),
   })
@@ -196,6 +198,8 @@ interface Pending {
   devicePublicKey?: string;
   /** The computer's collector, which joins or is refused with it. */
   companion?: { name: string; devicePublicKey: string };
+  /** Whoever approved was told about the collector. */
+  companionApproved?: boolean;
   companionPairingCode?: string;
   signIn?: VerifiedSignIn;
   /** Decided once the request is held: approving may also pin `signIn`. */
@@ -369,6 +373,7 @@ export class GooglePairingRequests {
       throw new RelayError(403, "Passkey approval refused");
     await this.decide(row.requestId, true, {
       ...(value.trustSignIn === undefined ? {} : { trustSignIn: value.trustSignIn }),
+      companion: value.companion === true,
     });
   }
 
@@ -631,9 +636,10 @@ export class GooglePairingRequests {
             : {}),
         });
       const result = await create(row.kind, row.name, row.devicePublicKey);
-      const companion = row.companion
-        ? await create("collector", row.companion.name, row.companion.devicePublicKey)
-        : undefined;
+      const companion =
+        row.companion && row.companionApproved
+          ? await create("collector", row.companion.name, row.companion.devicePublicKey)
+          : undefined;
       if (row.expiresAt <= Date.now() || this.requests.get(row.requestId) !== row)
         throw new RelayError(404, "Pairing request expired");
       row.pairingCode = result.pairingCode;
@@ -733,10 +739,14 @@ export class GooglePairingRequests {
       });
   }
 
+  /**
+   * Answers a held request. `companion` says that the owner was told about the request's collector;
+   * an approval without it lets in the app alone, and the collector signs in by itself.
+   */
   async decide(
     requestId: string,
     approve: boolean,
-    choices: { trustSignIn?: boolean } = {},
+    choices: { trustSignIn?: boolean; companion?: boolean } = {},
   ): Promise<void> {
     this.prune();
     const row = this.requests.get(requestId);
@@ -753,6 +763,7 @@ export class GooglePairingRequests {
       return;
     }
     row.approvedByPerson = true;
+    row.companionApproved = choices.companion === true;
     row.decision = this.approve(row).then(async () => {
       // Where the sign-in was made comes from the proof the gateway checked, never from the
       // kind of device the request says it is.

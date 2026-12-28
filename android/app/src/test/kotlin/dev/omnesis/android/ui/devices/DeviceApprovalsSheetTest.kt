@@ -170,7 +170,7 @@ class DeviceApprovalsSheetTest {
         val signIns = object : GatewayPairingApproving {
             var reads = 0
             override suspend fun pairingApprovalRequests(): List<GatewayPairingApprovalRequest> { reads++; return listOf(row) }
-            override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean) = Unit
+            override suspend fun decidePairingApproval(requestId: String, approve: Boolean, trustSignIn: Boolean, companion: Boolean) = Unit
         }
         val joins = TailscaleJoinRequestsViewModel {
             object : TailscaleJoinApproving {

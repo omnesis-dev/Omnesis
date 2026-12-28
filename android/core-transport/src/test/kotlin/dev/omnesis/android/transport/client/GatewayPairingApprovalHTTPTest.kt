@@ -55,15 +55,17 @@ class GatewayPairingApprovalHTTPTest {
     @Test fun `trustSignIn is sent only when chosen and request rows decode the sign-in`() {
         withClient(
             MockResponse().setBody("""{"items":[{"requestId":"r","kind":"android","name":"Test phone","status":"pending","verificationCode":"465 774","expiresAt":1,"signIn":"passkey","canTrustSignIn":true,"companion":{"kind":"collector","name":"Test phone"}}]}"""),
-            MockResponse().setBody("""{"ok":true}"""), MockResponse().setBody("""{"ok":true}"""),
+            MockResponse().setBody("""{"ok":true}"""), MockResponse().setBody("""{"ok":true}"""), MockResponse().setBody("""{"ok":true}"""),
         ) { client, server ->
             val row = client.pairingApprovalRequests().single()
             assertTrue(row.canTrustSignIn); assertEquals("passkey", row.signIn); assertEquals("collector", row.companion?.kind)
             client.decidePairingApproval("r", true, trustSignIn = true)
             client.decidePairingApproval("r", true)
+            client.decidePairingApproval("r", true, companion = true)
             server.takeRequest()
             assertEquals("""{"requestId":"r","approve":true,"trustSignIn":true}""", server.takeRequest().body.readUtf8())
             assertEquals("""{"requestId":"r","approve":true}""", server.takeRequest().body.readUtf8())
+            assertEquals("""{"requestId":"r","approve":true,"companion":true}""", server.takeRequest().body.readUtf8())
         }
     }
 

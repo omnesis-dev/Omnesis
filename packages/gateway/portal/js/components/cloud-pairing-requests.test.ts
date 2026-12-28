@@ -429,7 +429,11 @@ test("a computer that brings its collector says so before the code", async () =>
   await show({ ...request, companion: { kind: "collector", name: "Fictional laptop" } });
   const words = "Approving also lets it collect sources from that computer.";
   expect(norm(host.textContent)).toContain(words);
-  await show();
+  await act(async () => button("Yes, approve").click());
+  expect(api.decideCloudPairing).toHaveBeenLastCalledWith(request.requestId, true, undefined, {
+    companion: true,
+  });
+  await show({ ...request, requestId: "00000000-0000-4000-8000-000000000007" });
   expect(norm(host.textContent)).not.toContain(words);
 });
 
