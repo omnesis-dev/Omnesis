@@ -12,6 +12,7 @@ import {
   DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
 } from "../storage/run-queue.js";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
+import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { lowWorthOrganizationSources } from "./organization-worth.js";
 import { createKnowledgeDecisionTable } from "./decision-storage.js";
 import { createKnowledgeTables, saveKnowledgeNode } from "./storage.js";
@@ -20,6 +21,7 @@ import { KnowledgeService } from "./service.js";
 import { KnowledgeUpkeep } from "./engine-upkeep.js";
 import { KnowledgeIntake } from "./engine-intake.js";
 import { KnowledgeOrganization } from "./engine-organization.js";
+import { markReplyProfileChange, pendingReplyProfile } from "./reply-profile-change.js";
 import { newSubjectCohortTally } from "./organization-cohorts.js";
 import { directKnowledgeGate } from "./writer.js";
 import type { KnowledgeSelectionReads } from "./selection-reads.js";
@@ -67,6 +69,7 @@ beforeEach(() => {
     knowledgeArcs: vi.fn(() => Promise.resolve([])),
     knowledgeDiscoveryBacklog: vi.fn(() => Promise.resolve([])),
     knowledgePrepareCues: vi.fn(async () => []),
+    knowledgeReplyProfileReview: vi.fn(),
     knowledgeSupersededRoutes: vi.fn(async () => ({ keys: [], after: null })),
     knowledgeRoutePage: vi.fn(async () => null),
     knowledgeMatchChanges: vi.fn(async () => ({ matches: [], replyTicket: null })),
@@ -132,6 +135,7 @@ it("reviews only the nodes the selection port returns", async () => {
 
 it("admits organization work from the selection port", async () => {
   await new KnowledgeUpkeep(deps, () => "kw").organization();
+  expect(reads.knowledgeReplyProfileReview).not.toHaveBeenCalled();
   expect(reads.knowledgeOrganizationAdmissions).toHaveBeenCalledWith({
     now,
     limit: cfg.maxReviewsPerTick,
@@ -139,6 +143,30 @@ it("admits organization work from the selection port", async () => {
     initialDelayMs: cfg.soonDelayMs,
     excludedSources: settings.excludedSources,
   });
+});
+
+it("leaves a changed profile pending if the owner excludes sources during selection", async () => {
+  db.prepare(
+    `INSERT INTO knowledge_discovery_coverage(subject_id,input_revision,phase,policy_version,status,reviewed_at)
+      VALUES('reply','current','organization',?,'gated',?)`,
+  ).run(KNOWLEDGE_DISCOVERY_POLICY, now);
+  markReplyProfileChange(
+    db,
+    "letters",
+    undefined,
+    { documentType: "letter", messageIdPath: "extra.key", inReplyToPath: "extra.reply" },
+    now,
+  );
+  const change = pendingReplyProfile(db)!;
+  const apply = vi.spyOn(deps.writeGate, "knowledge.reconsiderReplyProfile");
+  reads.knowledgeReplyProfileReview.mockImplementationOnce(async () => {
+    deps.getSettings = () => ({ ...settings, excludedSources: ["letters"] });
+    return { change, generation: decisionPayloadErasureGeneration(db), replies: [] };
+  });
+  await new KnowledgeUpkeep(deps, () => "kw").organization();
+  expect(reads.knowledgeReplyProfileReview).toHaveBeenCalledWith(change, []);
+  expect(apply).not.toHaveBeenCalled();
+  expect(pendingReplyProfile(db)).toEqual(change);
 });
 
 it("asks the selection port for a cohort, passing over keys as plain lists", async () => {

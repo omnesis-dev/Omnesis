@@ -6,20 +6,28 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { rmSync } from "node:fs";
 import { expect, it, onTestFinished } from "vitest";
+import { createLogger } from "@omnesis/core";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { labFeatureEnabled } from "../../lab/store.js";
 import { upsertSourceDocumentProfiles } from "../../data/repositories/SourceDocumentProfileRepository.js";
+import { resolveBrainSettings } from "../config.js";
+import { cognitionSpendDay, recordCognitionSpend } from "../storage/spend.js";
 import { knowledgeCueTicket, prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { KNOWLEDGE_DISCOVERY_POLICY, recordKnowledgeCoverage } from "./discovery.js";
+import { KnowledgeUpkeep } from "./engine-upkeep.js";
 import { gateOrganizationSources } from "./organization-cohorts.js";
 import { relatedOriginals } from "./related-originals.js";
 import { replyTicketsCurrent } from "./reply-links.js";
+import { pendingReplyProfile } from "./reply-profile-change.js";
+import { reconsiderReplyProfile, selectReplyProfileReview } from "./reply-profile-review.js";
 import { directKnowledgeSelectionReads } from "./selection-reads.js";
+import { KnowledgeService } from "./service.js";
 import { queryPlan, recordStatements } from "./test-utils.js";
 import { discoveryGateCurrent } from "./work.js";
 import { matchWorldChanges } from "./world-routing.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
 import { saveKnowledgeNode } from "./storage.js";
+import { directKnowledgeGate } from "./writer.js";
 import type Database from "better-sqlite3";
 
 function fixture() {
@@ -29,12 +37,13 @@ function fixture() {
     db.close();
     rmSync(file, { force: true });
   });
-  function publish() {
+  function publish(outputRevision = 0, inReplyToPath = "extra.parent") {
     upsertSourceDocumentProfiles(
       db,
       [
         {
           sourceType: "postbox",
+          outputRevision,
           profile: {
             documentTypes: ["email"],
             personRoles: [],
@@ -42,7 +51,7 @@ function fixture() {
             messageReply: {
               documentType: "email",
               messageIdPath: "extra.stamp",
-              inReplyToPath: "extra.parent",
+              inReplyToPath,
               draftPath: "extra.pending",
             },
           },
@@ -178,6 +187,181 @@ function ask(db: Database.Database) {
     1,
   );
 }
+
+function gatedAndIndexed(gateFirst = false) {
+  const scene = fixture();
+  const { db } = scene;
+  const gate = (subjectId: string) =>
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId,
+        inputRevision: readKnowledgeSourceRevision(db, subjectId)!,
+        phase: "organization",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "gated",
+        reconsiderAt: 9000,
+      },
+      gateFirst ? 0 : 10,
+    );
+  if (gateFirst) gate("ack");
+  ask(db);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  if (!gateFirst) gate("ack");
+  const due = () =>
+    db
+      .prepare("SELECT reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='ack'")
+      .pluck()
+      .get();
+  expect(prepareKnowledgeCues(db)).toEqual([]);
+  expect(due()).toBe(9000);
+  return { ...scene, due, gate };
+}
+
+it.each([true, false])(
+  "admits the older reply once when the profile arrives last, respecting the budget (gate first %s)",
+  async (gateFirst) => {
+    const { db, publish, due } = gatedAndIndexed(gateFirst);
+    const now = 20;
+    const log = createLogger("test:profile-activation");
+    let settings = resolveBrainSettings({ budget: { dailyRuns: 1 } });
+    const base = {
+      db,
+      writeGate: directKnowledgeGate(db),
+      clock: () => now,
+      getSettings: () => settings,
+      log,
+    };
+    const upkeep = new KnowledgeUpkeep(
+      {
+        ...base,
+        service: new KnowledgeService({ ...base, tasksEnabled: () => false }),
+        decisions: { getDecision: () => null, log, recordSpend: () => Promise.resolve() },
+        selectionReads: directKnowledgeSelectionReads(db),
+      },
+      () => "review",
+    );
+    recordCognitionSpend(db, cognitionSpendDay(now), "synthesis", "fixture", {
+      promptTokens: 1,
+      completionTokens: 1,
+    });
+    publish(2);
+    const first = pendingReplyProfile(db);
+    expect(first?.through).toBe(gateFirst ? 0 : 10);
+    await upkeep.organization();
+    expect(pendingReplyProfile(db)).toEqual(first);
+    expect(due()).toBe(9000);
+    settings = resolveBrainSettings();
+    await upkeep.organization();
+    expect(pendingReplyProfile(db)).toBeUndefined();
+    const work = () =>
+      db.prepare("SELECT subject_id,generation FROM knowledge_work WHERE reason='review'").all();
+    expect(work()).toEqual([{ subject_id: "ack", generation: 1 }]);
+    expect(due()).toBe(now + settings.knowledge.maxReviewIntervalMs);
+
+    // A reconnect, a new output revision with the same grammar and a
+    // downgrade rejected by the registry cannot wake the reply again.
+    publish(2);
+    publish(3);
+    publish(2, "extra.obsolete");
+    expect(pendingReplyProfile(db)).toBeUndefined();
+    await upkeep.organization();
+    expect(work()).toEqual([{ subject_id: "ack", generation: 1 }]);
+  },
+);
+
+it("fences a profile replacement and restoration at the same version and timestamp", () => {
+  const { db, publish, due } = gatedAndIndexed();
+  publish(2);
+  const before = selectReplyProfileReview(db, pendingReplyProfile(db)!, []);
+  expect(before.replies).toMatchObject([{ id: "ack", parent: "seed", node: "plot" }]);
+  publish(2, "extra.previous");
+  publish(2);
+  reconsiderReplyProfile(db, before, []);
+  expect(due()).toBe(9000);
+  const current = selectReplyProfileReview(db, pendingReplyProfile(db)!, []);
+  reconsiderReplyProfile(db, current, []);
+  expect(due()).toBe(0);
+  expect(pendingReplyProfile(db)).toBeUndefined();
+});
+
+it.each(["excluded", "removed", "deleted", "duplicate", "admitted", "retired"])(
+  "drops a stale reply activation on the writer after %s",
+  (mode) => {
+    const { db, publish, add, due } = gatedAndIndexed();
+    publish();
+    const change = pendingReplyProfile(db)!;
+    expect(selectReplyProfileReview(db, change, ["postbox"]).replies).toEqual([]);
+    expect(selectReplyProfileReview(db, change, ["postbox:first"]).replies).toEqual([]);
+    const snapshot = selectReplyProfileReview(db, change, []);
+    expect(snapshot.replies).toHaveLength(1);
+    if (mode === "removed")
+      db.exec("INSERT INTO removed_sources(id,removed_at) VALUES('postbox:first',30)");
+    if (mode === "deleted")
+      db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='seed'");
+    if (mode === "duplicate") add("other", "Request");
+    if (mode === "admitted")
+      db.exec("UPDATE knowledge_discovery_coverage SET reconsider_at=5000 WHERE subject_id='ack'");
+    if (mode === "retired")
+      db.exec("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='plot'");
+    reconsiderReplyProfile(db, snapshot, mode === "excluded" ? ["postbox:first"] : []);
+    expect(due()).toBe(mode === "admitted" ? 5000 : 9000);
+    expect(pendingReplyProfile(db)).toBeUndefined();
+  },
+);
+
+it("accelerates at most two replies and never revisits a decision made after publication", () => {
+  const { db, publish, add, gate } = gatedAndIndexed();
+  for (const id of ["reply-a", "reply-b"]) {
+    add(id, id, "Request");
+    gate(id);
+  }
+  publish();
+  add("reply-c", "third", "Request");
+  gate("reply-c");
+  db.exec("UPDATE knowledge_discovery_coverage SET reviewed_at=11 WHERE subject_id='reply-c'");
+  const result = selectReplyProfileReview(db, pendingReplyProfile(db)!, []);
+  expect(result.replies.map((r) => r.id)).toEqual(["reply-b", "reply-a"]);
+  reconsiderReplyProfile(db, result, []);
+  expect(pendingReplyProfile(db)).toBeUndefined();
+  expect(
+    db
+      .prepare(
+        "SELECT subject_id FROM knowledge_discovery_coverage WHERE reconsider_at=0 ORDER BY subject_id",
+      )
+      .pluck()
+      .all(),
+  ).toEqual(["reply-a", "reply-b"]);
+});
+
+it("bounds the late profile lookup before unrelated sources are filtered", () => {
+  const { db, publish, add, gate, due } = gatedAndIndexed();
+  for (let i = 0; i < 160; i++) {
+    const key = "outside-" + i;
+    add(key, key, undefined, {}, "unrelated:first");
+    gate(key);
+  }
+  const { statements, stop } = recordStatements(db);
+  publish();
+  const change = pendingReplyProfile(db)!;
+  const result = selectReplyProfileReview(db, change, []);
+  expect(result.replies).toEqual([]);
+  reconsiderReplyProfile(db, result, []);
+  stop();
+  expect(pendingReplyProfile(db)).toBeUndefined();
+  expect(due()).toBe(9000);
+  const reads = [...statements].filter(([sql]) =>
+    sql.includes("INDEXED BY knowledge_coverage_organization"),
+  );
+  expect(reads).toHaveLength(2);
+  for (const [sql, params] of reads) {
+    const steps = queryPlan(db, sql, params);
+    expect(steps).toContainEqual(expect.stringMatching(/SEARCH .*knowledge_coverage_organization/));
+    expect(steps.some((s) => /SCAN (knowledge_discovery_coverage|d)\b|TEMP B-TREE/.test(s))).toBe(
+      false,
+    );
+  }
+});
 
 it.each(["profile", "seed", "ack"])(
   "keeps a negative discovery and cohort decision open when a newly visible parent changes the route (%s)",

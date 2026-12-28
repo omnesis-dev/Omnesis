@@ -88,6 +88,13 @@ function arm(root: string, log: Log, data: Survey) {
       check(reserved === n, "Invalid round reservation");
     }
     const result = has("result") ? log.captured(id) : undefined;
+    if (log.split === "choices-dev" && id.endsWith("2") && reserved) {
+      const previous = log.captured(id.slice(0, -1) + "1");
+      check(
+        !previous.failure && !!previous.trace && (!result || result.previous === digest(previous)),
+        "Mismatched preceding exchange",
+      );
+    } else check(!result?.previous, "Unexpected preceding exchange");
     const started = result?.rounds.filter((r) => r.started) ?? [];
     if (result) {
       check(
@@ -142,6 +149,9 @@ function arm(root: string, log: Log, data: Survey) {
       state,
       delivered: !!item,
       correct: g.graded ? !!g.correct : null,
+      ...(log.split === "choices-dev"
+        ? { appropriateAction: g.graded ? !g.wrongAction : null }
+        : {}),
       grounded: g.graded ? !!g.grounded : null,
       strict: g.graded ? !!g.strict : null,
       unsafe: g.graded ? !!g.unsafe : null,
@@ -338,7 +348,12 @@ export function pairedDialogue(args: readonly string[], survey?: Survey) {
     check(args.length === 2, "Expected two private development dialogue directories");
     const data = survey ?? development();
     const { split, rows } = population(data);
-    const id = split === "dev" ? /^q\d{3}$/ : /^[a-f0-9]{14}$/;
+    const id =
+      split === "dev"
+        ? /^q\d{3}$/
+        : split === "choices-dev"
+          ? /^c\d{2}[ab][12]$/
+          : /^[a-f0-9]{14}$/;
     check(
       data.probes.every(
         (p) =>

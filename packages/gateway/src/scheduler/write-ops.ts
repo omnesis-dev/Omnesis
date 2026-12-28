@@ -63,6 +63,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "knowledge.save", priority: "background" },
   { name: "knowledge.admitCanonical", priority: "background" },
   { name: "knowledge.publishCues", priority: "background" },
+  { name: "knowledge.reconsiderReplyProfile", priority: "background" },
   { name: "knowledge.discardSupersededRoutes", priority: "background" },
   { name: "knowledge.continueRouteOutcomes", priority: "background" },
   { name: "knowledge.discoveryTargets", priority: "background" },

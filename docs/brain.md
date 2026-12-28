@@ -424,7 +424,12 @@ the sources its run was offered, and each is then retried alone.
 
 A synthesis run asks `knowledge_next_frontier` for work. The engine checks input
 versions, runs relevance gates, and offers the next breadth-first frontier.
-The agent writes through validated tools; the engine records changed,
+A complete source read still needs a review decision. When space remains
+after the evidence and any source comparisons, the frontier names a
+`nextAction` for the current work. The hint cannot settle a source or
+change a permission. The agent handles the offers before asking again.
+A revision conflict calls for a fresh offer. Only `done=true` signals completion.
+The agent writes through validated tools. The engine records changed,
 unchanged, skipped or deferred outcomes. Only material changes expand repair
 into dependents. Concurrent edits invalidate an obsolete proposal rather than
 letting it overwrite a newer revision. Interrupted work remains durable.
@@ -595,6 +600,16 @@ At most two previously gated replies per page can become due. The writer
 rechecks the ticket, page revision, both originals, connection, prior review
 and deadline. The only change is to the deadline. These limits mean older
 and crowded conversations can still be missed.
+
+A collector can declare how to identify replies after both messages have
+already been indexed. A changed declaration leaves one checkpoint per
+source type. The next organization passes consume at most one such
+checkpoint per tick, within budget. Each looks at the latest 128 screened
+records across sources as of the change, probes at most eight matching
+threads, and can advance at most two reviews. The writer checks the
+declaration, current source revisions and page claim again. Earlier records
+outside that window keep their usual review dates. Unchanged declarations
+on reconnect do not repeat the check.
 
 An open question with a reference code can also match a code-free reply
 by its subject and language suggesting a response. In that case the model can

@@ -1566,6 +1566,7 @@ describe("Brain run prompts", () => {
     });
     expect(prompt).toContain("knowledge_next_frontier({})");
     expect(prompt).toContain("never pass batchId");
+    expect(prompt).toContain("Process the offered work before the next call");
     expect(prompt).toContain("Completion has two distinct branches");
     expect(prompt).toContain("knowledge_save records the reviewed claim outcomes");
     expect(prompt).toContain("Never call knowledge_discovery_complete for a synthesis node");

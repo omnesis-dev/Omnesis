@@ -1,0 +1,296 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { existsSync, mkdirSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
+import { z } from "zod";
+import { withModel } from "../dialogue-bridge.mjs";
+import { jsonReply, MODEL, type RunModel, type Guard } from "../dialogue-protocol.mjs";
+import { readPrivate, write } from "../dialogue-run.mjs";
+import { hash, readOpen, usage, type Episode } from "./records.mjs";
+import { markCheckpoint, reviewPackets } from "./rubric.mjs";
+import { activePages, activeTasks, checkpoints, passages } from "./projection.mjs";
+
+const receipt = z.strictObject({
+  key: z.string(),
+  answer: z.unknown(),
+  usage,
+  ms: z.number().int().nonnegative(),
+  hash: z.string(),
+});
+type Plan = ReturnType<typeof auditPlan>;
+
+export function auditPlan(root: string, episodes: readonly Episode[], facts: unknown) {
+  const result = readOpen(root, episodes);
+  const tests = checkpoints(episodes, facts);
+  const binding = hash([result, facts, MODEL]);
+  const items = result.steps.map((step, i) => {
+    const cut = tests[i]!;
+    const entries = passages(step, cut);
+    const { coverage, support } = reviewPackets(cut, entries);
+    return { cut, entries, coverage, support };
+  });
+  const tasks = items
+    .flatMap(({ coverage, support }, i) => [
+      { id: "meaning-" + i, job: coverage },
+      ...support.jobs.map((job, j) => ({ id: "support-" + i + "-" + j, job })),
+    ])
+    .filter(({ job }) => !job.skip)
+    .map(({ id, job }) => ({
+      id,
+      job,
+      key: hash([binding, id, job.prompt, job.input, job.schema]),
+    }));
+  if (tasks.some((t) => Buffer.byteLength(t.job.input) > 180_000))
+    throw Error("Review would exceed packet limit");
+  return { root: root + "-review", binding, items, tasks, result };
+}
+
+function verifyDirectory(root: string) {
+  const stat = lstatSync(root);
+  if (
+    !stat.isDirectory() ||
+    stat.mode & 0o077 ||
+    stat.uid !== process.getuid?.() ||
+    realpathSync(root) !== root
+  )
+    throw Error("Expected a private review directory");
+}
+
+function existing(plan: Plan) {
+  verifyDirectory(plan.root);
+  const names = new Set(readdirSync(plan.root));
+  const consume = (id: string) => {
+    if (!names.delete(id)) throw Error("Missing review receipt");
+    return readPrivate(join(plan.root, id));
+  };
+  if (consume("manifest") !== hash([plan.binding, plan.tasks.map((t) => t.key)]))
+    throw Error("Changed review inputs");
+  const answers = new Map<string, z.infer<typeof receipt>>();
+  for (const t of plan.tasks) {
+    if (!names.has(t.id + ".start")) continue;
+    if (consume(t.id + ".start") !== t.key) throw Error("Invalid review reservation");
+    const saved = receipt.parse(consume(t.id + ".result"));
+    const { hash: checksum, ...body } = saved;
+    if (saved.key !== t.key || hash(body) !== checksum) throw Error("Invalid review result");
+    t.job.parse(saved.answer);
+    answers.set(t.id, saved);
+  }
+  if (names.size) throw Error("Unexpected review artifacts");
+  return answers;
+}
+
+// Before a paid request, recheck both the capture and previous receipts.
+// An interrupted reservation is terminal. Only untouched tasks may start.
+export async function submitReview(
+  load: () => Plan,
+  run: RunModel,
+  guard: Guard,
+  stop: AbortSignal,
+) {
+  const plan = load();
+  if (plan.result.mode !== "live") throw Error("The pilot is never graded with a live model");
+  if (!existsSync(plan.root)) {
+    mkdirSync(plan.root, { mode: 0o700 });
+    write(join(plan.root, "manifest"), hash([plan.binding, plan.tasks.map((t) => t.key)]));
+  }
+  const pending = existing(plan);
+  const check = () => {
+    const fresh = load();
+    if (fresh.root !== plan.root || fresh.binding !== plan.binding) throw Error("Changed capture");
+  };
+  for (const t of plan.tasks) {
+    if (pending.has(t.id)) continue;
+    stop.throwIfAborted();
+    const signal = AbortSignal.any([stop, AbortSignal.timeout(180_000)]);
+    const exit = await guard(signal);
+    if (exit !== 0) throw Error("Review guard stopped the batch");
+    check();
+    const previous = existing(plan);
+    if (previous.size !== pending.size || previous.has(t.id)) throw Error("Changed review journal");
+    signal.throwIfAborted();
+    write(join(plan.root, t.id + ".start"), t.key);
+    const at = performance.now();
+    const reply = await run(t.job.prompt, t.job.input, signal, t.job.schema);
+    signal.throwIfAborted();
+    const answer = jsonReply(reply.text);
+    t.job.parse(answer);
+    check();
+    if (readPrivate(join(plan.root, t.id + ".start")) !== t.key) throw Error("Changed reservation");
+    const row = {
+      key: t.key,
+      answer,
+      usage: usage.parse(reply),
+      ms: Math.round(performance.now() - at),
+    };
+    const item = { ...row, hash: hash(row) };
+    write(join(plan.root, t.id + ".result"), item);
+    pending.set(t.id, item);
+    process.stderr.write(JSON.stringify({ step: t.id, ms: item.ms }) + "\n");
+  }
+}
+
+export function report(plan: Plan) {
+  const rows = existing(plan);
+  if (rows.size !== plan.tasks.length) throw Error("Incomplete review");
+  const steps = plan.items.map(({ cut, entries, support }, i) => {
+    const answers = Object.fromEntries(
+      support.jobs.flatMap((job, j) =>
+        job.parse(rows.get("support-" + i + "-" + j)?.answer).map((r) => [r.passage, r.status]),
+      ),
+    );
+    return markCheckpoint(cut, entries, rows.get("meaning-" + i)?.answer ?? null, answers);
+  });
+  const all = steps.flatMap((s) => s.facts);
+  const evaluate = (facts: typeof all) => ({
+    targets: facts.length,
+    covered: facts.filter((f) => f.status === "covered").length,
+    partial: facts.filter((f) => f.status === "partial").length,
+    missing: facts.filter((f) => f.status === "missing").length,
+    contradicted: facts.filter((f) => f.status === "contradicted").length,
+    located: facts.filter((f) => f.located).length,
+    current: facts.filter((f) => f.current).length,
+    grounded: facts.filter((f) => f.grounded).length,
+    referenced: facts.filter((f) => f.referenced).length,
+    proof: facts.filter((f) => f.proof).length,
+  });
+  const changes = transitions(
+    steps.flatMap((s, i) =>
+      s.facts.map((f, j) => {
+        const cut = plan.items[i]!.cut;
+        const target = cut.facts[j]!;
+        return {
+          id: f.id,
+          proof: f.proof,
+          version: hash([target, target.keys.map((k) => cut.originals.get(k))]),
+        };
+      }),
+    ),
+  );
+  return {
+    format: 1,
+    mode: plan.result.mode,
+    capture: plan.binding,
+    implementation: plan.result.implementation,
+    total: evaluate(all),
+    changes,
+    facets: Object.fromEntries(
+      [...new Set(all.map((f) => f.facet))].map((kind) => [
+        kind,
+        evaluate(all.filter((f) => f.facet === kind)),
+      ]),
+    ),
+    writer: work(plan),
+    judge: spend([...rows.values()]),
+    steps,
+  };
+}
+
+// A changed answer key, source or required placement is a new test.
+// A first pass after an initial miss is acquisition, never recovery.
+export function transitions(rows: { id: string; proof: boolean; version: string }[]) {
+  const last = new Map<string, { version: string; success: boolean; ever: boolean }>();
+  const counts = {
+    initial: 0,
+    initialPassed: 0,
+    retained: 0,
+    lost: 0,
+    acquired: 0,
+    recovered: 0,
+    stillMissing: 0,
+    revised: 0,
+    revisedPassed: 0,
+  };
+  for (const { id, version, proof } of rows) {
+    const before = last.get(id);
+    if (!before) {
+      counts.initial++;
+      if (proof) counts.initialPassed++;
+    } else if (before.version !== version) {
+      counts.revised++;
+      if (proof) counts.revisedPassed++;
+    } else if (before.success) {
+      if (proof) counts.retained++;
+      else counts.lost++;
+    } else if (!proof) counts.stillMissing++;
+    else if (before.ever) counts.recovered++;
+    else counts.acquired++;
+    last.set(id, {
+      version,
+      success: proof,
+      ever: proof || (before?.version === version && before.ever),
+    });
+  }
+  return counts;
+}
+
+function spend(rows: { usage: z.infer<typeof usage>; ms: number }[]) {
+  return {
+    calls: rows.length,
+    ms: rows.reduce((a, b) => a + b.ms, 0),
+    input: rows.reduce((a, b) => a + b.usage.inputTokens, 0),
+    cached: rows.reduce((a, b) => a + b.usage.cachedTokens, 0),
+    output: rows.reduce((a, b) => a + b.usage.outputTokens, 0),
+  };
+}
+
+export function work({ result, tasks }: Pick<Plan, "result" | "tasks">) {
+  return {
+    ...spend(result.turns),
+    reviewsPlanned: tasks.length,
+    steps: result.steps.map((s, i) => {
+      const pages = activePages(s);
+      const active = new Map(s.documents.filter((d) => !d.removed).map((d) => [d.id, d.version]));
+      const coverage = s.coverage.filter(
+        (r) => active.get(String(r.subject_id)) === r.input_revision,
+      );
+      const byPhase = (phase: string) => {
+        const records = coverage.filter((r) => r.phase === phase);
+        return Object.fromEntries(
+          Array.from(new Set(records.map((r) => String(r.status))))
+            .sort()
+            .map((status) => [
+              status,
+              new Set(records.filter((r) => r.status === status).map((r) => r.subject_id)).size,
+            ]),
+        );
+      };
+      const tools = s.runs.flatMap((r) => r.tools);
+      return {
+        at: s.at,
+        runs: s.runs.length,
+        nonCompletions: s.runs.filter((r) => r.status !== "completed").length,
+        calls: result.turns.filter((t) => t.episode === i).length,
+        tools: tools.length,
+        errors: tools.filter((t) => t.result?.kind === "error").length,
+        documents: s.documents.filter((d) => !d.removed).length,
+        pages: pages.length,
+        withdrawn: s.pages.length - pages.length,
+        claims: pages.reduce((n, p) => n + p.claims.length, 0),
+        stale: pages.filter((p) => p.validity !== "current").length,
+        bytes: pages.reduce((n, p) => n + Buffer.byteLength(p.markdown), 0),
+        loops: activeTasks(s).length,
+        observations: s.observations.length,
+        briefs: s.briefs.length,
+        interpretation: byPhase("interpretation"),
+        organization: byPhase("organization"),
+      };
+    }),
+  };
+}
+
+export async function liveReview(load: () => Plan, guard: string) {
+  if (
+    !guard ||
+    !guard.startsWith("/") ||
+    process.env.CI ||
+    process.env.VITEST ||
+    process.env.NODE_ENV === "test"
+  )
+    throw Error("Manual review requires a quota guard");
+  await withModel(guard, async (run, check, signal) => {
+    if (!check) throw Error("Missing review guard");
+    await submitReview(load, run, check, signal);
+  });
+  return report(load());
+}

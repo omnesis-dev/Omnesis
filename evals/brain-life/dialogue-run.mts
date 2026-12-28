@@ -76,6 +76,8 @@ export interface Result {
   gatewayPhase?: string;
   bridgeFailure?: string;
   chatMs?: number;
+  /** On an actual second turn, bind the completed first-turn receipt. */
+  previous?: string;
   trace?: Trace;
   score?: ReturnType<typeof score>;
 }
@@ -125,7 +127,7 @@ export function readPrivate(path: string): unknown {
   }
 }
 
-type DialogueSplit = "dev" | "stream-transfer-dev";
+type DialogueSplit = "dev" | "stream-transfer-dev" | "choices-dev";
 
 // Keep changes to the chat instructions, bridge, survey and citation tools
 // from being silently pooled across batches. This is a compatibility check,
@@ -134,6 +136,13 @@ function captureFingerprint(repo: string, split: DialogueSplit) {
   const files = [
     // Preserve the static lane's historical fingerprint. The dated lane
     // additionally depends on its cutoff, ingestion and selection policy.
+    ...(split === "choices-dev"
+      ? [
+          "evals/brain-life/dialogue-choices.mts",
+          "evals/brain-life/choices.json",
+          "evals/brain-life/gateway.mts",
+        ]
+      : []),
     ...(split === "stream-transfer-dev"
       ? [
           "evals/brain-life/dialogue-dated.mts",

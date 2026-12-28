@@ -10,6 +10,7 @@ import {
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { getKnowledgeNode } from "./storage.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
+import { pendingReplyProfile } from "./reply-profile-change.js";
 import {
   knowledgeReviewSignals,
   decideKnowledgeReview,
@@ -165,6 +166,23 @@ export class KnowledgeUpkeep {
   async organization(): Promise<void> {
     const cfg = this.deps.getSettings().knowledge;
     const now = this.deps.clock();
+    // At most one changed declaration per tick. Existing admission limits,
+    // budget and visibility still govern every accelerated review.
+    const change = pendingReplyProfile(this.deps.db);
+    if (change) {
+      const budget = () =>
+        cognitionBudgetVerdict(this.deps.db, this.deps.getSettings().budget, this.deps.clock());
+      if (budget().exhausted) return;
+      const excluded = [...this.deps.getSettings().excludedSources];
+      const proposal = await knowledgeSelectionReads(this.deps).knowledgeReplyProfileReview(
+        change,
+        excluded,
+      );
+      const live = this.deps.getSettings().excludedSources;
+      if (budget().exhausted) return;
+      if (excluded.length === live.length && excluded.every((s, i) => live[i] === s))
+        await this.deps.writeGate["knowledge.reconsiderReplyProfile"](proposal, excluded);
+    }
     const admissions = await knowledgeSelectionReads(this.deps).knowledgeOrganizationAdmissions({
       now,
       limit: cfg.maxReviewsPerTick,

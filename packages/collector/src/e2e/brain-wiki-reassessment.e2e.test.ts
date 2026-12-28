@@ -267,7 +267,7 @@ function startCanoeBench() {
   });
 }
 
-async function deliverConsent(bench: BrainBench) {
+async function publishReplyProfile(bench: BrainBench) {
   expect(
     await bench.harness.gatewayJson("/admin/source-document-profiles", {
       method: "POST",
@@ -288,6 +288,10 @@ async function deliverConsent(bench: BrainBench) {
       }),
     }),
   ).toMatchObject({ ok: true, count: 1 });
+}
+
+async function deliverConsent(bench: BrainBench, profile: "initial" | "late" = "initial") {
+  if (profile === "initial") await publishReplyProfile(bench);
   const consent = email({
     externalId: "packing-response",
     sourceId: kitAccount,
@@ -392,12 +396,14 @@ describe("page first", () => {
       .object({
         items: z.array(z.object({ source: z.object({ id: z.string() }) })),
         compareSources: z.array(z.array(z.string())),
+        nextAction: z.string(),
         organization: z.object({
           sourceIds: z.array(z.string()),
           subject: z.undefined().optional(),
         }),
       })
       .parse(offer);
+    expect(view.nextAction).toContain("knowledge_discovery_complete");
     expect(view.organization.sourceIds.sort()).toEqual(expected);
     expect(view.items.map((item) => item.source.id).sort()).toEqual(expected);
     expect(view.compareSources.map((ids) => ids.sort())).toEqual([expected]);
@@ -537,42 +543,73 @@ describe("page first", () => {
   }, 360_000);
 });
 
-it("reopens a screened reply when its parent arrives and acquires a page later", async () => {
-  const bench = await startCanoeBench();
-  try {
-    // Simulate a newer slice of a mailbox arriving before the older one.
-    // There is no page or parent to justify reading this isolated ‘Yes’.
-    const ack = await deliverConsent(bench);
-    const coverage = bench.sql.prepare<[string], { status: string }>(
-      "SELECT status FROM knowledge_discovery_coverage WHERE subject_id=? AND phase='organization'",
-    );
-    await expect.poll(() => coverage.get(ack)?.status, { timeout: 60_000 }).toBe("gated");
-    await bench.drainUntilQuiet();
-    expect(pageState(bench)).toBeUndefined();
-    expect(await bench.obs.runsForSource(ack)).toEqual([]);
-    await bench.pushAll([request, rehearsal, checklist]);
-    await expect
-      .poll(() => pageState(bench)?.markdown ?? "", { timeout: 90_000 })
-      .toContain(claspAnswer);
-    await bench.drainUntilQuiet();
-    const first = bench.sql
-      .prepare<[string], { markdown: string }>(
-        "SELECT markdown FROM knowledge_revisions WHERE node_id=? AND revision=1",
-      )
-      .get(page);
-    expect(first?.markdown).toContain("Should the spare clasps");
-    expect(first?.markdown).not.toContain(ack);
-    // The two discovery phases already settled on the first arrival.
-    // Organization admission schedules a review with no new phase to settle.
-    await checkConsentReview(bench, ack, "review");
-    expect(pageState(bench).markdown).toContain("source:" + ack);
-    const attempts = bench.sql
-      .prepare<[string], { n: number }>(
-        "SELECT COUNT(*) AS n FROM knowledge_discovery_targets WHERE source_id=? AND node_id='canoe-freight'",
-      )
-      .get(ack);
-    expect(attempts?.n).toBe(1);
-  } finally {
-    await bench.destroy();
-  }
-}, 300_000);
+it.each(["initial", "late"] as const)(
+  "reopens a screened reply after the parent acquires a page (%s profile)",
+  async (profile) => {
+    const bench = await startCanoeBench();
+    try {
+      // Simulate a newer slice of a mailbox arriving before the older one.
+      // There is no page or parent to justify reading this isolated ‘Yes’.
+      const ack = await deliverConsent(bench, profile);
+      const coverage = bench.sql.prepare<[string], { status: string }>(
+        "SELECT status FROM knowledge_discovery_coverage WHERE subject_id=? AND phase='organization'",
+      );
+      await expect.poll(() => coverage.get(ack)?.status, { timeout: 60_000 }).toBe("gated");
+      await bench.drainUntilQuiet();
+      expect(pageState(bench)).toBeUndefined();
+      expect(await bench.obs.runsForSource(ack)).toEqual([]);
+      await bench.pushAll([request, rehearsal, checklist]);
+      if (profile === "late") {
+        await expect
+          .poll(() => pageState(bench)?.markdown ?? "", { timeout: 90_000 })
+          .toContain("Should the spare clasps");
+        await bench.drainUntilQuiet();
+        await expect
+          .poll(
+            () =>
+              bench.sql.prepare("SELECT 1 FROM knowledge_cue_pending WHERE node_id=?").get(page),
+            { timeout: 60_000 },
+          )
+          .toBeUndefined();
+        expect(coverage.get(ack)?.status).toBe("gated");
+        expect(pageState(bench).markdown).not.toContain(ack);
+        // No new document or page revision follows this declaration.
+        await publishReplyProfile(bench);
+      }
+      await expect
+        .poll(() => pageState(bench)?.markdown ?? "", { timeout: 90_000 })
+        .toContain(claspAnswer);
+      await bench.drainUntilQuiet();
+      const first = bench.sql
+        .prepare<[string], { markdown: string }>(
+          "SELECT markdown FROM knowledge_revisions WHERE node_id=? AND revision=1",
+        )
+        .get(page);
+      expect(first?.markdown).toContain("Should the spare clasps");
+      expect(first?.markdown).not.toContain(ack);
+      // The two discovery phases already settled on the first arrival.
+      // Organization admission schedules a review with no new phase to settle.
+      await checkConsentReview(bench, ack, "review");
+      expect(pageState(bench).markdown).toContain("source:" + ack);
+      const attempts = bench.sql
+        .prepare<[string], { n: number }>(
+          "SELECT COUNT(*) AS n FROM knowledge_discovery_targets WHERE source_id=? AND node_id='canoe-freight'",
+        )
+        .get(ack);
+      expect(attempts?.n).toBe(1);
+      if (profile === "late") {
+        await publishReplyProfile(bench);
+        await bench.drainUntilQuiet();
+        expect(
+          bench.sql
+            .prepare("SELECT 1 FROM knowledge_checkpoints WHERE id=?")
+            .get("knowledge:reply-profile:packet"),
+        ).toBeUndefined();
+        await checkConsentReview(bench, ack, "review");
+      }
+    } finally {
+      await bench.destroy();
+    }
+  },
+  300_000,
+);

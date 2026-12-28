@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { COMPARE_EVIDENCE } from "../knowledge/evidence-pairs.js";
 import {
   MAINTENANCE_EVIDENCE_REVIEW,
+  MAINTENANCE_REQUEST,
   organizationInstructions,
   WIKI_RULES,
 } from "../knowledge/wiki-authoring.js";
@@ -60,7 +61,7 @@ const MAINTENANCE = [
   WIKI_RULES,
   COMPARE_EVIDENCE,
   MAINTENANCE_EVIDENCE_REVIEW,
-  "Maintain the current evidence-backed synthesis batch. Call knowledge_next_frontier and follow the offered source, canonical annotation, wiki or root instructions until done=true. The engine owns completion.",
+  "Maintain the current evidence-backed synthesis batch. Call knowledge_next_frontier to start. Work through the offered sources, annotations and pages before asking for more. Refresh after progress or a conflict. Finish only with done=true. The engine owns completion.",
   "Read every offered source completely before marking it considered. A partial sourceRead names the next UTF-16 offset for fetch_many. Unavailable items require a fresh frontier. Resolve required discovery targets rather than omitting refused targets.",
   "Read canonical owners and original supporting sources before revising. Use knowledge_fetch(editing:true) before knowledge_save or knowledge_edit, copying exact current inputFingerprint and versions. Successful knowledge_reference reads supply exact new evidence versions. Preserve claim identifiers and unrelated supported context; report reviewedClaimIds only for claims actually reviewed. On revision_conflict repeat the relevant reads and refresh the frontier.",
   "Account for temporal.invalidated entries using current evidence, paging knowledge_temporal_context when needed. Re-file only supported facts. Source-owned projections need no duplicate annotation.",
@@ -94,7 +95,7 @@ export function buildBrainMemoryRunPrompt(
     run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
   if (synthesis?.focus === "knowledge-maintenance") {
     parts.push(
-      ...(deps.maintenanceRulesInSystem ? [] : [MAINTENANCE]),
+      ...(deps.maintenanceRulesInSystem ? [MAINTENANCE_REQUEST] : [MAINTENANCE]),
       ...(synthesis.organizationCohortId ? organizationInstructions(false) : []),
       ...(synthesis.schedulingClass === "initial-root"
         ? [

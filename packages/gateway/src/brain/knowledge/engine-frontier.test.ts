@@ -5,10 +5,63 @@ import { expect, it } from "vitest";
 import {
   fitCandidateDecisions,
   fitKnowledgeFrontierItem,
+  guideFrontier,
   knowledgeFrontierPreflight,
 } from "./engine-frontier.js";
 import { ROOT_NAVIGATION_RECOVERY_TASK } from "./navigation-recovery.js";
 
+it("keeps action hints within spare space and out of handoff and completed frontiers", () => {
+  const packet = {
+    batchId: "b",
+    done: false,
+    items: [
+      {
+        id: "source:private",
+        inputFingerprint: "sensitive",
+        inputVersions: {},
+        depth: 0,
+        pendingClaimIds: [],
+      },
+    ],
+  };
+  const full = guideFrontier(packet, 8192);
+  expect(full.nextAction).toContain("knowledge_discovery_complete");
+  expect(full.nextAction).not.toMatch(/private|sensitive/);
+  expect(full.items).toBe(packet.items);
+  const limit = JSON.stringify({
+    kind: "structured",
+    resultType: "knowledge_next_frontier",
+    data: full,
+  }).length;
+  expect(guideFrontier(packet, limit)).toEqual(full);
+  expect(guideFrontier(packet, limit - 1)).toBe(packet);
+  for (const special of [
+    { done: true },
+    { heldUntil: 123 },
+    { interrupted: true },
+    { items: [], continuation: true },
+  ]) {
+    const value = { ...packet, ...special };
+    expect(guideFrontier(value, 8192)).toBe(value);
+  }
+});
+it("points at the current obligation before the joint decision", () => {
+  const empty = {
+    batchId: "b",
+    done: false,
+    items: [],
+    organization: {
+      id: "org",
+      inputFingerprint: "fingerprint",
+      sourceIds: ["d"],
+      readyToComplete: true,
+    },
+  };
+  expect(guideFrontier(empty, 4096).nextAction).toContain("knowledge_organization_complete");
+  expect(
+    guideFrontier({ ...empty, candidateDecisions: [{ id: "c", revision: 1 }] }, 4096).nextAction,
+  ).toContain("knowledge_candidates");
+});
 it("fits candidate obligations into the complete frontier budget without discarding durable input", () => {
   const decisions = Array.from({ length: 20 }, (_, i) => ({
     id: `${i}`.padEnd(256, "x"),

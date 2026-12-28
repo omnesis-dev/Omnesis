@@ -107,6 +107,7 @@ async function ask(
   arm: (signal: AbortSignal, documents: DialogueDocuments) => void,
   stop: AbortSignal,
   phase: (name: string) => void,
+  resume?: string,
 ) {
   const turn = new AbortController();
   const signal = AbortSignal.any([stop, turn.signal, AbortSignal.timeout(10 * 60_000)]);
@@ -118,36 +119,40 @@ async function ask(
   const reader = sse.body.getReader();
   try {
     phase("session");
-    const session = agentSessionCreateResponse.parse(
-      await h.gatewayJson("/agent/sessions", {
-        method: "POST",
-        body: JSON.stringify({ timeZone: "UTC", profile: "interactive" }),
-        signal,
-      }),
-    );
-    if (session.messageCount || session.busy || session.model !== MODEL)
+    const session = resume
+      ? undefined
+      : agentSessionCreateResponse.parse(
+          await h.gatewayJson("/agent/sessions", {
+            method: "POST",
+            body: JSON.stringify({ timeZone: "UTC", profile: "interactive" }),
+            signal,
+          }),
+        );
+    if (session && (session.messageCount || session.busy || session.model !== MODEL))
       throw Error("Expected fresh session");
+    const sessionId = resume ?? session!.sessionId;
     const start = performance.now();
     phase("send");
     arm(signal, documents);
     const { messageId } = agentMessageSendResponse.parse(
-      await h.gatewayJson("/agent/sessions/" + session.sessionId + "/messages", {
+      await h.gatewayJson("/agent/sessions/" + sessionId + "/messages", {
         method: "POST",
         body: JSON.stringify({ text: question }),
         signal,
       }),
     );
     phase("transcript");
-    const trace = await traceDialogue(reader, session.sessionId, messageId, documents, phase);
-    return { trace, chatMs: Math.round(performance.now() - start) };
+    const trace = await traceDialogue(reader, sessionId, messageId, documents, phase);
+    return { sessionId, trace, chatMs: Math.round(performance.now() - start) };
   } finally {
     turn.abort();
     await reader.cancel().catch(() => undefined);
   }
 }
 
-// This module is used only by the standalone runner. Never reuse a gateway:
-// completed conversations become searchable records. The caller supplies
+// Start a fresh gateway per branch. Only the optional follow-up resumes
+// the original owner session. Completed conversations can become searchable
+// records and are never allowed as benchmark evidence. The caller supplies
 // only the visible snapshot and question. No evaluator metadata crosses here.
 export async function runConversation(
   rows: Pool,
@@ -155,6 +160,13 @@ export async function runConversation(
   session: ReturnType<typeof dialogue>,
   signal: AbortSignal,
   phase: (name: string) => void,
+  follow?: {
+    reply: string;
+    after: (
+      trace: Awaited<ReturnType<typeof traceDialogue>>,
+      chatMs: number,
+    ) => ReturnType<typeof dialogue>;
+  },
 ) {
   const home = mkdtempSync(join(tmpdir(), "dialogue-home-"));
   const env = process.env;
@@ -195,9 +207,31 @@ export async function runConversation(
       if (env.HOME) process.env.HOME = env.HOME;
       if (env.CODEX_HOME) process.env.CODEX_HOME = env.CODEX_HOME;
       phase("subscribe");
-      const result = await ask(h, documents, question, bridge.arm, signal, phase);
+      const { sessionId, trace, chatMs } = await ask(
+        h,
+        documents,
+        question,
+        bridge.arm,
+        signal,
+        phase,
+      );
+      if (follow) {
+        const next = follow.after(trace, chatMs);
+        const arm = bridge.arm;
+        const second = await ask(
+          h,
+          documents,
+          follow.reply,
+          (signal, docs) => arm(signal, docs, next),
+          signal,
+          phase,
+          sessionId,
+        );
+        phase("teardown");
+        return { trace, chatMs, follow: { trace: second.trace, chatMs: second.chatMs } };
+      }
       phase("teardown");
-      return result;
+      return { trace, chatMs };
     } finally {
       await h.destroy();
     }

@@ -103,8 +103,9 @@ export async function openBridge(session: ReturnType<typeof dialogue>) {
     if (!address || typeof address === "string") throw Error("Cannot bind dialogue bridge");
     return {
       backend: { type: "http" as const, url: "http://127.0.0.1:" + address.port, apiKey },
-      arm(signal: AbortSignal, documents: DialogueDocuments) {
-        if (armed) throw Error("Dialogue already armed");
+      arm(signal: AbortSignal, documents: DialogueDocuments, next?: ReturnType<typeof dialogue>) {
+        if (armed && !(armed.signal.aborted && next)) throw Error("Dialogue already armed");
+        if (next) session = next;
         if (!documents) throw Error("Missing dialogue roster");
         armed = { signal, documents };
       },

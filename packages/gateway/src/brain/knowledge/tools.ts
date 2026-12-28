@@ -24,6 +24,7 @@ import { evidencePairs } from "./evidence-pairs.js";
 import {
   fitCandidateDecisions,
   fitKnowledgeFrontierItem,
+  guideFrontier,
   SOURCE_READ_PROGRESS_CHARS,
 } from "./engine-frontier.js";
 import { ORGANIZATION_REASON_CODES } from "./organization-cohorts.js";
@@ -1287,7 +1288,7 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_next_frontier",
-        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs and fingerprints verbatim into save/completion calls; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Continue until done=true, even when items is empty.",
+        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs and fingerprints verbatim into save/completion calls; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
         z.object({}).strict(),
         true,
         async (_input, _signal, delivery) => {
@@ -1373,10 +1374,12 @@ export function buildKnowledgeTools(
           const data = { ...frontier, items };
           const records = items.flatMap((item) => (item.source ? [item.source] : []));
           const compareSources = records.length < 2 ? [] : evidencePairs(records);
-          const packet =
+          const packet = guideFrontier(
             compareSources.length && responseSize(items, compareSources) <= limit
               ? { ...data, compareSources }
-              : data;
+              : data,
+            limit,
+          );
           frontierEditing.offered(
             items,
             delivery ? (commit) => delivery.stage(packet, commit) : undefined,

@@ -486,6 +486,52 @@ changed between runs, including retrieval and how the agent can finish
 a turn. These figures use the earlier judge without source metadata.
 They measure a trade-off in these samples and cannot isolate its cause.
 
+### Two turns with the same owner
+
+`choices.json` adds 86 originals to the static development library. There
+are 16 situations in five languages. Ten need a clarification because two
+answers fit. Six can be answered immediately. Each has two possible next
+messages. They include a correction, a change of subject, a reference to
+an earlier option and requests about decisions that are still pending.
+
+The two branches start in separate fresh gateways. Each opening is answered
+independently. Only the short follow-up goes to the same owner session.
+The bridge checks the actual earlier question, calls, original results
+and delivered answer. The grader alone sees the reference and a combined
+description of the request. A previous assistant assertion cannot establish
+a fact. A verified quote the owner can still see in this fixed library can
+support a later answer. The report measures prior availability separately.
+A pending decision with written evidence has an answer, even if that answer
+is that nobody has made the decision yet.
+
+```sh
+scratch="$(mktemp -d)"
+runner=evals/brain-life/dialogue-choices.mts
+npx tsx "$runner" capture dry "$scratch/trial" c01a1
+npx tsx "$runner" grade dry "$scratch/trial" next 2
+npx tsx "$runner" report "$scratch/trial"
+# Manual inference only, with a fresh output directory and a quota guard
+npx tsx "$runner" capture live "$scratch/chats" next "$guard" 32
+npx tsx "$runner" grade dry "$scratch/chats" next 64
+npx tsx "$runner" grade live "$scratch/chats" next "$guard" 64
+npx tsx "$runner" report "$scratch/chats"
+npx tsx "$runner" compare "$scratch/chats" "$scratch/other"
+```
+
+Capture limits count conversations. Grading limits count individual turns.
+`next` skips any branch with a reservation, including an interrupted first
+turn. Each attempted conversation contributes two opportunities for success.
+Keep the full denominator of 32 branches and the 16 stricter cases in which
+all four replies must pass. The repeated openings are correlated. A per-turn
+sign test in the paired comparison should be read as exploratory.
+
+### An empty library
+
+The [open Brain runner](open/README.md) sends an arrival stream to the
+actual background worker. This tests discovery, grouping, actions and
+publication before any wiki exists. The owner chat runner above measures
+answering separately. Neither uses a model in an automated test.
+
 ### Questions at a historical date
 
 Each of the 60 transfer development questions gets a new isolated gateway. Reconstruct every visible original using arrival and withdrawal times before indexing. State the cutoff in the user question in UTC. The gateway still uses its own wall clock for internal recency. The fixture uses one lexical source and supplies no prepared topic pages, gold links or thread overlays. Measure gateway preparation separately from conversation time. The paired report checks the roster, captures and judgments.

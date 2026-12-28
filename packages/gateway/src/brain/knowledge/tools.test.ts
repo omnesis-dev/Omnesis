@@ -541,7 +541,12 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
     },
   });
   const next = tools.find((entry) => entry.name === "knowledge_next_frontier")!;
+  expect(response).toHaveProperty("data.nextAction");
   settings.knowledge.maxFrontierChars = JSON.stringify(response).length - 1;
+  const justEvidence = await next.invoke({}, context);
+  expect(justEvidence).not.toHaveProperty("data.nextAction");
+  expect(justEvidence).toHaveProperty("data.compareSources");
+  settings.knowledge.maxFrontierChars = JSON.stringify(justEvidence).length - 1;
   const noRoom = await next.invoke({}, context);
   expect(noRoom).toMatchObject({
     data: { items: [{ source: { id: "evidence" } }, { source: { id: "followup" } }] },

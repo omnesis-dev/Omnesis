@@ -10,14 +10,15 @@ import type { Trace } from "./dialogue-trace.mjs";
 type Static = ReturnType<typeof snapshot>;
 type Original = Static["rows"][number];
 export type Survey =
-  (Static & { references: ReadonlyMap<string, string> }) | ReturnType<typeof datedInputs>;
+  | (Static & { split?: "choices-dev"; references: ReadonlyMap<string, string> })
+  | ReturnType<typeof datedInputs>;
 
 export function population(data: Survey) {
   if ("pool" in data) {
     assertDatedAssignment(data);
     return { split: DATED_SPLIT, rows: data.pool } as const;
   }
-  return { split: "dev", rows: data.rows } as const;
+  return { split: data.split ?? "dev", rows: data.rows } as const;
 }
 
 function index(rows: Original[]) {

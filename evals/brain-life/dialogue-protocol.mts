@@ -36,7 +36,7 @@ const request = z.object({
   messages: z
     .array(message)
     .min(2)
-    .max(2 * MAX_ROUNDS),
+    .max(4 * MAX_ROUNDS + 3),
   tools: z.array(spec),
 });
 const decision = z.union([
@@ -181,6 +181,70 @@ function translate(text: string, tools: Tool[], phase: (name: string) => void): 
   };
 }
 
+type Prior = { history: readonly Message[]; answer: string };
+
+// HTTP strips the private draft from the saved tool call. Only the draft
+// can disappear. Bind all other arguments irrespective of JSON key order.
+function visibleArgs(name: string, raw: string) {
+  const args = z.record(z.string(), z.unknown()).parse(JSON.parse(raw));
+  if (name === "annotate_many") delete args.finalAnswer;
+  return args;
+}
+
+// Compare with the actual previous exchange. An accepted fused reply has
+// one additional annotation result, first visible here on the next turn.
+function exchangeEnd(messages: Message[], prior: Prior, docs?: DialogueDocuments) {
+  const history = prior.history;
+  if (
+    history.length < 3 ||
+    history[1]?.role !== "user" ||
+    !isDeepStrictEqual(history[1], messages[1])
+  )
+    throw Error("Wrong initial question");
+  let n = 2;
+  for (; n < history.length && history[n]?.tool_calls; n += 2) {
+    const m = messages[n],
+      call = m?.tool_calls?.[0],
+      reply = messages[n + 1];
+    const original = history[n]!.tool_calls?.[0];
+    if (
+      !docs ||
+      m?.role !== "assistant" ||
+      m.content ||
+      m.tool_calls?.length !== 1 ||
+      !call ||
+      !original ||
+      call.id !== original.id ||
+      call.function.name !== original.function.name ||
+      !isDeepStrictEqual(
+        visibleArgs(call.function.name, call.function.arguments),
+        visibleArgs(original.function.name, original.function.arguments),
+      ) ||
+      reply?.role !== "tool" ||
+      reply.tool_call_id !== call.id ||
+      !reply.content ||
+      (history[n + 1]
+        ? !isDeepStrictEqual(history[n + 1], reply)
+        : call.function.name !== "annotate_many")
+    )
+      throw Error("Mismatched tool history");
+    docs.checkResult(call.function.name, JSON.parse(reply.content), () => {
+      throw Error("Unknown historical result");
+    });
+  }
+  const end = messages[n];
+  if (
+    end?.role !== "assistant" ||
+    end.content !== prior.answer ||
+    end.tool_calls?.length ||
+    (history[n]
+      ? n + 1 !== history.length || history[n]?.content !== prior.answer
+      : n !== history.length + 1)
+  )
+    throw Error("Mismatched first response");
+  return n + 1;
+}
+
 // One HTTP backend request equals one new, tool-less CLI invocation. No native
 // Codex command, browser or filesystem capabilities are offered. Only the
 // gateway can execute a request, against the tool handles it provided.
@@ -189,8 +253,10 @@ export function dialogue(
   run: RunModel,
   guard?: Guard,
   reserve?: (round: number) => void,
+  prior?: Prior,
 ) {
   let previous: Message[] = [];
+  let current = 1;
   let busy = false;
   let done = false;
   let failure: string | undefined;
@@ -208,7 +274,12 @@ export function dialogue(
       const { messages, tools: offered } = request.parse(raw);
       const tools = offered.filter((t) => allowed.includes(t.function.name));
       const names = tools.map((t) => t.function.name);
-      const [system, user] = messages;
+      if (!previous.length && prior) {
+        stage = "prior-history";
+        current = exchangeEnd(messages, prior, documents);
+      }
+      const system = messages[0]!,
+        user = messages[current]!;
       const last = messages.at(-1)!;
       const pending = previous.at(-1)?.tool_calls?.[0];
       if (
@@ -224,7 +295,7 @@ export function dialogue(
             last.role !== "tool" ||
             last.tool_call_id !== pending.id ||
             !last.content
-          : messages.length !== 2)
+          : messages.length !== current + 1)
       )
         throw Error("Unexpected history or capabilities");
       if (pending) {
@@ -313,6 +384,7 @@ export function dialogue(
   return {
     complete,
     rounds,
+    context: (answer: string): Prior => ({ history: previous, answer }),
     get failure() {
       return failure;
     },
@@ -325,7 +397,8 @@ export function dialogue(
 // Offline plumbing check. Select a quotation from a real model-visible read.
 // Never use authored answers, evidence keys or a database handle here.
 export const puppet: RunModel = (_system, input) => {
-  const history = z.array(message).parse(JSON.parse(input));
+  const all = z.array(message).parse(JSON.parse(input));
+  const history = all.slice(all.findLastIndex((row) => row.role === "user"));
   const firstRead = history[2]?.content;
   let result: unknown = { answer: "Synthetic transport check." };
   if (history.length === 1) {

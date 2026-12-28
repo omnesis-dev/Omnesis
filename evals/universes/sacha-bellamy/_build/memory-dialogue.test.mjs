@@ -167,6 +167,50 @@ function follow(req, response, result = read) {
   return { ...req, messages: [...req.messages, message, receipt] };
 }
 
+it("resumes only the original exchange and reserves nothing if the prior history changed", async () => {
+  const ask = "And the hats?";
+  const initialContext = initial();
+  const session = dialogue(
+    question,
+    vi
+      .fn()
+      .mockResolvedValueOnce(reply(recall))
+      .mockResolvedValueOnce(reply({ answer: passage })),
+  );
+  const first = await session.complete(initialContext, signal);
+  const receipt = follow(initialContext, first);
+  const answer = await session.complete(receipt, signal, documents);
+  const next = {
+    ...receipt,
+    messages: [...receipt.messages, answer.choices[0].message, { role: "user", content: ask }],
+  };
+  const ctx = session.context(passage);
+  const reserve = vi.fn();
+  const replyOnly = vi.fn(async () => reply({ answer: "Still with the dressers." }));
+  const invalid = [
+    (m) => (m[1].content += " extra"),
+    (m) => (m[2].tool_calls[0].id = "other"),
+    (m) => (m[2].tool_calls[0].function.arguments = "{}"),
+    (m) => (m[3].tool_call_id = "other"),
+    (m) => (m[3].content = JSON.stringify({ ...read, items: [] })),
+    (m) => (m[4].content += " extra"),
+    (m) => m.splice(3, 1),
+    (m) => (m[5].content += " extra"),
+    (m) => m.push({ role: "user", content: ask }),
+  ];
+  for (const change of invalid) {
+    const request = structuredClone(next);
+    change(request.messages);
+    const followup = dialogue(ask, replyOnly, async () => 0, reserve, ctx);
+    await expect(followup.complete(request, signal, documents)).rejects.toThrow();
+  }
+  expect(reserve).not.toHaveBeenCalled();
+  expect(replyOnly).not.toHaveBeenCalled();
+  await dialogue(ask, replyOnly, async () => 0, reserve, ctx).complete(next, signal, documents);
+  expect(reserve).toHaveBeenCalledExactlyOnceWith(1);
+  expect(JSON.parse(replyOnly.mock.calls[0][1])).toEqual(next.messages.slice(1));
+});
+
 it("replays a read and an annotation without passing evaluation metadata, unrelated tools or headers", async () => {
   const model = vi.fn(puppet);
   const session = dialogue(question, model);

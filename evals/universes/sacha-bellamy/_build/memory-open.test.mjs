@@ -1,0 +1,265 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { formatCognitionRunEnvelope } from "@omnesis/core";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { MODEL } from "../../../brain-life/dialogue-protocol.mts";
+import { runOpen } from "../../../brain-life/open/index.mts";
+import { checkedEpisodes, readOpen, reserveCapture } from "../../../brain-life/open/records.mts";
+import { session } from "../../../brain-life/open/transport.mts";
+import { scripted } from "../../../brain-life/open/dry.mts";
+
+const at = "2026-06-05T11:00:00.000Z";
+const source = {
+  id: "key-outside-prompt",
+  body: "A private workshop note.",
+  title: "Workshop",
+  at,
+};
+const episodes = [{ at, upsert: [source], maxRuns: 1 }];
+const next = "knowledge_next_frontier";
+const signal = new AbortController().signal;
+const finish = { tool: "finish", arguments: "{}", final: "All offered work is resolved." };
+const invoke = { tool: next, arguments: "{}", final: "" };
+function packet(runId = "run_1", attempt = 1) {
+  const prompt =
+    formatCognitionRunEnvelope({ runId, attempt, kind: "synthesis" }) +
+    "\nMaintain the evidence-backed synthesis graph for this batch.";
+  return {
+    model: MODEL,
+    messages: [
+      { role: "system", content: "Tool directions" },
+      { role: "user", content: prompt },
+    ],
+    tools: [next, "run_sql", "external_message"].map((name) => ({
+      type: "function",
+      function: { name, description: "Tool", parameters: { type: "object" } },
+    })),
+  };
+}
+function follow(response) {
+  const body = packet();
+  const assistant = response.choices[0].message;
+  body.messages.push(assistant, {
+    role: "tool",
+    tool_call_id: assistant.tool_calls[0].id,
+    content: '{"kind":"structured","data":{"done":true,"items":[]}}',
+  });
+  return body;
+}
+function fixture({ actions = [invoke, finish], guard = 0, maxCalls = 5 } = {}) {
+  const parent = mkdtempSync(join(realpathSync(tmpdir()), "open-bench-"));
+  onTestFinished(() => rmSync(parent, { force: true, recursive: true }));
+  const root = join(parent, "capture");
+  const config = { mode: "live", root, maxCalls, guard: "/not-executed" };
+  const log = reserveCapture(config, episodes, "fixture");
+  const check = vi.fn(async () => guard);
+  let index = 0;
+  const run = vi.fn(async (system, input, _signal, schema) => {
+    expect(existsSync(join(root, "start-" + (index + 1)))).toBe(true);
+    const rendered = JSON.stringify([system, input, schema]);
+    for (const hidden of [source.id, source.body, root, "run_sql", "external_message"])
+      expect(rendered).not.toContain(hidden);
+    const action = actions[index++];
+    if (action instanceof Error) throw action;
+    return { text: JSON.stringify(action), inputTokens: 20, cachedTokens: 5, outputTokens: 4 };
+  });
+  const gate = session(log, { run, check }, maxCalls);
+  gate.arm(0, 1, () => true);
+  function record(tools = [{ tool: next }], status = "completed") {
+    log.step(0, {
+      at,
+      documents: [{ key: source.id, id: "app-1", removed: false, version: "v1" }],
+      pages: [],
+      runs: [{ id: "run_1", attempts: 1, status, tools }],
+    });
+    log.seal();
+  }
+  return { root, config, log, gate, run, check, record };
+}
+
+it("replays ordered guards, spend and tool receipts without evaluator fields", async () => {
+  const { root, gate, run, check, record, config } = fixture();
+  const first = await gate.complete(packet(), signal);
+  const result = await gate.complete(follow(first), signal);
+  expect(result.usage.prompt_tokens).toBe(25);
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenCalledTimes(2);
+  gate.disarm();
+  record();
+  const read = readOpen(root, episodes);
+  expect(read.turns.map((t) => [t.tool, t.round, t.usage.outputTokens])).toEqual([
+    [next, 1, 4],
+    [null, 2, 4],
+  ]);
+  expect(read.turns[0].menu).toContain(next);
+  expect(read.turns[0].menu).not.toContain("run_sql");
+  expect(read.turns[0].toolBytes).toBeGreaterThan(0);
+  expect(read.turns[1].closing).toBe(finish.final);
+  expect(read.steps[0].documents[0]).toMatchObject({ key: source.id, id: "app-1" });
+  expect(() => reserveCapture(config, episodes, "fixture")).toThrow();
+  expect(() =>
+    readOpen(root, [{ ...episodes[0], upsert: [{ ...source, title: "Another workshop" }] }]),
+  ).toThrow(/Episode/);
+  const step = join(root, "step-0");
+  chmodSync(step, 0o644);
+  expect(() => readOpen(root, episodes)).toThrow(/private/);
+  chmodSync(step, 0o600);
+  writeFileSync(step, readFileSync(step, "utf8") + " ");
+  expect(() => readOpen(root, episodes)).toThrow(/changed/);
+});
+
+it.each([1, null])("stops before a reservation on quota result %s", async (guard) => {
+  const { gate, run, root, check } = fixture({ guard });
+  await expect(gate.complete(packet(), signal)).rejects.toThrow(/quota/);
+  await expect(gate.complete(packet(), signal)).rejects.toThrow();
+  expect(check).toHaveBeenCalledTimes(1);
+  expect(run).not.toHaveBeenCalled();
+  expect(existsSync(join(root, "start-1"))).toBe(false);
+});
+
+it.each([
+  new Error("cancelled"),
+  { ...invoke, tool: "external_message" },
+  { ...invoke, arguments: "[]" },
+])("seals off an unknown or invalid launch", async (action) => {
+  const { root, config, gate, run } = fixture({ actions: [action] });
+  await expect(gate.complete(packet(), signal)).rejects.toThrow();
+  await expect(gate.complete(packet(), signal)).rejects.toThrow();
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(existsSync(join(root, "start-1"))).toBe(true);
+  expect(existsSync(join(root, "finish-1"))).toBe(false);
+  expect(() => readOpen(root, episodes)).toThrow();
+  expect(() => reserveCapture(config, episodes, "fixture")).toThrow();
+});
+
+it("rejects concurrent requests, replay, stale tool IDs and reattempts before any additional guard", async () => {
+  const concurrent = fixture();
+  const first = concurrent.gate.complete(packet(), signal);
+  await expect(concurrent.gate.complete(packet(), signal)).rejects.toThrow();
+  await expect(first).rejects.toThrow();
+  expect(concurrent.run).not.toHaveBeenCalled();
+  const stale = fixture();
+  await expect(stale.gate.complete(packet("run_1", 2), signal)).rejects.toThrow();
+  expect(stale.check).not.toHaveBeenCalled();
+  for (const mutate of [
+    () => packet(),
+    (body) => {
+      body.messages.at(-1).tool_call_id = "incorrect";
+      return body;
+    },
+  ]) {
+    const { gate, run, check } = fixture();
+    const original = await gate.complete(packet(), signal);
+    await expect(gate.complete(mutate(follow(original)), signal)).rejects.toThrow(/history/);
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledTimes(1);
+  }
+});
+
+it("checks both caps before invoking a guard", async () => {
+  const single = fixture({ maxCalls: 1 });
+  const original = await single.gate.complete(packet(), signal);
+  await expect(single.gate.complete(follow(original), signal)).rejects.toThrow(/budget/);
+  expect(single.check).toHaveBeenCalledTimes(1);
+  const oneRun = fixture({ actions: [finish] });
+  await oneRun.gate.complete(packet(), signal);
+  await expect(oneRun.gate.complete(packet("run_2"), signal)).rejects.toThrow(/budget/);
+  expect(oneRun.check).toHaveBeenCalledTimes(1);
+});
+
+it("rejects missing execution history and pending runs even with complete model receipts", async () => {
+  for (const state of ["pending", "completed"]) {
+    const { root, gate, record } = fixture();
+    await gate.complete(follow(await gate.complete(packet(), signal)), signal);
+    gate.disarm();
+    record(state === "pending" ? [{ tool: next }] : [], state);
+    expect(() => readOpen(root, episodes)).toThrow(/unmatched/);
+  }
+});
+
+it("keeps future records, scoring fields and conflicting changes outside the input contract", async () => {
+  const newer = "2026-06-06T11:00:00.000Z";
+  for (const bad of [
+    { at, upsert: [{ ...source, at: newer }] },
+    { at, upsert: [{ ...source, answer: "omitted" }] },
+    { at, upsert: [source, source] },
+    { at, upsert: [], remove: ["missing"] },
+    { at, upsert: [source], remove: [source.id] },
+    { at, upsert: [], maxRuns: 0 },
+  ])
+    expect(() => checkedEpisodes([bad])).toThrow();
+  expect(
+    checkedEpisodes([...episodes, { at: newer, upsert: [], remove: [source.id] }]),
+  ).toHaveLength(2);
+  await expect(
+    runOpen(
+      { mode: "live", root: join(tmpdir(), "outside"), guard: "/not-executed", maxCalls: 1 },
+      episodes,
+    ),
+  ).rejects.toThrow(/Manual/);
+});
+
+it("uses the actual frontier for dry publication and returns a current wiki review instead of ending early", () => {
+  const policy = scripted();
+  const ctx = { flavour: "synthesis.knowledge" };
+  const frontier = (items) => ({
+    name: next,
+    args: {},
+    result: { kind: "structured", data: { batchId: "b", done: false, items } },
+  });
+  const offered = {
+    id: "pg",
+    inputFingerprint: "stamp",
+    inputVersions: { "source:app-1": "v1" },
+    depth: 0,
+  };
+  const rows = ["app-1", "app-2"].map((id) => ({
+    ...offered,
+    id: "source:" + id,
+    source: { id, title: "Supply", content: "Bring paper.", contentHash: "v1" },
+  }));
+  expect(policy(ctx, [frontier(rows)])).toMatchObject({
+    kind: "tool",
+    name: "fetch_many",
+    args: { documents: rows.map((r) => ({ documentId: r.source.id })) },
+  });
+  const node = {
+    id: "pg",
+    title: "Studio",
+    kind: "wiki",
+    revision: 1,
+    markdown: "Original wording.",
+    ownerId: null,
+  };
+  const review = frontier([{ ...offered, node, pendingClaimIds: ["c"] }]);
+  const fetched = {
+    name: "knowledge_fetch",
+    args: { id: "pg", editing: true },
+    result: { kind: "structured", data: node },
+  };
+  expect(policy(ctx, [review])).toMatchObject({ name: "knowledge_fetch", args: fetched.args });
+  const listed = {
+    name: "knowledge_list",
+    args: { kind: "wiki" },
+    result: { kind: "structured", data: {} },
+  };
+  expect(policy(ctx, [review, fetched, listed])).toMatchObject({
+    name: "knowledge_save",
+    args: {
+      reviewedClaimIds: ["c"],
+      node: { id: "pg", expectedRevision: 1, markdown: node.markdown },
+    },
+  });
+});

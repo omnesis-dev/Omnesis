@@ -166,6 +166,8 @@ existing claim during interpretation and still be screened out of later
 organization. The two decisions have different evidence and clocks.
 The second journey reverses delivery. An isolated reply is screened before its
 parent arrives. Only the later review reads the pair and updates the claim.
+Run it with both an initial reply declaration and one that the collector
+publishes only after the page has been indexed.
 `brain-discovery-race.e2e.test.ts` holds a verdict across publication to check
 that an outdated negative result cannot settle new work.
 

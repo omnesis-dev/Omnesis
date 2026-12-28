@@ -8,6 +8,7 @@ import { selectSupersededRoutes } from "./route-retention.js";
 import { readRoutePage } from "./route-pages.js";
 import { matchWorldChanges, type RoutingInput } from "./world-routing.js";
 import { replyTicket } from "./reply-links.js";
+import { selectReplyProfileReview } from "./reply-profile-review.js";
 import {
   listOrganizationAdmissions,
   type OrganizationAdmission,
@@ -53,6 +54,7 @@ export const KNOWLEDGE_ENGINE_READS = {
   /** The planner's pending-work window; see `listKnowledgePlanningWork`. */
   knowledgePlanningWork: listKnowledgePlanningWork,
   knowledgePrepareCues: prepareKnowledgeCues,
+  knowledgeReplyProfileReview: selectReplyProfileReview,
   knowledgeSupersededRoutes: selectSupersededRoutes,
   knowledgeRoutePage: readRoutePage,
   // Graph promotions and message profile changes are independent of source

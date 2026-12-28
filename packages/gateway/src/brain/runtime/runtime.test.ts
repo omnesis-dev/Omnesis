@@ -1242,6 +1242,9 @@ describe("createCognitionRuntime prompt wiring", () => {
     expect(user).toContain("second-run");
     expect(user).toContain("Current time:");
     expect(user).toContain("Maintain the evidence-backed synthesis graph for this batch.");
+    expect(user).toContain("Even when no new memory is worth keeping");
+    expect(user).toContain("knowledge_discovery_complete for each reviewed source");
+    expect(user).toContain("Finish only after done=true");
     expect(user).not.toContain("Independent maintenance runs can execute concurrently");
     expect(user).not.toContain("ZZOPERATOR");
     expect(user).not.toContain("Second reference");

@@ -28,6 +28,35 @@ export function knowledgeFrontierPreflight(
 
 type Item = KnowledgeFrontierView["items"][number];
 
+/** Navigation only. Never claim an item is ready to settle, repeat private
+ * text, change the offer, or displace a source, dependency or receipt. */
+export function guideFrontier<T extends KnowledgeFrontierView>(
+  packet: T,
+  limit: number,
+): T & { nextAction?: string } {
+  if (packet.done || packet.interrupted || packet.heldUntil !== undefined) return packet;
+  const first = packet.items[0];
+  let nextAction: string;
+  if (first?.source || first?.id.startsWith("source:")) {
+    nextAction =
+      "Review is pending even when sourceRead is complete. Finish incomplete reads, check related records and handle any changes. Call knowledge_discovery_complete with each reviewed source id and inputFingerprint, even when nothing changed. Refresh after progress or a conflict.";
+  } else if (first?.node || first?.fetchRequired) {
+    nextAction =
+      "Inspect the offered record and its evidence. Resolve any required changes before saving the review. Refresh after progress or a conflict.";
+  } else if (packet.candidateDecisions?.length) {
+    nextAction =
+      "Read the offered candidates with knowledge_candidates. Resolve each current revision before requesting more work.";
+  } else if (packet.organization?.readyToComplete) {
+    nextAction =
+      "Record the joint decision with knowledge_organization_complete using the offered organization id and fingerprint.";
+  } else return packet;
+  const data = { ...packet, nextAction };
+  return JSON.stringify({ kind: "structured", resultType: "knowledge_next_frontier", data })
+    .length <= limit
+    ? data
+    : packet;
+}
+
 /** Stable presentation only. Routes cannot add a claim to the writer's
  * pending set. Give each matched claim one lead before repeating a claim. */
 function prioritizePending(item: Item): Item {

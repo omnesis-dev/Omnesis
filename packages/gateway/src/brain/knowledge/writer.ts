@@ -4,6 +4,7 @@
 /** Leaf mutations shared by the worker and in-process test gate. */
 import { enqueueCognitionRun, type EnqueueCognitionRunInput } from "../storage/run-queue.js";
 import { publishKnowledgeCues } from "./cue-index.js";
+import { reconsiderReplyProfile } from "./reply-profile-review.js";
 import { discardSupersededRoutes } from "./route-retention.js";
 import { continueRouteOutcomes } from "./route-outcomes.js";
 import { recordOutcomeAssessmentAttempt } from "./outcome-assessment.js";
@@ -115,6 +116,7 @@ export const knowledgeWriterHandlers = {
   "knowledge.ackProjectionCleanup": ackKnowledgeProjectionCleanup,
   "knowledge.refreshWork": refreshKnowledgeWork,
   "knowledge.publishCues": publishKnowledgeCues,
+  "knowledge.reconsiderReplyProfile": reconsiderReplyProfile,
   "knowledge.discardSupersededRoutes": discardSupersededRoutes,
   "knowledge.continueRouteOutcomes": continueRouteOutcomes,
   "knowledge.discoveryTargets": recordKnowledgeDiscoveryTargets,
@@ -184,6 +186,7 @@ export function knowledgeGateFromCall(call: WriterCallFn): KnowledgeWriteGate {
     "knowledge.ackProjectionCleanup": (...args) => call("knowledge.ackProjectionCleanup", args),
     "knowledge.refreshWork": (...args) => call("knowledge.refreshWork", args),
     "knowledge.publishCues": (...args) => call("knowledge.publishCues", args),
+    "knowledge.reconsiderReplyProfile": (...args) => call("knowledge.reconsiderReplyProfile", args),
     "knowledge.discardSupersededRoutes": (...args) =>
       call("knowledge.discardSupersededRoutes", args),
     "knowledge.continueRouteOutcomes": (...args) => call("knowledge.continueRouteOutcomes", args),
@@ -240,6 +243,7 @@ export function directKnowledgeGate(db: Database.Database): KnowledgeWriteGate {
     "knowledge.ackProjectionCleanup": async (...args) => ackKnowledgeProjectionCleanup(db, ...args),
     "knowledge.refreshWork": async (...args) => refreshKnowledgeWork(db, ...args),
     "knowledge.publishCues": async (...args) => publishKnowledgeCues(db, ...args),
+    "knowledge.reconsiderReplyProfile": async (...args) => reconsiderReplyProfile(db, ...args),
     "knowledge.discardSupersededRoutes": async (...args) => discardSupersededRoutes(db, ...args),
     "knowledge.continueRouteOutcomes": async (...args) => continueRouteOutcomes(db, ...args),
     "knowledge.discoveryTargets": async (...args) => recordKnowledgeDiscoveryTargets(db, ...args),

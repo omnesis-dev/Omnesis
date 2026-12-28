@@ -157,8 +157,8 @@ export function earlierReplyReader(db: Database.Database, excluded: readonly str
 
 /** Writer. A concurrent admission or re-grade owns the new deadline.
  * A changed edge or endpoint invalidates this particular suggestion. */
-export function earlierReplyWriter(db: Database.Database) {
-  const header = originalHeader(db);
+export function earlierReplyWriter(db: Database.Database, excluded: readonly string[] = []) {
+  const header = originalHeader(db, excluded);
   const read = replyRead(db);
   const due = db.prepare(`UPDATE knowledge_discovery_coverage SET reconsider_at=0
     WHERE subject_id=? AND input_revision=? AND phase='organization' AND policy_version=?
@@ -166,9 +166,14 @@ export function earlierReplyWriter(db: Database.Database) {
       AND EXISTS(SELECT 1 FROM knowledge_nodes WHERE id=? AND kind='wiki' AND validity='current' AND revision=?)
       AND NOT EXISTS(SELECT 1 FROM knowledge_discovery_targets
         WHERE source_id=? AND source_revision=? AND node_id=?)`);
-  return (node: string, r: EarlierReply) => {
+  return (node: string, r: EarlierReply, expectedSource?: string) => {
     const parent = header(r.parent);
-    if (!parent || parent.revision !== r.parentRevision || header(r.id)?.revision !== r.revision)
+    if (
+      !parent ||
+      (expectedSource !== undefined && expectedSource !== parent.source) ||
+      parent.revision !== r.parentRevision ||
+      header(r.id)?.revision !== r.revision
+    )
       return;
     if (
       r.via === "profile"

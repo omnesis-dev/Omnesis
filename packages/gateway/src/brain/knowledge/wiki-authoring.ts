@@ -56,6 +56,14 @@ export const WIKI_AUTHORING_GUIDANCE = [
   "For each root selection write a short grounded summary with a meaningful link to that actual page and retain the factual claim refs that support the summary. Anchor time-sensitive context to evidence-backed dates. Within budget select useful context, do not enumerate every page, force a new topic or pad the root. Complete the offered claim review and report only claims actually reviewed.",
 ].join("\n\n");
 
+// The general system rules let the agent skip low-value material. A
+// maintenance offer still needs an explicit decision in that case.
+export const MAINTENANCE_REQUEST = [
+  "Maintain the evidence-backed synthesis graph for this batch. Complete the work with tools in this run.",
+  "Start with knowledge_next_frontier({}). Read and reconcile the offered evidence. Even when no new memory is worth keeping, record the decision with knowledge_discovery_complete for each reviewed source. Use the source's exact offered id and inputFingerprint.",
+  "After progress, ask for the next frontier. A written summary cannot complete the batch. Finish only after done=true, or report the specific blocker if a required action is impossible.",
+].join(" ");
+
 /** Shared by maintenance with and without Tasks. Choices guide attention only. */
 export const MAINTENANCE_EVIDENCE_REVIEW = [
   "Before choosing targets or writing, review each fully read offered source separately. Set review on its knowledge_discovery_complete call to use for an independently useful fact, unchanged for redundant evidence, wait for missing context or unrelated for noise. Account for each use in grounded work or name the existing page needing repair in targets. Check quieter sources for a correction, restriction or unmet prerequisite even when the headline stands. The label proves nothing and never replaces required work or requests a retry.",

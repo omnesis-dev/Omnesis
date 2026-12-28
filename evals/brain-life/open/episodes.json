@@ -1,0 +1,201 @@
+[
+  {
+    "at": "2026-05-12T18:00:00.000Z",
+    "upsert": [
+      {
+        "id": "5e7d94aa39",
+        "channel": "event",
+        "at": "2026-05-09T11:25:00.000Z",
+        "title": "Glasswater Voices | opening public walk",
+        "body": "Friday 12 June · 18:30–19:30\nMeet on the steps outside Rope Hall. Sacha Bellamy will lead the first of our monthly harbour listening walks. We have a small grant to keep going through October. Three stops and a cup of tea in the sail loft. If the tide's high, take the long way round the back of the foundry."
+      },
+      {
+        "id": "3ea84d7759",
+        "channel": "mail",
+        "at": "2026-05-11T08:43:00.000Z",
+        "title": "Tilda Rowen to Sacha Bellamy | the little bell in Nell's tape",
+        "body": "Hi Sacha,\n\nI played Nell Dovey the foundry interview at lunch. She wants to hear the short version before we use any of it on Glasswater Voices. Can you bring the yellow release card to rehearsal and get her initials? Until there's an initialled card in the file we have to leave that stop silent. The guild only bought us time to clear the walk itself, nothing for the web. I've put the two decent pairs of headphones in your tote.\n\nTilda"
+      },
+      {
+        "id": "6a8b9d036b",
+        "channel": "note",
+        "at": "2026-05-11T16:31:00.000Z",
+        "title": "Nine Spokes Listening Library | Violet case",
+        "body": "Duty coordinator: Sacha Bellamy. Pencil in Violet for Glasswater Voices, 11–13 June.\n\nTwo pocket players share this case. The right channel on B drops out if you touch the headphone plug. A is fine. Both players need to pass the bench check before the case can go out.\n\nSacha to take the pair to Moss Pell by Friday 22 May. Keep the stubby headphone lead with B so Moss can reproduce the fault."
+      },
+      {
+        "id": "8dcbad3ce1",
+        "channel": "message",
+        "at": "2026-05-12T12:08:00.000Z",
+        "title": "Tilda Rowen in Walk crew",
+        "body": "I've asked the Tern House bookings desk if we can leave the Violet case in the Lamp Room overnight after pickup on 11 June. Bit of a trek taking it home and back to the quay. We need a yes in writing from the desk to leave library gear there. If we don't have it, whoever signs the case out keeps it for the night."
+      }
+    ]
+  },
+  {
+    "at": "2026-05-21T19:00:00.000Z",
+    "upsert": [
+      {
+        "id": "5e7d94aa39",
+        "channel": "event",
+        "at": "2026-05-18T09:15:00.000Z",
+        "title": "Glasswater Voices | opening public walk",
+        "body": "Friday 12 June · 19:00–20:00\nMeet Sacha Bellamy at the Soap Court gate, beside the painted boats. The quay crew will have the handrail off the upper path after lunch, so we're walking the circuit the other way round. Tea at the sail loft afterwards.\n\nThis is the first of the harbour guild's monthly listening walks through October. Please pass the new meeting point along if you booked for friends."
+      },
+      {
+        "id": "2c8cfc0858",
+        "channel": "mail",
+        "at": "2026-05-18T14:28:00.000Z",
+        "title": "Glasswater Voices | 12 June group sheet",
+        "body": "Dear classroom helpers,\n\nOur school party is still due at the Rope Hall steps at 10:00 on Friday 12 June. We've got the morning to ourselves and will be off the upper path well before lunch. Please tick the children off the register in pairs. We'll use the school's listening sticks, so there's no need to collect equipment at Nine Spokes. I'll meet the bus with the orange pennant.\nTilda Rowen"
+      },
+      {
+        "id": "aa0134f9a9",
+        "channel": "note",
+        "at": "2026-05-20T13:40:00.000Z",
+        "title": "Bench intake | Moss Pell",
+        "body": "20 May, 13:40 — delivery from Sacha Bellamy, both Nine Spokes players and the short lead.\nViolet A: passed.\nViolet B: right channel drops even on my own lead. Socket on order. Back in red tray. Keep this case off the lending shelf.\nThe green case that came in on Monday was only a dead battery and is already out again."
+      },
+      {
+        "id": "c3d93c9fa7",
+        "channel": "message",
+        "at": "2026-05-21T07:03:00.000Z",
+        "title": "Tilda Rowen to Sacha Bellamy",
+        "body": "Could you put a folded paper route card in my tea tin whenever I'm leading? I can't read the turns on a screen in daylight. Sent yours as a file, Sacha, since you said you prefer the cues on your phone.\n\nOh and Nell can make rehearsal on the 28th at the sail loft, just after five."
+      },
+      {
+        "id": "920f3abdde",
+        "channel": "mail",
+        "at": "2026-05-21T15:19:00.000Z",
+        "title": "Tern House bookings | evening access",
+        "body": "Dear Tilda and Sacha,\n\nYou have our permission to leave the Nine Spokes Violet case in the Lamp Room overnight on 11 June. Bring it to the side desk by 17:30 and collect it after 08:00 on the 12th. The cleaner needs the floor clear, so put the case on the shelf above the sinks. Please have the borrower sign our visitors' book.\n\nAven Lille, bookings desk"
+      }
+    ]
+  },
+  {
+    "at": "2026-05-29T18:00:00.000Z",
+    "upsert": [
+      {
+        "id": "6a8b9d036b",
+        "channel": "note",
+        "at": "2026-05-27T10:27:00.000Z",
+        "title": "Nine Spokes Listening Library | Violet case",
+        "body": "Duty coordinator: Sacha Bellamy.\n\nMoss Pell replaced the socket on B on 26 May. Both pocket players passed a full stereo test this morning with the short lead. Violet is cleared to lend and booked to Sacha for Glasswater Voices.\n\nCollect Thursday 11 June. Return to the library desk by noon on Saturday 13 June. Count the players separately on the way back in. The old foam cutout can hide an empty slot."
+      },
+      {
+        "id": "216e736add",
+        "channel": "note",
+        "at": "2026-05-28T17:48:00.000Z",
+        "title": "Release folder | yellow card, foundry interview",
+        "body": "Nell Dovey heard the bell passage in the sail loft. In Nell's handwriting:\n'For the guided public Glasswater Voices walk on 12 June only. The piece must be 45 seconds or less and I don't want the children from the yard audible. No copies on the internet.'\nInitials ND in blue ink beside the wording. Filed by Sacha Bellamy on 28 May, behind the running order."
+      },
+      {
+        "id": "b17b9c6ab0",
+        "channel": "message",
+        "at": "2026-05-28T20:39:00.000Z",
+        "title": "Sacha Bellamy to Tilda Rowen",
+        "body": "Just timed the foundry track. It's 49 seconds and you can hear two kids counting skips right at the end. I'll cut it back before I put anything on the library players. The funny little bell is early enough to keep. Full interview stays as it is."
+      },
+      {
+        "id": "fdb7ce0733",
+        "channel": "mail",
+        "at": "2026-05-10T09:31:00.000Z",
+        "title": "Quay print room | first bundle of window cards",
+        "body": "Sacha, we've run off the first sixty Glasswater Voices cards. The large line reads 'Public listening walk, Friday 12 June, 18:30 at the Rope Hall steps'. The last few on the drying rack have a thumbprint in the corner. I'll take those to the bakery myself if you're happy with the rest. Leave a note under the roller if you want another colour."
+      }
+    ]
+  },
+  {
+    "at": "2026-06-05T19:00:00.000Z",
+    "remove": ["920f3abdde"],
+    "upsert": [
+      {
+        "id": "7436a19d6d",
+        "channel": "note",
+        "at": "2026-06-03T21:06:00.000Z",
+        "title": "Sacha's export book | quay sequence",
+        "body": "Foundry / Nell Dovey / export C\nDuration 00:42 from first sound to silence. Trim after the second bell. Checked the bounce on both channels. No children's voices left in C.\nCopied C to the public walk folder. Longer sound file stays on the archive disk. The other two stops have a second of room tone at the head so the players can wake up."
+      },
+      {
+        "id": "2803fac3ba",
+        "channel": "mail",
+        "at": "2026-06-04T11:04:00.000Z",
+        "title": "Aven Lille | access book for next week",
+        "body": "Hello Sacha,\n\nThe fresh Tern House register has no Lamp Room entry for Nine Spokes on the night of 11 June. Some of the old desk's permissions only went out by email. We'll honour a written approval even if it's missing from the register. Otherwise I'll need to check the loose sheets before I can say whether the room's available. I'm back on Tuesday.\n\nAven"
+      },
+      {
+        "id": "82319dbae4",
+        "channel": "message",
+        "at": "2026-06-05T09:46:00.000Z",
+        "title": "Nine Spokes counter chat | Moss Pell",
+        "body": "I'll be at the library after three next Thursday. Sacha, can you come and sign for Violet in person? Both player numbers have to go against one borrower. Bring that little grey card if you still have it. Saves me going through the drawer."
+      },
+      {
+        "id": "ae06363666",
+        "channel": "event",
+        "at": "2026-06-05T15:32:00.000Z",
+        "title": "Glasswater Voices | July daylight circuit",
+        "body": "Saturday 18 July · 15:00\nFive Slips ferry office\n\nTilda Rowen leads the second public listening walk, following the inland side of the old basin. Sacha Bellamy will handle equipment and station cards. Dry run in the morning if the boatyard will let us through the sheds. The last ferry leaves at five."
+      }
+    ]
+  },
+  {
+    "at": "2026-06-11T20:00:00.000Z",
+    "upsert": [
+      {
+        "id": "3dd10fb0be",
+        "channel": "mail",
+        "at": "2026-06-11T15:56:00.000Z",
+        "title": "Nine Spokes | borrower copy, counter slip L742",
+        "body": "Borrower: Sacha Bellamy\nViolet case · out Thursday 11 June at 15:52\nContents: two pocket players, two leads, canvas case\n\nThe Saturday fair has taken our counter space, so the return on this slip is Sunday 14 June by 14:00 at the library desk. Please use that time in place of the one on the reservation. Quote L742 if someone else brings the kit back.\n\nIssued by Moss Pell."
+      },
+      {
+        "id": "3f2a1da1ac",
+        "channel": "message",
+        "at": "2026-06-11T18:18:00.000Z",
+        "title": "Sacha Bellamy in Walk crew",
+        "body": "Violet's on the high shelf by my front door. Never got the Lamp Room question straightened out with Aven so I brought the case home. I'll bring it to Soap Court tomorrow. Spare leads are under the flap."
+      },
+      {
+        "id": "b739a45f67",
+        "channel": "mail",
+        "at": "2026-06-11T18:54:00.000Z",
+        "title": "Tilda Rowen | a sound for the guild page?",
+        "body": "Hi Sacha,\n\nThe guild has space on the website for a single short recording alongside the timetable. Would you ask Nell about putting her bell passage there? A link to the full interview would be lovely too, if she's willing. I'll keep the space blank until you hear back. I haven't asked for any sound for the daylight circuit yet.\n\nTilda"
+      }
+    ]
+  },
+  {
+    "at": "2026-06-15T18:00:00.000Z",
+    "upsert": [
+      {
+        "id": "72ad0cff2b",
+        "channel": "note",
+        "at": "2026-06-12T21:38:00.000Z",
+        "title": "Sacha's attendance sheet | first harbour circuit",
+        "body": "Glasswater Voices, Friday 12 June. Fourteen people set off with me from the Soap Court gate at 19:00. Nell's export C played once at the foundry and we could still hear the bell over the wind. The children on the school walk had drawn a line of chalk boats along the path. I left two clean cups and the folded attendance sheet with Tilda."
+      },
+      {
+        "id": "2264ce8ba8",
+        "channel": "mail",
+        "at": "2026-06-14T11:26:00.000Z",
+        "title": "Nine Spokes | L742 closed at the desk",
+        "body": "L742  /  Sunday 14 June  /  accepted 11:22\nPlayers 2 of 2 · leads 2 of 2 · canvas case received\nLeft and right channels checked on each player. Nothing outstanding on this loan.\n\nPlease keep this return receipt until the next monthly statement."
+      },
+      {
+        "id": "818169d160",
+        "channel": "message",
+        "at": "2026-06-14T13:35:00.000Z",
+        "title": "Nell Dovey to Sacha Bellamy",
+        "body": "Thanks for asking, Sacha. I'm glad everyone got to hear the little bell on Friday. I'd rather keep the foundry recording off the guild website, even the short piece. Please leave the interview link out as well. If Tilda needs something for July I'd be happy to look at a few lines of print first, once she's picked them."
+      },
+      {
+        "id": "66f88123c1",
+        "channel": "mail",
+        "at": "2026-06-15T09:47:00.000Z",
+        "title": "Moss Pell | July lending sheets are on the counter",
+        "body": "Morning Sacha,\n\nI've only just opened the July book at Nine Spokes. Nothing carries over from June. There's still no kit against Glasswater Voices on the 18th. Could you put a fresh request in by Friday 19 June if you'd like the pair in Violet again?\n\nI've set aside a tray for July slips. Please mark the daylight circuit on yours so the Saturday volunteer knows where the case is going."
+      }
+    ]
+  }
+]
