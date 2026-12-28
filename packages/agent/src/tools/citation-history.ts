@@ -1,7 +1,50 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import type { ToolResult } from "@omnesis/core";
 import type { ChatMessage } from "../backend.js";
+
+/** Match a protected citation to previously published hits in this turn.
+ * Never retain proposed quotes or unknown targets. The position flags are
+ * feedback only, separate from read receipts and citation authority. */
+export class CitationAttempts {
+  private readonly hits = new Set<string>();
+  private readonly pending = new Map<string, boolean[]>();
+
+  see(result: ToolResult, recall: boolean) {
+    const remember = (id: string) => {
+      if (typeof id === "string" && id.length && id.length <= 512 && this.hits.size < 1024)
+        this.hits.add(id);
+    };
+    if (recall && result.kind === "document.batch") {
+      for (const item of result.items) if (item.kind === "document") remember(item.ref.documentId);
+      for (const hit of result.unopened ?? []) remember(hit.documentId);
+    } else if (result.kind === "search.results" || result.kind === "search.batch") {
+      for (const item of result.kind === "search.batch" ? result.items : [result])
+        if (item.kind === "search.results")
+          for (const hit of item.results) remember(hit.documentId);
+    }
+  }
+
+  record = (id: string, items: unknown[]) => {
+    if (!this.hits.size || !items.length || items.length > 16 || this.pending.size >= 128) return;
+    const matched = items.map(
+      (item) =>
+        !!item &&
+        typeof item === "object" &&
+        "documentId" in item &&
+        typeof item.documentId === "string" &&
+        this.hits.has(item.documentId),
+    );
+    if (matched.some(Boolean)) this.pending.set(id, matched);
+  };
+
+  take(id: string) {
+    const positions = this.pending.get(id);
+    this.pending.delete(id);
+    return positions;
+  }
+}
 
 /** Calls sharing an outstanding provider id can complete in either order.
  * If one is recall, keep every matching result and conservatively require

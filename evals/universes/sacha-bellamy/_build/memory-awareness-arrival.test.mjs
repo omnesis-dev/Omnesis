@@ -15,6 +15,7 @@ import { readKnowledgeNodeDocumentContext } from "@omnesis/gateway/src/brain/kno
 import { prepareTurnContext } from "@omnesis/gateway/src/agent/turn-context.js";
 import {
   inspectHighlights,
+  highlightMarker,
   openingAnnotations,
   neutral,
   restoreQuestion,
@@ -28,6 +29,7 @@ import {
 import {
   materialize,
   observeOpening,
+  inspectDirectOpening,
   script,
 } from "../../../brain-life/awareness/arrival-gateway.mts";
 import { annotationErrors } from "../../../brain-life/awareness/annotation-errors.mts";
@@ -143,6 +145,17 @@ it("distinguishes missing context from an unpaired opening without forwarding a 
     "mismatch",
     "ready",
   ]);
+});
+
+it("classifies missing direct sections before inspecting the highlight envelope", () => {
+  const observe = vi.fn();
+  const direct = { overview: "overview", text: "overview" + highlightMarker + "unopened" };
+  for (const system of ["base", "base overview", "base overview" + highlightMarker + "bad"]) {
+    expect(() => inspectDirectOpening(system, direct, [], [], observe)).toThrow();
+  }
+  expect(observe.mock.calls.flat()).toEqual(["missing-overview", "missing-highlights", "mismatch"]);
+  expect(inspectDirectOpening(direct.text, direct, [], [], observe).actual).toEqual(direct);
+  expect(observe).toHaveBeenCalledTimes(3);
 });
 
 function proofCase(mode) {
@@ -660,6 +673,14 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
     calls: [],
     setups: [{ state: "quota" }],
   });
+  check.mockRejectedValueOnce(Error("catalog changed")).mockResolvedValueOnce(null);
+  for (let n = 0; n < 2; n++)
+    await expect(
+      manual(live, drive, async (_job, driver) => {
+        await driver.guard(driver.stop);
+        driver.observe("ready");
+      }),
+    ).rejects.toThrow(/guard/);
   await expect(
     manual(live, drive, async (_job, driver) => {
       driver.phase("index");
@@ -670,10 +691,15 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   expect(stillPending).toMatchObject({
     exposures: [],
     calls: [],
-    setups: [{ state: "quota" }, { state: "failed", phase: "index", ms: expect.any(Number) }],
+    setups: [
+      { state: "quota" },
+      { state: "failed", phase: "guard" },
+      { state: "failed", phase: "guard" },
+      { state: "failed", phase: "index", ms: expect.any(Number) },
+    ],
   });
   expect(assess(stillPending)).toMatchObject({
-    coldFailures: 1,
+    coldFailures: 3,
     quotaRefusals: 1,
     firstDispatch: "unobserved",
   });
@@ -691,16 +717,16 @@ it("seals the images and every guarded launch, preserves partial billing, and ne
   expect(done.rows[0].result.state).toBe("failed");
   expect(done.rows[0].exposures).toEqual(["missing-overview", "ready"]);
   expect(report(done.rows).blank).toMatchObject({
-    coldFailures: 1,
+    coldFailures: 3,
     quotaRefusals: 1,
-    restarts: 2,
+    restarts: 4,
     setupMs: expect.any(Number),
   });
   expect(done.rows[1].result.state).toBe("complete");
   expect(report(done.rows).blank.costs.unknown).toBe(1);
   expect(report(done.rows).direct.costs.input).toBe(110);
   expect(noRun).not.toHaveBeenCalled();
-  expect(check).toHaveBeenCalledTimes(4);
+  expect(check).toHaveBeenCalledTimes(6);
   await expect(
     manual(live, drive, async (_job, driver) => {
       await driver.guard(driver.stop);

@@ -204,7 +204,11 @@ as a citation. On these owner turns, a quoted citation from ordinary search
 is also checked against the current original. If the agent has already read
 just part of that original, only the delivered text can support its quotation.
 In owner chat with the Brain enabled, new citation cards omit the automatic
-body preview. A clarifying question can cite a short passage that identifies
+body preview, task links and annotation hints. Those remain available in
+ordinary record reads. After waiting on sibling tools, the transport checks
+the recall batch again before releasing text or granting a read. A pending
+citation of a task or wiki page must still match its effective view when
+published, even on the first turn. A clarifying question can cite a short passage that identifies
 the choices without also displaying the private values elsewhere in the body.
 The title, the agent’s chosen quotation and its note are still visible.
 If any lookup sees an incomplete scan, the batch keeps that
@@ -544,7 +548,10 @@ in the run, grant no read authority and restart on a changed view or privacy
 scope. The writer still checks the revision and references when committing.
 For a long original, `fetch_many` can cover it in parts at one revision.
 A source excerpt can ground a brief item. It cannot settle whole-source
-discovery, an unchanged reconciliation or a bootstrap skip.
+discovery, an unchanged reconciliation or a bootstrap skip. When the backend
+confirms delivery on its next response, the run driver waits until the turn
+ends to compare those confirmations with the requested records. Keeping the
+full text in the transcript alone does not earn credit.
 
 The first frontier is gated before starting the agent: a fully skipped batch
 does not consume a synthesis turn. Discovery checks judge bounded source content once;
@@ -1449,7 +1456,9 @@ array applies to each member. Only the first source receives the supplied
 `targets` and `inputFingerprint`. A target for one source cannot count as an
 action on another. Use a separate call for any other targets or phases.
 A skipped task change cannot earn credit for its proposed evidence. Only newly
-saved links count when the change itself is skipped.
+saved links count when the change itself is skipped. For a saved change,
+the proposal or action can retain evidence beyond the task's link limit.
+Unrelated links already on the task do not count as new work.
 An empty array of additional reviews is a single decision. Four consecutive
 matching group preflight errors on the same first source trigger the normal
 tool limit, without granting review credit. The gateway checks all members up front, then
@@ -2625,7 +2634,10 @@ owner turn whose searches (including `knowledge_recall`) all returned no results
 topic after a matching document arrives. A failed attempt to open or cite a
 previously returned record can also signal a gap (`proof_gap`). A successful
 citation, parallel success or later recovery suppresses this signal. Guessed
-document IDs alone never count. Only the latest retrieval outcome (`empty`,
+document IDs alone never count. For protected citations, the host keeps
+a flag for each batch position that targeted an earlier hit. This keeps
+rejected quotations and guessed IDs out of the stored tool arguments.
+Only the latest retrieval outcome (`empty`,
 `mixed`, `found` or `proof_gap`) and its original completion time accompany the
 evidence projection. While Brain is enabled, the gateway binds that outcome
 to the exact saved transcript at the end of a successful owner turn. Opening
@@ -2678,7 +2690,11 @@ and checks again after settlement. The completed review keeps its history
 and token usage. The next appointment gets a separate run. A scheduling
 policy change invalidates the previous completion marker before the first
 replacement. After an interruption the next sweep checks the schedule even
-if the old settings have been restored. User tasks remain exempt.
+if the old settings have been restored. A crash on the final allowed attempt
+can leave a check that the queue cannot claim again. Once it is at least an
+hour old and predates this session, the sweep can fail that attempt and
+schedule one replacement in the same transaction. An active attempt is
+protected regardless of duration. User tasks remain exempt.
 
 ### Empty morning briefs
 

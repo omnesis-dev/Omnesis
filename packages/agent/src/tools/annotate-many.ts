@@ -136,8 +136,8 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
       const pending = new Map<ToolResult, PendingOriginal>();
       const child =
         reads && ctx.caller?.kind === "operator"
-          ? createAnnotateTool(scoped, (item) => {
-              const proof = reads.pinOriginal(ctx, item.documentId);
+          ? createAnnotateTool(scoped, (item, snapshot) => {
+              const proof = reads.pinOriginal(ctx, item.documentId, snapshot);
               if (!proof) return;
               const { documentId, sourceId } = item.ref;
               pending.set(item, {
@@ -151,7 +151,7 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
                 current: proof.current,
                 // An explicit fetch after opt-out can satisfy a prior
                 // citation without granting a new automatic read.
-                requiresBrain: scoped !== deps || !proof.explicitFollowUp,
+                requiresBrain: scoped !== deps || proof.requiresBrain,
               });
             })
           : scoped === deps

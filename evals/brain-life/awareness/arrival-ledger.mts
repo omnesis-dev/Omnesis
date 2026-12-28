@@ -324,6 +324,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
               );
           let phase = "start",
             blocked = false,
+            quotaRefused = false,
             admitted = false,
             ticket = "";
           const issued: z.infer<typeof issuedAction>[] = [];
@@ -360,10 +361,16 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                 run: stage === "dry" ? script : run,
                 guard: check
                   ? async (signal) => {
+                      // A guard crash, cancellation or failed catalog check
+                      // is a setup failure, not a confirmed quota refusal.
+                      admitted = false;
                       blocked = true;
+                      quotaRefused = false;
                       const code = await check(signal);
-                      blocked = code !== 0;
+                      signal.throwIfAborted();
+                      quotaRefused = Number.isInteger(code) && code !== 0;
                       admitted = code === 0;
+                      blocked = !admitted;
                       return code;
                     }
                   : undefined,
@@ -423,8 +430,9 @@ export async function manual(config: Config, drive = withModel, perform = exchan
             result = { state: "complete", receipt: receipt.parse(received) };
           } catch {
             if (!calls.length) {
-              if (setups.at(-1)?.state === "interrupted") note(blocked ? "quota" : "failed");
-              throw Error("Arrival stopped before admission at " + (blocked ? "guard" : phase));
+              if (blocked) phase = "guard";
+              if (setups.at(-1)?.state === "interrupted") note(quotaRefused ? "quota" : "failed");
+              throw Error("Arrival stopped before admission at " + phase);
             }
             result = { state: "failed", issued, phase: blocked ? "guard" : phase };
           }

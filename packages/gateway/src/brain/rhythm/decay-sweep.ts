@@ -133,6 +133,9 @@ export interface DecaySweepDeps {
   getBackoff: () => DecayBackoffConfig;
   log: Logger;
   idGen?: () => string;
+  startedAt?: number;
+  /** One boot check, then another when every prior claim has aged out. */
+  inspectPriorClaims?: boolean;
 }
 
 export interface DecaySweepPassResult {
@@ -156,7 +159,8 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
   ]);
   const priorPolicy = getCognitionEngineState(deps.db, DECAY_POLICY_KEY);
   const policyChanged = policy !== priorPolicy;
-  if (!policyChanged && dirtyVersion === readCognitionDecaySweptVersion(deps.db)) {
+  const clean = !policyChanged && dirtyVersion === readCognitionDecaySweptVersion(deps.db);
+  if (clean && !deps.inspectPriorClaims) {
     return { swept: false, scheduled: 0, cancelled: 0 };
   }
 
@@ -168,7 +172,9 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
 
   const now = deps.clock();
   const idGen = deps.idGen ?? (() => crypto.randomUUID());
-  const pending = pendingDecaySchedules(deps.db, DECAY_CHECK_DEDUPE_PREFIX);
+  const pending = pendingDecaySchedules(deps.db, DECAY_CHECK_DEDUPE_PREFIX, deps.startedAt, now);
+  if (clean && ![...pending.values()].includes(null))
+    return { swept: false, scheduled: 0, cancelled: 0 };
   const loops = listDecayCandidateLoops(deps.db);
 
   let scheduled = 0;
@@ -195,6 +201,7 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
         payload,
         notBefore: nextDecayCheckAt(loop, cfg, now),
         dedupeKey,
+        ...(deps.startedAt !== undefined ? { decaySessionStart: deps.startedAt } : {}),
       },
       now,
     );

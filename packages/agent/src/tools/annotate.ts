@@ -25,7 +25,7 @@ import {
   type CitationReads,
 } from "./citation-reads.js";
 import type { ToolContext, ToolHandle } from "../backend.js";
-import type { DocumentPort } from "./types.js";
+import type { DocumentPort, DocumentPortResult } from "./types.js";
 
 export const annotateArgsSchema = z.object({
   documentId: z
@@ -79,7 +79,10 @@ export interface AnnotateToolDeps {
 
 export function createAnnotateTool(
   deps: AnnotateToolDeps,
-  onRecorded?: (item: Extract<ToolResult, { kind: "annotate.recorded" }>) => void,
+  onRecorded?: (
+    item: Extract<ToolResult, { kind: "annotate.recorded" }>,
+    snapshot: DocumentPortResult["readSnapshot"],
+  ) => void,
 ): ToolHandle {
   return {
     name: "annotate",
@@ -169,7 +172,14 @@ export function createAnnotateTool(
         // several private values. Never attach its unrelated preview to the
         // citation card, even in the first child event. Keep search hits intact.
         const ref = { ...fetched.ref };
-        if (ownerRecall) delete ref.snippet;
+        if (ownerRecall) {
+          // Connections can expose other records or tasks. They belong to
+          // the read, outside the authority of this one citation.
+          delete ref.snippet;
+          delete ref.openLoops;
+          delete ref.annotations;
+          delete ref.temporalAnnotations;
+        }
         const quoteAuthor = args.quote ? args.quoteAuthor : undefined;
         const item = {
           kind: "annotate.recorded" as const,
@@ -183,7 +193,7 @@ export function createAnnotateTool(
           quoteIsSelf: isSelfQuoteAuthor(quoteAuthor) ? true : undefined,
           note: args.note,
         };
-        onRecorded?.(item);
+        onRecorded?.(item, fetched.readSnapshot);
         return item;
       } catch {
         return {

@@ -1900,6 +1900,11 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           : deadDependenciesResult(persisted.dead);
       let updated = persisted.value;
       if (!updated) return notFound("open loop", id);
+      // Preserve the links actually supplied and saved by this write.
+      // A later read may include documents attached by another action.
+      const linked = new Set(updated.docs);
+      const supplied = userTask ? newDocs.slice(0, capacity) : newDocs;
+      const savedSources = new Set(supplied.filter((doc) => linked.has(doc)));
       let applied: { resolved: boolean } | null = null;
       let notApplied: string | null = null;
       let skipped = false;
@@ -1979,17 +1984,12 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             notApplied = "the task changed before the proposal could be saved";
           }
         }
-        if (!skipped) recordSourceUse(ctx)?.(evidence?.quotes.map((q) => q.docId) ?? []);
+        // A proposal or applied change persists its own evidence, including
+        // documents that did not fit on the task. A refusal saves none.
+        if (!skipped) for (const doc of evidenceDocs) savedSources.add(doc);
         updated = getOpenLoop(db, id) ?? updated;
       }
-      // A refused change cannot vouch for its quoted or previously linked
-      // evidence. Links added in the earlier independent write still count.
-      const currentDocs = updated.docs;
-      recordSourceUse(ctx)?.(
-        skipped
-          ? newDocs.slice(0, capacity).filter((doc) => currentDocs.includes(doc))
-          : currentDocs,
-      );
+      recordSourceUse(ctx)?.([...savedSources]);
       await mirror.refresh(id);
       mutatedLoopIds.add(id);
       // Resolve cascade: a loop moving to a resolved state (done/dismissed)

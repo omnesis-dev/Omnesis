@@ -880,6 +880,60 @@ function mixedRecall(duringRead?: () => void) {
   return { port, reads, fetch, annotate, tool };
 }
 
+it.each(["document", "leads", "survey"] as const)(
+  "checks %s again after an unrelated tool finishes, before releasing a result or receipt",
+  async (mode) => {
+    for (const change of ["none", "revision", "disabled", "exception", "cancel"] as const) {
+      const { port, reads, fetch } = mixedRecall();
+      let enabled = true;
+      const tool = recallTool(port, fetch, () => enabled, undefined, Date.now, reads);
+      const publication: NonNullable<ToolContext["citationPublication"]> = {};
+      const controller = new AbortController();
+      const received = vi.fn();
+      const result = await tool.invoke(
+        {
+          question: mixedRequest.question,
+          limit: 2,
+          ...(mode === "survey"
+            ? { survey: true }
+            : mode === "leads"
+              ? { includeLeads: true }
+              : {}),
+        },
+        {
+          ...ctx,
+          abortSignal: controller.signal,
+          citationPublication: publication,
+          deliverDocumentRead: received,
+        },
+      );
+      expect(result.kind).toBe(mode === "survey" ? "search.results" : "document.batch");
+      expect(received).not.toHaveBeenCalled();
+      expect(publication.check).toBeTypeOf("function");
+      if (change === "revision") port.originalSnapshot = () => "new";
+      if (change === "disabled") enabled = false;
+      if (change === "exception")
+        port.originalSnapshot = () => {
+          throw Error("private failure");
+        };
+      if (change === "cancel") controller.abort();
+      const outgoing = publication.check!() ?? result;
+      if (change === "none") {
+        expect(outgoing).toBe(result);
+        expect(received).toHaveBeenCalledTimes(mode === "survey" ? 0 : 2);
+      } else {
+        expect(outgoing).toEqual({
+          kind: "error",
+          code: "recall_unavailable",
+          message: "Owner recall unavailable.",
+        });
+        expect(received).not.toHaveBeenCalled();
+      }
+      expect(reads.snapshot(ctx)).toEqual([]);
+    }
+  },
+);
+
 it("adds at most eight distinct live alternatives without changing the reads or searching again", async () => {
   const { port, tool, reads } = mixedRecall();
   const direct = await tool.invoke(

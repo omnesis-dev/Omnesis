@@ -22,6 +22,8 @@ import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import {
   retractUnclaimedCognitionRunsByDedupeKeys,
   claimDueCognitionRuns,
+  COGNITION_RUN_STALE_MS,
+  DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
   enqueueCognitionRun,
   finalizeCognitionRun,
   getCognitionRun,
@@ -148,8 +150,10 @@ describe("decay sweep", () => {
     },
   });
 
-  const sweep = () =>
+  const sweep = (startedAt?: number, inspectPriorClaims = false) =>
     runDecaySweepPass({
+      startedAt,
+      inspectPriorClaims,
       db,
       writeGate: writeOps(),
       clock: () => clockNow,
@@ -379,6 +383,43 @@ describe("decay sweep", () => {
     expect(result.cancelled).toBe(1);
     expect(pendingCheck(loopId)).toBeNull();
   });
+
+  test.each(["edited", "unchanged", "live", "rollback"] as const)(
+    "recovers only an exhausted check abandoned before this gateway started (%s)",
+    async (mode) => {
+      const loopId = seedLoop(clockNow);
+      await sweep();
+      clockNow += 100;
+      const claim = claimDueCognitionRuns(db, { now: clockNow })[0]!;
+      db.prepare("UPDATE cognition_runs SET attempts=? WHERE id=?").run(
+        DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
+        claim.id,
+      );
+      const startedAt = mode === "live" ? clockNow : clockNow + 1;
+      if (mode !== "unchanged") updateOpenLoop(db, loopId, { importance: 0.5 }, ++clockNow);
+      expect((await sweep(startedAt, true)).scheduled).toBe(0);
+      clockNow += COGNITION_RUN_STALE_MS;
+      if (mode === "live") {
+        expect((await sweep(startedAt, true)).scheduled).toBe(0);
+        expect(getCognitionRun(db, claim.id)?.status).toBe("pending");
+        return;
+      }
+      if (mode === "rollback") {
+        db.exec(
+          "CREATE TRIGGER reject_check BEFORE INSERT ON cognition_runs BEGIN SELECT RAISE(ABORT,'interruption'); END;",
+        );
+        await expect(sweep(startedAt, true)).rejects.toThrow("interruption");
+        expect(getCognitionRun(db, claim.id)?.status).toBe("pending");
+        db.exec("DROP TRIGGER reject_check");
+      }
+      expect((await sweep(startedAt, mode === "unchanged")).scheduled).toBe(1);
+      expect(getCognitionRun(db, claim.id)?.status).toBe("failed");
+      expect((await sweep(startedAt)).swept).toBe(false);
+      const rows = claimDueCognitionRuns(db, { now: clockNow + 1000 });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.id).not.toBe(claim.id);
+    },
+  );
 
   test("a sweep between the ledger note and KEEP preserves the claimed check and schedules its successor once", async () => {
     const loopId = seedLoop(clockNow);

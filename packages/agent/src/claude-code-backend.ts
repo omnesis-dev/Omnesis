@@ -54,6 +54,7 @@ import {
   probeTurnEvents,
   summarizeToolArgs,
   toolStartEvent,
+  type ToolPublication,
   wrapEvent,
   type ChatBackend,
   type ToolHandle,
@@ -1252,7 +1253,7 @@ class ClaudeCodeTurn {
       clearTimeout(this.idleTimer);
       try {
         abortSignal = this.opts.signal ? AbortSignal.any([this.opts.signal, timeout]) : timeout;
-        const citationPublication: { check?: () => void } = {};
+        const citationPublication: ToolPublication = {};
         result = await handle.invoke(args, {
           ...this.ids,
           abortSignal,
@@ -1266,7 +1267,7 @@ class ClaudeCodeTurn {
           caller: this.opts.input.caller,
           ...childEventHooks(base, (event) => this.queue.push(event)),
         });
-        citationPublication.check?.();
+        result = citationPublication.check?.() ?? result;
       } catch (err) {
         result = {
           kind: "error",

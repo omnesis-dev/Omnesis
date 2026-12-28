@@ -986,8 +986,13 @@ it("retains only independent current claims in a readable stale page and root", 
   const publish = await pendingPageCitation(reads, "partial-mirror", true);
   expect(publish()).toMatchObject({ items: [{ kind: "annotate.recorded" }] });
   const revoked = await pendingPageCitation(reads, "partial-mirror", true);
+  const initial = await pendingPageCitation(reads, "partial-mirror");
+  const searchOnly = new CitationReads();
+  const preview = await pendingPageCitation(searchOnly, "partial-mirror");
+  expect(searchOnly.snapshot(context)).toEqual([]);
   db.exec("UPDATE knowledge_claims SET verification='unverified' WHERE id='steady'");
-  expect(revoked()).toMatchObject({ items: [{ code: "citation_read_required" }] });
+  for (const publishAfterChange of [revoked, initial, preview])
+    expect(publishAfterChange()).toMatchObject({ items: [{ code: "citation_read_required" }] });
   db.exec("UPDATE knowledge_claims SET verification='verified' WHERE id='steady'");
   const stale = buildKnowledgeDocumentInput(getKnowledgeNode(db, node.id)!);
   db.prepare(
@@ -2345,9 +2350,16 @@ it("applies claim validity before the bounded verified support selection", () =>
   ).toEqual(["wiki:bounded-time#claim:t16"]);
 });
 
-it.each(["enabled", "disabled", "removed"] as const)(
-  "revalidates a historical task citation at publication alongside ordinary chat (%s)",
-  async (mode) => {
+it.each([
+  ["enabled", true],
+  ["disabled", true],
+  ["removed", true],
+  ["enabled", false],
+  ["disabled", false],
+  ["removed", false],
+] as const)(
+  "revalidates task citations alongside ordinary chat (tasks=%s, follow-up=%s)",
+  async (mode, historical) => {
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     setLabFlag(db, "tasks", true);
     projectedLoop("star-chart", ["evidence"], true);
@@ -2374,7 +2386,7 @@ it.each(["enabled", "disabled", "removed"] as const)(
     const scope: ToolContext = {
       ...context,
       caller: { kind: "operator" },
-      priorRecallIds: new Set([id, "transcript"]),
+      ...(historical ? { priorRecallIds: new Set([id, "transcript"]) } : {}),
       citationPublication: publication,
     };
     const fetched = await read.invoke(

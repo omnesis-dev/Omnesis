@@ -36,7 +36,7 @@ import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./tur
 import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
 import { markActivity } from "./activity.js";
 import { dispatchContext, toolStartEvent } from "./backend.js";
-import { PendingToolUses, priorRecallIds } from "./tools/citation-history.js";
+import { CitationAttempts, PendingToolUses, priorRecallIds } from "./tools/citation-history.js";
 import type {
   AssistantPart,
   ChatBackend,
@@ -395,24 +395,30 @@ export class AgentSession {
 
   /** Bind the guard to the same history snapshot that the backend sees.
    * Rebuild after a conversation resume, without restoring any read grants. */
-  private toolsForHistory(history: readonly ChatMessage[]): readonly ToolHandle[] {
+  private toolsForHistory(
+    history: readonly ChatMessage[],
+    attempts?: CitationAttempts,
+  ): readonly ToolHandle[] {
     if (
-      !history.length ||
+      (!history.length && !attempts) ||
       !this.tools.some((t) => t.name === "annotate_many" || t.name === "annotate")
     )
       return this.tools;
     const ids = priorRecallIds(history);
-    if (!ids.size) return this.tools;
+    if (!ids.size && !attempts) return this.tools;
     return this.tools.map((tool) => {
       if (tool.name !== "annotate_many" && tool.name !== "annotate") return tool;
       return Object.assign(
         Object.create(Object.getPrototypeOf(tool) as object) as ToolHandle,
         tool,
-        {
-          protectPendingCitations: () => true,
-          invoke: (args: unknown, ctx: Parameters<ToolHandle["invoke"]>[1]) =>
-            tool.invoke(args, { ...ctx, priorRecallIds: ids }),
-        },
+        attempts ? { recordCitationAttempts: attempts.record } : {},
+        ids.size
+          ? {
+              protectPendingCitations: () => true,
+              invoke: (args: unknown, ctx: Parameters<ToolHandle["invoke"]>[1]) =>
+                tool.invoke(args, { ...ctx, priorRecallIds: ids }),
+            }
+          : {},
       );
     });
   }
@@ -619,7 +625,8 @@ export class AgentSession {
     try {
       try {
         const priorHistory = this.historyView ? this.historyView(this.history) : [...this.history];
-        const turnTools = this.toolsForHistory(priorHistory);
+        if (this.speaksFor?.kind === "operator") turn.citationAttempts = new CitationAttempts();
+        const turnTools = this.toolsForHistory(priorHistory, turn.citationAttempts);
         // Append user turn to canonical history before asking the backend to
         // build its stream so even a synchronous backend-construction throw
         // leaves a coherent transcript. The backend still receives the
@@ -1052,8 +1059,10 @@ export class AgentSession {
         // Persist any opaque provider signature (e.g. Gemini thought_signature)
         // alongside the call so it can be replayed when this turn's history is
         // sent on a later turn.
+        const priorHitPositions = turn.citationAttempts?.take(event.payload.toolCallId);
         const part: AssistantPart = {
           kind: "tool_use",
+          ...(priorHitPositions ? { priorHitPositions } : {}),
           toolCallId: event.payload.toolCallId,
           tool: event.payload.tool,
           args: event.payload.args,
@@ -1076,10 +1085,12 @@ export class AgentSession {
         // Drop orphan tool_result events — a tool_result that doesn't
         // match a preceding tool_use would corrupt the history into a
         // shape Anthropic rejects on the next turn.
-        if (!turn.pendingToolUses.take(event.payload.toolCallId)) {
+        const matched = turn.pendingToolUses.take(event.payload.toolCallId);
+        if (!matched) {
           log.warn(`session ${this.sessionId} turn ${turn.messageId} dropped orphan tool_result`);
           break;
         }
+        turn.citationAttempts?.see(event.payload.result, matched === "recall");
         // Crossing from assistant to user: the model has finished emitting
         // its tool_use block(s) and the corresponding tool_result must
         // appear in a new user message AFTER the assistant message. Commit
@@ -1302,6 +1313,7 @@ interface TurnState {
   pendingAssistantParts: AssistantPart[];
   pendingUserParts: UserPart[];
   pendingToolUses: PendingToolUses;
+  citationAttempts?: CitationAttempts;
   offeredOriginals?: boolean;
   /** New cited-doc refs added during this turn — keyed by refKey. */
   addedCitationsThisTurn: Map<string, DocRef>;

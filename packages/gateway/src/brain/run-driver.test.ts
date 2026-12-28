@@ -1229,8 +1229,9 @@ describe("CognitionRunDriver", () => {
               if (id === args.documents[index!]!.documentId) staged.push(commit);
             },
           });
-          if (deliverFirst && call === "first") for (const commit of staged) commit();
           yield { type: "agent.tool.result", payload: { ...base, result, durationMs: 0 } };
+          // Receipt confirmation follows publication on the next model response.
+          if (deliverFirst && call === "first") for (const commit of staged) commit();
         }
         yield happyScript("done")(input).at(-1)!;
       },

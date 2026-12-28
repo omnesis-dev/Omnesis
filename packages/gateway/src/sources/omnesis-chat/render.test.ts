@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect } from "vitest";
+import { AgentSession, buildBuiltinTools, type ChatBackend } from "@omnesis/agent";
+import { toolStartEvent } from "@omnesis/agent/src/backend.js";
 import { ownerTurnReceipt } from "../../agent/conversation-owner-turn.js";
 import { parseConversationRecord } from "../../agent/conversation-store.js";
 
@@ -645,6 +647,97 @@ describe("owner retrieval outcomes", () => {
       expect(renderOwner(record).lastRetrieval).toBeUndefined();
     }
   });
+
+  test.each(["prior", "parallel", "unknown", "recovered"] as const)(
+    "uses only prior hit positions from a protected owner session (%s)",
+    async (mode) => {
+      const backend: ChatBackend = {
+        name: "scripted",
+        model: "fixture",
+        async *runTurn({ sessionId, messageId, caller, tools }) {
+          const base = { sessionId, messageId };
+          const cite = (id: string) =>
+            toolStartEvent(
+              caller,
+              tools.find((t) => t.name === "annotate_many"),
+              {
+                ...base,
+                toolCallId: id,
+                tool: "annotate_many",
+                args: {
+                  annotations: [
+                    {
+                      documentId: mode === "unknown" ? "private-guess" : "record",
+                      quote: "Unpublished quotation",
+                    },
+                  ],
+                },
+              },
+            );
+          yield {
+            type: "agent.tool.start",
+            payload: {
+              ...base,
+              toolCallId: "source",
+              tool: "knowledge_recall",
+              args: { question: "Chart" },
+            },
+          };
+          if (mode === "parallel") yield cite("first");
+          yield {
+            type: "agent.tool.result",
+            payload: { ...base, toolCallId: "source", result: read, durationMs: 1 },
+          };
+          if (mode !== "parallel") yield cite("first");
+          yield {
+            type: "agent.tool.result",
+            payload: { ...base, toolCallId: "first", result: badQuote, durationMs: 1 },
+          };
+          if (mode === "recovered") {
+            yield cite("again");
+            yield {
+              type: "agent.tool.result",
+              payload: {
+                ...base,
+                toolCallId: "again",
+                result: { kind: "annotate.batch", items: [citation] },
+                durationMs: 1,
+              },
+            };
+          }
+          yield { type: "agent.text.delta", payload: { ...base, delta: "I checked." } };
+          yield { type: "agent.message.end", payload: { ...base, stopReason: "end_turn" } };
+        },
+      };
+      const session = new AgentSession({
+        sessionId: "charts",
+        backend,
+        caller: { kind: "operator" },
+        systemPrompt: "Verify.",
+        tools: buildBuiltinTools({
+          ports: {
+            document: { fetch: async () => null },
+            search: { search: async () => ({ query: "", durationMs: 0, results: [] }) },
+          },
+          checkOwnerQuotes: () => true,
+        }),
+      });
+      const starts: unknown[] = [];
+      session.subscribe((e) => {
+        if (e.type === "agent.tool.start" && e.payload.tool === "annotate_many")
+          starts.push(e.payload.args);
+      });
+      await session.send("Where are the charts?").completion;
+      const messages = [...session.historySnapshot()];
+      expect(starts[0]).toEqual({ citationCount: 1 });
+      expect(JSON.stringify([starts, messages])).not.toMatch(/Unpublished quotation|private-guess/);
+      const stored = completed(makeRecord({ messages }));
+      const restored = parseConversationRecord(stored.id, JSON.stringify(stored))!;
+      expect(renderConversation(restored).lastRetrieval).toBe(
+        mode === "prior" ? "proof_gap" : mode === "recovered" ? "found" : undefined,
+      );
+    },
+  );
 
   test("distinguishes a refused proof of a real hit from an ordinary answer and a later accepted citation", () => {
     const record = recall(read);

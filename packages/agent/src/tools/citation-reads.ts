@@ -87,14 +87,33 @@ export class CitationReads {
   /** A follow-up can satisfy a historical read requirement with an ordinary
    * fetch, without a new survey. Pin only that turn's delivered receipt.
    * History also includes cited pages, which have their own authority. */
-  pinOriginal(ctx: Turn & Pick<ToolContext, "priorRecallIds">, documentId: string) {
+  pinOriginal(
+    ctx: Turn & Pick<ToolContext, "priorRecallIds">,
+    documentId: string,
+    lookup?: Snapshot,
+  ) {
     const historical = ctx.priorRecallIds?.has(documentId);
-    if (!historical && !this.required.size) return;
     const turn = this.turn(ctx);
     const ids = this.required.get(turn);
-    if (!historical && !ids?.has(documentId)) return;
     const key = this.key(ctx, documentId);
     const receipt = this.reads.get(key);
+    if (!historical && !ids?.has(documentId)) {
+      // The citation lookup also serves search-only cards. Recheck the
+      // actual projected view on publication without granting a body read.
+      if (!lookup?.projectionScope || lookup.documentId !== documentId) return;
+      return {
+        explicitFollowUp: false,
+        requiresBrain: false,
+        projection: { ...lookup.projectionScope, version: lookup.version },
+        revision: lookup.sourceRevision,
+        current: () =>
+          !this.requiresRead(ctx, documentId) &&
+          (!receipt ||
+            (receipt.version === lookup.version &&
+              this.reads.get(key) === receipt &&
+              (!receipt.valid || receipt.valid()))),
+      };
+    }
     if (!receipt) return;
     const explicitFollowUp = !!historical && !ids?.has(documentId);
     // A focus can qualify a statement outside the ordinary document view.
@@ -119,6 +138,7 @@ export class CitationReads {
     };
     return {
       explicitFollowUp,
+      requiresBrain: !explicitFollowUp,
       projection,
       revision: receipt.sourceRevision,
       current: () =>

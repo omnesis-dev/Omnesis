@@ -25,6 +25,7 @@ import { inventory, request } from "./arrival-fixture.mjs";
 import { arrivalNow } from "./arrival-story.mjs";
 import {
   inspectHighlights,
+  highlightMarker,
   neutral,
   openingAnnotations,
   restoreQuestion,
@@ -97,6 +98,29 @@ const instructions = [
 ].join("\n");
 
 type View = Pick<ReturnType<typeof captureOwnerOrientation>, "overview" | "text">;
+/** The direct arm may replace lead rows with opened bodies. Distinguish
+ * missing sections from malformed replacements before comparing shapes. */
+export function inspectDirectOpening(
+  system: string,
+  view: View,
+  library: Parameters<typeof inspectHighlights>[2],
+  candidates: Parameters<typeof inspectHighlights>[3],
+  onFailure?: Driver["observe"],
+) {
+  try {
+    return inspectHighlights(system, view, library, candidates);
+  } catch (error) {
+    onFailure?.(
+      !view.overview || !system.includes(view.overview)
+        ? "missing-overview"
+        : !system.includes(highlightMarker)
+          ? "missing-highlights"
+          : "mismatch",
+    );
+    throw error;
+  }
+}
+
 // Measure the actual first owner prompt before a control replaces its
 // highlights. An omitted section must survive even an unbilled restart.
 export function observeOpening<T>(
@@ -292,21 +316,15 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
     const measured: RunModel = async (system, submitted, signal, schema, citedReplyOffered) => {
       number++;
       phase("context");
-      const shown = (() => {
-        try {
-          return liveQuestion
-            ? inspectHighlights(
-                system,
-                state.direct,
-                state.roster.library,
-                state.direct.excerpts?.candidates ?? [],
-              )
-            : { actual: state.blank, opened: [] };
-        } catch (error) {
-          if (number === 1) driver.observe("mismatch");
-          throw error;
-        }
-      })();
+      const shown = liveQuestion
+        ? inspectDirectOpening(
+            system,
+            state.direct,
+            state.roster.library,
+            state.direct.excerpts?.candidates ?? [],
+            number === 1 ? driver.observe : undefined,
+          )
+        : { actual: state.blank, opened: [] };
       const { actual, opened } = shown;
       const prepare = () => {
         const input = liveQuestion

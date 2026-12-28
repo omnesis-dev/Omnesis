@@ -88,6 +88,7 @@ import type {
   ToolHandle,
   TurnInput,
   UserPart,
+  ToolPublication
 } from "./backend.js";
 
 /**
@@ -777,7 +778,7 @@ export class AnthropicBackend implements ChatBackend {
             const parsed = calls.get(use)!;
             const start = Date.now();
             let result: ToolResult;
-            const citationPublication: { check?: () => void } = {};
+            const citationPublication: ToolPublication = {};
             if (!handle) {
               result = {
                 kind: "error",
@@ -828,7 +829,7 @@ export class AnthropicBackend implements ChatBackend {
 
         const toolResultBlocks: ToolResultBlockParam[] = [];
         for (const r of toolResults) {
-          r.citationPublication.check?.();
+          r.result = r.citationPublication.check?.() ?? r.result;
           yield wrapEvent("agent.tool.result", {
             sessionId,
             messageId,

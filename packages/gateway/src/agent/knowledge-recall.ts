@@ -419,8 +419,21 @@ export function recallTool(
           captured.every(
             ({ ids, revision }) => revision !== null && port.originalSnapshot?.(ids) === revision,
           );
+        // A sibling tool can hold the entire response after this invocation
+        // settles. Keep the body and delivery callbacks behind the same check.
+        const publication = ctx.citationPublication;
+        const beforePublish = (valid: () => boolean, commits: Array<() => void> = []) => {
+          try {
+            if (ctx.abortSignal?.aborted || !enabled() || !valid()) return disabled;
+            for (const commit of commits) commit();
+          } catch {
+            return disabled;
+          }
+          return undefined;
+        };
         if (parsed.data.survey && previews) {
           if (!current() || !reads?.requireSurveyReads(ctx, hitIds)) return disabled;
+          if (publication) publication.check = () => beforePublish(current);
           return {
             kind: "search.results",
             results: previews,
@@ -494,7 +507,17 @@ export function recallTool(
         );
         for (const hit of delivered.unopened ?? []) required.push(hit.documentId);
         if ((reads || hitIds.length) && !reads?.requireSurveyReads(ctx, required)) return disabled;
-        for (const commit of commits) commit();
+        if (publication) {
+          publication.check = () =>
+            beforePublish(
+              () =>
+                (!hitIds.length || current()) &&
+                (snapshot === undefined || port.originalSnapshot?.(exposed) === snapshot),
+              commits,
+            );
+        } else {
+          for (const commit of commits) commit();
+        }
         return batch;
       } catch {
         ctx.abortSignal?.throwIfAborted();

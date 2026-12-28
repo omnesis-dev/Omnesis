@@ -559,6 +559,77 @@ describe("HttpChatBackend", () => {
     return { citationReads, tools };
   }
 
+  it("withdraws a ready recall while a sibling tool is still pending", async () => {
+    const settled = Promise.withResolvers<void>();
+    const commit = vi.fn();
+    let visible = true;
+    const recall: ToolHandle = {
+      name: "knowledge_recall",
+      description: "Read",
+      schema: z.object({}),
+      async invoke(_, ctx) {
+        ctx.citationPublication!.check = () =>
+          visible
+            ? undefined
+            : {
+                kind: "error" as const,
+                code: "recall_unavailable",
+                message: "Owner recall unavailable.",
+              };
+        ctx.deliverDocumentRead!("source", commit, 0);
+        settled.resolve();
+        return {
+          kind: "document.batch",
+          items: [
+            {
+              kind: "document",
+              ref: { documentId: "source", sourceId: "notes", sourceType: "notes" },
+              document: { id: "source", content: "Withdrawn passage" },
+            },
+          ],
+        };
+      },
+    };
+    const sibling: ToolHandle = {
+      name: "sibling",
+      description: "Wait",
+      schema: z.object({}),
+      async invoke() {
+        await settled.promise;
+        visible = false;
+        return { kind: "structured", resultType: "done", data: {} };
+      },
+    };
+    const tools = [recall, sibling];
+    const tool_calls = tools.map(({ name }, index) => ({
+      index,
+      id: "step_" + index,
+      function: { name, arguments: "{}" },
+    }));
+    const wire = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody([
+            { choices: [{ delta: { tool_calls }, finish_reason: "tool_calls" }] },
+            "[DONE]",
+          ]),
+        ),
+      )
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["No record."]))));
+    globalThis.fetch = wire;
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "test" });
+    const events = await Array.fromAsync(
+      backend.runTurn(baseInput({ caller: { kind: "operator" }, tools })),
+    );
+    expect(events.find((e) => e.type === "agent.tool.result")?.payload).toMatchObject({
+      result: { kind: "error", code: "recall_unavailable" },
+    });
+    expect(JSON.stringify(events)).not.toContain("Withdrawn passage");
+    expect(wire.mock.calls[1]![1].body).not.toContain("Withdrawn passage");
+    expect(commit).not.toHaveBeenCalled();
+  });
+
   it("withdraws a recalled citation that expires after the tool settles but before publication", async () => {
     const documentId = "lantern";
     const quote = "The lantern is blue.";

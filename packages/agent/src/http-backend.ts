@@ -59,7 +59,8 @@ import {
   retryHttpOutputBudget,
 } from "./http-output-budget.js";
 import type { ModelTokenLimits, ModelControls, ModelBehaviorValues } from "@omnesis/core/models";
-import type { ChatBackend, ChatMessage, ReasoningBound, ToolHandle, TurnInput } from "./backend.js";
+import type { ChatBackend, ChatMessage, ReasoningBound, ToolHandle, TurnInput,
+  ToolPublication } from "./backend.js";
 
 const log = createLogger("agent:http");
 
@@ -1070,7 +1071,7 @@ export class HttpChatBackend implements ChatBackend {
           parsed.map(async ({ tc, argsResult, handle }, index) => {
             const start = Date.now();
             let result: ToolResult;
-            const citationPublication: { check?: () => void } = {};
+            const citationPublication: ToolPublication = {};
             if (!handle) {
               result = {
                 kind: "error",
@@ -1112,7 +1113,7 @@ export class HttpChatBackend implements ChatBackend {
         const toolResults = await toolResultsPromise;
 
         for (const r of toolResults) {
-          r.citationPublication.check?.();
+          r.result = r.citationPublication.check?.() ?? r.result;
           yield wrapEvent("agent.tool.result", {
             sessionId,
             messageId,

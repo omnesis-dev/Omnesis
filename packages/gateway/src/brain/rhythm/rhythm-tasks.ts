@@ -21,6 +21,7 @@ import { QueueTracker, StatelessTracker } from "../../background-jobs/trackers.j
 import { periodicJob } from "../../background-jobs/scheduler-job.js";
 import { runWithPriority } from "../../priority.js";
 import { systemClock, type Clock } from "../storage/types.js";
+import { COGNITION_RUN_STALE_MS } from "../storage/run-queue.js";
 import { runMergeAdjudicationEnqueuePass } from "../merge-adjudication.js";
 import { runDailyEnqueuePass, type DailyEnqueuerWriteOps } from "./daily-enqueuer.js";
 import { runDigestEnqueuePass } from "./digest-enqueuer.js";
@@ -266,6 +267,7 @@ export function createCognitionRhythmTasks(
     },
   };
 
+  let inspectOldClaimsAt = startedAt;
   const decayTask: PeriodicTask<unknown, IdleResult> = {
     name: "cognition.decaySweep",
     runner: "main",
@@ -280,8 +282,12 @@ export function createCognitionRhythmTasks(
       if (!opts.isEnabled() || opts.tasksEnabled?.() === false)
         return { kind: "done", value: { idle: true } };
       try {
+        const now = clock();
+        const inspectPriorClaims = now >= inspectOldClaimsAt;
         const result = await runWithPriority("background", () =>
           runDecaySweepPass({
+            startedAt,
+            inspectPriorClaims,
             db: opts.db,
             writeGate: opts.writeGate,
             clock,
@@ -290,6 +296,10 @@ export function createCognitionRhythmTasks(
             ...(opts.idGen ? { idGen: opts.idGen } : {}),
           }),
         );
+        if (inspectPriorClaims) {
+          const aged = startedAt + COGNITION_RUN_STALE_MS;
+          inspectOldClaimsAt = now < aged ? aged : Infinity;
+        }
         return { kind: "done", value: { idle: !result.swept } };
       } catch (err) {
         log.warn(`decay sweep failed: ${err instanceof Error ? err.message : String(err)}`);

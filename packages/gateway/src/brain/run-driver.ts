@@ -343,7 +343,9 @@ export class CognitionRunDriver {
     // A backend can retain the full result for the transcript while cutting
     // its model text. Only an intact, delivered position earns a cross-arc
     // skip. Keep the event-only path for backends without a delivery gate.
-    let deliveredWhole: Set<string> | undefined;
+    const deliveredWhole = new Set<string>();
+    const deliveredText = new Set<string>();
+    let deliveryRequired = false;
     let parallelReconciliation = false;
     const handles = this.buildTools(run, {
       modelId: backend.model,
@@ -358,12 +360,24 @@ export class CognitionRunDriver {
         async invoke(args, context) {
           const result = await tool.invoke(args, context);
           if (context.deliverDocumentRead && result.kind === "document.batch") {
-            const delivered = (deliveredWhole ??= new Set<string>());
+            deliveryRequired = true;
+            const requested = (args as { documents?: unknown[] } | undefined)?.documents;
             for (const [index, item] of result.items.entries()) {
               const whole = wholeDocument(item);
               if (!whole || whole.document.id !== whole.ref.documentId) continue;
               const id = whole.ref.documentId;
-              context.deliverDocumentRead(id, () => delivered.add(id), index);
+              const request = requested?.[index] as { documentId?: unknown } | undefined;
+              if (request?.documentId !== id) continue;
+              const text =
+                typeof whole.document.content === "string" && whole.document.content.length > 0;
+              context.deliverDocumentRead(
+                id,
+                () => {
+                  deliveredWhole.add(id);
+                  if (text) deliveredText.add(id);
+                },
+                index,
+              );
             }
           }
           return result;
@@ -451,8 +465,7 @@ export class CognitionRunDriver {
                 typeof id === "string" &&
                 whole &&
                 whole.ref.documentId === id &&
-                whole.document.id === id &&
-                (!deliveredWhole || deliveredWhole.has(id))
+                whole.document.id === id
               ) {
                 openedDocIds.add(id);
                 if (typeof whole.document.content === "string" && whole.document.content.length)
@@ -557,6 +570,14 @@ export class CognitionRunDriver {
       errorMessage = err instanceof Error ? err.message : String(err);
     } finally {
       unsubscribe();
+    }
+
+    // A backend may emit the full transcript first, then confirm which
+    // bodies reached the model on its next response. Only now are both
+    // sides known. A later cut or unmatched result cannot grant a read.
+    if (deliveryRequired) {
+      for (const id of openedDocIds) if (!deliveredWhole.has(id)) openedDocIds.delete(id);
+      for (const id of wholeReads) if (!deliveredText.has(id)) wholeReads.delete(id);
     }
 
     if (toolLimitReached || contextBudgetHandoff || handedOff) {

@@ -90,6 +90,8 @@ export interface ToolHandle {
   summarize?(args: unknown): string | undefined;
   /** Suppress unverified owner arguments until the citation tool returns. */
   protectPendingCitations?(): boolean;
+  /** Session-only. Save hit positions before removing private citation arguments. */
+  recordCitationAttempts?(callId: string, items: unknown[]): void;
 }
 
 /**
@@ -127,13 +129,19 @@ export type ToolCaller =
 export const UNATTRIBUTED_CALLER: Readonly<Extract<ToolCaller, { kind: "integration" }>> =
   Object.freeze({ kind: "integration", slug: "" });
 
+/** A tool can recheck private material immediately before a transport
+ * publishes it. Returning a replacement also changes the provider input. */
+export interface ToolPublication {
+  check?: () => void | ToolResult;
+}
+
 export interface ToolContext {
   /** A proposed owner reply must validate each quotation against a read
    * this turn even if the Brain is switched off during this invocation. */
   requireCitationRead?: boolean;
   /** Sibling tools can outlive a citation batch. Transports that wait for
    * them run this synchronous check immediately before the result event. */
-  citationPublication?: { check?: () => void };
+  citationPublication?: ToolPublication;
   /** Host-only. A previous recall result can suggest where to look, but its
    * read receipts expired with that turn. Does not apply to direct searches. */
   priorRecallIds?: ReadonlySet<string>;
@@ -216,6 +224,8 @@ export type AssistantPart =
       toolCallId: string;
       tool: string;
       args: unknown;
+      /** Host-computed positions only. Excluded from model arguments. */
+      priorHitPositions?: boolean[];
       /**
        * Opaque provider metadata for this tool call (e.g. a Gemini
        * `thought_signature`), echoed back to the model verbatim when the
@@ -584,6 +594,8 @@ export function toolStartEvent(
     return wrapEvent("agent.tool.start", payload);
   // A replay backend can provide its own summary. Only retain a count.
   const input = payload.args as { annotations?: unknown; citationCount?: number } | null;
+  if (payload.tool === "annotate_many" && Array.isArray(input?.annotations))
+    handle?.recordCitationAttempts?.(payload.toolCallId, input.annotations);
   const reported = input?.citationCount;
   const count =
     payload.tool === "annotate"

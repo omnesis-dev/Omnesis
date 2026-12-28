@@ -210,7 +210,10 @@ it("records the authorized fetched canonical identity rather than its lookup ali
 
 it("keeps the original preview out of a Brain citation even before the batch finishes", async () => {
   const snippet = "Both stalls close today. East has locker 117. West has locker 560.";
-  const body = { ref: { ...REF, snippet }, document: { ...FIXTURE.document, content: snippet } };
+  const body = {
+    ref: { ...REF, snippet, openLoops: [], annotations: [], temporalAnnotations: [] },
+    document: { ...FIXTURE.document, content: snippet },
+  };
   let enabled = true;
   const tool = createAnnotateTool({ port: port(body), checkOwnerQuotes: () => enabled });
   const cite = (quote?: string) =>
@@ -222,9 +225,16 @@ it("keeps the original preview out of a Brain citation even before the batch fin
     const item = await cite(quote);
     expect(item).toMatchObject({ kind: "annotate.recorded", ref: REF, note: "Which stall?" });
     expect(item).not.toHaveProperty("ref.snippet");
+    for (const field of ["openLoops", "annotations", "temporalAnnotations"])
+      expect(item).not.toHaveProperty("ref." + field);
     expect(JSON.stringify(item)).not.toContain("locker");
   }
-  expect(body.ref.snippet).toBe(snippet);
+  expect(body.ref).toMatchObject({
+    snippet,
+    openLoops: [],
+    annotations: [],
+    temporalAnnotations: [],
+  });
   enabled = false;
   expect(await cite()).toMatchObject({ ref: { snippet } });
 });

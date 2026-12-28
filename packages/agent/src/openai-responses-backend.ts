@@ -85,7 +85,8 @@ import {
   retryHttpOutputBudget,
 } from "./http-output-budget.js";
 import type { ModelTokenLimits, ModelControls, ModelBehaviorValues } from "@omnesis/core/models";
-import type { ChatBackend, ChatMessage, ToolHandle, TurnInput } from "./backend.js";
+import type { ChatBackend, ChatMessage, ToolHandle, TurnInput,
+  ToolPublication } from "./backend.js";
 
 const log = createLogger("agent:http-responses");
 
@@ -865,7 +866,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
         parsed.map(async ({ call, argsResult, handle }, index) => {
           const start = Date.now();
           let result: ToolResult;
-          const citationPublication: { check?: () => void } = {};
+          const citationPublication: ToolPublication = {};
           if (!handle) {
             result = { kind: "error", code: "unknown_tool", message: `no tool named ${call.name}` };
           } else if (!argsResult.ok) {
@@ -912,7 +913,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
 
       const nextItems: ResponsesInputItem[] = [];
       for (const r of toolResults) {
-        r.citationPublication.check?.();
+        r.result = r.citationPublication.check?.() ?? r.result;
         yield wrapEvent("agent.tool.result", {
           sessionId,
           messageId,

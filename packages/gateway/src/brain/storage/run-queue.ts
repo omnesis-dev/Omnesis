@@ -157,6 +157,8 @@ export interface EnqueueCognitionRunInput {
    * Ignored on a fresh INSERT (inserts fire on their own debounce).
    */
   maxDeferMs?: number;
+  /** Decay only. Exclusive start time of the current gateway session. */
+  decaySessionStart?: number;
   /**
    * How a loop-scoped `time_based` check resolves a collision with a
    * pending, never-claimed check for the same loop on the same UTC day.
@@ -287,7 +289,32 @@ export function enqueueCognitionRun(
           parseCognitionDecayCheckRunPayload(existing.payload)?.decayCheckLoopId ===
             decay.decayCheckLoopId
         ) {
-          return { outcome: "deferred", runId: existing.id, nextAttemptAt: existing.nextAttemptAt };
+          const defer = {
+            outcome: "deferred" as const,
+            runId: existing.id,
+            nextAttemptAt: existing.nextAttemptAt,
+          };
+          if (
+            input.decaySessionStart === undefined ||
+            existing.attempts < DEFAULT_COGNITION_RUN_MAX_ATTEMPTS
+          )
+            return defer;
+          // A final attempt lost before this session will never be claimed
+          // again. Never reap a long-running check in this session. Failure
+          // and replacement commit together, including on insert conflicts.
+          const claimedBefore = decayRecoveryCutoff(input.decaySessionStart, now);
+          if (existing.lastAttemptAt > claimedBefore) return defer;
+          return db.transaction((): EnqueueCognitionRunResult => {
+            if (
+              !failExhaustedCognitionRun(db, existing.id, {
+                maxAttempts: DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
+                claimedBefore,
+                now,
+              })
+            )
+              return defer;
+            return enqueueCognitionRun(db, input, now);
+          })();
         }
       }
       // A fold replaces the pending payload. The waker computes it from a read
@@ -1376,16 +1403,35 @@ export function cancelScheduledRunsForLoop(db: Db, loopId: string): number {
     .run(loopId, loopId).changes;
 }
 
-/** Read only pending decay schedules. Exact key prefix bounds the partial index. */
-export function pendingDecaySchedules(db: Db, prefix: string): Map<string, string | null> {
+function decayRecoveryCutoff(startedAt: number, now: number): number {
+  return Math.min(startedAt - 1, now - COGNITION_RUN_STALE_MS);
+}
+
+/** An abandoned final claim needs a new schedule even without a loop edit. */
+export function pendingDecaySchedules(
+  db: Db,
+  prefix: string,
+  startedAt: number | undefined,
+  now: number,
+): Map<string, string | null> {
   const rows = db
-    .prepare<[string, string], { dedupe_key: string; schedule: string | null }>(
-      `SELECT dedupe_key, json_extract(payload_json, '$.scheduleKey') AS schedule
+    .prepare<
+      [number, number | null, string, string],
+      { dedupe_key: string; schedule: string | null }
+    >(
+      `SELECT dedupe_key,
+       CASE WHEN attempts>=? AND last_attempt_at<=? THEN NULL
+            ELSE json_extract(payload_json, '$.scheduleKey') END AS schedule
      FROM cognition_runs INDEXED BY idx_cognition_runs_pending_dedupe
      WHERE status='pending' AND dedupe_key IS NOT NULL
        AND dedupe_key >= ? AND dedupe_key < ?`,
     )
-    .all(prefix, prefix + "\u{10ffff}");
+    .all(
+      DEFAULT_COGNITION_RUN_MAX_ATTEMPTS,
+      startedAt === undefined ? null : decayRecoveryCutoff(startedAt, now),
+      prefix,
+      prefix + "\u{10ffff}",
+    );
   return new Map(rows.map((r) => [r.dedupe_key, r.schedule]));
 }
 

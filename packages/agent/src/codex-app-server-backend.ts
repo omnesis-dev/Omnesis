@@ -80,7 +80,8 @@ import {
   assertManagedCodexWorkspace,
   managedCodexThreadConfig,
 } from "./codex-managed-process.js";
-import type { ChatBackend, ToolCaller, ToolHandle, TurnInput } from "./backend.js";
+import type { ChatBackend, ToolCaller, ToolHandle, TurnInput,
+  ToolPublication } from "./backend.js";
 
 export { isSupportedCodexCliVersion } from "./codex-compat.js";
 
@@ -1158,7 +1159,7 @@ export class CodexAppServerRuntime {
         abortSignal = state.signal
           ? AbortSignal.any([state.signal, AbortSignal.timeout(state.toolTimeoutMs)])
           : AbortSignal.timeout(state.toolTimeoutMs);
-        const citationPublication: { check?: () => void } = {};
+        const citationPublication: ToolPublication = {};
         result = await handle.invoke(args, {
           sessionId: state.sessionId,
           messageId: state.messageId,
@@ -1175,7 +1176,7 @@ export class CodexAppServerRuntime {
             (ev) => state.queue.push(ev),
           ),
         });
-        citationPublication.check?.();
+        result = citationPublication.check?.() ?? result;
       } catch (err) {
         result = {
           kind: "error",

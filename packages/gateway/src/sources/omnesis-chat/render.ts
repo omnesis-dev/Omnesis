@@ -169,8 +169,24 @@ function rememberHit(hits: Set<string>, ref: DocRef) {
 /** The host's batch runner returns items in request order. At call time
  * remember only which positions target an earlier hit. A guessed ID or
  * another parallel call's eventual result cannot establish a failure. */
-function attemptedHits(tool: string, args: unknown, hits: ReadonlySet<string>) {
+function attemptedHits(
+  tool: string,
+  args: unknown,
+  hits: ReadonlySet<string>,
+  positions?: boolean[],
+) {
   if (!args || typeof args !== "object") return;
+  if (tool === "annotate_many" && "citationCount" in args) {
+    if (
+      hits.size &&
+      Array.isArray(positions) &&
+      positions.length === args.citationCount &&
+      positions.length <= MAX_BATCH_ITEMS &&
+      positions.every((flag) => typeof flag === "boolean")
+    )
+      return positions;
+    return;
+  }
   const items =
     tool === "fetch_many" && "documents" in args
       ? args.documents
@@ -295,7 +311,7 @@ function latestRetrieval(record: ConversationRecord): RenderedConversation["last
         pending.set(part.toolCallId, {
           tool: survey ? "search_documents" : part.tool,
           issued: i,
-          attempts: attemptedHits(part.tool, part.args, hits),
+          attempts: attemptedHits(part.tool, part.args, hits, part.priorHitPositions),
           includeLeads:
             !!recall &&
             "includeLeads" in recall &&

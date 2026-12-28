@@ -542,6 +542,53 @@ describe("open_loop_update applies a verified change to the user's own task", ()
     },
   );
 
+  test("a task update cannot claim a previously linked source without using it", async () => {
+    const used: string[] = [];
+    const result = structured(
+      await update(
+        { id: "loop_t" },
+        trackSourceUse(CTX, (ids) => used.push(...ids)),
+      ),
+    );
+    expect(result.resultType).toBe("open_loop.updated");
+    expect(getOpenLoop(db, "loop_t")!.docs).toEqual([docId]);
+    expect(used).toEqual([]);
+  });
+
+  test("a proposal can store new evidence beyond the task link limit", async () => {
+    const originals = Array.from({ length: 100 }, (_, i) => ({
+      providerId: ProviderId("test"),
+      sourceId: SourceId("notes-test"),
+      externalId: "historical-" + i,
+      title: "Earlier project note",
+      content: "Planning update " + i,
+      contentHash: "note-" + i,
+      sourceCreatedAt: "2026-06-01T08:00:00.000Z",
+      sourceUpdatedAt: "2026-06-01T08:00:00.000Z",
+      metadata: { documentType: "note" },
+    }));
+    upsertDocuments(db, originals);
+    const ids = db
+      .prepare<[], { id: string }>("SELECT id FROM documents WHERE source_id='notes-test'")
+      .all()
+      .map((r) => r.id);
+    expect(ids).toHaveLength(100);
+    updateOpenLoop(db, "loop_t", { docs: ids }, nowMs - 1);
+    const used: string[] = [];
+    build({ autoApply: false });
+    const result = structured(
+      await update(
+        { id: "loop_t", state: "done", reason: "The receipt records payment.", docs: [docId] },
+        trackSourceUse(CTX, (ids) => used.push(...ids)),
+      ),
+    );
+    expect(result.resultType).toBe("open_loop.change_proposed");
+    const loop = getOpenLoop(db, "loop_t")!;
+    expect(new Set(loop.docs)).toEqual(new Set(ids));
+    expect(loop.proposedChange?.evidence).toEqual([docId]);
+    expect(used).toEqual([docId]);
+  });
+
   test("a proposed change reports its evidence even without a new doc link", async () => {
     updateOpenLoop(db, "loop_t", { docs: [] }, nowMs - 1);
     verdict = "neutral";
