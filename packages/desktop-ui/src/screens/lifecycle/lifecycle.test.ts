@@ -883,6 +883,31 @@ describe("restoring a backup", () => {
     expect(ui.find("restore-finished")).toBeDefined();
   });
 
+  it("asks for the account before a backup is chosen, and comes back to it", async () => {
+    const accountRequired: LifecycleState = {
+      phase: "accountRequired",
+      mode: "home",
+      encrypted: true,
+      signup: { policy: "open", acmeTermsUrl: "https://example.com/terms" },
+    };
+    const { answers } = backup({ restoreStatus: () => status("idle") });
+    const { ui, app, lifecycle } = await open(accountRequired, restoreScreen, answers);
+    expect(ui.find("restore-sign-in")).toBeDefined();
+    await ui.act("restore-connect-account");
+    expect(ui.page.props.title).toBe("Connect your account to restore your backup");
+    // Nothing is replaced yet, so the owner may turn back.
+    await ui.act("account-restore-back");
+    expect(ui.page.name).toBe("restore");
+    await ui.act("restore-connect-account");
+    await ui.act("account-terms", "change", true);
+    lifecycle.answers.set("connect", () => (lifecycle.state = home));
+    await ui.act("connect-account");
+    await vi.waitFor(() => expect(ui.find("restore-choose")).toBeDefined());
+    app.nav.back();
+    await ui.settle();
+    expect(ui.page.props.title).toBe("Ask Omnesis");
+  });
+
   it("connects a restored library only to an existing account while sign-up is closed", async () => {
     const { answers } = backup({ restoreStatus: () => status("pending", { operationId: id }) });
     const { ui, lifecycle } = await open(

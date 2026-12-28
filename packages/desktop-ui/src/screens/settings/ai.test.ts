@@ -745,6 +745,47 @@ describe("connecting a service", () => {
     expect(tests.library.to("POST", "/admin/model-credentials/claude-key")).toEqual([]);
   });
 
+  it("starts answering with the first service connected, and leaves a chosen model alone", async () => {
+    const connected = {
+      type: "http",
+      url: "https://sealed.example.com/v1",
+      status: "ready",
+      hasApiKey: true,
+      preset: "sealed",
+      models: ["sealed-a", "sealed-b"],
+      modelRoles: { "sealed-a": [], "sealed-b": ["agent"] },
+    };
+    const assigned = () =>
+      patches().flatMap((patch) => {
+        const { inference } = patch as { inference: { assignments?: unknown } };
+        return inference.assignments ? [inference.assignments] : [];
+      });
+    for (const [chosen, expected] of [
+      [undefined, [{ agent: "sealed/sealed-b" }]],
+      ["acme-large", []],
+    ] as const) {
+      const before = chosen ? answeringModels() : modelsAnswer({ allowRemoteInference: true });
+      const now = withModels(before);
+      tests.library.on("POST", "/admin/inference/backends/sealed/probe", () => {
+        const inference = before.inference as { backends: object };
+        now.models = {
+          ...before,
+          inference: { ...inference, backends: { ...inference.backends, sealed: connected } },
+        };
+        return { ok: true };
+      });
+      const earlier = assigned().length;
+      const { ui, app } = await tests.open("ai");
+      await ui.act("ai-provider-more");
+      await ui.act("ai-provider-preset-sealed");
+      await ui.act("model-credential-sealed-apiKey", "change", SECRET);
+      await ui.act("model-credential-save-sealed");
+      expect(ui.find("ai-provider-preset-sealed")).toBeDefined();
+      expect(assigned().slice(earlier)).toEqual(expected);
+      await app.close();
+    }
+  });
+
   it("takes a service away again when it refused the key", async () => {
     withModels(modelsAnswer());
     tests.library.on("POST", "/admin/inference/backends/sealed/probe", {

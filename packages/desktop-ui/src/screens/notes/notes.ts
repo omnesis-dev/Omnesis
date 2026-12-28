@@ -402,10 +402,15 @@ export class NotesScreen extends Screen {
               symbol: "edit",
               disabled: transcribing || model.editing !== undefined,
             },
+            { id: "copy", title: "Copy", symbol: "copy", disabled: !note.text?.trim() },
             { id: "delete", title: "Delete…", symbol: "delete", destructive: true },
           ],
-      onMenu: (choice) =>
-        choice === "edit" ? model.startEditing(note) : this.#app.run(this.#delete(note)),
+      onMenu: (choice) => {
+        if (choice === "edit") model.startEditing(note);
+        else if (choice === "copy")
+          this.#app.run(this.#app.call("copyText", { text: note.text ?? "" }));
+        else this.#app.run(this.#delete(note));
+      },
     });
   }
 

@@ -162,13 +162,13 @@ internal sealed class MainWindow
     /// <returns>Whether the window stays.</returns>
     private bool Closing()
     {
-        if (Kit.Layout != WindowLayout.Library)
+        if (Kit.Layout != WindowLayout.Library && !Kit.KeepsWorking)
         {
             application.Leave(startAgain: false);
             return true;
         }
 
-        // Omnesis keeps collecting. Starting it again shows this window.
+        // Omnesis keeps collecting, or finishes what setup began. Starting it again shows this window.
         Leave();
         application.Send(app => app.Visibility(false));
         return true;

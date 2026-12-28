@@ -6,6 +6,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { Model } from "../../runtime/model.js";
 import { showSettings } from "../links.js";
 import { sourcesFor, type Access, type LevelSource } from "./access.js";
+import { defaultFirst } from "./policies.js";
 import { openPolicy } from "./policy-page.js";
 import {
   appApprovalsOf,
@@ -243,7 +244,11 @@ export class RulesForm extends Model {
           placeholder: "Choose a policy",
           disabled,
           options: [
-            ...policies.map((policy) => ({ value: policy.id, title: policy.name })),
+            ...defaultFirst(policies, this.access.defaultPolicy).map((policy) => ({
+              value: policy.id,
+              title: policy.name,
+              detail: policy.id === this.access.defaultPolicy ? "Default" : undefined,
+            })),
             ...(policies.some(({ id }) => id === reviewed)
               ? []
               : [{ value: reviewed, title: "Unnamed policy", disabled: true }]),

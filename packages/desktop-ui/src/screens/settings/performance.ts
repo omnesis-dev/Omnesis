@@ -269,6 +269,9 @@ export class PerformancePanel extends Panel {
     await this.#work.run("restart", "Your library didn’t restart. Try again.", async () => {
       session.accept(await session.request("restart"));
       this.#waiting = false;
+      this.#app.run(
+        this.#app.call("toast", { text: "Your library restarted with the new limits." }),
+      );
     });
   }
 }

@@ -152,6 +152,8 @@ function identifiers({ document, facts, copyId }: InspectorState): UiNode {
     ["In its source", document.external_id],
     ["Parent in its source", facts.parent],
     ["Source and account", document.source_id],
+    ["Provider", document.provider_id],
+    ["Computer", document.stream_id],
   ];
   return section(
     "document-identifiers",

@@ -3,6 +3,7 @@
 
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { numberedCard } from "../numbered.js";
+import { extensionLink } from "../sources/choices.js";
 import { codeCard, expiry, withoutCode } from "./code-card.js";
 import { kindTitle } from "./kinds.js";
 import { DevicePairing } from "./pairing.js";
@@ -123,7 +124,18 @@ export class CodePairingScreen extends DeviceScreen {
         ),
       ];
     }
+    const install = this.#kind === "browser" ? extensionLink(app) : undefined;
     return [
+      install &&
+        ui.stack(
+          { direction: "horizontal", justify: "start" },
+          ui.button({
+            name: "pairing-install-extension",
+            title: install.label,
+            symbol: "external",
+            onActivate: () => app.run(app.call("openUrl", { url: install.url })),
+          }),
+        ),
       codeCard(app, pairing),
       code &&
         this.#kind === "collector" &&

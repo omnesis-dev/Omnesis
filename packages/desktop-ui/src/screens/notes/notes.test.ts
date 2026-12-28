@@ -370,6 +370,13 @@ describe("notes told before", () => {
     expect(ui.find("notes-note-n1")).toBeDefined();
   });
 
+  it("copies the words of a note", async () => {
+    library.on("GET", "/notes/history", page([note("n1")]));
+    const { ui } = await open();
+    await ui.act("notes-note-n1", "menu", "copy");
+    expect(ui.calls.at(-1)).toMatchObject({ method: "copyText", params: { text: "Note n1" } });
+  });
+
   it("edits a note in place", async () => {
     library.on("GET", "/notes/history", page([note("n1"), note("n2")]));
     library.on("PATCH", "/notes/n1", () => {

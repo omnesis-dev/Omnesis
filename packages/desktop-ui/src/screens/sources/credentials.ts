@@ -8,7 +8,7 @@ import { OwnerError } from "../../app/plain-failure.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children } from "../../runtime/element.js";
 import { deviceInSentence } from "./identity.js";
-import { prose } from "./prose.js";
+import { exactValues, prose } from "./prose.js";
 import { matches } from "./settings-editing.js";
 import type { App } from "../../app/app.js";
 import type { SourceCredentials, SourceDescriptor } from "../../library/descriptors.js";
@@ -100,6 +100,7 @@ export class CredentialsStep extends Model {
     const last = index === this.#steps.length - 1;
     const url = step.kind === "open-url" && step.url ? this.#expand(step.url) : undefined;
     const link = url !== undefined && isSecureUrl(url) ? url : undefined;
+    const body = this.#expand(stepBody(step, this.#spec.fields, this.#chosen));
     const waits = link !== undefined && !this.#opened.has(index);
     return [
       index === 0 &&
@@ -117,7 +118,16 @@ export class CredentialsStep extends Model {
         }),
         ui.text({ text: this.#expand(step.title), style: "heading" }),
         this.#choice(step),
-        prose(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
+        prose(this.#app, body),
+        exactValues(body).map((value) =>
+          ui.code({
+            key: `value-${value}`,
+            name: "source-credentials-value",
+            text: value,
+            wrap: true,
+            onCopy: () => this.#app.run(this.#app.call("copyText", { text: value })),
+          }),
+        ),
       ),
       ui.stack(
         { direction: "horizontal", gap: "normal", justify: index > 0 ? "fill" : "end" },

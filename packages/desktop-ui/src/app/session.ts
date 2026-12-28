@@ -3,7 +3,7 @@
 
 import { isDeepStrictEqual } from "node:util";
 import { Model } from "../runtime/model.js";
-import { LibraryApi } from "../library/api.js";
+import { continues, LibraryApi } from "../library/api.js";
 import { Unsent } from "../library/conversations.js";
 import { Library } from "../library/library.js";
 import { failureText } from "./failures.js";
@@ -330,8 +330,8 @@ export class Session extends Model {
     const current = this.#library?.api.connection;
     const same =
       connection !== undefined &&
-      current?.url === connection.url &&
-      current.certificatePEM === connection.certificatePEM &&
+      current !== undefined &&
+      continues(current, connection) &&
       this.#owner === owner;
     if (same) {
       // A new library gives the application its own credential soon after setup, while it is in use.

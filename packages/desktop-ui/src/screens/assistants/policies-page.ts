@@ -10,6 +10,7 @@ import { shortDate } from "./policy-model.js";
 import { askCopy, askDelete, askRename, defaultBadge, openPolicy } from "./policy-page.js";
 import {
   createPolicy,
+  defaultFirst,
   deletionBlocked,
   readPolicies,
   readTemplates,
@@ -114,40 +115,37 @@ export class PoliciesScreen extends Screen {
   }
 
   #rows(policies: readonly PolicyEntry[], access: Access): Children {
-    const first = (entry: PolicyEntry): number => (entry.id === access.defaultPolicy ? 0 : 1);
-    return policies
-      .toSorted((left, right) => first(left) - first(right) || left.name.localeCompare(right.name))
-      .map((entry) =>
-        ui.row({
-          name: `policy-row-${entry.id}`,
-          title: entry.name.trim() || "Unnamed policy",
-          subtitle: [
-            usageLine(reachOf(access, entry.id)),
-            `version ${entry.currentVersion}`,
-            `updated ${midSentence(shortDate(this.app, entry.updatedAt) ?? "")}`,
-          ].join(" · "),
-          icon: { symbol: "privacy" },
-          busy: this.#deleting === entry.id,
-          trailing: entry.id === access.defaultPolicy && defaultBadge(),
-          menu: [
-            { id: "rename", title: "Rename…", symbol: "edit" },
-            { id: "copy", title: "Make a Copy…", symbol: "copy" },
-            ...(deletionBlocked(entry, access) === undefined
-              ? [
-                  {
-                    id: "delete",
-                    title: "Delete…",
-                    symbol: "delete" as const,
-                    destructive: true,
-                    sectionStart: true,
-                  },
-                ]
-              : []),
-          ],
-          onActivate: () => openPolicy(this.app, entry.id),
-          onMenu: (choice) => this.#choose(entry, choice),
-        }),
-      );
+    return defaultFirst(policies, access.defaultPolicy).map((entry) =>
+      ui.row({
+        name: `policy-row-${entry.id}`,
+        title: entry.name.trim() || "Unnamed policy",
+        subtitle: [
+          usageLine(reachOf(access, entry.id)),
+          `version ${entry.currentVersion}`,
+          `updated ${midSentence(shortDate(this.app, entry.updatedAt) ?? "")}`,
+        ].join(" · "),
+        icon: { symbol: "privacy" },
+        busy: this.#deleting === entry.id,
+        trailing: entry.id === access.defaultPolicy && defaultBadge(),
+        menu: [
+          { id: "rename", title: "Rename…", symbol: "edit" },
+          { id: "copy", title: "Make a Copy…", symbol: "copy" },
+          ...(deletionBlocked(entry, access) === undefined
+            ? [
+                {
+                  id: "delete",
+                  title: "Delete…",
+                  symbol: "delete" as const,
+                  destructive: true,
+                  sectionStart: true,
+                },
+              ]
+            : []),
+        ],
+        onActivate: () => openPolicy(this.app, entry.id),
+        onMenu: (choice) => this.#choose(entry, choice),
+      }),
+    );
   }
 }
 

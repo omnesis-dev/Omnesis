@@ -262,6 +262,7 @@ export class AssistantsScreen extends Screen {
       onActivate: () => app.nav.push(new ConnectionScreen(app, connection.id)),
       menu: [
         { id: "rename", title: "Rename…", symbol: "edit" },
+        { id: "copy", title: "Copy Connection ID", symbol: "copy" },
         {
           id: "disconnect",
           title: "Disconnect…",
@@ -271,6 +272,10 @@ export class AssistantsScreen extends Screen {
         },
       ],
       onMenu: (choice) => {
+        if (choice === "copy") {
+          app.run(app.call("copyText", { text: connection.id }));
+          return;
+        }
         if (choice === "rename") {
           askConnectionName(app, connection, () => void this.#access.load());
           return;

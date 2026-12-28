@@ -622,14 +622,18 @@ class SetupScreen extends Screen {
     const open = (url: string) => () => this.#app.run(this.#app.call("openUrl", { url }));
     return {
       title: restoring
-        ? "Connect your account to finish the restore"
+        ? this.#app.canPostponeRestore
+          ? "Connect your account to restore your backup"
+          : "Connect your account to finish the restore"
         : closed
           ? "Do you already have an Omnesis account?"
           : create
             ? "Create your Omnesis account"
             : "Sign in to Omnesis",
       subtitle: restoring
-        ? "Your account is connected before the library starts. The restore is finished once Omnesis has checked that the library opens."
+        ? this.#app.canPostponeRestore
+          ? "Your account is connected before your backup replaces the library."
+          : "Your account is connected before the library starts. The restore is finished once Omnesis has checked that the library opens."
         : closed
           ? undefined
           : "Your account connects your devices. Your private library stays on the computer where you keep it.",
@@ -723,8 +727,16 @@ class SetupScreen extends Screen {
           ),
       ),
       // A library waits behind this page, chosen by mistake or unlinked from its account.
-      // A restore keeps the window to itself until it is finished.
-      leave: !restoring && this.#settings(),
+      // A restore that replaces it keeps the window to itself until it is finished.
+      leave: restoring
+        ? this.#app.canPostponeRestore &&
+          ui.button({
+            name: "account-restore-back",
+            title: "Not Now",
+            style: "link",
+            onActivate: () => this.#app.postponeRestore(),
+          })
+        : this.#settings(),
     };
   }
 

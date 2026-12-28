@@ -38,6 +38,8 @@ export function choiceTile(
   name: string,
   /** One of the few to start with, which says whose it is instead of whether it is there. */
   first = false,
+  /** The page the choice is made on, when it is done with once the source is connected. */
+  catalogue?: Screen,
 ): UiNode {
   const added = addedOf(app.library.sources ?? [], type);
   const named = { type, accountId: "" };
@@ -52,7 +54,7 @@ export function choiceTile(
     onActivate: () =>
       app.nav.push(
         added.length === 0
-          ? new SourceSetupScreen(app, type)
+          ? new SourceSetupScreen(app, type, undefined, catalogue)
           : added.length === 1
             ? new SourceScreen(app, added[0]!.id)
             : new AddedSourcesScreen(app, type),
@@ -186,7 +188,9 @@ export class AddSourceScreen extends Screen {
             { key: id, title },
             ui.grid(
               { minTileWidth: TILE_WIDTH },
-              members.map((choice) => choiceTile(app, choice, `add-source-${choice.id}`)),
+              members.map((choice) =>
+                choiceTile(app, choice, `add-source-${choice.id}`, false, this),
+              ),
             ),
           )
         );

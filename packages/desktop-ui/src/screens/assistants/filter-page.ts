@@ -478,11 +478,16 @@ export class SourceFilterScreen extends Screen {
         const unreadable = item?.unreadableIdentifiers ?? [];
         const label =
           this.#labels.get(key) ?? (ref.capability === "person" ? ref.label : undefined);
+        const type = this.#typeOf(ref);
+        const addresses =
+          ref.capability === "person"
+            ? ref.identifiers.map(({ value }) => value).filter((value) => value !== label)
+            : [];
         return ui.row({
           name: `source-filter-entry-${key}`,
           title: label ?? (item?.missing ? "No longer in this account" : "Saved selection"),
           subtitle: [
-            this.#typeOf(ref),
+            [type, ...addresses].join(" · "),
             unreadable.length > 0 && `Couldn’t check ${unreadable.join(", ")}.`,
           ]
             .filter(Boolean)

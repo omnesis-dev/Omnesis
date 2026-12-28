@@ -455,6 +455,21 @@ describe("watches", () => {
     },
   );
 
+  it("is found in a library that does not count what waits", async () => {
+    library.on("GET", "/admin/watch/pending-decisions", () => {
+      throw refusal(404);
+    });
+    library.on("GET", "/admin/watch/watches", {
+      watches: [
+        { id: "w8", name: "tide" },
+        { id: "w9", name: "ferry", label: "Ferry news", instructionsChange: { id: "c1" } },
+      ],
+    });
+    await open();
+    expect(app.library.approvals.count).toBe(1);
+    expect(ui.find("approval-watch-change-w9")).toBeDefined();
+  });
+
   it("names the change it keeps or approves, and none that replaced it", async () => {
     library.on("GET", "/admin/watch/pending-decisions", {
       instructionChanges: 1,

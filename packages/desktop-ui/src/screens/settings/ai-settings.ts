@@ -16,7 +16,7 @@ import {
   type ModelsOverview,
   type Preset,
 } from "./ai-schema.js";
-import { backendOf, type ModelChoice } from "./ai-choices.js";
+import { backendOf, servicesFor, type ModelChoice } from "./ai-choices.js";
 import { paced } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Icon, SymbolName } from "../../protocol/shapes.js";
@@ -150,6 +150,21 @@ export class AiSettings extends Model {
     }
     this.#chosen.set(role, Date.now());
     await this.load();
+  }
+
+  /**
+   * The first service connected starts answering with the model it recommends, so nothing more has
+   * to be chosen. A model the owner chose is never replaced.
+   */
+  async answerWith(service: string): Promise<void> {
+    const overview = this.#overview;
+    if (!overview || overview.assignmentDisplays.agent?.configured) return;
+    const choices = servicesFor("agent", overview)
+      .find(({ key }) => key === service)
+      ?.choices.filter(({ suggested, refused }) => suggested && refused === undefined);
+    const choice = choices?.find(({ recommended }) => recommended) ?? choices?.[0];
+    // Reaching the service was agreed to as its key was saved. Anything further is asked elsewhere.
+    if (choice && !this.needsPermission(choice)) await this.use("agent", choice);
   }
 
   async useNone(role: string): Promise<void> {

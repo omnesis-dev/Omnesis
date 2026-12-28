@@ -212,6 +212,32 @@ describe("a source on a computer", () => {
     expect(ui.page.name).toBe("sources");
   });
 
+  it("keeps what was typed when the page is left, but no secret, and forgets it once added", async () => {
+    const key = { name: "key", label: "Key", type: "secret", required: true };
+    library.kinds = [kind("notes", "Notes", { params: [folder, key] })];
+    await open("notes");
+    await ui.act("source-param-folder", "change", "/home/maya/Notes");
+    await ui.act("source-param-key", "change", "s3cret");
+    app.nav.back();
+    showAddSource(app, "notes");
+    await ui.settle();
+    expect(ui.get("source-param-folder").props.value).toBe("/home/maya/Notes");
+    expect(ui.get("source-param-key").props.value).toBe("");
+  });
+
+  it("goes back past the catalogue it was chosen from", async () => {
+    library.kinds = [kind("notes", "Notes", { params: [folder] })];
+    await open();
+    await ui.act("add-source-notes");
+    await ui.act("source-param-folder", "change", "/home/maya/Notes");
+    await ui.act("source-setup-continue");
+    await ui.act("source-setup-done");
+    expect(ui.page.name).toBe("sources");
+    showAddSource(app, "notes");
+    await ui.settle();
+    expect(ui.get("source-param-folder").props.value).toBe("");
+  });
+
   it("adds each chosen folder to a list of them", async () => {
     const roots = { name: "roots", label: "Folders to index", type: "string", required: true };
     const of = { kind: "path", label: "Folder", mustExist: "directory" };
@@ -829,7 +855,11 @@ describe("a source with accounts", () => {
                 body: "Create a key.",
                 url: "https://console.example.com/keys",
               },
-              { kind: "text", title: "Copy it", body: "Keep the page open." },
+              {
+                kind: "text",
+                title: "Copy it",
+                body: "Enter `https://omnesis.example.com/back` there.",
+              },
             ],
           },
         },
@@ -845,6 +875,11 @@ describe("a source with accounts", () => {
     await ui.act("source-credentials-open");
     expect(opened()).toEqual(["https://console.example.com/keys"]);
     await ui.act("source-credentials-next");
+    await ui.act("source-credentials-value", "copy");
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "copyText",
+      params: { text: "https://omnesis.example.com/back" },
+    });
     await ui.act("source-credentials-next");
     await ui.act("source-credentials-id", "change", "wrong");
     await ui.act("source-credentials-connect");

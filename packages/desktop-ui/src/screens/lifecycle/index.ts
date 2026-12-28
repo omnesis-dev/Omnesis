@@ -19,6 +19,9 @@ export const updatesScreen = (app: App): Screen => new UpdatesScreen(app);
 export const restoreScreen = (app: App): Screen => new RestoreScreen(app, new RestoreFlow(app));
 /** Whether a page is the one that replaces this computer's library with a backup. */
 export const restores = (screen: Screen): boolean => screen instanceof RestoreScreen;
+/** Whether a restore waits only for the sign-in, so its owner may still turn back. */
+export const postponable = (screen: Screen): boolean =>
+  screen instanceof RestoreScreen && screen.postponable;
 /** The key that opens backups when this computer's own key is lost. */
 export const recoveryScreen = (app: App): Screen => new RecoveryScreen(app);
 /** Stopping Omnesis here for good, with or without its data. */

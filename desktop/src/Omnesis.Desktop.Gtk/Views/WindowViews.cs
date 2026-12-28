@@ -49,6 +49,7 @@ internal sealed class WindowView : GtkView<WindowProps>
     public override void Update(WindowProps props, PropertyChanges changes)
     {
         if (changes.Has(nameof(WindowProps.Title))) kit.Window.SetTitle(props.Title);
+        kit.KeepsWorking = props.KeepsWorking == true;
         if (!changes.Has(nameof(WindowProps.Layout))) return;
         kit.Layout = props.Layout;
         kit.AfterPatch(Arrange);

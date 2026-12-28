@@ -51,11 +51,21 @@ describe("the page of a source", () => {
       id: `d${index}`,
       title: index === 0 ? " " : `Trail notes ${index}`,
       contentPreview: "# Trail",
+      ...(index === 1
+        ? {
+            sourceCreatedAt: "2020-01-01T00:00:00Z",
+            sourceUpdatedAt: new Date(Date.now() - 3_600_000).toISOString(),
+            preview: { url: "/documents/d1/preview", width: 40, height: 20 },
+          }
+        : {}),
     }));
+    library.on("GET", "/documents/d1/preview", "picture");
     library.on("GET", "/documents/recent/notes:local", { documents });
     await open();
     expect(ui.get("source-recent-d0").props.title).toBe("Untitled");
     expect(ui.text()).not.toContain("# Trail");
+    // The last change counts, and nothing says that a picture could not be drawn.
+    expect(ui.get("source-recent-d1").props.subtitle).toBe("1 hour ago");
     expect(ui.find("source-recent-d5")).toBeUndefined();
     await ui.act("source-recent-more");
     expect(ui.find("source-recent-d5")).toBeDefined();

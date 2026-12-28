@@ -32,13 +32,15 @@ export function openService(
   ai: AiSettings,
   service: AiService,
   connected?: Connected,
+  /** Whether the owner chooses a model of it next. Otherwise the first service starts answering. */
+  chooses = connected !== undefined,
 ): void {
   const screen =
     service.kind === "chatgpt"
       ? new ChatGptScreen(app, ai, connected)
       : service.kind === "claude-code"
         ? new ClaudeCodeScreen(app, ai, connected)
-        : new KeyScreen(app, ai, service.id, connected);
+        : new KeyScreen(app, ai, service.id, chooses, connected);
   app.nav.push(screen);
 }
 
@@ -198,7 +200,13 @@ export class AiServicesScreen extends Screen {
                   icon: serviceIcon(this.ai, service),
                   trailing: service.confidential && privateMark(),
                   onActivate: () =>
-                    openService(this.app, this.ai, service, (done) => this.#finish(done)),
+                    openService(
+                      this.app,
+                      this.ai,
+                      service,
+                      (done) => this.#finish(done),
+                      this.connected !== undefined,
+                    ),
                 }),
               ),
               ui.row({
@@ -275,17 +283,19 @@ class KeyScreen extends Screen {
   readonly #app: App;
   readonly #ai: AiSettings;
   readonly #id: string;
+  readonly #chooses: boolean;
   readonly #done: Connected | undefined;
   readonly #work = this.adopt(new Work());
   readonly #secret = new SecretField(() => this.changed());
   #replacing = false;
   #error: string | undefined;
 
-  constructor(app: App, ai: AiSettings, id: string, done?: Connected) {
+  constructor(app: App, ai: AiSettings, id: string, chooses: boolean, done?: Connected) {
     super();
     this.#app = app;
     this.#ai = ai;
     this.#id = id;
+    this.#chooses = chooses;
     this.#done = done;
     this.own(ai.subscribe(() => this.changed()));
     this.own(() => this.#secret.clear());
@@ -507,6 +517,11 @@ class KeyScreen extends Screen {
       return;
     }
     const replaced = this.#replacing;
+    const key = this.#credential ? this.#credential.providerType : this.#backend;
+    if (!replaced && !this.#chooses && key && service.works.includes("agent")) {
+      // The service stays connected without it, and its card offers the choice.
+      await this.#ai.answerWith(key).catch(() => undefined);
+    }
     this.#replacing = false;
     this.changed();
     this.#app.run(this.#app.call("toast", { text: `${service.name} is connected.` }));

@@ -94,12 +94,13 @@ internal sealed class TranscriptView : WinView<TranscriptProps>
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
     /// <summary>
-    /// A conversation opens at its last question, where reading continues, and at its end while an
-    /// answer is still being written.
+    /// A conversation opens at its last question, where reading continues, or at its last answer when
+    /// Omnesis wrote first, and at its end while an answer is still being written.
     /// </summary>
     private void Settle()
     {
-        if (!opening || !scroller.IsLoaded || messages.Children.LastOrDefault(child => child is UserMessageView) is not { } question) return;
+        if (!opening || !scroller.IsLoaded) return;
+        if ((messages.Children.LastOrDefault(child => child is UserMessageView) ?? messages.Children.LastOrDefault(child => child is AnswerView)) is not { } question) return;
         scroller.UpdateLayout();
         opening = false;
         follows = messages.Children[^1] is AnswerView { Busy: true };

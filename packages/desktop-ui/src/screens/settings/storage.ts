@@ -6,7 +6,7 @@ import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { RecordingReview } from "../lifecycle/recording-review.js";
 import {
-  gigabytes,
+  gibibytes,
   isActive,
   quotaBytes,
   retentionBars,
@@ -51,6 +51,10 @@ const targets = [
   { value: "brain-transcripts", title: "Background notes", words: "background notes" },
 ] as const;
 type Target = (typeof targets)[number]["value"];
+
+/** In the unit of the limit from one of it on, so what is used and what is allowed compare. */
+const limitSize = (formats: App["formats"], bytes: number): string =>
+  bytes < 1024 ** 3 ? formats.bytes(bytes) : `${formats.number(Number(gibibytes(bytes)))} GiB`;
 
 /** A new history rule the owner looks at before saving it. */
 interface Draft {
@@ -211,7 +215,7 @@ export class StoragePanel extends Panel {
     return [
       used !== undefined &&
         (policy.maxBytes != null
-          ? `Using ${formats.bytes(used)} of your ${formats.bytes(policy.maxBytes)} limit.`
+          ? `Using ${limitSize(formats, used)} of your ${limitSize(formats, policy.maxBytes)} limit.`
           : `Using ${formats.bytes(used)}.`),
       free.length > 0 &&
         `${formats.bytes(Math.min(...free))} free on the disk of ${libraryComputer(this.#app)}.`,
@@ -305,17 +309,17 @@ export class StoragePanel extends Panel {
     const { formats } = this.#app;
     const saved = snapshot.policy.maxBytes ?? undefined;
     const text =
-      this.#limit ?? (saved === undefined || this.#unlimited ? undefined : gigabytes(saved));
+      this.#limit ?? (saved === undefined || this.#unlimited ? undefined : gibibytes(saved));
     const bytes = text === undefined ? undefined : quotaBytes(text);
     const rule = snapshot.pressure.policy;
     const busy = this.#work.is("limit");
-    const changed = bytes !== undefined && text !== (saved && gigabytes(saved));
+    const changed = bytes !== undefined && text !== (saved && gibibytes(saved));
     const save = (): void => {
       if (changed) void this.#saveLimit(bytes);
     };
     const choose = (limited: boolean): void => {
       if (limited === (text !== undefined)) return;
-      this.#limit = limited ? (saved === undefined ? "50" : gigabytes(saved)) : undefined;
+      this.#limit = limited ? (saved === undefined ? "50" : gibibytes(saved)) : undefined;
       this.#unlimited = !limited && (busy || saved !== undefined);
       this.changed();
       // While a limit is being saved, turning it off follows that.
@@ -350,11 +354,11 @@ export class StoragePanel extends Panel {
       text !== undefined &&
         ui.textRow({
           name: "storage-limit-size",
-          label: "Largest size, in GB",
+          label: "Largest size, in GiB",
           input: "number",
           value: text,
           disabled: busy,
-          ...(bytes === undefined ? { error: "Enter a size in GB, for example 50." } : {}),
+          ...(bytes === undefined ? { error: "Enter a size in GiB, for example 50." } : {}),
           onChange: (value) => {
             this.#limit = value;
             this.changed();

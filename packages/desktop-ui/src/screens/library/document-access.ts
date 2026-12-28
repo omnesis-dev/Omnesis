@@ -7,6 +7,7 @@ import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { agentIcon } from "../assistants/agents.js";
 import { failureCard } from "./failure-card.js";
 import type { App } from "../../app/app.js";
 
@@ -20,7 +21,14 @@ const access = z.looseObject({
     z.looseObject({
       id: z.string(),
       name: z.string(),
-      agents: z.array(z.looseObject({ id: z.string(), name: z.string(), kind: z.string() })),
+      agents: z.array(
+        z.looseObject({
+          id: z.string(),
+          name: z.string(),
+          kind: z.string(),
+          app: z.string().nullish(),
+        }),
+      ),
       answer: verdict,
       direct: verdict,
     }),
@@ -147,7 +155,7 @@ export class DocumentAccess extends Screen {
                 agents.map((agent) =>
                   ui.stack(
                     { key: agent.id, direction: "horizontal", gap: "tight", align: "center" },
-                    ui.icon({ icon: { symbol: "assistants" }, size: 16 }),
+                    ui.icon({ icon: agentIcon(this.app, agent.app), size: 16 }),
                     ui.text({
                       text: agent.kind === "device" ? `${agent.name} (integration)` : agent.name,
                     }),

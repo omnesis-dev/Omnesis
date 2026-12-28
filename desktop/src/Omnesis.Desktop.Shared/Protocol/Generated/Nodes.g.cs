@@ -272,6 +272,8 @@ public sealed record WindowProps
 {
     public required string Title { get; init; }
     public required WindowLayout Layout { get; init; }
+    /// <summary>Closing the window leaves the application running, though no library is open yet.</summary>
+    public bool? KeepsWorking { get; init; }
 }
 
 /// <summary>Primary navigation beside the pages.</summary>

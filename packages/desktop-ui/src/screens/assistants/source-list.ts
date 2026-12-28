@@ -86,16 +86,20 @@ export class SourceList extends Model {
         .filter((source) => isAllowed(rule, source.id) !== allowed)
         // A filter that cannot be edited would be lost with its account.
         .filter((source) => (allowed ? source.available : !this.#locked(source.id)));
+    // Blocking everything also blocks what is connected later; blocking what a search found does not.
+    const blocksLater = !query && allowsNewSources(rule);
     const all = (allowed: boolean, words: string): UiNode =>
       ui.button({
         name: `${prefix}-${allowed ? "allow" : "block"}-all`,
         title: words,
-        disabled: disabled || changeable(allowed).length === 0,
-        onActivate: () =>
+        disabled: disabled || (changeable(allowed).length === 0 && !(blocksLater && !allowed)),
+        onActivate: () => {
+          const next = changeable(allowed).reduce((now, { id }) => allow(now, id, allowed), rule);
           form.setRule(
             capability,
-            changeable(allowed).reduce((next, { id }) => allow(next, id, allowed), rule),
-          ),
+            blocksLater && !allowed ? allowNewSources(next, false, form.sourceIds) : next,
+          );
+        },
       });
     const { formats } = app;
     const allowedCount = sources.filter(({ source }) => isAllowed(rule, source.id)).length;

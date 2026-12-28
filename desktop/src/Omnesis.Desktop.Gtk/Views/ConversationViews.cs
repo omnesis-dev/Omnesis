@@ -120,12 +120,12 @@ internal sealed class TranscriptView : GtkView<TranscriptProps>
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);
 
     /// <summary>
-    /// A conversation opens at its last question, where reading continues, and at its end while an
-    /// answer is still being written. It stays invisible for the frame it takes to find that place.
+    /// A conversation opens at its last question, where reading continues, or at its last answer when
+    /// Omnesis wrote first, and at its end while an answer is still being written. It stays invisible for the frame it takes to find that place.
     /// </summary>
     private void Settle()
     {
-        if (!opening || messages.Children.LastOrDefault(child => child is UserMessageView) is not { } question) return;
+        if (!opening || (messages.Children.LastOrDefault(child => child is UserMessageView) ?? messages.Children.LastOrDefault(child => child is AnswerView)) is not { } question) return;
         messages.Box.SetOpacity(0);
         int frames = 0;
         messages.Box.AddTickCallback((_, _) =>

@@ -74,6 +74,10 @@ export const nodes = {
     props: {
       title: required(string),
       layout: required(oneOf("WindowLayout", "setup", "library")),
+      keepsWorking: optional(
+        boolean,
+        "Closing the window leaves the application running, though no library is open yet.",
+      ),
     },
     events: {},
     slots: ["sidebar", "children", "overlays"],

@@ -292,6 +292,8 @@ describe("an access level", () => {
     await ui.act("assistant-access-sources-block-all");
     expect(shown("notes:one").value).toBe(false);
     expect(ui.get("assistant-access-sources-block-all").props.disabled).toBe(true);
+    // Everything is blocked, so a source connected later is as well.
+    expect(shown("future").value).toBe(false);
     expect(ui.get("assistant-access-sources-allow-all").props.disabled).toBeFalsy();
   });
 
@@ -413,6 +415,17 @@ describe("a connected assistant", () => {
     expect(library.to("POST", REVOKE)[0]?.body).toEqual({ kind: "principal", id: "c1" });
     expect(library.to("DELETE", `${LEVELS}/l1`)).toHaveLength(1);
     expect(ui.page.name).toBe("assistants");
+    expect(ui.calls.at(-1)).toMatchObject({
+      method: "toast",
+      params: { text: expect.stringMatching(/ was disconnected\.$/) },
+    });
+  });
+
+  it("can be told apart from another of the same name by its id", async () => {
+    await open();
+    expect(ui.get("connection-c1").props.subtitle).toMatch(/ · c1$/);
+    await ui.act("connection-c1", "menu", "copy");
+    expect(ui.calls.at(-1)).toMatchObject({ method: "copyText", params: { text: "c1" } });
   });
 
   it("keeps the access level unless the owner says otherwise", async () => {
@@ -541,8 +554,8 @@ describe("the filter of one account", () => {
       await vi.waitFor(() => expect(ui.find("source-filter-repair")).toBeDefined());
       const entries = ui.all().filter(({ name }) => name?.startsWith("source-filter-entry-"));
       expect(entries.map(({ props }) => props.subtitle)).toEqual([
-        "Person\nCouldn’t check %20maya@example.com.",
-        "Person",
+        "Person · %20maya@example.com\nCouldn’t check %20maya@example.com.",
+        "Person · maya@example.com",
       ]);
     });
 

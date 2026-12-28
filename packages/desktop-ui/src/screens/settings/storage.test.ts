@@ -6,7 +6,7 @@ import { refusal } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
 import { joined, settingsTests } from "../../testing/settings.js";
 import {
-  gigabytes,
+  gibibytes,
   quotaBytes,
   retentionBars,
   retentionPreview,
@@ -142,10 +142,10 @@ describe("what a history rule removes", () => {
   });
 
   it("reads a size as the owner types it", () => {
-    expect(quotaBytes("1.5")).toBe(1_500_000_000);
-    expect(quotaBytes("1,5")).toBe(1_500_000_000);
-    expect(gigabytes(1_500_000_000)).toBe("1.5");
-    expect(gigabytes(8000)).not.toBe("0");
+    expect(quotaBytes("1.5")).toBe(1.5 * 1024 ** 3);
+    expect(quotaBytes("1,5")).toBe(1.5 * 1024 ** 3);
+    expect(gibibytes(1.5 * 1024 ** 3)).toBe("1.5");
+    expect(gibibytes(8000)).not.toBe("0");
     for (const text of ["", "0", "-1", "lots"]) expect(quotaBytes(text)).toBeUndefined();
   });
 });
@@ -191,8 +191,8 @@ describe("the storage section", () => {
   it("warns while space runs low, and claims nothing it can’t tell", async () => {
     const now = withStorage(
       answer({
-        pressure: { state: "warning", reasons: ["quota"], usageBytes: 18_000_000_000 },
-        policy: { maxBytes: 20_000_000_000 },
+        pressure: { state: "warning", reasons: ["quota"], usageBytes: 18 * 1024 ** 3 },
+        policy: { maxBytes: 20 * 1024 ** 3 },
       }),
     );
     const low = await tests.open("storage");
@@ -200,7 +200,9 @@ describe("the storage section", () => {
       kind: "attention",
       title: "Storage is running low",
     });
-    expect(low.ui.get("storage-status").props.message).toContain("Using 18 GB of your 20 GB limit");
+    expect(low.ui.get("storage-status").props.message).toContain(
+      "Using 18 GiB of your 20 GiB limit",
+    );
     now.value = answer({ pressure: { state: "unknown", reasons: [] } });
     const unknown = await tests.open("storage");
     expect(unknown.ui.get("storage-status").props).toMatchObject({
@@ -224,7 +226,7 @@ describe("the storage section", () => {
     await ui.act("storage-save-limit");
     await ui.act("storage-limit", "select", "none");
     expect(tests.library.to("PATCH", "/admin/storage/policy").map(({ body }) => body)).toEqual([
-      { maxBytes: 20_000_000_000 },
+      { maxBytes: 20 * 1024 ** 3 },
       { maxBytes: null },
     ]);
   });
@@ -251,11 +253,11 @@ describe("the storage section", () => {
     await ui.act("storage-save-limit");
     await ui.act("storage-limit", "select", "none");
     expect(ui.get("storage-limit").props.selected).toBe("none");
-    expect(saved()).toEqual([{ maxBytes: 20_000_000_000 }]);
+    expect(saved()).toEqual([{ maxBytes: 20 * 1024 ** 3 }]);
     answers.shift()!();
     await ui.settle();
     expect(ui.get("storage-limit").props.selected).toBe("none");
-    expect(saved()).toEqual([{ maxBytes: 20_000_000_000 }, { maxBytes: null }]);
+    expect(saved()).toEqual([{ maxBytes: 20 * 1024 ** 3 }, { maxBytes: null }]);
 
     await ui.act("storage-limit", "select", "limit");
     answers.shift()!();
@@ -302,7 +304,7 @@ describe("the storage section", () => {
 
   it("shows the limit off while that is saved, and on again when it could not be", async () => {
     const now = withStorage();
-    now.value = answer({ policy: { maxBytes: 20_000_000_000 } });
+    now.value = answer({ policy: { maxBytes: 20 * 1024 ** 3 } });
     let refuse: () => void = () => {};
     tests.library.on(
       "PATCH",

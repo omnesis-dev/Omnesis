@@ -6,7 +6,7 @@ import { interactionContent, interactionTitle } from "../screens/interaction.js"
 import { ChecklistReadiness } from "../screens/checklist/index.js";
 import { ApprovalNotices } from "../screens/assistants/index.js";
 import { explainClosing } from "../screens/closing-notice.js";
-import { restores } from "../screens/lifecycle/index.js";
+import { postponable, restores } from "../screens/lifecycle/index.js";
 import { closedSettingsScreen } from "../screens/settings/index.js";
 import { askQuestion, draftQuestion, showConversation } from "../screens/links.js";
 import { setupScreen } from "../screens/setup/setup.js";
@@ -38,6 +38,8 @@ export interface AppOptions {
 
 /** How long the owner can still be expecting the answer to a question asked before setup. */
 const HELD_QUESTION_MS = 120_000;
+/** Coming back to the window sooner than this shows what was read a moment ago. */
+const RETURN_MS = 10_000;
 
 interface HeldQuestion {
   readonly question: string;
@@ -90,6 +92,7 @@ export class App {
   #takeover: Screen | undefined;
   #visible: boolean;
   #focused = false;
+  #refreshedAt = 0;
   /** Asked before a library was open. After a while it is no longer sent by itself. */
   #held: HeldQuestion | undefined;
   #sendsHeld = false;
@@ -140,7 +143,11 @@ export class App {
     runtime.on("tray", showTray);
     runtime.on("command", (command) => this.#command(command));
     runtime.on("visibility", (visible) => (this.#visible = visible));
-    runtime.on("focus", (focused) => (this.#focused = focused));
+    runtime.on("focus", (focused) => {
+      const back = focused && !this.#focused;
+      this.#focused = focused;
+      if (back && Date.now() - this.#refreshedAt > RETURN_MS) this.#refresh();
+    });
     runtime.on("ask", (question) => this.#ask(question));
     this.#follow();
   }
@@ -214,6 +221,16 @@ export class App {
     return this.#takeover !== undefined && restores(this.#takeover);
   }
 
+  /** Whether the restore behind the sign-in can still be left for later. */
+  get canPostponeRestore(): boolean {
+    return this.#takeover !== undefined && postponable(this.#takeover);
+  }
+
+  /** Back from the sign-in to the restore page that asked for it. */
+  postponeRestore(): void {
+    if (this.#takeover && this.canPostponeRestore) this.handBack(this.#takeover);
+  }
+
   /** Shows one page alone while the library behind it is replaced or removed. */
   takeOver(screen: Screen): void {
     if (this.#takeover === screen) return;
@@ -246,6 +263,8 @@ export class App {
       {
         title: "Omnesis",
         layout: open ? "library" : "setup",
+        // A sign-in is finished in the browser, which brings the window back.
+        keepsWorking: !open && (this.session.busy || this.session.account !== undefined),
         sidebar: open && sidebar(this),
         overlays: [
           this.#showsTray && this.#tray?.render(),
@@ -409,6 +428,7 @@ export class App {
   /** Reads everything in view again, as the timers do by themselves in a while. */
   #refresh(): void {
     if (!this.#library) return;
+    this.#refreshedAt = Date.now();
     const { conversations, health, approvals } = this.#library;
     for (const part of [this.#library, conversations, health, approvals]) void part.refresh();
     this.nav.top?.shown();

@@ -29,14 +29,17 @@ export class SourceSetupScreen extends Screen {
   readonly #type: string;
   readonly #target: SetupTarget | undefined;
   readonly #flow: SetupFlow;
+  readonly #catalogue: Screen | undefined;
   readonly #chosen = new Set<string>();
   /** The accounts found that the choice above is about. */
   #offered: readonly string[] | undefined;
   #settings = false;
   #pairing: DevicePairing | undefined;
 
-  constructor(app: App, type: string, target?: SetupTarget) {
+  /** @param catalogue The list this kind of source was chosen from, which is done with as well. */
+  constructor(app: App, type: string, target?: SetupTarget, catalogue?: Screen) {
     super();
+    this.#catalogue = catalogue;
     this.#app = app;
     this.#type = type;
     this.#target = target;
@@ -401,9 +404,14 @@ export class SourceSetupScreen extends Screen {
         title: "Done",
         style: "suggested",
         isDefault: true,
-        onActivate: () => this.#app.nav.leave(this),
+        onActivate: () => this.#leave(),
       }),
     });
+  }
+
+  /** Setup and the catalogue it was chosen from close together, back to the page that opened them. */
+  #leave(): void {
+    this.#app.nav.leave(this.#catalogue ?? this);
   }
 
   #failed({ title, message, offers }: Extract<SetupStage, { kind: "failed" }>): Children {

@@ -78,6 +78,14 @@ interface SignedIn {
   readonly accounts: readonly string[];
 }
 
+/** What the owner typed before leaving, kept while the library is open. Never a secret. */
+interface Draft {
+  readonly shared: ReadonlyMap<string, string>;
+  readonly own: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  readonly settings: ReadonlyMap<string, string | boolean>;
+}
+const drafts = new WeakMap<Library, Map<string, Draft>>();
+
 type Values = Readonly<Record<string, string>>;
 /** What the owner decided on a page that stopped the setup. */
 type Decision = { readonly accounts: readonly string[] } | "another" | "move";
@@ -126,6 +134,7 @@ export class SetupFlow extends Model {
     this.type = type;
     this.target = target;
     this.#deviceId = target?.deviceId;
+    if (!target) this.#resume();
     this.own(() => this.#abandon());
     if (target?.purpose === "signIn") void this.#run({});
     else this.follow();
@@ -279,6 +288,38 @@ export class SetupFlow extends Model {
     let own = this.#own.get(device);
     if (!own) this.#own.set(device, (own = new Map()));
     return own;
+  }
+
+  /** Takes up the form as its owner left it. */
+  #resume(): void {
+    const draft = drafts.get(this.#library)?.get(this.type);
+    if (draft) {
+      for (const [name, value] of draft.shared) this.#shared.set(name, value);
+      for (const [device, values] of draft.own) this.#own.set(device, new Map(values));
+      for (const [name, value] of draft.settings) this.#settings.set(name, value);
+    }
+    this.own(() => this.#keep());
+  }
+
+  #keep(): void {
+    const kept = drafts.get(this.#library) ?? new Map<string, Draft>();
+    drafts.set(this.#library, kept);
+    kept.delete(this.type);
+    const { descriptor } = this;
+    if (this.#stage.kind === "done" || !descriptor) return;
+    const secret = new Set([
+      ...(descriptor.params ?? []).filter(({ type }) => type === "secret").map(({ name }) => name),
+      ...(descriptor.settings ?? [])
+        .filter(({ kind }) => kind === "secret")
+        .map(({ name }) => name),
+    ]);
+    const plain = <T>(values: ReadonlyMap<string, T>): Map<string, T> =>
+      new Map([...values].filter(([name]) => !secret.has(name)));
+    kept.set(this.type, {
+      shared: plain(this.#shared),
+      own: new Map([...this.#own].map(([device, values]) => [device, plain(values)])),
+      settings: plain(this.#settings),
+    });
   }
 
   #abandon(): void {

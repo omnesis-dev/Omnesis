@@ -50,7 +50,8 @@ export function connectionLine(app: App, connection: Connection): string {
     "signed-out": "Connect it again from the assistant to keep using it",
     expired: "It can no longer use your library",
   }[connection.state];
-  return [from, use].filter(Boolean).join(" · ");
+  // Two connections may have the same name; the start of the id tells them apart.
+  return [from, use, connection.id.slice(0, 8)].filter(Boolean).join(" · ");
 }
 
 export const askConnectionName = (app: App, connection: Connection, done: () => void): void =>
@@ -135,15 +136,20 @@ export async function askDisconnect(
   if (!choice) return false;
   working();
   await disconnect(app.library, connection.id);
-  if (choice.deletes && unused) {
-    await deleteLevel(app.library, unused.id).catch(() =>
-      app.run(
-        app.call("toast", {
-          text: `${connection.name} was disconnected, but its access level could not be deleted.`,
-        }),
-      ),
-    );
-  }
+  const keptLevel =
+    choice.deletes && unused
+      ? await deleteLevel(app.library, unused.id).then(
+          () => false,
+          () => true,
+        )
+      : false;
+  app.run(
+    app.call("toast", {
+      text: keptLevel
+        ? `${connection.name} was disconnected, but its access level could not be deleted.`
+        : `${connection.name} was disconnected.`,
+    }),
+  );
   return true;
 }
 

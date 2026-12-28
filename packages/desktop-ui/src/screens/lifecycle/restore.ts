@@ -30,6 +30,8 @@ export class RestoreScreen extends Screen {
   #code = "";
   #readable = false;
   #recordings: RecordingReview | undefined;
+  /** The sign-in is over this page, which goes back among the others once the library is open. */
+  #signingIn = false;
 
   constructor(app: App, flow: RestoreFlow) {
     super();
@@ -41,6 +43,13 @@ export class RestoreScreen extends Screen {
         this.#recordings ??= this.adopt(new RecordingReview(app, true));
       }),
     );
+    this.own(
+      app.session.subscribe(() => {
+        if (!this.#signingIn || !app.session.library) return;
+        this.#signingIn = false;
+        app.handBack(this);
+      }),
+    );
     flow.onReplacing = () => app.takeOver(this);
     flow.onUntouched = () => app.handBack(this);
     // Leaving the page drops the imported copy. A library being replaced keeps the page, and one
@@ -50,7 +59,19 @@ export class RestoreScreen extends Screen {
     });
   }
 
+  /** Whether the owner may still go back from the sign-in, as no library is being replaced. */
+  get postponable(): boolean {
+    return this.#flow.step === "signIn";
+  }
+
+  /** Puts setup's sign-in over this page, which goes on by itself afterwards. */
+  #signIn(): void {
+    this.#signingIn = true;
+    this.#app.takeOver(this);
+  }
+
   override shown(): void {
+    this.#signingIn = false;
     this.#flow.open();
   }
 
@@ -111,6 +132,13 @@ export class RestoreScreen extends Screen {
             onChange: (value) => this.#change(() => (this.#here = value)),
           }),
         ];
+      case "signIn":
+        return ui.statusCard({
+          name: "restore-sign-in",
+          kind: "attention",
+          title: "Connect your Omnesis account first",
+          message: `Omnesis links the library on ${words.thisComputer} to your account, then comes back here for your backup.`,
+        });
       case "checking":
         return flow.failure === undefined && ui.skeleton({ shape: "rows", count: 2 });
       case "select":
@@ -185,6 +213,8 @@ export class RestoreScreen extends Screen {
     switch (flow.step) {
       case "chooseHome":
         return this.#main("restore-prepare", "Continue", () => flow.prepareHome(), !this.#here);
+      case "signIn":
+        return this.#main("restore-connect-account", "Connect My Account", () => this.#signIn());
       case "checking":
         return (
           flow.failure !== undefined && this.#main("restore-begin", "Try Again", () => flow.begin())
