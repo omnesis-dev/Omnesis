@@ -322,10 +322,9 @@ function tokenExchangeFailure(status: number, body: string): AuthFailure {
   if (status === 401 || /invalid_client/.test(body)) {
     return new AuthFailure(
       "credential-rejected",
-      `Notion refused this install's OAuth client (HTTP ${status}).`,
+      "Notion says the client ID or the client secret is wrong.",
       {
-        remedy:
-          "Check the client ID and secret against the integration's configuration page, set them again, then retry.",
+        remedy: "Copy both again from your connection's page in Notion, then enter them here.",
       },
     );
   }

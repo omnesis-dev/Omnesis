@@ -329,6 +329,19 @@ local`). `link-widget` also needs `widgetOrigins` and `widgetRenderer`, or
   hangs until timeout. An OAuth redirect is built from
   `callbacks.publicBaseUrl` with `callbacks.flowId` as `state`, so a
   collector behind NAT still completes.
+- A setup guide (`credentials.wizard`) names the provider's page and fields as
+  the provider's site does today, one page per step with its `url`, and says
+  how to tell the step worked. A value to enter elsewhere is a code span alone
+  on its own line, so each client shows it with a copy button. `pattern` and
+  `patternHint` catch the likely wrong paste (an address in an ID field).
+- A provider whose user registers redirect addresses declares
+  `credentials.returnAddresses`, gives the registering step a `template` with
+  `{returnAddresses}`, `{returnDomains}` or `{returnDomain}` beside its `body`,
+  sets `choose: "return_addresses"` when the provider takes one domain only, and
+  begins the redirect `signInEnd(session)` names.
+- A refused client ID or secret fails as `credential-rejected`, which makes the
+  clients reopen the credentials form, and a sign-in the user declined as
+  `denied`, which they show as cancelled rather than failed.
 - A source entry of a `defineProvider()` may declare its own `authType`,
   `credentials`, `authenticate` and `cleanupCredentials` when its siblings
   sign in differently; each replaces the provider's for that source only.

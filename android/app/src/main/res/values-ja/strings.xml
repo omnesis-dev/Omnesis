@@ -1784,8 +1784,7 @@
     <string name="add_source_sign_in_covers">このサインインには、未追加の%2$sアカウントが%1$s件含まれます。追加するものを選んでください。</string>
     <string name="add_source_already_list">追加済み：%1$s</string>
     <string name="add_source_connect_different">別の%1$sアカウントを使う</string>
-    <string name="add_source_added_title">%1$sを追加しました。</string>
-    <string name="add_source_added_tail">まもなく同期が始まります。</string>
+    <string name="add_source_added_title">%1$sを追加しました</string>
     <string name="add_source_joined_title">%1$sが%2$sを読み取るようになりました。</string>
     <string name="add_source_updated_title">%1$sの設定を変更しました。</string>
     <string name="add_source_updated_tail">次回の同期から適用されます。</string>
@@ -1813,16 +1812,10 @@
     <string name="add_source_scan_with">%1$sでこのコードをスキャン</string>
     <string name="add_source_linked_devices">スマートフォンで%1$sを開き、「リンク済みデバイス」の設定を使ってください。</string>
     <string name="add_source_loopback_machine">このソースを読み取るコンピュータ</string>
-    <string name="add_source_loopback_title">このサインインは%1$sで完了してください</string>
     <string name="add_source_copy_link">リンクをコピー</string>
     <string name="add_source_link_copied">リンクをコピーしました。もう一方のコンピューターで開いてください。</string>
-    <string name="add_source_continue_here">このままここで続ける</string>
-    <string name="add_source_continue_here_open">最後のページはこのブラウザでは読み込めません。表示されたらそのアドレスをコピーし、%1$sのブラウザで開いてください。</string>
-    <string name="add_source_continue_here_paste">最後のページはこのブラウザでは読み込めません。表示されたらそのアドレスをコピーし、下に貼り付けるか、%1$sのブラウザで開いてください。</string>
-    <string name="add_source_open_here">サインインページをここで開く</string>
-    <string name="add_source_paste_label">最後のページのアドレス、またはその中のコード</string>
-    <string name="add_source_paste_placeholder">https://…?code=… — またはコードのみ</string>
-    <string name="add_source_submit_code">コードを送信</string>
+    <string name="add_source_paste_label">最後のページのアドレス</string>
+    <string name="add_source_paste_placeholder">https://…?code=…</string>
     <string name="add_source_submitting">送信中…</string>
     <string name="add_source_code_submitted">コードを送信しました。サインインを完了しています…</string>
     <string name="add_source_code_already">このサインインのコードは受け取り済みです。これ以上貼り付ける必要はありません。</string>
@@ -1864,7 +1857,7 @@
     <string name="add_source_all_added">%2$sで見つかった%1$sのアカウントはすべて追加済みです。</string>
     <string name="add_source_adding">ソースを追加しています…</string>
     <string name="add_source_checking">確認しています…</string>
-    <string name="add_source_renewed_tail">関連するソースは次の同期から再開します。</string>
+    <string name="add_source_renewed_tail">サインインを更新しました。</string>
     <string name="add_source_refused_member_paused">%1$sに設定済みですが、一時停止中です。「ソース」から再開してください。</string>
     <string name="add_source_refused_member">%1$sに設定済みです。</string>
     <string name="add_source_refused_paused">%1$sで一時停止中です。%2$sに追加する前に「ソース」から再開してください。</string>
@@ -1880,7 +1873,6 @@
     <string name="add_source_open_sign_in">サインインページを開く</string>
     <string name="add_source_return_here">終わったらここに戻ってください。この画面は自動で進みます。</string>
     <string name="add_source_comes_back">サインインが終わると、このスマートフォンが自動でここに戻ります。</string>
-    <string name="add_source_declined">サインインを拒否したため、何も接続されませんでした。</string>
     <string name="add_source_refused_by_provider">プロバイダーがアクセスを許可せずにサインインを終了しました。</string>
     <string name="sign_in_page_done_title">Omnesisに戻る</string>
     <string name="sign_in_page_done">Omnesisがサインインを受け取り、完了しています。このページは閉じてかまいません。</string>
@@ -1888,7 +1880,6 @@
     <string name="sign_in_page_refused">何も接続されませんでした。このページを閉じてOmnesisに戻ってください。</string>
     <string name="add_source_loopback_screen_waits">このサインインの最後のページは%1$sでのみ読み込まれます。そこで任意のブラウザでこのリンクを開いてください。この画面は待機を続け、自動で進みます。</string>
     <string name="add_source_loopback_waiting">%1$s でのサインインを待っています…</string>
-    <string name="add_source_share_link">リンクを共有</string>
     <string name="add_source_share_code">コードを共有</string>
     <string name="add_source_qr_same_phone">スキャンするアプリがこのスマートフォンにある場合は、コードを別の画面に共有してそこからスキャンしてください。</string>
     <string name="add_source_unsupported_step">このアプリではこのサインイン手順を表示できません。アプリを更新してからもう一度サインインしてください。</string>
@@ -1899,7 +1890,6 @@
     <string name="add_source_wrong_account">%1$sとしてサインインしましたが、このソースは%2$sのものです。もう一度サインインしてそのアカウントを選んでください。</string>
     <string name="add_source_scope_missing">このスマートフォンにはソースを管理する権限がありません。</string>
     <string name="add_source_empty_body">ここから最初のソースを追加してください。</string>
-    <string name="add_source_use_different_creds">認証情報を変更</string>
     <string name="document_picture_matched">画像で一致</string>
     <string name="document_picture_of">%1$sの画像</string>
     <string name="document_picture_enlarge">画像を拡大</string>
@@ -2028,9 +2018,25 @@
     <string name="add_source_connect_computer">コンピュータを接続</string>
     <string name="add_source_more_sources">その他のソース</string>
     <string name="add_source_move_instead">別のコンピュータに移す</string>
-    <string name="add_source_not_back">自動で戻りませんでしたか？</string>
-    <string name="add_source_other_way">別の方法でサインイン</string>
-    <string name="add_source_other_way_body">ページが開かない場合や、プロバイダーがサインインを拒否した場合は、別の方法をお試しください。</string>
+    <string name="add_source_not_back">戻ってきませんでしたか？</string>
+    <string name="add_source_other_way">別の方法を試す</string>
+    <string name="add_source_ways_title">サインインが戻ってくる別の方法を選んでください。</string>
+    <string name="add_source_ways_title_elsewhere">サインインが戻ってくる方法を選んでください。</string>
+    <string name="add_source_way_gateway">あなたのgateway</string>
+    <string name="add_source_way_page">Omnesisのサインインページ</string>
+    <string name="add_source_way_phone">このスマートフォン</string>
+    <string name="add_source_way_current">使用中</string>
+    <string name="add_source_way_passed_over">前回スキップ</string>
+    <string name="add_source_paste_yourself">自分で貼り付ける</string>
+    <string name="add_source_paste_yourself_body">任意のブラウザでサインインを完了し、最後のページのアドレスを貼り付けてください。</string>
+    <string name="add_source_open_in_browser">ブラウザで開く</string>
+    <string name="add_source_awaiting_return">サインインを待っています。ページを閉じた場合は、もう一度開いてください。</string>
+    <string name="add_source_connected_as">%1$sとして接続しました。Omnesisが読み取りを始めています。</string>
+    <string name="add_source_reading_now">Omnesisが読み取りを始めています。</string>
+    <string name="add_source_already_connected">%1$sはすでに接続されていました。</string>
+    <string name="add_source_cancelled_title">サインインをキャンセルしました</string>
+    <string name="add_source_cancelled_body">何も接続されませんでした。</string>
+    <string name="add_source_enter_again">もう一度入力</string>
     <string name="add_source_now_shared">別のコンピュータも%1$sを読み取れるようになりました。</string>
     <string name="source_detail_sync_now">今すぐ同期</string>
     <string name="source_detail_recent_items">最近の項目</string>

@@ -7,7 +7,10 @@ import { useLayoutEffect, useMemo, useRef } from "preact/hooks";
 import { renderMarkdown, renderCopyableMarkdown } from "./markdown.js";
 import { CopyIconButton } from "./copy-button.js";
 
-/** Sanitized Markdown with copy controls attached to trusted token targets. */
+/**
+ * Sanitized Markdown with copy controls attached to trusted token targets.
+ * Links open in a new tab, so following one never replaces the conversation.
+ */
 export function AssistantMarkdown({
   text,
   copyable = false,
@@ -27,6 +30,11 @@ export function AssistantMarkdown({
   );
 
   useLayoutEffect(() => {
+    // Set on the sanitized DOM: the sanitizer strips `target` from its input.
+    for (const link of root.current.querySelectorAll("a[href]")) {
+      link.setAttribute("target", "_blank");
+      link.setAttribute("rel", "noopener noreferrer");
+    }
     const hosts = [];
     for (const target of result.targets) {
       const code = root.current.querySelector(`#${target.id}`);

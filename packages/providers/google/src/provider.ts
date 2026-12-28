@@ -712,11 +712,11 @@ function exchangeFailure(err: unknown): AuthFailure {
   if (/\binvalid_client\b|\bunauthorized_client\b/i.test(text)) {
     return new AuthFailure(
       "credential-rejected",
-      "Google refused the OAuth client this install presented.",
+      "Google says the client ID or the client secret is wrong.",
       {
         remedy:
-          "Check the client ID and client secret against the OAuth client in your Google " +
-          "Cloud project, and set them again if they differ.",
+          "Copy the client ID again from your Google Cloud project, add a new client secret " +
+          "there if you no longer have the first one, then enter both here.",
       },
     );
   }

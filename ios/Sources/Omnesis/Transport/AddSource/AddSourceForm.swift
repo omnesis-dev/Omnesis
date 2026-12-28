@@ -138,13 +138,53 @@ extension SourceCredentialsSpec {
         return step.body.replacingOccurrences(of: "`\(usual)`", with: "`\(chosen)`")
     }
 
-    /// What to send: the shown fields as typed, the hidden ones that have a value.
-    func answers(from values: [String: String]) -> [String: String] {
+    /// A piece of a step's text.
+    enum TextPart: Equatable {
+        case prose(String)
+        /// Values that stand on lines of their own, each to be copied by itself.
+        case values([String])
+    }
+
+    /// `text` with the values that have a line to themselves taken out of the prose.
+    static func parts(of text: String) -> [TextPart] {
+        var parts: [TextPart] = []
+        var prose: [String] = []
+        func endProse() {
+            let text = prose.joined(separator: "\n").trimmed
+            if !text.isEmpty {
+                parts.append(.prose(text))
+            }
+            prose = []
+        }
+        for line in text.components(separatedBy: "\n") {
+            let bare = line.trimmed
+            guard bare.count > 2, bare.hasPrefix("`"), bare.hasSuffix("`"),
+                  !bare.dropFirst().dropLast().contains("`")
+            else {
+                prose.append(line)
+                continue
+            }
+            endProse()
+            let value = String(bare.dropFirst().dropLast())
+            if case .values(let values)? = parts.last {
+                parts[parts.count - 1] = .values(values + [value])
+            } else {
+                parts.append(.values([value]))
+            }
+        }
+        endProse()
+        return parts
+    }
+
+    /// What to send: the shown fields as typed, the hidden ones that have a
+    /// value. The guide is where the person registers what a hidden field
+    /// holds, so without having `sawSteps` none is sent.
+    func answers(from values: [String: String], sawSteps: Bool) -> [String: String] {
         fields.reduce(into: [:]) { answers, field in
             let value = values[field.name] ?? ""
             if !field.hidden {
                 answers[field.name] = value.trimmed
-            } else if !value.isEmpty {
+            } else if !value.isEmpty, sawSteps || wizard.steps.isEmpty {
                 answers[field.name] = value
             }
         }

@@ -229,6 +229,7 @@ export function createStdinReceiver(
         returnChoice: message.returnTo && {
           returnTo: message.returnTo,
           ...(message.otherWay ? { otherWay: message.otherWay } : {}),
+          ...(message.ways ? { ways: message.ways } : {}),
         },
         renders: message.renders,
       });

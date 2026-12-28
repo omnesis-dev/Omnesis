@@ -890,8 +890,11 @@ export default defineSource({
           not an opportunity to connect a different account. Report failure with a typed
           <code>AuthFailure</code> — <code>credential-rejected</code>, <code>denied</code>,
           <code>unavailable</code>, <code>identity-mismatch</code> and the rest — with a
-          <code>remedy</code> the operator can act on, and keep secrets out of notices and logs. The
-          older <code>authFlow</code> and boolean auth hooks remain only as compatibility paths.
+          <code>remedy</code> the operator can act on, and keep secrets out of notices and logs. Use
+          <code>credential-rejected</code> only for credentials the user can enter again: the
+          clients answer it by reopening the credentials form. Use <code>denied</code> when the user
+          declined on the provider's page, which the clients show as a cancelled sign-in. The older
+          <code>authFlow</code> and boolean auth hooks remain only as compatibility paths.
         </p>
         <p>
           <code>credentialState()</code> describes locally stored credential state without a network

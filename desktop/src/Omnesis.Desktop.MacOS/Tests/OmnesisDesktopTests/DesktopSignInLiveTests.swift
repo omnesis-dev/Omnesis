@@ -77,7 +77,7 @@ final class DesktopSignInLiveTests: XCTestCase {
         try await tap("source-setup-continue")
         try await tap("source-auth-open")
         try await see("source-recovery-sign-in")
-        XCTAssertTrue(try DesktopAccessibilityDriver.contains("declined in the browser", in: hosting))
+        XCTAssertTrue(try DesktopAccessibilityDriver.contains("Sign-in cancelled", in: hosting))
         try capture("declined")
         press = .approve
         try await tap("source-recovery-sign-in")
@@ -160,6 +160,7 @@ final class DesktopSignInLiveTests: XCTestCase {
         try await tap("source-setup-continue")
         try await tap("source-auth-open")
         try await tap("source-auth-paste-instead")
+        try await tap("source-auth-paste")
         try await see("source-auth-answer")
         press = .none
         let approve = try await approveAddress(of: XCTUnwrap(opened.last))

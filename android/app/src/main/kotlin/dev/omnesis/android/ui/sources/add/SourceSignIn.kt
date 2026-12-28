@@ -18,6 +18,7 @@ import dev.omnesis.android.transport.sourcesetup.SignInRequest
 import dev.omnesis.android.transport.sourcesetup.SignInReturn
 import dev.omnesis.android.transport.sourcesetup.SignInReturns
 import dev.omnesis.android.transport.sourcesetup.SignInStep
+import dev.omnesis.android.transport.sourcesetup.SignInWay
 import dev.omnesis.android.transport.sourcesetup.SourceCredentialsEntry
 import dev.omnesis.android.transport.sourcesetup.SourceCredentialsSpec
 import dev.omnesis.android.transport.sourcesetup.SourceHost
@@ -43,10 +44,15 @@ data class SignInProblem(
     val missingCredentials: String? = null,
     /** The provider, or the source, turned the credentials down. */
     val areCredentialsRejected: Boolean = false,
+    /** The person said no at the provider, which is an answer and not an error. */
+    val isDeclined: Boolean = false,
 ) {
     companion object {
         fun of(record: SignInRecord): SignInProblem {
             val detail = record.errorDetail
+            // A source also reports "denied" when a platform turns the account down, so its own
+            // words are kept wherever it gave any.
+            if (detail?.code == "denied") return declined(record.errorMessage, detail.remedy)
             return SignInProblem(
                 message = record.errorMessage?.let(Words::Said) ?: words(R.string.add_source_sign_in_failed),
                 remedy = detail?.remedy,
@@ -55,6 +61,13 @@ data class SignInProblem(
                 areCredentialsRejected = detail?.code == "credential-rejected",
             )
         }
+
+        /** The person said no, or the source turned them down for the reason it [said]. */
+        fun declined(said: String? = null, remedy: String? = null) = SignInProblem(
+            message = words(R.string.add_source_cancelled_title),
+            remedy = listOfNotNull(said, remedy).filter(String::isNotBlank).joinToString("\n").ifEmpty { null },
+            isDeclined = true,
+        )
     }
 }
 
@@ -121,6 +134,10 @@ class SourceSignIn(
     var opening by mutableStateOf<Opening?>(null)
         private set
 
+    /** The page being shown has been opened, and has not come back yet. */
+    var isAwaitingReturn by mutableStateOf(false)
+        private set
+
     /** The address this sign-in ends on is taken on this phone, and there is no way around it. */
     private var isAddressTaken by mutableStateOf(false)
 
@@ -128,6 +145,10 @@ class SourceSignIn(
     val comesBack: Boolean
         get() = (step as? SignInStep.Page)
             ?.let { it.start != null || it.finishesOnGateway || (it.catchPlan != null && !isAddressTaken) } == true
+
+    /** Whether a sign-in that ends on `localhost` ends on this phone, rather than on the collector's computer. */
+    val catchesLoopback: Boolean
+        get() = (step as? SignInStep.Page)?.catchable == true && !isAddressTaken
 
     /** What leads to another way to sign in than the page being shown; null when there is none. */
     val otherWay: List<String>?
@@ -256,6 +277,7 @@ class SourceSignIn(
     private fun show(next: SignInStep) {
         if (next == step) return
         step = next
+        isAwaitingReturn = false
         answerProblem = null
         note = null
         leaveBrowser()
@@ -274,13 +296,23 @@ class SourceSignIn(
         visit?.comeBack()
     }
 
-    /** Starts the sign-in over on another way back, and opens its page. */
+    /** Starts the sign-in over on the next way back, and opens its page. */
     fun goAnotherWay() {
-        nextSkip = otherWay ?: return
+        otherWay?.let(::startOver)
+    }
+
+    /** Starts the sign-in over on [way], and opens its page. */
+    fun goThrough(way: SignInWay) {
+        if (!way.isCurrent) startOver(way.skip)
+    }
+
+    private fun startOver(skip: List<String>) {
+        nextSkip = skip
         stopListening()
         hasReturned = false
         isCodeWaiting = false
         opening = null
+        isAwaitingReturn = false
         step = SignInStep.Starting
         status = null
         answerProblem = null
@@ -300,7 +332,9 @@ class SourceSignIn(
             return
         }
         val address = page.start ?: page.url
-        if (SignInAddress.isWebPage(address)) opening = Opening(address)
+        if (!SignInAddress.isWebPage(address)) return
+        opening = Opening(address)
+        isAwaitingReturn = true
     }
 
     /** Puts [opening] in front of the person, over the screen of [from]. */
@@ -366,8 +400,10 @@ class SourceSignIn(
             }
             is SignInReturn.Refused -> {
                 stop(flowId, back)
-                val reason = if (back.denied) R.string.add_source_declined else R.string.add_source_refused_by_provider
-                ended = Outcome.Failed(SignInProblem(words(reason)))
+                ended = Outcome.Failed(
+                    if (back.denied) SignInProblem.declined()
+                    else SignInProblem(words(R.string.add_source_refused_by_provider)),
+                )
                 readNow()
             }
         }
@@ -466,7 +502,15 @@ data class CredentialsAsk(
     /** With the gateway's own address written in. */
     val spec: SourceCredentialsSpec,
     val deviceName: String,
+    /** The credentials are there and were turned down, so the fields come first and the guide is a step back. */
+    val opensOnFields: Boolean = false,
+    /** What was picked in the guide's steps before, by field name. */
+    val choices: Map<String, String> = emptyMap(),
 ) {
+    /** What [fields] holds that the person picked in the guide rather than typed. */
+    fun choicesIn(fields: Map<String, String>): Map<String, String> =
+        fields.filterKeys { name -> spec.fields.any { it.name == name && it.hidden } }
+
     /**
      * The credentials are the account itself: they go with the sign-in and are stored by the
      * source once it knows whose they are.

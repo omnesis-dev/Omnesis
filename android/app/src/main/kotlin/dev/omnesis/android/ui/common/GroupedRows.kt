@@ -392,12 +392,13 @@ internal fun PickRow(
     titleMark: (@Composable () -> Unit)? = null,
     /** Something else to do with this answer, at the end of its row. */
     trailing: (@Composable () -> Unit)? = null,
-    onPick: () -> Unit,
+    /** Null for the answer that stands, where picking it again would mean nothing. */
+    onPick: (() -> Unit)?,
 ) {
     val c = OmTheme.colors
     Row(
         modifier.hairlineFrom(TextAfterIcon).fillMaxWidth()
-            .selectable(selected, enabled, Role.RadioButton, onPick)
+            .selectable(selected, enabled && onPick != null, Role.RadioButton) { onPick?.invoke() }
             .heightIn(min = 52.dp).padding(horizontal = OmSpacing.lg, vertical = OmSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(OmSpacing.md),

@@ -424,8 +424,8 @@ export const authStartBody = z.object({
   // challenge nothing renders and waiting out its timeout.
   renders: z.array(z.string().min(1).max(32)).max(16).optional(),
   // What this client can do with a sign-in that comes back, for a provider with
-  // registered return addresses. One that says nothing gets an address of the
-  // gateway, or `localhost` with the last page's address to paste.
+  // registered return addresses. One that says nothing gets the address the
+  // provider always uses.
   returns: z
     .object({
       // `here`: the browser is on the collector's computer. `caught`: the client

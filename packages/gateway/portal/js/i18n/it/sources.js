@@ -329,7 +329,9 @@ export const sources = {
   "sources.add.connectDifferent": "+ Collega un altro account {name}",
 
   "sources.add.doneAddedTitle": "{name} aggiunta.",
-  "sources.add.doneAddedTail": "La sincronizzazione partirà al prossimo ciclo.",
+  "sources.add.doneAddedTail": "Omnesis la sta leggendo ora.",
+  "sources.add.doneConnectedAs": "Collegato come {account}.",
+  "sources.add.doneRenewed": "{account} era già collegato. L’accesso è stato rinnovato.",
   "sources.add.doneJoinedTitle": "{device} si è unito a {id}",
   "sources.add.doneJoinedMembers": " ({count} membri). ",
   "sources.add.doneJoinedReauth": " Se richiede un accesso, riautorizzala dalla pagina Sorgenti.",

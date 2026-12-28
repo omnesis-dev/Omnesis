@@ -5,7 +5,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { isMissingCredentialsError } from "@omnesis/core";
+import {
+  isMissingCredentialsError,
+  presentReturnAddresses,
+  serializeCredentialsSpec,
+} from "@omnesis/core";
 import { accountSelectionParams, loadClientCredentials, getCredentialsPath } from "./provider.js";
 import { googleCredentialsSpec } from "./credentials-spec.js";
 
@@ -78,11 +82,28 @@ describe("googleCredentialsSpec", () => {
     expect(secret?.secret).toBe(true);
   });
 
-  test("wizard has at least 4 steps including the consent + client steps", () => {
-    expect(googleCredentialsSpec.wizard.steps.length).toBeGreaterThanOrEqual(4);
-    const titles = googleCredentialsSpec.wizard.steps.map((s) => s.title);
-    expect(titles.some((t) => /consent/i.test(t))).toBe(true);
-    expect(titles.some((t) => /client/i.test(t))).toBe(true);
+  test("each step of the guide opens a page of its own, in the order Google needs them", () => {
+    const pages = googleCredentialsSpec.wizard.steps.map(({ url }) => new URL(url!).pathname);
+    expect(new Set(pages).size).toBe(pages.length);
+    expect(pages.slice(2)).toEqual([
+      "/auth/overview",
+      "/auth/branding",
+      "/auth/audience",
+      "/auth/clients",
+    ]);
+  });
+
+  test("with return addresses, the client step lists each on its own line with the domains Google may ask for", () => {
+    const spec = presentReturnAddresses(serializeCredentialsSpec(googleCredentialsSpec), [
+      "https://omnesis.example.com",
+    ]);
+    const { body } = spec.wizard.steps.at(-1)!;
+    expect(body).toContain("**Web application**");
+    expect(body).toContain(
+      "\n`http://localhost:3000/oauth2callback`\n`https://omnesis.example.com/oauth/callback`\n",
+    );
+    expect(body).toContain("\n`example.com`\n`omnesis.app`\n");
+    expect(body).not.toMatch(/\{\w+\}/);
   });
 });
 

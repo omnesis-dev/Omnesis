@@ -96,7 +96,7 @@ describe("the addresses to register", () => {
     expect(shown.wizard.steps[0]).not.toHaveProperty("template");
     expect(shown.wizard.steps[0]!.body).toBe(
       `Add:\n\`${LOCALHOST}\`\n\`${HOME_RETURN}\`\n\`${RELAY_RETURN}\`\n\`${PAGE}\`\n` +
-        "Domains: `example.com`, `example.net` and `omnesis.app`.",
+        "Domains: `example.com`\n`example.net`\n`omnesis.app`.",
     );
     const added = shown.fields.filter(({ name }) => name === RETURN_ADDRESSES_FIELD);
     expect(added).toHaveLength(1);
@@ -170,7 +170,7 @@ describe("the way a sign-in comes back", () => {
   function inTurn(list: string, over: Partial<ReturnOptions>, passedOver = ""): string[] {
     const names: string[] = [];
     for (let skip: string[] | undefined = []; skip;) {
-      const choice = chooseReturn(list, passedOver, options({ ...over, skip }));
+      const choice = chooseReturn(list, passedOver, options({ ...over, skip }), LOCALHOST);
       const { returnTo } = choice;
       names.push(
         returnTo.via === "gateway"
@@ -240,7 +240,34 @@ describe("the way a sign-in comes back", () => {
 
   test("turning every way down ends on the last one, with none left to offer", () => {
     const skip = [HOME_RETURN, RELAY_RETURN, PAGE, "localhost"];
-    expect(chooseReturn(registered, "", options({ skip }))).toEqual({
+    const choice = chooseReturn(registered, "", options({ skip }), LOCALHOST);
+    expect(choice.returnTo).toEqual({ via: "loopback" });
+    expect(choice).not.toHaveProperty("otherWay");
+  });
+
+  test("lists every way once, with the one in use and those passed over marked", () => {
+    const { ways } = chooseReturn(registered, HOME_RETURN, options({}), LOCALHOST);
+    expect(ways?.map(({ skip: _skip, ...way }) => way)).toEqual([
+      { via: "gateway", address: RELAY_RETURN, current: true },
+      { via: "page", address: PAGE },
+      { via: "gateway", address: HOME_RETURN, passedOver: true },
+      { via: "loopback", address: LOCALHOST },
+    ]);
+  });
+
+  test("starting over with a way's own skip uses that way and keeps the whole list", () => {
+    const { ways } = chooseReturn(registered, "", options({}), LOCALHOST);
+    expect(ways).toHaveLength(4);
+    for (const { via, address, skip } of ways ?? []) {
+      const picked = chooseReturn(registered, "", options({ skip }), LOCALHOST);
+      expect(picked.returnTo.via).toBe(via);
+      expect(picked.ways).toHaveLength(4);
+      expect(picked.ways?.filter(({ current }) => current)).toMatchObject([{ via, address }]);
+    }
+  });
+
+  test("a sign-in with only one way lists none", () => {
+    expect(chooseReturn("localhost", "", options({}), LOCALHOST)).toEqual({
       returnTo: { via: "loopback" },
     });
   });

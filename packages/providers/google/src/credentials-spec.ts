@@ -3,6 +3,11 @@
 
 import type { ProviderCredentialsSpec } from "@omnesis/core";
 
+/** What an app Google has not reviewed shows at its first sign-in. */
+const WARNING =
+  "**When you sign in**, Google warns that it hasn't verified this app. That is your own app: " +
+  "click **Advanced**, then the link to go on to Omnesis.";
+
 /**
  * Google OAuth credentials spec.
  *
@@ -13,9 +18,9 @@ import type { ProviderCredentialsSpec } from "@omnesis/core";
  *   - Gmail-scope verification needs a CASA security audit, which doesn't fit
  *     a free, local, privacy-first OSS tool.
  *
- * The wizard walks the user through creating the project, enabling APIs,
- * configuring the OAuth consent screen (External) and publishing it to
- * Production, and creating an OAuth client: a Desktop-app one, which takes no
+ * The wizard gives one Google page per step: creating the project, turning on
+ * the APIs, registering the app (External), giving it the links Google wants
+ * before it publishes, publishing it, and creating an OAuth client: a Desktop-app one, which takes no
  * addresses and ends every sign-in on `localhost`, or, where the gateway offers
  * return addresses, a Web-application one registered with every address a
  * sign-in may end on. Publishing to Production matters: Google expires
@@ -52,94 +57,111 @@ export const googleCredentialsSpec: ProviderCredentialsSpec = {
       "Google lets an app read people's mail only after a paid security review, which a " +
       "free app that runs on your own computer can't go through. A project of your own " +
       "needs no review because it reads only your own account. You create it once, in " +
-      "about 5 minutes, and never need to open it again.",
-    estMinutes: 5,
+      "about 10 minutes, and never need to open it again.",
+    estMinutes: 10,
     steps: [
       {
         kind: "open-url",
-        title: "Create a Google Cloud project",
+        title: "Create a project",
         body:
-          "Open the Cloud Console and create a new project (any name — e.g. omnesis). " +
-          "If you already have a project you want to reuse, just select it.",
+          "Google keeps this setup in a **project**. If you have never used Google Cloud, it " +
+          "first asks for your country and to accept its terms. You don't need the free trial " +
+          "or a payment card.\n\n" +
+          "**Project name**\n" +
+          "`omnesis`\n\n" +
+          "Leave the rest as it is and click **Create**.\n\n" +
+          "**It worked when** the project's name is in the bar at the top of the page. If " +
+          "another name is there, click it and choose the new project: every step from here " +
+          "applies to the project shown in that bar.",
         url: "https://console.cloud.google.com/projectcreate",
       },
       {
         kind: "open-url",
-        title: "Enable the four APIs",
+        title: "Turn on the four APIs",
         body:
-          "Enable each of these APIs for the project (one click each):\n" +
-          "  • Gmail API\n" +
-          "  • Google Calendar API\n" +
-          "  • Google Drive API\n" +
-          "  • People API (for Contacts)",
-        url: "https://console.cloud.google.com/apis/library",
+          "An API is how a program reads one Google service. Open each of these pages and " +
+          "click **Enable**:\n\n" +
+          "- Gmail: https://console.cloud.google.com/apis/library/gmail.googleapis.com\n" +
+          "- Calendar: https://console.cloud.google.com/apis/library/calendar-json.googleapis.com\n" +
+          "- Drive: https://console.cloud.google.com/apis/library/drive.googleapis.com\n" +
+          "- Contacts: https://console.cloud.google.com/apis/library/people.googleapis.com\n\n" +
+          "**It worked when** each page shows **Manage** where **Enable** was.",
+        url: "https://console.cloud.google.com/apis/library/gmail.googleapis.com",
       },
       {
         kind: "open-url",
-        title: "Configure the consent screen and publish to Production",
+        title: "Tell Google about your app",
         body:
-          "Pick **External**, then **Create**. Fill in the app name (e.g. Omnesis) " +
-          "and your email. You don't need a logo.\n\n" +
-          "Google won't publish the app until it has a home page and a privacy policy " +
-          "(the **Branding** page's **App domain** section), but you don't need a website " +
-          "of your own: Google " +
-          "reviews these links only when an app is submitted for verification, which " +
-          "Omnesis doesn't need. Enter `https://omnesis.dev` as the home page, " +
-          "`https://omnesis.dev/privacy` as the privacy policy, and add `omnesis.dev` " +
-          "under **Authorized domains**, or use any public page you control. Don't " +
-          "submit the app for verification.\n\n" +
-          "On the **Scopes** page, leave the defaults: Omnesis asks for the access it needs " +
-          "when you sign in.\n\n" +
-          "**Publish the app.** On the **Audience** page (older console: the consent " +
-          "screen's **Publishing status**), click **Publish app** and confirm so the " +
-          "status is **In production**. This is the important step: an app left in " +
-          "**Testing** loses its sign-in after 7 days, so Omnesis would ask you to sign in " +
-          "to Google again every week. Publishing stops " +
-          "that, and needs no Google verification for personal use — when you authorize, " +
-          'just click through the one-time "Google hasn\'t verified this app" → ' +
-          "**Advanced** → **Continue** warning.",
-        template:
-          "Pick **External**, then **Create**. Fill in the app name (e.g. Omnesis) " +
-          "and your email. You don't need a logo.\n\n" +
-          "Google won't publish the app until it has a home page and a privacy policy " +
-          "(the **Branding** page's **App domain** section), but you don't need a website " +
-          "of your own: Google " +
-          "reviews these links only when an app is submitted for verification, which " +
-          "Omnesis doesn't need. Enter `https://omnesis.dev` as the home page, " +
-          "`https://omnesis.dev/privacy` as the privacy policy. Under **Authorized domains**, " +
-          "add `omnesis.dev`, and {returnDomains} for the addresses you register in the next " +
-          "step. Don't " +
-          "submit the app for verification.\n\n" +
-          "On the **Scopes** page, leave the defaults: Omnesis asks for the access it needs " +
-          "when you sign in.\n\n" +
-          "**Publish the app.** On the **Audience** page (older console: the consent " +
-          "screen's **Publishing status**), click **Publish app** and confirm so the " +
-          "status is **In production**. This is the important step: an app left in " +
-          "**Testing** loses its sign-in after 7 days, so Omnesis would ask you to sign in " +
-          "to Google again every week. Publishing stops " +
-          "that, and needs no Google verification for personal use — when you authorize, " +
-          'just click through the one-time "Google hasn\'t verified this app" → ' +
-          "**Advanced** → **Continue** warning.",
-        url: "https://console.cloud.google.com/apis/credentials/consent",
+          "Click **Get started** and fill in the short form.\n\n" +
+          "**App name**\n" +
+          "`Omnesis`\n\n" +
+          "**User support email**: your own address. Click **Next**.\n\n" +
+          "**Audience**: choose **External**. It means the app is for ordinary Google " +
+          "accounts like yours, not that anyone else gets in. (**Internal** is only for " +
+          "accounts of one Google Workspace organization.) Click **Next**.\n\n" +
+          "**Contact information**: your own address again. Click **Next**, tick the box to " +
+          "agree, then **Continue** and **Create**.\n\n" +
+          "**No Get started button?** This project already has an app. Go on to the next step.",
+        url: "https://console.cloud.google.com/auth/overview",
       },
       {
         kind: "open-url",
-        title: "Create the OAuth client",
+        title: "Add the links Google asks for",
         body:
-          "Click **+ Create credentials → OAuth client ID**.\n\n" +
-          "Application type: **Desktop app**. Name: anything.\n\n" +
-          "Click **Create** — you'll get a **Client ID** and **Client secret**. " +
-          "Keep that dialog open; you'll paste both on the next screen.",
+          "Google won't publish an app without a home page and a privacy policy. You don't " +
+          "need a website: use the ones of Omnesis. In **App domain**, enter:\n\n" +
+          "**Application home page**\n" +
+          "`https://omnesis.dev`\n\n" +
+          "**Application privacy policy link**\n" +
+          "`https://omnesis.dev/privacy`\n\n" +
+          "Leave **Application terms of service link** empty. In **Authorized domains**, " +
+          "click **Add domain** and enter the site those two links are on:\n\n" +
+          "`omnesis.dev`\n\n" +
+          "Click **Save**. Skip the logo: adding one makes Google review the app.",
+        url: "https://console.cloud.google.com/auth/branding",
+      },
+      {
+        kind: "open-url",
+        title: "Publish the app",
+        body:
+          "Under **Publishing status**, click **Publish app** and confirm.\n\n" +
+          "**It worked when** the status is **In production**.\n\n" +
+          "Don't skip this one: while the status is **Testing**, Google ends every sign-in " +
+          "after 7 days, and you would have to sign in again each week. Publishing lists the " +
+          "app nowhere. If Google suggests verification, ignore it: an app only you use " +
+          "doesn't need it.",
+        url: "https://console.cloud.google.com/auth/audience",
+      },
+      {
+        kind: "open-url",
+        title: "Create the client ID and secret",
+        body:
+          "Click **Create client**.\n\n" +
+          "**Application type**: **Desktop app**\n\n" +
+          "**Name**\n" +
+          "`Omnesis`\n\n" +
+          "Click **Create**. Google shows a **Client ID** and a **Client secret**. Keep that " +
+          "window open: you paste both on the next screen, and Google shows the whole secret " +
+          "only once.\n\n" +
+          WARNING,
         template:
-          "Click **+ Create credentials → OAuth client ID**.\n\n" +
-          "Application type: **Web application**. Name: anything. Under **Authorized redirect " +
-          "URIs**, add every address in this list:\n" +
+          "Click **Create client**.\n\n" +
+          "**Application type**: **Web application**\n\n" +
+          "**Name**\n" +
+          "`Omnesis`\n\n" +
+          "Leave **Authorized JavaScript origins** empty. Under **Authorized redirect URIs**, " +
+          "click **Add URI** once for each of these addresses and paste it in:\n\n" +
           "{returnAddresses}\n\n" +
-          "They are the places Google may send you back to after you sign in. Omnesis picks the " +
-          "one that works from the browser you are using, so add them all.\n\n" +
-          "Click **Create** — you'll get a **Client ID** and **Client secret**. " +
-          "Keep that dialog open; you'll paste both on the next screen.",
-        url: "https://console.cloud.google.com/apis/credentials",
+          "They are the places Google may send you back to after you sign in. Add them all: " +
+          "Omnesis uses the one that works from the browser you are in.\n\n" +
+          "Click **Create**. Google shows a **Client ID** and a **Client secret**. Keep that " +
+          "window open: you paste both on the next screen, and Google shows the whole secret " +
+          "only once.\n\n" +
+          "**If Google says a domain is not authorized**, add these to **Authorized domains** " +
+          "on the page of step 4, then try again:\n\n" +
+          "{returnDomains}\n\n" +
+          WARNING,
+        url: "https://console.cloud.google.com/auth/clients",
       },
     ],
   },

@@ -11659,42 +11659,71 @@ div.source-activity-popover-link:hover {
 
 /* Auth step */
 
-.add-source-host-warning {
-  background: rgba(255, 176, 32, 0.08);
-  border: 1px solid rgba(255, 176, 32, 0.4);
-  border-radius: 8px;
-  padding: 12px 14px;
-  margin-bottom: 12px;
+.add-source-finish {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 0;
+}
+.add-source-finish + .add-source-finish { border-top: 1px solid var(--border); }
+.add-source-finish h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--text-primary);
+}
+.add-source-finish p {
+  margin: 0;
   font-size: 13px;
   line-height: 1.5;
-}
-.add-source-host-warning strong {
-  color: var(--warning);
-  display: block;
-  margin-bottom: 4px;
-}
-.add-source-host-warning p {
-  margin: 0;
   color: var(--text-secondary);
 }
-.add-source-host-warning code {
-  font-family: ui-monospace, Menlo, monospace;
+.add-source-finish .add-source-auth-code-status { margin-left: 8px; }
+.add-source-ways {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.add-source-ways li + li { border-top: 1px solid var(--border); }
+.add-source-ways .add-source-auth-code-form { padding: 4px 14px 14px; }
+.add-source-paste-label { font-size: 13px; }
+.add-source-ways .add-source-paste-label { display: block; padding: 10px 14px 0; }
+.add-source-way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  align-items: center;
+  text-align: left;
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 0;
+  cursor: pointer;
+}
+.add-source-way:not(:disabled):hover { background: var(--overlay-subtle); }
+.add-source-way:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.add-source-way:disabled { cursor: default; }
+.add-source-way-name { grid-column: 1; font-size: 13px; font-weight: 600; }
+.add-source-way-detail {
+  grid-column: 1;
+  font-family: var(--font-mono);
   font-size: 12px;
-  background: var(--overlay-subtle);
-  padding: 1px 4px;
-  border-radius: 3px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
 }
-.add-source-host-warning .add-source-host-url {
-  display: block;
-  margin: 10px 0;
-  padding: 6px 8px;
-  max-height: 60px;
-  overflow: auto;
-  word-break: break-all;
-  user-select: all;
+.add-source-way-detail.is-text { font-family: inherit; }
+.add-source-way-mark {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-size: 12px;
+  color: var(--text-secondary);
 }
-.add-source-host-warning .add-source-auth-code-status { margin-left: 8px; }
 .add-source-continue-here summary {
   cursor: pointer;
   font-size: 13px;
@@ -11833,23 +11862,6 @@ div.source-activity-popover-link:hover {
 /* Done / import / error */
 
 .add-source-done { margin: 0; }
-.add-source-result-list {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.add-source-result-list code {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 2px 6px;
-}
 .add-source-cmd {
   font-family: var(--font-mono);
   font-size: 12px;
@@ -14427,7 +14439,7 @@ div.source-activity-popover-link:hover {
 .creds-wizard-step-body p { margin: 0 0 8px 0; }
 .creds-wizard-link {
   display: inline-block;
-  margin-top: 8px;
+  margin-bottom: 12px;
   padding: 8px 12px;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
