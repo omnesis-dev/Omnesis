@@ -164,17 +164,15 @@ export const rolesJourneys: readonly AccountJourney[] = [
     async run(stage, elsewhere) {
       await create(stage, elsewhere);
       const newcomer = await elsewhere.arrive();
-      // It asks twice: to use the library, then to collect for it.
-      for (const purpose of ["use", "collect"]) {
-        const code = await newcomer.code();
-        await stage.click("sidebar-approvals");
-        const { props } = await stage.see("device-code");
-        if (props?.["text"] !== code)
-          throw new Error(`The other computer shows ${code}, not ${String(props?.["text"])}.`);
-        await stage.picture(`asks-to-${purpose}`);
-        await stage.click("device-request-approve");
-        await stage.gone("device-code");
-      }
+      // It asks once: to use the library and to collect for it.
+      const code = await newcomer.code();
+      await stage.click("sidebar-approvals");
+      const { props } = await stage.see("device-code");
+      if (props?.["text"] !== code)
+        throw new Error(`The other computer shows ${code}, not ${String(props?.["text"])}.`);
+      await stage.picture("asks-to-join");
+      await stage.click("device-request-approve");
+      await stage.gone("device-code");
       await newcomer.joined();
       await stage.click("sidebar-place-devices");
       await stage.titled("device-row-", newcomer.name);
