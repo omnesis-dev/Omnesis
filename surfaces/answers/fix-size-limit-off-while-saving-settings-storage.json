@@ -1,9 +1,0 @@
-{
-  "journeys": ["settings/storage"],
-  "notNeeded": {
-    "portal": "The Linux and Windows apps save at once when the size limit is switched off, and that choice was lost when it was made while a limit was still being saved. Here nothing is sent without pressing Save, with or without a limit. The portal's field is off while it saves; the iPhone and Mac apps keep what is chosen meanwhile, and the Android field shows the saved limit again, so the owner sees what holds before pressing Save.",
-    "ios": "The Linux and Windows apps save at once when the size limit is switched off, and that choice was lost when it was made while a limit was still being saved. Here nothing is sent without pressing Save, with or without a limit. The portal's field is off while it saves; the iPhone and Mac apps keep what is chosen meanwhile, and the Android field shows the saved limit again, so the owner sees what holds before pressing Save.",
-    "android": "The Linux and Windows apps save at once when the size limit is switched off, and that choice was lost when it was made while a limit was still being saved. Here nothing is sent without pressing Save, with or without a limit. The portal's field is off while it saves; the iPhone and Mac apps keep what is chosen meanwhile, and the Android field shows the saved limit again, so the owner sees what holds before pressing Save.",
-    "macos": "The Linux and Windows apps save at once when the size limit is switched off, and that choice was lost when it was made while a limit was still being saved. Here nothing is sent without pressing Save, with or without a limit. The portal's field is off while it saves; the iPhone and Mac apps keep what is chosen meanwhile, and the Android field shows the saved limit again, so the owner sees what holds before pressing Save."
-  }
-}

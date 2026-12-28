@@ -221,6 +221,37 @@ final class DesktopSourceHealthTests: XCTestCase {
         }
     }
 
+    func testOnlyAReportedFailureUsesLegacySignInHintsAndHidesTerminalSteps() throws {
+        let command = "Run `omnesis sources reauth another:<account>` on the collector."
+        for field in [
+            #""errorMessage":"\#(command)""#,
+            #""notices":[{"kind":"error","severity":"error","title":"Failed","detail":"\#(command)"}]"#,
+            #""notices":[{"kind":"error","severity":"error","title":"Failed","steps":["Use: omnesis sources reauth another:test"]}]"#,
+            #""notices":[{"kind":"needs-auth","severity":"error","title":"Sign in"}]"#,
+            #""remediation":{"summary":"Failed","steps":["\#(command)"]}"#,
+        ] {
+            let status = try health(#"{"sourceId":"invented:example","state":"error",\#(field)}"#)
+            XCTAssertTrue(status.needsSignIn)
+            for notice in status.displayNotices {
+                let text = [notice.title, notice.detail ?? ""] + (notice.steps ?? [])
+                XCTAssertFalse(text.joined().contains("omnesis sources"))
+            }
+            let recovered = try health(#"{"sourceId":"invented:example","state":"synced",\#(field)}"#)
+            XCTAssertFalse(recovered.needsSignIn)
+        }
+        let locked = try health(#"{"sourceId":"invented:example","state":"error","errorMessage":"Run `omnesis keyring storage-init`."}"#)
+        XCTAssertEqual(
+            DesktopSourceHealth.safeText("Link it again with `omnesis broker link`."),
+            "Check the account linked to this source in your broker."
+        )
+        for hint in ["Run `omnesis tls provision`", "run omnesis cloud connect", "Run 'omnesis doctor'"] {
+            XCTAssertEqual(DesktopSourceHealth.safeText(hint), "Check this source on the computer collecting it.")
+        }
+        XCTAssertEqual(DesktopSourceHealth.safeText("Run Omnesis on the other computer."), "Run Omnesis on the other computer.")
+        XCTAssertFalse(locked.needsSignIn)
+        XCTAssertEqual(locked.displayError, "Unlock the keyring on the computer collecting this source.")
+    }
+
     func testRepeatedSignInActionsIdentifyTheirAccountAndKeepTheirReportingDeviceInBothAppearances() async throws {
         let sources = try JSONDecoder().decode([DesktopSource].self, from: Data(
             #"[{"id":"invented:first","type":"invented","accountId":"Example first account","enabled":true,"deviceId":"local"},{"id":"invented:second","type":"invented","accountId":"Example second account","enabled":true,"deviceId":"local"}]"#
@@ -231,7 +262,7 @@ final class DesktopSourceHealthTests: XCTestCase {
         ))
         let statuses = try Dictionary(uniqueKeysWithValues: sources.enumerated().map { index, source in
             let report = index == 0
-                ? #""deviceId":"local","state":"error","errorMessage":"Unlinked. Run 'omnesis sources reauth invented:first' to reconnect.""#
+                ? #""deviceId":"local","state":"error","errorMessage":"Unlinked. Run `omnesis sources reauth other:<account>` to reconnect.""#
                 : #""state":"needs-auth""#
             return try (source.id, health(#"{"sourceId":"\#(source.id)",\#(report)}"#))
         })
@@ -276,6 +307,8 @@ final class DesktopSourceHealthTests: XCTestCase {
             #"[{"id":"local","name":"Example desktop","kind":"collector","online":true},{"id":"other","name":"Example second computer","kind":"collector","online":true}]"#
                 .utf8
         ))
+        let unidentified = try health(#"{"sourceId":"invented:ambiguous","state":"needs-auth"}"#)
+        XCTAssertNil(DesktopSourceStatus.make(source: source, health: unidentified, devices: devices)?.problem)
         let status = try health(
             #"{"sourceId":"invented:ambiguous","state":"synced","members":[{"sourceId":"invented:ambiguous","state":"needs-auth"},{"sourceId":"invented:ambiguous","deviceId":"other","state":"needs-auth"}]}"#
         )

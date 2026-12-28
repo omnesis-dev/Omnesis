@@ -15,6 +15,7 @@ import { sourceRow, type DeviceRow, type Library, type SourceRow } from "../../l
 import { Model } from "../../runtime/model.js";
 import { AccessCheck } from "./access.js";
 import { CredentialsStep, publicOrigin, type CredentialValues } from "./credentials.js";
+import { spokenError } from "./health.js";
 import { canCollect, deviceName, thisCollector } from "./identity.js";
 import { sourcePolicy } from "./policy.js";
 import { matches, settingProblem } from "./settings-editing.js";
@@ -364,7 +365,7 @@ export class SetupFlow extends Model {
 
   #fail(error: unknown): void {
     const name = this.descriptor?.name ?? "this source";
-    const message = plainFailure(error, FALLBACK);
+    const message = spokenError(plainFailure(error, FALLBACK));
     const authenticates = this.descriptor?.hasAuthFlow === true;
     if (error instanceof SignInFailure) {
       this.#retryAt = error.retryAt ?? 0;
@@ -407,6 +408,20 @@ export class SetupFlow extends Model {
       throw new OwnerError(
         "The chosen computer can’t collect this source right now. Make sure it’s on and connected.",
       );
+    }
+    if (this.target?.purpose === "signIn") {
+      const row = library.sources?.find(({ id }) => id === this.target?.source.id);
+      if (
+        library.failure ||
+        !row ||
+        row.type !== this.type ||
+        row.accountId !== this.target.source.accountId ||
+        !sourcePolicy(row, library.devices ?? []).eligible.includes(id)
+      ) {
+        throw new OwnerError(
+          "Omnesis couldn’t confirm which computer collects this account. Check Sources and try again.",
+        );
+      }
     }
     const descriptor = await library.descriptors.forDevice(id, this.type);
     signal.throwIfAborted();

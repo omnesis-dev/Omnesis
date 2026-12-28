@@ -1066,18 +1066,60 @@ describe("an account that is added again with a new sign-in", () => {
 });
 
 describe("signing in again", () => {
-  const again = async (): Promise<void> => {
+  const again = async (
+    health: object = { state: "needs-auth" },
+    beforeClick?: () => void,
+  ): Promise<void> => {
     library.kinds = [
       kind("mail", "Mail", { hasAuthFlow: true, provider: { id: "example", name: "Example" } }),
     ];
     library.sources = [source("mail", { accountId: "maya@example.com" })];
-    library.health = [{ sourceId: "mail:maya@example.com", state: "needs-auth" }];
+    library.health = [{ sourceId: "mail:maya@example.com", ...health }];
     library.on("POST", "/admin/sources/reauth-finalize", {});
     ({ app, ui } = await openTestApp(collectingState));
     app.show("sources");
     await ui.settle();
+    expect(ui.text()).not.toContain("omnesis sources");
+    beforeClick?.();
     await ui.act(`source-reauth-mail:maya@example.com-${HERE}`);
   };
+
+  const command = "Run `omnesis sources reauth invented:<account>` on the collector.";
+  const notice = { kind: "error", severity: "error", title: "Collection stopped" };
+  it.each([
+    { errorMessage: "Run 'omnesis sources reauth invented:other' and scan a new code." },
+    { errorMessage: command },
+    { notices: [{ ...notice, detail: command }] },
+    { notices: [{ ...notice, steps: ["Reconnect with: omnesis sources reauth invented:other"] }] },
+    { notices: [{ ...notice, kind: "needs-auth" }] },
+    { remediation: { summary: "Unlinked", steps: [command] } },
+  ])("opens pairing for the registered account from a legacy error %#", async (report) => {
+    signIn({ state: "pending", qrData: "invented-code" });
+    await again({ state: "error", ...report });
+    expect(library.to("POST", "/admin/auth-flows")[0]?.body).toMatchObject({
+      deviceId: HERE,
+      accountId: "maya@example.com",
+    });
+    expect(ui.get("source-auth-qr").props.modules).toBeDefined();
+    expect(added()).toEqual([]);
+  });
+
+  it("refuses to start sign-in if the reporting computer has left the source", async () => {
+    signIn(redirect());
+    await again({ state: "error", errorMessage: command }, () => {
+      library.sources = [source("mail", { accountId: "maya@example.com", deviceId: THERE })];
+    });
+    expect(library.to("POST", "/admin/auth-flows")).toEqual([]);
+    expect(ui.text()).toContain("couldn’t confirm");
+  });
+
+  it("keeps terminal instructions out of a refused sign-in", async () => {
+    signIn({ state: "error", errorDetail: { code: "denied", remedy: command } });
+    await again();
+    expect(ui.get("source-auth-attention").props.message).toBe(
+      "Sign in again to resume collection.",
+    );
+  });
 
   it("starts at once and restores every source of the account", async () => {
     const flow = signIn(redirect());
