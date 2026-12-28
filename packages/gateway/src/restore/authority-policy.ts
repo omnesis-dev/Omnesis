@@ -149,6 +149,7 @@ const groups: Record<
     "catalog_table_stats",
     "conversation_evidence_projections",
     // Hashed words still reveal membership. Recompute from imported pages locally.
+    "knowledge_cue_owners",
     "knowledge_cues",
     "knowledge_temporal_document_epochs",
     "knowledge_temporal_epoch_reset",

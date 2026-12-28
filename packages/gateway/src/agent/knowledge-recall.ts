@@ -275,12 +275,55 @@ function excerpt(text: string | undefined, size: number) {
   return withoutCutInstantAtEnd(text.slice(0, end).replace(/[\uD800-\uDBFF]$/u, ""));
 }
 
-/** A stale index passage can only locate text on the current original. */
-export function surveyPassage(body: string | null, hint?: string, includeOpening = false) {
-  if (!body) return undefined;
-  if (!hint) return includeOpening ? excerpt(body, SURVEY_SNIPPET_CHARS) : undefined;
-  const start = Math.max(0, body.indexOf(hint.slice(0, SURVEY_SNIPPET_CHARS)));
-  return excerpt(body.slice(start), SURVEY_SNIPPET_CHARS);
+/** One literal window into the current original. A cached search hint
+ * supplies an offset only. Prefer distinct question terms over repetitions
+ * of one name. Quantities help distinguish conditions from greetings. */
+export function surveyPassage(
+  body: string | null,
+  hint?: string,
+  includeOpening = false,
+  terms?: ReadonlySet<string>,
+) {
+  if (!body || (!hint && !includeOpening)) return undefined;
+  const width = SURVEY_SNIPPET_CHARS;
+  const start = hint ? Math.max(0, body.indexOf(hint.slice(0, width))) : 0;
+  if (!terms?.size || body.length <= width) return excerpt(body.slice(start), width);
+
+  // Bound the work even for compact tables and punctuation-heavy exports.
+  // The last region catches replies that repeat a long earlier message.
+  const starts = new Set([start, 0]);
+  const collect = (offset: number, limit: number) => {
+    const slice = body.slice(offset, offset + 2048);
+    let previous = -64;
+    for (const m of slice.matchAll(/(?:\n|[.!?。！？]\s)\s*/gu)) {
+      const next = m.index + m[0].length;
+      if (next - previous < 36 || offset + next >= body.length) continue;
+      starts.add(offset + next);
+      previous = next;
+      if (starts.size >= limit) break;
+    }
+  };
+  collect(0, 17);
+  if (body.length > 2048) collect(Math.max(0, body.length - 2048), 24);
+  let best = -1,
+    winner = start;
+  for (const at of starts) {
+    const text = body
+      .slice(at, at + width)
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase();
+    const present = new Set(text.match(/[\p{L}\p{N}]+/gu));
+    let score = 0;
+    for (const term of present) if (terms.has(term)) score += 4;
+    if (/\p{N}/u.test(text)) score++;
+    if (/\p{Sc}\s*\p{N}|\p{N}\s*[%\p{Sc}]/u.test(text)) score++;
+    if (score > best) {
+      best = score;
+      winner = at;
+    }
+  }
+  return excerpt(body.slice(winner), width);
 }
 
 /** Give the model a choice when it can recognize a condition or an
@@ -294,6 +337,7 @@ function survey(
   groups: DocRef[][],
   skip: string[] = [],
   focused: string[] = [],
+  terms?: ReadonlySet<string>,
 ) {
   const proposed = new Set([...initial, ...focused]);
   const votes = fuseRanks(groups);
@@ -306,7 +350,7 @@ function survey(
   if (!shortlist.length) return [];
   // The index and graph reader can lag an edit even before we capture
   // the first revision. Rebuild the exposed fields from one live snapshot.
-  const rows = port.originalPreviews?.(shortlist, new Set(focused));
+  const rows = port.originalPreviews?.(shortlist, new Set(focused), terms);
   if (
     !rows ||
     rows.length !== shortlist.length ||
@@ -550,7 +594,7 @@ export async function recallDocuments(
   ctx.abortSignal?.throwIfAborted();
   const previews = request.survey
     ? enabled()
-      ? survey(port, selected, pool, seen, groups, prior, focused)
+      ? survey(port, selected, pool, seen, groups, prior, focused, queryTerms)
       : null
     : undefined;
   const snippets = new Map<string, string>();

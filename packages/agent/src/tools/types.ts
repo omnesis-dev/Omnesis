@@ -101,12 +101,19 @@ export interface SearchPort {
   originalSnapshot?(ids: readonly string[]): string | null;
   /** Cheap comparison for an original already delivered in this turn. */
   originalRevision?(documentId: string): string | null;
+  /** One fresh, synchronous visibility and revision check for every
+   * original in an owner citation batch just before returning a reply. */
+  originalsCurrent?(
+    reads: readonly { documentId: string; sourceId: string; revision?: string }[],
+  ): boolean;
   /** Rehydrate a survey shortlist in one authorized snapshot, in request
    * order. For selected originals without a search passage, include a
    * bounded opening when available. Null withdraws the batch. */
   originalPreviews?(
     hits: readonly DocRef[],
     includeOpening?: ReadonlySet<string>,
+    /** Local ranking only. Search terms do not supply any preview text. */
+    terms?: ReadonlySet<string>,
   ): readonly DocRef[] | null;
   /**
    * Throws {@link UnsupportedSearchFilterError} when the query carries a

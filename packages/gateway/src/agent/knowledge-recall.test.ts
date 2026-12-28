@@ -3,7 +3,7 @@
 
 import { expect, it, vi } from "vitest";
 import { CitationReads } from "@omnesis/agent";
-import { recallDocuments, recallTool } from "./knowledge-recall.js";
+import { recallDocuments, recallTool, surveyPassage } from "./knowledge-recall.js";
 import type { SearchPort, ToolContext, ToolHandle } from "@omnesis/agent";
 
 const ctx: ToolContext = {
@@ -661,6 +661,35 @@ it.each([null, "r2"])(
     expect(fetch.invoke).not.toHaveBeenCalled();
   },
 );
+
+it("finds a relevant later paragraph without promoting cached search text to evidence", () => {
+  const greeting = "A long greeting about the previous exhibition. ".repeat(9);
+  const decision = "The revised stencil fee is £28, including both plates.";
+  const body = greeting + "\n\n" + decision;
+  const focus = new Set(["stencil", "fee", "plates"]);
+  for (const hint of [greeting, "Old fee from a different version", undefined]) {
+    const passage = surveyPassage(body, hint, true, focus);
+    expect(passage).toContain(decision);
+    expect(body).toContain(passage);
+    expect(passage!.length).toBeLessThanOrEqual(192);
+  }
+  expect(surveyPassage(body, undefined, false, focus)).toBeUndefined();
+  expect(surveyPassage(null, greeting, true, focus)).toBeUndefined();
+});
+
+it("keeps distinct terms, number context and whole instants in a short verbatim preview", () => {
+  const instruction = "Record the service window.\n\n";
+  const banner = "Open open open open open. ".repeat(24);
+  const slot =
+    "Only our north ferry is open. Boarding at 2026-08-22T11:37:00Z. There is a £4 levy.";
+  const body = instruction + banner + "\n\n" + slot + " 🏄".repeat(200);
+  const passage = surveyPassage(body, banner, false, new Set(["ferry", "open", "north"]));
+  expect(passage).toContain(slot);
+  expect(body).toContain(passage);
+  expect(passage).not.toMatch(/[\\uD800-\\uDBFF]$/u);
+  const first = "Fare, £9 at 08:30.\n";
+  expect(surveyPassage(first + banner, first, true, new Set(["fare"]))).toContain(first);
+});
 
 it("hydrates only the survey shortlist, then applies the exposure budget to current data", async () => {
   const port = fixture((q) => Array.from({ length: 16 }, (_, i) => ref(q + i, "Outdated")));

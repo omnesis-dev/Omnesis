@@ -24,7 +24,10 @@ const [
   afterSelection,
   refinement,
 ] = process.argv.slice(2);
-const wiki = writerPath === "-" ? undefined : writerPath;
+const admitted = writerPath?.startsWith("admitted:") ?? false;
+const wiki =
+  writerPath === "-" ? undefined : admitted ? writerPath!.slice("admitted:".length) : writerPath;
+if (writerPath !== undefined && writerPath !== "-" && !wiki) throw Error("Missing wiki path");
 if (!root || !isAbsolute(root))
   throw Error("Pass absolute private scratch path, question set and optional plan");
 if (!["fts", "records", "gateway", "hybrid", "vectors"].includes(engine) || !/^[1-8]$/.test(budget))
@@ -46,13 +49,20 @@ const vectors =
 const transfer = split === "stream-transfer-dev";
 if (wiki && ((!transfer && split !== "stream-dev") || links !== "on" || !isAbsolute(wiki)))
   throw Error("A saved wiki needs a development stream, links and an absolute writer path");
-const history = wiki
+const unfiltered = wiki
   ? (await import("./wiki-checkpoint.mjs")).verifiedHistory(
       wiki,
       transfer ? (await import("./wiki-transfer.mjs")).transferDates.length : undefined,
       transfer ? "transfer" : undefined,
     )
   : undefined;
+const history =
+  admitted && unfiltered
+    ? (await import("./wiki-admission.mjs")).admittedHistory(
+        unfiltered,
+        transfer ? (await import("./wiki-transfer.mjs")).transferCorpus : undefined,
+      )
+    : unfiltered;
 const selected = questions(split);
 const load = (file: string | undefined): Plan =>
   file && file !== "-" ? JSON.parse(readFileSync(file, "utf8")) : {};
@@ -89,6 +99,16 @@ if (
     ))
 )
   throw Error("Missing or invalid survey selections");
+if (
+  !survey &&
+  split.startsWith("stream-") &&
+  followFile &&
+  followFile !== "-" &&
+  (!isAbsolute(followFile) ||
+    Object.keys(follow).length !== selected.length ||
+    selected.some(({ id }) => !Object.hasOwn(follow, id)))
+)
+  throw Error("Use the complete bound after-selection.json from the first read");
 const refine = refinement === "survey" ? {} : refinement ? load(refinement) : undefined;
 if (
   refinement &&
@@ -124,6 +144,7 @@ const save = (
       join(root, "gaps.json"),
       JSON.stringify({
         split,
+        diagnostic: "partial-refinement",
         corpus: run.corpus,
         packets: run.packets.filter((p) => p.refinement),
       }),
@@ -138,6 +159,7 @@ const save = (
       budget,
       split,
       ...(split.startsWith("stream-") ? { links } : {}),
+      ...(wiki ? { publication: admitted ? "diversity" : "all" } : {}),
       summary,
       ...run,
     }),

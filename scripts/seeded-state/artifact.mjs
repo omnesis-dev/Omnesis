@@ -64,6 +64,7 @@ const RESERVED_TARGETS = new Set([SEEDED_STATE_MANIFEST, SEEDED_STATE_MARKER, IN
 const REBUILT_TABLES = new Set([
   // Hashes can disclose which words occur on which pages. A clone builds
   // its own index, with fresh tickets and no imported source-to-claim hints.
+  "knowledge_cue_owners",
   "knowledge_cue_pending",
   "knowledge_cues",
   "chunks_fts",
@@ -491,7 +492,7 @@ const SAFE_ROW_FILTERS = new Map([
   // migrations outstanding so the gateway queues them on first boot.
   [
     "applied_migrations",
-    `"key" NOT IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks')`,
+    `"key" NOT IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks','2026-12-28-knowledge-compact-cues')`,
   ],
   // Keep an empty schema. Recreate pending challenges over locally
   // retained pairs only, without ever exporting a routing decision.

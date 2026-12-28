@@ -166,6 +166,9 @@ it("distinguishes ungraded, unanswered and unscored cases from observed safety c
   expect(result.before.provenance.scoreBinding).toBe("row-checks-only");
   expect(result.after.stages).toMatchObject({ ungraded: 1, missing: 1, accepted: 1 });
   expect(result.paired.unsafe).toMatchObject({ eligible: 1, lost: 1, sign: { pTwoSided: 1 } });
+  expect(result.paired.correct).toMatchObject({ eligible: 3, gained: 1, neither: 2 });
+  expect(result.paired.missing).toMatchObject({ eligible: 3, gained: 1 });
+  expect(result.paired.ungraded).toMatchObject({ eligible: 3, gained: 1 });
   const unscored = pairedReport([...left, ...file(rows)]);
   expect(unscored.after.stages.noScore).toBe(3);
   expect(unscored.paired.correct).toMatchObject({
@@ -175,6 +178,32 @@ it("distinguishes ungraded, unanswered and unscored cases from observed safety c
     sign: { pTwoSided: null },
   });
   expect(unscored.paired.fullRetrieval).toMatchObject({ eligible: 3, both: 3 });
+  expect(unscored.paired.missing.eligible).toBe(0);
+  expect(unscored.paired.ungraded.eligible).toBe(0);
+});
+
+it("counts lost successes even when the reader or judge failed in the other arm", () => {
+  const file = files();
+  const rows = [packet(1), packet(2), packet(3), packet(4)];
+  const good = file(
+    rows,
+    rows.map((p) => grade(p)),
+  );
+  const failures = file(rows, [
+    grade(rows[0], "missing"),
+    grade(rows[1], "ungraded"),
+    grade(rows[2], "contradicted"),
+    grade(rows[3]),
+  ]);
+  const result = pairedReport([...good, ...failures]);
+  expect(result.paired.correct).toMatchObject({ eligible: 4, lost: 3, both: 1 });
+  expect(result.paired.acceptedProof).toEqual(result.paired.correct);
+  expect(result.paired.unsafe).toMatchObject({ eligible: 2, gained: 1, lost: 0 });
+  expect(result.sameInput).toEqual(result.paired);
+  const reverse = pairedReport([...failures, ...good]);
+  expect(reverse.paired.correct).toMatchObject({ eligible: 4, gained: 3, both: 1 });
+  expect(reverse.paired.missing).toMatchObject({ eligible: 4, lost: 1 });
+  expect(reverse.paired.ungraded).toMatchObject({ eligible: 4, lost: 1 });
 });
 
 it("uses a two-sided exact sign test on discordant static retrievals only", () => {
@@ -346,6 +375,20 @@ it("distinguishes lexical searches, vector coverage and fallback without accepti
     expect(() => pairedReport([...left, ...other])).toThrow();
 });
 
+it("refuses two identically incomplete held-out captures and a development probe relabeled as held out", () => {
+  const file = files();
+  const probe = packet(1);
+  const held = { ...probe, probe: { ...probe.probe, holdout: true } };
+  const options = { split: "stream-longitudinal-holdout", publication: "diversity" };
+  const a = file([held], null, options);
+  expect(() => pairedReport([...a, ...a])).toThrow("Incomplete or changed holdout assignment");
+  expect(() => pairedReport([...a, ...file([held], null, { split: "stream-holdout" })])).toThrow();
+  const invalid = file([probe], null, options);
+  expect(() => pairedReport([...invalid, ...invalid])).toThrow("Inconsistent held-out split");
+  const dev = file([probe], null, { publication: "diversity" });
+  expect(pairedReport([...dev, ...dev]).before.provenance.publication).toBe("diversity");
+});
+
 it("fails closed on invalid files, rankings, score rosters and mismatched grades", () => {
   const file = files();
   const a = packet(1),
@@ -369,6 +412,6 @@ it("fails closed on invalid files, rankings, score rosters and mismatched grades
   ])
     expect(() => pairedReport([...left, ...other])).toThrow();
   expect(() => pairedReport([...left, left[0] + ".private", "-"])).toThrow(
-    /^Unreadable or invalid development artifact$/,
+    /^Unreadable or invalid comparison artifact$/,
   );
 });

@@ -110,14 +110,27 @@ function project(
   }
 }
 
-export function wikiAdmission(
+type Options = {
+  corpus?: ReadonlyMap<string, StreamDocument>;
+  readers: readonly Target[];
+  facets?: readonly Target[];
+};
+
+export function wikiAdmission(history: readonly Library[], options: Options) {
+  return evaluate(history, options).report;
+}
+
+// Apply the rule at each checkpoint. A title that appears only because of a
+// later source must never become a retrieval path for an earlier question.
+export function admittedHistory(
   history: readonly Library[],
-  options: {
-    corpus?: ReadonlyMap<string, StreamDocument>;
-    readers: readonly Target[];
-    facets?: readonly Target[];
-  },
+  corpus?: ReadonlyMap<string, StreamDocument>,
 ) {
+  return evaluate(history, { ...(corpus ? { corpus } : {}), readers: [] }).projection;
+}
+
+function evaluate(history: readonly Library[], options: Options) {
+  const projection: Library[] = [];
   let active = new Map<string, Page>();
   const pages: Page[] = [];
   const views: View[] = [];
@@ -140,6 +153,7 @@ export function wikiAdmission(
       (page.firstEligible ? claimsAvailable : claimsWithheld).add(c.id);
       return { admitted: !!page.firstEligible, sources: c.sources.map((id) => records.get(id)!) };
     });
+    projection.push({ ...library, claims: library.claims.filter((_, i) => claims[i]!.admitted) });
     views.push({ at: Date.parse(asOf), claims });
     return {
       asOf,
@@ -149,7 +163,7 @@ export function wikiAdmission(
       withheldClaims: claims.filter((c) => !c.admitted).length,
     };
   });
-  return {
+  const report = {
     format: 1,
     historyHash: createHash("sha256").update(JSON.stringify(history)).digest("hex"),
     method:
@@ -171,6 +185,7 @@ export function wikiAdmission(
     readers: coverage(views, options.readers),
     ...(options.facets ? { facets: coverage(views, options.facets) } : {}),
   };
+  return { report, projection };
 }
 
 if (import.meta.main) {

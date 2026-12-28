@@ -479,6 +479,106 @@ describe("knowledge coordinator", () => {
       { sourceId: "HAL482-workshop", claimId: "fact", reason: "open_question" },
     ]);
   });
+  function routeProject(sourceId: string) {
+    return writeGate["knowledge.discoveryTargets"](
+      {
+        sourceId,
+        sourceRevision: readKnowledgeSourceRevision(db, sourceId)!,
+        nodeIds: ["project"],
+        routes: [
+          {
+            nodeId: "project",
+            claimId: "fact",
+            kind: "wiki",
+            revision: 1,
+            reason: "subject_update",
+          },
+        ],
+      },
+      now,
+    );
+  }
+
+  it("reclaims superseded discovery proposals in bounded ticks without dismissing a live challenge", async () => {
+    setLabFlag(db, "brain", true);
+    source();
+    await wiki();
+    db.prepare(
+      "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='project'",
+    ).run(CONTEXTUAL_VERIFIER);
+    const proof = () => readQualifiedKnowledgeSupport(db, "project").verifiedSupport;
+    expect(proof()).toHaveLength(1);
+    for (let i = 0; i < 70; i++) {
+      const id = "old-" + i;
+      source(id, "first");
+      await routeProject(id);
+      source(id, "second");
+      // Same hash again, different evidence generation.
+      source(id, "first");
+    }
+    db.exec("DELETE FROM knowledge_changes");
+    expect(proof()).toEqual([]); // Distinct-source budget exhausted.
+    source("still-live");
+    await routeProject("still-live");
+    db.exec("DELETE FROM knowledge_changes");
+    const old = () =>
+      db
+        .prepare("SELECT source_id FROM knowledge_discovery_targets WHERE source_id LIKE 'old-%'")
+        .all();
+    await engine.tick();
+    expect(old().length).toBeLessThan(70);
+    expect(old().length).toBeGreaterThan(0);
+    for (let i = 0; i < 9; i++) await engine.tick();
+    expect(old()).toEqual([]);
+    expect(db.prepare("SELECT source_id FROM knowledge_routing_hints").all()).toEqual([
+      { source_id: "still-live" },
+    ]);
+    expect(proof()).toEqual([]);
+    db.exec(
+      "UPDATE knowledge_routing_hints SET disposition='preserve' WHERE source_id='still-live'",
+    );
+    expect(proof()).toHaveLength(1);
+    await routeProject("old-1");
+    expect(proof()).toEqual([]);
+  });
+
+  it("rests after a route pass, waking for a source edit and rechecking exclusions after selection", async () => {
+    setLabFlag(db, "brain", true);
+    source();
+    await wiki();
+    source("note");
+    await routeProject("note");
+    db.exec("DELETE FROM knowledge_changes");
+    const reads = directKnowledgeSelectionReads(db);
+    engine.deps.selectionReads = reads;
+    const scan = reads.knowledgeSupersededRoutes;
+    const select = vi.spyOn(reads, "knowledgeSupersededRoutes");
+    const discard = vi.spyOn(writeGate, "knowledge.discardSupersededRoutes");
+    await engine.tick();
+    await engine.tick();
+    expect(select).toHaveBeenCalledTimes(1);
+    expect(discard).not.toHaveBeenCalled();
+    select.mockImplementationOnce(async (...args) => {
+      const page = await scan(...args);
+      settings = resolveBrainSettings({
+        bootstrap: { enabled: false },
+        excludedSources: ["fictional"],
+      });
+      return page;
+    });
+    source("note", "edited");
+    await engine.tick();
+    expect(select).toHaveBeenNthCalledWith(2, null, ["note"]);
+    expect(discard).toHaveBeenCalledWith([["note", "v1", "project", "fact"]], ["fictional"]);
+    expect(db.prepare("SELECT source_id FROM knowledge_routing_hints").all()).toEqual([
+      { source_id: "note" },
+    ]);
+    settings = resolveBrainSettings({ bootstrap: { enabled: false } });
+    await engine.tick();
+    await engine.tick();
+    expect(select).toHaveBeenCalledTimes(3);
+    expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+  });
   it("reopens a deferred challenge only on a later page review and requires a fresh receipt", async () => {
     const id = "projection";
     const claim = "Use of the projector for JPT419 is pending.";

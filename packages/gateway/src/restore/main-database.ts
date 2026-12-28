@@ -26,6 +26,7 @@ import type { Db } from "../data/types.js";
 type Row = Record<string, unknown>;
 interface Column {
   name: string;
+  type: string;
   notnull: number;
   dflt_value: string | null;
 }
@@ -312,25 +313,46 @@ function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): 
   const tables = definitions.map(({ name }) => name);
   for (const name of tables) desktopRestoreTablePolicy(name);
   const expected = desktopRestoreReviewedTables();
-  if (JSON.stringify(tables) !== JSON.stringify(expected)) {
-    // An immediately preceding backup at the same keyed schema version lacks
-    // exactly these three tables. No rows from them are imported. Refuse any
-    // partial set or a backup that claims either stage of the index.
-    const cues = new Set(["knowledge_cues", "knowledge_cue_pending", "knowledge_routing_hints"]);
-    if (
-      side !== "source" ||
-      JSON.stringify(tables) !== JSON.stringify(expected.filter((name) => !cues.has(name))) ||
-      db
-        .prepare(
-          "SELECT 1 FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks')",
-        )
-        .get()
-    )
-      throw new Error("The backup database schema is incomplete");
-  }
+  const present = new Set(tables);
+  const missing = expected.filter((name) => !present.has(name));
+  if (missing.length && (side !== "source" || !olderCueSchema(db, missing)))
+    throw new Error("The backup database schema is incomplete");
   if (db.pragma("integrity_check", { simple: true }) !== "ok")
     throw new Error("The backup database is damaged");
 }
+
+/** Only two older shapes are accepted. Neither contributes derived rows.
+ * A missing owner map on a compact database is damage, even if somebody
+ * removed its migration stamp. Never relax the target's schema check. */
+function olderCueSchema(db: EncryptedSqliteDatabase, missing: string[]): boolean {
+  const owners = "knowledge_cue_owners";
+  if (missing.length === 1 && missing[0] === owners) {
+    const applied = db.prepare("SELECT 1 FROM applied_migrations WHERE key=?");
+    return (
+      !!applied.get("2026-12-27-knowledge-reconciliation-cues") &&
+      !applied.get("2026-12-28-knowledge-compact-cues") &&
+      columns(db, "knowledge_cues")
+        .map((c) => c.name + " " + c.type)
+        .join(",") === "term TEXT,node_id TEXT"
+    );
+  }
+  const cues = new Set([
+    owners,
+    "knowledge_cues",
+    "knowledge_cue_pending",
+    "knowledge_routing_hints",
+  ]);
+  return (
+    missing.length === cues.size &&
+    missing.every((name) => cues.has(name)) &&
+    !db
+      .prepare(
+        "SELECT 1 FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses','2026-12-28-knowledge-answer-source-seeks','2026-12-28-knowledge-compact-cues')",
+      )
+      .get()
+  );
+}
+
 function copyRows(
   source: EncryptedSqliteDatabase,
   output: EncryptedSqliteDatabase,

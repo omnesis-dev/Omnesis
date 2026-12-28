@@ -18,7 +18,7 @@ import { inspectWindowsPrivatePathSync } from "@omnesis/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { CONTEXTUAL_VERIFIER } from "../../packages/gateway/src/brain/knowledge/claim-context.js";
 import {
-  cueKey,
+  knowledgeCueLookup,
   prepareKnowledgeCues,
   publishKnowledgeCues,
 } from "../../packages/gateway/src/brain/knowledge/cue-index.js";
@@ -692,8 +692,19 @@ describe("seeded-state artifacts", () => {
       "2026-12-27-knowledge-answer-routes",
       "2026-12-28-knowledge-answer-witnesses",
       "2026-12-28-knowledge-answer-source-seeks",
+      "2026-12-28-knowledge-compact-cues",
     ];
-    const excluded = ["knowledge_cues", "knowledge_cue_pending"];
+    const excluded = ["knowledge_cues", "knowledge_cue_pending", "knowledge_cue_owners"];
+    const first = {
+      id: "garden",
+      kind: "wiki",
+      title: "Walled garden",
+      markdown:
+        '<claim id="colour" refs="source:letter">Red gate.</claim>\n<claim id="bolt" refs="source:letter">With a latch.</claim>\n<claim id="open" refs="">When is the gate delivery?</claim>',
+      expectedRevision: 0,
+      inputVersions: { "source:letter": "first" },
+      claims: [{ id: "open", modality: "question", epistemicStatus: "unsupported" }],
+    };
     try {
       const device = createDevice(source, { name: "Fictional seed reader", kind: "collector" });
       const account = createSource(source, {
@@ -706,17 +717,14 @@ describe("seeded-state artifacts", () => {
         VALUES(?, 'fictional', ?, ?, 'Garden', ?, ?, '2026-01-01','2026-01-01','2026-01-01','2026-01-01')`);
       insert.run("letter", account.id, "letter", "Yellow gate with a bolt.", "first");
       insert.run("receipt", account.id, "receipt", "The gate is now green.", "last");
+      saveKnowledgeNode(source, first, 90);
       saveKnowledgeNode(
         source,
         {
-          id: "garden",
-          kind: "wiki",
-          title: "Walled garden",
+          ...first,
           markdown:
             '<claim id="colour" refs="source:letter">Yellow gate.</claim>\n<claim id="bolt" refs="source:letter">With a bolt.</claim>\n<claim id="open" refs="">When is the gate delivery?</claim>',
-          expectedRevision: 0,
-          inputVersions: { "source:letter": "first" },
-          claims: [{ id: "open", modality: "question", epistemicStatus: "unsupported" }],
+          expectedRevision: 1,
         },
         100,
       );
@@ -729,9 +737,11 @@ describe("seeded-state artifacts", () => {
       source.exec(`
         INSERT INTO knowledge_discovery_targets VALUES('receipt','last','garden',50);
         INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason,disposition,result_revision)
-          VALUES('receipt','last','garden',1,'colour','linked_evidence','defer',1);
+          VALUES('receipt','last','garden',1,'colour','linked_evidence','defer',2),
+                ('receipt','last','garden',1,'bolt','linked_evidence',NULL,NULL);
         UPDATE knowledge_cue_pending SET ticket=9000;
-        INSERT INTO knowledge_cues VALUES('foreign-hash','garden');
+        INSERT INTO knowledge_cue_owners VALUES(777,'garden');
+        INSERT INTO knowledge_cues VALUES(zeroblob(12),777);
       `);
       expect(
         readQualifiedKnowledgeSupport(source, "garden").verifiedSupport.map((v) => v.ref),
@@ -783,17 +793,26 @@ describe("seeded-state artifacts", () => {
           .get(),
       ).toBeDefined();
       expect(installed.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
+      expect(installed.prepare("SELECT * FROM knowledge_cue_owners").all()).toEqual([]);
       expect(
         installed
           .prepare(
-            "SELECT source_id, claim_id, node_revision, reason, disposition, basis FROM knowledge_routing_hints",
+            "SELECT source_id, claim_id, node_revision, reason, disposition, basis FROM knowledge_routing_hints ORDER BY claim_id",
           )
           .all(),
       ).toEqual([
         {
           source_id: "receipt",
-          claim_id: "colour",
+          claim_id: "bolt",
           node_revision: 1,
+          reason: "subject_update",
+          disposition: null,
+          basis: null,
+        },
+        {
+          source_id: "receipt",
+          claim_id: "colour",
+          node_revision: 2,
           reason: "subject_update",
           disposition: null,
           basis: null,
@@ -813,18 +832,13 @@ describe("seeded-state artifacts", () => {
       expect(tickets.map((row) => row.id)).toEqual(["garden"]);
       expect(tickets[0].ticket).not.toBe(9000);
       expect(publishKnowledgeCues(installed, tickets)).toBe(1);
-      expect(
-        installed
-          .prepare("SELECT node_id FROM knowledge_cues WHERE term=?")
-          .pluck()
-          .get(cueKey("delivery")),
-      ).toBe("garden");
+      expect(knowledgeCueLookup(installed)("delivery")).toEqual(["garden"]);
       saveKnowledgeNode(
         installed,
         {
           id: "garden",
           kind: "wiki",
-          expectedRevision: 1,
+          expectedRevision: 2,
           title: "Walled garden",
           markdown:
             '<claim id="colour" refs="source:letter">Yellow gate.</claim>\n<claim id="bolt" refs="source:letter">The gate has a bolt.</claim>\n<claim id="open" refs="">When is the gate delivery?</claim>',
@@ -841,6 +855,17 @@ describe("seeded-state artifacts", () => {
       expect(
         readQualifiedKnowledgeSupport(installed, "garden").verifiedSupport.map((v) => v.ref),
       ).toEqual(["wiki:garden#claim:bolt"]);
+      // Reverting both statements returns the unanswered latch challenge.
+      // The colour challenge was deferred against the *result* of the edit.
+      saveKnowledgeNode(installed, { ...first, expectedRevision: 3 }, 300);
+      installed
+        .prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE id IN ('colour','bolt')",
+        )
+        .run(CONTEXTUAL_VERIFIER);
+      expect(
+        readQualifiedKnowledgeSupport(installed, "garden").verifiedSupport.map((v) => v.ref),
+      ).toEqual(["wiki:garden#claim:colour"]);
     } finally {
       installed.close();
     }

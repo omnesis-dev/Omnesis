@@ -4,6 +4,7 @@
 import { captureDecisionPayloadSubjects } from "../decision-payload.js";
 import { directReadPort, type ReadPort } from "../../scheduler/read-port.js";
 import { prepareKnowledgeCues } from "./cue-index.js";
+import { selectSupersededRoutes } from "./route-retention.js";
 import { matchWorldChanges } from "./world-routing.js";
 import {
   listOrganizationAdmissions,
@@ -50,6 +51,7 @@ export const KNOWLEDGE_ENGINE_READS = {
   /** The planner's pending-work window; see `listKnowledgePlanningWork`. */
   knowledgePlanningWork: listKnowledgePlanningWork,
   knowledgePrepareCues: prepareKnowledgeCues,
+  knowledgeSupersededRoutes: selectSupersededRoutes,
   knowledgeMatchChanges: matchWorldChanges,
   /** Open batches whose run is over; see `listRecoverableKnowledgeBatches`. */
   knowledgeRecoverableBatches: listRecoverableKnowledgeBatches,

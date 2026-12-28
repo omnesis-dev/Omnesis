@@ -34,6 +34,9 @@ const correction = {
   ageDays: 1,
 };
 const first = "Where and when do I collect the Glazebridge stage?";
+const ready = "Please confirm my Glazebridge stage collection.";
+const delivered = "Collect the stage on Thursday at the loading bay.";
+const rejected = "Unsent citation draft.";
 const inspection = "Check both Glazebridge orders and open the change.";
 const searchOnly = "Find the Glazebridge lighting order by name.";
 const again = "Which original Glazebridge records remain?";
@@ -108,17 +111,23 @@ function plan({ history, message }: ConversationContext) {
   }
   const calls = [call("knowledge_recall", { question: "Glazebridge", limit: 4 })];
   const recalled = batch.safeParse(collectToolSteps(history)[0]?.result);
-  if (message.includes(first) && recalled.success) {
+  if ((message.includes(first) || message.includes(ready)) && recalled.success) {
     const annotations = recalled.data.items
       .filter(({ document }) => [request.title, correction.title].includes(document.title))
       .map(({ ref, document }) => ({ documentId: ref.documentId, quote: document.content }));
     const adjacent = recalled.data.items.find((item) => item.document.title === other.title);
-    if (adjacent)
+    if (adjacent && !message.includes(ready))
       annotations.push({
         documentId: adjacent.ref.documentId,
         quote: "The stage is ready for collection today.",
       });
-    if (annotations.length) calls.push(call("annotate_many", { annotations }));
+    if (annotations.length)
+      calls.push(
+        call("annotate_many", {
+          annotations,
+          finalAnswer: message.includes(ready) ? delivered : rejected,
+        }),
+      );
   }
   return {
     calls,
@@ -159,7 +168,11 @@ async function turn(text: string) {
   });
   const last = await waitFor("a complete conversation puppet turn", async () => {
     const call = bench.conversationCalls.findLast((c) => c.context.message.includes(text));
-    if (!call || call.emitted.kind !== "final") return null;
+    if (
+      !call ||
+      (call.emitted.kind !== "final" && !(text === ready && call.emitted.name === "annotate_many"))
+    )
+      return null;
     const controls = await bench.harness.gatewayJson<{ busy: boolean }>(
       `/agent/sessions/${sessionId}/controls`,
     );
@@ -227,6 +240,32 @@ test("a cold recall follows a ticket to its correction, cites only read original
     }),
   ).toEqual([originalId, changedId].sort());
 
+  // Invalid siblings withhold the draft and the model answers normally.
+  expect(JSON.stringify(await bench.obs.conversation(sessionId))).not.toContain(rejected);
+
+  // Every source read and quoted. The second call both validates and
+  // answers. Reopen the saved conversation to check the ordinary transcript.
+  const fast = await turn(ready);
+  const quickChat = await bench.docId(fast.sessionId);
+  const saved = await bench.obs.conversation(fast.sessionId);
+  const fastCalls = bench.conversationCalls.filter((c) => c.context.message.includes(ready));
+  expect(fastCalls.map((c) => (c.emitted.kind === "tool" ? c.emitted.name : "final"))).toEqual([
+    "knowledge_recall",
+    "annotate_many",
+  ]);
+  expect(JSON.stringify(saved)).not.toContain("finalAnswer");
+  expect(
+    saved.messages
+      .flatMap((m) => m.parts)
+      .filter((p) => p.kind === "text")
+      .at(-1)?.text,
+  ).toBe(delivered);
+  expect(
+    await waitFor("both original links from the combined reply", () => {
+      const ids = cited.all(quickChat).map((row) => row.id);
+      return ids.length >= 2 ? ids.sort() : null;
+    }),
+  ).toEqual([originalId, changedId].sort());
   const choice = await turn(inspection);
   expect(choice.steps.map((s) => s.name)).toEqual([
     "knowledge_recall",

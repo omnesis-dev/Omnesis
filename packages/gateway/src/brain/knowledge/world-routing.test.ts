@@ -89,7 +89,11 @@ it("rebuilds existing pages in bounded batches, drops common keys and cannot acc
   migrateKnowledgeCues(db);
   expect([index(), index(), index(), index(), index()]).toEqual([12, 12, 12, 11, 0]);
   expect(
-    db.prepare("SELECT count(*) AS n FROM knowledge_cues WHERE node_id='p1'").get(),
+    db
+      .prepare(
+        "SELECT count(*) AS n FROM knowledge_cues JOIN knowledge_cue_owners USING(owner_key) WHERE node_id='p1'",
+      )
+      .get(),
   ).toMatchObject({ n: 5 });
   expect(matchWorldChanges(db, input).map((m) => m.nodeId)).toEqual(["p0"]);
 });
@@ -637,12 +641,16 @@ it("never spends the cue budget on observations and clears a withdrawn node's po
   expect(index()).toBe(0);
   seed();
   expect(index()).toBe(1);
-  expect(db.prepare("SELECT 1 FROM knowledge_cues WHERE node_id='case'").get()).toBeTruthy();
+  expect(db.prepare("SELECT 1 FROM knowledge_cue_owners WHERE node_id='case'").get()).toBeTruthy();
+  expect(db.prepare("SELECT 1 FROM knowledge_cues").get()).toBeTruthy();
   db.exec(
     `UPDATE knowledge_nodes SET meaning_hash='withdrawn',fields_json='{"withdrawn":true}' WHERE id='case'`,
   );
   expect(index()).toBe(1);
-  expect(db.prepare("SELECT 1 FROM knowledge_cues WHERE node_id='case'").get()).toBeUndefined();
+  expect(
+    db.prepare("SELECT 1 FROM knowledge_cue_owners WHERE node_id='case'").get(),
+  ).toBeUndefined();
+  expect(db.prepare("SELECT 1 FROM knowledge_cues").get()).toBeUndefined();
 });
 
 it("disambiguates a precise ticket after checking live permissions and independent evidence", () => {

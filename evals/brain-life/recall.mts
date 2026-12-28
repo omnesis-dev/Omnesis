@@ -169,7 +169,7 @@ export async function retrieve(
       // port may additionally rehydrate stale index hits before release.
       originalPreviews:
         port.originalPreviews ??
-        ((rows, includeOpening) => {
+        ((rows, includeOpening, terms) => {
           const hydrated: DocRef[] = [];
           for (const hit of rows) {
             const current = read.get(hit.documentId);
@@ -186,6 +186,7 @@ export async function retrieve(
                   : null,
                 hit.snippet,
                 includeOpening?.has(hit.documentId),
+                terms,
               ),
             });
           }
@@ -268,7 +269,11 @@ export async function retrieve(
     const initialReads = items.length;
     let requests = follow[id];
     let bound: string | undefined;
-    if (strategy === "recall" && survey && Object.keys(follow).length) {
+    if (
+      strategy === "recall" &&
+      (survey || probe.asOf !== undefined) &&
+      Object.keys(follow).length
+    ) {
       // A follow-up can contain phrases from the first read. Check the exact
       // passages and clock seen by the planner before issuing new searches.
       const packet = items.map((item, i) => {
@@ -281,6 +286,7 @@ export async function retrieve(
       if (
         !Array.isArray(requests) ||
         requests.length > 3 ||
+        requests.slice(1).some((q) => typeof q !== "string" || !q.trim() || q.length > 160) ||
         requests[0] !== followKey({ id, question, asOf: probe.asOf, packet })
       )
         throw Error("Changed follow-up evidence");
@@ -397,8 +403,11 @@ export function counts(packets: ColdPacket[]) {
   const offered = previews
     .filter((p) => p.gold.length)
     .map((p) => {
-      const ids = new Set([...p.previews!, ...(p.refinement?.hits ?? [])].map((h) => h.documentId));
-      return p.gold.map((g) => ids.has(g.id));
+      const offers = [...p.previews!, ...(p.refinement?.hits ?? [])];
+      return p.gold.map(({ id, anchor }) => ({
+        offered: offers.some((h) => h.documentId === id),
+        visible: offers.some((h) => h.documentId === id && h.snippet?.includes(anchor)),
+      }));
     });
   return {
     ...(previews.length
@@ -408,8 +417,10 @@ export function counts(packets: ColdPacket[]) {
             (n, p) => n + JSON.stringify(surveyRoster(p.previews!).rows).length,
             0,
           ),
-          offered: offered.flat().filter(Boolean).length,
-          allOffered: offered.filter((row) => row.every(Boolean)).length,
+          offered: offered.flat().filter((g) => g.offered).length,
+          allOffered: offered.filter((row) => row.every((g) => g.offered)).length,
+          previewAnchors: offered.flat().filter((g) => g.visible).length,
+          allPreviewAnchors: offered.filter((row) => row.every((g) => g.visible)).length,
         }
       : {}),
     ...(refinements.length

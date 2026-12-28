@@ -5,6 +5,7 @@ import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognit
 import { focusClaimGroups, MAX_KNOWLEDGE_FOCUS_CHARS } from "./document-context-focus.js";
 import { messageReplies } from "./message-replies.js";
 import { rankPageCues } from "./page-directory.js";
+import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { knowledgeNodeFences } from "./storage-fence.js";
 import type { DocRef } from "@omnesis/core";
 import type Database from "better-sqlite3";
@@ -51,12 +52,11 @@ function originalLookup(db: Database.Database) {
       kind: string | null;
       title: string | null;
       created: string | null;
-      hash: string;
-      generation: number;
+      revision: string;
     }
   >(
     `SELECT d.source_id source,json_extract(d.metadata,'$.documentType') kind,substr(d.title,1,192) title,
-       d.source_created_at created,d.content_hash hash,COALESCE(r.generation,0) generation
+       d.source_created_at created,${joinedKnowledgeSourceRevisionSql()} revision
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
      WHERE d.id=? AND COALESCE(r.deleted,0)=0
        AND ${boundedOriginalHeaderSql}

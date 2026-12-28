@@ -6,7 +6,17 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { planRecall, reconcileRecall } from "@omnesis/gateway/src/agent/recall-guidance.js";
 import { parseTurn } from "../watch/codex.js";
-import { recordReadings, verifiedReadings } from "./reader-receipt.mjs";
+import { assertHoldoutRoster } from "./holdout-roster.mjs";
+import {
+  recordModelFailure,
+  reserveModelAttempt,
+  recordModelSuccess,
+  recordReadings,
+  verifiedModelFailure,
+  verifiedReadings,
+  requireIndependentCases,
+  type ModelFailure,
+} from "./reader-receipt.mjs";
 import { withInference, model } from "./luna.mjs";
 import { pairedOutcomes } from "./pressure-score.mjs";
 import { questions } from "./stream-replay.mjs";
@@ -15,7 +25,7 @@ import {
   calibrationScore,
   calibrationInstructions,
 } from "./calibration-score.mjs";
-import { coldGradeInputs, coldScore, type Grade, type Reading } from "./cold-score.mjs";
+import { coldGradeInputs, coldScore, type Grade } from "./cold-score.mjs";
 import { followKey, surveyRoster, type ColdPacket } from "./recall.mjs";
 
 const [mode, stage, root, source, selector, gradeId] = process.argv.slice(2);
@@ -48,7 +58,8 @@ const packetSha256 =
   packetText === undefined ? undefined : createHash("sha256").update(packetText).digest("hex");
 const all: ColdPacket[] = data?.packets ?? [];
 const paired = typeof data?.split === "string" && data.split.startsWith("stream-pressure-");
-const responses: Reading[] = assessing ? verifiedReadings(selector!, packetSha256!) : [];
+const submission = assessing ? verifiedReadings(selector!, packetSha256!) : undefined;
+const responses = submission?.items ?? [];
 const selected = stage === "plan" ? questions(source) : all.map((packet) => packet.probe);
 const snapshot = selected.some((p) => p.asOf !== undefined);
 const collect = mode === "collect";
@@ -68,7 +79,10 @@ const isolate = assessing
   : choosing || stage === "verify" || snapshot || !!selector || collect;
 if (stage === "points" && (data?.split !== "stream-transfer-dev" || !isolate))
   throw Error("Assess development answers individually");
-if (paired && !isolate) throw Error("Use one paired question at a time");
+const split = stage === "plan" ? source : data?.split;
+if (typeof split !== "string") throw Error("Missing split");
+requireIndependentCases(split, selected, isolate, mode!);
+if (collect && stage !== "plan" && stage !== "refine") assertHoldoutRoster(split, all);
 if (!selected.length || new Set(selected.map((p) => p.id)).size !== selected.length)
   throw Error("Empty or duplicate requests");
 if (collect && (assessing ? !!gradeId : !!selector))
@@ -80,6 +94,7 @@ if (
 )
   throw Error("Pass one question id. Dated inputs require fresh independent sessions.");
 const collected: Array<{ id: string; subjects?: string[] }> = [];
+const failures: ModelFailure[] = [];
 for (const answers of ids) {
   const dir = collect ? join(root, answers!) : root;
   const save = (name: string, value: unknown) => write(dir, name, value);
@@ -253,7 +268,11 @@ for (const answers of ids) {
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([schema, prompt]))
     .digest("hex");
-  const meta = { model, stage, count: inputs.length, chars: prompt.length, fingerprint };
+  const meta = { model, stage: stage!, count: inputs.length, chars: prompt.length, fingerprint };
+  const scope =
+    isolate && (reading || assessing)
+      ? { id: inputs[0]!.id, packetSha256: packetSha256!, attempt: meta }
+      : undefined;
   if (!collect) process.stdout.write(JSON.stringify(meta) + "\n");
   if (mode === "dry") {
     save("response-schema.json", schema);
@@ -265,11 +284,23 @@ for (const answers of ids) {
     )
       throw Error("Dry run mismatch");
     if (mode === "live") {
-      save("attempt.json", meta);
-      await withInference(mode, (infer) => infer(dir, prompt));
+      if (scope) reserveModelAttempt(dir, scope);
+      else save("attempt.json", meta);
+      await withInference(mode, (infer) =>
+        infer(dir, prompt, scope ? (run) => recordModelFailure(dir, scope, run) : undefined),
+      );
+      if (scope) recordModelSuccess(dir, scope);
     }
     if (load(join(dir, "attempt.json")).fingerprint !== fingerprint)
       throw Error("Changed after inference");
+    if (scope) {
+      const failure = verifiedModelFailure(dir, scope);
+      if (failure) {
+        if (!collect) throw Error("Failed model attempt. Collect the complete assignment.");
+        failures.push(failure);
+        continue;
+      }
+    }
     const answer = load(join(dir, "answer.json"));
     const recording = readFileSync(join(dir, "events.jsonl"), "utf8").trim();
     const turn = parseTurn(recording);
@@ -358,9 +389,21 @@ if (collect) {
         ? calibrationScore(all, responses, collected)
         : coldScore(all, responses, collected as Grade[]);
     const pairs = paired ? pairedOutcomes(scores.rows, data.split) : undefined;
-    write(root, "score.json", { ...scores, packetSha256, ...(pairs ? { pairs } : {}) });
-    process.stdout.write(JSON.stringify({ summary: scores.summary, pairs: pairs?.summary }) + "\n");
-  } else if (reading) recordReadings(root, packetSha256!, stage!, collected);
+    const modelFailures = [...(submission?.modelFailures ?? []), ...failures];
+    write(root, "score.json", {
+      ...scores,
+      packetSha256,
+      ...(pairs ? { pairs } : {}),
+      ...(modelFailures.length ? { modelFailures } : {}),
+    });
+    process.stdout.write(
+      JSON.stringify({
+        summary: scores.summary,
+        pairs: pairs?.summary,
+        modelFailures: modelFailures.length,
+      }) + "\n",
+    );
+  } else if (reading) recordReadings(root, packetSha256!, stage!, collected, failures);
   else write(root, "plan.json", Object.fromEntries(collected.map((x) => [x.id, x.subjects])));
   if (stage === "follow") {
     const phrases = new Map(collected.map((x) => [x.id, x.subjects]));
@@ -373,6 +416,11 @@ if (collect) {
     );
   }
   process.stdout.write(
-    JSON.stringify({ mode, count: selected.length, accepted: collected.length }) + "\n",
+    JSON.stringify({
+      mode,
+      count: selected.length,
+      accepted: collected.length,
+      failedCalls: failures.length,
+    }) + "\n",
   );
 }

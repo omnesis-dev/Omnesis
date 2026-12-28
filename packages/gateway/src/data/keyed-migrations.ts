@@ -26,6 +26,7 @@ import { createHash } from "node:crypto";
 import {
   createKnowledgeSourceSupportIndex,
   migrateKnowledgeAnswerRoutes,
+  migrateCompactKnowledgeCues,
   migrateKnowledgeCues,
   migrateRoutingPairs,
 } from "../brain/knowledge/cue-index.js";
@@ -478,6 +479,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Bound reverse lookups of claims supported by a linked original",
     invalidatesSourceCursors: false,
     up: createKnowledgeSourceSupportIndex,
+  },
+  {
+    key: "2026-12-28-knowledge-compact-cues",
+    description: "Rebuild derived terms with binary keys and one identity per owner",
+    invalidatesSourceCursors: false,
+    up: migrateCompactKnowledgeCues,
   },
 ];
 

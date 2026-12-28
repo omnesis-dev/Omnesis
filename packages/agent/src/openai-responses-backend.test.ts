@@ -796,6 +796,81 @@ describe("OpenAIResponsesBackend.runTurn", () => {
     ]);
   });
 
+  it("checks read authority again after a citation result and lets a fresh answer end that same response", async () => {
+    for (const live of [true, false]) {
+      const citation = { documentId: "d", quote: "opens at dawn" };
+      const reply = "At dawn.";
+      const fetchMock = routedFetch(
+        [jsonResponse({ error: { message: "not supported" } }, 404)],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "resp_1" } },
+            {
+              type: "response.output_item.done",
+              item: {
+                id: "fc_1",
+                type: "function_call",
+                call_id: "call_1",
+                name: "annotate_many",
+                arguments: JSON.stringify({
+                  annotations: [{ ...citation, finalAnswer: "Misplaced." }],
+                  finalAnswer: reply,
+                }),
+              },
+            },
+            {
+              type: "response.completed",
+              response: { id: "resp_1", usage: { input_tokens: 20, output_tokens: 8 } },
+            },
+          ]),
+          sseResponse([
+            { type: "response.created", response: { id: "resp_2" } },
+            { type: "response.output_text.delta", delta: "I need to check." },
+            {
+              type: "response.completed",
+              response: { id: "resp_2", usage: { input_tokens: 22, output_tokens: 6 } },
+            },
+          ]),
+        ],
+      );
+      globalThis.fetch = fetchMock;
+      let visible = true;
+      const tool: ToolHandle = {
+        ...fakeToolHandle("annotate_many", (args, ctx) => {
+          expect(args).toEqual({ annotations: [citation] });
+          expect(ctx.requireCitationRead).toBe(true);
+          return {
+            kind: "annotate.batch",
+            items: [
+              {
+                kind: "annotate.recorded",
+                ...citation,
+                ref: { documentId: "d", sourceId: "files:one", sourceType: "files" },
+              },
+            ],
+          };
+        }),
+        canFinishWithCitations: () => visible,
+      };
+      const events: AgentEvent[] = [];
+      for await (const e of newBackend().runTurn(
+        baseInput({ tools: [tool], caller: { kind: "operator" } }),
+      )) {
+        events.push(e);
+        if (e.type === "agent.tool.result") visible = live;
+      }
+      expect(textOf(events)).toBe(live ? reply : "I need to check.");
+      expect(JSON.stringify(events)).not.toContain("Misplaced.");
+      expect(JSON.stringify(events.filter((e) => e.type !== "agent.text.delta"))).not.toContain(
+        reply,
+      );
+      expect(events.at(-1)).toMatchObject({
+        type: "agent.message.end",
+        payload: { stopReason: "end_turn", usage: { outputTokens: live ? 8 : 14 } },
+      });
+    }
+  });
+
   it("runs a tool call, then continues via previous_response_id + function_call_output", async () => {
     const fetchMock = routedFetch(
       [jsonResponse({ error: { message: "not supported" } }, 404)],

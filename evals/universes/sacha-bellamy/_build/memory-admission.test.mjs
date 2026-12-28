@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it } from "vitest";
-import { wikiAdmission } from "../../../brain-life/wiki-admission.mts";
+import { admittedHistory, wikiAdmission } from "../../../brain-life/wiki-admission.mts";
 
 const at = (day) => new Date(Date.UTC(2026, 2, day)).toISOString();
 const record = (id, body) => ({ id, channel: "fixture", title: id, at: at(1), body });
@@ -106,6 +106,24 @@ it("requires new eligibility when the same title disappears and later returns", 
   });
   expect(report.pages.map((p) => p.firstEligible)).toEqual([at(4), null]);
   expect(report.readers.affected).toEqual(["again"]);
+});
+
+it("replays only the titles eligible on that date without restoring withdrawn titles or losing the writer clock", () => {
+  const history = [
+    state(2, request),
+    state(4, request, answer, claim("c3", "Invoice", "b")),
+    state(5),
+    state(7, request),
+  ];
+  const original = structuredClone(history);
+  const results = admittedHistory(history, corpus);
+  expect(results).toEqual([
+    { ...state(2), counter: 1 },
+    { ...state(4, request, answer), counter: 3 },
+    state(5),
+    { ...state(7), counter: 1 },
+  ]);
+  expect(history).toEqual(original);
 });
 
 it("rejects an impossible history, unavailable evidence or a sealed reader", () => {

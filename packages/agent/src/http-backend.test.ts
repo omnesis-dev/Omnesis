@@ -427,6 +427,72 @@ describe("convertToolsToOpenAI", () => {
 });
 
 describe("HttpChatBackend", () => {
+  it.each(["accepted", "partial", "expired", "off", "truncated"] as const)(
+    "delivers a cited reply only after every citation succeeds (%s)",
+    async (variant) => {
+      const draft = "The shop opens at dawn.";
+      const citation = { documentId: "d", quote: "opens at dawn" };
+      const first = toolUseSSE("c", "annotate_many", {
+        annotations: [citation],
+        finalAnswer: draft,
+      });
+      if (variant === "truncated") first[2] = { choices: [{ delta: {}, finish_reason: "length" }] };
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(first)))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["Check the hours."]))));
+      globalThis.fetch = send;
+      let live = true;
+      const tool: ToolHandle = {
+        ...fakeToolHandle("annotate_many", (args) => {
+          expect(args).toEqual({ annotations: [citation] });
+          if (variant === "expired") live = false;
+          return {
+            kind: "annotate.batch",
+            items:
+              variant === "partial"
+                ? [{ kind: "error", code: "rejected", message: "unavailable" }]
+                : [
+                    {
+                      kind: "annotate.recorded",
+                      ...citation,
+                      ref: { documentId: "d", sourceId: "files:a", sourceType: "files" },
+                    },
+                  ],
+          };
+        }),
+        canFinishWithCitations: (_, ids) => live && ids.every((row) => row.documentId === "d"),
+      };
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+      const events: AgentEvent[] = [];
+      for await (const e of backend.runTurn(
+        baseInput({
+          tools: [tool],
+          caller:
+            variant === "off" ? { kind: "integration", slug: "outside" } : { kind: "operator" },
+        }),
+      ))
+        events.push(e);
+      expect(send).toHaveBeenCalledTimes(variant === "accepted" ? 1 : 2);
+      if (variant === "expired")
+        expect(send.mock.calls[1]![1].body).toContain("Reopen current sources");
+      const schema = JSON.parse(send.mock.calls[0]![1].body).tools[0].function.parameters;
+      expect("finalAnswer" in schema.properties).toBe(variant !== "off");
+      const result = events.findIndex((e) => e.type === "agent.tool.result");
+      expect(result).toBeGreaterThan(0);
+      expect(events.findIndex((e) => e.type === "agent.text.delta")).toBeGreaterThan(result);
+      expect(events.filter((e) => e.type === "agent.text.delta")).toMatchObject([
+        { payload: { delta: variant === "accepted" ? draft : "Check the hours." } },
+      ]);
+      expect(events.at(-1)).toMatchObject({
+        type: "agent.message.end",
+        payload: { stopReason: "end_turn" },
+      });
+      expect(JSON.stringify(events.filter((e) => e.type !== "agent.text.delta"))).not.toContain(
+        draft,
+      );
+    },
+  );
   it("translates a text-only SSE stream into agent.text.delta + agent.message.end", async () => {
     globalThis.fetch = vi
       .fn()

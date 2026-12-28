@@ -495,10 +495,33 @@ describe("maintained knowledge read boundary", () => {
     }));
     const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
     expect(port.originalSnapshot?.(["doc-memory"])).toBeTruthy();
+    const peer = {
+      documentId: "peer",
+      sourceId: "files:other",
+      revision: port.originalRevision?.("peer") ?? undefined,
+    };
+    const originals = [
+      {
+        documentId: "doc-memory",
+        sourceId: "files:test",
+        revision: original?.readSnapshot?.sourceRevision,
+      },
+      peer,
+    ];
+    expect(port.originalsCurrent?.(originals)).toBe(true);
+    expect(port.originalsCurrent?.([{ ...peer, revision: undefined }])).toBe(false);
+    expect(port.originalsCurrent?.([{ ...peer, sourceId: "files:prior" }])).toBe(false);
+    db.prepare(
+      "INSERT OR REPLACE INTO knowledge_source_revisions(document_id,content_hash,generation,deleted,updated_at) VALUES('peer','v',7,0,1)",
+    ).run();
+    expect(port.originalsCurrent?.(originals)).toBe(false);
+    peer.revision = port.originalRevision?.("peer") ?? undefined;
+    expect(port.originalsCurrent?.(originals)).toBe(true);
     expect(relatedOriginals(db, ["peer"])).toHaveLength(1);
     db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,1)").run("files:test");
     expect(relatedOriginals(db, ["peer"])).toEqual([]);
     expect(port.originalSnapshot?.(["peer", "doc-memory"])).toBeNull();
+    expect(port.originalsCurrent?.(originals)).toBe(false);
     expect((await port.search({ query: "draft", originalsOnly: true })).results).toEqual([]);
     expect(await docs.fetch("doc-memory", { originalsOnly: true })).toBeNull();
     db.prepare(

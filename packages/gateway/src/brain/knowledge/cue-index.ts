@@ -30,17 +30,10 @@ export function createKnowledgeCueIndex(db: Db): void {
       FOREIGN KEY(source_id,source_revision,node_id)
         REFERENCES knowledge_discovery_targets(source_id,source_revision,node_id) ON DELETE CASCADE
     ) WITHOUT ROWID;
-    CREATE INDEX IF NOT EXISTS knowledge_routing_node ON knowledge_routing_hints(node_id,node_revision);
     CREATE TABLE IF NOT EXISTS knowledge_cue_pending (
       ticket INTEGER PRIMARY KEY AUTOINCREMENT,
       node_id TEXT NOT NULL UNIQUE REFERENCES knowledge_nodes(id) ON DELETE CASCADE
     );
-    CREATE TABLE IF NOT EXISTS knowledge_cues (
-      term TEXT NOT NULL,
-      node_id TEXT NOT NULL REFERENCES knowledge_nodes(id) ON DELETE CASCADE,
-      PRIMARY KEY(term,node_id)
-    ) WITHOUT ROWID;
-    CREATE INDEX IF NOT EXISTS knowledge_cues_node ON knowledge_cues(node_id);
     CREATE TRIGGER IF NOT EXISTS knowledge_cues_new AFTER INSERT ON knowledge_nodes
       WHEN NEW.kind NOT IN ('root','observation') BEGIN
         INSERT INTO knowledge_cue_pending(node_id) VALUES(NEW.id);
@@ -50,13 +43,37 @@ export function createKnowledgeCueIndex(db: Db): void {
         DELETE FROM knowledge_cue_pending WHERE node_id=OLD.id;
         INSERT INTO knowledge_cue_pending(node_id) VALUES(NEW.id);
       END;
-    CREATE TRIGGER IF NOT EXISTS knowledge_cues_delete BEFORE DELETE ON knowledge_nodes BEGIN
-      DELETE FROM knowledge_cue_pending WHERE node_id=OLD.id;
-      DELETE FROM knowledge_cues WHERE node_id=OLD.id;
-    END;
   `);
   createKnowledgeSourceSupportIndex(db);
   migrateKnowledgeAnswerRoutes(db);
+  // Schema setup runs before keyed migrations. An older store still has
+  // text postings, and its delete trigger must keep working until upgrade.
+  if (hasTextCues(db)) return;
+  // An explicit INTEGER PRIMARY KEY survives VACUUM. Resolve the full
+  // identity through one mapping per owner. Both term trees use only the key.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS knowledge_cue_owners (
+      owner_key INTEGER PRIMARY KEY,
+      node_id TEXT NOT NULL UNIQUE REFERENCES knowledge_nodes(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS knowledge_cues (
+      term BLOB NOT NULL CHECK(typeof(term)='blob' AND length(term)=12),
+      owner_key INTEGER NOT NULL REFERENCES knowledge_cue_owners(owner_key) ON DELETE CASCADE,
+      PRIMARY KEY(term,owner_key)
+    ) WITHOUT ROWID;
+    CREATE INDEX IF NOT EXISTS knowledge_cues_owner ON knowledge_cues(owner_key);
+    CREATE TRIGGER IF NOT EXISTS knowledge_cues_delete BEFORE DELETE ON knowledge_nodes BEGIN
+      DELETE FROM knowledge_cue_pending WHERE node_id=OLD.id;
+      DELETE FROM knowledge_cues WHERE owner_key=(SELECT owner_key FROM knowledge_cue_owners WHERE node_id=OLD.id);
+      DELETE FROM knowledge_cue_owners WHERE node_id=OLD.id;
+    END;
+  `);
+}
+
+function hasTextCues(db: Db): boolean {
+  return !!db
+    .prepare("SELECT 1 FROM pragma_table_info('knowledge_cues') WHERE name='node_id'")
+    .get();
 }
 
 // Keep this predicate identical in the bounded lookup and its partial index.
@@ -127,11 +144,27 @@ export function migrateRoutingPairs(db: Db): void {
 }
 
 export function migrateKnowledgeCues(db: Db): void {
+  // A seed may carry the old trigger on knowledge_nodes without its
+  // derived tables. Reinstall the local trigger in either case.
+  db.exec("DROP TRIGGER IF EXISTS knowledge_cues_delete");
+  if (hasTextCues(db)) {
+    // Rebuild from canonical claims on the reader. Keep the AUTOINCREMENT
+    // sequence so no outstanding publication can consume a new ticket.
+    db.exec("DROP TABLE knowledge_cues; DELETE FROM knowledge_cue_pending");
+  }
   createKnowledgeCueIndex(db);
-  db.exec(`INSERT OR IGNORE INTO knowledge_cue_pending(node_id)
+  db.exec(`INSERT INTO knowledge_cue_pending(node_id)
     SELECT id FROM knowledge_nodes n WHERE kind NOT IN ('root','observation')
-      AND NOT EXISTS (SELECT 1 FROM knowledge_cues c WHERE c.node_id=n.id)
+      AND NOT EXISTS (SELECT 1 FROM knowledge_cue_owners o WHERE o.node_id=n.id)
+      AND NOT EXISTS (SELECT 1 FROM knowledge_cue_pending p WHERE p.node_id=n.id)
     ORDER BY kind='wiki' DESC,updated_at DESC,id`);
+}
+
+export function migrateCompactKnowledgeCues(db: Db): void {
+  // Maintenance and cascades use the source-first primary key. Answers
+  // and restore use knowledge_answer_routes for the reverse lookup.
+  db.exec("DROP INDEX IF EXISTS knowledge_routing_node");
+  if (hasTextCues(db)) migrateKnowledgeCues(db);
 }
 
 const filler = new Set(
@@ -259,6 +292,20 @@ export function cueKey(term: string): string {
   return createHash("sha256").update(term).digest("hex").slice(0, 24);
 }
 
+/** Resolve at most 33 hits per term. Both readers discard common terms
+ * at 33. Restore the original node-id tie order only on the bounded list. */
+export function knowledgeCueLookup(db: Db) {
+  const hits = db.prepare<[string], string>(`
+    SELECT o.node_id FROM knowledge_cues c
+    CROSS JOIN knowledge_cue_owners o ON o.owner_key=c.owner_key
+    WHERE c.term=unhex(?) LIMIT 33`);
+  hits.pluck();
+  return (term: string) => {
+    const ids = hits.all(cueKey(term));
+    return ids.length > 1 && ids.length <= 32 ? ids.sort() : ids;
+  };
+}
+
 interface CueUpdate {
   ticket: number;
   id: string;
@@ -327,15 +374,29 @@ export function publishKnowledgeCues(db: Db, updates: CueUpdate[]): number {
     throw new Error("Oversized knowledge cue batch");
   return db.transaction(() => {
     const accept = db.prepare("DELETE FROM knowledge_cue_pending WHERE ticket=? AND node_id=?");
-    const clear = db.prepare("DELETE FROM knowledge_cues WHERE node_id=?");
+    const owner = db.prepare<[string], { key: number }>(
+      "SELECT owner_key AS key FROM knowledge_cue_owners WHERE node_id=?",
+    );
+    const register = db.prepare("INSERT INTO knowledge_cue_owners(node_id) VALUES(?)");
+    const remove = db.prepare("DELETE FROM knowledge_cue_owners WHERE owner_key=?");
+    // A proof repair can advance the ticket without changing any terms.
+    // Touch only the postings that changed, including a full withdrawal.
+    const clear = db.prepare(`DELETE FROM knowledge_cues WHERE owner_key=?
+      AND term NOT IN (SELECT unhex(value) FROM json_each(?))`);
     const add = db.prepare(
-      "INSERT OR IGNORE INTO knowledge_cues(term,node_id) SELECT value,? FROM json_each(?)",
+      `INSERT INTO knowledge_cues(term,owner_key) SELECT unhex(value),? FROM json_each(?) WHERE true
+       ON CONFLICT(term,owner_key) DO NOTHING`,
     );
     let published = 0;
     for (const { ticket, id, keys } of updates) {
       if (!accept.run(ticket, id).changes) continue;
-      clear.run(id);
-      add.run(id, JSON.stringify(keys));
+      const prior = owner.get(id);
+      const encoded = JSON.stringify(keys);
+      if (prior) clear.run(prior.key, encoded);
+      if (keys.length) {
+        const key = prior?.key ?? register.run(id).lastInsertRowid;
+        add.run(key, encoded);
+      } else if (prior) remove.run(prior.key);
       published++;
     }
     return published;

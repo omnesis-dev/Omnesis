@@ -18,6 +18,7 @@ import { createKnowledgeTables, saveKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { KnowledgeService } from "./service.js";
 import { KnowledgeUpkeep } from "./engine-upkeep.js";
+import { KnowledgeIntake } from "./engine-intake.js";
 import { KnowledgeOrganization } from "./engine-organization.js";
 import { newSubjectCohortTally } from "./organization-cohorts.js";
 import { directKnowledgeGate } from "./writer.js";
@@ -66,6 +67,7 @@ beforeEach(() => {
     knowledgeArcs: vi.fn(() => Promise.resolve([])),
     knowledgeDiscoveryBacklog: vi.fn(() => Promise.resolve([])),
     knowledgePrepareCues: vi.fn(async () => []),
+    knowledgeSupersededRoutes: vi.fn(async () => ({ keys: [], after: null })),
     knowledgeMatchChanges: vi.fn(async () => []),
     knowledgePlanningWork: vi.fn(() => Promise.resolve([])),
     knowledgeRecoverableBatches: vi.fn(() => Promise.resolve([])),
@@ -84,6 +86,27 @@ afterEach(() => db.close());
 
 const reviewWork = () =>
   db.prepare("SELECT subject_id FROM knowledge_work WHERE reason='review'").all();
+
+it("finishes the current route pass before revisiting an edit behind its cursor", async () => {
+  const intake = new KnowledgeIntake({
+    deps,
+    id: () => "fixture",
+    source: () => null,
+    pageArcs: () => [],
+    roots: () => new Set(),
+  });
+  db.exec("DELETE FROM knowledge_changes");
+  const after = ["middle", "old", "page", "place"];
+  reads.knowledgeSupersededRoutes.mockResolvedValueOnce({ keys: [], after });
+  await intake.intake();
+  db.exec(
+    "INSERT INTO knowledge_changes(kind,entity_id,revision,at) VALUES('source_changed','early','body:knowledge:2',1)",
+  );
+  await intake.intake();
+  await intake.intake();
+  await intake.intake();
+  expect(reads.knowledgeSupersededRoutes.mock.calls).toEqual([[null], [after], [null]]);
+});
 
 it("reviews only the nodes the selection port returns", async () => {
   let id = 0;

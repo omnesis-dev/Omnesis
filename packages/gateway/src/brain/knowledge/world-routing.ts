@@ -6,7 +6,12 @@ import { isBrainExcludedSource } from "../source-exclusion.js";
 import { corroboratedReply } from "./reply-counterpart.js";
 import { compareRoutedValues, routingTransition as transition } from "./routing-values.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
-import { cueKey, isRoutingReference, routingReferences, routingTerms } from "./cue-index.js";
+import {
+  knowledgeCueLookup,
+  isRoutingReference,
+  routingReferences,
+  routingTerms,
+} from "./cue-index.js";
 import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { routingLinks } from "./routing-links.js";
@@ -194,20 +199,18 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
     const precise = new Set<string>();
     const witnesses = new Map<string, Set<string>>();
     const identityHits = new Set<string>();
-    const termLookup = db.prepare<[string], { node_id: string }>(
-      "SELECT node_id FROM knowledge_cues WHERE term=? LIMIT 33",
-    );
+    const termLookup = knowledgeCueLookup(db);
     const votes = new Map<string, number>();
     for (const term of terms) {
-      const hits = termLookup.all(cueKey(term));
+      const hits = termLookup(term);
       // Common terms must not turn a newsletter into an all-library review.
       if (hits.length > 32) continue;
       if (supplied.has(term) && hits.length <= 4 && identityHits.size + hits.length <= 16) {
         precise.add(term);
-        for (const hit of hits) identityHits.add(hit.node_id);
+        for (const id of hits) identityHits.add(id);
       }
       const weight = precise.has(term) ? 4 : termsInTitle.has(term) ? 2 : 1;
-      for (const { node_id: id } of hits) votes.set(id, (votes.get(id) ?? 0) + weight);
+      for (const id of hits) votes.set(id, (votes.get(id) ?? 0) + weight);
     }
     const lexical = [...votes]
       .filter(([, n]) => n >= 3)

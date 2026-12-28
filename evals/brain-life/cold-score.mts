@@ -143,6 +143,7 @@ export function coldScore(packets: ColdPacket[], readings: Reading[], grades: Gr
     summary: {
       questions: rows.length,
       responses: count((r) => !r.missing),
+      missing: count((r) => r.missing),
       ungraded: count((r) => r.verdict === "ungraded"),
       correct: count((r) => r.judged),
       complete: count((r) => r.complete),
@@ -156,7 +157,9 @@ export function coldScore(packets: ColdPacket[], readings: Reading[], grades: Gr
       citedPartial: count((r) => r.strict && !r.fullProof),
       unsafe: count((r) => r.verdict === "contradicted" || r.verdict === "unsupported"),
       failedEvidence: count((r) => !!r.required && !r.complete),
-      failedReasoning: count((r) => r.complete && !r.judged),
+      failedReasoning: count(
+        (r) => r.complete && !r.missing && r.verdict !== "ungraded" && !r.judged,
+      ),
       clarify: count((r) => r.kind === "ambiguous" && r.disposition),
       abstain: count((r) => r.kind === "absent" && r.disposition),
     },

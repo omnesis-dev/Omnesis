@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,11 @@ import { managedCodexProcessArgs } from "@omnesis/agent/src/codex-managed-proces
 import { parseTurn, prepareCodex } from "../watch/codex.js";
 
 export const model = "gpt-6-luna";
-type Invoke = (dir: string, input: string) => void;
+type Invoke = (
+  dir: string,
+  input: string,
+  failed?: (run: SpawnSyncReturns<string>) => void,
+) => void;
 
 /** Keep the synchronous replay adapters free of inference. Only a manual
  * live invocation can prepare the pinned runtime and a tool-free catalog.
@@ -27,7 +31,7 @@ export async function withInference(mode: string | undefined, work: (invoke: Inv
   const temp = mkdtempDisposableSync(join(tmpdir(), "life-cli-"));
   try {
     const { command, path, cwd } = await prepareCodex(temp.path, [model]);
-    work((dir, input) => {
+    work((dir, input, failed) => {
       const answerPath = join(dir, "answer.json");
       const run = spawnSync(
         command,
@@ -73,8 +77,10 @@ export async function withInference(mode: string | undefined, work: (invoke: Inv
       );
       writeFileSync(join(dir, "events.jsonl"), run.stdout ?? "", { flag: "wx", mode: 0o600 });
       writeFileSync(join(dir, "stderr.log"), run.stderr ?? "", { flag: "wx", mode: 0o600 });
-      if (run.status !== 0)
+      if (run.status !== 0 || run.error || run.signal !== null || !(run.pid > 0)) {
+        failed?.(run);
         throw Error("Model attempt failed. Inspect private log. Automatic retries disabled.");
+      }
       const turn = parseTurn(run.stdout);
       if (
         JSON.stringify(JSON.parse(turn.text)) !==

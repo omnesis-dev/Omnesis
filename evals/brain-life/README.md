@@ -75,6 +75,26 @@ The transfer challenge continues this history with 120 originals in five new sto
 
 A fourth suite adds 96 records and 36 pairs of questions. Each pair asks for the same fact neutrally and with a plausible misleading premise. The development timeline has 72 records and 27 pairs. The other story and its nine pairs stay out of development. This brings the four suites to 395 questions, counting both forms of each pair. The earlier 160 seeded episodes are separate.
 
+A fifth suite, `stream-longitudinal-holdout`, adds 100 sealed questions
+against 152 new originals spanning almost eight years. It includes 278
+literal evidence spans. There are 86 questions requiring multiple originals,
+64 crossing channels, 44 crossing calendar years and 23 connecting separate
+episodes. Some questions recur at a different cutoff. Delayed arrivals and
+withdrawals change which answers are defensible. The timeline includes
+earlier development records as competition. Across all five suites there are
+495 questions, of which 301 are for development and 194 reserved for evaluation.
+Count the seeded episodes separately.
+
+Use a fresh session per question for all held-out stages, including grading.
+Use the same isolation for new dated grades. On dated runs pass the collected
+`after-selection.json` as the follow-up file even without a survey. Its
+digest binds the search phrases to the exact first read, question and time.
+A recorded model failure on an isolated reader or grader counts as missing
+or ungraded when the attempt, terminal receipt and CLI events agree. An
+ambiguous exit, an incomplete reservation or a changed receipt stops collection.
+A subset such as `gaps.json` is a diagnostic. Evaluate both arms on the full
+assignment, including missing and ungraded attempts.
+
 ### Run without a model
 
 ```sh
@@ -289,6 +309,11 @@ npx tsx evals/brain-life/semantic-cache.mts "$scratch/vectors" all "$scratch/wit
 npx tsx evals/brain-life/cold.mts "$scratch/vectors-run" stream-dev "$scratch/plan/plan.json" vectors 6 - on "$scratch/vectors" all "$scratch/pages"
 ```
 
+To test the diversity screen on exactly the same saved revisions, prefix the
+absolute wiki argument with `admitted:` (for example
+`"admitted:$scratch/transfer"`). The replay screens each cutoff separately.
+It does not regenerate any page or read a later snapshot.
+
 For a transfer vector replay insert `stream-transfer-dev` (or the final transfer split) immediately after the cache size in the cache command. Cache only the chosen split's documents. The ranking step always intersects with the visible records at the question time.
 
 ## Owner chat
@@ -302,6 +327,12 @@ scratch="$(mktemp -d)"
 npx tsx evals/brain-life/dialogue.mts dry "$scratch/rehearsal" q001
 npx tsx evals/brain-life/dialogue-grade.mts dry "$scratch/rehearsal" q001
 ```
+
+The current capture protocol allows the model to send its reply with the last
+batch of citations. Count this as a saved round only if the final delivered reply
+and the successfully recorded quotations match the proposal. Old journals
+remain available for replay and grading. Start a new directory to measure
+the new protocol so latency and token counts keep a common meaning.
 
 A live run needs a separate new private directory outside the repository and an absolute path to an executable that checks the operator's spending rule. The guard gets no arguments, only PATH and HOME. It must exit zero within ten seconds before each model invocation. A nonzero result or timeout stops the batch. The next selector skips reserved questions, including interrupted calls. Keep the journal and report attempts with missing usage separately.
 

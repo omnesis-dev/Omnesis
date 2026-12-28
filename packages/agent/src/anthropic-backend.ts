@@ -43,6 +43,7 @@ const log = createLogger("agent:anthropic");
 const UNKNOWN_MODEL_MAX_TOKENS = 4_096;
 export const DEFAULT_CONTEXT_SAFETY_MARGIN_TOKENS = 256;
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
+import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
 import {
   serializeToolResultForModel,
   type ToolResultSerializationOptions,
@@ -54,7 +55,6 @@ import {
   startLlmRequest,
   ToolProgressQueue,
   wrapEvent,
-  parseToolArgs,
   summarizeToolArgs,
   toolArgsUnparseableResult,
   toolResultHasErrors,
@@ -272,7 +272,8 @@ export class AnthropicBackend implements ChatBackend {
         : undefined;
     yield wrapEvent("agent.message.start", { sessionId, messageId, role: "assistant" });
 
-    const tools: Tool[] = input.tools.map((h) => ({
+    const reply = citedReply(input, signal);
+    const tools: Tool[] = (reply?.tools ?? input.tools).map((h) => ({
       name: h.name,
       description: h.description,
       input_schema: toolInputJsonSchema(h.schema) as Tool["input_schema"],
@@ -282,10 +283,6 @@ export class AnthropicBackend implements ChatBackend {
     const messages: MessageParam[] = convertHistoryToAnthropic(input.history, { timeZone });
     messages.push({ role: "user", content: input.userMessage });
 
-    // Start pessimistic: a stream that never emits `message_delta` (e.g. the
-    // SDK throws before any output) maps to stopReason "error" rather than
-    // silently presenting as a clean end_turn.
-    let finalStopReason: AnthropicStopReason = "refusal";
     const totalUsage = {
       inputTokens: 0,
       outputTokens: 0,
@@ -454,14 +451,13 @@ export class AnthropicBackend implements ChatBackend {
         return;
       }
 
+      // An interrupted continuation must not inherit a previous tool stop.
+      let finalStopReason: AnthropicStopReason = "refusal";
+      let stopped = false;
+      const calls = new Map<ToolUseBlockParam, ReturnType<typeof parseModelCall>>();
       const blocks = new Map<number, BlockState>();
       const completedContent: ContentBlockParam[] = [];
       const completedToolUses: ToolUseBlockParam[] = [];
-      // Tool-use blocks whose accumulated JSON failed to parse, keyed by
-      // tool-use id. They are replayed with `{}` input (the wire needs a
-      // valid object) and answered with an error result instead of being
-      // invoked.
-      const unparseableToolUses = new Map<string, { error: string; raw: string }>();
 
       let streamError: Error | null = null;
       let iterationOutputTokens = 0;
@@ -578,12 +574,7 @@ export class AnthropicBackend implements ChatBackend {
               } else if (slot.kind === "redacted_thinking") {
                 completedContent.push({ type: "redacted_thinking", data: slot.data });
               } else if (slot.kind === "tool_use") {
-                // An empty buffer is a legitimate no-argument call; anything
-                // else must be valid JSON (parseToolArgs handles both).
-                const argsResult = parseToolArgs(slot.jsonBuf);
-                if (!argsResult.ok) {
-                  unparseableToolUses.set(slot.id, { error: argsResult.error, raw: slot.jsonBuf });
-                }
+                const argsResult = parseModelCall(slot.tool, slot.jsonBuf, !!reply);
                 const args = argsResult.ok ? argsResult.args : {};
                 const block: ToolUseBlockParam = {
                   type: "tool_use",
@@ -591,6 +582,7 @@ export class AnthropicBackend implements ChatBackend {
                   name: slot.tool,
                   input: args,
                 };
+                calls.set(block, argsResult);
                 completedContent.push(block);
                 completedToolUses.push(block);
                 yield wrapEvent("agent.tool.start", {
@@ -628,8 +620,7 @@ export class AnthropicBackend implements ChatBackend {
               break;
             }
             case "message_stop":
-              // No state change here; we use the accumulated stop_reason from
-              // message_delta.
+              stopped = true;
               break;
           }
         }
@@ -696,6 +687,12 @@ export class AnthropicBackend implements ChatBackend {
 
       // Append the assistant turn to the message list for the next iteration
       // (or for the final state — never re-read by us once the loop ends).
+      if (
+        (!stopped || blocks.size) &&
+        [...calls.values()].some((call) => call.ok && call.proposal)
+      ) {
+        finalStopReason = "refusal";
+      }
       messages.push({ role: "assistant", content: completedContent });
 
       if (finalStopReason === "model_context_window_exceeded") {
@@ -728,7 +725,7 @@ export class AnthropicBackend implements ChatBackend {
         const toolResultsPromise = Promise.all(
           completedToolUses.map(async (use) => {
             const handle = handles.get(use.name);
-            const unparseable = unparseableToolUses.get(use.id);
+            const parsed = calls.get(use)!;
             const start = Date.now();
             let result: ToolResult;
             if (!handle) {
@@ -737,11 +734,12 @@ export class AnthropicBackend implements ChatBackend {
                 code: "unknown_tool",
                 message: `no tool named ${use.name}`,
               };
-            } else if (unparseable) {
-              result = toolArgsUnparseableResult(unparseable.error, unparseable.raw);
+            } else if (!parsed.ok) {
+              result = toolArgsUnparseableResult(parsed.error, parsed.raw);
             } else {
               try {
-                result = await handle.invoke(use.input, {
+                result = await handle.invoke(parsed.args, {
+                  requireCitationRead: !!parsed.proposal,
                   sessionId,
                   messageId,
                   abortSignal: signal,
@@ -759,7 +757,12 @@ export class AnthropicBackend implements ChatBackend {
                 };
               }
             }
-            return { use, result, durationMs: Date.now() - start };
+            return {
+              use,
+              result,
+              proposal: parsed.ok ? parsed.proposal : undefined,
+              durationMs: Date.now() - start,
+            };
           }),
         );
         void toolResultsPromise.finally(() => progress.close());
@@ -782,9 +785,31 @@ export class AnthropicBackend implements ChatBackend {
           toolResultBlocks.push({
             type: "tool_result",
             tool_use_id: r.use.id,
-            content: serializeToolResultForModel(r.result, { timeZone }),
+            content: modelResult(r.result, timeZone, r.proposal),
             is_error: toolResultHasErrors(r.result) ? true : undefined,
           });
+        }
+        const only = toolResults[0];
+        if (
+          reply &&
+          stopped &&
+          !blocks.size &&
+          toolResults.length === 1 &&
+          only &&
+          !completedContent.some((b) => b.type === "text" && b.text.trim())
+        ) {
+          const text = reply.resolve(only.proposal, only.result);
+          if (text) {
+            yield wrapEvent("agent.text.delta", { sessionId, messageId, delta: text });
+            yield wrapEvent("agent.message.end", {
+              sessionId,
+              messageId,
+              stopReason: "end_turn",
+              usage: totalUsage,
+              context: contextAssessment,
+            });
+            return;
+          }
         }
         messages.push({ role: "user", content: toolResultBlocks });
         // Continue the loop — Anthropic gives us another assistant turn.

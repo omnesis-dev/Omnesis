@@ -22,6 +22,7 @@ interface Step {
   args: unknown;
   ms: number;
   hits: string[];
+  citations?: number;
   reads: Read[];
   errors: string[];
 }
@@ -147,6 +148,7 @@ export async function traceDialogue(
             }
           }
           if (item.kind === "annotate.recorded") {
+            step.citations = (step.citations ?? 0) + 1;
             if (!documents.lookup(item.documentId, fail)) step.args = null;
             accepted.push({
               id: item.documentId,

@@ -8,7 +8,37 @@ import { probes } from "../../../brain-life/queries/index.ts";
 import { expected } from "../../../brain-life/recall.mts";
 import { database, populate } from "../../../brain-life/replay.mts";
 import * as stream from "../../../brain-life/stream/index.ts";
-import { questions, replayTimeline } from "../../../brain-life/stream-replay.mts";
+import {
+  questions,
+  replayTimeline,
+  timelineExtension,
+} from "../../../brain-life/stream-replay.mts";
+
+it("keeps every new longitudinal record and question outside development and the other exams", () => {
+  const set = "stream-longitudinal-holdout";
+  const development = timelineExtension("stream-pressure-dev");
+  const full = timelineExtension(set);
+  const unseen = new Set(full.slice(development.length).map((d) => d.id));
+  expect(full.slice(0, development.length)).toEqual(development);
+  expect(unseen.size).toBe(152);
+  const held = questions(set);
+  expect(held.length).toBe(100);
+  expect(held.every((q) => q.holdout === true)).toBe(true);
+  expect(held.flatMap((q) => q.evidence).length).toBe(278);
+  const keys = new Set(held.map((q) => q.id));
+  for (const split of [
+    "stream-dev",
+    "stream-holdout",
+    "stream-transfer-dev",
+    "stream-transfer-holdout",
+    "stream-pressure-dev",
+    "stream-pressure-holdout",
+  ]) {
+    expect(timelineExtension(split).some((d) => unseen.has(d.id))).toBe(false);
+    expect(questions(split).some((q) => keys.has(q.id))).toBe(false);
+  }
+  expect(() => questions("stream-longitudinal-dev")).toThrow();
+});
 
 function visible(doc, now) {
   return (

@@ -65,6 +65,12 @@ export interface ToolHandle {
   readonly name: string;
   readonly description: string;
   readonly schema: z.ZodType<unknown>;
+  /** Owner citation batches only. Check once before offering the shortcut
+   * (empty list) and again at delivery for every recorded document. */
+  canFinishWithCitations?(
+    turn: Pick<TurnInput, "sessionId" | "messageId">,
+    originals: readonly { documentId: string; sourceId: string }[],
+  ): boolean;
   /**
    * True when invoking this tool writes state (create/update/delete
    * anywhere). Delegated sub-agent tool sets drop every mutating tool
@@ -120,6 +126,9 @@ export const UNATTRIBUTED_CALLER: Readonly<Extract<ToolCaller, { kind: "integrat
   Object.freeze({ kind: "integration", slug: "" });
 
 export interface ToolContext {
+  /** A proposed owner reply must validate each quotation against a read
+   * this turn even if the Brain is switched off during this invocation. */
+  requireCitationRead?: boolean;
   sessionId: string;
   messageId: string;
   abortSignal?: AbortSignal;

@@ -229,6 +229,15 @@ it("checks a search-only owner quotation against the current body without turnin
   expect(await cite("  ")).toMatchObject({ kind: "error" });
   expect(await cite()).toMatchObject({ kind: "annotate.recorded" });
   enabled = false;
+  expect(
+    await tool.invoke(
+      { documentId: "doc1", quote: "A claim never read." },
+      { ...CTX, caller: { kind: "operator" }, requireCitationRead: true },
+    ),
+  ).toMatchObject({
+    kind: "error",
+    code: "citation_read_required",
+  });
   expect(await cite("Unchecked outside the feature gate.")).toMatchObject({
     kind: "annotate.recorded",
   });

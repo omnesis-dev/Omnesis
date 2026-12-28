@@ -5,7 +5,14 @@
 import { withModel } from "./dialogue-bridge.mjs";
 import { runConversation } from "./dialogue-gateway.mjs";
 import { dialogue } from "./dialogue-protocol.mjs";
-import { failureDetails, journal, settings, snapshot, type Result } from "./dialogue-run.mjs";
+import {
+  deliveredCitedAnswer,
+  failureDetails,
+  journal,
+  settings,
+  snapshot,
+  type Result,
+} from "./dialogue-run.mjs";
 import { score } from "./dialogue-trace.mjs";
 
 async function main() {
@@ -34,7 +41,8 @@ async function main() {
             },
           );
           phase = "scoring";
-          if (!session.done) throw Error("Unfinished exchange");
+          if (!session.done && !deliveredCitedAnswer(session.rounds, trace))
+            throw Error("Unfinished exchange");
           record.trace = trace;
           record.chatMs = chatMs;
           record.score = score(trace, gold);

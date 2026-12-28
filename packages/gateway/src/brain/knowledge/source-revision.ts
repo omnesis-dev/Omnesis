@@ -3,6 +3,8 @@
 
 import type Database from "better-sqlite3";
 
+const GENERATION_SUFFIX = ":knowledge:";
+
 /** Trusted SQL aliases only; global content hashes remain body/quote identities. */
 export function knowledgeSourceRevisionSql(alias = "d"): string {
   if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(alias)) throw new Error("Invalid document SQL alias");
@@ -16,7 +18,20 @@ export function joinedKnowledgeSourceRevisionSql(): string {
 }
 
 function sourceRevisionExpression(alias: string, generation: string): string {
-  return `(${alias}.content_hash || CASE WHEN ${generation}>0 THEN ':knowledge:' || ${generation} ELSE '' END)`;
+  return `(${alias}.content_hash || CASE WHEN ${generation}>0 THEN '${GENERATION_SUFFIX}' || ${generation} ELSE '' END)`;
+}
+
+/** Only canonical generations can prove that a revision has been superseded.
+ * Never guess an order for a malformed suffix or a hash containing separators. */
+export function knowledgeSourceGeneration(revision: unknown): number | null {
+  if (typeof revision !== "string") return null;
+  const [hash, suffix, extra] = revision.split(GENERATION_SUFFIX, 3);
+  if (!hash || /[:\s]/.test(hash) || extra !== undefined) return null;
+  if (suffix === undefined) return 0;
+  const generation = Number(suffix);
+  return Number.isSafeInteger(generation) && generation > 0 && String(generation) === suffix
+    ? generation
+    : null;
 }
 
 export function readKnowledgeSourceRevision(db: Database.Database, id: string): string | null {

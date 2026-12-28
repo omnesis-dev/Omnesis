@@ -102,6 +102,25 @@ afterEach(async () => {
     if (existsSync(dbPath + suffix)) unlinkSync(dbPath + suffix);
 });
 
+it("selects the same superseded routing proposals on the worker as on the handle", async () => {
+  db.exec(`INSERT INTO knowledge_discovery_targets VALUES('agenda','body-v1','page',1);
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES('agenda','body-v1','page',1,'timing','subject_update');
+    UPDATE documents SET title='New observatory schedule' WHERE id='agenda';`);
+  const expected = await direct.knowledgeSupersededRoutes(null);
+  expect(expected).toEqual({ keys: [["agenda", "body-v1", "page", "timing"]], after: null });
+  expect(await worker.knowledgeSupersededRoutes(null)).toEqual(expected);
+  expect(await worker.knowledgeSupersededRoutes(null, ["agenda"])).toEqual(expected);
+  expect(await worker.knowledgeSupersededRoutes(null, ["roster"])).toEqual({
+    keys: [],
+    after: null,
+  });
+  expect(await worker.knowledgeSupersededRoutes(expected.keys[0]!)).toEqual({
+    keys: [],
+    after: null,
+  });
+});
+
 it("selects the same organization admissions on the worker as on the handle", async () => {
   const options = { now: 10, limit: 10, retryMs: 1, excludedSources: [] };
   const expected = await direct.knowledgeOrganizationAdmissions(options);

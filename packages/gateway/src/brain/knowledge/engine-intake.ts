@@ -27,6 +27,9 @@ import {
 } from "./discovery.js";
 import { judgeKnowledge, knowledgeUrgencyState } from "./decision.js";
 import { scheduleKnowledgeChange, type MaintenanceArc } from "./planner.js";
+import { knowledgeSourceGeneration } from "./source-revision.js";
+import type { DiscoveryRouteKey } from "./route-retention.js";
+import type { KnowledgeChange } from "./types.js";
 import type { KnowledgeEngineDeps } from "./engine.js";
 /** Bounded writer ops one tick spends withdrawing excluded work; the rest waits a tick. */
 const MAX_RETIRE_PASSES = 8;
@@ -87,6 +90,8 @@ interface IntakeContext {
 /** Incremental interpretation and operator-authorized historical admission share durable work. */
 export class KnowledgeIntake {
   private readonly exhausted = new ExhaustedSources();
+  private routeAfter: DiscoveryRouteKey | null = null;
+  private routeScope?: string;
   constructor(private readonly context: IntakeContext) {}
   /** Latest page any initial inventory of the source recorded; 0 without one. */
   private inventoryMark(sourceId: string, hasInventory: boolean): number {
@@ -111,9 +116,45 @@ export class KnowledgeIntake {
     }
   }
 
+  /** A pass at startup and on exclusion changes, otherwise just the edits.
+   * An edit behind the cursor requests another pass without restarting this
+   * one. Keep no document identifiers in durable checkpoints. */
+  private async retireRoutes(changes: readonly KnowledgeChange[]): Promise<void> {
+    const { deps } = this.context;
+    const scope = JSON.stringify(deps.getSettings().excludedSources);
+    const edited = changes.filter(
+      (change) =>
+        (change.kind === "source_changed" || change.kind === "source_evidence_changed") &&
+        (knowledgeSourceGeneration(change.revision) ?? 0) > 0,
+    );
+    const focused = !this.routeAfter && this.routeScope === scope;
+    if (focused && !edited.length) return;
+    if (this.routeAfter && edited.length) this.routeScope = undefined;
+    const reads = knowledgeSelectionReads(deps);
+    const page = focused
+      ? await reads.knowledgeSupersededRoutes(
+          null,
+          edited.map((change) => change.entityId),
+        )
+      : await reads.knowledgeSupersededRoutes(this.routeAfter);
+    const excluded = deps.getSettings().excludedSources;
+    if (
+      page.keys.length &&
+      (await deps.writeGate["knowledge.discardSupersededRoutes"](page.keys, excluded)) === null
+    ) {
+      this.routeAfter = null;
+      this.routeScope = undefined;
+      return;
+    }
+    if (!this.routeAfter) this.routeScope = scope;
+    if (this.routeScope !== JSON.stringify(excluded)) this.routeScope = undefined;
+    this.routeAfter = page.after;
+  }
+
   private async drainChanges(rewrittenHistory: () => void): Promise<void> {
     const cfg = this.context.deps.getSettings().knowledge;
     const changes = listKnowledgeChanges(this.context.deps.db, { limit: cfg.discoveryBatchSize });
+    await this.retireRoutes(changes);
     for (const change of changes) {
       if (
         cognitionBudgetVerdict(

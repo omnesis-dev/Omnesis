@@ -148,6 +148,7 @@ function originalPreviews(
   db: Db,
   hits: readonly DocRef[],
   includeOpening?: ReadonlySet<string>,
+  terms?: ReadonlySet<string>,
 ): DocRef[] | null {
   if (hits.length > MAX_SURVEY_HITS) return null;
   return db.transaction(() => {
@@ -171,7 +172,7 @@ function originalPreviews(
         documentType: typeof row.kind === "string" ? row.kind : undefined,
         title: row.title === null ? undefined : Array.from(row.title).slice(0, 128).join(""),
         ts: parseEpochMillis(row.created ?? undefined),
-        snippet: surveyPassage(body, snippet, lead),
+        snippet: surveyPassage(body, snippet, lead, terms),
       });
     }
     return result;
@@ -205,8 +206,23 @@ export function createGatewaySearchPort(
       ? {
           originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
           originalRevision: (id: string) => readKnowledgeSourceRevision(db, id),
-          originalPreviews: (hits: readonly DocRef[], includeOpening?: ReadonlySet<string>) =>
-            originalPreviews(db, hits, includeOpening),
+          originalsCurrent: (
+            reads: readonly { documentId: string; sourceId: string; revision?: string }[],
+          ) => {
+            const live = liveOriginals(
+              db,
+              reads.map((row) => row.documentId),
+            );
+            return reads.every(({ documentId, sourceId, revision }) => {
+              const row = live.get(documentId);
+              return !!revision && row?.source === sourceId && row.revision === revision;
+            });
+          },
+          originalPreviews: (
+            hits: readonly DocRef[],
+            includeOpening?: ReadonlySet<string>,
+            terms?: ReadonlySet<string>,
+          ) => originalPreviews(db, hits, includeOpening, terms),
         }
       : {}),
     async search(input: SearchPortInput, signal?: AbortSignal): Promise<SearchPortResult> {

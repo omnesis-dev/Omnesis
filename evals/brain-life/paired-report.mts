@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-/** Read-only development comparison. Use "-" for an unscored retrieval run.
+/** Read-only comparison of like splits. Use "-" for an unscored retrieval run.
  * tsx evals/brain-life/paired-report.mts packetsA scoreA packetsB scoreB */
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { z } from "zod";
+import { assertHoldoutRoster } from "./holdout-roster.mjs";
 
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const digest = (value: unknown) => hash(JSON.stringify(value));
@@ -36,7 +37,7 @@ const packet = z.object({
     question: text,
     kind,
     asOf: at.optional(),
-    holdout: z.literal(false).optional(),
+    holdout: z.boolean().optional(),
     answer: text,
     evidence: z.array(
       z.object({
@@ -82,7 +83,18 @@ const semantic = z.object({
   }),
 });
 const capture = z.object({
-  split: z.enum(["dev", "stream-dev", "stream-transfer-dev", "stream-pressure-dev"]),
+  split: z.enum([
+    "dev",
+    "stream-dev",
+    "stream-transfer-dev",
+    "stream-pressure-dev",
+    "holdout",
+    "stream-holdout",
+    "stream-transfer-holdout",
+    "stream-pressure-holdout",
+    "stream-longitudinal-holdout",
+  ]),
+  publication: z.enum(["diversity", "all"]).optional(),
   corpus: sha,
   engine: z.enum(["fts", "records", "gateway", "hybrid", "vectors"]).optional(),
   budget: z
@@ -139,7 +151,7 @@ function load<T>(path: string, schema: z.ZodType<T>) {
     return { sha256: hash(bytes), value: schema.parse(JSON.parse(bytes.toString("utf8"))) };
   } catch {
     // Never echo filesystem paths, questions, references or validation payloads.
-    throw Error("Unreadable or invalid development artifact");
+    throw Error("Unreadable or invalid comparison artifact");
   }
 }
 
@@ -206,7 +218,7 @@ function vectorCoverage(run: z.infer<typeof capture>) {
     if (run.semantic) throw Error("Unexpected vector coverage");
     return;
   }
-  if (!run.semantic || run.split === "dev") throw Error("Missing vector timeline");
+  if (!run.semantic || !run.split.startsWith("stream-")) throw Error("Missing vector timeline");
   const { pool, ...coverage } = run.semantic;
   const { searches, queryHits, queryMisses, hybrid, fallback, livePairs: pairs } = coverage;
   if (
@@ -228,6 +240,7 @@ function vectorCoverage(run: z.infer<typeof capture>) {
 
 function arm(packetFile: string, scoreFile: string) {
   const { value: run, sha256 } = load(packetFile, capture);
+  assertHoldoutRoster(run.split, run.packets);
   const file = scoreFile === "-" ? undefined : load(scoreFile, scores);
   const binding = file?.value.packetSha256;
   const gradingRubricSha256 = file?.value.rubricHash;
@@ -238,8 +251,9 @@ function arm(packetFile: string, scoreFile: string) {
     throw Error("Inconsistent grading rubric");
   const fixed = !!run.diagnostic;
   if (
-    (fixed && run.split !== "stream-pressure-dev") ||
+    (fixed && !run.split.startsWith("stream-pressure-")) ||
     (!fixed && (!run.engine || !run.budget)) ||
+    (file && run.split.endsWith("holdout") && !binding) ||
     (binding && binding !== sha256)
   )
     throw Error("Incompatible packet provenance");
@@ -250,7 +264,7 @@ function arm(packetFile: string, scoreFile: string) {
   for (const p of run.packets) {
     const id = p.probe.id;
     if (rows.has(id) || (file && !byId.has(id))) throw Error("Duplicate or unmatched question");
-    rows.set(id, observation(p, byId.get(id), run.split !== "dev"));
+    rows.set(id, observation(p, byId.get(id), run.split.startsWith("stream-")));
   }
   // Compare canonical assignments, independently of file order. Never infer
   // equivalent references just because their IDs or anchor counts agree.
@@ -258,7 +272,8 @@ function arm(packetFile: string, scoreFile: string) {
   const assignment = {
     split: run.split,
     corpusSha256: run.corpus,
-    staticSample: run.split === "dev" && (run.engine === "gateway" || run.engine === "hybrid"),
+    staticSample:
+      !run.split.startsWith("stream-") && (run.engine === "gateway" || run.engine === "hybrid"),
     questionsAndCutoffsSha256: digest(ordered.map(({ probe: q }) => [q.id, q.question, q.asOf])),
     rubricSha256: digest(ordered.map(({ probe: q, gold }) => [q.id, q.kind, q.evidence, gold])),
     referencesSha256: digest(ordered.map(({ probe: q }) => [q.id, q.answer])),
@@ -273,6 +288,7 @@ function arm(packetFile: string, scoreFile: string) {
     budget: run.budget,
     links: run.links,
     diagnostic: run.diagnostic,
+    publication: run.publication,
     librarySha256: run.libraryHash,
     vectorPool: run.semantic?.pool,
     vectorCoverage: vectorCoverage(run),
@@ -408,9 +424,13 @@ function transitions(pairs: Pair[]) {
   return {
     questions: pairs.length,
     fullRetrieval: compare((r) => (r.required ? r.complete : undefined)),
-    correct: compare((r) => r.graded?.judged),
+    // A missing answer or judge cannot earn a success, but tells us
+    // nothing about safety. An unscored retrieval arm has no outcome.
+    correct: compare((r) => r.s?.judged),
+    acceptedProof: compare((r) => r.s?.acceptedProof),
+    missing: compare((r) => r.s?.missing),
+    ungraded: compare((r) => r.s && r.s.verdict === "ungraded"),
     unsafe: compare((r) => r.graded && unsafe(r.graded)),
-    acceptedProof: compare((r) => r.graded?.acceptedProof),
     correctToUnsafe: pairs.filter(
       ({ before: a, after: b }) => a.graded?.judged && b.graded && unsafe(b.graded),
     ).length,
@@ -435,7 +455,7 @@ export function pairedReport(args: readonly string[]) {
     throw Error("Incomparable grading rubrics");
   if (left.vectorPool && right.vectorPool && digest(left.vectorPool) !== digest(right.vectorPool))
     throw Error("Incomparable vector pools");
-  const pressure = a.assignment.split === "stream-pressure-dev";
+  const pressure = a.assignment.split.startsWith("stream-pressure-");
   const units = new Map<string, Pair[]>();
   const pairs = [...a.rows].map(([id, before]) => {
     const { probe, gold } = before.p;
@@ -467,7 +487,7 @@ export function pairedReport(args: readonly string[]) {
       signUnit: pressure ? "net eligible change per shared cutoff and reference" : "question",
       test: "Two-sided exact sign test, ties excluded. Descriptive only. Stories can overlap. No multiplicity adjustment.",
       eligibility:
-        "Retrieval requires a target. Verdict comparisons require two graded responses. Gained unsafe means newly unsupported or contradicted.",
+        "Retrieval requires a target. Success and proof count all assignments with scores on both arms. Missing answers and ungraded responses earn no success and have separate transitions. Safety requires two graded responses. Gained unsafe means newly unsupported or contradicted.",
       sameInput:
         "Identical serialized per-question reader input, including order, titles, source times and passages. Batch context and model settings are unknown.",
       stages:

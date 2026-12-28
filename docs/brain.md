@@ -76,7 +76,9 @@ Neither path imports hashed terms, pending tickets or earlier routing verdicts.
 For a still-current challenge to an assertion, the copied claim loses its
 verification. The destination reconstructs a pending check from the surviving
 source and page, so rechecking old evidence during an unrelated edit cannot
-clear the challenge. The page becomes due for review. With the
+clear the challenge. The page becomes due for review. A temporarily hidden
+source or superseded statement can return. Its pending check stays tied to
+the original statement revision, even if the page temporarily dropped the claim. With the
 Brain enabled, unconsidered changes can enter intake again. Suggestions can
 be incomplete until the Brain processes the local queue.
 
@@ -123,6 +125,10 @@ up to 24 short search hits within 12,000 serialized characters. The order
 starts with the default picks and fills from the separate rankings. This
 mode grants no citation receipts. The gateway renews the metadata and
 takes the passage from the current original after checking its visibility.
+For a long preview the gateway compares up to 24 possible starts near the
+search match and at the ends of the record. It favours distinct query terms,
+using numbers and amounts to break ties. The result is at most 192 characters
+of source text. Even an exact preview still needs an original read for a quotation.
 Automatic original lookups skip invalid metadata, metadata above 16 KiB or
 titles above 4 KiB. Ordinary authorized search and document reads remain
 available for those records. A survey can also take pointers from at most two matching current pages,
@@ -155,6 +161,16 @@ a missing passage. The first read defaults to six originals and each
 invocation allows at most eight. Ordinary search and analytics remain necessary for filters,
 exhaustive work, calculations and follow-up. Generated pages, tracked outcome
 mirrors and the agent's own conversations are excluded as original witnesses.
+
+On supported HTTP chat, Anthropic and OpenAI Responses transports, the model
+can submit its final reply alongside a single `annotate_many` call in owner
+chat. This saves the return trip to the model when the last step is citing
+originals. The gateway requires a completed response, no separate text or other
+call, a nonempty quote on every citation and a fresh check of all source
+revisions read during this turn. A failure leaves the draft out of the visible
+transcript and continues through the ordinary tool loop. A valid quote alone
+cannot prove that the answer draws the right conclusion. Voice, research,
+background runs and external callers do not get this shortcut.
 
 A page read with `knowledge_fetch({id, question})` can instead start from a
 known page. It ranks claim groups before cutting off the pointer list, keeping
@@ -525,6 +541,14 @@ title and unsettled claims. A queue ticket prevents an older computation from
 replacing newer work. Common terms matching more than 32 nodes are skipped.
 The index can lag and does not guarantee that every connection will be found.
 
+Each term occupies 12 bytes before SQLite overhead. The inverted index stores
+an integer key for its owner and keeps each full node identifier in one
+mapping. Upgrades rebuild this derived index from the records. SQLite may
+reuse the freed pages without shrinking the database file. The synthetic
+comparison in `scripts/bench-knowledge-cues.mts` measures only index storage,
+construction and lookup. It checks that both representations return the same
+owners.
+
 Before applying a low discovery score, the writer checks that the cue queue
 was empty when matching began, is still empty and has issued no new ticket.
 This catches even a page published in full while the score was being computed.
@@ -566,6 +590,14 @@ answers a question or completes a task. Use `modality: "question"` and
 only frame the question marked `context`. A direct reply to the current
 revision of that original can also reopen the question. Sharing a thread or
 carrying incidental context alone cannot trigger that rule.
+
+Maintenance can discard a pending hint for an older generation of an original
+only after confirming the newer generation is readable. A content change
+alone cannot prove that a hint is obsolete. A reader examines up to 128 keys
+at a time. The writer rechecks up to 16 proposals and removes a discovery
+target only when its last hint goes away. This leaves reviewed decisions,
+coverage and outstanding reviews intact. The scan starts at startup and
+focuses on subsequent source edits as it catches up.
 
 For each of the reply, containment and thread links, the router inspects
 up to 12 recent links per direction before checking the other document.

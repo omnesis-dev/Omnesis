@@ -88,6 +88,24 @@ export function failureDetails(gatewayPhase: string, bridgeFailure?: string) {
 }
 export const digest = (data: unknown) =>
   createHash("sha256").update(JSON.stringify(data)).digest("hex");
+// A fused response still requires the gateway transcript to agree with
+// the proposed answer and to have delivered a successful annotation batch.
+export function deliveredCitedAnswer(rounds: Round[], trace: Trace) {
+  const last = rounds.at(-1),
+    step = trace.steps.at(-1);
+  return (
+    !!last?.citedAnswerHash &&
+    last.outcome === "annotate_many" &&
+    last.citedAnswerHash === digest(trace.answer) &&
+    rounds.length === trace.steps.length &&
+    step?.tool === "annotate_many" &&
+    step.errors.length === 0 &&
+    step.args !== null &&
+    !!step.citations &&
+    trace.citations.length >= step.citations &&
+    trace.citations.slice(-step.citations).every((c) => !!c.quote?.trim() && !c.issue)
+  );
+}
 export const write = (path: string, value: unknown) =>
   writeFileSync(path, JSON.stringify(value, null, 2) + "\n", { mode: 0o600, flag: "wx" });
 export function readPrivate(path: string): unknown {
@@ -143,8 +161,12 @@ export function journal(
   const path = join(root, "dialogue.json");
   const mode = requested === "existing" ? (readPrivate(path) as { mode: unknown }).mode : requested;
   if (mode !== "dry" && mode !== "live") throw Error("Bad run mode");
+  const legacy =
+    requested === "existing" && (readPrivate(path) as { format?: number }).format === 2;
+  // New captures can finish on the citation round. Keep previous captures
+  // available to readers without mixing their latency and round counts.
   const manifest = {
-    format: 2,
+    ...(legacy ? { format: 2 } : { format: 3, protocol: "cited-replies-v1" }),
     mode,
     model: MODEL,
     maxRounds: MAX_ROUNDS,
@@ -226,6 +248,7 @@ export function journal(
       const quantile = (p: number) => sorted[Math.ceil(sorted.length * p) - 1] ?? null;
       return {
         mode,
+        protocol: legacy ? "separate-replies-v2" : "cited-replies-v1",
         available: ids.length,
         attempted: finished.length + interrupted.length,
         finished: scored.length,

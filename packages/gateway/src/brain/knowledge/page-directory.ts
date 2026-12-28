@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { DOCUMENTS_SOURCE_EXTERNAL_ID_INDEX } from "../../data/migration-187-documents-source-external-index.js";
-import { cueKey, routingTerms, isRoutingReference } from "./cue-index.js";
+import { knowledgeCueLookup, routingTerms, isRoutingReference } from "./cue-index.js";
 import { knowledgeDocumentsReadable } from "./retrieval-fence.js";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID } from "./source-meta.js";
 import type Database from "better-sqlite3";
@@ -157,18 +157,16 @@ export function rankPageCues(
   const terms = routingTerms(message)
     .filter((term) => !covered.has(term))
     .slice(0, 24);
-  const lookup = db.prepare<[string], { id: string }>(
-    `SELECT node_id AS id FROM knowledge_cues WHERE term=? LIMIT 33`,
-  );
+  const lookup = knowledgeCueLookup(db);
   const scores = new Map<string, { score: number; count: number; identifier: boolean }>();
   for (const term of terms) {
     check?.();
-    const rows = lookup.all(cueKey(term));
+    const rows = lookup(term);
     if (!rows.length || rows.length > 32) continue;
     // A task or unprojected page with the same reference should not hide
     // a usable wiki. Keep a bounded shortlist, then check page visibility.
     const identifier = rows.length <= 4 && isRoutingReference(term);
-    for (const { id } of rows) {
+    for (const id of rows) {
       const hit = scores.get(id) ?? { score: 0, count: 0, identifier: false };
       hit.count++;
       hit.identifier ||= identifier;

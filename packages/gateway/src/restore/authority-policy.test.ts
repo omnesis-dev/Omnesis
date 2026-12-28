@@ -152,6 +152,7 @@ test("source identities and personal history have separate review and data polic
   expect(desktopRestoreTablePolicy("near_dup_signatures")).toBe("rebuild-derived");
   for (const name of [
     "conversation_evidence_projections",
+    "knowledge_cue_owners",
     "knowledge_cues",
     "knowledge_temporal_document_epochs",
     "knowledge_temporal_epoch_reset",

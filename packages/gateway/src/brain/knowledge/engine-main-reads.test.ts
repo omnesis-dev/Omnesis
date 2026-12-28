@@ -142,6 +142,10 @@ it("reads the knowledge ledgers on the main handle only through index seeks", as
 
 /** Statements the engine runs only through its selection reads. */
 const OFF_MAIN: Array<[string, RegExp]> = [
+  [
+    "obsolete route scan",
+    /FROM knowledge_routing_hints h\s+WHERE \(h\.source_id,h\.source_revision/,
+  ],
   ["planning window", /FROM knowledge_work WHERE status='pending' ORDER BY due_at,created_at,id/],
   ["batch recovery", /LEFT JOIN cognition_runs r ON r\.id=b\.run_id/],
   ["payload capture", /WITH RECURSIVE ancestors/],

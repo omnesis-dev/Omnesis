@@ -999,6 +999,9 @@
           counts. A changed record stays eligible to open again. The gateway checks quoted passages
           against the source before recording these citations. The automatic batch skips a record
           larger than 128 KiB including the title and metadata. The agent can open it separately.
+          Some models can send a reply and its quotations together to save a round trip. The gateway
+          releases that reply only if every quotation passes and all the cited originals are still
+          current.
         </p>
         <p>
           When you ask what applied on a particular day, the agent can read a wiki for that point in

@@ -22,6 +22,8 @@ import {
   responseSchema,
 } from "../../../brain-life/dialogue-protocol.mts";
 import {
+  deliveredCitedAnswer,
+  digest,
   failureDetails,
   journal,
   settings,
@@ -466,6 +468,20 @@ it("keeps the SSE failure and paid round evidence if teardown cancels the next b
     failure: "guard",
     gatewayPhase: "transcript-incomplete",
   });
+});
+
+it("requires a matching, delivered, fully cited reply to end on a tool round", async () => {
+  const trace = await transcript([...reads, ...citations, ...end]);
+  const rounds = [
+    { outcome: "knowledge_recall" },
+    { outcome: "annotate_many", citedAnswerHash: digest(trace.answer) },
+  ];
+  expect(deliveredCitedAnswer(rounds, trace)).toBe(true);
+  expect(deliveredCitedAnswer(rounds, { ...trace, answer: "A different answer." })).toBe(false);
+  expect(deliveredCitedAnswer(rounds, { ...trace, citations: [] })).toBe(false);
+  expect(deliveredCitedAnswer(rounds.slice(1), trace)).toBe(false);
+  trace.steps[1].errors.push("bad");
+  expect(deliveredCitedAnswer(rounds, trace)).toBe(false);
 });
 
 it("keeps a legacy clean score gradeable and a paid abort ungraded and reserved", async () => {
@@ -1087,4 +1103,17 @@ it("checks child progress identities without counting the same read twice", asyn
   await expect(
     transcript([start, child({ ...doc, ref: { ...ref, documentId: "later" } }), finish, ...end]),
   ).rejects.toThrow("unknown-document");
+});
+
+it("permits replay and grading but refuses to resume a previous capture protocol", () => {
+  const root = mkdtempSync(join(tmpdir(), "dialogue-protocol-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const probes = [{ id: "one", question }];
+  const open = (mode) => journal(root, mode, [], probes);
+  expect(open("live").report().protocol).toBe("cited-replies-v1");
+  const file = join(root, "dialogue.json");
+  const { protocol, ...legacy } = readPrivate(file);
+  writeFileSync(file, JSON.stringify({ ...legacy, format: 2 }));
+  expect(open("existing").report().protocol).toBe("separate-replies-v2");
+  expect(() => open("live")).toThrow(/Incompatible/);
 });

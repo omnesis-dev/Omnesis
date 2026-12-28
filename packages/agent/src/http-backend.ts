@@ -18,6 +18,7 @@ import {
 
 import { invokeToolHandle } from "./invoke-tool.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
+import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
 import {
   serializeToolResultForModel,
   type ToolResultSerializationOptions,
@@ -35,7 +36,6 @@ import {
   startLlmRequest,
   ToolProgressQueue,
   wrapEvent,
-  parseToolArgs,
   summarizeToolArgs,
   toolArgsUnparseableResult,
 } from "./backend.js";
@@ -361,7 +361,8 @@ export class HttpChatBackend implements ChatBackend {
     const { sessionId, messageId, timeZone, caller } = input;
     yield wrapEvent("agent.message.start", { sessionId, messageId, role: "assistant" });
 
-    const tools = convertToolsToOpenAI(input.tools);
+    const reply = citedReply(input, signal);
+    const tools = convertToolsToOpenAI(reply?.tools ?? input.tools);
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
 
     const replayReasoningContent =
@@ -957,7 +958,7 @@ export class HttpChatBackend implements ChatBackend {
 
       const parsed = completedToolCalls.map((tc) => ({
         tc,
-        argsResult: parseToolArgs(tc.function.arguments),
+        argsResult: parseModelCall(tc.function.name, tc.function.arguments, !!reply),
         handle: handles.get(tc.function.name),
       }));
 
@@ -1037,9 +1038,10 @@ export class HttpChatBackend implements ChatBackend {
                 message: `no tool named ${tc.function.name}`,
               };
             } else if (!argsResult.ok) {
-              result = toolArgsUnparseableResult(argsResult.error, tc.function.arguments);
+              result = toolArgsUnparseableResult(argsResult.error, argsResult.raw);
             } else {
               result = await invokeToolHandle(handle, argsResult.args, {
+                requireCitationRead: !!argsResult.proposal,
                 sessionId,
                 messageId,
                 abortSignal: signal,
@@ -1050,7 +1052,12 @@ export class HttpChatBackend implements ChatBackend {
                 ),
               });
             }
-            return { tc, result, durationMs: Date.now() - start };
+            return {
+              tc,
+              result,
+              proposal: argsResult.ok ? argsResult.proposal : undefined,
+              durationMs: Date.now() - start,
+            };
           }),
         );
         void toolResultsPromise.finally(() => progress.close());
@@ -1072,8 +1079,29 @@ export class HttpChatBackend implements ChatBackend {
           messages.push({
             role: "tool",
             tool_call_id: r.tc.id,
-            content: serializeToolResultForModel(r.result, { timeZone }),
+            content: modelResult(r.result, timeZone, r.proposal),
           });
+        }
+        const only = parsed[0];
+        if (
+          reply &&
+          parsed.length === 1 &&
+          only?.argsResult.ok &&
+          !contentBuf.trim() &&
+          (finishReason === "tool_calls" || finishReason === "stop")
+        ) {
+          const text = reply.resolve(only.argsResult.proposal, toolResults[0]!.result);
+          if (text) {
+            yield wrapEvent("agent.text.delta", { sessionId, messageId, delta: text });
+            yield wrapEvent("agent.message.end", {
+              sessionId,
+              messageId,
+              stopReason: "end_turn",
+              usage: totalUsage,
+              context: contextAssessment,
+            });
+            return;
+          }
         }
         iter += 1;
         continue;

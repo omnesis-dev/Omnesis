@@ -187,6 +187,19 @@ it("limits follow-ups to three fresh reads and never exceeds eight per question"
     await expect(selection({ venue: [choices.venue[0], "D", "B"] }, bound)).rejects.toThrow(
       /Changed follow-up evidence/,
     );
+    const dated = (limit, follow = {}, asOf = at) =>
+      retrieve(db, replay, [{ ...probe, asOf }], "recall", {}, limit, port, follow);
+    const [initial] = await dated(3);
+    const datedFollow = { venue: [followKey(initial.input), ...follow.venue] };
+    expect((await dated(3, datedFollow))[0].ids.length).toBe(6);
+    await expect(dated(3, follow)).rejects.toThrow(/Changed follow-up/);
+    await expect(dated(8, datedFollow)).rejects.toThrow(/Changed follow-up/);
+    await expect(dated(3, datedFollow, "2027-02-02T00:00:00Z")).rejects.toThrow(
+      /Changed follow-up/,
+    );
+    await expect(dated(3, { venue: [datedFollow.venue[0], null] })).rejects.toThrow(
+      /Changed follow-up/,
+    );
     for (const [strategy, limit, extra] of [
       ["direct", 4, 0],
       ["recall", 1, 3],
@@ -442,4 +455,27 @@ it("rebuilds each survey from the visible original and withholds stale or oversi
   });
   expect(stale.previews[0].snippet).toBe("Courtyard closed.");
   expect(large.previews[0].snippet).toBeUndefined();
+});
+
+it("distinguishes a visible title from its literal anchor on first and later surveys", async () => {
+  const p = await readProgramme("recall");
+  p.previews = [
+    {
+      documentId: "programme",
+      sourceId: "events",
+      sourceType: "events",
+      title: "Theatre",
+      snippet: "Previous programmes.",
+    },
+  ];
+  expect(counts([p])).toMatchObject({ offered: 1, previewAnchors: 0, allPreviewAnchors: 0 });
+  p.refinement = {
+    hits: [{ ...p.previews[0], documentId: "wrong", snippet }],
+    scope: "trial",
+    requests: [],
+    limit: 1,
+  };
+  expect(counts([p])).toMatchObject({ offered: 1, previewAnchors: 0, allPreviewAnchors: 0 });
+  p.refinement.hits[0].documentId = "programme";
+  expect(counts([p])).toMatchObject({ offered: 1, previewAnchors: 1, allPreviewAnchors: 1 });
 });

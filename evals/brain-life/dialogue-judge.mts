@@ -4,7 +4,14 @@
 import { existsSync } from "node:fs";
 import { z } from "zod";
 import { MODEL, jsonReply, type RunModel, type Guard } from "./dialogue-protocol.mjs";
-import { digest, readPrivate, write, type journal, type snapshot } from "./dialogue-run.mjs";
+import {
+  deliveredCitedAnswer,
+  digest,
+  readPrivate,
+  write,
+  type journal,
+  type snapshot,
+} from "./dialogue-run.mjs";
 import { score } from "./dialogue-trace.mjs";
 import type { Grade } from "./cold-score.mjs";
 
@@ -45,8 +52,8 @@ export function assignment(log: Log, probe: Probe, reference: string) {
     !trace?.answer.trim() ||
     question !== result.question ||
     kind !== result.kind ||
-    rounds.at(-1)?.outcome !== "answer" ||
-    rounds.length !== trace.steps.length + 1 ||
+    (!(rounds.at(-1)?.outcome === "answer" && rounds.length === trace.steps.length + 1) &&
+      !deliveredCitedAnswer(rounds, trace)) ||
     trace.steps.some((s, i) => s.tool !== rounds[i].outcome) ||
     !result.score ||
     digest(score(trace, gold)) !== digest(result.score)

@@ -44,6 +44,7 @@ import {
   type ConfidentialInferenceConfig,
 } from "@omnesis/core";
 
+import { citedReply, modelResult, parseModelCall } from "./cited-reply.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import {
   serializeToolResultForModel,
@@ -56,7 +57,6 @@ import {
   startLlmRequest,
   ToolProgressQueue,
   wrapEvent,
-  parseToolArgs,
   summarizeToolArgs,
   toolArgsUnparseableResult,
 } from "./backend.js";
@@ -202,7 +202,8 @@ export class OpenAIResponsesBackend implements ChatBackend {
     const { sessionId, messageId, timeZone, caller } = input;
     yield wrapEvent("agent.message.start", { sessionId, messageId, role: "assistant" });
 
-    const tools = convertToolsToResponses(input.tools);
+    const reply = citedReply(input, signal);
+    const tools = convertToolsToResponses(reply?.tools ?? input.tools);
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
     const { instructions, input: initialInput } = convertHistoryToResponsesInput(
       input.history,
@@ -770,7 +771,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
       // never the tool.start args field or the logs.
       const parsed = calls.map((c) => ({
         call: c,
-        argsResult: parseToolArgs(c.arguments),
+        argsResult: parseModelCall(c.name, c.arguments, !!reply),
         handle: handles.get(c.name),
       }));
 
@@ -801,10 +802,11 @@ export class OpenAIResponsesBackend implements ChatBackend {
           if (!handle) {
             result = { kind: "error", code: "unknown_tool", message: `no tool named ${call.name}` };
           } else if (!argsResult.ok) {
-            result = toolArgsUnparseableResult(argsResult.error, call.arguments);
+            result = toolArgsUnparseableResult(argsResult.error, argsResult.raw);
           } else {
             try {
               result = await handle.invoke(argsResult.args, {
+                requireCitationRead: !!argsResult.proposal,
                 sessionId,
                 messageId,
                 abortSignal: signal,
@@ -822,7 +824,12 @@ export class OpenAIResponsesBackend implements ChatBackend {
               };
             }
           }
-          return { call, result, durationMs: Date.now() - start };
+          return {
+            call,
+            result,
+            proposal: argsResult.ok ? argsResult.proposal : undefined,
+            durationMs: Date.now() - start,
+          };
         }),
       );
       void toolResultsPromise.finally(() => progress.close());
@@ -845,10 +852,25 @@ export class OpenAIResponsesBackend implements ChatBackend {
         nextItems.push({
           type: "function_call_output",
           call_id: r.call.callId,
-          output: serializeToolResultForModel(r.result, { timeZone }),
+          output: modelResult(r.result, timeZone, r.proposal),
         });
       }
 
+      const only = toolResults[0];
+      if (reply && responseId && !visibleOutput.trim() && callsByItem.size === 1 && only) {
+        const text = reply.resolve(only.proposal, only.result);
+        if (text) {
+          yield wrapEvent("agent.text.delta", { sessionId, messageId, delta: text });
+          yield wrapEvent("agent.message.end", {
+            sessionId,
+            messageId,
+            stopReason: "end_turn",
+            usage: totalUsage,
+            context: contextAssessment,
+          });
+          return;
+        }
+      }
       // Continue from this response; send only the new tool outputs.
       previousResponseId = responseId;
       nextInput = nextItems;

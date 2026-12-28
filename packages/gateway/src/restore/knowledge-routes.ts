@@ -3,11 +3,13 @@
 
 import { answerRouteGuard } from "../brain/knowledge/answer-routes.js";
 import { unresolvedAnswerRoute } from "../brain/knowledge/cue-index.js";
+import { routedStatementReplacedSql } from "../brain/knowledge/route-outcomes.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import {
   getKnowledgeDependencies,
   readStoredKnowledgeClaims,
 } from "../brain/knowledge/storage-read.js";
+import { isKnowledgeEvidenceReadable } from "../brain/knowledge/storage-source-fence.js";
 import type Database from "better-sqlite3";
 
 /**
@@ -31,11 +33,21 @@ export function invalidateDiscardedRoutes(input: Database.Database, output: Data
     `SELECT DISTINCT node_id FROM ${routes} WHERE ${unresolvedAnswerRoute}`,
   );
   const leads = input.prepare<
-    [string, string, number],
-    { source_id: string; source_revision: string }
+    [string, number],
+    { source_id: string; source_revision: string; claim_id: string; revision: number }
   >(
-    `SELECT source_id,source_revision FROM ${routes} WHERE ${unresolvedAnswerRoute}
-      AND node_id=? AND claim_id=? AND coalesce(result_revision,node_revision)<=?`,
+    `SELECT source_id,source_revision,claim_id,coalesce(result_revision,node_revision) revision
+      FROM ${routes} WHERE ${unresolvedAnswerRoute}
+      AND node_id=? AND coalesce(result_revision,node_revision)<=?`,
+  );
+  const replaced = output.prepare<[string, string, string, number], { changed: number | null }>(
+    `SELECT ${routedStatementReplacedSql("bound")} AS changed`,
+  );
+  // An absent claim needs an identity in the copied history. This offline
+  // check reads IDs even on a page too large for the live answer comparison.
+  const historicalClaim = output.prepare<[string, number, string]>(
+    `SELECT 1 FROM main.knowledge_revisions r CROSS JOIN json_each(r.claims_json) c
+      WHERE r.node_id=? AND r.revision=? AND c.type='object' AND json_extract(c.value,'$.id')=? LIMIT 1`,
   );
   const node = output.prepare<[string], { revision: number; updated_at: number }>(
     "SELECT revision,updated_at FROM main.knowledge_nodes WHERE id=?",
@@ -70,41 +82,49 @@ export function invalidateDiscardedRoutes(input: Database.Database, output: Data
     const page = node.get(id);
     if (!page) continue;
     const deps = getKnowledgeDependencies(output, id);
-    let changed = false;
-    for (const claim of readStoredKnowledgeClaims(output, id, deps)) {
-      const supports = deps.filter(
-        (d) =>
-          d.claimId === claim.id &&
-          d.relation === "supports" &&
-          (claim.supportLogic !== "any" || claim.witnessRefs.includes(d.ref)),
-      );
-      const safe = !legacy && answerRouteGuard(input)(claim, page.revision, supports);
-      let blocked = !legacy && !safe;
-      for (const lead of leads.iterate(id, claim.id, page.revision)) {
-        if (readKnowledgeSourceRevision(output, lead.source_id) !== lead.source_revision) continue;
-        const witnessed = supports.some(
+    const blocked = new Set<string>();
+    const claims = new Map(
+      readStoredKnowledgeClaims(output, id, deps).map((claim) => {
+        const supports = deps.filter(
           (d) =>
-            d.targetKind === "source" &&
-            d.targetId === lead.source_id &&
-            d.inputVersion === lead.source_revision,
+            d.claimId === claim.id &&
+            d.relation === "supports" &&
+            (claim.supportLogic !== "any" || claim.witnessRefs.includes(d.ref)),
         );
-        if (safe && !witnessed) continue;
-        if (!witnessed) blocked = true;
-        // Use the destination revision, never a copied ordinal, basis,
-        // verdict or reason. No route can manufacture a missing target.
-        if (!pending.run(page.revision, claim.id, lead.source_id, lead.source_revision, id).changes)
-          throw Error("A challenged claim is missing its discovery target");
-        // Preserve a currently witnessed check without restarting work.
-        // Removing that witness later must still revoke direct use.
-        if (witnessed) continue;
-        replay.run(lead.source_id, lead.source_revision, id);
-        renew.run(page.updated_at, lead.source_id, lead.source_revision, id);
-      }
-      if (blocked) {
-        invalidate.run(id, claim.id);
-        changed = true;
-      }
+        // Keep the aggregate guard's conservative result on overflow. Its
+        // verdict does not say which individual leads to retain or replay.
+        if (!legacy && !answerRouteGuard(input)(claim, page.revision, supports))
+          blocked.add(claim.id);
+        return [claim.id, { claim, supports }];
+      }),
+    );
+    for (const lead of leads.iterate(id, page.revision)) {
+      const { source_id: source, source_revision: version, claim_id: key, revision } = lead;
+      if (readKnowledgeSourceRevision(output, source) !== version) continue;
+      const current = claims.get(key);
+      // A rewrite can leave the same ID on a different statement or remove
+      // it entirely. Bind to the copied statement (the result of a deferral)
+      // so a later reversion reopens its check without challenging a sibling.
+      if (!current && !historicalClaim.get(id, revision, key)) continue;
+      if (!pending.run(revision, key, source, version, id).changes)
+        throw Error("A challenged claim is missing its discovery target");
+      // Unavailable sources and witnessed or replaced statements may return.
+      // Keep only the negative check, with no imported verdict or new work.
+      if (!current) continue;
+      const witnessed = current.supports.some(
+        (d) => d.targetKind === "source" && d.targetId === source && d.inputVersion === version,
+      );
+      if (witnessed || !isKnowledgeEvidenceReadable(output, source)) continue;
+      if (
+        current.claim.meaningRevision > revision &&
+        replaced.get(current.claim.text, key, id, revision)?.changed
+      )
+        continue;
+      blocked.add(key);
+      replay.run(source, version, id);
+      renew.run(page.updated_at, source, version, id);
     }
-    if (changed) review.run(id);
+    for (const key of blocked) invalidate.run(id, key);
+    if (blocked.size) review.run(id);
   }
 }

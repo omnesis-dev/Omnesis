@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { DialogueDocuments } from "./dialogue-documents.mjs";
@@ -62,6 +62,7 @@ export interface Round {
   ms?: number;
   usage?: Usage;
   outcome?: string;
+  citedAnswerHash?: string;
 }
 
 export function jsonReply(text: string): unknown {
@@ -277,7 +278,17 @@ export function dialogue(
         });
         previous = [...messages, response];
         done = !response.tool_calls;
-        round.outcome = response.tool_calls?.[0].function.name ?? "answer";
+        const call = response.tool_calls?.[0]?.function;
+        round.outcome = call?.name ?? "answer";
+        if (call?.name === "annotate_many") {
+          const args = z
+            .object({ finalAnswer: z.string().trim().min(1) })
+            .safeParse(JSON.parse(call.arguments));
+          if (args.success)
+            round.citedAnswerHash = createHash("sha256")
+              .update(JSON.stringify(args.data.finalAnswer))
+              .digest("hex");
+        }
         return {
           object: "chat.completion",
           id: randomUUID(),
@@ -336,6 +347,9 @@ export const puppet: RunModel = (_system, input) => {
         tool: "annotate_many",
         arguments: {
           annotations: [{ documentId: ref.documentId, quote: document.content.slice(0, 180) }],
+          ...(_system.includes('"finalAnswer"')
+            ? { finalAnswer: "Synthetic transport check." }
+            : {}),
         },
       };
       break;

@@ -1824,6 +1824,26 @@ export class AgentService {
 
     const fetchMany = base.find((tool) => tool.name === "fetch_many");
     if (fetchMany && this.offersRecall(caller)) {
+      // Only owner chat exposes the transport shortcut. The normal citation
+      // validator still owns every quotation and version check.
+      const citations = base.findIndex((t) => t.name === "annotate_many");
+      const recheck = this.recallSearch.originalsCurrent;
+      if (profile === "interactive" && originKind !== "watch_firing" && citations >= 0 && recheck) {
+        base[citations] = {
+          ...base[citations]!,
+          canFinishWithCitations: (turn, originals) =>
+            this.offersRecall(caller) &&
+            !this.voiceMutationBatches.has(sessionId) &&
+            !this.deepResearchActive.has(sessionId) &&
+            (!originals.length ||
+              recheck(
+                originals.map((row) => ({
+                  ...row,
+                  revision: this.citationReads.deliveredSourceRevision(turn, row.documentId),
+                })),
+              )),
+        };
+      }
       base.push(
         ...withLabTools(
           [

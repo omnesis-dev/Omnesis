@@ -499,6 +499,7 @@ const removeCueTables = `
   DROP TRIGGER knowledge_cues_delete;
   DROP TABLE knowledge_cue_pending;
   DROP TABLE knowledge_cues;
+  DROP TABLE knowledge_cue_owners;
   DROP TABLE knowledge_routing_hints;
 `;
 
@@ -508,6 +509,7 @@ const cueMigrations = [
   "2026-12-27-knowledge-answer-routes",
   "2026-12-28-knowledge-answer-witnesses",
   "2026-12-28-knowledge-answer-source-seeks",
+  "2026-12-28-knowledge-compact-cues",
 ];
 
 function removeCueMigrationStamps(except?: string) {
@@ -706,7 +708,85 @@ test.each(["current", "single-pair"])(
   },
 );
 
-test.each(["current", "pre-cue"])(
+test("each restored challenge follows its own statement and the visibility of its source", () => {
+  const before = source as unknown as Db;
+  source.exec(`
+    INSERT INTO sources(id,type,account_id,device_id,created_at,updated_at)
+      SELECT 'paused','invented','paused',device_id,1,1 FROM sources WHERE id='source-invented';
+    INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,source_created_at,source_updated_at,ingested_at,updated_at)
+      VALUES ('earlier','invented','source-invented','earlier','Route','No red sign or arrow','red','2026-01-01','2026-01-01','2026-01-01','2026-01-01'),
+             ('later','invented','source-invented','later','Route','No blue sign','blue','2026-01-02','2026-01-02','2026-01-02','2026-01-02'),
+             ('hours','invented','paused','hours','Route','Closed in the morning','hours','2026-01-03','2026-01-03','2026-01-03','2026-01-03');
+  `);
+  const save = (db: Db, expectedRevision: number, original: boolean) => {
+    saveKnowledgeNode(
+      db,
+      {
+        id: "trail",
+        kind: "wiki",
+        title: "Trail markers",
+        markdown: [
+          `<claim id="colour" refs="source:doc-invented">${original ? "Red" : "Blue"} sign.</claim>`,
+          '<claim id="access" refs="source:doc-invented">Open in the morning.</claim>',
+          original
+            ? '<claim id="arrow" refs="source:doc-invented">An arrow points east.</claim>'
+            : "",
+        ].join("\n"),
+        expectedRevision,
+        inputVersions: { "source:doc-invented": "fixture" },
+      },
+      100 + expectedRevision,
+    );
+    db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=?").run(
+      CONTEXTUAL_VERIFIER,
+    );
+  };
+  const refs = (db: Db) =>
+    readQualifiedKnowledgeSupport(db, "trail").verifiedSupport.map((v) => v.ref);
+  save(before, 0, true);
+  save(before, 1, true);
+  save(before, 2, false);
+  source.exec(`
+    -- Valid history above the answer guard's statement comparison limit.
+    UPDATE knowledge_revisions SET claims_json=claims_json||printf('%300000s','')
+      WHERE node_id='trail' AND revision=1;
+    INSERT INTO knowledge_discovery_targets VALUES
+      ('earlier','red','trail',10),('later','blue','trail',20),('hours','hours','trail',30);
+    INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason)
+      VALUES ('earlier','red','trail',2,'colour','subject_update'),
+             ('earlier','red','trail',1,'arrow','subject_update'),
+             ('later','blue','trail',3,'colour','subject_update'),
+             ('hours','hours','trail',1,'access','subject_update');
+    INSERT INTO removed_sources(id,removed_at) VALUES('paused',100);
+    DELETE FROM knowledge_changes;
+  `);
+  expect(refs(before)).toEqual(["wiki:trail#claim:access"]);
+  reconcileFixture(closeFixtureInputs());
+  const restored = result();
+  try {
+    const after = restored as unknown as Db;
+    expect(refs(after)).toEqual(["wiki:trail#claim:access"]);
+    expect(
+      restored.prepare("SELECT entity_id FROM knowledge_changes WHERE kind='source_changed'").all(),
+    ).toEqual([{ entity_id: "later" }]);
+    restored.exec("DELETE FROM removed_sources WHERE id='paused'");
+    expect(refs(after)).toEqual([]);
+    // Resolve the active challenge to blue. The older correction must only
+    // affect red, even though both descriptions have the same claim ID.
+    restored.exec(
+      "UPDATE knowledge_routing_hints SET disposition='preserve',basis='earlier_state' WHERE source_id='later'",
+    );
+    save(after, 3, false);
+    expect(refs(after)).toEqual(["wiki:trail#claim:colour"]);
+    // Restoring both older statements also restores both challenges.
+    save(after, 4, true);
+    expect(refs(after)).toEqual([]);
+  } finally {
+    restored.close();
+  }
+});
+
+test.each(["current", "text-cues", "pre-cue"])(
   "rebuilds wiki lookup from %s restored claims without importing routing hints or pending tickets",
   (schema) => {
     const input = source as unknown as Db;
@@ -726,13 +806,23 @@ test.each(["current", "pre-cue"])(
     upsertDocuments(input, [buildKnowledgeDocumentInput(node)]);
     source.exec(`
     UPDATE knowledge_cue_pending SET ticket=9000;
-    INSERT INTO knowledge_cues VALUES('foreign-hash','archive');
+    INSERT INTO knowledge_cue_owners VALUES(777,'archive');
+    INSERT INTO knowledge_cues VALUES(zeroblob(12),777);
     INSERT INTO knowledge_discovery_targets VALUES('doc-invented','fixture','archive',100);
     INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES('doc-invented','fixture','archive',1,'contents','foreign-hint');
   `);
     if (schema === "pre-cue") {
       source.exec(removeCueTables);
       removeCueMigrationStamps();
+    } else if (schema === "text-cues") {
+      source.exec(`
+        DROP TRIGGER knowledge_cues_delete;
+        DROP TABLE knowledge_cues;
+        DROP TABLE knowledge_cue_owners;
+        CREATE TABLE knowledge_cues(term TEXT NOT NULL,node_id TEXT NOT NULL REFERENCES knowledge_nodes(id) ON DELETE CASCADE,PRIMARY KEY(term,node_id)) WITHOUT ROWID;
+        INSERT INTO knowledge_cues VALUES('foreign-hash','archive');
+        DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-compact-cues';
+      `);
     }
     const options = closeFixtureInputs();
     expect(inspectRestoredMainDatabase(options)).toMatchObject({ documents: 2 });
@@ -741,6 +831,7 @@ test.each(["current", "pre-cue"])(
     try {
       expect(db.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
       expect(db.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
+      expect(db.prepare("SELECT * FROM knowledge_cue_owners").all()).toEqual([]);
       expect(db.prepare("SELECT node_id FROM knowledge_discovery_targets").all()).toEqual([
         { node_id: "archive" },
       ]);
@@ -760,22 +851,29 @@ test.each(["current", "pre-cue"])(
   },
 );
 
-test.each(["partial", "marked complete", ...cueMigrations])(
-  "refuses a damaged cue schema (%s)",
-  (condition) => {
-    if (condition === "partial") {
-      source.exec("DROP TABLE knowledge_routing_hints");
-      removeCueMigrationStamps();
-    } else {
-      source.exec(removeCueTables);
-      if (condition !== "marked complete") removeCueMigrationStamps(condition);
-    }
-    const options = closeFixtureInputs();
-    expect(() => inspectRestoredMainDatabase(options)).toThrow("schema is incomplete");
-    expect(() => reconcileRestoredMainDatabase(options)).toThrow("could not be reconciled");
-    expect(existsSync(options.destinationPath)).toBe(false);
-  },
-);
+test.each([
+  "partial",
+  "missing owners",
+  "unstamped missing owners",
+  "marked complete",
+  ...cueMigrations,
+])("refuses a damaged cue schema (%s)", (condition) => {
+  if (condition === "partial") {
+    source.exec("DROP TABLE knowledge_routing_hints");
+    removeCueMigrationStamps();
+  } else if (condition.endsWith("missing owners")) {
+    source.exec("DROP TABLE knowledge_cue_owners");
+    if (condition.startsWith("unstamped"))
+      source.exec("DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-compact-cues'");
+  } else {
+    source.exec(removeCueTables);
+    if (condition !== "marked complete") removeCueMigrationStamps(condition);
+  }
+  const options = closeFixtureInputs();
+  expect(() => inspectRestoredMainDatabase(options)).toThrow("schema is incomplete");
+  expect(() => reconcileRestoredMainDatabase(options)).toThrow("could not be reconciled");
+  expect(existsSync(options.destinationPath)).toBe(false);
+});
 
 test("real source-owned conversation seals and temporal epochs are rebuilt with fresh local authority", () => {
   const record: ConversationRecord = {

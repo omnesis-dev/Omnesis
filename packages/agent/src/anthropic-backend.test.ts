@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { searchModelContextResult } from "./test-fixtures/search-model-context.js";
 import {
@@ -401,6 +401,78 @@ function redactedThinkingThenToolUseStream(
 }
 
 describe("AnthropicBackend", () => {
+  it.each([1, 2])(
+    "rejects a truncated citation continuation missing %i terminal events",
+    async (missing) => {
+      const citation = { documentId: "d", quote: "opening at dawn" };
+      const { client } = stubClient([
+        toolUseStream("search", {}),
+        toolUseStream("annotate_many", {
+          annotations: [citation],
+          finalAnswer: "Unsent answer.",
+        }).slice(0, -missing),
+      ]);
+      const hit: ToolResult = { kind: "search.results", query: "day", durationMs: 1, results: [] };
+      const tool: ToolHandle = {
+        ...fakeToolHandle("annotate_many", () => hit),
+        canFinishWithCitations: () => true,
+      };
+      const invoke = vi.spyOn(tool, "invoke");
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+      const events: AgentEvent[] = [];
+      for await (const e of backend.runTurn(
+        baseInput({
+          tools: [fakeToolHandle("search", () => hit), tool],
+          caller: { kind: "operator" },
+        }),
+      ))
+        events.push(e);
+      expect(invoke).not.toHaveBeenCalled();
+      expect(events.at(-1)).toMatchObject({
+        type: "agent.message.end",
+        payload: { stopReason: "error" },
+      });
+      expect(JSON.stringify(events)).not.toContain("Unsent answer.");
+    },
+  );
+  it("can deliver a single verified batch and its answer without a second provider call", async () => {
+    const citation = { documentId: "d", quote: "opens at dawn" };
+    const { client, calls } = stubClient([
+      toolUseStream("annotate_many", { annotations: [citation], finalAnswer: "At dawn." }),
+    ]);
+    const tool: ToolHandle = {
+      ...fakeToolHandle("annotate_many", (args) => {
+        expect(args).toEqual({ annotations: [citation] });
+        return {
+          kind: "annotate.batch",
+          items: [
+            {
+              kind: "annotate.recorded",
+              ...citation,
+              ref: { documentId: "d", sourceId: "files:a", sourceType: "files" },
+            },
+          ],
+        };
+      }),
+      canFinishWithCitations: () => true,
+    };
+    const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+    const events: AgentEvent[] = [];
+    for await (const e of backend.runTurn(
+      baseInput({ tools: [tool], caller: { kind: "operator" } }),
+    ))
+      events.push(e);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.tools?.[0]).toMatchObject({
+      input_schema: { properties: { finalAnswer: { type: "string" } } },
+    });
+    expect(events.slice(-3)).toMatchObject([
+      { type: "agent.tool.result" },
+      { type: "agent.text.delta", payload: { delta: "At dawn." } },
+      { type: "agent.message.end", payload: { stopReason: "end_turn" } },
+    ]);
+    expect(JSON.stringify(events.slice(0, -2))).not.toContain("At dawn.");
+  });
   it("drops hostile provider metadata from the log line instead of truncating it", () => {
     const metadata = anthropicErrorMetadata({
       status: 400,
