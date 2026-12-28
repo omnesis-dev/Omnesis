@@ -7,12 +7,10 @@ import { joinedKnowledgeSourceRevisionSql, knowledgeSourceRevisionSql } from "./
 import type Database from "better-sqlite3";
 
 export const LINK_WINDOW = 12;
-const replyReads = new WeakMap<
-  Database.Database,
-  Database.Statement<[string, number], { target_doc_id: string | null }>
->();
+type ReplyRead = Database.Statement<[string, number], { target_doc_id: string | null }>;
+const replyReads = new WeakMap<Database.Database, ReplyRead>();
 
-export function replyRead(db: Database.Database) {
+export function replyRead(db: Database.Database): ReplyRead | undefined {
   const cached = replyReads.get(db);
   if (cached) return cached;
   // Some replay stores have no graph. Never fall back to scanning a table.
@@ -46,7 +44,7 @@ export function replyTicket(db: Database.Database, id: string): string | null {
 
 type Reference = { node_id: string; claim_id: string };
 
-export function replySupports(db: Database.Database) {
+export function replySupports(db: Database.Database): Database.Statement<[string], Reference> {
   return db.prepare<[string], Reference>(`SELECT node_id,claim_id FROM knowledge_dependencies
     INDEXED BY knowledge_source_support
     WHERE target_kind='source' AND target_id=? AND relation='supports' LIMIT 24`);
@@ -54,7 +52,7 @@ export function replySupports(db: Database.Database) {
 
 /** A question uses the exact original as context, never as proof of its
  * answer. Bound these additional reads before filtering for questions. */
-export function replyQuestions(db: Database.Database) {
+export function replyQuestions(db: Database.Database): Database.Statement<[string], Reference> {
   return db.prepare<[string], Reference>(`
     SELECT k.node_id,k.claim_id FROM (
       SELECT node_id,claim_id,target_id,relation,input_version_json FROM knowledge_dependencies

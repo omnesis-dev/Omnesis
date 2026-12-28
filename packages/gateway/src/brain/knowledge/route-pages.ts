@@ -52,7 +52,8 @@ function sparseTargets(db: Database.Database, nodeId: string, count: number) {
       "SELECT source_id FROM knowledge_discovery_targets WHERE node_id=? LIMIT ?",
     )
     .all(nodeId, ROUTE_PAGE_SIZE + 1);
-  if (rows.length <= ROUTE_PAGE_SIZE) return new Set(rows.map((row) => "source:" + row.source_id));
+  if (rows.length > ROUTE_PAGE_SIZE) return;
+  return new Set(rows.map((row) => "source:" + row.source_id));
 }
 
 /** The source list is already durable and immutable under this fingerprint.
