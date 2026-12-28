@@ -266,6 +266,7 @@ it.each([false, true])(
     expect(args.annotations).toEqual([annotation]);
     if (offered) {
       expect(system).toContain("arguments.finalAnswer");
+      expect(system).toContain("For a wiki citation omit that field");
       expect(branch.properties.arguments.properties.finalAnswer).toBeDefined();
       expect(args.finalAnswer).toBe("Synthetic transport check.");
       expect(session.rounds[1].citedAnswerHash).toBe(digest(args.finalAnswer));

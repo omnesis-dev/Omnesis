@@ -50,6 +50,7 @@ const contract = () =>
       "candidate",
       "opening",
     ].map((n) => "arrival-" + n + ".mts"),
+    "annotation-errors.mts",
     "replay.mts",
     "story.mts",
     "../../../package-lock.json",

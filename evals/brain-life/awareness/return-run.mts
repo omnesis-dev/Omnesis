@@ -12,7 +12,7 @@ import { exchange, digest, limit, type Driver } from "./return-gateway.mjs";
 import { openingState, type OpeningState } from "./return-score.mjs";
 import { trials } from "./return-story.mjs";
 
-const version = "return-v3";
+const version = "return-v4";
 export function command(argv: string[], env: NodeJS.ProcessEnv) {
   const [stage, root, guard, count = "2"] = argv;
   if (!root || !isAbsolute(root) || env.CI || env.VITEST || env.NODE_ENV === "test")
@@ -41,6 +41,7 @@ function fingerprint() {
     "../qualification-custody.mts",
     "../luna.mts",
     "../../watch/codex.ts",
+    "annotation-errors.mts",
     "arrival-candidate.mts",
     "../../../package-lock.json",
   ];

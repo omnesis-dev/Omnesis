@@ -103,6 +103,7 @@ import {
 import {
   AgentSession,
   CitationReads,
+  ownerRecallCitations,
   buildBuiltinTools,
   CITATION_TOOL_NAMES,
   selectDocumentCitationTools,
@@ -1924,6 +1925,7 @@ export class AgentService {
       if (profile === "interactive" && originKind !== "watch_firing" && citations >= 0 && recheck) {
         base[citations] = {
           ...base[citations]!,
+          ...ownerRecallCitations(),
           canFinishWithCitations: (turn, originals) =>
             this.offersRecall(caller) &&
             !this.voiceMutationBatches.has(sessionId) &&

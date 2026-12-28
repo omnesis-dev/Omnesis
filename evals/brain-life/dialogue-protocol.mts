@@ -379,7 +379,7 @@ export function dialogue(
           (MAX_ROUNDS - rounds.length) +
           " responses remain including this one. The last must be a reply.",
         citedReplyOffered
-          ? "Finish a sourced reply in one annotate_many call with all exact quotes and arguments.finalAnswer containing your complete reply. This counts as a final reply when every citation succeeds. If a draft is rejected, follow the tool result. Use next.answer for replies requiring no citations or with citations already recorded."
+          ? "When all citations are exact quotes from original bodies read this turn, you may send the reply as arguments.finalAnswer in one annotate_many call. For a wiki citation omit that field. If a draft is rejected follow the tool result. Use next.answer for replies requiring no citations or with citations already recorded."
           : "Finish with next.answer. Record any required citations with annotate_many before that reply.",
         JSON.stringify(tools),
       ].join("\n");

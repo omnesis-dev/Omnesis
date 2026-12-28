@@ -5,7 +5,7 @@ import { expect, it } from "vitest";
 import { buildBuiltinTools } from "./registry.js";
 import { CitationReads } from "./citation-reads.js";
 import { createFetchManyTool } from "./fetch-many.js";
-import { createAnnotateManyTool } from "./annotate-many.js";
+import { createAnnotateManyTool, ownerRecallCitations } from "./annotate-many.js";
 import type { ToolContext } from "../backend.js";
 import type { DocumentPort } from "./types.js";
 
@@ -48,6 +48,34 @@ function fixture(
     },
   };
 }
+it("describes current opened originals only to the owner while preserving the batch validator", () => {
+  const ordinary = fixture().cite;
+  const owner = ownerRecallCitations();
+  expect(ordinary.description).not.toContain("OPEN");
+  expect(ordinary.description).toContain("explicitly fetched");
+  expect(owner.description).toContain("OPEN");
+  expect(owner.description).toContain("Open originals");
+  expect(owner.description).toContain("unopened");
+  expect(owner.description).not.toContain("explicitly fetched");
+  const id = owner.schema.shape.annotations.element.shape.documentId.description;
+  expect(id).toContain("knowledge_recall");
+  expect(id).toContain("cite_record");
+  const item = { documentId: "fixture", quote: "Prism assembly" };
+  for (const annotations of [
+    [],
+    [item],
+    Array(16).fill(item),
+    Array(17).fill(item),
+    [{ documentId: "" }],
+    [{ ...item, quote: "" }],
+    [{ ...item, note: "Detail" }],
+  ]) {
+    expect(owner.schema.safeParse({ annotations }).success).toBe(
+      ordinary.schema.safeParse({ annotations }).success,
+    );
+  }
+});
+
 async function cite(
   f: ReturnType<typeof fixture>,
   documentId: string,

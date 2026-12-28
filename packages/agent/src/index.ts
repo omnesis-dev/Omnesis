@@ -359,6 +359,7 @@ export type {
   EntityContextSeed,
   EntityContextSeedKind,
 } from "./tools/types.js";
+export { ownerRecallCitations } from "./tools/annotate-many.js";
 export { CitationReads } from "./tools/citation-reads.js";
 
 export { invokeToolHandle } from "./invoke-tool.js";

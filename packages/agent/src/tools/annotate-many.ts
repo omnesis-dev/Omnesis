@@ -17,11 +17,10 @@ import type { ToolResult } from "@omnesis/core";
 
 import type { ToolContext, ToolHandle } from "../backend.js";
 
-export function createAnnotateManyTool(deps: AnnotateToolDeps): ToolHandle {
-  const singular = createAnnotateTool(deps);
-  const schema = z.object({
+function batchSchema(item = annotateArgsSchema) {
+  return z.object({
     annotations: z
-      .array(annotateArgsSchema)
+      .array(item)
       .min(1)
       .max(BATCH_MAX_ITEMS)
       .describe(
@@ -31,6 +30,25 @@ export function createAnnotateManyTool(deps: AnnotateToolDeps): ToolHandle {
           "optional quote/quoteAuthor/note).",
       ),
   });
+}
+
+// The gateway opts into these descriptions only on turns that can receive
+// opened originals. The existing handler, read ledger and validator remain
+// authoritative, including the per-item version check on every citation.
+export function ownerRecallCitations() {
+  const documentId = annotateArgsSchema.shape.documentId.describe(
+    "Canonical documentId of this passage from a current read (including knowledge_recall), Open originals or the source link on its OPEN row. Strip source: only. Use cite_record for an addressable SQL row.",
+  );
+  return {
+    schema: batchSchema(annotateArgsSchema.extend({ documentId })),
+    description:
+      "Record all supporting citations in one batch for the Timeline. Open originals and OPEN bodies in Brain highlights already count as reads this turn. Copy a continuous quote from each body with its own ID. Fetch unopened leads first. Cite a read wiki for what its answerPolicy permits. Retry only failed items. Acceptance confirms a read, not the meaning of the quote.",
+  };
+}
+
+export function createAnnotateManyTool(deps: AnnotateToolDeps): ToolHandle {
+  const singular = createAnnotateTool(deps);
+  const schema = batchSchema();
   return {
     name: "annotate_many",
     description:

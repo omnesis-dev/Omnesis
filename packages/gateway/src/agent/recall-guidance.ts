@@ -43,7 +43,7 @@ export function ownerRetrievalRoutes(surface: {
     );
   if (surface.citations)
     routes.push(
-      "- Even a one-word factual reply needs support. For each necessary link copy a short continuous quote including the decisive condition. Use original bodies you read or a fetched wiki for exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit other hits. Repair rejected quotes from the body. When offered, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
+      "- Even a one-word factual reply needs support. Match each requested part to its own source. Copy a short continuous quote with subject and value, including the decisive condition. Answer in the order requested, even if the records arrived in a different order. Use original bodies you read or a fetched wiki for exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit other hits. An unrelated record cannot support absence. Repair only rejected quotes from the body. When offered, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
       "- For an individual dated SQL row pass its non-null rowIdentities[i] reference and the observed snapshot to cite_record. Never substitute a SQL value for a document id. Aggregates, joins and timeless rows have no citable event.",
     );
   return routes.join("\n");

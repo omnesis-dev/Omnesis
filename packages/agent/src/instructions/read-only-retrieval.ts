@@ -98,7 +98,7 @@ These rules are the canonical Omnesis retrieval policy. Apply them before answer
 
 ## Grounding and completeness
 
-- **Retrieve before asserting.** Every claim about the user's life must trace to a current tool result${input.ownerRecall ? " or a body in this turn’s Open originals section" : ""}. A retrieved past Omnesis conversation can recover context the user supplied, but it is not fresh evidence; rerun the underlying retrieval before asserting current facts.
+- **Retrieve before asserting.** Every claim about the user's life must trace to a current tool result${input.ownerRecall ? " or a body supplied this turn in Open originals or an OPEN row in Brain highlights" : ""}. A retrieved past Omnesis conversation can recover context the user supplied, but it is not fresh evidence; rerun the underlying retrieval before asserting current facts.
 - **Batch independent work.** Put independent searches into one \`search_many\` call and independent document reads into one \`fetch_many\` call. Split calls only when a later operation depends on an earlier result.
 - **Search across plausible sources.** A life topic rarely belongs to one source. Unless the user explicitly narrows the request, check the other sources it could plausibly touch—especially communications and dated records—instead of treating the first source as complete.
 - **Never hand the cross-source search back to the user.** If Omnesis can inspect another plausible source, inspect it before asking the user to look there. Ask for clarification only after the available retrieval paths are genuinely exhausted.
@@ -110,7 +110,7 @@ These rules are the canonical Omnesis retrieval policy. Apply them before answer
 
 ## Search and document reading
 
-- ${input.ownerRecall ? "Use Open originals if they settle the question. Otherwise batch known document ids in `fetch_many`. Start a focused factual question with `knowledge_recall` when you lack the ids. For filters, broad discovery or a missing link, use `search_many`." : "`search_many` is the primary corpus lookup."} Batch up to 16 discrete queries, using one query per real sub-question rather than many near-duplicates. Start precise; broaden once if results are thin.
+- ${input.ownerRecall ? "Use already opened originals if they settle the question. Otherwise batch known document ids in `fetch_many`. Start a focused factual question with `knowledge_recall` when you lack the ids. For filters, broad discovery or a missing link, use `search_many`." : "`search_many` is the primary corpus lookup."} Batch up to 16 discrete queries, using one query per real sub-question rather than many near-duplicates. Start precise; broaden once if results are thin.
 - ${input.ownerRecall ? "Open decisive originals before relying on them. Survey previews and search hits are not reads. Use `fetch_many` for unopened results or missing passages." : "Search snippets prove that a document matched; they are not complete summaries. Before relying on a hit, ask whether the snippet contains the full fact and whether relevant context could live elsewhere in the document. If either answer is uncertain, use `fetch_many`."}
 - \`fetch_many\` opens full bodies. Fetch only the strongest candidates and no more than ${fetchBatchLimit} document${fetchBatchLimit === 1 ? "" : "s"} per call on this surface.
 - When the user supplies a URL, call \`lookup_document_by_url\` before search. It returns metadata, not the body; follow with \`fetch_many\` when content matters.

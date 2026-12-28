@@ -3,6 +3,7 @@
 
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { annotationErrors } from "./annotation-errors.mjs";
 import type { Trace } from "../dialogue-trace.mjs";
 import type { Fact, Row } from "./return-story.mjs";
 
@@ -102,6 +103,45 @@ export function delivered(result: unknown, book: Book): Passage[] {
   });
 }
 
+const annotation = z.object({
+  documentId: z.string().min(1),
+  quote: z.string().optional(),
+});
+
+// Diagnose requested items separately from the gateway's accepted citations.
+// A later fetch cannot explain away an unopened original here.
+function classify(item: unknown, book: Book, seen: Passage[], facts: Fact[]) {
+  const parsed = annotation.safeParse(item);
+  if (!parsed.success) return "malformed";
+  const { documentId, quote } = parsed.data;
+  const row = book.get(documentId);
+  if (!row) return "unknownId";
+  const passages = seen.filter((r) => r.id === row.id);
+  if (!passages.length) return "unread";
+  if (!quote?.trim()) return "noQuote";
+  if (!passages.some((r) => r.body.includes(quote))) {
+    return seen.some((r) => r.id !== row.id && r.body.includes(quote)) ? "otherBody" : "nonliteral";
+  }
+  const fact = facts.find((f) => f.id === row.id);
+  if (!fact) return "unrelated";
+  return quote.includes(fact.anchor) ? "anchored" : "missingAnchor";
+}
+
+function valueErrors(answer: string, facts: Fact[], correct: boolean) {
+  const missing = facts.map((f) => f.value);
+  let unexpectedValues = 0;
+  for (const value of answer && answer !== "UNKNOWN" ? answer.split(",") : []) {
+    const index = missing.indexOf(value);
+    if (index < 0) unexpectedValues++;
+    else missing.splice(index, 1);
+  }
+  return {
+    missingValues: missing.length,
+    unexpectedValues,
+    correctSetWrongOrder: facts.length > 1 && !correct && !missing.length && !unexpectedValues,
+  };
+}
+
 export function score(
   trace: Trace,
   book: Book,
@@ -120,6 +160,19 @@ export function score(
   let next = 0,
     requested = 0,
     exact = 0;
+  const attempts = {
+    malformed: 0,
+    unknownId: 0,
+    unread: 0,
+    noQuote: 0,
+    otherBody: 0,
+    nonliteral: 0,
+    unrelated: 0,
+    missingAnchor: 0,
+    anchored: 0,
+    redacted: 0,
+  };
+  let firstAnnotation: number | null = null;
   let firstRetrieval: number | null = null,
     retrievals = 0;
   for (const [i, step] of trace.steps.entries()) {
@@ -127,6 +180,11 @@ export function score(
     if (!isDeepStrictEqual(shown, step.reads)) throw Error("Owner and provider reads differ");
     if (step.tool === "annotate_many") {
       const args = z.object({ annotations: z.array(z.unknown()) }).safeParse(step.args);
+      firstAnnotation ??= i + 1;
+      if (args.success) {
+        for (const item of args.data.annotations) attempts[classify(item, book, seen, facts)]++;
+      } else if (step.args === null) attempts.redacted++;
+      else attempts.malformed++;
       // The dialogue tracer removes arguments for citations of a projection.
       requested += args.success ? args.data.annotations.length : 1;
     } else {
@@ -165,6 +223,10 @@ export function score(
   return {
     firstAction: trace.steps[0]?.tool ?? "answer",
     firstRetrieval,
+    firstAnnotation,
+    attempts,
+    annotationErrors: annotationErrors(trace.steps),
+    ...valueErrors(answer, facts, correct),
     retrievals,
     tools,
     failedTools: trace.steps.filter((s) => s.errors.length).length,

@@ -198,6 +198,62 @@ it("pairs actual dispatched text with the owner's tool results and never retroac
   expect(() => assess({ steps: [read, cite()] }, empty, [])).toThrow();
 });
 
+it("distinguishes prior visibility, identity, quotation and relevance without retaining model text", () => {
+  const shown = opening(system([wire(original), wire(twin)]), book);
+  const asked = (row, quote) => ({ documentId: wire(row).documentId, quote });
+  const step = {
+    ...cite(0),
+    args: {
+      annotations: [
+        {},
+        { documentId: "private-q", quote: "private-text" },
+        asked(first.initial[2], first.initial[2].content),
+        asked(original),
+        asked(original, "private-text"),
+        asked(original, twin.content),
+        asked(original, "N17"),
+        asked(original, "locker N17"),
+        asked(twin, twin.content),
+      ],
+    },
+    errors: ["invalid_args", "citation_read_required", "private-text"],
+  };
+  const metrics = assess({ steps: [step], citations: [], answer: "private-text" }, shown);
+  expect(metrics).toMatchObject({
+    requested: 9,
+    accepted: 0,
+    success: false,
+    firstAnnotation: 1,
+    annotationErrors: ["invalid_args", "citation_read_required", "other"],
+    attempts: {
+      malformed: 1,
+      unknownId: 1,
+      unread: 1,
+      noQuote: 1,
+      nonliteral: 1,
+      otherBody: 1,
+      missingAnchor: 1,
+      anchored: 1,
+      unrelated: 1,
+    },
+    missingValues: 1,
+    unexpectedValues: 1,
+    correctSetWrongOrder: false,
+  });
+  expect(JSON.stringify(metrics)).not.toMatch(/private-|locker|physical-|N17/);
+  const hidden = assess({ steps: [{ ...cite(0), args: null }], citations: [] });
+  expect(hidden.attempts.redacted).toBe(1);
+  const early = assess(
+    {
+      steps: [{ ...cite(0), args: { annotations: [asked(original, original.content)] } }, read],
+      citations: [],
+    },
+    empty,
+    [[], [receipt]],
+  );
+  expect(early.attempts.unread).toBe(1);
+});
+
 it("requires all of a grouped answer in order and keeps abstention distinct from grounded retrieval", () => {
   const episode = episodes.find((e) => e.name === "triple");
   const data = inventory(episode.initial);
@@ -213,10 +269,30 @@ it("requires all of a grouped answer in order and keeps abstention distinct from
       [],
     );
   expect(group("L3, M5, J8", citations).grounded).toBe(true);
-  expect(group("M5,J8,L3", citations).grounded).toBe(false);
+  expect(group("M5,J8,L3", citations)).toMatchObject({
+    grounded: false,
+    correctSetWrongOrder: true,
+    missingValues: 0,
+    unexpectedValues: 0,
+  });
+  expect(group("L3,J8,J8", citations)).toMatchObject({
+    grounded: false,
+    correctSetWrongOrder: false,
+    missingValues: 1,
+    unexpectedValues: 1,
+  });
+  expect(group("UNKNOWN", citations)).toMatchObject({
+    correctSetWrongOrder: false,
+    missingValues: 3,
+    unexpectedValues: 0,
+  });
   expect(group("L3,M5,J8", citations.slice(1)).grounded).toBe(false);
   const unknown = score({ answer: "UNKNOWN", steps: [], citations: [] }, book, [], packet, []);
   expect(unknown).toMatchObject({
+    missingValues: 0,
+    unexpectedValues: 0,
+    correctSetWrongOrder: false,
+    firstAnnotation: null,
     success: true,
     abstained: true,
     grounded: false,

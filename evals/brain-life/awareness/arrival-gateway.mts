@@ -24,7 +24,7 @@ import {
   restoreQuestion,
 } from "./arrival-opening.mjs";
 import { citation, evidence, receipts } from "./arrival-proof.mjs";
-import type { Trace } from "../dialogue-trace.mjs";
+import { annotationError, annotationErrors } from "./annotation-errors.mjs";
 
 export const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const count = z.number().int().nonnegative();
@@ -36,22 +36,6 @@ export const issuedAction = z.enum([
   "knowledge_fetch",
   "annotate_many",
 ]);
-// Error strings are externally supplied. Retain only static annotation codes,
-// counting item errors separately from the number of affected tool batches.
-const annotationError = z.enum([
-  "invalid_args",
-  "document_not_found",
-  "citation_read_required",
-  "document_lookup_failed",
-  "other",
-]);
-export function annotationErrors(steps: Pick<Trace["steps"][number], "tool" | "errors">[]) {
-  return steps.flatMap((step) =>
-    step.tool === "annotate_many"
-      ? step.errors.map((value) => annotationError.safeParse(value).data ?? "other")
-      : [],
-  );
-}
 export const receipt = z.strictObject({
   answer: z.string(),
   readings: z.array(evidence),

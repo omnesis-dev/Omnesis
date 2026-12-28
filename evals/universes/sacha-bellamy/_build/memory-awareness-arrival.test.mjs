@@ -25,11 +25,11 @@ import {
   verifyRehearsal,
 } from "../../../brain-life/awareness/arrival-ledger.mts";
 import {
-  annotationErrors,
   materialize,
   observeOpening,
   script,
 } from "../../../brain-life/awareness/arrival-gateway.mts";
+import { annotationErrors } from "../../../brain-life/awareness/annotation-errors.mts";
 import { assess, report } from "../../../brain-life/awareness/arrival-score.mts";
 import { receipts } from "../../../brain-life/awareness/arrival-proof.mts";
 

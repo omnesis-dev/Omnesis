@@ -65,6 +65,9 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(text).not.toContain("primary retrieval.");
     expect(text).toContain("including the decisive condition");
     expect(text).toContain("rows ending in OPEN");
+    expect(text).toContain("an OPEN row in Brain highlights");
+    expect(text).toContain("the order requested");
+    expect(text).toContain("subject and value");
     expect(text).toContain("Other highlight rows are leads only");
     expect(text).toContain("Cite that wiki with its own documentId");
     expect(wikiOnly).toContain("If any citation is a wiki, omit finalAnswer");
@@ -84,6 +87,7 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     ]) {
       const prompt = buildSystemPrompt({ ...owner, ...partial });
       expect(prompt).not.toContain("knowledge_recall");
+      expect(prompt).not.toContain("an OPEN row in Brain highlights");
       expect(prompt).toContain("primary corpus lookup");
       expect(prompt).not.toContain("survey=true");
       expect(prompt).not.toContain("includeLeads");
