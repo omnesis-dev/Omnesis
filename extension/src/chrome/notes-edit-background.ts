@@ -5,12 +5,16 @@ import { NotesEditService, NOTES_EDIT_STATE_KEY, NOTES_PAGE_KEY } from "./notes-
 import { NOTES_EDIT_TOKEN_KEY } from "./notes-edit-credential.js";
 import { FIND_TOKEN_KEY } from "./find-credential.js";
 import { loadConfig } from "./storage.js";
+import type { GatewayRoute } from "./gateway-route.js";
 
-export function installNotesEditBackground(ensureRead: () => Promise<unknown>) {
+export function installNotesEditBackground(
+  ensureRead: () => Promise<unknown>,
+  gatewayFetch: GatewayRoute["fetch"],
+) {
   const service = new NotesEditService({
     config: loadConfig,
     ensureRead,
-    fetch: (input, init) => fetch(input, init),
+    fetch: gatewayFetch,
     read: async () => {
       const stored = await chrome.storage.local.get([NOTES_EDIT_STATE_KEY, NOTES_EDIT_TOKEN_KEY]);
       const state = stored[NOTES_EDIT_STATE_KEY] as { pairing?: string } | null;

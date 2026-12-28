@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { GATEWAY_ADDRESSES_QUERY } from "@omnesis/provider-web/capture-policy";
 import { WEB_SOURCE_ID } from "../../web-dataset.js";
 import { BadRequestError } from "../errors.js";
 import { enforceWriteScopeForSourceType, scope } from "../scope.js";
@@ -28,9 +29,13 @@ import type { RouteApp } from "./types.js";
  * second round trip.
  */
 export function mountWebCapturePolicyRoutes(app: RouteApp, policy: WebCapturePolicyService): void {
-  app.get("/web-capture-policy", scope.writeAny(), (c) => {
+  app.get("/web-capture-policy", scope.writeAny(), async (c) => {
     enforceWriteScopeForSourceType(c.get("auth").scopes, WEB_SOURCE_ID);
-    return c.json(policy.read());
+    return c.json(
+      c.req.query(GATEWAY_ADDRESSES_QUERY) === "1"
+        ? await policy.readWithAddresses()
+        : policy.read(),
+    );
   });
 
   app.post(

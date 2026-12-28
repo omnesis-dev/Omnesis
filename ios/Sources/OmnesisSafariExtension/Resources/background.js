@@ -13,6 +13,7 @@
   }
 
   // ../packages/providers/web/src/capture-policy.ts
+  var GATEWAY_ADDRESSES_QUERY = "addresses";
   function screenshotsEnabled(policy) {
     return policy.screenshots?.enabled === true && policy.screenshots.available !== false;
   }
@@ -300,7 +301,9 @@
       return { allowed: false, reason: "invalid-url" };
     }
     const host = comparableHost(parsed.hostname);
-    if (hostIsOwned(host, [context.gatewayHost])) return { allowed: false, reason: "gateway-host" };
+    if (hostIsOwned(host, [context.gatewayHost]) || context.otherGatewayHosts?.includes(host)) {
+      return { allowed: false, reason: "gateway-host" };
+    }
     if (hostIsOwned(host, policy.excludedDomains)) {
       return { allowed: false, reason: "excluded-domain" };
     }
@@ -604,6 +607,10 @@
     base;
     read() {
       return this.policyRequest("GET", "/web-capture-policy");
+    }
+    /** The policy together with the gateway's other addresses; a gateway that has no such list sends none. */
+    readWithAddresses() {
+      return this.policyRequest("GET", `/web-capture-policy?${GATEWAY_ADDRESSES_QUERY}=1`);
     }
     async addExcludedDomain(domain, purge) {
       const body = await this.jsonRequest("POST", "/web-capture-policy/excluded-domains", {
