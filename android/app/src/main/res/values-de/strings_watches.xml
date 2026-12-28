@@ -14,7 +14,7 @@
     <string name="watch_route_stream_closed">Auslösungen gehen an den Push-Stream der App. Er ist gerade geschlossen, daher warten Auslösungen, bis sich die App neu verbindet, und Omnesis informiert Sie über eine, die 10 Minuten wartet.</string>
     <string name="watch_route_connection_hook_suspended">Auslösungen gehen an den Hook der Verbindung auf %1$s. Er ist nach einem Tag fehlgeschlagener Zustellungen ausgesetzt, bis Sie ihn unter Einstellungen → Zugriff erneut speichern.</string>
     <string name="watch_route_connection_hook">Auslösungen gehen an den Hook der Verbindung auf %1$s, eingerichtet unter Einstellungen → Zugriff.</string>
-    <string name="watch_route_poll">Auslösungen warten in Omnesis, bis die App sie das nächste Mal abfragt. Omnesis informiert Sie über eine, nach der innerhalb von 30 Minuten niemand fragt.</string>
+    <string name="watch_route_poll">Auslösungen warten in Omnesis, bis die App sie das nächste Mal abfragt.</string>
     <string name="watch_route_none">Nichts empfängt die Auslösungen dieses Watch. Die App hat sie nicht abonniert und zuletzt nicht abgefragt, daher informiert Omnesis Sie bei jeder Auslösung.</string>
     <string name="watch_route_summary_suspended">Zustellung ausgesetzt</string>
     <string name="watch_route_summary_connected">%1$s verbunden</string>
@@ -26,7 +26,7 @@
     <string name="watch_outcome_no_session_since">Seit %1$s keine Sitzung verbunden. %2$s erhält es, wenn eine Sitzung beginnt.</string>
     <string name="watch_outcome_no_session">Keine Sitzung von %1$s ist verbunden. Es wird zugestellt, wenn eine Sitzung beginnt.</string>
     <string name="watch_outcome_waiting_check">Warten darauf, dass %1$s abfragt</string>
-    <string name="watch_outcome_waiting_check_detail">%1$s fragt selbst nach neuen Auslösungen und erhält diese bei der nächsten Abfrage. Omnesis informiert Sie, wenn innerhalb von 30 Minuten niemand danach fragt.</string>
+    <string name="watch_outcome_waiting_check_detail">%1$s fragt selbst nach neuen Auslösungen und erhält diese bei der nächsten Abfrage.</string>
     <string name="watch_outcome_sending">Wird an %1$s gesendet…</string>
     <string name="watch_outcome_sending_detail">Omnesis versucht noch, sie zuzustellen.</string>
     <string name="watch_outcome_received_at">Von %1$s um %2$s empfangen</string>

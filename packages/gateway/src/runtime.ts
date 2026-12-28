@@ -4754,7 +4754,7 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     scheduler,
     displayName: "Watch firing follow-up",
     description:
-      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, one that waited 10 minutes for its app to open its push stream, or one nobody asked about within 30 minutes.",
+      "Tells you about a watch firing no agent handled: one with no route, one that could not be delivered, one that waited 10 minutes for its app to open its push stream, or one sent to an app that did not ask about it within 30 minutes. A firing waiting for an app that checks for them itself is not one.",
     category: "watches",
     tracker: new StatelessTracker(),
   });

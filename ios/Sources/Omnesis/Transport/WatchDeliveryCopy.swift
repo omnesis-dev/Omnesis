@@ -73,12 +73,7 @@ func watchRouteText(_ route: WatchRoute?) -> String {
             )
             : String(localized: "Firings go to the connection's hook at \(host), set in Settings → Access.")
     case "poll":
-        return String(
-            localized: """
-            Firings wait in Omnesis until the app next checks for them. Omnesis tells you about one nobody asks about within 30 \
-            minutes.
-            """
-        )
+        return String(localized: "Firings wait in Omnesis until the app next checks for them.")
     default:
         return String(
             localized: """
@@ -137,12 +132,7 @@ func watchFiringOutcome(
             return WatchDeliveryLine(
                 label: String(localized: "Waiting for \(name) to check"),
                 tone: .neutral,
-                detail: String(
-                    localized: """
-                    \(name) checks for new firings itself and gets this at its next check. Omnesis tells you if nobody asks about \
-                    it within 30 minutes.
-                    """
-                )
+                detail: String(localized: "\(name) checks for new firings itself and gets this at its next check.")
             )
         }
         return WatchDeliveryLine(
