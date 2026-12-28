@@ -183,10 +183,6 @@
       "controls": ["nearby-privacy-settings"]
     },
     {
-      "reason": "No host call tells whether the system shows notifications; requests always show in the window too.",
-      "controls": ["approval-notifications-off"]
-    },
-    {
       "reason": "Disconnecting returns to the list, where the assistant is gone, so no message repeats it.",
       "controls": ["assistant-notice"]
     },
