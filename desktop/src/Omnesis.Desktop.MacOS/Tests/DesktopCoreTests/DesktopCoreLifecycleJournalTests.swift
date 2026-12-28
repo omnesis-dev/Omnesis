@@ -99,7 +99,7 @@ final class DesktopCoreLifecycleObserver: NSObject, XCTestObservation {
         defer { registrationLock.unlock() }
         guard retained == nil else { return }
         var checkout = URL(fileURLWithPath: #filePath)
-        for _ in 0 ..< 4 {
+        for _ in 0 ..< 6 {
             checkout.deleteLastPathComponent()
         }
         guard let path = try? DesktopCanonicalPath.resolve(checkout.path),

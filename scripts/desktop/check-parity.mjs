@@ -12,7 +12,7 @@ import { isEntryScript } from "../lib/is-entry-script.mjs";
 import { git, isTest, matches, patterns, placeOf, readMap } from "../surfaces/surfaces.mjs";
 
 const repository = join(dirname(fileURLToPath(import.meta.url)), "../..");
-const MACOS = "macos-experimental/Sources/";
+const MACOS = "desktop/src/Omnesis.Desktop.MacOS/Sources/";
 const PARITY = "desktop/parity/";
 
 const read = (root, path) => JSON.parse(readFileSync(join(root, path), "utf8"));

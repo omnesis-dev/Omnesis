@@ -31,7 +31,7 @@ final class DataUsageLeaseTests: XCTestCase {
 
     private static let phaseJournal: DesktopFixturePhaseJournal? = {
         var checkout = URL(fileURLWithPath: #filePath)
-        for _ in 0 ..< 4 {
+        for _ in 0 ..< 6 {
             checkout.deleteLastPathComponent()
         }
         return try? DesktopFixturePhaseJournal(checkout: checkout)
@@ -57,7 +57,7 @@ final class DataUsageLeaseTests: XCTestCase {
         exclusiveObservationSelected = true
         do {
             var checkout = URL(fileURLWithPath: #filePath)
-            for _ in 0 ..< 4 {
+            for _ in 0 ..< 6 {
                 checkout.deleteLastPathComponent()
             }
             let canonical = try DesktopCanonicalPath.resolve(checkout.path)

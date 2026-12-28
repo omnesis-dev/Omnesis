@@ -217,7 +217,6 @@ internal sealed class PageView : WinView<PageProps>
         column.Children.Add(introduction);
         column.Children.Add(children.Panel);
         children.Changed += FillHeight;
-        children.Changed += ShowGround;
 
         footerPlace = new Border { Child = footer.Panel, MaxWidth = ReadingWidth, Padding = SideMargin };
         lowerActions.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
@@ -250,13 +249,6 @@ internal sealed class PageView : WinView<PageProps>
         };
         kit.ShapeChanged += PlaceActions;
         AtEnd(() => kit.ShapeChanged -= PlaceActions);
-        kit.ShapeChanged += ExtendGround;
-        kit.Bar.SizeChanged += OnBarSize;
-        AtEnd(() =>
-        {
-            kit.ShapeChanged -= ExtendGround;
-            kit.Bar.SizeChanged -= OnBarSize;
-        });
     }
 
     /// <summary>What stays free at both sides of a page.</summary>
@@ -291,6 +283,7 @@ internal sealed class PageView : WinView<PageProps>
 
     public override void Update(PageProps props, PropertyChanges changes)
     {
+        ShowGround(props.Glow == true);
         bool scrolling = props.Scrolls ?? true;
         title.Show(props.HidesTitle == true ? null : props.Title);
         title.Type("SubtitleTextBlockStyle");
@@ -337,8 +330,6 @@ internal sealed class PageView : WinView<PageProps>
         Slots.Footer => footer,
         _ => base.Slot(name),
     };
-
-    private void OnBarSize(object sender, SizeChangedEventArgs change) => ExtendGround();
 
     private void ShowHeader() =>
         headerPlace.Show(title.Visibility == Visibility.Visible || buttons.Children.Any(child => child.Visibility == Visibility.Visible));
@@ -397,16 +388,14 @@ internal sealed class PageView : WinView<PageProps>
         column.MinHeight = fills ? Math.Max(0, scroller.ViewportHeight) : 0;
     }
 
-    /// <summary>The light of a start page lies behind the whole page, its header included.</summary>
-    private void ShowGround()
+    /// <summary>The light of a new conversation lies behind the whole page, its header included.</summary>
+    private void ShowGround(bool glows)
     {
-        bool starts = children.Children.Any(child => child is LandingView);
-        if (starts == (ground is not null)) return;
-        if (starts)
+        if (glows == (ground is not null)) return;
+        if (glows)
         {
             ground = LandingGround.New();
             Grid.SetRowSpan(ground, frame.RowDefinitions.Count);
-            ExtendGround();
             frame.Children.Insert(0, ground);
         }
         else
@@ -414,12 +403,6 @@ internal sealed class PageView : WinView<PageProps>
             frame.Children.Remove(ground);
             ground = null;
         }
-    }
-
-    /// <summary>In setup nothing but the page is in the window, so the light goes on under the title bar.</summary>
-    private void ExtendGround()
-    {
-        if (ground is not null) ground.Margin = new Thickness(0, kit.Layout == WindowLayout.Setup ? -kit.Bar.ActualHeight : 0, 0, 0);
     }
 
     /// <summary>Moves commands that would squeeze the title of a narrow window below the page.</summary>

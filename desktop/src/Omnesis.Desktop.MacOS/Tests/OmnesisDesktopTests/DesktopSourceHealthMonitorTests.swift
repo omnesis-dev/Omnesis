@@ -82,7 +82,7 @@ final class DesktopSourceHealthMonitorTests: XCTestCase {
     func testGatewaySyncStatusPageKeepsNoticesOnTheReportingDevice() async throws {
         // The Mac test lane carries the shared Swift client and its fixtures in ios/.
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../ios/Tests/OmnesisTests/wire-fixtures/sync-status-page.json")
+            .appendingPathComponent("../../../../../ios/Tests/OmnesisTests/wire-fixtures/sync-status-page.json")
             .standardizedFileURL
         let data = try Data(contentsOf: file)
         let api = try api()

@@ -55,12 +55,12 @@ final class DesktopExternalAXControlUITests: XCTestCase {
 
     private func verifiedProducts() throws -> (control: URL, omnesis: URL) {
         var checkout = URL(fileURLWithPath: #filePath)
-        for _ in 0 ..< 3 {
+        for _ in 0 ..< 5 {
             checkout.deleteLastPathComponent()
         }
         try owned(checkout, directory: true)
         var products = checkout
-        for part in ["macos-experimental", "build", "Build", "Products", "Debug"] {
+        for part in ["desktop", "src", "Omnesis.Desktop.MacOS", "build", "Build", "Products", "Debug"] {
             products.appendPathComponent(part, isDirectory: true)
             try owned(products, directory: true)
         }
