@@ -37,7 +37,7 @@ async function input() {
     }
   }
   await writeFile(
-    join(source, "macos-experimental/private-fixture.txt"),
+    join(source, "desktop/src/Omnesis.Desktop.MacOS/private-fixture.txt"),
     "excluded native fixture\n",
   );
   await writeFile(join(source, ".gitignore"), "packages/ignored/\n");
@@ -69,14 +69,18 @@ test("normalized archive omits secrets, ignored state and dependency links; its 
     "packages/signing.p12",
     "packages/node_modules",
     "packages/ignored/private.txt",
-    "macos-experimental/private-fixture.txt",
+    "desktop/src/Omnesis.Desktop.MacOS/private-fixture.txt",
   ])
     await expect(lstat(join(output, path))).rejects.toThrow();
-  expect(PACKAGE_INPUTS.filter((path) => path.startsWith("macos-experimental/"))).toEqual([
-    "macos-experimental/Tests/Composition/desktop-native-entry.mjs",
-    "macos-experimental/Tests/Composition/desktop-service-entry.mjs",
+  expect(
+    PACKAGE_INPUTS.filter((path) => path.startsWith("desktop/src/Omnesis.Desktop.MacOS/")),
+  ).toEqual([
+    "desktop/src/Omnesis.Desktop.MacOS/Tests/Composition/desktop-native-entry.mjs",
+    "desktop/src/Omnesis.Desktop.MacOS/Tests/Composition/desktop-service-entry.mjs",
   ]);
-  for (const path of PACKAGE_INPUTS.filter((path) => path.startsWith("macos-experimental/")))
+  for (const path of PACKAGE_INPUTS.filter((path) =>
+    path.startsWith("desktop/src/Omnesis.Desktop.MacOS/"),
+  ))
     expect(await readFile(join(output, path), "utf8")).toBe("public fixture\n");
   expect((await lstat(join(output, "extension/LICENSE"))).isFile()).toBe(true);
   expect(await readFile(join(output, "extension/LICENSE"), "utf8")).toBe("public fixture\n");

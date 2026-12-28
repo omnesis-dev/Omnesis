@@ -87,7 +87,7 @@ accent. Appearance follows macOS by default; Settings → General offers System,
 Light and Dark, with changes applied to open windows. The existing brand vector
 uses light ink in dark appearance and dark ink in light appearance, without an
 app-icon tile inside the window. Semantic colors, typography and component usage
-are documented in [the desktop design system](../docs/desktop-design-system.md).
+are documented in [the desktop design system](../../../docs/desktop-design-system.md).
 The app does not require transparency effects.
 Modal content uses the same opaque canvas through a shared native sheet wrapper;
 the system continues to manage titlebar and toolbar materials.
@@ -206,16 +206,16 @@ flow.
 ## Build and test
 
 Use Node 24 for the portable runtime and Xcode 26 plus XcodeGen for the app.
-Generate the Xcode project with `cd macos-experimental && xcodegen generate`, then build the
+Generate the Xcode project with `cd desktop/src/Omnesis.Desktop.MacOS && xcodegen generate`, then build the
 `OmnesisDesktop` scheme. Pure lifecycle/bridge models are a separate SwiftPM
 library. Its process tests use the same pinned standalone Node distribution as
 the app, prepared before tests run:
 
 ```sh
-node scripts/desktop/prepare-node-test-fixture.mjs --arch "$(node -p process.arch)" --out macos-experimental/.node-fixture
-node scripts/desktop/prepare-codex-keychain-test-fixture.mjs --arch "$(node -p process.arch)" --out macos-experimental/.codex-keychain-fixture
-node scripts/desktop/codex-backend-test-fixture.mjs --out macos-experimental/.codex-backend-fixture
-swift test --package-path macos-experimental
+node scripts/desktop/prepare-node-test-fixture.mjs --arch "$(node -p process.arch)" --out desktop/src/Omnesis.Desktop.MacOS/.node-fixture
+node scripts/desktop/prepare-codex-keychain-test-fixture.mjs --arch "$(node -p process.arch)" --out desktop/src/Omnesis.Desktop.MacOS/.codex-keychain-fixture
+node scripts/desktop/codex-backend-test-fixture.mjs --out desktop/src/Omnesis.Desktop.MacOS/.codex-backend-fixture
+swift test --package-path desktop/src/Omnesis.Desktop.MacOS
 ```
 
 UI tests use the generated Xcode project and a macOS destination. Admit builds
@@ -285,9 +285,9 @@ the matching runtime. After the native build, assemble a complete development ap
 on the target Mac with:
 
 ```sh
-node scripts/desktop/prepare-runtime.mjs --out /tmp/omnesis-runtime --cache /tmp/omnesis-runtime-build-cache --runtime-exec macos-experimental/build/Build/Products/Debug/OmnesisRuntimeExec
+node scripts/desktop/prepare-runtime.mjs --out /tmp/omnesis-runtime --cache /tmp/omnesis-runtime-build-cache --runtime-exec desktop/src/Omnesis.Desktop.MacOS/build/Build/Products/Debug/OmnesisRuntimeExec
 node scripts/desktop/smoke-runtime.mjs --runtime /tmp/omnesis-runtime
-node scripts/desktop/assemble-app.mjs --runtime /tmp/omnesis-runtime --shell-app macos-experimental/build/Build/Products/Debug/Omnesis.app --out /tmp/Omnesis.app --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
+node scripts/desktop/assemble-app.mjs --runtime /tmp/omnesis-runtime --shell-app desktop/src/Omnesis.Desktop.MacOS/build/Build/Products/Debug/Omnesis.app --out /tmp/Omnesis.app --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
 ```
 
 ### Journeys

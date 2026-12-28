@@ -18,7 +18,7 @@ let package = Package(
         .executable(name: "OmnesisRuntimeExec", targets: ["OmnesisRuntimeExec"]),
     ],
     dependencies: [
-        .package(path: "../ios"),
+        .package(path: "../../../ios"),
     ],
     targets: [
         .target(name: "DesktopCore"),

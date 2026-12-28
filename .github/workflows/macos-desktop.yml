@@ -75,11 +75,11 @@ jobs:
       - name: Test portable update observation on macOS
         run: exec node scripts/run-check.mjs unit packages/cli/src/desktop/update-observation.test.ts
       - name: Prepare verified Node process fixture
-        run: node scripts/desktop/prepare-node-test-fixture.mjs --arch "$(node -p process.arch)" --out macos-experimental/.node-fixture --cache "$RUNNER_TEMP/desktop-node-cache"
+        run: node scripts/desktop/prepare-node-test-fixture.mjs --arch "$(node -p process.arch)" --out desktop/src/Omnesis.Desktop.MacOS/.node-fixture --cache "$RUNNER_TEMP/desktop-node-cache"
       - name: Prepare pinned Codex Keychain process fixture
-        run: node scripts/desktop/prepare-codex-keychain-test-fixture.mjs --arch "$(node -p process.arch)" --out macos-experimental/.codex-keychain-fixture --cache "$RUNNER_TEMP/desktop-codex-cache"
+        run: node scripts/desktop/prepare-codex-keychain-test-fixture.mjs --arch "$(node -p process.arch)" --out desktop/src/Omnesis.Desktop.MacOS/.codex-keychain-fixture --cache "$RUNNER_TEMP/desktop-codex-cache"
       - name: Prepare production backend composition fixture
-        run: node scripts/desktop/codex-backend-test-fixture.mjs --out macos-experimental/.codex-backend-fixture
+        run: node scripts/desktop/codex-backend-test-fixture.mjs --out desktop/src/Omnesis.Desktop.MacOS/.codex-backend-fixture
       - name: Restore pinned desktop analytics build
         id: analytics-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -104,28 +104,28 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            macos-experimental/.build/repositories
-            macos-experimental/.build/checkouts
-            macos-experimental/.build/workspace-state.json
-            macos-experimental/Package.resolved
-          key: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('macos-experimental/Package.swift') }}
+            desktop/src/Omnesis.Desktop.MacOS/.build/repositories
+            desktop/src/Omnesis.Desktop.MacOS/.build/checkouts
+            desktop/src/Omnesis.Desktop.MacOS/.build/workspace-state.json
+            desktop/src/Omnesis.Desktop.MacOS/Package.resolved
+          key: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('desktop/src/Omnesis.Desktop.MacOS/Package.swift') }}
           restore-keys: desktop-swiftpm-${{ runner.os }}-${{ runner.arch }}-
       - name: Resolve SwiftPM packages
-        run: scripts/ci/resolve-swift-packages.sh macos-experimental
+        run: scripts/ci/resolve-swift-packages.sh desktop/src/Omnesis.Desktop.MacOS
       - name: Save SwiftPM packages
         if: ${{ github.ref == 'refs/heads/main' && steps.swiftpm-cache.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            macos-experimental/.build/repositories
-            macos-experimental/.build/checkouts
-            macos-experimental/.build/workspace-state.json
-            macos-experimental/Package.resolved
+            desktop/src/Omnesis.Desktop.MacOS/.build/repositories
+            desktop/src/Omnesis.Desktop.MacOS/.build/checkouts
+            desktop/src/Omnesis.Desktop.MacOS/.build/workspace-state.json
+            desktop/src/Omnesis.Desktop.MacOS/Package.resolved
           key: ${{ steps.swiftpm-cache.outputs.cache-primary-key }}
       - name: Test portable native models
         id: core
         continue-on-error: true
-        working-directory: macos-experimental
+        working-directory: desktop/src/Omnesis.Desktop.MacOS
         run: swift test --disable-automatic-resolution
       - name: Upload partial Core lifecycle observations
         if: always()
@@ -140,10 +140,10 @@ jobs:
         timeout-minutes: 5
         run: bash scripts/desktop/install-xcodegen.sh
       - name: Generate native project
-        working-directory: macos-experimental
+        working-directory: desktop/src/Omnesis.Desktop.MacOS
         run: xcodegen generate
       - name: Build and exercise native application
-        working-directory: macos-experimental
+        working-directory: desktop/src/Omnesis.Desktop.MacOS
         env:
           DESKTOP_UI_TESTS: ${{ matrix.ui_tests }}
           # xcodebuild hands TEST_RUNNER_-prefixed variables to the hosted tests without the prefix.
@@ -173,7 +173,7 @@ jobs:
           }
           trap collect_runner_signature EXIT
           desktop_xcodebuild build-for-testing
-          python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../evidence/readiness-diagnostics >/dev/null 2>&1 || true
+          python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../../../evidence/readiness-diagnostics >/dev/null 2>&1 || true
           node Tests/Support/normalize-test-runner-signature.mjs --products "$PWD/build/Build/Products/Debug"
           test_scope=()
           if [ "$DESKTOP_UI_TESTS" != true ]; then test_scope=(-skip-testing:OmnesisDesktopUITests); fi
@@ -196,9 +196,9 @@ jobs:
           package_phase() { printf 'desktop-package stage=%s at=%s\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; }
           # Each job packages the app for its own architecture, so the Release build compiles that one only.
           package_phase release-build
-          xcodebuild -project macos-experimental/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop -configuration Release -destination 'platform=macOS' -derivedDataPath macos-experimental/build ONLY_ACTIVE_ARCH=YES CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -project desktop/src/Omnesis.Desktop.MacOS/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop -configuration Release -destination 'platform=macOS' -derivedDataPath desktop/src/Omnesis.Desktop.MacOS/build ONLY_ACTIVE_ARCH=YES CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO build
           package_phase runtime-prepare
-          node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec macos-experimental/build/Build/Products/Release/OmnesisRuntimeExec
+          node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec desktop/src/Omnesis.Desktop.MacOS/build/Build/Products/Release/OmnesisRuntimeExec
           package_phase runtime-smoke
           node scripts/desktop/smoke-runtime.mjs --runtime "$RUNNER_TEMP/desktop-runtime"
           package_phase headless-coexistence
@@ -206,16 +206,16 @@ jobs:
           node scripts/runtime/installed-smoke.mjs --cli "$RUNNER_TEMP/headless-peer/bin/omnesis" --desktop-runtime "$RUNNER_TEMP/desktop-runtime"
           node -e 'require("node:fs").rmSync(process.argv[1], { recursive: true, force: true })' "$RUNNER_TEMP/headless-peer"
           package_phase release-assembly
-          node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos-experimental/build/Build/Products/Release/Omnesis.app --out "$RUNNER_TEMP/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
+          node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app desktop/src/Omnesis.Desktop.MacOS/build/Build/Products/Release/Omnesis.app --out "$RUNNER_TEMP/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
           package_phase release-archive
           ditto -c -k --keepParent "$RUNNER_TEMP/Omnesis.app" "$RUNNER_TEMP/Omnesis-unsigned.zip"
           # Keep the real Debug shell separate: development signing is not notarized Release qualification.
           package_phase development-assembly
           mkdir "$RUNNER_TEMP/desktop-development"
-          node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos-experimental/build/Build/Products/Debug/Omnesis.app --out "$RUNNER_TEMP/desktop-development/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
+          node scripts/desktop/assemble-app.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app desktop/src/Omnesis.Desktop.MacOS/build/Build/Products/Debug/Omnesis.app --out "$RUNNER_TEMP/desktop-development/Omnesis.app" --arch "$(node -p process.arch)" --version "$(node -p 'JSON.parse(require("fs").readFileSync("packages/core/package.json")).version')"
           package_phase development-archive
           ditto -c -k --keepParent "$RUNNER_TEMP/desktop-development/Omnesis.app" "$RUNNER_TEMP/Omnesis-development-unsigned.zip"
-          cp macos-experimental/UNSIGNED-BUILD.md "$RUNNER_TEMP/UNSIGNED-BUILD.md"
+          cp desktop/src/Omnesis.Desktop.MacOS/UNSIGNED-BUILD.md "$RUNNER_TEMP/UNSIGNED-BUILD.md"
           package_phase complete
       # Hosted runners occasionally lose DNS for a moment (ENOTFOUND creating the
       # artifact) after hours of passing work. The first attempt may fail; the
@@ -253,8 +253,8 @@ jobs:
           name: macos-desktop-evidence-${{ matrix.arch }}
           path: |
             /tmp/omnesis-macos-snapshots/
-            macos-experimental/build/DesktopTests.xcresult
-            macos-experimental/build/test-runner-signature-after.json
+            desktop/src/Omnesis.Desktop.MacOS/build/DesktopTests.xcresult
+            desktop/src/Omnesis.Desktop.MacOS/build/test-runner-signature-after.json
             evidence/readiness-diagnostics/
           if-no-files-found: warn
           retention-days: 7
@@ -336,7 +336,7 @@ jobs:
         run: bash scripts/desktop/install-xcodegen.sh
       - name: Generate native project
         timeout-minutes: 5
-        working-directory: macos-experimental
+        working-directory: desktop/src/Omnesis.Desktop.MacOS
         run: xcodegen generate
       - name: Require generated testing-only control graph
         timeout-minutes: 2
@@ -346,8 +346,8 @@ jobs:
           evidence = pathlib.Path('evidence/external-ax-control')
           evidence.mkdir(mode=0o700, parents=True, exist_ok=True)
           (evidence / 'generated-control-graph.json').write_text(json.dumps({'format': 1, 'scope': 'external-ax-control-diagnostic-only', 'qualified': False, 'reason': 'generated-graph-not-qualified'}) + '\n')
-          project = pathlib.Path('macos-experimental/OmnesisDesktop.xcodeproj/project.pbxproj')
-          scheme = pathlib.Path('macos-experimental/OmnesisDesktop.xcodeproj/xcshareddata/xcschemes/OmnesisDesktop.xcscheme')
+          project = pathlib.Path('desktop/src/Omnesis.Desktop.MacOS/OmnesisDesktop.xcodeproj/project.pbxproj')
+          scheme = pathlib.Path('desktop/src/Omnesis.Desktop.MacOS/OmnesisDesktop.xcodeproj/xcshareddata/xcschemes/OmnesisDesktop.xcscheme')
           if not project.is_file() or project.is_symlink() or project.stat().st_size > 2 * 1024 * 1024:
               raise SystemExit('The generated diagnostic project is unavailable or unbounded')
           if not scheme.is_file() or scheme.is_symlink() or scheme.stat().st_size > 256 * 1024:
@@ -401,7 +401,7 @@ jobs:
       - name: Build diagnostic test products
         timeout-minutes: 30
         id: control-build
-        working-directory: macos-experimental
+        working-directory: desktop/src/Omnesis.Desktop.MacOS
         run: |
           xcodebuild -project OmnesisDesktop.xcodeproj -scheme OmnesisDesktop \
             -configuration Debug -destination 'platform=macOS' -derivedDataPath build \
@@ -409,12 +409,12 @@ jobs:
             CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=YES CODE_SIGNING_ALLOWED=YES \
             CODE_SIGN_INJECT_BASE_ENTITLEMENTS=YES build-for-testing
           node Tests/Support/normalize-test-runner-signature.mjs --products "$PWD/build/Build/Products/Debug" \
-            > ../evidence/external-ax-control/test-runner-signature-before.json
+            > ../../../evidence/external-ax-control/test-runner-signature-before.json
       - name: Run only the opted-in external AX comparison
         timeout-minutes: 15
         id: control-test
         continue-on-error: ${{ matrix.arch == 'x64' }}
-        working-directory: macos-experimental
+        working-directory: desktop/src/Omnesis.Desktop.MacOS
         env:
           TEST_RUNNER_OMNESIS_EXTERNAL_AX_CONTROL_DIAGNOSTIC: "1"
         run: |
@@ -422,7 +422,7 @@ jobs:
             status=$?
             trap - EXIT
             node Tests/Support/normalize-test-runner-signature.mjs --inspect-products "$PWD/build/Build/Products/Debug" \
-              > ../evidence/external-ax-control/test-runner-signature-after.json || true
+              > ../../../evidence/external-ax-control/test-runner-signature-after.json || true
             exit "$status"
           }
           trap collect_runner_signature EXIT
@@ -444,7 +444,7 @@ jobs:
           const directory = 'evidence/external-ax-control';
           mkdirSync(directory, { recursive: true, mode: 0o700 });
           const receipt = { format: 1, scope: 'external-ax-control-diagnostic-only', qualified: false, reason: 'summary-tool-failed' };
-          const tool = spawnSync('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', 'macos-experimental/build/ExternalAXControl.xcresult'], {
+          const tool = spawnSync('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', 'desktop/src/Omnesis.Desktop.MacOS/build/ExternalAXControl.xcresult'], {
             stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024, timeout: 30000,
           });
           if (tool.stdout?.length) writeFileSync(directory + '/summary.json', tool.stdout.subarray(0, 1024 * 1024), { mode: 0o600, flag: 'wx' });
@@ -476,7 +476,7 @@ jobs:
           import { spawnSync } from 'node:child_process';
           import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
           const directory = 'evidence/external-ax-control';
-          const path = 'macos-experimental/build/ExternalAXControl.xcresult';
+          const path = 'desktop/src/Omnesis.Desktop.MacOS/build/ExternalAXControl.xcresult';
           const test = 'test://com.apple.xcode/OmnesisDesktop/OmnesisDesktopUITests/DesktopExternalAXControlUITests/testStandardAppKitThenOwnedOmnesisCanBeQueriedInOneRunnerMethod';
           const receipt = { format: 1, scope: 'external-ax-result-observation-only', reason: 'result-unavailable', commands: [] };
           const run = (args, limit, timeout) => spawnSync('xcrun', ['xcresulttool', ...args], {
@@ -522,7 +522,7 @@ jobs:
           name: macos-desktop-external-ax-control-${{ matrix.artifact }}
           path: |
             evidence/external-ax-control/
-            macos-experimental/build/ExternalAXControl.xcresult/
+            desktop/src/Omnesis.Desktop.MacOS/build/ExternalAXControl.xcresult/
           if-no-files-found: warn
           retention-days: 7
       - name: Audit only the opted-in native chrome control
@@ -530,13 +530,13 @@ jobs:
         id: chrome-audit-test
         continue-on-error: ${{ matrix.arch == 'x64' }}
         if: ${{ !cancelled() && steps.control-build.outcome == 'success' }}
-        working-directory: macos-experimental
+        working-directory: desktop/src/Omnesis.Desktop.MacOS
         env:
           TEST_RUNNER_OMNESIS_EXTERNAL_AX_CHROME_AUDIT_DIAGNOSTIC: "1"
         run: |
           node --input-type=module <<'NODE'
           import { mkdirSync, writeFileSync } from 'node:fs';
-          const directory = '../evidence/native-chrome-audit-control';
+          const directory = '../../../evidence/native-chrome-audit-control';
           mkdirSync(directory, { recursive: true, mode: 0o700 });
           writeFileSync(directory + '/scope.json', JSON.stringify({ format: 1, scope: 'native-chrome-audit-control-only', fixtureMode: 'explicit-native-chrome-parity', execution: 'requested' }) + '\n', { mode: 0o600, flag: 'wx' });
           NODE
@@ -544,7 +544,7 @@ jobs:
             status=$?
             trap - EXIT
             node Tests/Support/normalize-test-runner-signature.mjs --inspect-products "$PWD/build/Build/Products/Debug" \
-              > ../evidence/native-chrome-audit-control/test-runner-signature-after.json || true
+              > ../../../evidence/native-chrome-audit-control/test-runner-signature-after.json || true
             exit "$status"
           }
           trap collect_chrome_runner_signature EXIT
@@ -566,7 +566,7 @@ jobs:
           const directory = 'evidence/native-chrome-audit-control';
           mkdirSync(directory, { recursive: true, mode: 0o700 });
           const receipt = { format: 1, scope: 'native-chrome-audit-control-only', qualified: false, reason: 'summary-tool-failed' };
-          const tool = spawnSync('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', 'macos-experimental/build/NativeChromeAuditControl.xcresult'], {
+          const tool = spawnSync('xcrun', ['xcresulttool', 'get', 'test-results', 'summary', '--path', 'desktop/src/Omnesis.Desktop.MacOS/build/NativeChromeAuditControl.xcresult'], {
             stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1024 * 1024, timeout: 30000,
           });
           if (tool.stdout?.length) writeFileSync(directory + '/summary.json', tool.stdout.subarray(0, 1024 * 1024), { mode: 0o600, flag: 'wx' });
@@ -597,7 +597,7 @@ jobs:
           name: macos-desktop-native-chrome-audit-control-${{ matrix.artifact }}
           path: |
             evidence/native-chrome-audit-control/
-            macos-experimental/build/NativeChromeAuditControl.xcresult/
+            desktop/src/Omnesis.Desktop.MacOS/build/NativeChromeAuditControl.xcresult/
           if-no-files-found: warn
           retention-days: 7
       - name: Verify production network isolation
@@ -646,21 +646,21 @@ jobs:
         run: npm exec --workspace packages/collector -- playwright install chromium
       - name: Build the application the journeys use
         run: |
-          (cd macos-experimental && xcodegen generate)
+          (cd desktop/src/Omnesis.Desktop.MacOS && xcodegen generate)
           authority=/usr/local/lib/omnesis-journeys/libTestAuthority.dylib
           sudo install -d -o "$USER" "${authority%/*}"
           clang -dynamiclib -Wall -Werror -framework Security -framework CoreFoundation \
-            -install_name "$authority" -o "$authority" macos-experimental/Journeys/TestAuthority.c
-          xcodebuild -quiet -project macos-experimental/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop \
-            -configuration Debug -destination 'platform=macOS' -derivedDataPath macos-experimental/build \
-            -xcconfig macos-experimental/Journeys/TestAuthority.xcconfig build
+            -install_name "$authority" -o "$authority" desktop/src/Omnesis.Desktop.MacOS/Journeys/TestAuthority.c
+          xcodebuild -quiet -project desktop/src/Omnesis.Desktop.MacOS/OmnesisDesktop.xcodeproj -scheme OmnesisDesktop \
+            -configuration Debug -destination 'platform=macOS' -derivedDataPath desktop/src/Omnesis.Desktop.MacOS/build \
+            -xcconfig desktop/src/Omnesis.Desktop.MacOS/Journeys/TestAuthority.xcconfig build
       - name: Prepare its runtime
-        run: node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec macos-experimental/build/Build/Products/Debug/OmnesisRuntimeExec
+        run: node scripts/desktop/prepare-runtime.mjs --out "$RUNNER_TEMP/desktop-runtime" --cache "$RUNNER_TEMP/desktop-node-cache" --analytics-cache "$RUNNER_TEMP/desktop-analytics" --runtime-exec desktop/src/Omnesis.Desktop.MacOS/build/Build/Products/Debug/OmnesisRuntimeExec
       - name: Install it with a signature this runner trusts
-        run: node scripts/desktop/prepare-macos-journeys.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app macos-experimental/build/Build/Products/Debug/Omnesis.app --out /Applications/Omnesis.app
+        run: node scripts/desktop/prepare-macos-journeys.mjs --runtime "$RUNNER_TEMP/desktop-runtime" --shell-app desktop/src/Omnesis.Desktop.MacOS/build/Build/Products/Debug/Omnesis.app --out /Applications/Omnesis.app
       - name: Play the journeys
         run: |
-          (cd macos-experimental/Journeys && xcodegen generate)
+          (cd desktop/src/Omnesis.Desktop.MacOS/Journeys && xcodegen generate)
           node --import tsx scripts/desktop/macos-journeys.mts --output "$RUNNER_TEMP/journeys"
       - name: Upload the pictures, logs and test results
         if: ${{ !cancelled() }}

@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window"],
-  "notNeeded": {
-    "linux-windows": "The shared desktop session already keeps pages through brief connection loss. The Mac window replaces the API immediately and now restores its catalog on a verified reconnect."
-  }
-}

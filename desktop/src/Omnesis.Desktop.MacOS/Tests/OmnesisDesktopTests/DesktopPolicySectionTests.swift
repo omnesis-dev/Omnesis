@@ -16,7 +16,7 @@ enum DesktopPolicyFixture {
 
     static func text(_ name: String) throws -> String {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../ios/Tests/OmnesisTests/wire-fixtures/privacy-policy-sections.json")
+            .appendingPathComponent("../../../../../ios/Tests/OmnesisTests/wire-fixtures/privacy-policy-sections.json")
         let policies = try JSONDecoder().decode(File.self, from: Data(contentsOf: file)).policies
         return try XCTUnwrap(policies.first { $0.name == name }).text
     }
