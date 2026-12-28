@@ -17,7 +17,7 @@
  */
 
 import { quantize } from "./vector-store.js";
-import { difference, matchStrength, matchingSlots, meanVector } from "./relevance.js";
+import { difference, matchBar, matchStrength, matchingSlots, meanVector } from "./relevance.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -26,8 +26,8 @@ type Db = Database.Database;
 export const MAX_ATTEMPTS = 3;
 const QUEUE_PAGE = 512;
 const DELETE_BATCH = 200;
-/** Pictures the spread of the reference searches is measured on; more change it little. */
-const SPREAD_SAMPLE = 512;
+/** Pictures the bar is measured on; more change it little. */
+const BAR_SAMPLE = 1024;
 const SERVING_MODEL = "serving_model";
 
 export interface PendingImage {
@@ -67,7 +67,7 @@ interface Row {
 class VectorMatrix {
   private data = new Int8Array(0);
   private norms: number[] = [];
-  private measured: { size: number; spread: number } | null = null;
+  private measured: { size: number; bar: number } | null = null;
   private readonly slots = new Map<string, number>();
   readonly ids: string[] = [];
   readonly etags: string[] = [];
@@ -140,22 +140,19 @@ class VectorMatrix {
   }
 
   /**
-   * How much the reference searches' similarities to the pictures vary around
-   * their mean search's. Measured again once the library has doubled.
+   * What a picture must score to match (`relevance.ts`), from the reference
+   * searches' own scores. Measured again once the library has doubled.
    */
-  spread(reference: readonly Float32Array[], mean: Float32Array): number {
-    if (this.measured && this.size < this.measured.size * 2) return this.measured.spread;
-    let sum = 0;
-    let count = 0;
-    for (const vector of reference) {
-      for (const value of this.products(difference(vector, mean), SPREAD_SAMPLE)) {
-        sum += value * value;
-        count += 1;
-      }
-    }
-    const spread = count === 0 ? 0 : Math.sqrt(sum / count);
-    this.measured = { size: this.size, spread };
-    return spread;
+  bar(reference: readonly Float32Array[], mean: Float32Array): number {
+    if (this.measured && this.size < this.measured.size * 2) return this.measured.bar;
+    const sample = Math.min(BAR_SAMPLE, this.size);
+    const scores = new Float32Array(reference.length * sample);
+    reference.forEach((vector, i) =>
+      scores.set(this.products(difference(vector, mean), sample), i * sample),
+    );
+    const bar = matchBar(scores);
+    this.measured = { size: this.size, bar };
+    return bar;
   }
 
   private reserve(rows: number): void {
@@ -354,12 +351,12 @@ export class ImageIndex {
       );
     }
     const mean = meanVector(reference);
-    const spread = matrix.spread(reference, mean);
-    if (spread === 0) return { matches: [], compared: matrix.size };
-    const scores = matrix.products(difference(query, mean)).map((product) => product / spread);
-    const matches = matchingSlots(scores, limit).map(({ slot, score }) => ({
+    const bar = matrix.bar(reference, mean);
+    if (bar === 0) return { matches: [], compared: matrix.size };
+    const scores = matrix.products(difference(query, mean));
+    const matches = matchingSlots(scores, bar, limit).map(({ slot, score }) => ({
       documentId: matrix.ids[slot]!,
-      strength: matchStrength(score),
+      strength: matchStrength(score, bar),
       etag: matrix.etags[slot]!,
     }));
     return { matches, compared: matrix.size };
