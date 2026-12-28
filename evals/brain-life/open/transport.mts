@@ -278,6 +278,7 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
           toolBytes: Buffer.byteLength(definitions),
           historyBytes: Buffer.byteLength(input),
           menu: names,
+          definitionBytes: offered.map((spec) => Buffer.byteLength(JSON.stringify(spec))),
           guardExit: guardExit === 0 ? (0 as const) : null,
           guardMs: Math.round(performance.now() - before),
         };

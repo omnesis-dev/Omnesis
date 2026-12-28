@@ -13,9 +13,91 @@ import {
   reviewPackets,
   markCheckpoint,
 } from "../../../brain-life/open/rubric.mts";
-import { auditPlan, report, submitReview, transitions } from "../../../brain-life/open/review.mts";
+import {
+  auditPlan,
+  decisionCost,
+  promptCost,
+  report,
+  submitReview,
+  transitions,
+} from "../../../brain-life/open/review.mts";
 import { hash, reserveCapture } from "../../../brain-life/open/records.mts";
 import { MODEL } from "../../../brain-life/dialogue-protocol.mts";
+it("charges exact repeat refusals in the right run and counts only successful source decisions", () => {
+  const turn = (runId, tool, inputTokens) => ({
+    runId,
+    tool,
+    usage: { inputTokens, cachedTokens: 100, outputTokens: 5 },
+    ms: 4,
+  });
+  const finish = "knowledge_discovery_complete";
+  const lookup = "open_loop_search";
+  const error = {
+    tool: finish,
+    args: { review: "use" },
+    result: { kind: "error", code: "source_use_required" },
+  };
+  const rows = [
+    {
+      id: "a",
+      tools: [
+        error,
+        {
+          tool: lookup,
+          args: {},
+          result: { kind: "structured", data: { loops: [], retired: [] } },
+        },
+        error,
+        { tool: finish, args: { review: "unchanged" }, result: { kind: "structured" } },
+      ],
+    },
+    {
+      id: "b",
+      tools: [
+        error,
+        {
+          tool: lookup,
+          args: {},
+          result: { kind: "structured", data: { loops: [], retired: [{}] } },
+        },
+      ],
+    },
+  ];
+  const turns = [
+    turn("a", finish, 5),
+    turn("b", finish, 6),
+    turn("a", lookup, 7),
+    turn("b", lookup, 8),
+    turn("b", null, 9),
+    turn("a", finish, 10),
+    turn("a", finish, 11),
+  ];
+  expect(decisionCost(rows, turns)).toEqual({
+    labels: { use: 0, unchanged: 1, wait: 0, unrelated: 0, omitted: 0 },
+    openSearches: 2,
+    emptySearches: 1,
+    refused: { calls: 3, input: 21, cached: 300, output: 15, ms: 12 },
+    repeated: { calls: 1, input: 10, cached: 100, output: 5, ms: 4 },
+  });
+  expect(() => decisionCost(rows, turns.slice(1))).toThrow(/receipt/);
+});
+
+it("keeps prompt exposure separate from usage and reports incomplete instrumentation", () => {
+  const counts = { promptBytes: 89, historyBytes: 7, systemBytes: 16, toolBytes: 60 };
+  const pair = { ...counts, menu: ["read", "write"], definitionBytes: [17, 40] };
+  expect(
+    promptCost([{ promptBytes: 1 }, counts, pair, { ...pair, menu: ["check", "write"] }]),
+  ).toEqual({
+    prompts: 3,
+    bytes: 267,
+    history: 21,
+    instructions: 48,
+    definitions: 180,
+    menus: 2,
+    byTool: { write: 80, read: 17, check: 17 },
+  });
+});
+
 const load = (name) =>
   JSON.parse(
     readFileSync(new URL("../../../brain-life/open/" + name + ".json", import.meta.url), "utf8"),

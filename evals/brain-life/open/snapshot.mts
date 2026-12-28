@@ -24,6 +24,27 @@ type Run = {
   usage_json: string | null;
 };
 
+// A newly eligible grouping can be invisible to the queue until planning
+// has run. One completion could already be in flight when the clock moved.
+// Observe two distinct scheduler completions after taking an initial sample.
+export async function observePlanning(bench: BrainBench, stop: AbortSignal) {
+  const signal = AbortSignal.any([stop, AbortSignal.timeout(60_000)]);
+  let previous: number | undefined;
+  let advances = 0;
+  while (advances < 2) {
+    signal.throwIfAborted();
+    const { jobs } = await bench.harness.gatewayJson<{
+      jobs: { id: string; observation: { lastTickAt?: number } }[];
+    }>("/admin/background-jobs", { signal });
+    const job = jobs.find(({ id }) => id === "knowledge.maintenance");
+    if (!job) throw Error("Missing maintenance scheduler");
+    const tick = job.observation.lastTickAt ?? 0;
+    if (previous !== undefined && tick > previous) advances++;
+    previous = tick;
+    if (advances < 2) await delay(125, undefined, { signal });
+  }
+}
+
 // Like BrainBench.drainUntilQuiet, include producer buffers and confirm after
 // another idle tick. At frozen time a failed run parked in backoff still owns
 // a running batch. Capture that condition immediately and never advance into it.

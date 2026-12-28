@@ -4,12 +4,13 @@
 /** Explicit manual evaluation. No path accepts a real data source. */
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { checkedEpisodes, type Options } from "./records.mjs";
+import { checkedEpisodes, stagedEpisodes, type Options } from "./records.mjs";
 
 const fixture = (name: "episodes" | "facts"): unknown =>
   JSON.parse(readFileSync(new URL("./" + name + ".json", import.meta.url), "utf8"));
 const episodes = checkedEpisodes(fixture("episodes"));
-const [stage, mode, root, rawSteps, guard, ...extra] = process.argv.slice(2);
+const staged = process.argv[2] === "--staged";
+const [stage, mode, root, rawSteps, guard, ...extra] = process.argv.slice(staged ? 3 : 2);
 const n = Number(rawSteps);
 const reviewing = stage === "review" || stage === "review-v2";
 const reporting = stage === "report" || stage === "report-v1";
@@ -27,12 +28,12 @@ if (
     : guard !== undefined)
 )
   throw Error(
-    "Expected capture|review|review-v2|inspect|report|report-v1 dry|live /absolute/directory step-count [/absolute/guard]",
+    "Expected [--staged] capture|review|review-v2|inspect|report|report-v1 dry|live /absolute/directory step-count [/absolute/guard]",
   );
 
 process.env.OMNESIS_LOG_LEVEL = "error";
 delete process.env.OMNESIS_LOG_FILE;
-const window = episodes.slice(0, n);
+const window = staged ? stagedEpisodes(episodes.slice(0, n)) : episodes.slice(0, n);
 if (stage === "capture") {
   const { runOpen } = await import("./index.mjs");
   const options: Options =

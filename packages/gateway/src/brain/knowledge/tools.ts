@@ -442,10 +442,12 @@ export function buildKnowledgeTools(
     routeReadRevision?: (documentId: string) => string | undefined;
   },
 ): ToolHandle[] {
-  const nodeKinds = service.tasksEnabled()
+  // A run that began without task handles cannot acquire them in flight.
+  const builtWithTasks = service.tasksEnabled();
+  const nodeKinds = builtWithTasks
     ? z.enum(["wiki", "root", "loop", "doc_annotation", "person_annotation"])
     : z.enum(["wiki", "root", "doc_annotation", "person_annotation"]);
-  const listKinds = service.tasksEnabled()
+  const listKinds = builtWithTasks
     ? z.enum(["wiki", "root", "loop", "doc_annotation", "person_annotation", "observation"])
     : z.enum(["wiki", "root", "doc_annotation", "person_annotation", "observation"]);
   const saveArgs = knowledgeSaveArgs.extend({
@@ -1317,14 +1319,13 @@ export function buildKnowledgeTools(
           // The outer source-read guard adds progress after temporal decoration.
           // Fit the whole envelope here, before presenting any temporal entries,
           // so a large offer can still become a fetchable descriptor.
-          const limit = Math.min(
-            service.deps.getSettings().knowledge.maxFrontierChars,
-            delivery
-              ? delivery.maxCharacters -
-                  next.items.filter((item) => item.source).length * SOURCE_READ_PROGRESS_CHARS
-              : Infinity,
-          );
-          const frontier = delivery ? fitCandidateDecisions(next, limit) : next;
+          const limit =
+            Math.min(
+              service.deps.getSettings().knowledge.maxFrontierChars,
+              delivery?.maxCharacters ?? Infinity,
+            ) -
+            next.items.filter((item) => item.source).length * SOURCE_READ_PROGRESS_CHARS;
+          const frontier = fitCandidateDecisions(next, limit);
           const items: Array<
             KnowledgeFrontierView["items"][number] & {
               temporal?: Awaited<ReturnType<typeof temporalContext>> & { contextOmitted?: boolean };
@@ -1391,6 +1392,10 @@ export function buildKnowledgeTools(
           // Temporal context may shorten the last excerpt or displace an
           // entire item. Only compare text in this response. Hints never
           // take space away from the original evidence.
+          // review marks an explicit recheck. A false flag on new evidence
+          // can be mistaken for an instruction to skip the initial review.
+          // Keep rechecks and all synthesis node flags intact.
+          for (const item of items) if (item.source && item.review === false) delete item.review;
           const data = { ...frontier, items };
           const records = items.flatMap((item) => (item.source ? [item.source] : []));
           const compareSources = records.length < 2 ? [] : evidencePairs(records);
@@ -1399,6 +1404,7 @@ export function buildKnowledgeTools(
               ? { ...data, compareSources }
               : data,
             limit,
+            builtWithTasks && service.tasksEnabled(),
           );
           frontierEditing.offered(
             items,
@@ -1451,7 +1457,7 @@ export function buildKnowledgeTools(
               .enum(["use", "unchanged", "wait", "unrelated"])
               .optional()
               .describe(
-                "After a complete read, use means you already recorded an action citing this source in this run, are naming an existing review target, or still owe its joint organization decision. It cannot save anything by itself. Other choices grant no support and schedule no retry.",
+                "After a complete read, use means you already recorded an action citing this source in this run, are naming an existing review target, or still owe its joint organization decision. It cannot save anything by itself. Use unchanged only for information already covered. An empty lookup alone cannot show that. Use wait for missing context or unrelated for noise. Neither schedules a retry.",
               ),
             id,
             inputFingerprint: z

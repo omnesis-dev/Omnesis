@@ -12,7 +12,7 @@ import {
   KNOWLEDGE_SOURCE_ID,
 } from "@omnesis/gateway/src/brain/knowledge/source-meta.js";
 import { SOURCE, isolate, pushRows, type selectPool } from "./gateway.mjs";
-import { MODEL, type dialogue } from "./dialogue-protocol.mjs";
+import { MODEL, type dialogue, type FinalAnnotation } from "./dialogue-protocol.mjs";
 import { openBridge } from "./dialogue-bridge.mjs";
 import { dialogueDocuments, type DialogueDocuments } from "./dialogue-documents.mjs";
 import { traceDialogue } from "./dialogue-trace.mjs";
@@ -100,7 +100,7 @@ async function ingest(
   }
 }
 
-async function ask(
+export async function ask(
   h: SyntheticE2EHarness,
   documents: DialogueDocuments,
   question: string,
@@ -142,8 +142,13 @@ async function ask(
       }),
     );
     phase("transcript");
-    const trace = await traceDialogue(reader, sessionId, messageId, documents, phase);
-    return { sessionId, trace, chatMs: Math.round(performance.now() - start) };
+    // Keep the accepted receipt in memory until the first follow-up
+    // request only. Historical captures have no new transcript fields.
+    let finalAnnotation: FinalAnnotation | undefined;
+    const trace = await traceDialogue(reader, sessionId, messageId, documents, phase, (value) => {
+      finalAnnotation = value;
+    });
+    return { sessionId, trace, chatMs: Math.round(performance.now() - start), finalAnnotation };
   } finally {
     turn.abort();
     await reader.cancel().catch(() => undefined);
@@ -165,6 +170,7 @@ export async function runConversation(
     after: (
       trace: Awaited<ReturnType<typeof traceDialogue>>,
       chatMs: number,
+      finalAnnotation?: FinalAnnotation,
     ) => ReturnType<typeof dialogue>;
   },
 ) {
@@ -207,7 +213,7 @@ export async function runConversation(
       if (env.HOME) process.env.HOME = env.HOME;
       if (env.CODEX_HOME) process.env.CODEX_HOME = env.CODEX_HOME;
       phase("subscribe");
-      const { sessionId, trace, chatMs } = await ask(
+      const { sessionId, trace, chatMs, finalAnnotation } = await ask(
         h,
         documents,
         question,
@@ -216,7 +222,7 @@ export async function runConversation(
         phase,
       );
       if (follow) {
-        const next = follow.after(trace, chatMs);
+        const next = follow.after(trace, chatMs, finalAnnotation);
         const arm = bridge.arm;
         const second = await ask(
           h,

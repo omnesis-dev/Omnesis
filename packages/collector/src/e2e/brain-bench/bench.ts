@@ -161,6 +161,8 @@ export interface BrainBenchOptions {
    * `clock.advance()` drive day boundaries. Defaults to `"real"`.
    */
   clock?: "real" | "virtual";
+  /** Set the clock before the first scheduler tick, including worker startup. */
+  initialClockMs?: number;
   /** Experimental gate. Must be explicit because without it the whole engine is inert. */
   experimental: boolean;
   /** Lab selection; experimental benches otherwise enable all three features. */
@@ -275,6 +277,14 @@ export class BrainBench {
       throw new Error('BrainBench: `agent: "replay"` serves the cassettes of `cassetteDir`');
     }
     const virtualClock = opts.clock === "virtual";
+    if (
+      opts.initialClockMs !== undefined &&
+      (!virtualClock ||
+        !Number.isSafeInteger(opts.initialClockMs) ||
+        opts.initialClockMs <= 0 ||
+        !Number.isFinite(new Date(opts.initialClockMs).getTime()))
+    )
+      throw Error("Initial time requires a virtual clock and positive epoch milliseconds");
 
     const backends: Record<string, { type: "http"; url: string }> = {};
     const assignments: Record<string, string> = {};
@@ -317,7 +327,9 @@ export class BrainBench {
 
     const gatewayEnvironment: Record<string, string> = {
       OMNESIS_BRIEFS_VIRTUAL_CLOCK: virtualClock ? "1" : "0",
-      ...(virtualClock ? { OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS: String(Date.now()) } : {}),
+      ...(virtualClock
+        ? { OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS: String(opts.initialClockMs ?? Date.now()) }
+        : {}),
       ...(decision ? { OMNESIS_TYPESAFE_API_KEY: BENCH_TYPESAFE_KEY } : {}),
       // Replayed conversation turns are paced for demos by default.
       ...(opts.agent === "replay" ? { OMNESIS_AGENT_REPLAY_IMMEDIATE: "1" } : {}),

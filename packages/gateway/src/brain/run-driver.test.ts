@@ -130,6 +130,7 @@ describe("CognitionRunDriver", () => {
       run: Partial<ClaimedCognitionRun> = {},
       name = "http",
       names = granted,
+      parallel = false,
     ) {
       const turns: TurnInput[] = [];
       const backend = scriptedBackend((input) => {
@@ -138,13 +139,16 @@ describe("CognitionRunDriver", () => {
       });
       const driver = makeDriver({
         resolveBackend: () => ({ ...backend, name }),
-        buildTools: () =>
-          names.map((tool) => ({
+        buildTools: (_run, context) => {
+          if (parallel) context.onParallelReconciliation?.();
+          return names.map((tool) => ({
             name: tool,
             description: tool,
+            mutates: tool === "open_loop_create",
             schema: z.object({}),
             invoke: () => Promise.reject(new Error("unexpected invocation")),
-          })),
+          }));
+        },
       });
       const outcome = await driver.execute(claimed({ kind: "synthesis", payload, ...run }));
       expect(outcome.ok).toBe(true);
@@ -160,6 +164,16 @@ describe("CognitionRunDriver", () => {
         new Set(sourceTools),
       );
       expect(select([result("knowledge_fetch", packet)])).toBeUndefined();
+    });
+
+    test("uses the tool builder's reconciliation signal for this turn only", async () => {
+      const parallel = (await selection({}, "http", granted, true))!;
+      expect(parallel([result(frontier, packet)])).toEqual(
+        new Set(sourceTools.filter((name) => name !== "open_loop_create")),
+      );
+      const exclusive = (await selection())!;
+      expect(exclusive([result(frontier, packet)])).toEqual(new Set(sourceTools));
+      expect(await selection({}, "scripted", granted, true)).toBeUndefined();
     });
 
     test("restores every granted operation on ambiguity, pending decisions, recovery and mixed batches", async () => {

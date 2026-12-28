@@ -1312,6 +1312,8 @@ export class SyntheticE2EHarness {
           labFeatures?: Partial<Record<LabFeature, boolean>>;
           /** Replaces the constructor's `extraGatewayEnv` for this and later starts. */
           extraGatewayEnv?: SyntheticHarnessOptions["extraGatewayEnv"];
+          /** Replace, never merge, the previous inference overrides for a new isolated reader. */
+          extraInference?: SyntheticHarnessOptions["extraInference"];
           /**
            * `"SIGKILL"` stops the gateway the way a crash or the kernel's OOM
            * killer does, with no chance to clean up. Default: an orderly stop.
@@ -1342,6 +1344,7 @@ export class SyntheticE2EHarness {
     await this.waitForGatewayDown();
     await options.whileStopped?.();
     if (options.extraGatewayEnv) this.extraGatewayEnv = options.extraGatewayEnv;
+    if (options.extraInference) this.extraInference = options.extraInference;
     this.gatewayMode = gatewayMode;
     await this.startGateway();
     for (const [id, enabled] of Object.entries(options.labFeatures ?? {}))
@@ -1917,7 +1920,13 @@ export class SyntheticE2EHarness {
         ? this.extraGatewayConfig({ gatewayUrl: this.gatewayUrl })
         : (this.extraGatewayConfig ?? {});
     const omnesisJson: Record<string, unknown> = { ...suppliedGatewayConfig };
-    if (Object.keys(inferenceBackends).length || Object.keys(inferenceAssignments).length) {
+    // An explicit empty replacement must also overwrite the previous
+    // gateway's on-disk inference block, even with no other config.
+    if (
+      this.extraInference !== undefined ||
+      Object.keys(inferenceBackends).length ||
+      Object.keys(inferenceAssignments).length
+    ) {
       omnesisJson.inference = {
         // Keep inference settings a suite supplied (e.g. `recordings`).
         ...((suppliedGatewayConfig as { inference?: Record<string, unknown> }).inference ?? {}),

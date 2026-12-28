@@ -51,6 +51,8 @@ export type CognitionPromptBuilder = (run: ClaimedCognitionRun) => string | Prom
 /** Backend identity supplied to per-run tools after resolution. */
 export interface CognitionRunExecutionContext {
   modelId: string;
+  /** The tool builder installed the parallel maintenance read prerequisites on this run. */
+  onParallelReconciliation?: () => void;
   /** Complete original reads on a clean turn. Only supplied to completion validation. */
   wholeReads?: ReadonlySet<string>;
 }
@@ -321,7 +323,14 @@ export class CognitionRunDriver {
     // its model text. Only an intact, delivered position earns a cross-arc
     // skip. Keep the event-only path for backends without a delivery gate.
     let deliveredWhole: Set<string> | undefined;
-    const tools = this.buildTools(run, { modelId: backend.model }).map((tool): ToolHandle => {
+    let parallelReconciliation = false;
+    const handles = this.buildTools(run, {
+      modelId: backend.model,
+      onParallelReconciliation: () => {
+        parallelReconciliation = true;
+      },
+    });
+    const tools = handles.map((tool): ToolHandle => {
       if (tool.name !== "fetch_many") return tool;
       return {
         ...tool,
@@ -504,7 +513,7 @@ export class CognitionRunDriver {
       const { completion } = session.send(prompt, {
         ...(opts.signal ? { signal: opts.signal } : {}),
         ...(backend.name === "http"
-          ? { httpToolSelection: maintenanceHttpToolSelection(run, tools) }
+          ? { httpToolSelection: maintenanceHttpToolSelection(run, tools, parallelReconciliation) }
           : {}),
         llmProbe: this.cacheProbe(run),
       });

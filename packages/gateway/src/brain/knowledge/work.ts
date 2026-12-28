@@ -689,7 +689,11 @@ export function appendKnowledgeFrontier(
     );
     const insert =
       db.prepare(`INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
-      VALUES(?,?,?,?,?,'pending') ON CONFLICT(batch_id,node_id,input_fingerprint) DO NOTHING`);
+      VALUES(?,?,?,?,?,'pending') ON CONFLICT(batch_id,node_id,input_fingerprint)
+      DO UPDATE SET status='pending'
+      WHERE knowledge_frontier.depth=0 AND excluded.depth=0
+        AND knowledge_frontier.status='unchanged' AND knowledge_frontier.result_revision IS NULL
+        AND EXISTS(SELECT 1 FROM knowledge_nodes WHERE id=knowledge_frontier.node_id AND kind='root')`);
     for (const item of items) {
       if (
         !Number.isSafeInteger(item.depth) ||
@@ -713,7 +717,16 @@ export function appendKnowledgeFrontier(
           "revision_conflict",
           "Frontier fingerprint was reused for different inputs",
         );
-      insert.run(batchId, item.nodeId, item.inputFingerprint, serialized, item.depth);
+      const identity = [batchId, item.nodeId, item.inputFingerprint] as const;
+      const written = insert.run(...identity, serialized, item.depth);
+      // Visibility can return to A after an unreviewed root seed A was
+      // superseded by B. Restore its unfinished claims in the same commit.
+      // A completed review has a result revision and remains terminal.
+      if (existing && written.changes)
+        db.prepare(
+          `UPDATE knowledge_claim_outcomes SET status='pending'
+           WHERE batch_id=? AND node_id=? AND input_fingerprint=? AND status='deferred'`,
+        ).run(...identity);
       snapshotClaimMaintenance(
         db,
         { batchId, nodeId: item.nodeId, inputFingerprint: item.inputFingerprint },

@@ -265,9 +265,99 @@ function spend(rows: { usage: z.infer<typeof usage>; ms: number }[]) {
   };
 }
 
+// readOpen checks the tool names in order within each run. Results from
+// different runs can interleave. Charge an error to the request that made
+// it, excluding any later recovery or repeated history on other calls.
+export function decisionCost(
+  runs: Plan["result"]["steps"][number]["runs"],
+  turns: Plan["result"]["turns"],
+) {
+  const labels = { use: 0, unchanged: 0, wait: 0, unrelated: 0, omitted: 0 };
+  let openSearches = 0;
+  let emptySearches = 0;
+  const refused = [];
+  const repeated = [];
+  for (const run of runs) {
+    const calls = turns.filter((t) => t.runId === run.id && t.tool !== null);
+    const seen = new Set<string>();
+    for (const [index, { tool, args, result }] of run.tools.entries()) {
+      const call = calls[index];
+      if (!call || call.tool !== tool) throw Error("Missing decision receipt");
+      if (result?.kind === "error") {
+        refused.push(call);
+        // Identical payload and code in one attempt, not semantic similarity.
+        const key = hash([tool, args, result.code]);
+        if (seen.has(key)) repeated.push(call);
+        seen.add(key);
+        continue;
+      }
+      if (result?.kind !== "structured") continue;
+      if (tool === "knowledge_discovery_complete") {
+        const value = args.review;
+        if (value === "use" || value === "unchanged" || value === "wait" || value === "unrelated")
+          labels[value]++;
+        else labels.omitted++;
+      }
+      if (tool === "open_loop_search") {
+        openSearches++;
+        const { loops, retired } = result.data ?? {};
+        if (Array.isArray(loops) && !loops.length && Array.isArray(retired) && !retired.length)
+          emptySearches++;
+      }
+    }
+  }
+  return {
+    labels,
+    openSearches,
+    emptySearches,
+    refused: spend(refused),
+    repeated: spend(repeated),
+  };
+}
+
+/** Count actual exposure, including closing turns. Historical captures can
+ * lack component counts, so keep the number of measured prompts explicit. */
+export function promptCost(
+  turns: Pick<
+    ReturnType<typeof readOpen>["turns"][number],
+    "promptBytes" | "menu" | "definitionBytes" | "toolBytes" | "historyBytes" | "systemBytes"
+  >[],
+) {
+  const byTool = new Map<string, number>();
+  let prompts = 0,
+    bytes = 0,
+    definitions = 0,
+    history = 0,
+    instructions = 0,
+    menus = 0;
+  for (const t of turns) {
+    if (t.historyBytes === undefined || t.systemBytes === undefined || t.toolBytes === undefined)
+      continue;
+    prompts++;
+    bytes += t.promptBytes;
+    history += t.historyBytes;
+    instructions += t.systemBytes;
+    definitions += t.toolBytes;
+    if (!t.menu || !t.definitionBytes) continue;
+    menus++;
+    for (const [i, name] of t.menu.entries())
+      byTool.set(name, (byTool.get(name) ?? 0) + t.definitionBytes[i]!);
+  }
+  return {
+    prompts,
+    bytes,
+    history,
+    instructions,
+    definitions,
+    menus,
+    byTool: Object.fromEntries([...byTool].sort((a, b) => b[1] - a[1])),
+  };
+}
+
 export function work({ result, tasks, rubric }: Pick<Plan, "result" | "tasks" | "rubric">) {
   return {
     ...spend(result.turns),
+    context: promptCost(result.turns),
     rubric,
     reviewsPlanned: tasks.length,
     steps: result.steps.map((s, i) => {
@@ -294,6 +384,10 @@ export function work({ result, tasks, rubric }: Pick<Plan, "result" | "tasks" | 
         nonCompletions: s.runs.filter((r) => r.status !== "completed").length,
         calls: result.turns.filter((t) => t.episode === i).length,
         tools: tools.length,
+        decisions: decisionCost(
+          s.runs,
+          result.turns.filter((t) => t.episode === i),
+        ),
         errors: tools.filter((t) => t.result?.kind === "error").length,
         documents: s.documents.filter((d) => !d.removed).length,
         pages: pages.length,

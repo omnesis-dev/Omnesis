@@ -22,7 +22,8 @@ const reference = pointer.extend({
 const links = z.object({ items: z.array(z.object({ documentId: id })) });
 const context = z.object({
   nodeId: id,
-  kind: z.literal("root"),
+  kind: id,
+  revision: z.unknown().optional(),
   provenance: links,
   navigation: links,
 });
@@ -49,6 +50,13 @@ const reject: Fail = (code) => {
   throw Error("Invalid dialogue: " + code);
 };
 type Original = { id: string; content: string };
+export type Projection = {
+  nodeId: string;
+  sourceId: string;
+  kind: string;
+  revision?: number;
+  content: string;
+};
 
 /** Freeze the pre-turn roster. The only navigation exception is the one
  * system projection verified by the gateway join, never a source prefix,
@@ -58,23 +66,52 @@ export function dialogueDocuments(
   originalSource: string,
   root: { documentId: string; nodeId: string; sourceId: string; content: string },
 ) {
-  const originals = new Map(rows);
-  const { documentId, nodeId, sourceId, content } = root;
-  if (
-    !documentId ||
-    !nodeId ||
-    !sourceId ||
-    !originalSource ||
-    sourceId === originalSource ||
-    originals.has(documentId)
-  )
+  if (!originalSource || root.sourceId === originalSource)
     throw Error("Ambiguous dialogue documents");
+  return buildRoster(
+    rows,
+    () => originalSource,
+    new Map([[root.documentId, { ...root, kind: "root" }]]),
+  );
+}
+
+/** A maintained library has several source accounts and several projections.
+ * Both maps come from the same pre-turn database read. A projection can
+ * guide navigation, but lookup never returns it as an original. */
+export function dialogueRoster(
+  documents: ReadonlyMap<string, Original & { sourceId: string }>,
+  views: ReadonlyMap<string, Projection>,
+) {
+  return buildRoster(documents, (row) => row.sourceId, views);
+}
+
+function buildRoster<T extends Original>(
+  documents: ReadonlyMap<string, T>,
+  sourceOf: (row: T) => string,
+  views: ReadonlyMap<string, Projection>,
+) {
+  const originals = new Map(
+    [...documents].map(([key, row]) => [key, { row: { ...row }, source: sourceOf(row) }] as const),
+  );
+  const sources = new Set([...originals.values()].map((item) => item.source));
+  const projections = new Map([...views].map(([key, row]) => [key, { ...row }] as const));
+  for (const [key, view] of projections) {
+    if (
+      !key ||
+      !view.nodeId ||
+      !view.sourceId ||
+      !view.kind ||
+      sources.has(view.sourceId) ||
+      originals.has(key)
+    )
+      throw Error("Ambiguous dialogue documents");
+  }
   function lookup(key: string, fail: Fail = reject, source?: string) {
-    const row = originals.get(key);
-    if (!row && key !== documentId) fail("unknown-document");
-    if (source !== undefined && source !== (row ? originalSource : sourceId))
-      fail("source-mismatch");
-    return row;
+    const original = originals.get(key);
+    const expected = original?.source ?? projections.get(key)?.sourceId;
+    if (!expected) fail("unknown-document");
+    if (source !== undefined && source !== expected) fail("source-mismatch");
+    return original?.row;
   }
   function checkRef(ref: z.infer<typeof reference>, fail: Fail = reject) {
     const row = lookup(ref.documentId, fail, ref.sourceId);
@@ -110,8 +147,17 @@ export function dialogueDocuments(
         const original = lookup(item.document.id, fail, item.document.sourceId);
         if (tool === "knowledge_fetch" && original) fail("unexpected-original");
         const overlay = item.document.knowledgeContext;
+        const view = projections.get(item.document.id);
+        if (view?.revision !== undefined && !overlay) fail("unknown-page");
         if (overlay) {
-          if (original || overlay.nodeId !== nodeId) fail("unknown-page");
+          if (
+            original ||
+            !view ||
+            overlay.nodeId !== view.nodeId ||
+            overlay.kind !== view.kind ||
+            (view.revision !== undefined && view.revision !== overlay.revision)
+          )
+            fail("unknown-page");
           for (const link of [...overlay.provenance.items, ...overlay.navigation.items])
             lookup(link.documentId, fail);
         }
@@ -123,7 +169,7 @@ export function dialogueDocuments(
   }
   function checkBody(key: string, body: string, fail: Fail) {
     const row = lookup(key, fail);
-    if (!(row?.content ?? content).includes(body)) fail("read-body");
+    if (!(row?.content ?? projections.get(key)?.content)?.includes(body)) fail("read-body");
     return row;
   }
   return { lookup, checkRef, checkResult, checkBody };

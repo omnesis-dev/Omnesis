@@ -539,8 +539,9 @@ typecheck` alone will not see them, so run `typecheck:tests` before pushing.
 - **The virtual clock only exists when `clock: "virtual"`**; `POST /admin/brain/clock`
   400s otherwise. It is **frozen between `set()` calls** — wall time never moves inside a
   phase, so two writes in one phase carry identical timestamps and nothing may assert that
-  one is later than another. Each virtual bench captures its own initial wall-clock
-  instant before the first gateway spawn, ignoring any caller-provided initial seed.
+  one is later than another. Pass `initialClockMs` with `clock: "virtual"` to start
+  at a historical instant before the scheduler can reserve future work. Otherwise the
+  bench uses wall time at spawn. Both modes ignore inherited clock settings.
   `bench.restartGateway()` supplies that initial instant or the last explicitly set
   instant through `OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS` in its own child environment,
   so work admitted during boot uses the same instant. The initial-time scalar is read

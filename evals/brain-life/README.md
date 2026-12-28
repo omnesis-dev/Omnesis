@@ -486,6 +486,13 @@ changed between runs, including retrieval and how the agent can finish
 a turn. These figures use the earlier judge without source metadata.
 They measure a trade-off in these samples and cannot isolate its cause.
 
+### Replaying the first search
+
+[Replay recorded development searches](captured-recall.md) to separate
+failed lookups from results the reader was never shown. Run a baseline
+and a candidate against the same saved requests. The replay reports the
+first call only. It cannot predict later searches or answer quality.
+
 ### Two turns with the same owner
 
 `choices.json` adds 86 originals to the static development library. There
@@ -517,6 +524,12 @@ npx tsx "$runner" grade live "$scratch/chats" next "$guard" 64
 npx tsx "$runner" report "$scratch/chats"
 npx tsx "$runner" compare "$scratch/chats" "$scratch/other"
 ```
+
+After a failed cited reply the next model request includes a notice that
+the draft was withheld. The stored exchange omits both fields. On a
+follow-up the bridge reconstructs the notice from the exact stored tool
+result and verifies the original arguments, result and delivered reply
+before spending another call. A changed exchange stops the branch.
 
 Capture limits count conversations. Grading limits count individual turns.
 `next` skips any branch with a reservation, including an interrupted first
@@ -585,8 +598,11 @@ attempt still counts. No grades are available while capture is in progress.
 
 The [open Brain runner](open/README.md) sends an arrival stream to the
 actual background worker. This tests discovery, grouping, actions and
-publication before any wiki exists. The owner chat runner above measures
-answering separately. Neither uses a model in an automated test.
+publication before any wiki exists. Its [paired owner chat experiment](open/README.md#does-maintaining-the-library-help-the-owner)
+asks three questions at a chosen cutoff, each against both the maintained
+library and the same originals alone. Each question starts with a clean
+session. The ordinary owner chat runner above still measures answering
+separately. Automated tests use scripted replies.
 
 ### Questions at a historical date
 

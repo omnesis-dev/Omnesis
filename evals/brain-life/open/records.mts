@@ -28,6 +28,7 @@ const episodesSchema = z
   .array(
     z.strictObject({
       at: instant,
+      receivedAt: instant.optional(),
       upsert: z.array(row).max(200),
       remove: z.array(id).max(200).optional(),
       maxRuns: z.number().int().positive().max(100).optional(),
@@ -40,6 +41,27 @@ export type Options = { root: string; maxCalls: number } & (
   { mode: "dry"; guard?: never } | { mode: "live"; guard: string }
 );
 
+const lead = 10 * 60_000;
+export const ROUTINE_MINUTES = 8;
+
+// The clock must move beyond the cadence of joint selection after the
+// source pass. Keep the observation instant fixed across protocols.
+export function stagedEpisodes(rows: readonly Episode[]) {
+  return checkedEpisodes(
+    rows.map((row) => ({
+      ...row,
+      receivedAt: new Date(Date.parse(row.at) - lead).toISOString(),
+    })),
+  );
+}
+
+export function reviewTimes(row: Episode) {
+  const at = Date.parse(row.at);
+  if (!row.receivedAt) return [at];
+  const receipt = Date.parse(row.receivedAt);
+  return [receipt, receipt + ROUTINE_MINUTES * 60_000, at];
+}
+
 export function checkedEpisodes(raw: unknown) {
   const episodes = episodesSchema.parse(raw);
   let last = -Infinity;
@@ -47,7 +69,13 @@ export function checkedEpisodes(raw: unknown) {
   const removed = new Set<string>();
   for (const e of episodes) {
     const at = Date.parse(e.at);
-    if (at <= last) throw Error("Episode clock must advance");
+    const receipt = Date.parse(e.receivedAt ?? e.at);
+    if (
+      receipt <= last ||
+      !!e.receivedAt !== !!episodes[0]?.receivedAt ||
+      (e.receivedAt && at - receipt !== lead)
+    )
+      throw Error("Episode clock must advance through every scheduled stage");
     last = at;
     const changes = [...e.upsert.map((r) => r.id), ...(e.remove ?? [])];
     if (new Set(changes).size !== changes.length) throw Error("Ambiguous changes");
@@ -55,7 +83,7 @@ export function checkedEpisodes(raw: unknown) {
       const prior = known.get(r.id);
       if (
         removed.has(r.id) ||
-        Date.parse(r.at) > at ||
+        Date.parse(r.at) > receipt ||
         (prior &&
           (Date.parse(r.at) < Date.parse(prior.at) ||
             (prior.channel ?? "mail") !== (r.channel ?? "mail")))
@@ -83,21 +111,32 @@ const header = z.strictObject({
   episodes: z.string(),
   implementation: z.string(),
 });
-const admission = z.strictObject({
-  number: positive,
-  episode: count,
-  runId: id,
-  round: positive.max(60),
-  requestHash: id,
-  inputHash: id,
-  promptBytes: positive,
-  systemBytes: positive.optional(),
-  toolBytes: positive.optional(),
-  historyBytes: positive.optional(),
-  menu: z.array(id).optional(),
-  guardExit: z.literal(0).nullable(),
-  guardMs: count,
-});
+const admission = z
+  .strictObject({
+    number: positive,
+    episode: count,
+    runId: id,
+    round: positive.max(60),
+    requestHash: id,
+    inputHash: id,
+    promptBytes: positive,
+    systemBytes: positive.optional(),
+    toolBytes: positive.optional(),
+    historyBytes: positive.optional(),
+    menu: z.array(id).optional(),
+    definitionBytes: z.array(positive).min(1).optional(),
+    guardExit: z.literal(0).nullable(),
+    guardMs: count,
+  })
+  .refine(
+    ({ menu, toolBytes, definitionBytes: sizes }) =>
+      sizes === undefined ||
+      (menu?.length === sizes.length &&
+        new Set(menu).size === menu.length &&
+        // Each entry adds a comma except the last. Include the two brackets.
+        toolBytes === sizes.reduce((sum, n) => sum + n + 1, 1)),
+    "Inconsistent tool definition sizes",
+  );
 export const usage = z.object({ inputTokens: count, cachedTokens: count, outputTokens: count });
 const completion = z.strictObject({
   reservationHash: id,

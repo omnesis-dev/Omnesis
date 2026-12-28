@@ -84,6 +84,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-interest.e2e.test.ts` (the interest engine on the same scripted server: accepting, creating and ignoring tasks, thumbs on brief items and a statement in the Morning brief conversation each land as a signed example and undo takes one back; a new suggestion is judged against them in shadow, withheld or adopted under enforce with an undoable event, an outage fails open and a switched-off ledger asks nothing; a factual-error thumbs becomes a Tell Omnesis note; salience and intake urgency requests carry `owner_interest` only when the ledger holds something alike).
 
+- `brain-organization-clock.e2e.test.ts` (boot at a historical instant, admit two delayed records, advance the selector and verify a joint decision after a single interpretation of each original).
 - `brain-wiki-reassessment.e2e.test.ts` + `brain-discovery-race.e2e.test.ts` (reopen the right claim from a terse reply, including when publication overlaps a pending worth decision. Check conflicts, exclusions, chronological evidence and operation with Tasks off).
 
 - `brain-recall.e2e.test.ts` + `brain-recall-bridge.e2e.test.ts` + `brain-synthesis-journey.e2e.test.ts` (follow an original to its correction or to an independently cited rule, verify which reads and quotes reached an owner turn, and recheck after edits, withdrawals and Brain opt-out).

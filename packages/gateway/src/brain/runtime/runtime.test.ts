@@ -31,6 +31,7 @@ import { setLabFlag } from "../../lab/store.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { writeCognitionNotes } from "../storage/notes.js";
+import { enqueueCognitionRun } from "../storage/run-queue.js";
 import { createPersonAnnotation } from "../storage/person-annotations.js";
 import { directWriteGate } from "../../write-gate.js";
 import { CognitionRunDriver } from "../run-driver.js";
@@ -935,25 +936,53 @@ describe("createCognitionRuntime prompt wiring", () => {
     db.prepare("UPDATE observations SET user_action='disputed'").run();
   }
 
+  function knowledgeRuntime(tasksEnabled: boolean) {
+    setLabFlag(db, "tasks", tasksEnabled);
+    const deps = {
+      db,
+      writeGate: directKnowledgeGate(db),
+      getSettings: () => resolveBrainSettings(),
+      tasksEnabled: () => tasksEnabled,
+      clock: () => NOW,
+      log,
+    };
+    const service = new KnowledgeService(deps);
+    const engine = new KnowledgeEngine({
+      ...deps,
+      service,
+      decisions: { log, recordSpend: async () => {} },
+    });
+    return runtime("Prefer concise prose.", { service, engine });
+  }
+
+  test("confirms parallel reconciliation only when the batch has region fences and the canonical guards", async () => {
+    const input = {
+      id: "maintenance",
+      kind: "synthesis" as const,
+      payload: { focus: "knowledge-maintenance", batchId: "batch" },
+    };
+    enqueueCognitionRun(db, input, NOW);
+    db.prepare(
+      "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES('batch','maintenance','fp','routine','running',?,?)",
+    ).run(NOW, NOW);
+    const brain = await knowledgeRuntime(true);
+    const context = { modelId: "scripted", onParallelReconciliation: vi.fn() };
+    brain.buildTools(claimed(input), context);
+    expect(context.onParallelReconciliation).not.toHaveBeenCalled();
+    db.exec(
+      "INSERT INTO knowledge_batch_regions(batch_id,node_id) VALUES('batch','source:record')",
+    );
+    (await runtime("")).buildTools(claimed(input), context);
+    expect(context.onParallelReconciliation).not.toHaveBeenCalled();
+    const tools = brain.buildTools(claimed(input), context);
+    expect(context.onParallelReconciliation).toHaveBeenCalledTimes(1);
+    expect(tools.find((tool) => tool.name === "open_loop_create")?.mutates).toBe(true);
+  });
+
   test.each([true, false])(
     "Noticing keeps its instructions and tools within the grant (tasks=%s)",
     async (tasksEnabled) => {
-      setLabFlag(db, "tasks", tasksEnabled);
-      const deps = {
-        db,
-        writeGate: directKnowledgeGate(db),
-        getSettings: () => resolveBrainSettings(),
-        tasksEnabled: () => tasksEnabled,
-        clock: () => NOW,
-        log,
-      };
-      const service = new KnowledgeService(deps);
-      const engine = new KnowledgeEngine({
-        ...deps,
-        service,
-        decisions: { log, recordSpend: async () => {} },
-      });
-      const brain = await runtime("Prefer concise prose.", { service, engine });
+      const brain = await knowledgeRuntime(tasksEnabled);
       const describePass = async () => {
         const run = noticing();
         const user = await brain.promptBuilder(run);

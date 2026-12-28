@@ -32,6 +32,7 @@ import { retireLoop } from "../storage/retired-loops.js";
 import { createOpenLoop, updateOpenLoop, getOpenLoop } from "../storage/open-loops.js";
 import { BRAIN_DEFAULTS, resolveBrainSettings } from "../config.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
+import { claimDueCognitionRuns } from "../storage/run-queue.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../../sources/omnesis-chat/ids.js";
 import { writerHandlers } from "../../scheduler/writer-handlers.js";
 import { makeOutcomeAssessment, recordOutcomeAssessmentAttempt } from "./outcome-assessment.js";
@@ -2529,6 +2530,225 @@ describe("knowledge coordinator", () => {
     expect(db.prepare("SELECT status FROM knowledge_batches WHERE id=?").get(batch.id)).toEqual({
       status: "abandoned",
     });
+  });
+
+  describe("root changes while a review waits for a worker", () => {
+    function page(id: string, revision = 0, kind: "wiki" | "root" = "wiki") {
+      return saveKnowledgeNode(
+        db,
+        {
+          id,
+          kind,
+          title: id,
+          markdown: `Workshop plan ${revision + 1}.`,
+          expectedRevision: revision,
+          inputVersions: {},
+        },
+        now,
+      );
+    }
+    async function waiting() {
+      page("kiln");
+      await engine.tick();
+      const root = db
+        .prepare<[], { id: string }>("SELECT id FROM knowledge_nodes WHERE kind='root'")
+        .get()!;
+      const batch = batchFor(root.id);
+      expect(listKnowledgeFrontier(db, batch.id)[0]?.inputVersions).toMatchObject({
+        "orientation:kiln": 1,
+      });
+      return { ...batch, root: root.id };
+    }
+    const queued = () =>
+      db
+        .prepare("SELECT tier,due_at FROM knowledge_work WHERE status='pending' AND reason='root'")
+        .all();
+
+    it("refreshes the pending orientation with later publications and edits in one review", async () => {
+      const batch = await waiting();
+      now += 1000;
+      page("kiln", 1);
+      page("studio");
+      const { statements, stop } = recordStatements(db);
+      await engine.tick();
+      stop();
+      expect(queued()).toEqual([]);
+      expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(view.items).toHaveLength(1);
+      const item = view.items[0]!;
+      expect(item.inputVersions).toMatchObject({
+        "orientation:kiln": 2,
+        "orientation:studio": 1,
+      });
+      await engine.saveNode(batch.id, batch.runId, batch.root, item.inputFingerprint, {
+        id: batch.root,
+        kind: "root",
+        title: "Workshop",
+        markdown:
+          '<claim id="index" refs="">See [Kiln](wiki:kiln) and [Studio](wiki:studio).</claim>',
+        expectedRevision: item.node!.revision,
+        inputVersions: {},
+      });
+      expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+      await engine.tick();
+      expect(db.prepare("SELECT status FROM knowledge_work WHERE reason='root'").all()).toEqual([
+        { status: "completed" },
+      ]);
+      const plans = [...statements]
+        .filter(([sql]) => sql.includes("w.status='batched' AND w.reason='root'"))
+        .flatMap(([sql, params]) => queryPlan(db, sql, params));
+      expect(plans).toContainEqual(
+        expect.stringMatching(/SEARCH .*knowledge_work_pending_group .*status=.*reason=/),
+      );
+      expect(plans.some((plan) => plan.startsWith("SCAN "))).toBe(false);
+    });
+
+    it("still reviews the root when a newly coalesced task leaves scope during refresh", async () => {
+      const root = "overview";
+      const overview = {
+        id: root,
+        kind: "root" as const,
+        title: "Workshop",
+        markdown: '<claim id="index" refs="">Workshop overview.</claim>',
+        inputVersions: {},
+      };
+      saveKnowledgeNode(db, { ...overview, expectedRevision: 0 }, now);
+      page("kiln");
+      await engine.tick();
+      now += settings.knowledge.soonDelayMs;
+      await engine.tick();
+      const batch = batchFor(root);
+      const original = listKnowledgeFrontier(db, batch.id)[0]!;
+      expect(original.inputVersions).toMatchObject({ "orientation:kiln": 1 });
+
+      const loop = createOpenLoop(
+        db,
+        {
+          id: "glaze",
+          createdByRun: "fixture",
+          title: "Prepare glaze samples",
+          confidence: 0.9,
+          importance: 0.5,
+        },
+        now,
+      );
+      convertKnowledgeOwner(db, "loop", loop.id, now);
+      await engine.tick();
+      expect(queued()).toEqual([]);
+      expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+      const settle = writeGate["knowledge.settleFrontier"];
+      vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementationOnce(async (input, at) => {
+        expect(input.append[0]?.inputVersions).toMatchObject({ "orientation:glaze": 1 });
+        const result = await settle(input, at);
+        // The first input was superseded before it was offered. Hiding the
+        // task restores its exact fingerprint without another node write.
+        setLabFlag(db, "tasks", false);
+        return result;
+      });
+      const view = await engine.next(batch.id, batch.runId, { preflight: true });
+      expect(view.done).toBe(false);
+      expect(view.items).toMatchObject([
+        { id: root, inputFingerprint: original.inputFingerprint, pendingClaimIds: ["index"] },
+      ]);
+      expect(view.items[0]!.orientation?.map((node) => node.id)).toEqual(["kiln"]);
+      const saved = await engine.saveNode(
+        batch.id,
+        batch.runId,
+        root,
+        original.inputFingerprint,
+        { ...overview, expectedRevision: view.items[0]!.node!.revision },
+        ["index"],
+      );
+      expect(saved.meaningChanged).toBe(false);
+      // Replaying a genuinely reviewed input must not revive it.
+      await writeGate["knowledge.appendFrontier"](batch.id, [original]);
+      expect((await engine.next(batch.id, batch.runId)).done).toBe(true);
+    });
+
+    it("coalesces routine orientation without discarding a new publication's higher priority", async () => {
+      page("overview", 0, "root");
+      page("kiln");
+      db.exec("DELETE FROM knowledge_changes");
+      page("kiln", 1);
+      await engine.tick();
+      now += settings.knowledge.routineDelayMs;
+      await engine.tick();
+      expect(batchFor("overview")).toBeDefined();
+      page("kiln", 2);
+      await engine.tick();
+      expect(queued()).toEqual([]);
+      page("studio");
+      await engine.tick();
+      expect(queued()).toEqual([{ tier: "soon", due_at: now + settings.knowledge.soonDelayMs }]);
+    });
+
+    it("keeps an independent publication wake if the root itself changed", async () => {
+      const batch = await waiting();
+      page(batch.root, 1, "root");
+      page("studio");
+      await engine.tick();
+      expect(queued()).toEqual([{ tier: "soon", due_at: now + settings.knowledge.soonDelayMs }]);
+    });
+
+    it.each(["claimed", "refunded", "offered", "retry", "delayed"])(
+      "keeps a successor when the original review cannot safely cover it (%s)",
+      async (state) => {
+        const batch = await waiting();
+        if (state === "claimed" || state === "refunded") {
+          expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+          if (state === "refunded")
+            db.prepare("UPDATE cognition_runs SET attempts=0 WHERE id=?").run(batch.runId);
+        } else if (state === "offered") {
+          await engine.next(batch.id, batch.runId);
+        } else if (state === "retry") {
+          db.prepare("UPDATE knowledge_work SET failures=1 WHERE batch_id=?").run(batch.id);
+        } else {
+          db.prepare("UPDATE cognition_runs SET next_attempt_at=? WHERE id=?").run(
+            now + 60_000,
+            batch.runId,
+          );
+        }
+        page("studio");
+        await engine.tick();
+        expect(queued()).toEqual([{ tier: "immediate", due_at: now }]);
+      },
+    );
+
+    it.each(["unclaimed", "failed after offer"])(
+      "recovers a combined review abandoned during acknowledgment (%s)",
+      async (state) => {
+        const batch = await waiting();
+        page("studio");
+        const expected = { "orientation:kiln": 1, "orientation:studio": 1 };
+        const ack = writeGate["knowledge.ackChanges"];
+        vi.spyOn(writeGate, "knowledge.ackChanges").mockImplementationOnce(async (seq) => {
+          expect(queued()).toEqual([]);
+          if (state === "failed after offer") {
+            expect(claimDueCognitionRuns(db, { now, limit: 1 })[0]?.id).toBe(batch.runId);
+            const offer = await engine.next(batch.id, batch.runId, { preflight: true });
+            expect(offer.items[0]?.inputVersions).toMatchObject(expected);
+          }
+          await writeGate["knowledge.abandonBatch"](
+            {
+              batchId: batch.id,
+              notBefore: now + 1000,
+              failure: { backoffMs: 2000, backoffCapMs: 2000, maxFailedAttempts: 1 },
+            },
+            now,
+          );
+          await ack(seq);
+        });
+        await engine.tick();
+        now += state === "unclaimed" ? 1000 : 2000;
+        expect(queued()).toEqual([{ tier: "immediate", due_at: now }]);
+        await engine.tick();
+        const next = batchFor(batch.root);
+        expect(next.id).not.toBe(batch.id);
+        const view = await engine.next(next.id, next.runId);
+        expect(view.items[0]?.inputVersions).toMatchObject(expected);
+      },
+    );
   });
 
   it("coalesces newly published wiki orientation at the configured soon tier", async () => {

@@ -924,21 +924,23 @@ export async function createCognitionRuntime(
         : undefined;
       const payload =
         run.kind === "synthesis" ? parseCognitionSynthesisRunPayload(run.payload) : null;
-      const tools =
-        deps.knowledge && payload?.focus === "knowledge-maintenance" && payload.batchId
-          ? buildMaintenanceCanonicalTools(
-              deps.db,
-              deps.writeGate,
-              { batchId: payload.batchId, runId: run.id },
-              (writeGate) =>
-                buildCognitionToolset({ ...runToolsetDeps, writeGate }, run, { consumption }),
-              {
-                parallel,
-                maxVisited: deps.getSettings().knowledge.maxVisitedPerSeed,
-                clock,
-              },
-            )
-          : buildCognitionToolset(runToolsetDeps, run, { consumption });
+      const batchId = payload?.focus === "knowledge-maintenance" ? payload.batchId : undefined;
+      const guardedBatch = deps.knowledge && batchId;
+      const tools = guardedBatch
+        ? buildMaintenanceCanonicalTools(
+            deps.db,
+            deps.writeGate,
+            { batchId: guardedBatch, runId: run.id },
+            (writeGate) =>
+              buildCognitionToolset({ ...runToolsetDeps, writeGate }, run, { consumption }),
+            {
+              parallel,
+              maxVisited: deps.getSettings().knowledge.maxVisitedPerSeed,
+              clock,
+            },
+          )
+        : buildCognitionToolset(runToolsetDeps, run, { consumption });
+      if (guardedBatch && parallel) executionContext?.onParallelReconciliation?.();
       const digest = run.kind === "daily" ? parseCognitionDigestRunPayload(run.payload) : null;
       if (digest && deps.observations)
         tools.push(
@@ -979,7 +981,7 @@ export async function createCognitionRuntime(
           ),
         );
       const dependencyReceipts = new KnowledgeDependencyReceipts();
-      const maintenance = payload?.focus === "knowledge-maintenance" && !!payload.batchId;
+      const maintenance = !!batchId;
       const sourceReads =
         maintenance || reflection
           ? createKnowledgeSourceReadGuard(deps.db, {
@@ -1008,9 +1010,7 @@ export async function createCognitionRuntime(
               markTemporalPresented: (ids, runId) =>
                 deps.writeGate.markTemporalAnnotationsRefilePresented(ids, runId),
               ...(relatedKnowledge ? { relatedKnowledge } : {}),
-              ...(payload?.focus === "knowledge-maintenance" && payload.batchId
-                ? { batchId: payload.batchId }
-                : {}),
+              ...(batchId ? { batchId } : {}),
             }),
             run,
           ),

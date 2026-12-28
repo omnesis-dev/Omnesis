@@ -11,6 +11,8 @@ import {
   agentToolResultEvent,
   agentToolStartEvent,
 } from "@omnesis/core";
+import { serializeToolResultForModel } from "@omnesis/agent/src/tool-result-text.js";
+import type { FinalAnnotation } from "./dialogue-protocol.mjs";
 import type { DialogueDocuments } from "./dialogue-documents.mjs";
 
 interface Read {
@@ -53,6 +55,7 @@ export async function traceDialogue(
   messageId: string,
   documents: DialogueDocuments,
   phase?: (name: string) => void,
+  onAnnotation?: (receipt: FinalAnnotation) => void,
 ): Promise<Trace> {
   // Record a content-free stage before cancellation can race the next turn.
   function fail(code: string): never {
@@ -120,6 +123,17 @@ export async function traceDialogue(
         opened.delete(toolCallId);
         step.ms = durationMs;
         documents.checkResult(step.tool, result, fail);
+        if (
+          step.tool === "annotate_many" &&
+          result.kind === "annotate.batch" &&
+          result.items.length &&
+          result.items.every((item) => item.kind === "annotate.recorded")
+        ) {
+          onAnnotation?.({
+            id: toolCallId,
+            content: serializeToolResultForModel(result, { timeZone: "UTC" }),
+          });
+        }
         const items =
           result.kind === "search.batch" ||
           result.kind === "document.batch" ||

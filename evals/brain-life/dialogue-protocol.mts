@@ -4,6 +4,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import { parseModelCall, unsentReplyResult } from "@omnesis/agent/src/cited-reply.js";
 import type { DialogueDocuments } from "./dialogue-documents.mjs";
 
 export const MODEL = "gpt-6-luna";
@@ -181,14 +182,40 @@ function translate(text: string, tools: Tool[], phase: (name: string) => void): 
   };
 }
 
-type Prior = { history: readonly Message[]; answer: string };
+export type FinalAnnotation = { id: string; content: string };
+type Prior = { history: readonly Message[]; answer: string; finalAnnotation?: FinalAnnotation };
 
-// HTTP strips the private draft from the saved tool call. Only the draft
-// can disappear. Bind all other arguments irrespective of JSON key order.
-function visibleArgs(name: string, raw: string) {
-  const args = z.record(z.string(), z.unknown()).parse(JSON.parse(raw));
-  if (name === "annotate_many") delete args.finalAnswer;
-  return args;
+// Compare the saved exchange to what the transport actually showed. A
+// rejected cited reply has a one-request notice that never enters history.
+// Reconstruct only that exact notice from the saved result, and only for a
+// recognizable draft. Never let a saved message smuggle in the private answer.
+function resumedCall(
+  original: z.infer<typeof call>,
+  saved: z.infer<typeof call>,
+  prior: Message | undefined,
+  receipt: Message,
+  exchange: Prior,
+) {
+  const name = original.function.name;
+  const parsed = parseModelCall(name, original.function.arguments, true);
+  if (!parsed.ok || !isDeepStrictEqual(parsed.args, JSON.parse(saved.function.arguments)))
+    return false;
+  if (!prior) {
+    // A fused reply has no next model request to compare. The owner's
+    // delivered annotation batch is the only acceptable replacement.
+    const result = exchange.finalAnnotation;
+    return (
+      name === "annotate_many" &&
+      !!parsed.proposal &&
+      parsed.proposal.finalAnswer === exchange.answer &&
+      result?.id === original.id &&
+      !!receipt.content &&
+      isDeepStrictEqual(JSON.parse(result.content), JSON.parse(receipt.content))
+    );
+  }
+  if (!parsed.proposal) return isDeepStrictEqual(prior, receipt);
+  if (!receipt.content || Object.hasOwn(JSON.parse(receipt.content), "replyStatus")) return false;
+  return isDeepStrictEqual(prior, { ...receipt, content: unsentReplyResult(receipt.content) });
 }
 
 // Compare with the actual previous exchange. An accepted fused reply has
@@ -216,16 +243,10 @@ function exchangeEnd(messages: Message[], prior: Prior, docs?: DialogueDocuments
       !original ||
       call.id !== original.id ||
       call.function.name !== original.function.name ||
-      !isDeepStrictEqual(
-        visibleArgs(call.function.name, call.function.arguments),
-        visibleArgs(original.function.name, original.function.arguments),
-      ) ||
       reply?.role !== "tool" ||
       reply.tool_call_id !== call.id ||
       !reply.content ||
-      (history[n + 1]
-        ? !isDeepStrictEqual(history[n + 1], reply)
-        : call.function.name !== "annotate_many")
+      !resumedCall(original, call, history[n + 1], reply, prior)
     )
       throw Error("Mismatched tool history");
     docs.checkResult(call.function.name, JSON.parse(reply.content), () => {
@@ -384,7 +405,11 @@ export function dialogue(
   return {
     complete,
     rounds,
-    context: (answer: string): Prior => ({ history: previous, answer }),
+    context: (answer: string, finalAnnotation?: FinalAnnotation): Prior => ({
+      history: previous,
+      answer,
+      finalAnnotation,
+    }),
     get failure() {
       return failure;
     },

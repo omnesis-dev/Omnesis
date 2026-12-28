@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi, onTestFinished } from "vitest";
 import { convertHistoryToOpenAI, convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
+import { modelResult } from "@omnesis/agent/src/cited-reply.js";
 import { createAnnotateManyTool } from "@omnesis/agent/src/tools/annotate-many.js";
 import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { createSearchManyTool } from "@omnesis/agent/src/tools/search-many.js";
@@ -210,6 +211,116 @@ it("resumes only the original exchange and reserves nothing if the prior history
   await dialogue(ask, replyOnly, async () => 0, reserve, ctx).complete(next, signal, documents);
   expect(reserve).toHaveBeenCalledExactlyOnceWith(1);
   expect(JSON.parse(replyOnly.mock.calls[0][1])).toEqual(next.messages.slice(1));
+});
+
+function citationStart() {
+  const start = initial();
+  start.tools = start.tools.map((t) => {
+    if (t.function.name !== "annotate_many") return t;
+    const copy = structuredClone(t);
+    copy.function.parameters.properties.finalAnswer = { type: "string" };
+    return copy;
+  });
+  return start;
+}
+
+it("admits the final annotation only when it matches the receipt delivered to the owner", async () => {
+  const start = citationStart();
+  const draft = { annotations: [annotation], finalAnswer: passage };
+  const session = dialogue(
+    question,
+    vi
+      .fn()
+      .mockResolvedValueOnce(reply(recall))
+      .mockResolvedValueOnce(reply({ tool: "annotate_many", arguments: draft })),
+  );
+  const reads = follow(start, await session.complete(start, signal));
+  const call = await session.complete(reads, signal, documents);
+  const next = structuredClone(follow(reads, call, annotated));
+  const id = next.messages.at(-1).tool_call_id;
+  next.messages.at(-2).tool_calls[0].function.arguments = JSON.stringify({
+    annotations: draft.annotations,
+  });
+  const ask = "And the hats?";
+  next.messages.push({ role: "assistant", content: passage }, { role: "user", content: ask });
+  const reserve = vi.fn(),
+    run = vi.fn(async () => reply({ answer: "I will check." }));
+  const receipt = { id, content: JSON.stringify(annotated) };
+  const followup = (request, ctx) =>
+    dialogue(ask, run, async () => 0, reserve, ctx).complete(request, signal, documents);
+  const context = session.context(passage, receipt);
+  for (const value of [
+    { ...annotated, items: [] },
+    { ...annotated, items: [{ kind: "error", code: "bad", message: "refused" }] },
+    { ...annotated, replyStatus: "extra private text" },
+    { ...annotated, items: [{ ...annotated.items[0], quote: "another quote" }] },
+  ]) {
+    const bad = structuredClone(next);
+    bad.messages[5].content = JSON.stringify(value);
+    await expect(followup(bad, context)).rejects.toThrow(/prior-history/);
+  }
+  await expect(followup(next, session.context(passage))).rejects.toThrow(/prior-history/);
+  await expect(
+    followup(next, session.context(passage, { ...receipt, id: "sibling" })),
+  ).rejects.toThrow(/prior-history/);
+  const changed = structuredClone(next);
+  changed.messages[6].content = "other answer";
+  await expect(followup(changed, session.context("other answer", receipt))).rejects.toThrow(
+    /prior-history/,
+  );
+  expect(reserve).not.toHaveBeenCalled();
+  await followup(next, context);
+  expect(run).toHaveBeenCalledOnce();
+});
+
+it("binds a failed cited draft to its saved result, excluding only the private draft and delivery notice", async () => {
+  const start = citationStart();
+  const draft = { annotations: [annotation], finalAnswer: "Unsent answer." };
+  const answer = "The quote could not be checked.";
+  const model = vi
+    .fn()
+    .mockResolvedValueOnce(reply(recall))
+    .mockResolvedValueOnce(reply({ tool: "annotate_many", arguments: draft }))
+    .mockResolvedValueOnce(reply({ answer }));
+  const session = dialogue(question, model);
+  const readRequest = follow(start, await session.complete(start, signal));
+  const attempted = await session.complete(readRequest, signal, documents);
+  const denied = {
+    kind: "annotate.batch",
+    items: [{ kind: "error", code: "document_not_found", message: "Unavailable" }],
+  };
+  const continuation = follow(
+    readRequest,
+    attempted,
+    JSON.parse(modelResult(denied, undefined, draft)),
+  );
+  const final = await session.complete(continuation, signal, documents);
+  const ctx = session.context(answer);
+  const next = structuredClone(follow(readRequest, attempted, denied));
+  next.messages.at(-2).tool_calls[0].function.arguments = JSON.stringify({
+    annotations: draft.annotations,
+  });
+  const ask = "What about the other costumes?";
+  next.messages.push(final.choices[0].message, { role: "user", content: ask });
+  const reserve = vi.fn(),
+    invoke = vi.fn(async () => reply({ answer: "I will check." }));
+  for (const change of [
+    (m) => (m[4].tool_calls[0].function.arguments = JSON.stringify(draft)),
+    (m) => (m[5].content = JSON.stringify({ ...denied, replyStatus: "Approved" })),
+    (m) => (m[5].content = JSON.stringify(annotated)),
+    (m) => (m[5].tool_call_id = "other"),
+  ]) {
+    const bad = structuredClone(next);
+    change(bad.messages);
+    await expect(
+      dialogue(ask, invoke, async () => 0, reserve, ctx).complete(bad, signal, documents),
+    ).rejects.toThrow(/prior-history/);
+  }
+  expect(reserve).not.toHaveBeenCalled();
+  await dialogue(ask, invoke, async () => 0, reserve, ctx).complete(next, signal, documents);
+  expect(invoke).toHaveBeenCalledOnce();
+  expect(invoke.mock.calls[0][1]).not.toContain("Unsent answer");
+  expect(invoke.mock.calls[0][1]).not.toContain("replyStatus");
 });
 
 it("replays a read and an annotation without passing evaluation metadata, unrelated tools or headers", async () => {

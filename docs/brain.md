@@ -429,12 +429,22 @@ briefs stay out of this prompt.
 
 A maintenance run on the Chat Completions backend starts with only
 `knowledge_next_frontier` available. For a fresh batch of completely read
-sources, three tools wait for the context they need. A wiki edit or retirement
-requires an editing read, and joint completion requires an organization offer.
-Record searches and creation stay available. The first lookup, write other
-than a single source completion, mixed offer or conflict restores the full
-authorized list. The offer applies to the entire response, even if one tool
-finishes before a sibling starts. Other backends keep their existing tools.
+sources, searches, document reads and directory lookups can keep a smaller
+tool list. Wiki edits and retirements need an editing read, and joint
+completion needs an organization offer. `knowledge_save` remains available
+for publication and canonical owners.
+
+When parallel maintenance requires reconciliation reads, the corresponding
+write tools appear after their lookup. Fetching a loop exposes changes to
+existing loops. Creating one requires a loop search. Observation, annotation
+and time-index writes follow `observation_list`, `annotation_search` and
+`temporal_query`, respectively. The server still verifies the exact subject,
+scope and revision before writing. A tool offer applies to the whole response,
+so a sibling call cannot use a tool unlocked by another call in that response.
+
+The first `knowledge_fetch`, write other than a single source completion,
+mixed batch, conflict or unrecognized result restores the full authorized
+list for the rest of the turn. Other backends keep their existing tools.
 
 In Claude Code, the gateway holds each structured read until the CLI
 returns the exact result for the same call and another model request
@@ -693,6 +703,14 @@ one version lookup per snapshot even if many passages share it. On an unchanged,
 previously verified passage supported entirely by ordinary originals, the
 writer can check the versions and visibility without loading the original
 bodies again. A change of support or context requires fresh checks.
+
+A new source can require an initial decision even when the engine did not
+schedule a recheck. The agent sees an explicit review flag on a source only
+for a recheck. After reading a group of originals, it considers what to
+retain across the group and whether any commitment still requires action.
+An empty lookup alone does not establish duplication. When space permits,
+the frontier names relevant writing tools before giving completion guidance.
+Joint organization work and a Brain without Tasks omit the loop suggestion.
 
 The optional `review` field on `knowledge_discovery_complete` records the
 agent's intent for the admitted source. It can use the new information,
@@ -1113,6 +1131,10 @@ verdict calls for a correction to the claim or its support before retrying.
 
 The root wiki is the compact overview and entry point to relevant detail pages.
 It links to existing wikis instead of reproducing their full contents.
+An unclaimed first review of the current root can absorb later orientation
+changes if it is at least as urgent and due no later. The worker refreshes
+the inputs before showing them to the model. Changes after claim, prior
+attempts, deletions and direct repairs keep their own follow-up work.
 Every write must fit `rootMaxChars`. It is injected as untrusted reference
 context; reading it does not create an automatic dependency on every claim.
 Injection preserves a bounded, deduplicated `relatedPages` navigation list from
@@ -2143,6 +2165,13 @@ do not restore links automatically, and do not alter root scheduling. The agent 
 relevant current pages, selects useful navigation, or explains why none fits the orientation.
 
 ### Grounding interactive answers
+
+The model can quote an original timestamp exactly as stored or with the
+local time label it saw during the read. For a cited final answer the
+transport recreates that label from the checked quotation in the session
+time zone. A different time or zone cannot stand in for the checked text.
+A rejected draft stays outside the conversation. The next request gets a
+notice that the reply still needs to be delivered.
 
 No second pass checks or rewrites what the agent says to someone talking to it:
 conversations in the portal and apps, Deep Research replies, and Answer candidates

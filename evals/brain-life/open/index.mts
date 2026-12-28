@@ -13,11 +13,14 @@ import {
   checkedEpisodes,
   hash,
   readOpen,
+  reviewTimes,
   reserveCapture,
   type Episode,
   type Options,
 } from "./records.mjs";
+import { ingestEpisode, openSettings } from "./intake.mjs";
 import { serve, session } from "./transport.mjs";
+import type { BrainBench } from "../../../packages/collector/src/e2e/brain-bench/bench.js";
 import type { Original } from "./snapshot.mjs";
 
 export { readOpen, type Episode, type Options } from "./records.mjs";
@@ -27,6 +30,8 @@ const digest = () =>
   hash(
     [
       "index.mts",
+      "intake.mts",
+      "../../../packages/collector/src/e2e/synth-harness.ts",
       "transport.mts",
       "records.mts",
       "snapshot.mts",
@@ -46,6 +51,10 @@ const digest = () =>
       "../../../packages/gateway/src/brain/knowledge/source-use.ts",
       "../../../packages/gateway/src/brain/knowledge/wiki-authoring.ts",
       "../../../packages/gateway/src/brain/knowledge/engine-frontier.ts",
+      "../../../packages/gateway/src/brain/knowledge/engine-intake.ts",
+      "../../../packages/gateway/src/brain/knowledge/engine.ts",
+      "../../../packages/gateway/src/brain/knowledge/work.ts",
+      "../../../packages/gateway/src/brain/knowledge/engine-organization.ts",
       "../../../packages/gateway/src/brain/knowledge/tools.ts",
       "../../../packages/gateway/src/brain/runtime/prompts.ts",
       "../../../packages/gateway/src/brain/runtime/memory-prompts.ts",
@@ -57,7 +66,11 @@ let active = false;
 
 // Standalone process only. Every run boots an empty isolated gateway.
 // The caller supplies a fixed fictional stream, never questions or gold labels.
-export async function runOpen(request: Options, raw: readonly Episode[]) {
+export async function runOpen(
+  request: Options,
+  raw: readonly Episode[],
+  terminal?: (bench: BrainBench) => Promise<void>,
+) {
   const options = Object.freeze({ ...request });
   const env = process.env;
   if (active || !relative(repo, options.root).startsWith(".." + sep))
@@ -85,7 +98,7 @@ export async function runOpen(request: Options, raw: readonly Episode[]) {
       try {
         const { BrainBench, compressCognitionCadences } =
           await import("../../../packages/collector/src/e2e/brain-bench/bench.js");
-        const { snapshot, settle } = await import("./snapshot.mjs");
+        const { snapshot, settle, observePlanning } = await import("./snapshot.mjs");
         const agent = session(
           capture,
           check ? { run, check } : { script: (await import("./dry.mjs")).scripted() },
@@ -96,20 +109,7 @@ export async function runOpen(request: Options, raw: readonly Episode[]) {
           stage = "startup";
           compressCognitionCadences();
           const bench = await BrainBench.start({
-            experimental: true,
-            universe: "e2e-minimal",
-            syncSources: false,
-            clock: "virtual",
-            labFeatures: { brain: true, tasks: true, watches: false },
-            extraGatewayConfig: { self: { name: "Sacha Bellamy" } },
-            brain: {
-              bootstrap: { enabled: false },
-              mergeAdjudication: { enabled: false },
-              derivationBarrier: "0s",
-              documentUpdateDebounce: "0s",
-              workerConcurrency: 1,
-              knowledge: { soonDelay: "0s", routineDelay: "0s", maxFailedAttempts: 1 },
-            },
+            ...openSettings(episodes[0]!),
             extraInference: {
               backends: { open: bridge.backend },
               assignments: { "background-agent": "open/" + MODEL },
@@ -143,54 +143,18 @@ export async function runOpen(request: Options, raw: readonly Episode[]) {
                   row.completed_at == null
                 );
               });
-              await bench.clock.set(Date.parse(episode.at));
-              for (const key of episode.remove ?? []) {
-                const original = originals.get(key)!;
-                await bench.deleteDoc(original.id);
-                original.removed = true;
+              const timeoutMs = check ? 30 * 60_000 : 90_000;
+              const limit = AbortSignal.any([abort, AbortSignal.timeout(timeoutMs)]);
+              let parked = false;
+              for (const [step, now] of reviewTimes(episode).entries()) {
+                limit.throwIfAborted();
+                await bench.clock.set(now);
+                if (step === 0) await ingestEpisode(bench, episode, originals);
+                stage = "drain";
+                if (episode.receivedAt) await observePlanning(bench, limit);
+                parked = await settle(bench, now, limit);
+                if (parked) break;
               }
-              if (episode.upsert.length) {
-                const docs = episode.upsert.map((r) => {
-                  const channel = r.channel ?? "mail";
-                  const account = "synthetic:" + channel;
-                  return {
-                    externalId: hash(r.id),
-                    sourceId: account,
-                    providerId: account,
-                    title: r.title,
-                    content: r.body,
-                    documentType: channel === "mail" ? "email" : channel,
-                    sourceCreatedAt: originals.get(r.id)?.created ?? r.at,
-                    sourceUpdatedAt: r.at,
-                  };
-                });
-                await bench.harness.pushDocuments(docs);
-                for (const [i, doc] of docs.entries()) {
-                  const key = episode.upsert[i].id;
-                  const id = await bench.docId(doc.externalId);
-                  if (originals.has(key) && originals.get(key)?.id !== id)
-                    throw Error("Unstable document ID");
-                  originals.set(key, {
-                    id,
-                    created: doc.sourceCreatedAt,
-                    removed: false,
-                    documentHash: hash([
-                      doc.title,
-                      doc.content,
-                      Date.parse(doc.sourceCreatedAt),
-                      Date.parse(doc.sourceUpdatedAt),
-                    ]),
-                  });
-                }
-              }
-              await bench.harness.refreshSearchSnapshot();
-              stage = "drain";
-              const timeoutMs = check ? 30 * 60_000 : 60_000;
-              const parked = await settle(
-                bench,
-                Date.parse(episode.at),
-                AbortSignal.any([abort, AbortSignal.timeout(timeoutMs)]),
-              );
               agent.disarm();
               stage = "snapshot";
               capture.step(index, await snapshot(bench, episode.at, originals, settled));
@@ -200,6 +164,13 @@ export async function runOpen(request: Options, raw: readonly Episode[]) {
               }
             }
             abort.throwIfAborted();
+            if (terminal) {
+              stage = "terminal-checkpoint";
+              // Any restarted test gateway inherits only the isolated home.
+              process.env.HOME = home;
+              delete process.env.CODEX_HOME;
+              await terminal(bench);
+            }
             stage = "teardown";
           } finally {
             await bench.destroy();

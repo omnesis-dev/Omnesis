@@ -26,7 +26,7 @@ import {
   type DiscoveryDocument,
 } from "./discovery.js";
 import { judgeKnowledge, knowledgeUrgencyState } from "./decision.js";
-import { scheduleKnowledgeChange, type MaintenanceArc } from "./planner.js";
+import { scheduleKnowledgeChange, type MaintenanceArc, type MaintenanceTier } from "./planner.js";
 import { knowledgeSourceGeneration } from "./source-revision.js";
 import type { DiscoveryRouteKey } from "./route-retention.js";
 import type { KnowledgeChange } from "./types.js";
@@ -149,6 +149,35 @@ export class KnowledgeIntake {
     if (!this.routeAfter) this.routeScope = scope;
     if (this.routeScope !== JSON.stringify(excluded)) this.routeScope = undefined;
     this.routeAfter = page.after;
+  }
+
+  /**
+   * The change is already committed. A first claim after this read must see
+   * it when nextMaintenance refreshes the orientation before its first offer.
+   * A claim before this read (even a refunded attempt) needs a successor.
+   * An abandoned, unoffered seed keeps its normal durable retry.
+   */
+  private awaitingRootReview(id: string, revision: number, tier: MaintenanceTier, dueAt: number) {
+    // Seek just the batched root seed, never the root's full work history.
+    return !!this.context.deps.db
+      .prepare(
+        `SELECT 1 FROM knowledge_work w INDEXED BY knowledge_work_pending_group
+         CROSS JOIN knowledge_nodes n ON n.id=w.subject_id
+         CROSS JOIN knowledge_batches b ON b.id=w.batch_id
+         CROSS JOIN cognition_runs r ON r.id=b.run_id
+         CROSS JOIN knowledge_frontier f ON f.batch_id=b.id AND f.node_id=w.subject_id
+         WHERE w.status='batched' AND w.reason='root' AND w.subject_kind='node'
+           AND w.subject_id=@id AND w.input_revision=CAST(n.revision AS TEXT)
+           AND n.kind='root' AND n.revision=@revision AND n.validity='current'
+           AND w.failures=0 AND w.attempts=1 AND w.due_at<=@dueAt
+           AND (w.tier='immediate' OR w.tier=@tier OR @tier='routine')
+           AND b.status='pending' AND b.revision=1 AND f.depth=0 AND f.status='pending'
+           AND r.kind='synthesis' AND r.status='pending' AND r.next_attempt_at<=@dueAt
+           AND r.attempts=0 AND r.last_attempt_at IS NULL
+           AND json_extract(r.payload_json,'$.focus')='knowledge-maintenance'
+           AND json_extract(r.payload_json,'$.batchId')=b.id LIMIT 1`,
+      )
+      .get({ id, revision, tier, dueAt });
   }
 
   private async drainChanges(rewrittenHistory: () => void): Promise<void> {
@@ -351,6 +380,19 @@ export class KnowledgeIntake {
           const now = this.context.deps.clock();
           const initialRoot = node.kind === "root" && !node.plainText;
           const newWikiOrientation = node.kind === "root" && newWiki;
+          const tier = initialRoot ? "immediate" : newWikiOrientation ? "soon" : "routine";
+          const dueAt = initialRoot
+            ? now
+            : now + (newWikiOrientation ? cfg.soonDelayMs : cfg.routineDelayMs);
+          // Only fold implicit orientation. Deletions and direct dependencies
+          // still take their ordinary repair path.
+          if (
+            node.kind === "root" &&
+            change.kind === "node_changed" &&
+            !affectedRefs.length &&
+            this.awaitingRootReview(id, node.revision, tier, dueAt)
+          )
+            continue;
           await this.context.deps.writeGate["knowledge.enqueue"](
             {
               id: this.context.id("kw"),
@@ -358,10 +400,8 @@ export class KnowledgeIntake {
               subjectKind: "node",
               reason: node.kind === "root" ? "root" : "change",
               inputRevision: String(node.revision),
-              tier: initialRoot ? "immediate" : newWikiOrientation ? "soon" : "routine",
-              dueAt: initialRoot
-                ? now
-                : now + (newWikiOrientation ? cfg.soonDelayMs : cfg.routineDelayMs),
+              tier,
+              dueAt,
             },
             now,
           );

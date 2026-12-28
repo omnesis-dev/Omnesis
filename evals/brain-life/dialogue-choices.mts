@@ -179,7 +179,7 @@ async function capture(options: Options, log: Log, data: Data) {
           },
           {
             reply,
-            after(trace, ms) {
+            after(trace, ms, finalAnnotation) {
               previous = digest(save(trace, ms));
               active = data.probes.find((p) => p.id === second)!;
               since = performance.now();
@@ -189,7 +189,7 @@ async function capture(options: Options, log: Log, data: Data) {
                 run,
                 check,
                 (n) => log.reserve(second, n),
-                initial.context(trace.answer),
+                initial.context(trace.answer, finalAnnotation),
               );
               return session;
             },

@@ -132,13 +132,23 @@ export function readPrivate(path: string): unknown {
   }
 }
 
-type DialogueSplit = "dev" | "stream-transfer-dev" | "choices-dev" | Split;
+type DialogueSplit = "dev" | "stream-transfer-dev" | "choices-dev" | "open-transfer" | Split;
 
 // Keep changes to the chat instructions, bridge, survey and citation tools
 // from being silently pooled across batches. This is a compatibility check,
 // not a reproducible build identifier. Run each arm from a frozen checkout.
 function captureFingerprint(repo: string, split: DialogueSplit) {
   const files = [
+    ...(split === "open-transfer"
+      ? [
+          "evals/brain-life/open/transfer.mts",
+          "evals/brain-life/open/transfer-forks.mts",
+          "evals/brain-life/open/transfer-phase.mts",
+          "evals/brain-life/open/transfer-roster.mts",
+          "evals/brain-life/open/transfer-chats.mts",
+          "packages/collector/src/e2e/synth-harness.ts",
+        ]
+      : []),
     // Preserve the static lane's historical fingerprint. The dated lane
     // additionally depends on its cutoff, ingestion and selection policy.
     ...(split === "choices-dev"

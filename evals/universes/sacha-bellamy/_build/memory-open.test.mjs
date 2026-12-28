@@ -16,7 +16,13 @@ import { formatCognitionRunEnvelope } from "@omnesis/core";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { MODEL } from "../../../brain-life/dialogue-protocol.mts";
 import { runOpen } from "../../../brain-life/open/index.mts";
-import { checkedEpisodes, readOpen, reserveCapture } from "../../../brain-life/open/records.mts";
+import {
+  checkedEpisodes,
+  stagedEpisodes,
+  reviewTimes,
+  readOpen,
+  reserveCapture,
+} from "../../../brain-life/open/records.mts";
 import { session } from "../../../brain-life/open/transport.mts";
 import { scripted } from "../../../brain-life/open/dry.mts";
 
@@ -28,6 +34,34 @@ const source = {
   at,
 };
 const episodes = [{ at, upsert: [source], maxRuns: 1 }];
+it("gives admission, source work and joint selection separate clock instants without seeing the future", () => {
+  const testWindow = checkedEpisodes([
+    { at, upsert: [{ ...source, at: "2026-06-05T10:49:59.000Z" }] },
+  ]);
+  const staged = stagedEpisodes(testWindow);
+  expect(reviewTimes(staged[0]).map((ms) => new Date(ms).toISOString())).toEqual([
+    "2026-06-05T10:50:00.000Z",
+    "2026-06-05T10:58:00.000Z",
+    at,
+  ]);
+  expect(reviewTimes(testWindow[0])).toEqual([Date.parse(at)]);
+  expect(testWindow[0]).not.toHaveProperty("receivedAt");
+  expect(() => stagedEpisodes(episodes)).toThrow(/publication/);
+  expect(() =>
+    stagedEpisodes([
+      ...testWindow,
+      { at: "2026-06-05T11:07:00.000Z", upsert: [], remove: [source.id] },
+    ]),
+  ).toThrow(/clock/);
+  expect(() => checkedEpisodes([{ ...staged[0], receivedAt: "2026-06-05T10:59:59.000Z" }])).toThrow(
+    /clock/,
+  );
+  const fixture = JSON.parse(
+    readFileSync(new URL("../../../brain-life/open/episodes.json", import.meta.url), "utf8"),
+  );
+  expect(stagedEpisodes(fixture)).toHaveLength(6);
+});
+
 const next = "knowledge_next_frontier";
 const signal = new AbortController().signal;
 const finish = { answer: "All offered work is resolved." };
@@ -119,6 +153,7 @@ it("replays ordered guards, spend and tool receipts without evaluator fields", a
   expect(read.turns[0].menu).toContain(next);
   expect(read.turns[0].menu).not.toContain("run_sql");
   expect(read.turns[0].toolBytes).toBeGreaterThan(0);
+  expect(read.turns[0].definitionBytes).toEqual([read.turns[0].toolBytes - 2]);
   expect(read.turns[1].closing).toBe(finish.answer);
   expect(read.steps[0].documents[0]).toMatchObject({ key: source.id, id: "app-1" });
   expect(() => reserveCapture(config, episodes, "fixture")).toThrow();

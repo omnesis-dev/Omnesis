@@ -71,8 +71,8 @@ export function checkpoints(raw: readonly Episode[], keys: unknown) {
       originals.set(record.id, {
         ...record,
         created: prev?.created ?? record.at,
-        firstSeen: prev?.firstSeen ?? episode.at,
-        received: episode.at,
+        firstSeen: prev?.firstSeen ?? episode.receivedAt ?? episode.at,
+        received: episode.receivedAt ?? episode.at,
       });
     }
     const facts = answers[i]!;

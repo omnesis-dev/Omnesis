@@ -33,13 +33,22 @@ type Item = KnowledgeFrontierView["items"][number];
 export function guideFrontier<T extends KnowledgeFrontierView>(
   packet: T,
   limit: number,
+  tasksEnabled = false,
 ): T & { nextAction?: string } {
   if (packet.done || packet.interrupted || packet.heldUntil !== undefined) return packet;
   const first = packet.items[0];
   let nextAction: string;
   if (first?.source || first?.id.startsWith("source:")) {
-    nextAction =
-      "Review is pending even when sourceRead is complete. Finish incomplete reads, check related records and handle any changes. Call knowledge_discovery_complete with each reviewed source id, even when nothing changed. Omit inputFingerprint unless the same offer changed. Refresh after progress or a conflict.";
+    nextAction = [
+      "Finish incomplete reads and check later evidence. What would the owner lose if nothing were saved?",
+      tasksEnabled &&
+        !packet.organization &&
+        "Use open_loop_search. Update or resolve a match when warranted. An empty search finds no duplicate. Use open_loop_create only for a distinct, supported obligation still open after reconciliation.",
+      "What do related records establish together? For enduring context check knowledge_list and knowledge_candidates, then target an existing page or use knowledge_propose_page and knowledge_save for a new one when warranted.",
+      "Skip noise. Only then call knowledge_discovery_complete for each reviewed id. Omit inputFingerprint for stable offers.",
+    ]
+      .filter(Boolean)
+      .join(" ");
   } else if (first?.node || first?.fetchRequired) {
     nextAction =
       "Inspect the offered record and its evidence. Resolve any required changes before saving the review. Refresh after progress or a conflict.";

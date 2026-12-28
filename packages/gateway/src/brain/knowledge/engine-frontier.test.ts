@@ -26,7 +26,30 @@ it("keeps action hints within spare space and out of handoff and completed front
   };
   const full = guideFrontier(packet, 8192);
   expect(full.nextAction).toContain("knowledge_discovery_complete");
-  expect(full.nextAction).not.toMatch(/private|sensitive/);
+  expect(full.nextAction).not.toMatch(/private|sensitive|open_loop/);
+  expect(full.nextAction).toContain("knowledge_propose_page");
+  expect(full.nextAction).toContain("knowledge_save");
+  const withTasks = guideFrontier(packet, 8192, true);
+  expect(withTasks.nextAction).toContain("open_loop_create");
+  expect(withTasks.nextAction).toContain("empty search");
+  expect(withTasks.nextAction!.indexOf("open_loop_create")).toBeLessThan(
+    withTasks.nextAction!.indexOf("knowledge_discovery_complete"),
+  );
+  expect(
+    guideFrontier(
+      {
+        ...packet,
+        organization: {
+          id: "org",
+          inputFingerprint: "v",
+          sourceIds: ["private"],
+          readyToComplete: false,
+        },
+      },
+      8192,
+      true,
+    ).nextAction,
+  ).not.toContain("open_loop_create");
   expect(full.items).toBe(packet.items);
   const limit = JSON.stringify({
     kind: "structured",

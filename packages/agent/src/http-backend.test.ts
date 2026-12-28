@@ -11,6 +11,7 @@ import { createAnnotateManyTool } from "./tools/annotate-many.js";
 
 import { HttpChatBackend, convertHistoryToOpenAI, convertToolsToOpenAI } from "./http-backend.js";
 import { agentFailureScope } from "./http-error.js";
+import { AgentSession } from "./session.js";
 import type { LlmRequestTiming, ToolHandle } from "./backend.js";
 
 // ─── Helpers ────────────────────────────────────────────────────────────
@@ -430,34 +431,37 @@ describe("convertToolsToOpenAI", () => {
 });
 
 describe("HttpChatBackend", () => {
+  function citationTools(documentId: string, content: string) {
+    const citationReads = new CitationReads();
+    const port = {
+      async fetch() {
+        return {
+          ref: { documentId, sourceId: "studio", sourceType: "fixture" },
+          document: { id: documentId, content },
+          readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+        };
+      },
+    };
+    const tools: ToolHandle[] = [
+      createFetchManyTool({ port, citationReads }),
+      {
+        ...createAnnotateManyTool({ port, citationReads }),
+        canFinishWithCitations: (turn, originals) =>
+          originals.every(
+            (o) => citationReads.deliveredSourceRevision(turn, o.documentId) === "r1",
+          ),
+      },
+    ];
+    return { citationReads, tools };
+  }
+
   it.each(["fetch", "cite"])(
     "denies parallel survey citations until the model receives the read (%s first)",
     async (first) => {
       const documentId = "sundial";
       const quote = "The dial faces east.";
-      const citationReads = new CitationReads();
-      const port = {
-        async fetch() {
-          return {
-            ref: { documentId, sourceId: "studio", sourceType: "fixture" },
-            document: { id: documentId, content: quote },
-            readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
-          };
-        },
-      };
-      const input = baseInput({
-        caller: { kind: "operator" },
-        tools: [
-          createFetchManyTool({ port, citationReads }),
-          {
-            ...createAnnotateManyTool({ port, citationReads }),
-            canFinishWithCitations: (turn, originals) =>
-              originals.every(
-                (o) => citationReads.deliveredSourceRevision(turn, o.documentId) === "r1",
-              ),
-          },
-        ],
-      });
+      const { citationReads, tools } = citationTools(documentId, quote);
+      const input = baseInput({ caller: { kind: "operator" }, tools });
       expect(citationReads.requireSurveyReads(input, [documentId])).toBe(true);
       const read = {
         name: "fetch_many",
@@ -508,6 +512,53 @@ describe("HttpChatBackend", () => {
         { type: "agent.text.delta", payload: { delta: "East." } },
         { type: "agent.message.end", payload: { stopReason: "end_turn" } },
       ]);
+    },
+  );
+
+  it.each([
+    ["stored", "", true],
+    ["displayed", " (22:30 Tue 10 Jun, Europe/London)", true],
+    ["wrong hour", " (21:30 Tue 10 Jun, Europe/London)", false],
+    ["different zone", " (21:30 Tue 10 Jun, UTC)", false],
+  ] as const)(
+    "checks the session's local-time label on a cited reply (%s)",
+    async (_, label, accept) => {
+      const documentId = "kiln";
+      const content = "Kiln stops\n  at 2025-06-10T21:30:00Z.";
+      const read = toolUseSSE("read", "fetch_many", { documents: [{ documentId }] });
+      const cite = toolUseSSE("cite", "annotate_many", {
+        annotations: [{ documentId, quote: `Kiln stops at 2025-06-10T21:30:00Z${label}.` }],
+        finalAnswer: "At 22:30.",
+      });
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(read)))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(cite)))
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["I'll recheck."]))));
+      globalThis.fetch = send;
+      const session = new AgentSession({
+        sessionId: "studio",
+        backend: new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" }),
+        caller: { kind: "operator" },
+        timeZone: " Europe/London ",
+        systemPrompt: "Test",
+        tools: citationTools(documentId, content).tools,
+      });
+      let text = "";
+      session.subscribe((event) => {
+        if (event.type === "agent.text.delta") text += event.payload.delta;
+      });
+      expect(await session.send("When does the kiln stop?").completion).toMatchObject({
+        stopReason: "end_turn",
+      });
+      expect(send.mock.calls[1]![1].body).toContain(
+        "2025-06-10T21:30:00Z (22:30 Tue 10 Jun, Europe/London)",
+      );
+      // Even a forged label disappears on the way into the tool. A successfully
+      // recorded citation alone must not authorize the proposed answer.
+      expect(session.citationsSnapshot()).toMatchObject([{ entries: [{ quote: content }] }]);
+      expect(send).toHaveBeenCalledTimes(accept ? 2 : 3);
+      expect(text).toBe(accept ? "At 22:30." : "I'll recheck.");
     },
   );
 

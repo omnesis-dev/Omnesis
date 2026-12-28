@@ -1529,7 +1529,7 @@ describe("Brain run prompts", () => {
       expect(prompt.match(/Treat routed evidence as a lead/g)).toHaveLength(1);
       expect(prompt).toContain("Set review on its knowledge_discovery_complete call");
       expect(prompt).toContain(
-        "use for an independently useful fact, unchanged for redundant evidence, wait for missing context or unrelated for noise",
+        "use for an independently useful fact, unchanged for information already covered by another record, wait for missing context or unrelated for noise",
       );
       expect(prompt).toContain("unmet prerequisite");
       expect(prompt).toContain("source:<sourceId> with knowledge_reference");

@@ -16,6 +16,7 @@ import { createOpenLoop, getOpenLoop } from "../storage/open-loops.js";
 import { createDecisionPayloadTables } from "../decision-payload.js";
 import { resolveBrainSettings } from "../config.js";
 import { withGrantedMutationsOnly } from "../runtime/runtime.js";
+import { createLabTable } from "../../lab/store.js";
 import { makeOutcomeAssessment, persistOutcomeAssessment } from "./outcome-assessment.js";
 import { checkKnowledgeOutcome } from "./outcome-check.js";
 import { convertKnowledgeOwner } from "./owner-adapters.js";
@@ -24,6 +25,7 @@ import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { withKnowledgeSourceReadReceipts } from "./source-read-receipts.js";
 import { WIKI_AUTHORING_GUIDANCE } from "./wiki-authoring.js";
 import { KnowledgeEngine } from "./engine.js";
+import { SOURCE_READ_PROGRESS_CHARS } from "./engine-frontier.js";
 import { KnowledgeService } from "./service.js";
 import { createKnowledgeTables, getKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
@@ -500,6 +502,7 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
     batchId: "batch",
     done: false,
     items: ["evidence", "followup"].map((id) => ({
+      review: id === "followup",
       id: "source:" + id,
       pendingClaimIds: [],
       depth: 0,
@@ -542,17 +545,20 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
   });
   const next = tools.find((entry) => entry.name === "knowledge_next_frontier")!;
   expect(response).toHaveProperty("data.nextAction");
-  settings.knowledge.maxFrontierChars = JSON.stringify(response).length - 1;
+  expect(JSON.stringify(response)).not.toContain('"review":false');
+  expect(response).toHaveProperty("data.items.1.review", true);
+  const reserve = 2 * SOURCE_READ_PROGRESS_CHARS;
+  settings.knowledge.maxFrontierChars = JSON.stringify(response).length + reserve - 1;
   const justEvidence = await next.invoke({}, context);
   expect(justEvidence).not.toHaveProperty("data.nextAction");
   expect(justEvidence).toHaveProperty("data.compareSources");
-  settings.knowledge.maxFrontierChars = JSON.stringify(justEvidence).length - 1;
+  settings.knowledge.maxFrontierChars = JSON.stringify(justEvidence).length + reserve - 1;
   const noRoom = await next.invoke({}, context);
   expect(noRoom).toMatchObject({
     data: { items: [{ source: { id: "evidence" } }, { source: { id: "followup" } }] },
   });
   expect(noRoom).not.toHaveProperty("data.compareSources");
-  settings.knowledge.maxFrontierChars = JSON.stringify(noRoom).length - 50;
+  settings.knowledge.maxFrontierChars = JSON.stringify(noRoom).length + reserve - 50;
   const dropped = await next.invoke({}, context);
   expect(dropped).toMatchObject({ data: { items: [{ source: { id: "evidence" } }] } });
   expect(JSON.stringify(dropped)).not.toContain("followup");
@@ -632,9 +638,31 @@ it("fits long frontier sources to the host envelope and preserves a usable paged
       ],
     },
   });
+  createLabTable(db);
+  db.exec(
+    "ALTER TABLE documents ADD COLUMN source_id TEXT; ALTER TABLE documents ADD COLUMN external_id TEXT",
+  );
+  const enabled = vi.spyOn(service, "tasksEnabled").mockReturnValue(false);
+  const withoutTasks = buildKnowledgeTools(service, {
+    runId: "run",
+    batchId: "batch",
+    engine,
+  }).find((entry) => entry.name === "knowledge_next_frontier")!;
+  expect(JSON.stringify(await next.invoke({}, context))).not.toContain("open_loop_create");
+  enabled.mockReturnValue(true);
+  expect(JSON.stringify(await withoutTasks.invoke({}, context))).not.toContain("open_loop_create");
   const uncut = await next.invoke({}, context);
+  expect(JSON.stringify(uncut)).toContain("open_loop_create");
   expect(JSON.stringify(uncut).length).toBeGreaterThan(45_000);
   expect(uncut).toMatchObject({ data: { items: [{ sourceRead: { status: "complete" } }] } });
+  const settings = resolveBrainSettings();
+  settings.knowledge.maxFrontierChars = JSON.stringify(uncut).length - 1;
+  service.deps.getSettings = () => settings;
+  for (const delivery of [undefined, { maxCharacters: 80_000, stage: () => {} }]) {
+    const fitted = await next.invoke({}, { ...context, structuredReadDelivery: delivery });
+    expect(fitted).toMatchObject({ data: { items: [{ sourceRead: { status: "complete" } }] } });
+    expect(JSON.stringify(fitted).length).toBeLessThanOrEqual(settings.knowledge.maxFrontierChars);
+  }
 });
 
 it.each([true, false])(

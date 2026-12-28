@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { normalizeTimeZone, type ToolResult } from "@omnesis/core";
 import { parseToolArgs, type TurnInput } from "./backend.js";
+import { annotateLocalTimes } from "./local-times.js";
 import { serializeToolResultForModel } from "./tool-result-text.js";
-import type { ToolResult } from "@omnesis/core";
 
 const finalAnswer = z
   .string()
@@ -51,12 +52,26 @@ export function parseModelCall(name: string, raw: string, offered: boolean): Par
 // individual citations succeeded.
 export function modelResult(result: ToolResult, timeZone: string | undefined, proposal?: Proposal) {
   const raw = serializeToolResultForModel(result, { timeZone });
-  if (!proposal) return raw;
+  return proposal ? unsentReplyResult(raw) : raw;
+}
+
+export function unsentReplyResult(raw: string) {
   return JSON.stringify({
     ...JSON.parse(raw),
     replyStatus:
       "Your draft was not sent. The citations may have changed or failed. Reopen current sources before relying on them, then answer normally.",
   });
+}
+
+// AgentSession removes display labels before invoking the citation tool.
+// Recreate the caller's label from the checked quote. Stripping the draft
+// here would also accept a made-up local time or a different caller's zone.
+function matchesQuote(recorded: string, proposed: string, timeZone?: string): boolean {
+  const normalize = (text: string) => text.trim().replace(/\s+/gu, " ");
+  const quote = normalize(proposed);
+  if (quote === normalize(recorded)) return true;
+  const zone = normalizeTimeZone(timeZone);
+  return !!zone && quote === normalize(annotateLocalTimes(recorded, zone));
 }
 
 // Only transports that control their tool loop offer this option. Recheck
@@ -81,12 +96,14 @@ export function citedReply(input: TurnInput, signal?: AbortSignal) {
       if (/<\/?think>/i.test(finalAnswer) || result.items.length !== annotations.length) return;
       const originals = [];
       for (const [i, item] of result.items.entries()) {
+        const proposed = annotations[i];
         if (
+          !proposed ||
           item.kind !== "annotate.recorded" ||
           !item.quote?.trim() ||
           item.ref.documentId !== item.documentId ||
-          item.documentId !== annotations[i]?.documentId ||
-          item.quote.trim().replace(/\s+/gu, " ") !== annotations[i]?.quote.replace(/\s+/gu, " ")
+          item.documentId !== proposed.documentId ||
+          !matchesQuote(item.quote, proposed.quote, input.timeZone)
         )
           return;
         originals.push({ documentId: item.documentId, sourceId: item.ref.sourceId });
