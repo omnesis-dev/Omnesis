@@ -160,7 +160,7 @@ internal sealed class BlockList : IDisposable
             box.SetMarginStart(Indent * Math.Max(0, (block.Level ?? 1) - 1));
             mark.SetText(Kind == BlockKind.Numbered ? $"{(block.Number ?? 1).ToString(CultureInfo.CurrentCulture)}." : "•");
             bool done = block.Checked == true;
-            check.SetFromIconName(done ? "omnesis-check-circle-symbolic" : "omnesis-circle-symbolic");
+            check.ShowIcon(done ? "omnesis-check-circle-symbolic" : "omnesis-circle-symbolic");
             check.SetClass("accent", done);
             check.SetClass("dim-label", !done);
             check.SetAccessibleLabel(done ? "Done" : "Not done");
