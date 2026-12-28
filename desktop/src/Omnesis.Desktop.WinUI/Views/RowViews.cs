@@ -221,8 +221,7 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
 
     public override void Join(bool first, bool last)
     {
-        if (bare) expander.BorderThickness = new Thickness(0, first ? 0 : 1, 0, 0);
-        else expander.CornerRadius = Corners.Of(first, last);
+        if (!bare) expander.CornerRadius = Corners.Of(first, last);
     }
 
     public override bool Grows => true;
@@ -254,9 +253,15 @@ internal sealed class ExpanderView : WinView<ExpanderProps>
         if (!bare) return;
         SolidColorBrush clear = new(Microsoft.UI.Colors.Transparent);
         expander.Background = clear;
+        expander.BorderBrush = clear;
         expander.BorderThickness = new Thickness(0);
         expander.CornerRadius = new CornerRadius(0);
-        expander.Resources["ExpanderContentBackground"] = clear;
+        foreach (string brush in (string[])["ExpanderHeaderBorderBrush", "ExpanderHeaderBorderPointerOverBrush", "ExpanderHeaderBorderPressedBrush", "ExpanderContentBackground", "ExpanderContentBorderBrush"])
+        {
+            expander.Resources[brush] = clear;
+        }
+
+        expander.Resources["ExpanderHeaderBorderThickness"] = new Thickness(0);
         expander.Resources["ExpanderContentDownBorderThickness"] = new Thickness(0);
         header.Padding = new Thickness(0, 12, 4, 12);
         check.Margin = new Thickness(0, 0, 12, 0);

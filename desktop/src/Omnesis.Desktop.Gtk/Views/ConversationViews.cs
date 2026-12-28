@@ -583,6 +583,13 @@ internal sealed class ComposerView : GtkView<ComposerProps>
         attach.SetTooltipText("Attach Files");
         attach.OnClicked += (_, _) => events.Attach();
         record.OnClicked += (_, _) => events.Record();
+        // The whole box is the field: a press beside its text and its buttons starts writing.
+        Gtk.GestureClick press = Gtk.GestureClick.New();
+        press.OnReleased += (_, _) =>
+        {
+            if (stack.GetVisibleChildName() == "text") view.GrabFocus();
+        };
+        box.AddController(press);
         send.SetTooltipText("Send");
         send.AddCssClass("suggested-action");
         send.OnClicked += (_, _) => Submit();
