@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window"],
-  "notNeeded": {
-    "linux-windows": "The shared desktop session opens account pages in the browser. Its checklist uses a startup wait for the collector, now also in an empty library."
-  }
-}

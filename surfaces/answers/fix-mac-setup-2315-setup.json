@@ -1,7 +1,0 @@
-{
-  "journeys": ["setup"],
-  "notNeeded": {
-    "phones": "Phones join a library using their own approval flow. The shared desktop setup page already shows the code alongside a browser action without a blocking macOS permission dialog.",
-    "linux-windows": "Phones join a library using their own approval flow. The shared desktop setup page already shows the code alongside a browser action without a blocking macOS permission dialog."
-  }
-}

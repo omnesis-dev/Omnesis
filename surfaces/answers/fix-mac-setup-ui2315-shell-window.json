@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window"],
-  "notNeeded": {
-    "linux-windows": "SwiftUI's default size now takes account of the visible screen on macOS. The WinUI shell uses the display work area and GTK leaves its default size to the window manager. Neither calls the Mac window code."
-  }
-}
