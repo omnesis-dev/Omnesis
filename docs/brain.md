@@ -110,7 +110,21 @@ if the individual phrases crowd them out. Follow-ups can return fewer
 documents when the only new matches are weak. With three independent searches,
 a much later record can break a near tie in the last two reads. A timestamp
 never establishes that a statement is correct. The selector skips this
-adjustment for explicit dates, historical phrasing and reference numbers.
+adjustment for recognized numeric dates, historical phrasing and reference numbers.
+
+In a first selection with at least five reads, the gateway can recover a
+recent connection among the top sixteen results. The incoming hit must
+share a question term and two more distinctive words with the same leading
+record from the past four weeks. It must have stronger links than the
+record it would replace. Age contributes at most sixteen rank positions
+and half that at fourteen days. The first three picks, the first result
+for each subject and the first two whole-question hits are protected.
+A candidate supported by multiple searches can be displaced only if
+the new one beat it on one of those searches. This step protects joint
+support groups and skips explicit references, recognized historical queries
+and follow-up reads. A named month or weekday on its own can identify an
+event. The new hit has to repeat each of those labels. This can change one
+choice without another lookup or a larger reading budget.
 
 The collector can publish a `messageReply` description for existing messages.
 The gateway reads it at lookup time for both routing and owner recall. Gmail,

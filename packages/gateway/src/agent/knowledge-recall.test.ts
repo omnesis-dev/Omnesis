@@ -1083,3 +1083,108 @@ it("puts optional wiki leads in a survey even on a keyword miss, without grantin
   expect(link).toHaveBeenCalledTimes(1);
   expect(fetch.invoke).not.toHaveBeenCalled();
 });
+
+// A current document can share a weak query term with many older hits.
+// Only one of those hits also names the same subject as the new document.
+async function connectionPicks(
+  extra: {
+    request?: string;
+    changed?: number;
+    text?: string;
+    shared?: boolean;
+    subjects?: string[];
+    joint?: boolean;
+    title?: string;
+  } = {},
+) {
+  const now = Date.parse("2026-05-22T13:00:00Z");
+  const day = 86_400_000;
+  const common = "Glasshouse lighting delivery";
+  const hits = Array.from({ length: 6 }, (_, i) => ({
+    ...ref("s" + i, common),
+    ts: i < 3 ? now - day : now - (60 + i) * day,
+    snippet:
+      i === 0 || extra.shared
+        ? "The fittings are for the silver alcove beside the moss basin. Copy " + i
+        : "Old inventory for room " + i,
+  }));
+  const change = {
+    ...ref("new", extra.title ?? "Glasshouse delivery"),
+    ts: extra.changed ?? now,
+    snippet: extra.text ?? "Use the cradle at the silver alcove beside the moss basin.",
+  };
+  const port = fixture(() => [...hits, change]);
+  const result = await recallDocuments(
+    port,
+    { question: extra.request ?? common, ...(extra.subjects ? { subjects: extra.subjects } : {}) },
+    ctx,
+    undefined,
+    extra.joint
+      ? () =>
+          Promise.resolve([
+            { from: "s0", edge: "co-support" as const, ref: hits[5]!, joint: [["s0", "s5"]] },
+          ])
+      : undefined,
+    now,
+  );
+  expect(result.ids.slice(0, 3)).toEqual(["s0", "s1", "s2"]);
+  expect(result.ids).toHaveLength(6);
+  expect(port.search).toHaveBeenCalledTimes(1 + (extra.subjects?.length ?? 0));
+  return result.ids;
+}
+
+it("recovers a recent connection in the last reads without another search", async () => {
+  expect(await connectionPicks()).toContain("new");
+});
+it("keeps evidence with an explicit date, reference or corroborating search", async () => {
+  for (const opts of [
+    { request: "Glasshouse lighting delivery as of 2021" },
+    { request: "Glasshouse lighting delivery before the move" },
+    { title: "Glasshouse delivery GL112" },
+    { subjects: ["delivery"] },
+  ])
+    expect(await connectionPicks(opts)).not.toContain("new");
+});
+it("ignores a weak connection, a repeated footer, an old change or a future one", async () => {
+  for (const opts of [
+    { text: "A replacement crate for the west lawn" },
+    { text: "Copy 7. Cafeteria supplies." },
+    { shared: true },
+    { changed: Date.parse("2025-01-01T10:00:00Z") },
+    { changed: Date.parse("2026-05-23T10:00:00Z") },
+  ])
+    expect(await connectionPicks(opts)).not.toContain("new");
+});
+
+it("requires the label of a named event and avoids reordering a particular past day", async () => {
+  const text = "July. Tuesday. Use the cradle at the silver alcove beside the moss basin.";
+  const request = "Glasshouse lighting delivery in July";
+  expect(await connectionPicks({ request, text })).toContain("new");
+  for (const request of [
+    "Glasshouse lighting delivery last Tuesday",
+    "Glasshouse lighting delivery in June",
+    "Glasshouse lighting delivery on 8 July",
+  ]) {
+    expect(await connectionPicks({ request, text })).not.toContain("new");
+  }
+});
+it("protects a completed group while leaving an unrelated slot available", async () => {
+  const ids = await connectionPicks({ joint: true });
+  expect(ids).toEqual(expect.arrayContaining(["s0", "s5", "new"]));
+});
+it.each([
+  "on March 18",
+  "on Mar. 18",
+  "last Tuesday",
+  "le 18 mars",
+  "le mardi précédent",
+  "el 18 de marzo",
+  "am 18. März",
+  "18 aprile",
+  "10 oktober",
+  "na terça-feira",
+  "3月18日",
+])("keeps the historic selection %s", async (when) => {
+  const ids = await connectionPicks({ request: "Glasshouse lighting delivery " + when });
+  expect(ids).not.toContain("new");
+});

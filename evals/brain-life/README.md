@@ -67,6 +67,21 @@ The broad match traded precision for recall. It surfaced 29 additional needed re
 
 The compact listing of the same 160 initial pages used 25,957 UTF-8 JSON bytes compared with 104,333 for full rows. The new index had 2,925 cue rows. This measures payload size, not storage savings or end-to-end latency.
 
+## Finding a recent connection
+
+The default owner recall tool gets six reads. A relevant result can arrive too low in that list even when search found it. We checked one additional choice among up to sixteen candidates. It needs a shared question term and two locally uncommon words outside the question in the same recent result. The first three selections stay fixed. This tests a small, deterministic version of the link-selection problem in [BridgeRAG](https://arxiv.org/abs/2604.03384), [Grounded-Bridge Reranking](https://arxiv.org/abs/2612.06892) and [SPRIG](https://arxiv.org/abs/2602.23372).
+
+In development, run `cold.mts` below on each of `dev`, `stream-dev`, `stream-transfer-dev` and `stream-pressure-dev` with `records 6`. Compare the `recall.json` packets on a fixed corpus, with the same saved search phrases on both versions or none on both. Keep the repaired replay graph on both sides. Check candidate coverage, all required documents within the first six, reads and text volume separately. The raw question arm and the arm with planned searches reuse the same 301 questions (275 answerable and 26 with missing evidence).
+
+| Search input               | Complete candidates | Complete six-read selections before → after | Required passages selected before → after | Reads on either version |
+| -------------------------- | ------------------: | ------------------------------------------: | ----------------------------------------: | ----------------------: |
+| Question only              |           150 / 275 |                                   110 → 114 |                          426 → 434 of 686 |                   1,775 |
+| Question and saved phrases |           176 / 275 |                                   131 → 134 |                          470 → 473 of 686 |                   1,778 |
+
+The selector changed 44 of 602 decisions across these two replays. Eleven required documents entered and none left. The first three choices stayed the same in every replay. Returned text fell from 1,334,306 to 1,323,016 characters. A less conservative variant displaced three needed records. Treating every named month as a cutoff across the entire ranking cost four. The new step requires the incoming record to match a named event’s month or weekday and skips explicit dates. These questions informed the rule. The retrieval test uses a small lexical index, a frozen clock and synthetic documents. It measures which originals the reader could see. It cannot establish whether a model will answer accurately or whether a record supersedes another one.
+
+Replaying [captured opening searches](captured-recall.md) had a different outcome. Across 159 earlier development requests from the 100-question chat run and two 32-opening runs, selection stayed identical on both the startup and rebuilt indexes. These include 41 survey requests, which never ask for immediate reads. The remaining 118 include older events. No general improvement on those model requests was observed.
+
 ## Unseeded questions
 
 The question suite includes 128 questions about the original and expanded records. A second set adds 232 individually written records across 16 overlapping stories with 120 questions at successive points in time. The development splits contain 100 and 87 questions. Reserve the other 28 and 33 for independent evaluation. The splits have disjoint required records within each suite. Do not inspect held-out questions to design search rules.

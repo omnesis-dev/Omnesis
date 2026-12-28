@@ -1,22 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { weekday } from "./calendar-cues.js";
 import { isRoutingReference, routingTerms } from "./cue-index.js";
 
 // These are literal comparisons for selecting a review. Do not infer a
 // calendar date, time zone, exchange rate or unit conversion from them.
-const weekdays = new Map<string, string>();
-function weekday(word: string) {
-  if (!weekdays.size) {
-    for (const locale of ["en", "fr", "de", "es", "it", "pt", "ja", "zh"]) {
-      const format = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
-      for (let i = 0; i < 7; i++)
-        weekdays.set(format.format(i * 86400000).toLowerCase(), String(i));
-    }
-  }
-  return weekdays.get(word);
-}
-
 const symbols = new Map([
   ["€", "eur"],
   ["£", "gbp"],
