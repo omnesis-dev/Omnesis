@@ -19,6 +19,9 @@ import { startFixtureCollectors, type FixtureCollectors } from "./native-live-co
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
 const ADDED = "example-files:maya.files@example.com";
 
+/** The terminal cases run the command under util-linux `script`, which gives it a pseudo-terminal; Windows has no `script` (#2367). */
+const atTerminal = test.runIf(process.platform === "linux");
+
 describe("a sign-in started with the omnesis command", () => {
   let harness: MultiCollectorHarness;
   let collectors: FixtureCollectors;
@@ -175,23 +178,26 @@ describe("a sign-in started with the omnesis command", () => {
     }
   });
 
-  test("while the feature is off, the command listens on nothing and takes a pasted address", async () => {
-    await signInAnywhere(false);
-    try {
-      const { signIn, type, output, exit } = await startAtTerminal("Paste the full redirect URL");
-      const back = await choose(signIn, "approve");
-      expect(back).toMatch(/^http:\/\/localhost:3103\/oauth2callback\?/);
-      await expect(fetch(back)).rejects.toThrow();
-      expect(output()).not.toContain('type "other"');
-      type(`${back}\n`);
-      expect(await exit, output()).toBe(0);
-      expect(await sourceIds()).toContain(ADDED);
-    } finally {
-      await signInAnywhere(true);
-    }
-  });
+  atTerminal(
+    "while the feature is off, the command listens on nothing and takes a pasted address",
+    async () => {
+      await signInAnywhere(false);
+      try {
+        const { signIn, type, output, exit } = await startAtTerminal("Paste the full redirect URL");
+        const back = await choose(signIn, "approve");
+        expect(back).toMatch(/^http:\/\/localhost:3103\/oauth2callback\?/);
+        await expect(fetch(back)).rejects.toThrow();
+        expect(output()).not.toContain('type "other"');
+        type(`${back}\n`);
+        expect(await exit, output()).toBe(0);
+        expect(await sourceIds()).toContain(ADDED);
+      } finally {
+        await signInAnywhere(true);
+      }
+    },
+  );
 
-  test("typed at a terminal, `other` takes the next way", async () => {
+  atTerminal("typed at a terminal, `other` takes the next way", async () => {
     const { signIn, type, output, exit } = await startAtTerminal();
     expect(signIn).toContain("localhost%3A3103");
     const before = output().length;
