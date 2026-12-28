@@ -16,7 +16,7 @@ const yamlFiles = [
     .map((file) => join(workflows, file)),
   ...(existsSync(actions)
     ? readdirSync(actions, { recursive: true })
-        .filter((file) => /(^|\/)action\.ya?ml$/u.test(file))
+        .filter((file) => /(^|[\\/])action\.ya?ml$/u.test(file))
         .map((file) => join(actions, file))
     : []),
 ];
