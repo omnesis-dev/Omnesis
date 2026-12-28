@@ -1,0 +1,8 @@
+{
+  "journeys": ["shell"],
+  "notNeeded": {
+    "portal": "Pin and delete are already within reach: a button on the row in the portal and in the Linux and Windows applications, a long press on the phones. Only the Mac app needed a secondary click.",
+    "phones": "Pin and delete are already within reach: a button on the row in the portal and in the Linux and Windows applications, a long press on the phones. Only the Mac app needed a secondary click.",
+    "linux-windows": "Pin and delete are already within reach: a button on the row in the portal and in the Linux and Windows applications, a long press on the phones. Only the Mac app needed a secondary click."
+  }
+}

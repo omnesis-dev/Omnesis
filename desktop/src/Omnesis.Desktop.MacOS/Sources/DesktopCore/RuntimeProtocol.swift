@@ -164,6 +164,20 @@ public struct DesktopState: Codable, Equatable, Sendable {
         mode == "joined" && collecting == false
     }
 
+    /// A library out of reach comes without word on whether this Mac collects for it, so the last word stands.
+    public func keepingCollecting(from previous: DesktopState) -> DesktopState {
+        guard collecting == nil, let known = previous.collecting, mode == "joined", previous.mode == mode, retired != true,
+              installationId == nil || installationId == previous.installationId else { return self }
+        return DesktopState(
+            phase: phase, mode: mode, message: message, connection: connection, homeName: homeName,
+            separateLibrary: separateLibrary, commandLineSetup: commandLineSetup, pendingSignIn: pendingSignIn,
+            encrypted: encrypted, signup: signup, searchModel: searchModel, retired: retired, retirement: retirement,
+            installationId: installationId, storageAdmission: storageAdmission, remoteRoute: remoteRoute, nearby: nearby,
+            stopped: stopped, pending: pending, collecting: known, pairingRepairRequired: pairingRepairRequired,
+            startFailure: startFailure
+        )
+    }
+
     /// Opening a library requires verified protection for this Mac and its library home.
     public var canOpenLibrary: Bool {
         retired != true && phase == .ready && connection != nil && encrypted == true && ["home", "joined"].contains(mode ?? "")

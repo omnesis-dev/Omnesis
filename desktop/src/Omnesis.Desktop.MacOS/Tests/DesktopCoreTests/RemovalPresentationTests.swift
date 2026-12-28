@@ -64,7 +64,7 @@ final class RemovalPresentationTests: XCTestCase {
         XCTAssertTrue(DesktopResetRole.home.matches(home, installation: "first"))
         XCTAssertTrue(DesktopResetRole.joined.matches(joined, installation: "first"))
         XCTAssertTrue(DesktopResetRole.home.warning.contains("Other devices will lose access"))
-        XCTAssertTrue(DesktopResetRole.joined.warning.contains("remote library and original files stay intact"))
+        XCTAssertTrue(DesktopResetRole.joined.warning.contains("library on the other computer and your original files stay intact"))
         XCTAssertFalse(DesktopResetRole.joined.matches(home, installation: "first"))
         XCTAssertFalse(DesktopResetRole.home.matches(home, installation: "second"))
         let closed = DesktopState(phase: .waiting, mode: "home", installationId: "first")

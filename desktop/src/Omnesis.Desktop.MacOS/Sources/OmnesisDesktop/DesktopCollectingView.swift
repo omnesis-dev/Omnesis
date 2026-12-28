@@ -71,6 +71,10 @@ final class DesktopCollectingModel {
             failure = "The sources on this Mac changed. Review them and choose again."
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
+            if let reason = error as? DesktopBridgeReplyWaiter.Failure, reason.explained {
+                failure = reason.message
+                return
+            }
             failure = DesktopDevicesModel.failure(error, fallback: "This Mac couldn’t stop collecting. Try again.")
         }
     }
@@ -87,6 +91,10 @@ final class DesktopCollectingModel {
         } catch {
             guard !DesktopPlainFailure.isCancellation(error) else { return }
             desktopLibraryLog.error("Collecting could not start: \(String(describing: error), privacy: .private)")
+            if let reason = error as? DesktopBridgeReplyWaiter.Failure, reason.explained {
+                failure = reason.message
+                return
+            }
             failure = "This Mac couldn’t \(reconnect ? "reconnect" : "start collecting"). Try again."
         }
     }

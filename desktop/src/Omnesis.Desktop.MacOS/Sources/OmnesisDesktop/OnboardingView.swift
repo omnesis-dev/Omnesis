@@ -17,6 +17,7 @@ struct DesktopOnboardingView: View {
     @State private var joining = false
     /// A fresh install leads with creating an account; signing in is one click away.
     @State private var accountIntent = DesktopAccountIntent.create
+    @State private var accountDraft = DesktopAccountDraft()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -93,7 +94,7 @@ struct DesktopOnboardingView: View {
             return .pairingRepair
         }
         // On the first screens the welcome stays readable and the failure sits above it.
-        if store.failure != nil, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
+        if store.failure != nil, !store.stepWasRefused, ![.error, .welcome, .chooseHome].contains(store.state.phase), !store.launchingRuntime { return .failure }
         if joining, [.welcome, .chooseHome].contains(store.state.phase) { return .join }
         switch store.state.phase {
         case .welcome: return choosingHome ? .home : .welcome
@@ -182,7 +183,9 @@ struct DesktopOnboardingView: View {
         case .cancelled: DesktopCancelledStep()
         case .account: if let progress = store.accountProgress { DesktopAccountProgressView(progress: progress) }
         case .question: if let interaction = store.interaction { RuntimeInteractionView(interaction: interaction, inline: true) }
-        case .settingUp: if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }
+        case .settingUp:
+            if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }
+            DesktopSetupCancelLink()
         case .recovery:
             if restoring {
                 Button("Review Restore") { store.openSettings("backups") }
@@ -222,7 +225,9 @@ struct DesktopOnboardingView: View {
                 // A status refresh must not change the choice while the person signs in.
                 if collect == nil { collect = store.state.collectOnJoinByDefault }
             }
-        case .signIn: DesktopSignInStep(intent: $accountIntent)
+        case .signIn:
+            if store.failure != nil, !store.launchingRuntime { DesktopOnboardingFailureStep(inline: true) }
+            DesktopSignInStep(intent: $accountIntent, draft: $accountDraft)
         case .preparing: DesktopPreparingStep()
         case .waiting: DesktopWaitingStep()
         case .verifying: DesktopChecklistRow(kind: .working, title: "Checking that your library is protected…")

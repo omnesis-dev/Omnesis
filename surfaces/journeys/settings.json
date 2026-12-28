@@ -19,7 +19,11 @@
       "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/client/GatewaySettingsClient.kt",
       "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/GatewaySettings.kt"
     ],
-    "macos": ["OmnesisDesktop/Settings*.swift", "OmnesisDesktop/DesktopAppearance.swift"],
+    "macos": [
+      "OmnesisDesktop/Settings*.swift",
+      "OmnesisDesktop/DesktopAppearance.swift",
+      "OmnesisDesktop/DesktopClosedLibrary.swift"
+    ],
     "linux-windows": ["screens/settings/"]
   },
   "journeys": {

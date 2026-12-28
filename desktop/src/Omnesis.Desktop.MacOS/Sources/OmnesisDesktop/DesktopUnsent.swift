@@ -13,4 +13,11 @@ struct DesktopUnsent {
     let owner: String
     var question: Question?
     var note: DesktopNotesModel.Unsent?
+    var instructions: Instructions?
+
+    /// Standing instructions not saved yet, with the saved words they were written over.
+    struct Instructions: Equatable {
+        let text: String
+        let saved: String
+    }
 }

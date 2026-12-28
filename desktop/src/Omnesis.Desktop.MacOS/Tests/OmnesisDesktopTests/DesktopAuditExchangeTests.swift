@@ -79,6 +79,36 @@ final class DesktopAuditExchangeTests: XCTestCase {
                 XCTAssertTrue(try DesktopAccessibilityDriver.contains(expected, in: view), expected)
             }
             XCTAssertFalse(try DesktopAccessibilityDriver.contains("Hidden system instruction", in: view))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("audit-actions", in: view))
+        }
+    }
+
+    func testAConversationCanBeDeletedFromAudit() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StoreRefreshFixtureProtocol.self]
+        let session = URLSession(configuration: configuration)
+        _ = StoreRefreshFixtureProtocol.take()
+        defer {
+            session.invalidateAndCancel()
+            _ = StoreRefreshFixtureProtocol.take()
+        }
+        let connection = try JSONDecoder().decode(DesktopConnection.self, from: Data(#"{"url":"http://localhost","token":"fixture-token"}"#.utf8))
+        let context = try DesktopAPIContext(api: DesktopAPI(connection: connection, sessionOverride: session), id: 1)
+        for (reply, status, failure) in [
+            (#"{"deleted":true}"#, 200, nil),
+            (#"{"error":"unavailable"}"#, 500, "This conversation could not be deleted. Try again."),
+        ] as [(String, Int, String?)] {
+            let deletion = Task { await DesktopAuditExchangeView.delete(conversation: "conversation", context: context) }
+            let deadline = ContinuousClock.now + .seconds(3)
+            while StoreRefreshFixtureProtocol.count < 1, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let request = try XCTUnwrap(StoreRefreshFixtureProtocol.take().first)
+            XCTAssertEqual(request.request.httpMethod, "DELETE")
+            XCTAssertEqual(request.request.url?.path, "/admin/privacy/conversations/conversation")
+            request.reply(reply, status: status)
+            let shown = await deletion.value
+            XCTAssertEqual(shown, failure)
         }
     }
 

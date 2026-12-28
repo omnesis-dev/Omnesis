@@ -131,18 +131,42 @@ final class DesktopAskStateTests: XCTestCase {
     private static let stateDeadline: Duration = .seconds(15)
 
     func testAFailedAnswerReadsPlainlyWhateverTheLibraryOrProviderSaid() {
-        XCTAssertEqual(AskAnswerFailure.sentence(for: "model_unavailable"), "Your AI model can't answer this conversation.")
+        func shown(_ code: String?, _ message: String = "Fictional detail", status: Int? = nil) -> DesktopAnswerFailure {
+            DesktopAnswerFailure(code: code, message: message, provider: status.map { AgentProviderFailureDetail(status: $0) })
+        }
+        XCTAssertEqual(shown("model_unavailable").message, "Your AI model can’t answer this conversation.")
+        XCTAssertEqual(shown("model_unavailable").remedy, .model)
         XCTAssertEqual(
-            AskAnswerFailure.sentence(for: "context_window_exceeded"),
+            shown("context_window_exceeded").message,
             "This conversation is too long for your AI model. Start a new conversation to continue."
         )
-        XCTAssertEqual(
-            AskAnswerFailure.sentence(for: "http_api_error"),
-            "Your AI model's service didn't answer. Try again, or choose another model."
-        )
+        XCTAssertEqual(shown("http_api_error").message, "Your AI model’s service didn’t answer. Try again, or choose another model.")
+        XCTAssertNil(shown("http_api_error").remedy)
         for code in [nil, "", "invented_failure"] {
-            XCTAssertEqual(AskAnswerFailure.sentence(for: code), "Omnesis couldn't finish this answer. Try asking again.")
+            XCTAssertEqual(shown(code).message, "Omnesis couldn’t finish this answer. Try asking again.")
         }
+    }
+
+    func testAServicesOwnRefusalSaysWhatPutsItRight() {
+        func shown(_ status: Int) -> DesktopAnswerFailure {
+            DesktopAnswerFailure(
+                code: "http_api_error", message: "The service refused (HTTP \(status)).",
+                provider: AgentProviderFailureDetail(status: status, code: "INVENTED", param: "model", requestId: "req-1")
+            )
+        }
+        XCTAssertEqual(shown(401).remedy, .service)
+        XCTAssertEqual(shown(401).message, shown(403).message)
+        XCTAssertTrue(shown(402).message.contains("out of credit"))
+        XCTAssertEqual(shown(404).remedy, .model)
+        XCTAssertTrue(shown(429).message.contains("too many requests"))
+        XCTAssertNil(shown(429).remedy)
+        XCTAssertEqual(
+            shown(404).details,
+            "The service refused (HTTP 404). · http_api_error · HTTP 404 · INVENTED · param=model · request req-1"
+        )
+        // An answer read back from history has only its message.
+        let past = DesktopAnswerFailure(code: nil, message: "The service refused (HTTP 402).", provider: nil)
+        XCTAssertEqual(past.message, shown(402).message)
     }
 
     func testTranscriptPartsKeepTheirIdentityWhenEarlierActivityLeaves() {

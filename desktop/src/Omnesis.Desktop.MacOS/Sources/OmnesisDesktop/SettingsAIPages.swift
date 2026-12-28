@@ -370,6 +370,7 @@ struct DesktopAIMoreServicesPage: View {
 /// OMNESIS.md: what Omnesis should know about the person and how to write every answer.
 struct DesktopStandingInstructionsPage: View {
     let context: DesktopAPIContext?
+    @Environment(DesktopStore.self) private var store
     @State private var text = ""
     @State private var saved = ""
     @State private var version: Double?
@@ -378,6 +379,9 @@ struct DesktopStandingInstructionsPage: View {
     @State private var saving = false
     @State private var notice: String?
     @State private var problem: String?
+
+    private static let changedElsewhere =
+        "These instructions changed somewhere else. Your text is kept here; save again to replace them."
 
     private struct Instructions: Decodable {
         let exists: Bool
@@ -415,18 +419,25 @@ struct DesktopStandingInstructionsPage: View {
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
         }
         .task(id: context?.id) { await load() }
+        // Kept as they are typed: the page can close, or the library reconnect, before they are saved.
+        .onChange(of: text) { if loaded { keepUnsaved() } }
+    }
+
+    private func keepUnsaved() {
+        store.unsentInstructions = text == saved ? nil : .init(text: text, saved: saved)
     }
 
     private func load() async {
         guard let context else { return }
         do {
             let value: Instructions = try await context.request("GET", "admin/instructions")
-            text = value.content
+            let unsaved = store.unsentInstructions
+            text = unsaved?.text ?? value.content
             saved = value.content
             version = value.updatedAt
             exists = value.exists
             loaded = true
-            problem = nil
+            problem = unsaved.map { $0.saved != value.content && $0.text != value.content } == true ? Self.changedElsewhere : nil
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t open your standing instructions.")
         }
@@ -446,12 +457,11 @@ struct DesktopStandingInstructionsPage: View {
             saved = value.content
             version = value.updatedAt
             exists = value.exists
+            keepUnsaved()
             notice = "Saved. Omnesis uses these from the next answer."
         } catch DesktopAPIError.refusal(409, _, _) {
-            let draft = text
             await load()
-            text = draft
-            problem = "These instructions changed somewhere else. Your text is kept here; save again to replace them."
+            problem = Self.changedElsewhere
         } catch is CancellationError {} catch {
             problem = DesktopSettingsError.sentence(error, "Omnesis couldn’t save your instructions. Try again.")
         }

@@ -8,12 +8,19 @@ import Foundation
 public final class DesktopBridgeReplyWaiter {
     public struct Failure: LocalizedError, Sendable {
         public let message: String
+        public let code: String?
         public var errorDescription: String? {
             message
         }
 
-        public init(_ message: String) {
+        /// The background service wrote the message for the person, who reads it as it is.
+        public var explained: Bool {
+            code == "EXPLAINED"
+        }
+
+        public init(_ message: String, code: String? = nil) {
             self.message = message
+            self.code = code
         }
     }
 
@@ -48,7 +55,9 @@ public final class DesktopBridgeReplyWaiter {
     public func receive(_ envelope: BridgeEnvelope) -> Bool {
         guard let id = envelope.id, let request = pending.removeValue(forKey: id) else { return false }
         if envelope.ok == true { request.continuation.resume(returning: envelope.rawResult ?? .null) }
-        else { request.continuation.resume(throwing: Failure(envelope.error?.message ?? "The background operation could not finish.")) }
+        else { request.continuation.resume(throwing: Failure(
+            envelope.error?.message ?? "The background operation could not finish.", code: envelope.error?.code
+        )) }
         return true
     }
 

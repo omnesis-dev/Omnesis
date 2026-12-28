@@ -36,6 +36,20 @@ struct DesktopSetupSettingsLink: View {
     }
 }
 
+/// Stops the setup step that is running, so the person can choose again. Absent while nothing runs.
+struct DesktopSetupCancelLink: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        if store.busy, !store.launchingRuntime {
+            Button("Cancel") { store.cancelSetup() }
+                .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+                .font(DesktopDesignTokens.Typography.secondary)
+                .accessibilityIdentifier("setup-cancel")
+        }
+    }
+}
+
 /// Why the library on this Mac does not start, and what its owner can do about it.
 struct DesktopStartProblemStep: View {
     let problem: DesktopStartProblem
@@ -80,6 +94,7 @@ struct DesktopPreparingStep: View {
                 Text("You can close this window. Omnesis keeps going.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
             }
+            DesktopSetupCancelLink()
         }
         .task {
             do { try await Task.sleep(for: .seconds(30)) } catch { return }
@@ -126,7 +141,7 @@ struct DesktopWaitingStep: View {
                     title: "Omnesis is stopped on this Mac",
                     message: store.state.mode == "joined"
                         ? "Nothing is collected on this Mac until you start Omnesis again. Your library and its information are not affected."
-                        : "Your phone, the browser extension and your assistants can’t reach your library until you start it. Nothing collects meanwhile."
+                        : "Your phone, the browser extension and your assistants can’t reach your library until you start it or open Omnesis again. Nothing collects meanwhile."
                 ).accessibilityIdentifier("waiting-stopped-summary")
                 Button("Start Omnesis") { store.command("connect") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
@@ -280,7 +295,10 @@ struct DesktopOnboardingFailureStep: View {
         let failure = store.failure ?? ""
         Group {
             if inline {
-                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false)) { retry.buttonStyle(DesktopButtonStyle()) }
+                DesktopStatusCard(kind: .failed, title: DesktopFailureNotice.message(for: failure, libraryOpen: false)) {
+                    // A refused step is tried again from the page below, which kept what was entered.
+                    if !store.stepWasRefused { retry.buttonStyle(DesktopButtonStyle()) }
+                }
                     .accessibilityIdentifier("runtime-error")
             } else {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {

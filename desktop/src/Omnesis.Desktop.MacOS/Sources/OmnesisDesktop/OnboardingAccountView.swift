@@ -5,6 +5,24 @@ import AppKit
 import DesktopCore
 import SwiftUI
 
+/// What the person entered to connect an account. The page that holds it outlives the sign-in window, so
+/// a refused or cancelled attempt starts from what was already given.
+struct DesktopAccountDraft: Equatable {
+    var invitation = ""
+    private var acceptedTerms: URL?
+
+    init() {}
+
+    /// Terms that changed since are new terms, so they are accepted again.
+    func accepts(_ terms: URL?) -> Bool {
+        terms != nil && acceptedTerms == terms
+    }
+
+    mutating func accept(_ terms: URL?, _ accepted: Bool) {
+        acceptedTerms = accepted ? terms : nil
+    }
+}
+
 /// Creating an account or signing in: one primary button that opens the sign-in window, the terms
 /// in one line, and the invitation field only when creating an account needs one.
 ///
@@ -13,8 +31,11 @@ import SwiftUI
 struct DesktopSignInStep: View {
     @Environment(DesktopStore.self) private var store
     @Binding var intent: DesktopAccountIntent
-    @State private var invitation = ""
-    @State private var termsAccepted = false
+    @Binding var draft: DesktopAccountDraft
+
+    private var termsAccepted: Bool {
+        draft.accepts(terms)
+    }
 
     static func title(policy: String?, intent: DesktopAccountIntent) -> String {
         if policy == "closed" { return "Do you already have an Omnesis account?" }
@@ -62,19 +83,19 @@ struct DesktopSignInStep: View {
                 VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.xSmall) {
                     Text("Invitation").font(DesktopDesignTokens.Typography.secondary.weight(.medium))
                         .accessibilityIdentifier("invitation-code-label")
-                    TextField("Paste your invitation link or code", text: $invitation)
+                    TextField("Paste your invitation link or code", text: $draft.invitation)
                         .textFieldStyle(.roundedBorder).controlSize(.large)
                         // A copied link often carries a line break, which would scroll the
                         // one-line field past the link and leave it looking empty.
-                        .onChange(of: invitation) {
-                            let trimmed = invitation.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if trimmed != invitation { invitation = trimmed }
+                        .onChange(of: draft.invitation) {
+                            let trimmed = draft.invitation.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if trimmed != draft.invitation { draft.invitation = trimmed }
                         }
                         .accessibilityIdentifier("invitation-code")
                 }
             }
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-                Toggle(isOn: $termsAccepted) {
+                Toggle(isOn: Binding(get: { termsAccepted }, set: { draft.accept(terms, $0) })) {
                     Text("I agree to the terms for my secure address")
                 }
                 .disabled(terms == nil)
@@ -88,7 +109,7 @@ struct DesktopSignInStep: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
                 Button {
                     store.command("connect", params: intent.parameters(
-                        invite: invitation, termsAccepted: termsAccepted, policy: store.state.signup?.policy
+                        invite: draft.invitation, termsAccepted: termsAccepted, policy: store.state.signup?.policy
                     ))
                 } label: {
                     // Progress lives in the button that started it.
@@ -111,9 +132,14 @@ struct DesktopSignInStep: View {
                     .buttonStyle(.link).foregroundStyle(DesktopTheme.accent).font(DesktopDesignTokens.Typography.secondary)
                     .accessibilityIdentifier("account-intent-switch")
                 }
+                // The library on this Mac waits behind this page: it may have been the wrong choice, or
+                // lost its account.
+                if let role = DesktopResetRole(state: store.state) {
+                    DesktopSwitchLibraryLink(role: role)
+                    DesktopSetupSettingsLink()
+                }
             }
         }
-        .onChange(of: store.state.signup?.readableTermsURL) { termsAccepted = false }
     }
 }
 

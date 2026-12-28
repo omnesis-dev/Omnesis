@@ -61,7 +61,8 @@ final class DesktopRestoreBackupFlow {
     }
 
     func prepareHome(name: String) {
-        run {
+        // The new library opens while its account connects, which replaces the page this began on.
+        run(changingLibrary: true) {
             let prepared: DesktopState = try await self.call("prepare", params: ["mode": .string("home"), "name": .string(name)])
             self.observeAccountContext(prepared)
             guard prepared.mode == "home", prepared.encrypted == true else {
@@ -172,7 +173,27 @@ final class DesktopRestoreBackupFlow {
     }
 
     func refreshRecovery() {
-        run { self.status = try await self.currentStatus() }
+        run {
+            self.status = try await self.currentStatus()
+            await self.offerAnotherBackupIfUntouched()
+        }
+    }
+
+    /// The replacement was refused before it began, so the library is as it was. The reason stays on
+    /// screen and the person can choose the backup again.
+    private func offerAnotherBackupIfUntouched() async {
+        guard publicationRequested, outcome == nil, status?.status == .idle else { return }
+        publicationRequested = false
+        let used = slot
+        slot = nil
+        selected = nil
+        imported = false
+        preview = nil
+        confirmReplacement = false
+        acknowledgeReadableOriginal = false
+        if let used { _ = try? await request("restoreImportCancel", ["importId": .string(used.importId)]) }
+        guard !Task.isCancelled, let next: DesktopRestoreImport = try? await call("restorePrepareImport"), next.selectable else { return }
+        slot = next
     }
 
     func cancel() async {
@@ -240,6 +261,7 @@ final class DesktopRestoreBackupFlow {
                 // A lost reply can follow a real commit. An explicit Cancel checks after draining instead.
                 if changingLibrary, !Task.isCancelled, let current = try? await currentStatus() {
                     status = current
+                    await offerAnotherBackupIfUntouched()
                 }
             }
         }

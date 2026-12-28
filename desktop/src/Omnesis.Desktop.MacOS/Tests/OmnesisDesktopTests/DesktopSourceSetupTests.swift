@@ -1762,6 +1762,35 @@ final class DesktopSourceSetupTests: XCTestCase {
         }
     }
 
+    func testGoingBackKeepsTheKeysAndASourceNobodyCanCollectWaitsForAComputer() async throws {
+        let fixture = try fixture { _ in "{}" }
+        defer { fixture.close() }
+        let flow = try DesktopSourceFlow(descriptor: basicDescriptor(), api: fixture.api)
+        flow.credentials = ["key": "fictional-value"]
+        await flow.leave()
+        XCTAssertEqual(flow.credentials, ["key": "fictional-value"])
+
+        let nobody = try decode(DesktopDescriptor.self, #"""
+        {"id":"invented","name":"Invented","description":"Fictional source","hasAuthFlow":false,"hasDiscover":false,"devices":[]}
+        """#)
+        let waiting = DesktopSourceFlow(descriptor: nobody, api: fixture.api)
+        XCTAssertTrue(waiting.hasNoComputer)
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false)
+        store.api = fixture.api
+        try await DesktopSnapshotRenderer.render(
+            NavigationStack { SourceSetupView(flow: waiting) }.environment(store), name: "source-setup-no-computer",
+            size: CGSize(width: 860, height: 500)
+        ) { view in
+            XCTAssertTrue(try DesktopAccessibilityDriver.contains("No computer that is on can collect Invented", in: view))
+            XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-setup-devices", in: view))
+        }
+        waiting.look(in: [nobody])
+        XCTAssertTrue(waiting.hasNoComputer)
+        try waiting.look(in: [basicDescriptor()])
+        XCTAssertFalse(waiting.hasNoComputer)
+        XCTAssertEqual(waiting.deviceId, "local")
+    }
+
     func testReplacingLibraryImmediatelyInvalidatesOwnedSourceDraftBeforeAnyLaterDispatch() async throws {
         let fixture = try fixture { request in
             if request.url?.path == "/admin/auth-flows" { return #"{"flowId":"old-owned-flow"}"# }

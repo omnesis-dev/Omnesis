@@ -39,13 +39,13 @@ final class DesktopCollectionPause {
     /// Turns one source's collecting on or off.
     typealias Apply = (_ id: String, _ enabled: Bool) async throws -> Void
 
-    func pause(installation: String, sources: [DesktopSource], collector: String?, context: DesktopAPIContext) async {
+    @discardableResult func pause(installation: String, sources: [DesktopSource], collector: String?, context: DesktopAPIContext) async -> Int {
         await pause(installation: installation, sources: sources, collector: collector) { id, enabled in
             try await context.mutateSourceCollection(id, sync: false, enabled: enabled)
         }
     }
 
-    func resume(installation: String, sources: [DesktopSource], context: DesktopAPIContext) async {
+    @discardableResult func resume(installation: String, sources: [DesktopSource], context: DesktopAPIContext) async -> Int {
         await resume(installation: installation, sources: sources) { id, enabled in
             try await context.mutateSourceCollection(id, sync: false, enabled: enabled)
         }
@@ -53,21 +53,23 @@ final class DesktopCollectionPause {
 
     /// Records every source it is about to pause before asking, so quitting halfway still lets
     /// Resume find them, then keeps only those that paused, with those it paused before that are
-    /// still off.
-    func pause(installation: String, sources: [DesktopSource], collector: String?, apply: Apply) async {
+    /// still off. Returns how many could not be paused.
+    @discardableResult func pause(installation: String, sources: [DesktopSource], collector: String?, apply: Apply) async -> Int {
         let still = stillPaused(installation, sources: sources)
         let targets = Self.local(sources, collector: collector).filter(\.enabled).map(\.id)
         remember(installation, ids: still + targets)
         let done = await change(targets, enabled: false, apply: apply)
         remember(installation, ids: still + done.changed + done.unsure)
+        return targets.count - done.changed.count - done.unsure.count
     }
 
     /// Turns back on what the pause turned off, and keeps recorded any source that did not turn
-    /// back on, so the pause still reads as in effect until it does.
-    func resume(installation: String, sources: [DesktopSource], apply: Apply) async {
+    /// back on, so the pause still reads as in effect until it does. Returns how many did not.
+    @discardableResult func resume(installation: String, sources: [DesktopSource], apply: Apply) async -> Int {
         let targets = stillPaused(installation, sources: sources)
         let done = await change(targets, enabled: true, apply: apply)
         remember(installation, ids: targets.filter { !done.changed.contains($0) })
+        return targets.count - done.changed.count - done.unsure.count
     }
 
     /// The recorded sources that are still off; a source turned back on elsewhere is no longer the pause's.

@@ -239,9 +239,9 @@ struct DesktopRootView: View {
             DesktopStatusStrip(
                 kind: .failed,
                 text: DesktopFailureNotice.message(for: failure, libraryOpen: true),
-                actionTitle: "OK",
+                actionTitle: store.canReopenRuntime ? "Try Again" : "OK",
                 identifier: "runtime-error"
-            ) { store.failure = nil }
+            ) { store.dismissFailure() }
                 .onChange(of: failure, initial: true) { DesktopFailureNotice.record(failure) }
         }
     }
@@ -281,7 +281,7 @@ private struct DesktopRootPages: ViewModifier {
             .desktopPage(isPresented: $store.presentRecovery) { DesktopRecoveryView().environment(store) }
             .desktopPage(isPresented: $store.presentRemoval) { DesktopRemovalView().environment(store) }
             // Setup shows its questions on the page; only an open library asks on a page of its own.
-            .desktopPage(item: store.state.canOpenLibrary ? $store.interaction : .constant(nil)) { interaction in
+            .desktopPage(item: store.state.canOpenLibrary ? $store.questionOnPage : .constant(nil)) { interaction in
                 RuntimeInteractionView(interaction: interaction).environment(store)
             }
     }

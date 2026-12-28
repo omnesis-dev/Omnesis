@@ -63,63 +63,19 @@ struct DesktopBackupsView: View {
         return loaded ? "Nothing saved yet" : "Loading…"
     }
 
+    /// Without an open library there is nothing to read; restoring and the copies on this Mac still work.
+    private var closed: Bool {
+        context == nil && !loaded && !store.state.canOpenLibrary
+    }
+
     var body: some View {
         DesktopSettingsPane {
-            statusCard
-            DesktopSection(title: "Saved backups and exports", footnote: savedFootnote) {
-                if artifacts.isEmpty {
-                    DesktopRowGroup {
-                        DesktopSettingsRow(title: emptyFilesTitle, symbol: "tray")
-                    }
-                } else {
-                    DesktopRowGroup {
-                        ForEach(Array(artifacts.enumerated()), id: \.element.id) { index, artifact in
-                            if index > 0 { DesktopRowSeparator() }
-                            artifactRow(artifact)
-                        }
-                    }
-                }
-                if let saving { downloadProgress(saving) }
-                if let savedURL {
-                    HStack {
-                        DesktopInlineNotice(tone: .success, text: "Copy saved on this Mac.")
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }.buttonStyle(.link)
-                    }
-                }
+            if closed {
+                DesktopClosedLibraryCard(message: "Your saved backups show here once your library opens.")
+            } else {
+                library
             }
-            DesktopSection(title: "More") {
-                DesktopRowGroup {
-                    DesktopSettingsRow(
-                        title: "Export your information",
-                        detail: "Save your library as readable files to use elsewhere.",
-                        symbol: "square.and.arrow.up",
-                        open: { page = .export }
-                    )
-                    DesktopRowSeparator()
-                    DesktopSettingsRow(
-                        title: "Recovery copies",
-                        detail: "Copies Omnesis keeps on this Mac before updates and restores.",
-                        symbol: "clock.arrow.circlepath",
-                        open: { page = .recoveryCopies }
-                    )
-                    if store.state.mode == "home" {
-                        DesktopRowSeparator()
-                        DesktopSettingsRow(
-                            title: "Move a library to another Mac",
-                            detail: "How to transfer a backup and reconnect your devices.",
-                            symbol: "laptopcomputer.and.arrow.down",
-                            open: { page = .moveGuide }
-                        )
-                        DesktopRowSeparator()
-                        DesktopSettingsRow(
-                            title: "Restore from a backup",
-                            detail: "Replace this library with one you saved earlier.",
-                            symbol: "arrow.uturn.backward.circle",
-                            open: { page = .restore }
-                        )
-                    }
-                }
-            }
+            more
             if let problem { DesktopInlineNotice(tone: .error, text: problem) }
         }
         .desktopSettingsKeepsCurrent(every: { interval }, id: poll) {
@@ -142,6 +98,69 @@ struct DesktopBackupsView: View {
                 : "Parts of this file aren’t encrypted, so anyone with it may read them. Save it somewhere safe.")
         }
         .onDisappear { download?.cancel() }
+    }
+
+    @ViewBuilder private var library: some View {
+        statusCard
+        DesktopSection(title: "Saved backups and exports", footnote: savedFootnote) {
+            if artifacts.isEmpty {
+                DesktopRowGroup {
+                    DesktopSettingsRow(title: emptyFilesTitle, symbol: "tray")
+                }
+            } else {
+                DesktopRowGroup {
+                    ForEach(Array(artifacts.enumerated()), id: \.element.id) { index, artifact in
+                        if index > 0 { DesktopRowSeparator() }
+                        artifactRow(artifact)
+                    }
+                }
+            }
+            if let saving { downloadProgress(saving) }
+            if let savedURL {
+                HStack {
+                    DesktopInlineNotice(tone: .success, text: "Copy saved on this Mac.")
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([savedURL]) }.buttonStyle(.link)
+                }
+            }
+        }
+    }
+
+    private var more: some View {
+        DesktopSection(title: "More") {
+            DesktopRowGroup {
+                if !closed {
+                    DesktopSettingsRow(
+                        title: "Export your information",
+                        detail: "Save your library as readable files to use elsewhere.",
+                        symbol: "square.and.arrow.up",
+                        open: { page = .export }
+                    )
+                    DesktopRowSeparator()
+                }
+                DesktopSettingsRow(
+                    title: "Recovery copies",
+                    detail: "Copies Omnesis keeps on this Mac before updates and restores.",
+                    symbol: "clock.arrow.circlepath",
+                    open: { page = .recoveryCopies }
+                )
+                if store.state.mode == "home" {
+                    DesktopRowSeparator()
+                    DesktopSettingsRow(
+                        title: "Move a library to another Mac",
+                        detail: "How to transfer a backup and reconnect your devices.",
+                        symbol: "laptopcomputer.and.arrow.down",
+                        open: { page = .moveGuide }
+                    )
+                    DesktopRowSeparator()
+                    DesktopSettingsRow(
+                        title: "Restore from a backup",
+                        detail: "Replace this library with one you saved earlier.",
+                        symbol: "arrow.uturn.backward.circle",
+                        open: { page = .restore }
+                    )
+                }
+            }
+        }
     }
 
     private var savedFootnote: String? {

@@ -25,6 +25,30 @@ final class DesktopStatusMenuModelTests: XCTestCase {
         XCTAssertEqual(model { $0.itemCount = 1 }.status, "Last sync complete · 1 item")
     }
 
+    func testWhatSyncOrPauseCouldNotDoShowsUntilTheNextChoice() {
+        let problem = model { $0.problem = "Some sources couldn’t be paused" }
+        XCTAssertEqual(problem.status, "Some sources couldn’t be paused")
+        XCTAssertEqual(problem.statusTarget, .sources)
+        XCTAssertTrue(problem.needsYou)
+    }
+
+    func testAPauseCountsWhatItCouldNotChange() async throws {
+        struct Refused: Error {}
+        let suite = "omnesis-pause-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let pause = DesktopCollectionPause(defaults: defaults)
+        let sources = try JSONDecoder().decode([DesktopSource].self, from: Data(#"""
+        [{"id":"one","type":"invented","accountId":"a","enabled":true,"deviceId":"local"},
+         {"id":"two","type":"invented","accountId":"b","enabled":true,"deviceId":"local"}]
+        """#.utf8))
+        let failed = await pause.pause(installation: "i", sources: sources, collector: "local") { id, _ in
+            if id == "two" { throw Refused() }
+        }
+        XCTAssertEqual(failed, 1)
+        XCTAssertEqual(pause.paused["i"], ["one"])
+    }
+
     func testUnavailableAndPendingMetadataNeverClaimSuccessfulSyncOrZeroSources() {
         let loading = model {
             $0.sourceCount = nil

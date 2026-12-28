@@ -167,6 +167,8 @@ final class DesktopStore {
     /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
     private(set) var accountProgress: DesktopAccountProgress?
     private var cancelledSignIn: (request: String, progress: String)?
+    /// The setup request the person stopped; its own refusal is no news to them.
+    private var cancelledSetup: String?
     /// Which stage of preparing the library runs now, while the runtime reports it.
     private(set) var setupProgress: DesktopSetupProgress?
     /// This session's finished account connection, so later screens can confirm it.
@@ -184,6 +186,10 @@ final class DesktopStore {
     var openAccountPage: (URL) -> Void = { DesktopAccountSheet.shared.open($0) }
     var closeAccountPage: () -> Void = { DesktopAccountSheet.shared.close() }
     var failure: String?
+    /// Why the setup step the person asked for was refused. It stays above the page they asked from,
+    /// where the next status check finds setup as it was.
+    private var refusedStep: String?
+    var stepWasRefused: Bool { refusedStep != nil && refusedStep == failure }
     var restartGeneration = 0
     var update: DesktopUpdatePresentation?
     private let allowsScheduledUpdates: Bool
@@ -251,6 +257,8 @@ final class DesktopStore {
     private var drainingAPIContext: DesktopAPIContext?
     /// What the person was writing, held for the library it was written for.
     @ObservationIgnored private var unsent: DesktopUnsent?
+    /// Standing instructions written and not saved, kept while their page is closed.
+    @ObservationIgnored var unsentInstructions: DesktopUnsent.Instructions?
     /// The library `api` belongs to.
     @ObservationIgnored private var apiOwner: String?
     /// Since when the open library's computer has not answered.
@@ -265,11 +273,13 @@ final class DesktopStore {
                     unsent = DesktopUnsent(
                         owner: owner,
                         question: askChatSlot?.context === context ? askChatSlot?.chat.unsent : unsent?.question,
-                        note: context.notes.unsent
+                        note: context.notes.unsent,
+                        instructions: unsentInstructions
                     )
                 }
                 apiOwner = api == nil ? nil : state.libraryIdentity
                 if api != nil, unsent?.owner != apiOwner { unsent = nil }
+                if api != nil { unsentInstructions = unsent?.instructions }
                 previousContext?.invalidate()
                 apiContextEpoch += 1
                 apiContext = api.map { DesktopAPIContext(api: $0, id: apiContextEpoch, predecessor: previousContext) }
@@ -476,6 +486,7 @@ final class DesktopStore {
         accessSettingsVisit = DesktopAccessSettingsVisit(defaults: startRuntime && runtimeBridge == nil ? .standard : nil)
         self.setupMemory = setupMemory ?? DesktopSetupMemory(defaults: startRuntime ? .standard : nil)
         self.allowsAutomaticStartup = startRuntime && automaticStartup == nil
+        recoversRuntime = startRuntime
         self.automaticStartup = automaticStartup ?? DesktopAutomaticStartup()
         self.serverPower = serverPower ?? DesktopMacServerPowerFlow()
         runtime = runtimeBridge ?? RuntimeBridge()
@@ -513,7 +524,7 @@ final class DesktopStore {
             guard let self, launchingRuntime else { return }
             startupStep = step
         }
-        runtime.onFailure = { [weak self] message in self?.runtimeControlClosed(message, reportFailure: true) }
+        runtime.onFailure = { [weak self] message in self?.runtimeLost(message) }
         collectionHealth.onUpdate = { [weak self] in self?.applyCollectionHealthEvidence() }
         if monitorPrerequisites ?? startRuntime {
             prerequisiteMonitor = DesktopPrerequisiteMonitor(
@@ -526,6 +537,55 @@ final class DesktopStore {
         approvals.showDestination = { [weak self] in self?.destination = $0 }
         safariCapture.isLive = startRuntime
         if startRuntime { start() }
+    }
+
+    // MARK: A lost background service
+
+    /// The background service ended by itself and has not come back yet.
+    private(set) var runtimeIsLost = false
+    /// How long to wait before each attempt to bring it back. A service that keeps ending is left for the person.
+    @ObservationIgnored var recoveryDelays: [Duration] = [.seconds(1), .seconds(5), .seconds(15)]
+    @ObservationIgnored var recoversRuntime: Bool
+    @ObservationIgnored private var recoveries: [Date] = []
+    @ObservationIgnored private var recoveryTask: Task<Void, Never>?
+    private static let recoveryPeriod: TimeInterval = 10 * 60
+
+    var canReopenRuntime: Bool {
+        runtimeIsLost && !launchingRuntime && !cancellingStartup && !shuttingDownRuntime && runtimeCleanupFailure == nil
+    }
+
+    private func runtimeLost(_ message: String) {
+        // A connection that ends while it is being opened is reported by the start that opened it.
+        guard !launchingRuntime else { return runtimeControlClosed(message, reportFailure: true) }
+        runtimeIsLost = true
+        let recovers = scheduleRecovery()
+        runtimeControlClosed(message, reportFailure: !recovers)
+    }
+
+    private func scheduleRecovery() -> Bool {
+        // The end of a removal or an update is not something to undo by starting again.
+        let expected = state.retired == true || presentRemoval || removalPlan != nil || state.pending != nil ||
+            applyingUpdate || applyingReplacement || relaunchAfterUpdate || awaitingUpdateRelaunch
+        let now = Date()
+        recoveries.removeAll { now.timeIntervalSince($0) > Self.recoveryPeriod }
+        guard recoversRuntime, !expected, !cancellingStartup, !shuttingDownRuntime, runtimeCleanupFailure == nil,
+              recoveries.count < recoveryDelays.count else { return false }
+        let delay = recoveryDelays[recoveries.count]
+        recoveries.append(now)
+        recoveryTask?.cancel()
+        recoveryTask = Task { [weak self] in
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard let self, canReopenRuntime else { return }
+            start()
+        }
+        return true
+    }
+
+    /// Answers the strip above an open library: brings a lost background service back, or just closes the strip.
+    func dismissFailure() {
+        let reopens = canReopenRuntime
+        failure = nil
+        if reopens { start() }
     }
 
     private func runtimeControlClosed(_ message: String, reportFailure: Bool) {
@@ -541,6 +601,7 @@ final class DesktopStore {
         if accountProgress?.waitsOnBrowser == true { closeAccountPage() }
         accountProgress = nil
         cancelledSignIn = nil
+        cancelledSetup = nil
         setupProgress = nil
         replyWaiter?.failAll(message)
         resetUpdateObservation()
@@ -652,6 +713,9 @@ final class DesktopStore {
             return
         }
         guard !launchingRuntime, !cancellingStartup, !shuttingDownRuntime else { return }
+        let reopening = runtimeIsLost
+        recoveryTask?.cancel()
+        recoveryTask = nil
         let generation = UUID()
         startupGeneration = generation
         launchingRuntime = true
@@ -681,10 +745,13 @@ final class DesktopStore {
                         selectionFailed = true
                     }
                 }
+                // The connection that ended is still closing; a new one waits for it.
+                if reopening { try await runtime.disconnectAndJoin() }
                 _ = try DesktopLibraryLocation.selectedParent()
                 try await runtime.start()
                 try Task.checkCancellation()
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
+                runtimeIsLost = false
                 if parent != nil, !selectionFailed { createHome() }
                 else { command("status") }
                 if selectionFailed {
@@ -697,6 +764,7 @@ final class DesktopStore {
             } catch {
                 guard startupGeneration == generation, !cancellingStartup, !shuttingDownRuntime else { return }
                 automaticStartup.refresh()
+                if reopening, scheduleRecovery() { return }
                 failure = error.localizedDescription
             }
         }
@@ -786,6 +854,14 @@ final class DesktopStore {
         try await shutdown.value
     }
 
+    /// Stops setting up the library or getting search ready. What was already done stays done.
+    func cancelSetup() {
+        guard busy else { return }
+        let request = ["connect", "prepare", "setCollecting"].compactMap { requests.pendingID(for: $0) }.first
+        command("cancel")
+        if failure == nil { cancelledSetup = request }
+    }
+
     func command(_ name: String, params: [String: BridgeValue] = [:]) {
         if let blocked = runtimeCleanupFailure { failure = blocked
             return
@@ -796,10 +872,23 @@ final class DesktopStore {
             updatePlatformFailure = nil
         }
         failure = nil
+        refusedStep = nil
         do {
             let id = try runtime.send(name, params: params)
             requests.submitted(id: id, command: name)
         } catch { failure = error.localizedDescription }
+    }
+
+    /// Removes Omnesis from this Mac as the person agreed. Throws when opening at login cannot be turned
+    /// off; a removal that does not go ahead turns it on again.
+    func remove(erase: Bool, confirmation: String) throws {
+        try automaticStartup.turnOffForRemoval()
+        command("remove", params: ["eraseData": .bool(erase), "confirmationId": .string(confirmation)])
+        if requests.pendingID(for: "remove") == nil { restoreStartupAfterFailedRemoval() }
+    }
+
+    private func restoreStartupAfterFailedRemoval() {
+        Task { await automaticStartup.restoreAfterFailedRemoval() }
     }
 
     /// Repeats a request on the person's behalf while a screen waits by itself. Nothing is sent while
@@ -882,6 +971,11 @@ final class DesktopStore {
         // The progress end and the Cancel acknowledgement can both precede the original connect reply.
         let cancelled = envelope.id != nil && envelope.id == cancelledSignIn?.request
         if cancelled { cancelledSignIn = nil }
+        let stoppedSetup = envelope.id != nil && envelope.id == cancelledSetup
+        if stoppedSetup {
+            cancelledSetup = nil
+            setupProgress = nil
+        }
         if let next = envelope.state ?? envelope.result, next.canOpenLibrary,
            backgroundStartupBlock != nil || !nativeOwnerReady || !originAllowsReads(next) {
             let message = "Finish the required background connection or recovery before confirming this Mac’s setup."
@@ -911,7 +1005,8 @@ final class DesktopStore {
             releaseChecked = envelope.ok == true && envelope.update?.verified == true
             updateSchedule?.record(releaseChecked ? envelope.update : nil, now: Date())
         }
-        let expectedCancellation = cancelled && command == "connect" && envelope.ok == false && envelope.error?.code == "CANCELLED"
+        let expectedCancellation = envelope.ok == false && envelope.error?.code == "CANCELLED" &&
+            (stoppedSetup || cancelled && command == "connect")
         let automaticCancellation = installingAutomatically && command == "updateApply" &&
             envelope.error?.code == "CANCELLED" && updatePlatformFailure == nil
         if let error = envelope.error, !expectedCancellation, !automaticCancellation, !rejectedBackup, scheduled == nil {
@@ -964,7 +1059,10 @@ final class DesktopStore {
         if command == "recoveryImport", envelope.ok == false {
             failure = "Recovery was not completed. Unlock your Mac, check that the recovery file and code belong to this library, and try again. Keep your recovery file and code."
         }
-        if command == "remove", envelope.ok == false { removalPlan = nil }
+        if command == "remove", envelope.ok == false {
+            removalPlan = nil
+            restoreStartupAfterFailedRemoval()
+        }
         if envelope.ok == true, command == "removePreview" {
             guard let plan = envelope.removalPlan else { failure = "Omnesis could not review this removal. Try again."
                 return
@@ -1048,8 +1146,13 @@ final class DesktopStore {
         if let next = envelope.state ?? envelope.result, !((command ?? "status") == "status" && outlasts(next)) {
             outageSince = nil
             // A recovered status must not leave its old error above the library.
-            if state.phase == .error, next.phase != .error, failure == state.message { failure = nil }
-            state = next
+            // A refused step is still news on the page it was asked from.
+            if state.phase == .error, next.phase != .error, failure == state.message,
+               !stepWasRefused || ![.welcome, .chooseHome, .accountRequired].contains(next.phase) {
+                failure = nil
+                refusedStep = nil
+            }
+            state = next.keepingCollecting(from: state)
             if accountProgress?.finished == true, next.phase != .accountRequired { accountProgress = nil }
             let identity = next.canOpenLibrary && next.encrypted == true ? next.installationId : nil
             automaticStartup.bindInstallation(identity)
@@ -1067,7 +1170,10 @@ final class DesktopStore {
                 }
             }
             if requests.canPoll { interaction = nil }
-            if next.phase == .error { failure = next.message }
+            if next.phase == .error {
+                failure = next.message
+                if let command, ["connect", "prepare"].contains(command) { refusedStep = next.message }
+            }
             if next.canOpenLibrary, let connection = next.connection, connection != configuredConnection {
                 configuredConnection = connection
                 do {
@@ -1304,6 +1410,17 @@ final class DesktopStore {
         guard let prompt = interaction, prompt.id == interactionID else { return }
         command("respond", params: ["interactionId": .string(prompt.id), "value": .string(value)])
         interaction = nil
+    }
+
+    /// The open question as its page shows it. Going back from the page declines the question, so the
+    /// operation that asked ends instead of waiting for an answer that no page can give any more. An
+    /// answer clears `interaction` first, so it is never declined here.
+    var questionOnPage: RuntimeInteraction? {
+        get { interaction }
+        set {
+            if let newValue { interaction = newValue }
+            else if let interaction { cancelInteraction(interaction.id) }
+        }
     }
 
     func cancelInteraction(_ interactionID: String) {

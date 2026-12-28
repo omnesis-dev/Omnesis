@@ -98,7 +98,7 @@ final class DesktopUpdateStepTests: XCTestCase {
         }
     }
 
-    func testAnOlderAppSaysWhyAndOffersNothingItCannotDo() async throws {
+    func testAnOlderAppSaysWhyAndOffersOnlyWhereToGetANewerOne() async throws {
         try await withRuntime { fixture in
             XCTAssertTrue(fixture.store.commandAutomatically("status"))
             try fixture.reply(to: await fixture.request("status"), result: fixture.heldState)
@@ -112,7 +112,7 @@ final class DesktopUpdateStepTests: XCTestCase {
                 XCTAssertEqual(try self.title(in: view), "This Omnesis is older than your library")
                 let detail = try DesktopAccessibilityDriver.element("onboarding-page-subtitle", in: view)
                 XCTAssertEqual(detail.accessibilityTextValue() ?? detail.accessibilityLabel(), message)
-                XCTAssertEqual(try self.buttons(in: view), [])
+                XCTAssertEqual(try self.buttons(in: view), ["Get Omnesis"])
             }
         }
     }

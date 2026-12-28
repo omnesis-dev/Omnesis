@@ -50,11 +50,13 @@ struct DesktopSetupReadinessView: View {
             let primary = DesktopSetupRepair.first(in: store) == .background
             if recovery, let action = DesktopUpdateAction(store.update) {
                 DesktopUpdateButton(action: action)
-            } else if recovery, store.update?.phase != .applicationOlder {
+            } else if recovery, store.update?.phase == .applicationOlder {
+                DesktopGetOmnesisButton()
+            } else if recovery {
                 Button("Review") { store.openSettings("updates") }
                     .buttonStyle(DesktopButtonStyle(primary: primary))
                     .accessibilityIdentifier("background-review-recovery")
-            } else if !recovery {
+            } else {
                 Button("Try Again") { store.start() }.buttonStyle(DesktopButtonStyle(primary: primary)).disabled(store.busy)
                     .accessibilityIdentifier("background-retry-connection")
             }

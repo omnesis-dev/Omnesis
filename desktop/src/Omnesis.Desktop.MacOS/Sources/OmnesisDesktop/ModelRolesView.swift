@@ -124,7 +124,7 @@ struct DesktopModelCapabilityPage: View {
             Text("The model you choose for answers will also receive the information needed for this task.")
         }
         .confirmationDialog(
-            "Send information to \(pending?.provider ?? "this service")?",
+            pending.map { Self.confirmationTitle($0) } ?? "",
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
             presenting: pending
         ) { choice in
@@ -132,12 +132,29 @@ struct DesktopModelCapabilityPage: View {
                 pending = nil
                 model.context?.run { _ in await apply(choice) }
             }
-            .accessibilityIdentifier("model-role-confirm-" + role)
+            .accessibilityIdentifier(choice.onHost ? "model-reindex" : "model-role-confirm-" + role)
         } message: { choice in
-            Text(role == "embedder"
-                ? "\(choice.provider) receives your documents as Omnesis indexes them. Other models you chose outside your library’s computer may also receive information."
-                : "\(choice.provider) receives what Omnesis needs for this work. Other models you chose outside your library’s computer may also receive information.")
+            Text(Self.confirmation(choice, role: role))
         }
+    }
+
+    /// What the person learns before a model is used: who receives what, and that a new search model
+    /// prepares the whole library again.
+    static func needsConfirmation(_ choice: DesktopModelChoice, role: String) -> Bool {
+        !choice.onHost || role == "embedder"
+    }
+
+    static func confirmationTitle(_ choice: DesktopModelChoice) -> String {
+        choice.onHost ? "Use \(choice.model.isEmpty ? choice.title : choice.model)?" : "Send information to \(choice.provider)?"
+    }
+
+    static func confirmation(_ choice: DesktopModelChoice, role: String) -> String {
+        let again = "Omnesis prepares everything in your library again for this model. Search keeps working while it does."
+        let others = "Other models you chose outside your library’s computer may also receive information."
+        if choice.onHost { return again }
+        return role == "embedder"
+            ? "\(choice.provider) receives your documents as Omnesis prepares them for search. \(again) \(others)"
+            : "\(choice.provider) receives what Omnesis needs for this work. \(others)"
     }
 
     private var nativeRuntimes: [NativeRuntimeStatus] {
@@ -353,7 +370,7 @@ struct DesktopModelCapabilityPage: View {
     }
 
     private func choose(_ choice: DesktopModelChoice) {
-        if choice.onHost { model.context?.run { _ in await apply(choice) } } else { pending = choice }
+        if Self.needsConfirmation(choice, role: role) { pending = choice } else { model.context?.run { _ in await apply(choice) } }
     }
 
     private func apply(_ choice: DesktopModelChoice?) async {

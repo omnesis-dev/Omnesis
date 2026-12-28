@@ -79,6 +79,17 @@ struct DesktopSettingsView: View {
     @ViewBuilder
     private func content(_ tab: DesktopSettingsTab) -> some View {
         switch tab {
+        case .ai, .storage, .memory, .privacy:
+            if store.apiContext == nil, !store.state.canOpenLibrary {
+                DesktopSettingsPane { DesktopClosedLibraryCard() }
+            } else { libraryContent(tab) }
+        default: libraryContent(tab)
+        }
+    }
+
+    @ViewBuilder
+    private func libraryContent(_ tab: DesktopSettingsTab) -> some View {
+        switch tab {
         case .general: DesktopGeneralSettingsView()
         case .ai: DesktopModelsView(context: store.apiContext).id("ai-\(store.apiContextEpoch)")
         case .backups: DesktopBackupsView(context: store.apiContext).id("backups-\(store.apiContextEpoch)")

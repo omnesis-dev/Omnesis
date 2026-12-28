@@ -243,6 +243,18 @@ final class DesktopChat {
         input = text
     }
 
+    /// Asking again waits for a running answer, and for an edited question that is not sent yet.
+    var canAskAgain: Bool {
+        !busy && editingRestore == nil && !needsModel
+    }
+
+    /// Sends an earlier question again. Words the person was writing return to the composer.
+    @discardableResult func requestAskAgain(_ question: String, in context: DesktopAPIContext?) -> Task<Void, Never>? {
+        guard canAskAgain, action(in: context) != nil else { return nil }
+        beginEditing(question)
+        return requestSend(in: context)
+    }
+
     func cancelEditing() {
         guard let restore = editingRestore else { return }
         input = restore

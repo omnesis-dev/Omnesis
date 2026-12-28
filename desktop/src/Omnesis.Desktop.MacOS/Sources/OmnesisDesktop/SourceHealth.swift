@@ -53,8 +53,35 @@ struct DesktopSourceHealth: Decodable, Identifiable {
 
     /// A device's pass has its own total. Never present one member's fraction as the whole source's.
     var collectionReports: [DesktopSourceHealth] {
-        if let members, !members.isEmpty { return members }
-        return [self]
+        if let members, !members.isEmpty { return members.map(\.standing) }
+        return [standing]
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sourceId, deviceId, state, lastSyncAt, progress, notices, members, errorMessage, erroredAt, remediation, unitName
+    }
+
+    /// While this device collects: what it said before that, which this attempt has yet to prove or end.
+    /// At most one report; an array because a value cannot hold itself.
+    private var before: [DesktopSourceHealth] = []
+
+    /// This report with what the same devices said before they began to collect.
+    func following(_ last: DesktopSourceHealth?) -> DesktopSourceHealth {
+        var next = self
+        if state == "syncing", let last { next.before = last.state == "syncing" ? last.before : [last] }
+        next.members = members?.map { member in
+            member.following(last?.members?.first { $0.deviceId == member.deviceId })
+        }
+        return next
+    }
+
+    /// The report that says what is wrong. A new attempt does not mean that a problem is over, so what
+    /// failed still stands until the attempt ends or brings something in. An attempt needs a sign-in to
+    /// start, so a lost one is over by then.
+    private var standing: DesktopSourceHealth {
+        guard state == "syncing", let before = before.first, !needsAccessRecovery, !before.needsSignIn,
+              before.failed || before.needsAccessRecovery else { return self }
+        return before.state == "error" && (progress?.processed ?? 0) > 0 ? self : before
     }
 
     struct Notice: Decodable, Identifiable {
@@ -91,7 +118,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
     let lastSyncAt: String?
     let progress: Progress?
     let notices: [Notice]?
-    let members: [DesktopSourceHealth]?
+    private(set) var members: [DesktopSourceHealth]?
     let errorMessage: String?
     let erroredAt: String?
     let remediation: Remediation?
@@ -245,8 +272,7 @@ struct DesktopSourceHealth: Decodable, Identifiable {
 
     var needsAttention: Bool {
         if needsSignIn || needsAccessRecovery || state == "stale" { return true }
-        if let members, !members.isEmpty { return members.contains(where: \.needsAttention) }
-        return failed
+        return collectionReports.contains { $0.needsSignIn || $0.needsAccessRecovery || $0.failed }
     }
 
     var lastSyncDate: Date? {
@@ -315,7 +341,9 @@ final class DesktopSourceHealthMonitor {
             do {
                 let rows = try await api.sourceHealth()
                 guard !Task.isCancelled, generation == requestGeneration else { return }
-                statuses = Dictionary(rows.map { ($0.sourceId, $0) }, uniquingKeysWith: { _, latest in latest })
+                statuses = Dictionary(
+                    rows.map { ($0.sourceId, $0.following(statuses[$0.sourceId])) }, uniquingKeysWith: { _, latest in latest }
+                )
                 awaitingActivation = []
                 retryingInitialHealth = false
                 failure = nil

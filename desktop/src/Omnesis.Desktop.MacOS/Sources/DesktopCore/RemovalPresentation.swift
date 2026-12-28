@@ -68,6 +68,27 @@ public enum DesktopResetRole: String, Sendable {
         installation?.isEmpty != true && state.installationId == installation && Self(state: state) == self
     }
 
+    /// Why its owner resets this Mac: to begin again, or to use another library.
+    public enum Purpose: Sendable { case reset, switchLibrary }
+
+    public func title(_ purpose: Purpose) -> String {
+        if purpose == .reset { return "Reset Omnesis on this Mac?" }
+        return self == .home ? "Use a library on another computer?" : "Use a different library?"
+    }
+
+    public func message(_ purpose: Purpose) -> String {
+        purpose == .reset ? warning : "Omnesis starts setup again, where you sign in to the other library. " + warning
+    }
+
+    public func action(_ purpose: Purpose) -> String {
+        switch (purpose, self) {
+        case (.reset, .home): "Erase Library and Reset"
+        case (.reset, .joined): "Reset This Mac"
+        case (.switchLibrary, .home): "Erase Library and Continue"
+        case (.switchLibrary, .joined): "Disconnect and Continue"
+        }
+    }
+
     public var warning: String {
         switch self {
         case .home:
@@ -75,7 +96,8 @@ public enum DesktopResetRole: String, Sendable {
                 + "Other devices will lose access. Save a backup and your recovery file and code elsewhere first. Your original files stay intact."
         case .joined:
             "This permanently erases local Omnesis data, saved connections and the encryption key from this Mac. "
-                + "Your remote library and original files stay intact."
+                + "Your library on the other computer and your original files stay intact. "
+                + "This Mac stays in your library’s Devices list until you remove it there."
         }
     }
 }

@@ -9,7 +9,7 @@ import Observation
 @MainActor @Observable
 final class DesktopSourceFlow {
     private(set) var descriptor: DesktopDescriptor
-    let advertisedHosts: [DesktopDescriptor.Host]
+    private(set) var advertisedHosts: [DesktopDescriptor.Host]
     private(set) var descriptorDeviceId: String?
     private(set) var needsDescriptorReview = false
     var isCurrentAPI: (() -> Bool)?
@@ -106,13 +106,28 @@ final class DesktopSourceFlow {
         targetHostId = hostId
         self.movingSource = movingSource
         self.repairSourceId = repairSourceId
-        let hosts = descriptor.devices ?? []
-        if let hostId {
-            // An explicitly targeted member must never turn into a sibling's sign-in.
-            deviceId = hosts.contains(where: { $0.id == hostId }) ? hostId : ""
-        } else {
-            deviceId = hosts.first(where: { $0.id == api.connection.collectorDeviceId })?.id ?? hosts.first?.id ?? ""
-        }
+        deviceId = Self.host(among: descriptor.devices ?? [], target: hostId, local: api.connection.collectorDeviceId)
+    }
+
+    private static func host(among hosts: [DesktopDescriptor.Host], target: String?, local: String?) -> String {
+        // An explicitly targeted member must never turn into a sibling's sign-in.
+        if let target { return hosts.contains(where: { $0.id == target }) ? target : "" }
+        return hosts.first(where: { $0.id == local })?.id ?? hosts.first?.id ?? ""
+    }
+
+    /// No computer that is on can collect this source, so nothing here can go on until one can.
+    var hasNoComputer: Bool {
+        deviceId.isEmpty && !complete && !descriptor.hasCompanionGuide
+    }
+
+    /// Takes the first computer that can collect this source once the library lists one.
+    func look(in descriptors: [DesktopDescriptor]) {
+        guard hasNoComputer, let hosts = descriptors.first(where: { $0.id == descriptor.id })?.devices else { return }
+        advertisedHosts = hosts
+        let found = Self.host(among: hosts, target: targetHostId, local: api.connection.collectorDeviceId)
+        guard !found.isEmpty else { return }
+        error = nil
+        deviceId = found
     }
 
     private func requireRepairTarget(_ current: Int) async throws {
@@ -998,6 +1013,12 @@ final class DesktopSourceFlow {
         auth = nil
         error = nil
         await begin()
+    }
+
+    /// Leaves the page: a sign-in under way ends, and what was typed is there when the page opens again.
+    func leave() async {
+        credentialsCollected = false
+        await cancel(clearCredentials: false)
     }
 
     func cancel(clearCredentials: Bool = true) async {
