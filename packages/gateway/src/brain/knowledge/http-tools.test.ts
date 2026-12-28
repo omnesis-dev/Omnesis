@@ -191,6 +191,23 @@ test("keeps prerequisites in place across a single known review refusal", () => 
       },
     ]),
   ).toBeUndefined();
+  const malformed = { ...missing, result: { ...missing.result, code: "invalid_args" } };
+  expect(
+    retry()([{ ...malformed, result: { ...malformed.result, completedPrefixLength: 0 } }]),
+  ).toEqual(initial);
+  expect(retry()([malformed])).toBeUndefined();
+  for (const code of ["invalid_args", "review_group_ineligible", "source_use_required"])
+    expect(
+      retry()([{ ...missing, result: { ...missing.result, code, completedPrefixLength: 1 } }]),
+    ).toBeUndefined();
+  expect(
+    retry()([
+      {
+        ...missing,
+        result: { ...missing.result, code: "review_group_stopped", completedPrefixLength: 0 },
+      },
+    ]),
+  ).toBeUndefined();
   expect(retry()([missing, loopSearch])).toBeUndefined();
   expect(retry()([{ ...missing, name: "knowledge_reference" }])).toBeUndefined();
   expect(

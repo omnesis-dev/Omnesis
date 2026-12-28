@@ -1440,14 +1440,18 @@ dependent-repair obligations still apply. Final writer validation remains author
 When the tool offers `additionalReviews`, the agent can submit up to four
 independent source decisions together. Each needs an explicit review, a
 complete current read and an unambiguous offer. The explicit `phases`
-array applies to each member. Routing targets or different review phases
-require separate calls. The gateway checks all members up front, then
+array applies to each member. Only the first source receives the supplied
+`targets` and `inputFingerprint`. A target for one source cannot count as an
+action on another. Use a separate call for any other targets or phases.
+An empty array of additional reviews is a single decision. Four consecutive
+matching group preflight errors on the same first source trigger the normal
+tool limit, without granting review credit. The gateway checks all members up front, then
 commits them one by one through the usual single-source checks. It stops
 at the first refusal. Earlier writes stand. The error records the number
 of confirmed writes in `completedPrefixLength`. Refresh the frontier to
 learn which obligations remain before continuing. Joint organization always requires its own decision.
 
-On the first HTTP maintenance attempt, one missing action, unoffered
+On the first HTTP maintenance attempt, one malformed group rejected before any write, missing action, unoffered
 reconciliation pair or unread pair leaves the existing tool selection in
 place. These specific refusals leave all prerequisites available. A failed
 lookup or mixed response still restores access to the full granted set.

@@ -43,6 +43,7 @@ const grouped = z.object({
     .array(
       z.object({
         id: z.string().startsWith("source:"),
+        inputFingerprint: z.string().min(1),
         sourceRead: z.object({ status: z.literal("complete"), omitFingerprint: z.literal(true) }),
       }),
     )
@@ -64,6 +65,8 @@ function interruptBeforeOrganizationCompletion(
           name: "knowledge_discovery_complete",
           args: {
             id: pair.data.items[0]!.id,
+            inputFingerprint: pair.data.items[0]!.inputFingerprint,
+            targets: [],
             review: "unchanged",
             phases: [],
             additionalReviews: [{ id: pair.data.items[1]!.id, review: "unrelated" }],
@@ -353,8 +356,8 @@ it("jointly organizes already-considered disjoint sources into grounded wiki con
     kind: "structured",
     data: {
       reviews: [
-        { settled: true, jointDecisionPending: true },
-        { settled: true, jointDecisionPending: true },
+        { settled: true, jointDecisionPending: true, targetsRequested: 0 },
+        { settled: true, jointDecisionPending: true, targetsRequested: 0 },
       ],
     },
   });

@@ -235,7 +235,11 @@ export function maintenanceHttpToolSelection(
       const { code } = only.result;
       if (
         (only.name === "knowledge_discovery_complete" &&
-          (code === "source_use_required" || code === "review_group_ineligible")) ||
+          (only.result.completedPrefixLength === undefined ||
+            only.result.completedPrefixLength === 0) &&
+          (code === "source_use_required" ||
+            code === "review_group_ineligible" ||
+            (code === "invalid_args" && only.result.completedPrefixLength === 0))) ||
         ((only.name === "knowledge_save" || only.name === "knowledge_edit") &&
           (code === "reconciliation_not_offered" || code === "reconciliation_read_required"))
       )

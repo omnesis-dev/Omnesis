@@ -66,7 +66,13 @@ function setup() {
       name: action,
       description: "",
       mutates: true,
-      schema: z.strictObject({ id: z.string(), review: z.string(), phases: z.array(z.string()) }),
+      schema: z.strictObject({
+        id: z.string(),
+        review: z.string(),
+        phases: z.array(z.string()),
+        inputFingerprint: z.string().min(1).optional(),
+        targets: z.array(z.string().min(1).max(256)).max(32).optional(),
+      }),
       async invoke(args): Promise<ToolResult> {
         const { id } = z.object({ id: z.string() }).parse(args);
         if (id === "source:two" && settings.reject)
@@ -80,7 +86,9 @@ function setup() {
             id,
             settled: true,
             reviewedPhases: ["interpretation", "organization"],
-            targetsRequested: 0,
+            targetsRequested:
+              z.object({ targets: z.array(z.string()).optional() }).parse(args).targets?.length ??
+              0,
           },
         };
       },
@@ -124,6 +132,87 @@ it("uses a separate stamp, explicit verdict and ordinary guard for each group me
   ]);
 });
 
+it("scopes a supplied stamp and review targets to the first source, sharing only phases", async () => {
+  const f = setup();
+  await f.frontier();
+  const proposal = {
+    ...batch,
+    review: "use",
+    inputFingerprint: "stamp-one",
+    targets: ["loop_fixture"],
+  };
+  expect(f.schema.safeParse(proposal).success).toBe(true);
+  expect(await f.invoke({ ...proposal, inputFingerprint: "stamp-two" })).toMatchObject({
+    code: "review_group_stopped",
+    completedPrefixLength: 0,
+  });
+  expect(
+    await f.invoke({ ...proposal, additionalReviews: [{ id: "source:two", review: "use" }] }),
+  ).toMatchObject({
+    code: "review_group_ineligible",
+  });
+  expect(f.accepted).toEqual([]);
+  expect(await f.invoke(proposal)).toMatchObject({
+    data: {
+      reviews: [
+        { id: batch.id, targetsRequested: 1, recordedAction: false },
+        { id: "source:two", targetsRequested: 0, recordedAction: false },
+        { id: "source:three", targetsRequested: 0, recordedAction: false },
+      ],
+    },
+  });
+  expect(f.accepted).toEqual([
+    {
+      id: batch.id,
+      review: "use",
+      inputFingerprint: "stamp-one",
+      phases: batch.phases,
+      targets: ["loop_fixture"],
+    },
+    { id: "source:two", review: "wait", inputFingerprint: "stamp-two", phases: batch.phases },
+    {
+      id: "source:three",
+      review: "unrelated",
+      inputFingerprint: "stamp-three",
+      phases: batch.phases,
+    },
+  ]);
+});
+
+it("accepts empty additionalReviews as one ordinary decision with every check intact", async () => {
+  const f = setup();
+  const solo = { id: batch.id, review: "use", phases: batch.phases, additionalReviews: [] };
+  expect(f.schema.safeParse(solo).success).toBe(true);
+  await f.frontier();
+  expect(await f.invoke(solo)).toMatchObject({ code: "source_use_required" });
+  expect(await f.invoke({ ...solo, targets: ["wiki_fixture"] })).toMatchObject({
+    data: { id: batch.id, targetsRequested: 1 },
+  });
+  expect(f.accepted).toEqual([
+    {
+      id: batch.id,
+      review: "use",
+      phases: batch.phases,
+      inputFingerprint: "stamp-one",
+      targets: ["wiki_fixture"],
+    },
+  ]);
+});
+
+it("stops a repeated malformed group while allowing a corrected decision", async () => {
+  const f = setup();
+  await f.frontier();
+  const invalid = { ...batch, phases: undefined };
+  for (let i = 0; i < 3; i++)
+    expect(await f.invoke(invalid)).toMatchObject({
+      code: "invalid_args",
+      completedPrefixLength: 0,
+    });
+  expect(await f.invoke(invalid)).toMatchObject({ code: "tool_iteration_cap" });
+  expect(f.accepted).toEqual([]);
+  expect(await f.invoke()).toMatchObject({ kind: "structured" });
+});
+
 it("keeps the joint decision open without attributing work to the group", async () => {
   const f = setup();
   f.settings.joint = true;
@@ -147,10 +236,10 @@ it("rejects ambiguous, duplicate, partially read and undeclared decisions before
   await f.frontier();
   for (const invalid of [
     { ...batch, review: undefined },
-    { ...batch, targets: ["wiki"] },
-    { ...batch, inputFingerprint: "wrong" },
+    { ...batch, targets: [""] },
+    { ...batch, inputFingerprint: "" },
     { ...batch, phases: undefined },
-    { ...batch, additionalReviews: [] },
+    { ...batch, targets: Array.from({ length: 33 }, () => "target") },
     { ...batch, additionalReviews: [{ id: batch.id, review: "wait" }] },
     { ...batch, additionalReviews: [{ ...batch.additionalReviews[0], targets: ["other"] }] },
     {
