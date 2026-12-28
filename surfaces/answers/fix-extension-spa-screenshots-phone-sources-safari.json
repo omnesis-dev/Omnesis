@@ -1,0 +1,6 @@
+{
+  "journeys": ["phone-sources/safari"],
+  "notNeeded": {
+    "macos": "The Mac app's Safari extension is built from this same bundle (macos-experimental/project.yml takes ios/Sources/OmnesisSafariExtension/Resources), so it has the change. Its own code does not decide which address a screenshot is of."
+  }
+}
