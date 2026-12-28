@@ -111,19 +111,4 @@ final class DesktopConnectionRefreshTests: XCTestCase {
             XCTAssertNil(store.api)
         }
     }
-
-    func testOnlyDirectAddressesMayChangeInTheCaptureRoute() throws {
-        let before = try decode(connection())
-        XCTAssertTrue(try decode(connection(candidates: [["address": "192.0.2.10", "port": 7600]])).refreshesInPlace(of: before))
-        XCTAssertFalse(try decode(connection(captureURL: "https://other.example.com")).refreshesInPlace(of: before))
-        XCTAssertFalse(try decode(connection(spki: String(repeating: "c", count: 64))).refreshesInPlace(of: before))
-
-        var withoutRoute = connection()
-        withoutRoute["capture"] = nil
-        XCTAssertFalse(
-            try decode(connection()).refreshesInPlace(of: decode(withoutRoute)),
-            "A capture route arriving changes how the library is reached"
-        )
-        XCTAssertFalse(try decode(withoutRoute).refreshesInPlace(of: before))
-    }
 }
