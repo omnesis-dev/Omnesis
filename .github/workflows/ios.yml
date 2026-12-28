@@ -21,12 +21,16 @@ jobs:
     # The project requires Xcode 26. Prepare its actual installed simulator
     # runtimes and use one booted iPhone by UDID rather than an image's name.
     runs-on: macos-26
-    # Cold Release and Debug builds share this budget with simulator tests
-    # and test-result finalization.
-    timeout-minutes: 90
+    # A cold Release build can take nearly an hour after simulator setup and
+    # SwiftPM tests. Leave room for Debug, the simulator suite and finalization.
+    timeout-minutes: 150
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           ref: ${{ inputs.target_sha }}
           persist-credentials: false
@@ -185,6 +189,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           ref: ${{ inputs.target_sha }}
           persist-credentials: false
