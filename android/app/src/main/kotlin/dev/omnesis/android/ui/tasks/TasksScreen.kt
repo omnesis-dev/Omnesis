@@ -536,9 +536,9 @@ private fun TaskList(
     var showChanges by remember(state.day, state.segment, experimental) { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val entries = state.entries
-    // Room under the last row for the receipt bar, so it never covers a bullet.
     val documents = remember(entries) { entries.flatMapTo(mutableSetOf()) { entry -> (entry as? TaskJournalEntry.Task)?.task?.documents.orEmpty().map { it.id } } }
     PicturesFor(documents) {
+        // Room under the last row for the receipt bar, so it never covers a bullet.
         LazyColumn(
             Modifier.fillMaxSize().testTag("tasks.list"),
             state = listState,
