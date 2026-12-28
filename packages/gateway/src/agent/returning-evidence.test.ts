@@ -548,6 +548,62 @@ it.each([
   expect(ctx.sourcePassages).toBeUndefined();
   expect(f.citations.snapshot(next)).toEqual([]);
 });
+function scheduledHighlight(text: string) {
+  const f = highlights();
+  insert("glaze", text);
+  f.candidate.revision = liveOriginals(db, [f.documentId]).get(f.documentId)!.revision!;
+  f.candidate.scheduled = true;
+  f.line[1] = "scheduled";
+  f.line[2] = "Clay samples";
+  f.line.splice(3, 1);
+  f.show();
+  return f;
+}
+
+it.each(["\n", "\r\n"])(
+  "keeps the whole short event and the final qualifier with %j line endings",
+  async (separator) => {
+    const text = [
+      "# Clay samples",
+      "**When:** 14:30 → 15:30",
+      '**Location:** "Kiln" station',
+      "---",
+      "Bring clay only if dry.",
+    ].join(separator);
+    const f = scheduledHighlight(text);
+    const ctx = await f.prepare(question);
+    const packet = ctx.sourcePassages?.();
+    expect(packet).toBeDefined();
+    const section = packet!.section;
+    expect(section.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+    expect(JSON.parse(section.split("\n").at(-1)!)).toEqual({
+      Today: [[f.line[0], "scheduled", text, "source:" + f.documentId, "OPEN"]],
+      "This week": [],
+    });
+    const doc = (await f.documents.fetch(f.documentId))!;
+    expect(f.citations.resolve(next, doc, text)).toBeNull();
+    packet!.confirm();
+    expect(f.citations.resolve(next, doc, text)).toEqual({ quote: text });
+    insert("glaze", "Cancelled");
+    expect(ctx.sourcePassages?.()).toBeUndefined();
+    expect(f.citations.resolve(next, doc, text)).toBeNull();
+  },
+);
+
+it.each([
+  "# Clay samples for sale\nTomorrow",
+  "# Clay samples\nNext\u0000room",
+  "# Clay samples\nHidden\u202e",
+  "Clay samplesExtra",
+  "# Clay samples\rAdditional",
+  "# Clay samples\ntwo\u2028lines",
+  "# Clay samples\n" + "a".repeat(166),
+])("leaves a mismatched or unsafe event as a lead (%#)", async (text) => {
+  const f = scheduledHighlight(text);
+  expect((await f.prepare(question)).sourcePassages).toBeUndefined();
+  expect(f.citations.snapshot(next)).toEqual([]);
+});
+
 it("carries the whole short scheduled body, even its correction, or opens nothing", async () => {
   const f = highlights();
   const text = 'Clay samples — new location $& "North". The original slot was cancelled.';

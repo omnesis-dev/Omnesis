@@ -1238,7 +1238,9 @@ for live outside information stops at the limits of the indexed records.
 On supported owner text turns, up to three relevant highlights can carry
 the complete text of their linked originals. The gateway reads the live
 versions. A single-source update must match the whole body. A scheduled
-item can expand from its exact title to a body beginning with that title.
+item can expand from its exact title to a body beginning with that title,
+including a complete Markdown heading. The whole body must fit, including
+line breaks, the location and any final qualification.
 The limit is 180 UTF-16 units per body within the same 1,350-unit highlight
 budget. Optional timing hints can yield their space first. A row marked
 `OPEN` contains an original in its third field. Other links remain leads.

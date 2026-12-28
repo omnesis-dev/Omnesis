@@ -85,7 +85,10 @@ export function inspectHighlights(system: string, view: View, library: readonly 
         row[2] !== doc.body ||
         !(
           doc.body === expected[2] ||
-          (expected[1] === "scheduled" && doc.body.startsWith(expected[2]!))
+          (expected[1] === "scheduled" &&
+            (doc.body.split(/\r?\n/u, 1)[0] === "# " + expected[2] ||
+              (doc.body.startsWith(expected[2]!) &&
+                /^[\s:.,;–—(\-]/u.test(doc.body.slice(expected[2]!.length)))))
         )
       )
         throw Error("Invalid opening document");
