@@ -388,7 +388,7 @@ struct DesktopBackupsView: View {
                 } else if failure is CancellationError {
                     problem = "Saving was canceled. No copy was saved."
                 } else if let failure {
-                    problem = DesktopSettingsError.sentence(failure, "The copy wasn’t saved. Check the free space where you saved it and try again.")
+                    problem = DesktopSettingsError.sentence(failure, DesktopSaveProblem.sentence(failure))
                 }
             }
             saving = nil

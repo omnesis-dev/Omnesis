@@ -88,8 +88,8 @@ struct DesktopRestoreBackupView: View {
                             review(preview)
                         }
                     } else if let slot = flow.slot, slot.selectable {
-                        DesktopRestoreSelectionView(maximumBytes: slot.maxBytes ?? 0, selected: flow.selected) { flow.select($0) }
-                            .disabled(flow.busy || flow.imported)
+                        DesktopRestoreSelectionView(selected: flow.selected) { flow.select($0) }
+                            .disabled(flow.busy)
                         if flow.imported {
                             Button("Review imported backup again") { flow.unlockOrReview() }.disabled(flow.busy)
                         }

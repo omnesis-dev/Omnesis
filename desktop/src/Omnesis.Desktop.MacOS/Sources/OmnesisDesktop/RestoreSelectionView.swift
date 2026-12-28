@@ -8,7 +8,6 @@ import UniformTypeIdentifiers
 
 /// Selection reads metadata only. The runtime owns encrypted ingestion and archive validation.
 struct DesktopRestoreSelectionView: View {
-    let maximumBytes: Int64
     let selected: DesktopRestoreFileSelection?
     let onSelect: (DesktopRestoreFileSelection) -> Void
     @State private var reading = false
@@ -55,11 +54,10 @@ struct DesktopRestoreSelectionView: View {
         generation = id
         reading = true
         error = nil
-        let bound = maximumBytes
         selectionTask = Task {
             let task = Task.detached(priority: .userInitiated) {
                 try Task.checkCancellation()
-                return try DesktopRestoreFileSelection.read(url, maxBytes: bound)
+                return try DesktopRestoreFileSelection.read(url)
             }
             do {
                 let value = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
@@ -72,7 +70,7 @@ struct DesktopRestoreSelectionView: View {
             } catch {
                 guard generation == id else { return }
                 reading = false
-                self.error = "This file could not be selected safely. Choose a regular backup archive that you own, within the available storage limit."
+                self.error = "This file could not be selected safely. Choose a regular backup archive that you own."
             }
         }
     }

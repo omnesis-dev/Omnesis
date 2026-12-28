@@ -287,6 +287,9 @@ final class DesktopRestoreFlowTests: XCTestCase {
         var needsCode = false
         var sawCode = false
         var bytes: Int64 = 0
+        var maximum = 1_048_576
+        var damaged = false
+        var refusesImport = false
         func request(_ command: String, params: [String: BridgeValue]) async throws -> BridgeValue {
             calls.append(command)
             switch command {
@@ -309,11 +312,14 @@ final class DesktopRestoreFlowTests: XCTestCase {
                 return try value(
                     #"{"kind":"desktopRestoreStatus","operationId":"\#(id)","status":"\#(completed ? "complete" : applied ? "pending" : "idle")","canRecover":\#(applied),"recoveryCopyRetained":\#(applied)\#(review)}"#
                 )
-            case "restorePrepareImport": return try value(#"{"kind":"desktopRestoreImport","importId":"\#(id)","maxBytes":1048576}"#)
-            case "restoreImport": return try value(
+            case "restorePrepareImport": return try value(#"{"kind":"desktopRestoreImport","importId":"\#(id)","maxBytes":\#(maximum)}"#)
+            case "restoreImport":
+                if refusesImport { throw DesktopBridgeReplyWaiter.Failure("This backup could not be read.") }
+                return try value(
                     #"{"kind":"desktopRestoreImport","importId":"\#(id)","imported":true,"bytes":\#(bytes)}"#
                 )
             case "restorePreview":
+                if damaged { throw DesktopBridgeReplyWaiter.Failure("This backup could not be verified.") }
                 sawCode = params["recoveryCode"] == .string("fictional recovery code")
                 if needsCode,
                    !sawCode {
@@ -393,6 +399,73 @@ final class DesktopRestoreFlowTests: XCTestCase {
         await idle(flow)
         XCTAssertTrue(flow.startupVerified)
         XCTAssertEqual(flow.status?.status, .complete)
+    }
+
+    func testAGoodBackupCanBeChosenAfterOneWasRefused() async throws {
+        for (refuse, accept) in [
+            ({ $0.damaged = true }, { $0.damaged = false }),
+            ({ $0.refusesImport = true }, { $0.refusesImport = false }),
+        ] as [((Fixture) -> Void, (Fixture) -> Void)] {
+            let fixture = Fixture()
+            let flow = DesktopRestoreBackupFlow(request: fixture.request)
+            flow.begin()
+            await idle(flow)
+            refuse(fixture)
+            try flow.select(selection(fixture))
+            await idle(flow)
+            XCTAssertNotNil(flow.error)
+            XCTAssertNil(flow.preview)
+            try await DesktopSnapshotRenderer.render(
+                DesktopRestoreBackupView(flow: flow).environment(DesktopStore.preview()),
+                name: "restore-backup-refused",
+                size: CGSize(width: 720, height: 700)
+            ) { view in
+                let choose = try XCTUnwrap(DesktopAccessibilityDriver.elements(in: view).first {
+                    $0.accessibilityLabel() == "Choose another backup…"
+                })
+                XCTAssertTrue(choose.isAccessibilityEnabled())
+            }
+            accept(fixture)
+            fixture.calls = []
+            try flow.select(selection(fixture))
+            await idle(flow)
+            XCTAssertNil(flow.error)
+            XCTAssertNotNil(flow.preview?.confirmation)
+            XCTAssertEqual(fixture.calls, ["restoreImportCancel", "restorePrepareImport", "restoreImport", "restorePreview"])
+        }
+    }
+
+    func testABackupThatDoesNotFitSaysSoAndAnOldPlaceIsReplaced() async throws {
+        let fixture = Fixture()
+        fixture.maximum = 4
+        let flow = DesktopRestoreBackupFlow(request: fixture.request)
+        flow.begin()
+        await idle(flow)
+        try flow.select(selection(fixture))
+        await idle(flow)
+        XCTAssertEqual(
+            flow.error, "There isn’t enough free space to open this backup. Free some space, then choose it again."
+        )
+        XCTAssertNil(flow.selected)
+        XCTAssertFalse(fixture.calls.contains("restoreImport"))
+        // Space was freed, so the next place is larger.
+        fixture.maximum = 1_048_576
+        fixture.calls = []
+        try flow.select(selection(fixture))
+        await idle(flow)
+        XCTAssertNil(flow.error)
+        XCTAssertNotNil(flow.preview?.confirmation)
+        XCTAssertEqual(fixture.calls, ["restoreImportCancel", "restorePrepareImport", "restoreImport", "restorePreview"])
+
+        let waited = DesktopRestoreBackupFlow(request: fixture.request)
+        waited.begin()
+        await idle(waited)
+        waited.now = { ContinuousClock.now.advanced(by: DesktopRestoreBackupFlow.placeLasts) }
+        fixture.calls = []
+        try waited.select(selection(fixture))
+        await idle(waited)
+        XCTAssertNotNil(waited.preview?.confirmation)
+        XCTAssertEqual(fixture.calls, ["restoreImportCancel", "restorePrepareImport", "restoreImport", "restorePreview"])
     }
 
     func testRecoveryCodeIsExplicitAndClearedOnSubmitAndCancellationDoesNotDeleteOriginal() async throws {
