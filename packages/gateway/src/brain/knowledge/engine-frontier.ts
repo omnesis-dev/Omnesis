@@ -137,6 +137,7 @@ export function fitKnowledgeFrontierItem(
             ...item.source,
             title: item.source.title.slice(0, 200),
             content: item.source.content.slice(0, 512),
+            ...(item.source.content.length > 512 ? { contentTruncated: true } : {}),
           },
         }
       : {}),

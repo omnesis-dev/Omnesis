@@ -40,6 +40,7 @@ import type {
   AgentUsage,
   DocRef,
   Logger,
+  ToolResult,
 } from "@omnesis/core";
 import type { FsCognitionTranscriptStore } from "./transcripts.js";
 
@@ -133,8 +134,14 @@ export interface CognitionRunOutcome {
   usage: CognitionRunUsage | null;
   finalText: string;
   citations: DocRef[];
-  /** Document ids the run opened via `fetch_document` (the bootstrap cross-arc skip). */
+  /** Document ids delivered whole by `fetch_many` (the bootstrap cross-arc skip). */
   openedDocIds: string[];
+}
+
+function wholeDocument(item: ToolResult) {
+  if (item.kind !== "document") return;
+  const range = item.document.contentRange as { truncated?: unknown } | undefined;
+  return range?.truncated === true ? undefined : item;
 }
 
 /**
@@ -307,10 +314,33 @@ export class CognitionRunDriver {
       };
     }
     const startedAt = this.clock();
+    // A backend can retain the full result for the transcript while cutting
+    // its model text. Only an intact, delivered position earns a cross-arc
+    // skip. Keep the event-only path for backends without a delivery gate.
+    let deliveredWhole: Set<string> | undefined;
+    const tools = this.buildTools(run, { modelId: backend.model }).map((tool): ToolHandle => {
+      if (tool.name !== "fetch_many") return tool;
+      return {
+        ...tool,
+        async invoke(args, context) {
+          const result = await tool.invoke(args, context);
+          if (context.deliverDocumentRead && result.kind === "document.batch") {
+            const delivered = (deliveredWhole ??= new Set<string>());
+            for (const [index, item] of result.items.entries()) {
+              const whole = wholeDocument(item);
+              if (!whole || whole.document.id !== whole.ref.documentId) continue;
+              const id = whole.ref.documentId;
+              context.deliverDocumentRead(id, () => delivered.add(id), index);
+            }
+          }
+          return result;
+        },
+      };
+    });
     const session = new AgentSession({
       sessionId: `loop-agent-run-${run.id}-a${run.attempts}`,
       backend,
-      tools: this.buildTools(run, { modelId: backend.model }),
+      tools,
       systemPrompt,
       // Stable per workflow, never per run: every run of one workflow shares
       // trusted instruction prefix and permission-scoped tool schemas.
@@ -380,10 +410,12 @@ export class CognitionRunDriver {
           if (requested && result.kind === "document.batch")
             result.items.forEach((item, index) => {
               const id = (requested[index] as { documentId?: unknown } | null)?.documentId;
-              const range = (item.kind === "document" ? item.document : null) as {
-                contentRange?: { truncated?: unknown };
-              } | null;
-              if (typeof id === "string" && range && range.contentRange?.truncated !== true)
+              const whole = wholeDocument(item);
+              if (
+                typeof id === "string" &&
+                whole &&
+                (!deliveredWhole || (whole.ref.documentId === id && deliveredWhole.has(id)))
+              )
                 openedDocIds.add(id);
             });
           if (

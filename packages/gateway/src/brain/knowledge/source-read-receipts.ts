@@ -5,6 +5,7 @@ import { z } from "zod";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { knowledgeSourceRevisionSql, readKnowledgeSourceRevision } from "./source-revision.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import type { BrainSourceFence } from "../source-exclusion.js";
 import type { ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 import type Database from "better-sqlite3";
@@ -44,15 +45,31 @@ const MAX_READ_SOURCES = 512;
 const MAX_READ_INTERVALS = 128;
 const fetchArgs = z.object({ documents: z.array(z.object({ documentId: z.string() })) });
 
-/** Run-local proof of complete source content actually returned through a tool.
- * A successor re-reads unresolved inputs; terminal coverage is already durable.
- */
+interface ReadOptions {
+  requireObservationReads?: boolean;
+  sourceFence?: BrainSourceFence;
+}
+interface SourceReadGuard {
+  wrap(tools: ToolHandle[]): ToolHandle[];
+  routeRevision(id: string): string | undefined;
+}
+
 export function withKnowledgeSourceReadReceipts(
   db: Database.Database,
   tools: ToolHandle[],
-  options: { requireObservationReads?: boolean } = {},
+  options: ReadOptions = {},
 ): ToolHandle[] {
-  const readVersions = new Map<string, string>();
+  return createKnowledgeSourceReadGuard(db, options).wrap(tools);
+}
+
+/** Run-local proof of complete source content actually returned through a tool.
+ * A successor re-reads unresolved inputs; terminal coverage is already durable.
+ */
+export function createKnowledgeSourceReadGuard(
+  db: Database.Database,
+  options: ReadOptions = {},
+): SourceReadGuard {
+  const readVersions = new Map<string, { revision: string; explicit: boolean }>();
   const partialReads = new Map<string, { revision: string; intervals: Array<[number, number]> }>();
   let privacyGeneration = decisionPayloadErasureGeneration(db);
   const refreshPrivacy = () => {
@@ -68,6 +85,22 @@ export function withKnowledgeSourceReadReceipts(
     for (const reads of [readVersions, partialReads])
       while (reads.size > MAX_READ_SOURCES) reads.delete(reads.keys().next().value!);
   };
+  const readable = (id: string) =>
+    !options.sourceFence?.excludedDocuments([id]).size && isKnowledgeEvidenceReadable(db, id);
+  const currentRead = (id: string, explicitOnly = false) => {
+    const read = readVersions.get(id);
+    if (!read || (explicitOnly && !read.explicit)) return;
+    return readKnowledgeSourceRevision(db, id) === read.revision && readable(id)
+      ? read.revision
+      : undefined;
+  };
+  // A full frontier offer can settle discovery, but only a deliberate whole
+  // reference or complete fetch qualifies for an unchanged-claim explanation.
+  // This never populates knowledge_save's dependency or editing receipts.
+  const routeRevision = db.transaction((id: string) => {
+    refreshPrivacy();
+    return currentRead(id, true);
+  });
   const offered = new Map<string, { fingerprint: string; revision: string }>();
   const snapshot = (id: string) =>
     db
@@ -75,23 +108,36 @@ export function withKnowledgeSourceReadReceipts(
         `SELECT content,${knowledgeSourceRevisionSql()} AS revision FROM documents d WHERE id=?`,
       )
       .get(id);
+  // Validate while the read is in scope, then stage only the version and
+  // offsets. A privacy reset during delivery must not restore older receipts.
   const record = (
     id: string,
     revision: string,
     text: string,
     generation: number,
+    deliver: (commit: () => void) => void,
     current = snapshot(id),
+    explicit = true,
   ) => {
     if (
       refreshPrivacy() === generation &&
       current?.revision === revision &&
       current.content === text &&
-      isKnowledgeEvidenceReadable(db, id)
+      readable(id)
     ) {
-      readVersions.set(id, revision);
-      partialReads.delete(id);
-      boundReads();
+      deliver(() => {
+        if (privacyGeneration !== generation) return;
+        const prior = readVersions.get(id);
+        readVersions.set(id, {
+          revision,
+          explicit: explicit || (prior?.revision === revision && prior.explicit),
+        });
+        if (explicit || partialReads.get(id)?.revision !== revision) partialReads.delete(id);
+        boundReads();
+      });
+      return true;
     }
+    return false;
   };
   const recordPage = (
     id: string,
@@ -100,6 +146,7 @@ export function withKnowledgeSourceReadReceipts(
     rawRange: unknown,
     generation: number,
     current: NonNullable<ReturnType<typeof snapshot>>,
+    deliver: (commit: () => void) => void,
   ) => {
     const parsed = contentRange.safeParse(rawRange);
     if (!parsed.success) return;
@@ -117,13 +164,25 @@ export function withKnowledgeSourceReadReceipts(
       refreshPrivacy() !== generation ||
       current?.revision !== prior.revision ||
       current.content !== prior.content ||
-      !isKnowledgeEvidenceReadable(db, id)
+      !readable(id)
     )
       return;
+    const revision = prior.revision;
+    deliver(() => mergePage(id, revision, generation, range.offset, end, range.totalCharacters));
+  };
+  const mergePage = (
+    id: string,
+    revision: string,
+    generation: number,
+    offset: number,
+    end: number,
+    total: number,
+  ) => {
+    if (privacyGeneration !== generation) return;
     const previous = partialReads.get(id);
     const intervals: Array<[number, number]> = [
-      ...(previous?.revision === prior.revision ? previous.intervals : []),
-      [range.offset, end],
+      ...(previous?.revision === revision ? previous.intervals : []),
+      [offset, end],
     ];
     intervals.sort((a, b) => a[0] - b[0]);
     const merged: Array<[number, number]> = [];
@@ -132,15 +191,15 @@ export function withKnowledgeSourceReadReceipts(
       if (last && interval[0] <= last[1]) last[1] = Math.max(last[1], interval[1]);
       else merged.push([...interval]);
     }
-    if (merged.length === 1 && merged[0]![0] === 0 && merged[0]![1] === current.content.length) {
-      readVersions.set(id, prior.revision);
+    if (merged.length === 1 && merged[0]![0] === 0 && merged[0]![1] === total) {
+      readVersions.set(id, { revision, explicit: true });
       partialReads.delete(id);
     } else if (merged.length <= MAX_READ_INTERVALS) {
-      partialReads.set(id, { revision: prior.revision, intervals: merged });
+      partialReads.set(id, { revision, intervals: merged });
     } else partialReads.delete(id);
     boundReads();
   };
-  return tools.map((tool) => {
+  function wrapTool(tool: ToolHandle): ToolHandle {
     if (
       ![
         "knowledge_next_frontier",
@@ -157,22 +216,12 @@ export function withKnowledgeSourceReadReceipts(
         const generation = refreshPrivacy();
         if (tool.name === "observation_note") {
           const parsed = observationSources.safeParse(args);
-          if (
-            parsed.success &&
-            parsed.data.citations.some((id) => {
-              const prior = readVersions.get(id);
-              return (
-                !prior ||
-                readKnowledgeSourceRevision(db, id) !== prior ||
-                !isKnowledgeEvidenceReadable(db, id)
-              );
-            })
-          ) {
+          if (parsed.success && parsed.data.citations.some((id) => !currentRead(id))) {
             return {
               kind: "error",
               code: "source_read_required",
               message:
-                "Read each complete original source with fetch_many before noting an observation. Read changed sources again.",
+                "Read each complete original source with fetch_many before noting an observation. If a result was cut, retry with smaller maxContentChars and page with contentOffset. Read changed sources again.",
             };
           }
         }
@@ -196,14 +245,12 @@ export function withKnowledgeSourceReadReceipts(
             parsed.success &&
             parsed.data.id.startsWith("source:") &&
             item &&
-            (readVersions.get(parsed.data.id.slice(7)) !== item.revision ||
-              snapshot(parsed.data.id.slice(7))?.revision !== item.revision ||
-              !isKnowledgeEvidenceReadable(db, parsed.data.id.slice(7)))
+            currentRead(parsed.data.id.slice(7)) !== item.revision
           )
             return {
               kind: "error",
               code: "source_read_required",
-              message: `Read the complete source ${JSON.stringify(parsed.data.id.slice(7))} before completing discovery. The offered excerpt is not a full read. Use fetch_many with that documentId or knowledge_reference with ${JSON.stringify(parsed.data.id)}, then retry this exact frontier. If its generation changed, request knowledge_next_frontier again.`,
+              message: `Read the complete source ${JSON.stringify(parsed.data.id.slice(7))} before completing discovery. The offered excerpt is not a full read. Use fetch_many with that documentId or knowledge_reference with ${JSON.stringify(parsed.data.id)}, then retry this exact frontier. If a result was cut, use fetch_many with smaller maxContentChars and page with contentOffset. If its generation changed, request knowledge_next_frontier again.`,
             };
         }
         // Fetch results lack a required content hash. Capture it BEFORE the read,
@@ -218,64 +265,72 @@ export function withKnowledgeSourceReadReceipts(
           requested?.success ? requested.data.documents.map((d) => d.documentId) : [],
         );
         const before = new Map([...ids].map((id) => [id, snapshot(id)] as const));
-        const result = await tool.invoke(args, context);
+        // Frontier decoration below produces a new data object. Rebind only
+        // receipts for the inner packet that actually reached this wrapper.
+        const pending: Array<{ data: object; commit: () => void }> = [];
+        const result = await tool.invoke(
+          args,
+          tool.name === "knowledge_next_frontier" && context.structuredReadDelivery
+            ? {
+                ...context,
+                structuredReadDelivery: {
+                  maxCharacters: context.structuredReadDelivery.maxCharacters,
+                  stage: (data, commit) => pending.push({ data, commit }),
+                },
+              }
+            : context,
+        );
+        const structuredDelivery = (data: object) => (commit: () => void) => {
+          if (context.structuredReadDelivery) context.structuredReadDelivery.stage(data, commit);
+          else commit();
+        };
         if (tool.name === "knowledge_next_frontier" && result.kind === "structured") {
           const parsed = frontierView.safeParse(result.data);
-          if (parsed.success)
+          if (parsed.success) {
+            const deliver = structuredDelivery(parsed.data);
+            refreshPrivacy();
+            for (const { data, commit } of pending)
+              if (data === result.data && generation === privacyGeneration) deliver(commit);
             for (const item of parsed.data.items) {
               if (!item.source || item.id !== `source:${item.source.id}`) continue;
-              offered.set(item.id, {
-                fingerprint: item.inputFingerprint,
-                revision: item.source.sourceRevision ?? item.source.contentHash,
+              const { id, inputFingerprint } = item;
+              const source = item.source;
+              const revision = source.sourceRevision ?? source.contentHash;
+              deliver(() => {
+                if (privacyGeneration === generation)
+                  offered.set(id, { fingerprint: inputFingerprint, revision });
               });
-              if (!item.source.contentTruncated)
-                record(
-                  item.source.id,
-                  item.source.sourceRevision ?? item.source.contentHash,
-                  item.source.content,
-                  generation,
-                );
+              const current = snapshot(source.id);
+              // The status describes this response if delivered. Other calls
+              // may rely on it only after the host accepts the entire packet.
+              const inline =
+                !source.contentTruncated &&
+                !!current &&
+                record(source.id, revision, source.content, generation, deliver, current, false);
+              const available = inline || (current?.revision === revision && readable(source.id));
+              const complete =
+                inline || (available && readVersions.get(source.id)?.revision === revision);
+              const partial = available ? partialReads.get(source.id) : undefined;
+              const prefix = partial?.revision === revision ? partial.intervals[0] : undefined;
+              item.sourceRead = {
+                status: !available
+                  ? "unavailable"
+                  : complete
+                    ? "complete"
+                    : prefix
+                      ? "partial"
+                      : "required",
+                ...(available && !complete
+                  ? { nextOffset: prefix?.[0] === 0 ? prefix[1] : 0 }
+                  : {}),
+              };
             }
-          if (parsed.success) {
-            refreshPrivacy();
-            return {
-              ...result,
-              data: {
-                ...parsed.data,
-                items: parsed.data.items.map((item) => {
-                  if (!item.source || item.id !== `source:${item.source.id}`) return item;
-                  const id = item.source.id;
-                  const revision = item.source.sourceRevision ?? item.source.contentHash;
-                  const current = snapshot(id);
-                  const available =
-                    current?.revision === revision && isKnowledgeEvidenceReadable(db, id);
-                  const complete = available && readVersions.get(id) === revision;
-                  const partial =
-                    available && partialReads.get(id)?.revision === revision
-                      ? partialReads.get(id)
-                      : undefined;
-                  const prefix = partial?.intervals[0];
-                  return {
-                    ...item,
-                    sourceRead: {
-                      status: !available
-                        ? "unavailable"
-                        : complete
-                          ? "complete"
-                          : partial
-                            ? "partial"
-                            : "required",
-                      ...(available && !complete
-                        ? { nextOffset: prefix?.[0] === 0 ? prefix[1] : 0 }
-                        : {}),
-                    },
-                  };
-                }),
-              },
-            };
+            return { ...result, data: parsed.data };
           }
         }
         if (tool.name === "knowledge_reference" && result.kind === "structured") {
+          if (!result.data || typeof result.data !== "object") return result;
+          const deliver = structuredDelivery(result.data);
           const batch = z
             .object({
               items: z.array(
@@ -297,12 +352,18 @@ export function withKnowledgeSourceReadReceipts(
               parsed.data.ref.startsWith("source:") &&
               !parsed.data.ref.includes("#")
             )
-              record(parsed.data.ref.slice(7), parsed.data.revision, parsed.data.text, generation);
+              record(
+                parsed.data.ref.slice(7),
+                parsed.data.revision,
+                parsed.data.text,
+                generation,
+                deliver,
+              );
           }
         }
         if (tool.name === "fetch_many" && result.kind === "document.batch") {
           const after = new Map<string, ReturnType<typeof snapshot>>();
-          for (const item of result.items) {
+          for (const [index, item] of result.items.entries()) {
             if (item.kind !== "document") continue;
             const id = item.ref.documentId;
             const prior = before.get(id);
@@ -310,12 +371,17 @@ export function withKnowledgeSourceReadReceipts(
             if (!after.has(id)) after.set(id, snapshot(id));
             const current = after.get(id);
             if (!current) continue;
+            const deliver = (commit: () => void) => {
+              if (context.deliverDocumentRead) context.deliverDocumentRead(id, commit, index);
+              else commit();
+            };
             if (item.document.id === item.ref.documentId && item.document.content === prior.content)
               record(
                 item.ref.documentId,
                 prior.revision,
                 item.document.content,
                 generation,
+                deliver,
                 current,
               );
             else if (
@@ -329,11 +395,13 @@ export function withKnowledgeSourceReadReceipts(
                 item.document.contentRange,
                 generation,
                 current,
+                deliver,
               );
           }
         }
         return result;
       },
     };
-  });
+  }
+  return { wrap: (tools: ToolHandle[]) => tools.map(wrapTool), routeRevision };
 }

@@ -1108,6 +1108,7 @@ class ClaudeCodeTurn {
 
     const start = Date.now();
     const reads: { documentId: string; commit: () => void; index: number }[] = [];
+    const structured: { data: object; commit: () => void }[] = [];
     let abortSignal: AbortSignal | undefined;
     let result: ToolResult;
     if (this.toolCalls > this.opts.maxToolIterations) {
@@ -1137,6 +1138,10 @@ class ClaudeCodeTurn {
           abortSignal,
           deliverDocumentRead: (documentId, commit, index = 0) =>
             reads.push({ documentId, commit, index }),
+          structuredReadDelivery: {
+            maxCharacters: CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS,
+            stage: (data, commit) => structured.push({ data, commit }),
+          },
           timeZone: this.opts.input.timeZone,
           caller: this.opts.input.caller,
           ...childEventHooks(base, (event) => this.queue.push(event)),
@@ -1157,7 +1162,7 @@ class ClaudeCodeTurn {
     // contents are not proof of what the model saw. For whole-item omissions
     // the delivered batch is position-preserving, including error entries.
     if (
-      reads.length &&
+      (reads.length || structured.length) &&
       !delivered.shrink?.cut &&
       !abortSignal?.aborted &&
       !this.completed &&
@@ -1168,6 +1173,11 @@ class ClaudeCodeTurn {
       for (const { documentId, commit, index } of reads) {
         const item = items[index];
         if (item?.kind === "document" && item.ref.documentId === documentId) commit();
+      }
+      if (!delivered.shrink && delivered.result.kind === "structured") {
+        for (const { data, commit } of structured) {
+          if (data === delivered.result.data) commit();
+        }
       }
     }
     if (delivered.shrink) {

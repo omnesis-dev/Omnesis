@@ -85,6 +85,7 @@ it("retains advisory leads while compacting a long source and can drop them unde
     },
   };
   const compact = fitKnowledgeFrontierItem(item, 3000, true)!;
+  expect(compact.source?.contentTruncated).toBe(true);
   expect(compact.possibleReplies).toEqual(item.possibleReplies);
   expect(compact.fetchRequired?.id).toBe("letter");
   const smaller = fitKnowledgeFrontierItem(item, JSON.stringify(compact).length - 1, true)!;

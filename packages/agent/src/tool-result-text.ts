@@ -52,6 +52,17 @@ export function serializeToolResultForModel(
   result: ToolResult,
   options: ToolResultSerializationOptions = {},
 ): string {
+  // An editing snapshot is also the exact input to targeted replacements.
+  // Inline time annotations would change match text, corrupt JSON parts and
+  // consume space a paged response reserved for the continuation cursor.
+  if (
+    result.kind === "structured" &&
+    result.resultType === "knowledge_fetch" &&
+    result.data &&
+    typeof result.data === "object" &&
+    ("jsonPart" in result.data || ("markdown" in result.data && "readOnly" in result.data))
+  )
+    return JSON.stringify(result);
   const zone = resolvedZone(options.timeZone);
   const projected = project(result);
   if (!zone) return JSON.stringify(projected);

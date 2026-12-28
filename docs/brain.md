@@ -331,6 +331,17 @@ The agent writes through validated tools; the engine records changed,
 unchanged, skipped or deferred outcomes. Only material changes expand repair
 into dependents. Concurrent edits invalidate an obsolete proposal rather than
 letting it overwrite a newer revision. Interrupted work remains durable.
+A backend that shortens tool replies records reads only for content that fits
+in its final reply. A large maintenance `knowledge_fetch` omits the duplicate
+plain text first. If needed, it returns a sequence of `jsonPart` strings.
+Repeat the same id and editing mode with `cursor` set to `nextCursor` until
+it is null. The complete delivered view earns one read. Cursors live only
+in the run, grant no read authority and restart on a changed view or privacy
+scope. The writer still checks the revision and references when committing.
+For a long original, `fetch_many` can cover it in parts at one revision.
+A source excerpt can ground a brief item. It cannot settle whole-source
+discovery, an unchanged reconciliation or a bootstrap skip.
+
 The first frontier is gated before starting the agent: a fully skipped batch
 does not consume a synthesis turn. Discovery checks judge bounded source content once;
 work with existing repair or discovery obligations bypasses this skip decision.

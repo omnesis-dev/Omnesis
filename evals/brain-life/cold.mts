@@ -76,23 +76,23 @@ const save = (
   );
 };
 if (split.startsWith("stream-")) {
-  if (engine !== "records" && !vectors)
-    throw Error("Incremental replay requires the records or vectors engine");
-  for (const strategy of strategies)
-    save(
+  if (engine !== "records" && !vectors && engine !== "gateway")
+    throw Error("Incremental replay requires the records, gateway or vectors engine");
+  for (const strategy of engine === "gateway" ? (["gateway-pair"] as const) : strategies) {
+    const { direct, ...run } = await replayTimeline(
+      selected,
       strategy,
-      await replayTimeline(
-        selected,
-        strategy,
-        plan,
-        Number(budget),
-        follow,
-        links === "on",
-        vectors,
-        history,
-        transferPool(split),
-      ),
+      plan,
+      Number(budget),
+      follow,
+      links === "on",
+      vectors,
+      history,
+      transferPool(split),
     );
+    if (direct) save("direct", { ...run, packets: direct });
+    save(strategy === "direct" ? "direct" : "recall", run);
+  }
 } else {
   const db = database();
   try {

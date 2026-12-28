@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
-import { createLogger, type AgentEvent } from "@omnesis/core";
+import { z } from "zod";
+import { createLogger, type AgentEvent, type ToolResult } from "@omnesis/core";
 import {
   CognitionRunDriver,
   cognitionRequestHeaders,
@@ -910,6 +911,81 @@ describe("CognitionRunDriver", () => {
     };
     const outcome = await makeDriver({ resolveBackend: () => backend }).execute(claimed());
     expect(outcome.openedDocIds).toEqual(["doc_whole"]);
+  });
+
+  test("a full transcript of a cut fetch grants no bootstrap skip, including on retries", async () => {
+    const doc = (documentId: string, paged = false) => ({
+      kind: "document" as const,
+      ref: { documentId, sourceType: "notes", sourceId: "notes" },
+      document: {
+        id: documentId,
+        content: paged ? "First page" : "Whole document",
+        ...(paged ? { contentRange: { truncated: true } } : {}),
+      },
+    });
+    let deliverFirst = true;
+    const backend: ChatBackend = {
+      name: "scripted",
+      model: "scripted-model",
+      async *runTurn(input) {
+        const ids = { sessionId: input.sessionId, messageId: input.messageId };
+        yield happyScript("")(input)[0]!;
+        for (const call of ["first", "cut"]) {
+          const base = { ...ids, toolCallId: call };
+          const args = {
+            documents:
+              call === "first"
+                ? [{ documentId: "paged" }, { documentId: "intact" }]
+                : [{ documentId: "paged" }],
+          };
+          yield { type: "agent.tool.start", payload: { ...base, tool: "fetch_many", args } };
+          const staged: Array<() => void> = [];
+          const result = await input.tools[0]!.invoke(args, {
+            ...ids,
+            deliverDocumentRead(id, commit, index) {
+              if (id === args.documents[index!]!.documentId) staged.push(commit);
+            },
+          });
+          if (deliverFirst && call === "first") for (const commit of staged) commit();
+          yield { type: "agent.tool.result", payload: { ...base, result, durationMs: 0 } };
+        }
+        yield happyScript("done")(input).at(-1)!;
+      },
+    };
+    const driver = makeDriver({
+      resolveBackend: () => backend,
+      buildTools: () => [
+        {
+          name: "fetch_many",
+          description: "fetch",
+          schema: z.unknown(),
+          invoke(args) {
+            return Promise.resolve<ToolResult>({
+              kind: "document.batch",
+              items:
+                (args as { documents: unknown[] }).documents.length === 2
+                  ? [doc("paged", true), doc("intact")]
+                  : [doc("paged")],
+            });
+          },
+        },
+      ],
+    });
+    const first = await driver.execute(claimed({ kind: "bootstrap" }));
+    expect(first).toMatchObject({ ok: true, openedDocIds: ["intact"] });
+    const transcript = transcripts.load(transcripts.list()[0]!.fileName);
+    expect(transcript.events).toContainEqual(
+      expect.objectContaining({
+        type: "agent.tool.result",
+        payload: expect.objectContaining({
+          toolCallId: "cut",
+          result: { kind: "document.batch", items: [doc("paged")] },
+        }),
+      }),
+    );
+    deliverFirst = false;
+    const retry = await driver.execute(claimed({ kind: "bootstrap", attempts: 2 }));
+    expect(retry).toMatchObject({ ok: true, openedDocIds: [] });
   });
 
   test("derives the handoff threshold from a reported limit, else the fallback", () => {

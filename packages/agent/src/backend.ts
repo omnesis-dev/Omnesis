@@ -135,6 +135,12 @@ export interface ToolContext {
   /** A backend that can omit documents or cut a result stages receipts until
    * its final output budget is known. The batch wrapper binds each position. */
   deliverDocumentRead?: (documentId: string, commit: () => void, index?: number) => void;
+  /** A host that can cut structured output supplies its character budget and
+   * only commits reads for the exact data object it delivers intact. */
+  structuredReadDelivery?: {
+    maxCharacters: number;
+    stage(data: object, commit: () => void): void;
+  };
   /**
    * Who this turn speaks for, when the boundary that opened the session could
    * say. Tools that scope what they return by audience read it. Unset for

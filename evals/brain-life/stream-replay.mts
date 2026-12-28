@@ -41,7 +41,7 @@ const observedAt = (d: StreamDocument) => Date.parse(d.arrived ?? d.at);
  * future record and filter it after ranking: even IDF would leak the future. */
 export async function replayTimeline(
   selected: Probe[],
-  strategy: "direct" | "recall",
+  strategy: "direct" | "recall" | "gateway-pair",
   plan: Plan,
   limit: number,
   follow: Plan = {},
@@ -51,7 +51,12 @@ export async function replayTimeline(
   extension: StreamDocument[] = [],
 ) {
   const db = database();
+  let engine: ReturnType<(typeof import("./production.mjs"))["production"]> | undefined;
   try {
+    if (strategy === "gateway-pair") {
+      if (vectors) throw Error("The production timeline uses keyword retrieval");
+      engine = (await import("./production.mjs")).production();
+    }
     const replay = populate(db, [], false);
     const dated = [...inventory()].filter(
       (d) => /^\d{4}-\d{2}-\d{2}/.test(d.at) && Number.isFinite(Date.parse(d.at)),
@@ -93,12 +98,12 @@ export async function replayTimeline(
           d.at,
           d.arrived ?? d.at,
         );
-        insert.run(lastInsertRowid, d.id, d.title, d.body);
+        if (!engine) insert.run(lastInsertRowid, d.id, d.title, d.body);
         if (streamIds.has(d.id)) graph?.add(d);
       }
       while (removed < deleted.length && Date.parse(deleted[removed]!.deleted!) <= now) {
         const d = deleted[removed++]!;
-        if (remove.run(d.id).changes !== 1 || forget.run(d.id).changes !== 1)
+        if ((!engine && remove.run(d.id).changes !== 1) || forget.run(d.id).changes !== 1)
           throw Error("Invalid deletion");
       }
     });
@@ -111,20 +116,19 @@ export async function replayTimeline(
           extension,
         )
       : undefined;
-    const port = arm?.port ?? lexical(db);
+    const direct: ColdPacket[] = [];
+    const port = engine?.port ?? arm?.port ?? lexical(db);
     const sensitive = new Map(stories.map((d) => [d.id, d]));
     const visible = (id: string) => {
       const d = sensitive.get(id);
       return !d || (observedAt(d) <= until && (!d.deleted || until < Date.parse(d.deleted)));
     };
-    for (const p of selected) {
-      tick(Date.parse(p.asOf ?? ""));
-      wiki?.(until);
+    async function read(p: Probe, mode: "direct" | "recall") {
       const [packet] = await retrieve(
         db,
         replay,
         [p],
-        strategy,
+        mode,
         plan,
         limit,
         port,
@@ -141,9 +145,27 @@ export async function replayTimeline(
         ].some((id) => !visible(id))
       )
         throw Error("Snapshot visibility failed for " + p.id);
-      packets.push(packet);
+      return packet;
+    }
+    for (const p of selected) {
+      const beforeAdded = added,
+        beforeRemoved = removed;
+      tick(Date.parse(p.asOf ?? ""));
+      wiki?.(until);
+      // Rebuild once per changed cutoff. Both selectors see identical
+      // postings and term statistics, with independent read receipts.
+      if (engine) {
+        await engine.advance(
+          until,
+          sequence.slice(beforeAdded, added),
+          deleted.slice(beforeRemoved, removed),
+        );
+        direct.push(await read(p, "direct"));
+      }
+      packets.push(await read(p, strategy === "direct" ? "direct" : "recall"));
     }
     return {
+      ...(engine ? { direct, production: engine.stats() } : {}),
       corpus: hash(JSON.stringify(sequence)),
       added,
       removed,
@@ -152,6 +174,10 @@ export async function replayTimeline(
       ...(arm ? { semantic: arm.stats() } : {}),
     };
   } finally {
-    db.close();
+    try {
+      await engine?.close();
+    } finally {
+      db.close();
+    }
   }
 }

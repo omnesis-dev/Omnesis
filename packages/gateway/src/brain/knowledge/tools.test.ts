@@ -20,6 +20,8 @@ import { makeOutcomeAssessment, persistOutcomeAssessment } from "./outcome-asses
 import { checkKnowledgeOutcome } from "./outcome-check.js";
 import { convertKnowledgeOwner } from "./owner-adapters.js";
 import { buildKnowledgeTools } from "./tools.js";
+import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
+import { withKnowledgeSourceReadReceipts } from "./source-read-receipts.js";
 import { WIKI_AUTHORING_GUIDANCE } from "./wiki-authoring.js";
 import { KnowledgeEngine } from "./engine.js";
 import { KnowledgeService } from "./service.js";
@@ -561,6 +563,102 @@ it("bounds decorated frontier responses without acknowledging omitted temporal c
     .invoke({ documentId: "evidence" }, context);
   expect(mark).toHaveBeenCalledWith(["casualty"], "run");
 });
+
+it("fits long frontier sources to the host envelope and preserves a usable paged retry", async () => {
+  createKnowledgeWorkTables(db);
+  createTemporalAnnotationTables(db);
+  // Escaping doubles the serialized size, even within the 24k excerpt cap.
+  const content = '"'.repeat(24_000);
+  db.prepare("UPDATE documents SET content=? WHERE id='evidence'").run(content);
+  const log = createLogger("knowledge-frontier-test");
+  const engine = new KnowledgeEngine({
+    db,
+    service,
+    writeGate: directKnowledgeGate(db),
+    getSettings: () => resolveBrainSettings(),
+    clock: () => 10,
+    log,
+    decisions: { getDecision: () => null, log, recordSpend: async () => {} },
+  });
+  vi.spyOn(engine, "next").mockResolvedValue({
+    batchId: "batch",
+    done: false,
+    items: [
+      {
+        id: "source:evidence",
+        pendingClaimIds: [],
+        depth: 0,
+        inputFingerprint: "fingerprint",
+        inputVersions: { "source:evidence": "v1" },
+        source: {
+          id: "evidence",
+          title: "Workshop",
+          content,
+          contentHash: "v1",
+          sourceRevision: "v1",
+          sourceCreatedAt: null,
+          sourceUpdatedAt: null,
+        },
+      },
+    ],
+  });
+  const next = withKnowledgeSourceReadReceipts(
+    db,
+    buildKnowledgeTools(service, { runId: "run", batchId: "batch", engine }),
+  ).find((entry) => entry.name === "knowledge_next_frontier")!;
+  const response = await next.invoke(
+    {},
+    {
+      ...context,
+      structuredReadDelivery: { maxCharacters: 45_000, stage: () => {} },
+    },
+  );
+  expect(JSON.stringify(response).length).toBeLessThanOrEqual(45_000);
+  expect(response).toMatchObject({
+    data: {
+      items: [
+        {
+          id: "source:evidence",
+          inputFingerprint: "fingerprint",
+          source: { contentTruncated: true },
+          fetchRequired: { id: "evidence", kind: "source" },
+          sourceRead: { status: "required", nextOffset: 0 },
+        },
+      ],
+    },
+  });
+  const uncut = await next.invoke({}, context);
+  expect(JSON.stringify(uncut).length).toBeGreaterThan(45_000);
+  expect(uncut).toMatchObject({ data: { items: [{ sourceRead: { status: "complete" } }] } });
+});
+
+it.each([true, false])(
+  "stages exact reference versions through final delivery (batch %s)",
+  async (batch) => {
+    const dependencyReceipts = new KnowledgeDependencyReceipts();
+    const ref = "source:evidence";
+    const reference = withKnowledgeSourceReadReceipts(
+      db,
+      buildKnowledgeTools(service, { runId: "run", dependencyReceipts }),
+    ).find((entry) => entry.name === "knowledge_reference")!;
+    const staged: Array<{ data: object; commit: () => void }> = [];
+    const response = await reference.invoke(batch ? { refs: [ref] } : { ref }, {
+      ...context,
+      structuredReadDelivery: {
+        maxCharacters: 45_000,
+        stage: (data, commit) => staged.push({ data, commit }),
+      },
+    });
+    if (response.kind !== "structured") throw new Error("Expected a structured reference");
+    expect(dependencyReceipts.hasRead(ref)).toBe(false);
+    expect(staged).toHaveLength(2);
+    for (const { data, commit } of staged) {
+      expect(data).toBe(response.data);
+      commit();
+    }
+    expect(dependencyReceipts.readRevision(ref)).toBe("v1");
+  },
+);
 
 it("withholds a frontier if a source is excluded while the reader is preparing it", async () => {
   createKnowledgeWorkTables(db);

@@ -18,7 +18,7 @@ export class FrontierReceiptMissing extends KnowledgeStorageError {
 
 /** Run-local observations, never reconstructed from the database's current frontier. */
 export class FrontierEditingReceipts {
-  private readonly routes = new Map<string, ReadonlySet<string>>();
+  private readonly routes = new Map<string, ReadonlyMap<string, string | number | undefined>>();
   private readonly offers = new Map<string, string>();
   private readonly reads = new Map<
     string,
@@ -43,8 +43,16 @@ export class FrontierEditingReceipts {
     }
   }
 
-  offered(items: KnowledgeFrontierView["items"]): void {
+  offered(items: KnowledgeFrontierView["items"], deliver?: (commit: () => void) => void): void {
     this.refreshPrivacy();
+    if (!deliver) return this.acceptOffers(items);
+    const generation = this.generation;
+    deliver(() => {
+      if (generation === this.generation) this.acceptOffers(items);
+    });
+  }
+
+  private acceptOffers(items: KnowledgeFrontierView["items"]): void {
     for (const item of items) {
       if (item.source || item.id.startsWith("source:")) continue;
       if (this.offers.get(item.id) !== item.inputFingerprint) this.reads.delete(item.id);
@@ -54,7 +62,15 @@ export class FrontierEditingReceipts {
       if (item.reconciliation?.length)
         this.routes.set(
           item.id,
-          new Set(item.reconciliation.map((r) => JSON.stringify([r.sourceId, r.claimId]))),
+          new Map(
+            item.reconciliation.map(
+              (r) =>
+                [
+                  JSON.stringify([r.sourceId, r.claimId]),
+                  item.inputVersions["source:" + r.sourceId],
+                ] as const,
+            ),
+          ),
         );
       while (this.offers.size > 64) {
         const oldest = this.offers.keys().next().value!;
@@ -71,20 +87,26 @@ export class FrontierEditingReceipts {
     id: string,
     fingerprint: string | undefined,
     notes: readonly RouteExplanation[],
-    read: (ref: string) => string | number | undefined,
+    read: (sourceId: string) => string | number | undefined,
   ): RouteRead[] {
     this.refreshPrivacy();
     return notes.map((note) => {
-      const sourceRevision = read("source:" + note.sourceId);
-      if (
-        !fingerprint ||
-        fingerprint !== this.offers.get(id) ||
-        !this.routes.get(id)?.has(JSON.stringify([note.sourceId, note.claimId])) ||
-        typeof sourceRevision !== "string"
-      )
+      const pair = JSON.stringify([note.sourceId, note.claimId]);
+      const routes = this.routes.get(id);
+      const offered = fingerprint && fingerprint === this.offers.get(id) && routes?.has(pair);
+      const sourceRevision = offered ? read(note.sourceId) : undefined;
+      if (typeof sourceRevision !== "string")
         throw new KnowledgeStorageError(
           "claim_invalid",
-          "Use an offered reconciliation pair and first read its source with knowledge_reference",
+          "Use an offered reconciliation pair and read its current source with knowledge_reference or all pages of fetch_many",
+        );
+      // A compact descriptor can omit versions. The writer always compares
+      // against the durable frontier, including for those descriptors.
+      const expected = routes?.get(pair);
+      if (expected !== undefined && expected !== sourceRevision)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "The routed source changed. Request knowledge_next_frontier again.",
         );
       return { ...note, sourceRevision };
     });

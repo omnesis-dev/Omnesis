@@ -787,6 +787,15 @@ it("applies independent replacements without losing old facts to a bad split or 
     "New one.",
     "New.",
   ]);
+  const successor = [{ ...claim("Resolved.", [...view.incoming][0]), replaces: "c1" }];
+  const update = (items) => applyPaired(view, { review, write: items }, pool, true).stats.removed;
+  expect(update(successor)).toBe(1);
+  expect(update([write[3]])).toBe(0); // Unrelated older source.
+  expect(update([{ ...successor[0], page: "Elsewhere" }])).toBe(0);
+  expect(update([...successor, { ...successor[0], text: "" }])).toBe(0);
+  pool.delete(a);
+  expect(update(successor)).toBe(0); // Prior evidence omitted.
+  pool.add(a);
   expect(() => applyPaired(view, { review, write, remove: ["c1"] }, pool)).toThrow();
   expect(() => applyPaired(view, { review: {}, write }, pool)).toThrow();
 });

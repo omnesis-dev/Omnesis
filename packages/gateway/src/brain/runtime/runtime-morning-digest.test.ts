@@ -443,6 +443,36 @@ describe("morning brief reference authority", () => {
     ).toBe("gmail");
   });
 
+  test("a dropped fetch position does not authorize a morning brief reference", async () => {
+    insertReference("shown");
+    insertReference("omitted");
+    const tools = (await runtime()).buildTools(digestRun());
+    const sender = tools.find((t) => t.name === "morning_brief_send")!;
+    const fetchMany = tools.find((t) => t.name === "fetch_many")!;
+    const context = { sessionId: "S", messageId: "M" };
+    const staged: Array<() => void> = [];
+    const result = await fetchMany.invoke(
+      { documents: [{ documentId: "shown", maxContentChars: 10 }, { documentId: "omitted" }] },
+      {
+        ...context,
+        deliverDocumentRead(id, commit, index) {
+          if (id === "shown" && index === 0) staged.push(commit);
+        },
+      },
+    );
+    expect(result).toMatchObject({
+      kind: "document.batch",
+      items: [{ document: { contentRange: { truncated: true } } }, { kind: "document" }],
+    });
+    const send = (id: string) =>
+      sender.invoke({ text: "Workshop.", referenceDocumentIds: [id] }, context);
+    expect(await send("shown")).toMatchObject({ kind: "error", code: "invalid_references" });
+    for (const commit of staged) commit();
+    expect(await send("omitted")).toMatchObject({ kind: "error", code: "invalid_references" });
+    expect(appended).toEqual([]);
+    expect(await send("shown")).toMatchObject({ kind: "structured" });
+  });
+
   test("excluded horizon evidence cannot be attached", async () => {
     insertReference("excluded_doc", "files:fiction");
     query.mockResolvedValue(

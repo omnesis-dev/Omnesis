@@ -29,12 +29,22 @@ if (
   !isAbsolute(root) ||
   !Number.isInteger(i) ||
   !dates[i] ||
-  !["full", "compact", "audit", "delta", "review", "distill", "clauses", "paired"].includes(variant)
+  ![
+    "full",
+    "compact",
+    "audit",
+    "delta",
+    "review",
+    "distill",
+    "clauses",
+    "paired",
+    "successor",
+  ].includes(variant)
 )
   throw Error(
     "Use dry|live|rescore /absolute/output 1.." +
       dates.length +
-      " full|compact|audit|delta|review|distill|clauses|paired",
+      " full|compact|audit|delta|review|distill|clauses|paired|successor",
   );
 const dir = join(root, String(i + 1));
 mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -49,7 +59,7 @@ if (i && (previous?.library?.asOf !== dates[i - 1] || previous.variant !== varia
   throw Error("Missing predecessor");
 const prior: Library = previous?.library ?? start;
 const view = snapshot(prior, dates[i]!);
-const reviewed = ["review", "distill", "clauses", "paired"].includes(variant);
+const reviewed = ["review", "distill", "clauses", "paired", "successor"].includes(variant);
 const delta = variant === "delta" || reviewed ? deltaContext(view) : undefined;
 const changeSchema = reviewed ? reviewSchema(view, delta!.selected, variant) : originalSchema;
 const input = {
@@ -88,7 +98,8 @@ if (mode === "dry") {
   if (read("attempt").fingerprint !== fingerprint) throw Error("Mismatched attempt");
   const output = read("answer");
   function evaluate() {
-    if (variant === "paired") return applyPaired(view, output, delta!.selected);
+    if (["paired", "successor"].includes(variant))
+      return applyPaired(view, output, delta!.selected, variant === "successor");
     const { review, changes } = reviewed
       ? separateReview(view, output)
       : { review: undefined, changes: output };

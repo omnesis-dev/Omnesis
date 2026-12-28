@@ -43,7 +43,7 @@ import {
 } from "../run-payloads.js";
 import { buildKnowledgeTools } from "../knowledge/tools.js";
 import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
-import { withKnowledgeSourceReadReceipts } from "../knowledge/source-read-receipts.js";
+import { createKnowledgeSourceReadGuard } from "../knowledge/source-read-receipts.js";
 import {
   knowledgeMirrorSearch,
   pageReviewQueue,
@@ -926,12 +926,21 @@ export async function createCognitionRuntime(
           ),
         );
       const dependencyReceipts = new KnowledgeDependencyReceipts();
+      const maintenance = payload?.focus === "knowledge-maintenance" && !!payload.batchId;
+      const sourceReads =
+        maintenance || payload?.focus === "noticing"
+          ? createKnowledgeSourceReadGuard(deps.db, {
+              sourceFence,
+              requireObservationReads: payload?.focus === "noticing",
+            })
+          : undefined;
       if (deps.knowledge) {
         tools.push(
           ...withGrantedMutationsOnly(
             buildKnowledgeTools(deps.knowledge.service, {
               runId: run.id,
               dependencyReceipts,
+              routeReadRevision: sourceReads?.routeRevision,
               sourceFence,
               personProfileReads,
               incompleteRetrievalBoundary: () => incompleteRetrievalBoundary,
@@ -981,7 +990,10 @@ export async function createCognitionRuntime(
                   typeof requestedId === "string" &&
                   item.ref.documentId === requestedId
                 ) {
-                  successfulReads!.add(requestedId);
+                  const record = () => successfulReads!.add(requestedId);
+                  if (context.deliverDocumentRead)
+                    context.deliverDocumentRead(requestedId, record, index);
+                  else record();
                 }
               });
             }
@@ -989,7 +1001,6 @@ export async function createCognitionRuntime(
           },
         };
       }
-      const maintenance = payload?.focus === "knowledge-maintenance" && !!payload.batchId;
       const hinted = deps.knowledge
         ? withRelatedPageHints(
             deps.db,
@@ -1003,13 +1014,8 @@ export async function createCognitionRuntime(
           )
         : tools;
       return fenceExcludedDocumentArguments(
-        isolateTaskTools(
-          maintenance || payload?.focus === "noticing"
-            ? withKnowledgeSourceReadReceipts(deps.db, hinted, {
-                requireObservationReads: payload?.focus === "noticing",
-              })
-            : hinted,
-          () => labFeatureEnabled(deps.db, "tasks"),
+        isolateTaskTools(sourceReads?.wrap(hinted) ?? hinted, () =>
+          labFeatureEnabled(deps.db, "tasks"),
         ),
         sourceFence,
         existingPageCitations(deps.db, dependencyReceipts),

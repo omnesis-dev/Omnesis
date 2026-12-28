@@ -3,7 +3,7 @@
 
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { summaryExcerpt, type ToolHandle } from "@omnesis/agent";
+import { summaryExcerpt, type ToolContext, type ToolHandle } from "@omnesis/agent";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { PersonProfileReads } from "../runtime/person-profile-reads.js";
 import {
@@ -11,6 +11,7 @@ import {
   listUngroundedTemporalAnnotationsForDoc,
 } from "../../enrichment/temporal-annotations/storage.js";
 import { echoKeyError, knowledgeNodeView } from "./node-view.js";
+import { KnowledgeNodePages } from "./node-read-pages.js";
 import { FrontierEditingReceipts, FrontierReceiptMissing } from "./frontier-editing-receipts.js";
 import { assertCurationDeferral } from "./curation-deferral.js";
 import { PersonEditorialReview } from "./person-review.js";
@@ -20,7 +21,11 @@ import { KnowledgeDependencyReceipts } from "./dependency-receipts.js";
 import { WikiToolReconciliation } from "./wiki-tool-reconciliation.js";
 import { assertKnowledgeRunFence } from "./run-fence.js";
 import { evidencePairs } from "./evidence-pairs.js";
-import { fitKnowledgeFrontierItem } from "./engine-frontier.js";
+import {
+  fitCandidateDecisions,
+  fitKnowledgeFrontierItem,
+  SOURCE_READ_PROGRESS_CHARS,
+} from "./engine-frontier.js";
 import { ORGANIZATION_REASON_CODES } from "./organization-cohorts.js";
 import {
   WikiPublicationReads,
@@ -191,7 +196,7 @@ const knowledgeSaveArgs = z
       .max(16)
       .optional()
       .describe(
-        "For a retained claim in reviewedClaimIds that does not cite the lead, explain each unchanged reconciliation pair from this offer. First read source:<sourceId> with knowledge_reference. Use insufficient_evidence to defer a conclusion. Omit for a disputed, removed or newly supported claim. A reason grants no proof or edit permission.",
+        "For a retained claim in reviewedClaimIds that does not cite the lead, explain each unchanged reconciliation pair from this offer. First read source:<sourceId> with knowledge_reference or read the entire original with fetch_many, paging long documents with contentOffset. Use insufficient_evidence to defer a conclusion. Omit for a disputed, removed or newly supported claim. A reason grants no proof or edit permission.",
       ),
     reviewedClaimIds: z
       .array(id)
@@ -332,7 +337,11 @@ function tool<S extends z.ZodType>(
   description: string,
   schema: S,
   mutates: boolean,
-  run: (input: z.output<S>, signal?: AbortSignal) => unknown | Promise<unknown>,
+  run: (
+    input: z.output<S>,
+    signal?: AbortSignal,
+    delivery?: ToolContext["structuredReadDelivery"],
+  ) => unknown | Promise<unknown>,
   summarize?: (input: z.output<S>) => string,
 ): ToolHandle {
   return {
@@ -356,7 +365,7 @@ function tool<S extends z.ZodType>(
         return {
           kind: "structured",
           resultType: name,
-          data: await run(parsed.data, invocation.abortSignal),
+          data: await run(parsed.data, invocation.abortSignal, invocation.structuredReadDelivery),
         };
       } catch (error) {
         if (error instanceof KnowledgeOutcomeRejected)
@@ -421,6 +430,8 @@ export function buildKnowledgeTools(
     sourceFence?: BrainSourceFence;
     /** Shared only with this run's citation fence so it sees the same editing snapshot. */
     dependencyReceipts?: KnowledgeDependencyReceipts;
+    /** Current, explicitly read original for an offered reconciliation pair only. */
+    routeReadRevision?: (documentId: string) => string | undefined;
   },
 ): ToolHandle[] {
   const nodeKinds = service.tasksEnabled()
@@ -442,6 +453,13 @@ export function buildKnowledgeTools(
     decisionPayloadErasureGeneration(service.deps.db),
   );
   const publicationReads = new WikiPublicationReads(service.deps.db);
+  const nodePages = new KnowledgeNodePages();
+  const readScope = () =>
+    JSON.stringify([
+      decisionPayloadErasureGeneration(service.deps.db),
+      context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources,
+      service.tasksEnabled(),
+    ]);
   const readCandidates = (input: Parameters<typeof listKnowledgeCandidates>[1]) =>
     listKnowledgeCandidates(service.deps.db, input, context.sourceFence?.entries());
   // A writer or mirror refresh can yield across a settings change. Check
@@ -548,12 +566,23 @@ export function buildKnowledgeTools(
         ? frontierEditing.resolve(node, input.inputFingerprint)
         : input.inputFingerprint;
 
-    const routeReads = frontierEditing.routeReads(
-      node.id,
-      inputFingerprint,
-      input.reconciliationReasons ?? [],
-      (ref) => dependencyReceipts.readRevision(ref),
-    );
+    // Reject an unread pair before the quality checks. Recheck after their
+    // awaits, just before the service captures its own evidence scope.
+    const routeReads = (expectedScope?: string) => {
+      if (expectedScope && readScope() !== expectedScope)
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "Evidence access changed during reconciliation. Read the current frontier again.",
+        );
+      return frontierEditing.routeReads(
+        node.id,
+        inputFingerprint,
+        input.reconciliationReasons ?? [],
+        context.routeReadRevision ?? ((id) => dependencyReceipts.readRevision("source:" + id)),
+      );
+    };
+    const routeScope = input.reconciliationReasons?.length ? readScope() : undefined;
+    if (routeScope) routeReads();
     if (input.curationDeferral)
       assertCurationDeferral(service.deps.db, {
         ...node,
@@ -697,7 +726,7 @@ export function buildKnowledgeTools(
             outcomeFence,
             input.curationDeferral,
             verificationMemo,
-            routeReads,
+            routeScope ? routeReads(routeScope) : undefined,
           )
         : await service.save(
             context.sourceFence ? { ...node, sourceFence: context.sourceFence } : node,
@@ -959,14 +988,31 @@ export function buildKnowledgeTools(
     ),
     tool(
       "knowledge_fetch",
-      "Read a synthesis node. A complete fetch records exact whole-node and returned claim versions for knowledge_save support; it does not read their original source evidence. Set editing=true only to repair its tagged claims; normal reading strips tags. Its metadata and claims hold exactly the fields knowledge_save accepts on node.metadata and node.claims; references, verification and review state are under readOnly and are never sent back.",
-      z.object({ id, editing: z.boolean().default(false) }).strict(),
+      "Read a synthesis node. A complete fetch records exact whole-node and returned claim versions for knowledge_save support; it does not read their original source evidence. Set editing=true only to repair its tagged claims; normal reading strips tags. Its metadata and claims hold exactly the fields knowledge_save accepts on node.metadata and node.claims; references, verification and review state are under readOnly and are never sent back. When jsonPart appears, concatenate the parts in order. Repeat with the same id and editing mode and cursor=nextCursor until null. A partial read grants no editing rights.",
+      z
+        .object({ id, editing: z.boolean().default(false), cursor: z.string().uuid().optional() })
+        .strict(),
       false,
-      (input) => {
-        const read = () => {
-          if (!input.editing) return service.fetch(input.id, false);
-          const snapshot = service.editingSnapshot(input.id);
-          if (snapshot) {
+      (input, _signal, delivery) => {
+        const { snapshot, node } = service.deps.db.transaction(() => {
+          const snapshot = input.editing ? service.editingSnapshot(input.id) : null;
+          return {
+            snapshot,
+            node: input.editing ? snapshot?.node : service.fetch(input.id, false),
+          };
+        })();
+        if (!node) return null;
+        return nodePages.read(
+          knowledgeNodeView(node),
+          input.editing,
+          input.cursor,
+          delivery,
+          readScope,
+          () => {
+            placementReads?.readNode(() => node);
+            publicationReads.nodeRead(node);
+            dependencyReceipts.rememberNode(node);
+            if (!snapshot) return;
             dependencyReceipts.rememberEditing(snapshot);
             if (context.engine && context.batchId)
               frontierEditing.editing(snapshot, (fingerprint) => {
@@ -977,16 +1023,8 @@ export function buildKnowledgeTools(
                   fingerprint,
                 );
               });
-          }
-          return snapshot?.node ?? null;
-        };
-        const result = service.deps.db.transaction(() => {
-          const node = placementReads ? placementReads.readNode(read) : read();
-          if (node) dependencyReceipts.rememberNode(node);
-          return node;
-        })();
-        publicationReads.nodeRead(result);
-        return result ? knowledgeNodeView(result) : null;
+          },
+        );
       },
       (input) => nodeTitle(input.id),
     ),
@@ -1041,21 +1079,26 @@ export function buildKnowledgeTools(
           ),
       ]),
       false,
-      (input) => {
+      (input, _signal, delivery) => {
         if ("refs" in input) {
           const batch = service.deps.db.transaction(() =>
             readKnowledgeReferenceBatch(input.refs, (ref) =>
               referenceProofFeedback(service.reference(ref)),
             ),
           )();
-          for (const item of batch.items)
-            if (item.ok) dependencyReceipts.rememberReference(item.value);
+          const remember = () => {
+            for (const item of batch.items)
+              if (item.ok) dependencyReceipts.rememberReference(item.value);
+          };
+          if (delivery) delivery.stage(batch, remember);
+          else remember();
           return batch;
         }
         const result = service.deps.db.transaction(() =>
           referenceProofFeedback(service.reference(input.ref)),
         )();
-        dependencyReceipts.rememberReference(result);
+        if (delivery) delivery.stage(result, () => dependencyReceipts.rememberReference(result));
+        else dependencyReceipts.rememberReference(result);
         return result;
       },
       (input) => ("refs" in input ? `${input.refs.length} references` : "1 reference"),
@@ -1247,21 +1290,25 @@ export function buildKnowledgeTools(
         "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs and fingerprints verbatim into save/completion calls; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Continue until done=true, even when items is empty.",
         z.object({}).strict(),
         true,
-        async () => {
-          const scope = () =>
-            JSON.stringify([
-              context.sourceFence?.entries() ?? service.deps.getSettings().excludedSources,
-              service.tasksEnabled(),
-              decisionPayloadErasureGeneration(service.deps.db),
-            ]);
-          const requestedScope = scope();
-          const frontier = await engine.next(batchId, context.runId);
+        async (_input, _signal, delivery) => {
+          const requestedScope = readScope();
+          const next = await engine.next(batchId, context.runId);
+          // The outer source-read guard adds progress after temporal decoration.
+          // Fit the whole envelope here, before presenting any temporal entries,
+          // so a large offer can still become a fetchable descriptor.
+          const limit = Math.min(
+            service.deps.getSettings().knowledge.maxFrontierChars,
+            delivery
+              ? delivery.maxCharacters -
+                  next.items.filter((item) => item.source).length * SOURCE_READ_PROGRESS_CHARS
+              : Infinity,
+          );
+          const frontier = delivery ? fitCandidateDecisions(next, limit) : next;
           const items: Array<
             KnowledgeFrontierView["items"][number] & {
               temporal?: Awaited<ReturnType<typeof temporalContext>> & { contextOmitted?: boolean };
             }
           > = [];
-          const limit = service.deps.getSettings().knowledge.maxFrontierChars;
           const responseSize = (nextItems: unknown[], compareSources?: string[][]) =>
             JSON.stringify({
               kind: "structured",
@@ -1315,22 +1362,26 @@ export function buildKnowledgeTools(
           }
           // Temporal decoration yields after the engine reads the sources.
           // Do not disclose a superseded view or issue editing receipts for it.
-          if (requestedScope !== scope())
+          if (requestedScope !== readScope())
             throw new KnowledgeStorageError(
               "revision_conflict",
               "Maintenance scope changed. Fetch the current frontier.",
             );
-          frontierEditing.offered(items);
           // Temporal context may shorten the last excerpt or displace an
           // entire item. Only compare text in this response. Hints never
           // take space away from the original evidence.
           const data = { ...frontier, items };
           const records = items.flatMap((item) => (item.source ? [item.source] : []));
-          if (records.length < 2) return data;
-          const compareSources = evidencePairs(records);
-          return compareSources.length && responseSize(items, compareSources) <= limit
-            ? { ...data, compareSources }
-            : data;
+          const compareSources = records.length < 2 ? [] : evidencePairs(records);
+          const packet =
+            compareSources.length && responseSize(items, compareSources) <= limit
+              ? { ...data, compareSources }
+              : data;
+          frontierEditing.offered(
+            items,
+            delivery ? (commit) => delivery.stage(packet, commit) : undefined,
+          );
+          return packet;
         },
       ),
     );

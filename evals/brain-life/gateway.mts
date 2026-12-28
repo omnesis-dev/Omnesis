@@ -10,14 +10,16 @@ import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { withoutCutInstantAtEnd, type SearchPort, type SearchPortResult } from "@omnesis/agent";
 import type { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth-harness.js";
+import type { SearchPipeline } from "@omnesis/gateway/src/search/pipeline.js";
 import type { Database } from "better-sqlite3";
 
-const SOURCE = "synthetic:brain-life";
+export const SOURCE = "synthetic:brain-life";
 export const MODEL = "Qwen/Qwen3-Embedding-0.6B";
 const REFERENCE = "2026-10-03T11:00:00.000Z";
 const POOL_SIZE = 3000;
 const progress = (message: string) => process.stderr.write(`[brain-life] ${message}\n`);
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+export const documentUrl = (id: string) => "brain-life://row/" + hash(id);
 
 type Mode = "gateway" | "hybrid";
 type Row = { id: string; title: string; content: string; created: string; updated: string };
@@ -200,6 +202,69 @@ async function runGateway<T>(
   }
 }
 
+/** Both synthetic indexes must use the same literal query, source scope,
+ * cancellation and hit projection. Only the clock and id mapping differ. */
+export function literalReader(
+  pipeline: SearchPipeline,
+  options: {
+    closed: AbortSignal;
+    referenceTime: () => string;
+    resolveId: (id: string) => string | undefined;
+    requireVectors?: boolean;
+    requireMemory?: boolean;
+  },
+): SearchPort["search"] {
+  return async ({ query, limit = 16, timeZone, filters, originalsOnly }, signal) => {
+    const stop = AbortSignal.any([
+      options.closed,
+      AbortSignal.timeout(60_000),
+      ...(signal ? [signal] : []),
+    ]);
+    stop.throwIfAborted();
+    if (filters) throw Error("This benchmark supports unfiltered questions only");
+    const response = await pipeline.search(
+      {
+        text: query,
+        literal: true,
+        limit,
+        timeZone: timeZone ?? "Europe/London",
+        temporal: { referenceTime: options.referenceTime() },
+      },
+      originalsOnly ? { sourceIds: [SOURCE] } : undefined,
+      { signal: stop, agentContext: !originalsOnly },
+    );
+    stop.throwIfAborted();
+    if (response.stages?.bm25?.status !== "ran") throw Error("Keyword lane did not run");
+    if (options.requireMemory && response.stages.bm25.engine !== "memory")
+      throw Error("Expected the in-memory keyword ranker");
+    if (
+      options.requireVectors &&
+      (response.stages?.vector?.status !== "ran" || !response.stages.vector.candidates)
+    )
+      throw Error("Vector lane did not supply candidates");
+
+    return {
+      query,
+      durationMs: response.timing.totalMs,
+      results: response.results.map((row) => {
+        const documentId = options.resolveId(row.documentId);
+        if (!documentId) throw Error("Unmapped hit outside the fictional pool");
+        return {
+          documentId,
+          sourceId: row.sourceId,
+          sourceType: "synthetic",
+          documentType: row.documentType,
+          title: row.title,
+          ...(row.sourceCreatedAt && Number.isFinite(Date.parse(row.sourceCreatedAt))
+            ? { ts: Date.parse(row.sourceCreatedAt) }
+            : {}),
+          snippet: withoutCutInstantAtEnd(row.chunkText),
+        };
+      }),
+    };
+  };
+}
+
 async function fromIndex<T>(
   path: string,
   byUrl: ReadonlyMap<string, string>,
@@ -279,62 +344,20 @@ async function fromIndex<T>(
       `ready: ${ids.size} documents, ${chunks.length} chunks, ${graph?.size() ?? 0} vectors`,
     );
     let calls = 0;
-    const find: SearchPort["search"] = async (
-      { query, limit = 16, timeZone, filters, originalsOnly },
-      signal,
-    ) => {
-      const stop = AbortSignal.any([
-        close.signal,
-        AbortSignal.timeout(60_000),
-        ...(signal ? [signal] : []),
-      ]);
-      stop.throwIfAborted();
-      if (filters) throw Error("This benchmark supports unfiltered questions only");
-      const response = await pipeline.search(
-        {
-          text: query,
-          literal: true,
-          limit,
-          timeZone: timeZone ?? "Europe/London",
-          temporal: { referenceTime: REFERENCE },
-        },
-        originalsOnly ? { sourceIds: [SOURCE] } : undefined,
-        { signal: stop, agentContext: !originalsOnly },
-      );
-      stop.throwIfAborted();
-      if (response.stages?.bm25?.status !== "ran") throw Error("Keyword lane did not run");
-      if (
-        baseUrl &&
-        (response.stages?.vector?.status !== "ran" || !response.stages.vector.candidates)
-      )
-        throw Error("Vector lane did not supply candidates");
-      if (++calls % 100 === 0) progress(`completed ${calls} searches`);
-      return {
-        query,
-        durationMs: response.timing.totalMs,
-        results: response.results.map((row) => {
-          const documentId = ids.get(row.documentId);
-          if (!documentId) throw Error("Unmapped hit outside the fictional pool");
-          return {
-            documentId,
-            sourceId: row.sourceId,
-            sourceType: "synthetic",
-            documentType: row.documentType,
-            title: row.title,
-            ...(row.sourceCreatedAt && Number.isFinite(Date.parse(row.sourceCreatedAt))
-              ? { ts: Date.parse(row.sourceCreatedAt) }
-              : {}),
-            snippet: withoutCutInstantAtEnd(row.chunkText),
-          };
-        }),
-      };
-    };
+    const find = literalReader(pipeline, {
+      closed: close.signal,
+      referenceTime: () => REFERENCE,
+      resolveId: (id) => ids.get(id),
+      requireVectors: !!baseUrl,
+    });
     const port: SearchPort = {
       async search(input, signal) {
         const job = find(input, signal);
         pending.add(job);
         try {
-          return await job;
+          const result = await job;
+          if (++calls % 100 === 0) progress(`completed ${calls} searches`);
+          return result;
         } finally {
           pending.delete(job);
         }
@@ -355,7 +378,7 @@ export async function pushRows(h: SyntheticE2EHarness, rows: Row[]) {
   const byUrl = new Map<string, string>();
   for (let first = 0; first < rows.length; first += 200) {
     const docs = rows.slice(first, first + 200).map(({ id, title, content, created, updated }) => {
-      const sourceUrl = "brain-life://row/" + hash(id);
+      const sourceUrl = documentUrl(id);
       byUrl.set(sourceUrl, id);
       return {
         externalId: id,

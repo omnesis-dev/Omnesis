@@ -1388,6 +1388,37 @@ describe("Claude Code tool results within the CLI's output limits", () => {
     return { reads, fetch, context, cite };
   }
 
+  it.each(["complete", "cut", "replaced", "timeout"])(
+    "commits structured reads only for the exact packet delivered intact (%s)",
+    async (mode) => {
+      const commit = vi.fn();
+      const data = { text: "start".padEnd(mode === "cut" ? 50_000 : 20, "x") + "final line" };
+      const { delivered, recorded } = await deliverCall(
+        asyncTool("knowledge_reference", async (_, ctx) => {
+          expect(ctx.structuredReadDelivery?.maxCharacters).toBe(
+            CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS,
+          );
+          ctx.structuredReadDelivery!.stage(data, commit);
+          expect(commit).not.toHaveBeenCalled();
+          const signal = ctx.abortSignal!;
+          if (mode === "timeout" && !signal.aborted)
+            await new Promise<void>((resolve) =>
+              signal.addEventListener("abort", () => resolve(), { once: true }),
+            );
+          return {
+            kind: "structured",
+            resultType: "knowledge_reference",
+            data: mode === "replaced" ? { ...data } : data,
+          };
+        }),
+        mode === "timeout" ? 5 : undefined,
+      );
+      expect(recorded).toMatchObject({ kind: "structured", data });
+      expect(delivered.includes("final line")).toBe(mode !== "cut");
+      expect(commit).toHaveBeenCalledTimes(mode === "complete" ? 1 : 0);
+    },
+  );
+
   it("a cut focused read grants no proof, even with the complete document in the timeline", async () => {
     const { reads, fetch, context, cite } = documents();
     const { delivered, recorded } = await deliverCall(
