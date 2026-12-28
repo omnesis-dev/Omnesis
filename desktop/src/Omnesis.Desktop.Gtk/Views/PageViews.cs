@@ -277,6 +277,7 @@ internal sealed class PageView : GtkView<PageProps>
         titled = props.HidesTitle != true;
         largeTitle.SetText(props.Title);
         largeTitle.SetVisible(titled);
+        ShowGround(props.Glow == true);
         bool scrolling = props.Scrolls ?? true;
         // A sentence belongs above the content; a page that scrolls itself has no room for one.
         title.SetSubtitle(scrolling ? "" : props.Subtitle ?? "");
@@ -367,21 +368,26 @@ internal sealed class PageView : GtkView<PageProps>
         ShowTitle();
     }
 
-    private void FillHeight()
+    /// <summary>The light of a new conversation lies behind the whole page, its header included.</summary>
+    private void ShowGround(bool glows)
     {
-        GtkView? start = children.Children.FirstOrDefault(child => child is LandingView);
-        if (start is not null && ground is null)
+        if (glows == (ground is not null)) return;
+        if (glows)
         {
             ground = new LandingGround(kit.Appearance);
             layers.SetChild(ground.Widget);
         }
-        else if (start is null && ground is not null)
+        else
         {
             layers.SetChild(null);
-            ground.Dispose();
+            ground!.Dispose();
             ground = null;
         }
+    }
 
+    private void FillHeight()
+    {
+        GtkView? start = children.Children.FirstOrDefault(child => child is LandingView);
         // Another start is another page to the reader, which begins at its top.
         if (start != landed) scroller.GetVadjustment()!.SetValue(0);
         landed = start;

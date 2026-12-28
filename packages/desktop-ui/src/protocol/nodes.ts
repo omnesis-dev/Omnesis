@@ -147,6 +147,10 @@ export const nodes = {
       width: optional(oneOf("PageWidth", "reading", "wide", "full")),
       scrolls: optional(boolean, "False when the content scrolls itself. Default true."),
       hidesTitle: optional(boolean),
+      glow: optional(
+        boolean,
+        "The light of a new conversation, behind the whole page. Every other page is plain.",
+      ),
     },
     events: { reachEnd: null },
     slots: ["actions", "banner", "children", "corner", "footer"],
