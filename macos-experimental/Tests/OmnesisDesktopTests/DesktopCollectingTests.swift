@@ -51,6 +51,55 @@ final class DesktopCollectingTests: XCTestCase {
         }
     }
 
+    func testRebuildingSettingsForNewCaptureAddressesKeepsTheCollectingPage() async throws {
+        let store = try joinedStore(collecting: true)
+        store.destination = .settings
+        store.state = try connectedCollector(address: "192.0.2.1")
+        store.showCollecting = true
+        store.state = try connectedCollector(address: "192.0.2.2")
+        XCTAssertTrue(store.showCollecting)
+        try await DesktopSnapshotRenderer.render(
+            DesktopLibraryStack { DesktopSettingsView() }.environment(store),
+            name: "settings-collecting-rebuilt", size: Self.size
+        ) { view in
+            XCTAssertNotNil(try DesktopAccessibilityDriver.element("collecting-stop", in: view))
+            XCTAssertFalse(try DesktopAccessibilityDriver.elements(in: view).contains { $0.accessibilityIdentifier() == "collecting-confirm-stop" })
+        }
+    }
+
+    func testLeavingSettingsOrLosingTheLibraryClearsTheCollectingPage() throws {
+        let store = try joinedStore(collecting: true)
+        store.destination = .settings
+        store.showCollecting = true
+        store.destination = .ask
+        XCTAssertFalse(store.showCollecting)
+        store.destination = .settings
+        store.showCollecting = true
+        store.state = DesktopState(phase: .welcome)
+        XCTAssertFalse(store.showCollecting)
+    }
+
+    func testChangingCollectorOrStoppingClosesCollectingSettings() throws {
+        let store = try joinedStore(collecting: true)
+        store.state = try connectedCollector()
+        store.showCollecting = true
+        store.state = try connectedCollector(collector: "another-device")
+        XCTAssertFalse(store.showCollecting)
+        store.showCollecting = true
+        store.state = try connectedCollector(collector: "another-device", collecting: false)
+        XCTAssertFalse(store.showCollecting)
+    }
+
+    private func connectedCollector(
+        collector: String = "collector", address: String = "192.0.2.1", collecting: Bool = true
+    ) throws -> DesktopState {
+        try state(#"""
+        {"phase":"ready","mode":"joined","encrypted":true,"collecting":\#(collecting),"installationId":"desktop-0000000000000001",
+         "connection":{"url":"https://gateway.example.com","token":"fixture-only","deviceId":"viewer","collectorDeviceId":"\#(collector)",
+         "capture":{"url":"https://library.example.com","fingerprint":"fixture","directCandidates":[{"address":"\#(address)","port":443}]}}}
+        """#)
+    }
+
     func testGeneralSettingsOffersCollectingOnAJoinedMac() async throws {
         let store = try usingOnlyStore()
         store.settingsTab = "general"
