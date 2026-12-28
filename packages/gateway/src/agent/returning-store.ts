@@ -32,15 +32,13 @@ export function originalFence(db: Database.Database): OriginalFence {
       if (!visible.length) return;
       if (reads.length) {
         if (reads.length > 3) return;
-        // Bound automatic materialization before opening the original. Respect
-        // per-stream erasures even while the row still awaits cleanup.
+        // Bound automatic materialization before opening the original.
+        // liveOriginals checks both source and stream removals below.
         const available = db.prepare<[string]>(`SELECT 1 FROM documents d
         LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
         WHERE d.id=? AND (r.document_id IS NULL OR (r.deleted=0 AND r.content_hash=d.content_hash))
           AND octet_length(d.content)<=6000
-          AND octet_length(d.title)+octet_length(d.metadata)<=16384
-          AND NOT EXISTS(SELECT 1 FROM removed_documents WHERE provider_id=d.provider_id
-             AND source_id=d.source_id AND external_id=d.external_id AND stream_id=d.stream_id)`);
+          AND octet_length(d.title)+octet_length(d.metadata)<=16384`);
         if (
           !reads.every(
             (r) => visible.some((s) => s.id === r.sourceId) && available.get(r.documentId),

@@ -290,6 +290,7 @@ function summary(rows: Row[]) {
       unknown: sum((r) => r.unknownUsage),
       input: sum((r) => r.input),
       cached: sum((r) => r.cached),
+      totalInput: sum((r) => r.input + r.cached),
       output: sum((r) => r.output),
       chatMs: sum((r) => r.chatMs),
       toolMs: sum((r) => r.toolMs),
@@ -336,7 +337,11 @@ export function report(entries: Case[]) {
       fewerReads: both.filter(
         (p) => p.direct.strong && p.blank.strong && p.direct.retrievals < p.blank.retrievals,
       ).length,
-      inputDelta: both.reduce((n, p) => n + p.direct.input - p.blank.input, 0),
+      inputDelta: both.reduce(
+        (n, { direct, blank }) => n + direct.input + direct.cached - blank.input - blank.cached,
+        0,
+      ),
+      uncachedInputDelta: both.reduce((n, p) => n + p.direct.input - p.blank.input, 0),
     },
     clusters,
     rows,

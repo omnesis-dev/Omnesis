@@ -23,6 +23,9 @@ type Access = {
 
 const HOUR = 3_600_000;
 const MAX_ROWS = 3;
+const MAX_QUESTION_CHARS = 1024;
+const MAX_QUESTION_TERMS = 32;
+const MAX_NUMERIC_LABELS = 16;
 const body = z.object({
   id: z.string(),
   sourceId: z.string(),
@@ -52,6 +55,19 @@ function weight(route: Route, now: number) {
   return route.uses * Math.pow(0.5, (now - route.at) / HOUR);
 }
 
+// General search can tolerate neighbouring numbers. Automatically opening
+// an original must preserve even short codes, leading zeroes and the order
+// of date components. Keep these qualifiers separate from the positive
+// anchors so a shared small number cannot by itself trigger a read.
+function normalizeLabels(text: string) {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/(?<=\p{L})[-_/‐‑–](?=\p{Nd})/gu, "")
+    .replace(/(?<=\p{Nd})[-_/‐‑–](\p{L}{1,2})(?![\p{L}\p{Nd}])/gu, "$1")
+    .replace(/(?<![\p{L}\p{Nd}])(\d+)(?:st|nd|rd|th)(?![\p{L}\p{Nd}])/gu, "$1");
+}
+
 /** Only a matching question with at least one shared citation cue can reuse
  * the group. Never silently choose between equally good competing routes. */
 function select(
@@ -65,14 +81,14 @@ function select(
     .flatMap((route) => {
       if (
         route.scope !== scope ||
-        route.refs.size !== refs.size ||
-        [...refs].some((ref) => !route.refs.has(ref))
+        [...refs].some((ref) => !route.terms.has(ref)) ||
+        [...route.refs].some((ref) => !terms.has(ref))
       )
         return [];
       const shared = [...terms].filter((t) => route.terms.has(t));
       if (
         !shared.some((t) => route.anchors.has(t)) ||
-        (!refs.size &&
+        (![...refs].some((ref) => route.refs.has(ref)) &&
           (shared.length < 2 || shared.length * 2 < Math.min(route.terms.size, terms.size)))
       )
         return [];
@@ -109,16 +125,28 @@ export class ReturningEvidence {
   }
 
   private start({ callerId, text, reads, allowed, documents, citations, timeZone }: Access) {
+    if (text.length > MAX_QUESTION_CHARS) return;
     const source = reads.ownerOrientation;
     const fence = source?.originalFence;
     if (!source || !fence || !reads.contextErasureGeneration || !callerId || !allowed()) return;
     const clock = reads.ownerClock ?? Date.now;
     const start = clock();
     this.routes = this.routes.filter((row) => start >= row.at && start - row.at < 6 * HOUR);
-    const normalized = routingTerms(text.slice(0, 1024)).slice(0, 32);
     const key = (term: string) => this.digest(term);
-    const terms = new Set(normalized.map(key));
-    const refs = new Set(normalized.filter(isRoutingReference).map(key));
+    const question = normalizeLabels(text);
+    if (question.length > MAX_QUESTION_CHARS) return;
+    const normalized = routingTerms(question);
+    const labels = (question.match(/[\p{L}\p{M}\p{Nd}]+/gu) ?? []).filter((word) =>
+      /\p{Nd}/u.test(word),
+    );
+    // Never discard a conflicting qualifier at the end of a long question.
+    if (normalized.length > MAX_QUESTION_TERMS || labels.length > MAX_NUMERIC_LABELS) return;
+    const qualifiers = key(JSON.stringify(labels));
+    // A bare number can agree with a marked ticket in context. Only an
+    // explicit reference on both sides may match without further context.
+    const cueKey = (term: string) => key(term.startsWith("#") ? term.slice(1) : term);
+    const terms = new Set(normalized.map(cueKey));
+    const refs = new Set(normalized.filter(isRoutingReference).map(cueKey));
     if (!refs.size && terms.size < 2) return;
     const day = new Intl.DateTimeFormat("en-CA", {
       timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
@@ -131,7 +159,14 @@ export class ReturningEvidence {
       const corpus = fence(rows);
       if (!corpus) return;
       return key(
-        JSON.stringify([callerId, generation, excludedSources, day.format(clock()), corpus]),
+        JSON.stringify([
+          callerId,
+          qualifiers,
+          generation,
+          excludedSources,
+          day.format(clock()),
+          corpus,
+        ]),
       );
     };
     const scope = stamp([]);
@@ -253,13 +288,17 @@ export class ReturningEvidence {
             invalid = true;
             return;
           }
-          if (
-            event.type === "agent.tool.result" &&
-            event.payload.result.kind === "annotate.batch" &&
-            event.payload.result.items.some((r) => r.kind === "error")
-          ) {
-            // A rejected sibling can be a missing premise. Never remember a subset.
-            invalid = true;
+          if (event.type === "agent.tool.result") {
+            // A refusal can hide a missing premise. A cited analytics row
+            // cannot be reopened by the document port. Never learn a subset.
+            const result = event.payload.result;
+            invalid =
+              result.kind === "error" ||
+              result.kind === "cite_record.recorded" ||
+              ((result.kind === "annotate.batch" ||
+                result.kind === "document.batch" ||
+                result.kind === "search.batch") &&
+                result.items.some((item) => item.kind === "error"));
             return;
           }
           if (event.type === "agent.citation") {
@@ -287,7 +326,8 @@ export class ReturningEvidence {
               invalid = true;
               return;
             }
-            for (const term of routingTerms(quote + " " + (ref.title ?? "")).map(key))
+            const evidence = (quote + " " + (ref.title ?? "")).slice(0, 4096);
+            for (const term of routingTerms(normalizeLabels(evidence)).map(cueKey))
               if (terms.has(term)) anchors.add(term);
           } else if (event.type === "agent.message.end") {
             invalid = true;

@@ -76,13 +76,9 @@ export function taskCandidates(
        AND octet_length(title)<=720 AND length(title)<=180
        AND (deadline_json IS NULL OR (octet_length(deadline_json)<=2048 AND json_valid(deadline_json)))
        AND NOT EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=o.id AND n.validity!='current')`);
-  const linked = db.prepare<[string], { id: string; suppressed: number }>(`
-    SELECT l.doc_id id, EXISTS(
-      SELECT 1 FROM documents d JOIN removed_documents r
-        ON r.provider_id=d.provider_id AND r.source_id=d.source_id
-        AND r.external_id=d.external_id AND r.stream_id=d.stream_id
-      WHERE d.id=l.doc_id
-    ) suppressed FROM open_loop_docs l WHERE l.loop_id=? ORDER BY l.doc_id LIMIT 9`);
+  const linked = db.prepare<[string], { id: string }>(
+    "SELECT doc_id id FROM open_loop_docs WHERE loop_id=? ORDER BY doc_id LIMIT 9",
+  );
   const tracked = db.prepare<[string], { id: string }>("SELECT id FROM knowledge_nodes WHERE id=?");
   const result: OrientationCandidate[] = [];
   for (const id of ids) {
@@ -111,7 +107,7 @@ export function taskCandidates(
       if (fence.hidden || fence.stale) continue;
     }
     const links = linked.all(id);
-    if (links.length > 8 || links.some((row) => row.suppressed)) continue;
+    if (links.length > 8) continue;
     const docs = links.map((row) => row.id);
     if (docs.length) {
       const originals = liveOriginals(db, docs);

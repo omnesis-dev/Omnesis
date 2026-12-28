@@ -10,9 +10,15 @@ import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { orientationSourceBudget } from "./orientation-claims.js";
 import { orientationWindow } from "./orientation-clock.js";
+import { ownerLifeOverview } from "./orientation-root.js";
 import { wikiCandidates } from "./orientation-wiki.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
+import { originalSnapshot } from "./related-originals.js";
 import { saveKnowledgeNode } from "./storage.js";
+import {
+  knowledgeEvidenceAvailability,
+  prepareKnowledgeEvidenceRevision,
+} from "./storage-source-fence.js";
 import { registerKnowledgeEvidence } from "./storage-evidence.js";
 import { ledgerScans, recordStatements } from "./test-utils.js";
 import type { KnowledgeClaimState } from "./types.js";
@@ -45,12 +51,17 @@ function original(id: string, at: string, content = statement) {
   ).run(id, "fixture:" + id, id, "Studio notice", content, at, at, at, at);
 }
 
-function page(id: string, refs: string[], state: Omit<KnowledgeClaimState, "id"> = {}) {
+function page(
+  id: string,
+  refs: string[],
+  state: Omit<KnowledgeClaimState, "id"> = {},
+  kind: "wiki" | "root" = "wiki",
+) {
   const { node } = saveKnowledgeNode(
     db,
     {
       id,
-      kind: "wiki",
+      kind,
       title: "Studio directory",
       expectedRevision: 0,
       markdown: `## Relocation\n<claim id="move" refs="${refs.join(" ")}">${statement}</claim>`,
@@ -129,6 +140,39 @@ it("keeps every joint witness, suppresses expired observations and follows curre
   expect(read()).toEqual([]);
 });
 
+it("checks the original's stream before serving a wiki update or its proof through the overview", () => {
+  original("notice", recent);
+  page("directory", ["source:notice"]);
+  page("overview", ["wiki:directory#claim:move"], {}, "root");
+  const overview = () => ownerLifeOverview(db, now, 8000, () => {}).text;
+  const suppress = db.prepare(`INSERT INTO removed_documents
+    (provider_id,source_id,external_id,stream_id,removed_at)
+    VALUES ('fixture','fixture:notice','notice',?,1)`);
+  const revision = prepareKnowledgeEvidenceRevision(db);
+  suppress.run("sibling");
+  expect(revision("notice")).toBeTruthy();
+  expect(knowledgeEvidenceAvailability(db, "notice")).toBe("readable");
+  expect(originalSnapshot(db, ["notice"])).toBeTruthy();
+  expect(read()).toMatchObject([{ refs: ["wiki:directory", "source:notice"] }]);
+  expect(overview()).toContain(statement);
+
+  suppress.run("");
+  const recording = recordStatements(db);
+  try {
+    expect(originalSnapshot(db, ["notice"])).toBeNull();
+    expect(revision("notice")).toBeNull();
+    expect(knowledgeEvidenceAvailability(db, "notice")).toBe("unavailable");
+    expect(read()).toEqual([]);
+    expect(overview()).not.toContain(statement);
+  } finally {
+    recording.stop();
+  }
+  const reads = [...recording.statements.keys()].join(" ");
+  expect(reads).toContain("octet_length(content)");
+  expect(reads).not.toMatch(/SELECT content,content_hash/);
+  expect(ledgerScans(db, recording.statements, ["removed_documents"])).toEqual([]);
+});
+
 it("preflights large selected quotes before reading a body, including through a second page", () => {
   original("large", recent, statement + "界".repeat(45000));
   const { id } = registerKnowledgeEvidence(
@@ -179,7 +223,10 @@ it("shares the byte budget across pages but leaves room for a small independent 
 it("counts titles and metadata and limits the number of tiny reads independently of byte size", () => {
   original("big_title", recent);
   original("big_meta", recent);
+  original("removed", recent);
   original("tiny", recent);
+  db.exec(`INSERT INTO removed_documents(provider_id,source_id,external_id,removed_at)
+    VALUES ('fixture','fixture:removed','removed',1)`);
   db.prepare("UPDATE documents SET title=? WHERE id='big_title'").run("x".repeat(128 * 1024));
   db.prepare("UPDATE documents SET metadata=? WHERE id='big_meta'").run(
     JSON.stringify({ note: "x".repeat(128 * 1024) }),
@@ -187,6 +234,7 @@ it("counts titles and metadata and limits the number of tiny reads independently
   const admit = orientationSourceBudget(db, () => {});
   expect(admit("big_title")).toBe(false);
   expect(admit("big_meta")).toBe(false);
+  expect(admit("removed")).toBe(false);
   expect(admit("missing")).toBe(false);
   for (let i = 0; i < 64; i++) expect(admit("tiny")).toBe(true);
   expect(admit("tiny")).toBe(false);

@@ -195,15 +195,21 @@ it("keeps failed, interrupted and invalid replies in all-assigned denominators a
     ["p02-blank", result([])],
     ["p03-blank", { state: "failed", ms: 8 }],
     ["p04-blank", result([part(null)])],
-    ["p04-direct", result([part("lamp room")])],
+    ["p04-direct", { ...result([part("lamp room")]), inputTokens: 59, cachedTokens: 52 }],
     ["p05-direct", { state: "interrupted" }],
   ]);
   const r = passiveReport(pairs, outcomes);
   expect(r.blank.assigned).toBe(40);
   expect(r.blank.states).toEqual({ failed: 1, invalid: 1, pending: 37, reply: 1 });
   expect(r.blank.model).toMatchObject({ input: 198, output: 42, unknownUsage: 1 });
-  expect(r.direct.model.unknownUsage).toBe(1);
-  expect(r.paired).toMatchObject({ answered: 1, blankWins: 1, directWins: 0 });
+  expect(r.direct.model).toMatchObject({ unknownUsage: 1, totalInput: 111 });
+  expect(r.paired).toMatchObject({
+    answered: 1,
+    blankWins: 1,
+    directWins: 0,
+    directExtraInput: 0,
+    directExtraUncachedInput: -40,
+  });
   outcomes.set("p67-extra", result([part(null)]));
   expect(() => passiveReport(pairs, outcomes)).toThrow(/attempts/);
 });

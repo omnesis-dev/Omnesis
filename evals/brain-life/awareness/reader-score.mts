@@ -85,6 +85,7 @@ export function readerReport(attempts: Attempt[]) {
       ),
       inputTokens: replies.reduce((s, r) => s + r.inputTokens, 0),
       cachedTokens: replies.reduce((s, r) => s + r.cachedTokens, 0),
+      totalInputTokens: replies.reduce((s, r) => s + r.inputTokens + r.cachedTokens, 0),
       outputTokens: replies.reduce((s, r) => s + r.outputTokens, 0),
       recordedModelMs: selected.reduce((s, r) => s + (r.result?.ms ?? 0), 0),
     };
@@ -93,9 +94,11 @@ export function readerReport(attempts: Attempt[]) {
     const a = attempts.find((r) => r.turn.id === id && r.turn.arm === "overview")!;
     const b = attempts.find((r) => r.turn.id === id && r.turn.arm === "briefs")!;
     if (a.result?.outcome.kind !== "reply" || b.result?.outcome.kind !== "reply") return undefined;
+    const uncached = b.result.outcome.inputTokens - a.result.outcome.inputTokens;
     return {
       delta: Number(grade(b).correct) - Number(grade(a).correct),
-      input: b.result.outcome.inputTokens - a.result.outcome.inputTokens,
+      uncached,
+      input: uncached + b.result.outcome.cachedTokens - a.result.outcome.cachedTokens,
     };
   });
   return {
@@ -105,6 +108,7 @@ export function readerReport(attempts: Attempt[]) {
     wins: pairs.filter((p) => p?.delta === 1).length,
     losses: pairs.filter((p) => p?.delta === -1).length,
     pairedInputTokenDelta: pairs.reduce((n, p) => n + (p?.input ?? 0), 0),
+    pairedUncachedInputTokenDelta: pairs.reduce((n, p) => n + (p?.uncached ?? 0), 0),
     cases: scored,
   };
 }

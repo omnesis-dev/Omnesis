@@ -9,9 +9,10 @@ import { withModel } from "../dialogue-bridge.mjs";
 import { MODEL } from "../dialogue-protocol.mjs";
 import { candidate } from "./arrival-candidate.mjs";
 import { exchange, digest, limit, type Driver } from "./return-gateway.mjs";
+import { openingState, type OpeningState } from "./return-score.mjs";
 import { trials } from "./return-story.mjs";
 
-const version = "return-v2";
+const version = "return-v3";
 export function command(argv: string[], env: NodeJS.ProcessEnv) {
   const [stage, root, guard, count = "2"] = argv;
   if (!root || !isAbsolute(root) || env.CI || env.VITEST || env.NODE_ENV === "test")
@@ -59,14 +60,41 @@ function fingerprint() {
 
 type Metrics = Awaited<ReturnType<typeof exchange>>;
 type Cost = Parameters<NonNullable<Driver["live"]>["finish"]>[1];
-type Reservation = { inputBytes: number; packetDocuments: number; packetMatch: boolean };
+type Reservation = {
+  opening: number;
+  inputBytes: number;
+  packetDocuments: number;
+  packetMatch: boolean;
+};
 type Result = { metrics: Metrics } | { failure: string };
 type JournalRow = {
   id: string;
   warm: boolean;
+  openings: OpeningState[];
   calls: { reserved: Reservation; usage?: Cost }[];
   result?: Result;
 };
+
+function verifyOpening(
+  openings: readonly OpeningState[],
+  expected: number,
+  { opening, packetMatch, packetDocuments }: Reservation,
+) {
+  const state = openings.at(-1);
+  if (
+    opening !== openings.length ||
+    !Number.isInteger(packetDocuments) ||
+    packetDocuments < 0 ||
+    packetDocuments > 3 ||
+    packetMatch !== (state === "ready")
+  )
+    throw Error("Unverified opening");
+  if (state === "ready" && expected === packetDocuments) return;
+  if (state === "missing" && expected > 0 && !packetDocuments) return;
+  if (state === "unexpected" && !expected && packetDocuments > 0) return;
+  if (state === "mismatch" && expected > 0 && packetDocuments > 0) return;
+  throw Error("Unverified opening");
+}
 
 // A reservation is written before each model dispatch. A missing usage or
 // terminal receipt consumes the exchange. The second seal detects a lost file.
@@ -112,7 +140,14 @@ export function journal(root: string, location: string, source: string) {
       throw Error("Missing return rehearsal");
     const guard = read<string>("guard");
     let pending = false;
-    const rows: JournalRow[] = trials.map(({ id, warm }) => {
+    const rows: JournalRow[] = trials.map(({ id, warm, episode }) => {
+      const openings: OpeningState[] = [];
+      for (let n = 1; ; n++) {
+        const state = read<unknown>(id + "-opening-" + n);
+        if (state === undefined) break;
+        if (!guard || pending) throw Error("Unordered opening");
+        openings.push(openingState.parse(state));
+      }
       const calls: JournalRow["calls"] = [];
       for (let n = 1; n <= limit; n++) {
         const reserved = read<Reservation>(id + "-" + n),
@@ -121,6 +156,9 @@ export function journal(root: string, location: string, source: string) {
         if (!reserved) continue;
         if (!guard || pending || n !== calls.length + 1 || (n > 1 && !calls.at(-1)?.usage))
           throw Error("Unordered admission");
+        verifyOpening(openings, warm ? episode.expectedPacket.length : 0, reserved);
+        if (calls.length && calls[0]!.reserved.packetDocuments !== reserved.packetDocuments)
+          throw Error("Changed opening");
         calls.push({ reserved, usage });
       }
       const result = read<Result>(id + "-result");
@@ -142,7 +180,7 @@ export function journal(root: string, location: string, source: string) {
           ))
       )
         throw Error("Unpaired metering");
-      return { id, warm, calls, result };
+      return { id, warm, openings, calls, result };
     });
     if (files.size || seals.size) throw Error("Unexpected receipts");
     return { rows, guard, dry };
@@ -151,11 +189,21 @@ export function journal(root: string, location: string, source: string) {
 }
 
 export function report(rows: JournalRow[]) {
-  const results = rows.map(({ id, warm, calls, result }) => {
+  const results = rows.map(({ id, warm, openings, calls, result }) => {
     const metered = calls.flatMap((c) => (c.usage ? [c.usage] : []));
     return {
       id,
       warm,
+      firstDispatch: openings.at(0) ?? "unobserved",
+      restarts: Math.max(0, openings.length - 1),
+      packetMatch: calls[0]?.reserved.packetMatch ?? null,
+      packetDocuments: calls[0]?.reserved.packetDocuments ?? null,
+      firstPassSuccess:
+        openings.length === 1 &&
+        openings[0] === "ready" &&
+        !!result &&
+        "metrics" in result &&
+        result.metrics.success,
       state: result
         ? "metrics" in result
           ? "complete"
@@ -181,6 +229,11 @@ export function report(rows: JournalRow[]) {
     return {
       warm,
       attempted: side.length,
+      packetMatches: side.filter((r) => r.packetMatch).length,
+      firstPassSuccess: side.filter((r) => r.firstPassSuccess).length,
+      firstPassZeroRetrievalGrounded: side.filter(
+        (r) => r.firstPassSuccess && "metrics" in r && r.metrics?.zeroRetrievalGrounded,
+      ).length,
       completed: scored.length,
       correct: scored.filter((m) => m.correct).length,
       success: scored.filter((m) => m.success).length,
@@ -194,7 +247,20 @@ export function report(rows: JournalRow[]) {
       output: side.reduce((n, r) => n + r.output, 0),
     };
   });
-  return { arms, results };
+  // Count the first observed packet even when no paid request was possible
+  // or the other side of this pair has not yet run.
+  const openings = {
+    assigned: results.length,
+    observed: results.filter((r) => r.firstDispatch !== "unobserved").length,
+    firstDispatch: Object.fromEntries(
+      [...new Set(results.map((r) => r.firstDispatch))]
+        .sort()
+        .map((state) => [state, results.filter((r) => r.firstDispatch === state).length]),
+    ),
+    restarts: results.reduce((n, r) => n + r.restarts, 0),
+    firstPassSuccess: results.filter((r) => r.firstPassSuccess).length,
+  };
+  return { openings, arms, results };
 }
 
 async function main() {
@@ -225,6 +291,9 @@ async function main() {
         for (const trial of selected) {
           stop.throwIfAborted();
           const { id } = trial;
+          const openings = [...(state?.rows.find((r) => r.id === id)?.openings ?? [])];
+          const prior = openings.length;
+          let admitted = false;
           let phase = "begin",
             started = 0;
           const driver: Driver = {
@@ -238,12 +307,40 @@ async function main() {
               run,
               check: async (signal) => {
                 if (pin() !== guard || fingerprint() !== source) throw Error("Changed experiment");
-                return check(signal);
+                const code = await check(signal);
+                admitted = code === 0;
+                return code;
+              },
+              observe(value) {
+                if (!admitted || openings.length !== prior || started)
+                  throw Error("Unexpected opening");
+                openings.push(openingState.parse(value));
+                put(id + "-opening-" + openings.length, value);
               },
               reserve(n, inputBytes, packetDocuments, packetMatch) {
-                if (n !== started + 1 || n > limit || pin() !== guard || fingerprint() !== source)
+                if (
+                  !admitted ||
+                  openings.length !== prior + 1 ||
+                  stop.aborted ||
+                  n !== started + 1 ||
+                  n > limit ||
+                  pin() !== guard ||
+                  fingerprint() !== source
+                )
                   throw Error("Changed admission");
-                put(id + "-" + n, { inputBytes, packetDocuments, packetMatch });
+                admitted = false;
+                const reservation = {
+                  opening: openings.length,
+                  inputBytes,
+                  packetDocuments,
+                  packetMatch,
+                };
+                verifyOpening(
+                  openings,
+                  trial.warm ? trial.episode.expectedPacket.length : 0,
+                  reservation,
+                );
+                put(id + "-" + n, reservation);
                 started = n;
               },
               finish(n, usage) {
@@ -273,6 +370,7 @@ async function main() {
     return {
       source,
       rehearsed: dry.length,
+      openings: report(rows).openings,
       started: rows.filter((r) => r.calls.length).length,
       pending: rows.filter((r) => !r.calls.length).length,
     };

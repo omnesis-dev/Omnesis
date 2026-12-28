@@ -342,9 +342,16 @@ it("rejects automatic calls and unguarded requests, binds the guard and seals bo
   expect(readerReport(data.attempts)).toMatchObject({
     completedPairs: 1,
     arms: [
-      { reserved: 1, inputTokens: 102, cachedTokens: 30 },
-      { reserved: 1, inputTokens: 102, cachedTokens: 30 },
+      { reserved: 1, inputTokens: 102, cachedTokens: 30, totalInputTokens: 132 },
+      { reserved: 1, inputTokens: 102, cachedTokens: 30, totalInputTokens: 132 },
     ],
+  });
+  const shifted = structuredClone(data.attempts);
+  const briefs = shifted.find((a) => a.turn.arm === "briefs" && a.result).result;
+  briefs.outcome = { ...briefs.outcome, inputTokens: 42, cachedTokens: 90 };
+  expect(readerReport(shifted)).toMatchObject({
+    pairedInputTokenDelta: 0,
+    pairedUncachedInputTokenDelta: -60,
   });
   const result = join(opt.root, "0.result");
   writeFileSync(result, readFileSync(result, "utf8") + " ");

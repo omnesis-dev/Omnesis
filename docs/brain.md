@@ -1221,10 +1221,14 @@ source IDs, document IDs, revisions and keyed term digests in memory. It
 stores no extra copies of questions, answers or passages. Popularity decays
 by half each hour. Each group expires after six hours or at the local date
 boundary. A gateway restart clears the set. Deleting a conversation clears
-these hints across the service.
+these hints across the service. A refused tool call, a failed part of a
+batch or an analytics row citation disqualifies the exchange. Only complete
+groups of original documents can be reopened.
 
 A repeated reference number or overlapping terms can select one unambiguous
-group. At least one shared cue must also match a cited quote or title. The
+group. At least one shared cue must also match a cited quote or title.
+Numeric qualifiers, including short codes and leading zeroes, must agree in
+order. Longer questions and ambiguous matches use ordinary retrieval. The
 gateway opens all the originals again, checking current permissions, versions,
 tombstones, exclusions and the ingest counters for independent sources.
 Even an unrelated new document can suppress the shortcut. A changed record

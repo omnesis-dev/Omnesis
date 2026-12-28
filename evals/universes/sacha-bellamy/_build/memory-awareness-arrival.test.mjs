@@ -407,6 +407,28 @@ it("checks every counterfactual against the active records and keeps incomplete 
   expect(() => report(entries.slice(1))).toThrow();
 });
 
+it("separates prompt growth from changing cache hits across completed pairs", () => {
+  const entries = snapshots.flatMap((id) =>
+    ["blank", "direct", "originals"].map((arm) => {
+      if (id !== "s1a" || arm === "originals") return { id, arm, calls: [] };
+      const usage = {
+        inputTokens: arm === "direct" ? 10 : 100,
+        cachedTokens: arm === "direct" ? 90 : 0,
+        outputTokens: 6,
+        ms: 3,
+      };
+      return {
+        ...answer(id, { unknown: true }),
+        arm,
+        calls: [{ info: { inputBytes: 120, highlightBytes: 5 }, usage }],
+      };
+    }),
+  );
+  const output = report(entries);
+  expect(output.pairs).toMatchObject({ completed: 1, inputDelta: 0, uncachedInputDelta: -90 });
+  expect(output.direct.costs).toMatchObject({ input: 10, cached: 90, totalInput: 100 });
+});
+
 it("seals the images and every guarded launch, preserves partial billing, and never retries a started request", async () => {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), "arrival-guard-"));
   onTestFinished(() => rmSync(dir, { force: true, recursive: true }));

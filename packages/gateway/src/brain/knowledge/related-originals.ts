@@ -7,6 +7,7 @@ import { messageReplies } from "./message-replies.js";
 import { rankPageCues } from "./page-directory.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { knowledgeNodeFences } from "./storage-fence.js";
+import { unsuppressedOriginalSql } from "./storage-source-fence.js";
 import type { DocRef } from "@omnesis/core";
 import type Database from "better-sqlite3";
 
@@ -60,7 +61,8 @@ function originalLookup(db: Database.Database) {
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
      WHERE d.id=? AND COALESCE(r.deleted,0)=0
        AND ${boundedOriginalHeaderSql}
-       AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)`,
+       AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)
+       AND ${unsuppressedOriginalSql}`,
   );
   return (id: string) => {
     if (id.startsWith("wiki:")) return;

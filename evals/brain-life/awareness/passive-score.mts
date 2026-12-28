@@ -198,6 +198,7 @@ function summarize(rows: Result[]) {
     model: {
       input: sum((r) => r.input),
       cached: sum((r) => r.cached),
+      totalInput: sum((r) => r.input + r.cached),
       output: sum((r) => r.output),
       recordedMs: sum((r) => r.ms),
       unknownUsage: rows.filter((r) => !["reply", "invalid", "pending"].includes(r.state)).length,
@@ -238,7 +239,8 @@ export function passiveReport(plan: Pair[], attempts: ReadonlyMap<string, Attemp
       blankWins: both.filter(([b, d]) => b.complete && !d.complete).length,
       directWins: both.filter(([b, d]) => d.complete && !b.complete).length,
       directExtraFacts: both.reduce((n, [b, d]) => n + d.grounded - b.grounded, 0),
-      directExtraInput: both.reduce((n, [b, d]) => n + d.input - b.input, 0),
+      directExtraInput: both.reduce((n, [b, d]) => n + d.input + d.cached - b.input - b.cached, 0),
+      directExtraUncachedInput: both.reduce((n, [b, d]) => n + d.input - b.input, 0),
     },
     cases,
   };

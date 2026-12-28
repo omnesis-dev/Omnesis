@@ -48,6 +48,35 @@ export function opening(system: string, book: Book): Opening {
   };
 }
 
+export const openingState = z.enum(["ready", "missing", "unexpected", "mismatch", "invalid"]);
+export type OpeningState = z.infer<typeof openingState>;
+
+// A stale or malformed first packet stops the chat before model dispatch.
+// Seal its verdict even then, without preserving the rejected text.
+export function observeOpening(
+  system: string,
+  book: Book,
+  expected: readonly string[],
+  observe?: (state: OpeningState) => void,
+): Opening {
+  let state: OpeningState = "invalid";
+  try {
+    const packet = opening(system, book);
+    state = isDeepStrictEqual([...packet.ids].sort(), [...expected].sort())
+      ? "ready"
+      : !packet.ids.length
+        ? "missing"
+        : !expected.length
+          ? "unexpected"
+          : "mismatch";
+    return packet;
+  } catch {
+    throw Error("Invalid returning opening");
+  } finally {
+    observe?.(state);
+  }
+}
+
 const envelope = z.object({ kind: z.string(), items: z.array(z.unknown()).optional() });
 const read = z.object({
   ref: z.object({ documentId: z.string() }),

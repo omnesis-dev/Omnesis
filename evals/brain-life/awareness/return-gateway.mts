@@ -8,11 +8,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import Database from "better-sqlite3";
 import { z } from "zod";
-import {
-  KNOWLEDGE_PROVIDER_ID,
-  KNOWLEDGE_SOURCE_ID,
-} from "@omnesis/gateway/src/brain/knowledge/source-meta.js";
-import { dialogueDocuments } from "../dialogue-documents.mjs";
+import { dialogueRoster } from "../dialogue-documents.mjs";
 import { ask } from "../dialogue-gateway.mjs";
 import { dialogue, MAX_ROUNDS, MODEL, type Guard, type RunModel } from "../dialogue-protocol.mjs";
 import { openBridge } from "../dialogue-bridge.mjs";
@@ -22,6 +18,8 @@ import { afterChange, question, type Fact, type Row, type trials } from "./retur
 import {
   delivered,
   opening,
+  observeOpening,
+  type OpeningState,
   score,
   type Book,
   type Opening,
@@ -35,6 +33,7 @@ export type Driver = {
   stop: AbortSignal;
   phase: (s: string) => void;
   live?: {
+    observe: (state: OpeningState) => void;
     check: Guard;
     run: RunModel;
     reserve: (n: number, inputBytes: number, packetDocuments: number, packetMatch: boolean) => void;
@@ -52,15 +51,13 @@ function inventory(db: Database.Database, rows: Row[]) {
       "SELECT doc_count n,dirty_version version FROM source_stats WHERE source_id=?",
     )
     .get(SOURCE);
-  const root = db
-    .prepare<
-      [string, string],
-      { documentId: string; nodeId: string; sourceId: string; content: string }
-    >(
-      "SELECT d.id documentId,n.id nodeId,d.source_id sourceId,d.content FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.provider_id=? AND d.source_id=? AND n.kind='root'",
-    )
-    .all(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID);
-  if (!stats || stats.n !== rows.length || root.length !== 1)
+  // With maintenance parked there is no first tick to create an overview.
+  // Both arms must see the same bare originals and no maintained pages.
+  if (
+    !stats ||
+    stats.n !== rows.length ||
+    db.prepare("SELECT 1 FROM knowledge_nodes LIMIT 1").get()
+  )
     throw Error("Unverified source state");
   const all = db
     .prepare<[], Row & { physical: string; source: string; provider: string }>(
@@ -70,14 +67,20 @@ function inventory(db: Database.Database, rows: Row[]) {
   const expected = new Map(rows.map((r) => [r.id, r]));
   const book = new Map<string, Row>();
   for (const { physical, source, provider, ...row } of all) {
-    if (physical === root[0]!.documentId) continue;
     if (source !== SOURCE || provider !== SOURCE || !isDeepStrictEqual(expected.get(row.id), row))
       throw Error("Unexpected synthetic original");
     expected.delete(row.id);
     book.set(physical, row);
   }
   if (expected.size || book.size !== rows.length) throw Error("Incomplete roster");
-  return { book, documents: dialogueDocuments(book, SOURCE, root[0]!), version: stats.version };
+  return {
+    book,
+    documents: dialogueRoster(
+      new Map([...book].map(([id, row]) => [id, { ...row, sourceId: SOURCE }])),
+      new Map(),
+    ),
+    version: stats.version,
+  };
 }
 
 function physical(book: Book, key: string) {
@@ -149,7 +152,9 @@ async function chat(
       budget,
       "At most " + (limit + 1 - n) + " responses remain including this one.",
     );
-    const shown = opening(system, book);
+    const shown = packet
+      ? opening(system, book)
+      : observeOpening(system, book, expected, live?.observe);
     if (!packet) {
       packet = shown;
       packetMatch = isDeepStrictEqual([...packet.ids].sort(), [...expected].sort());

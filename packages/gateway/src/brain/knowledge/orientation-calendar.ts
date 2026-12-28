@@ -19,6 +19,7 @@ import {
 } from "./orientation-analytics.js";
 import { localDay, shiftDay } from "./orientation-clock.js";
 import { isClaimIdentifier } from "./references.js";
+import { unsuppressedOriginalSql } from "./storage-source-fence.js";
 import type {
   OrientationCandidate,
   OrientationScheduleEntry,
@@ -70,9 +71,7 @@ function originalGuard(window: OrientationWindow) {
     sql: `(r.document_id IS NULL OR (r.deleted=0 AND r.content_hash=d.content_hash))
       AND ${allowed.sql} AND ${boundedOriginalHeaderSql}
       AND NOT EXISTS (SELECT 1 FROM removed_sources WHERE id=d.source_id)
-      AND NOT EXISTS (SELECT 1 FROM removed_documents
-        WHERE provider_id=d.provider_id AND source_id=d.source_id
-          AND external_id=d.external_id AND stream_id=d.stream_id)`,
+      AND ${unsuppressedOriginalSql}`,
   };
 }
 

@@ -36,6 +36,16 @@ Only `live` invokes the configured Luna model. The final argument limits **indiv
 
 The report distinguishes pending, interrupted, malformed, unsupported and incorrect answers. Token totals include recorded invalid replies. Missing usage is unknown. The paired input-token difference uses completed pairs only. The prompt here is shorter than the full gateway prompt, and cache hits and wall times may vary with order. These are token counts and elapsed time, with no price assumptions.
 
+### Comparing input costs
+
+The reader, passive and arrival reports keep `inputTokens` or `input` for uncached tokens and `cachedTokens` or `cached` for cache hits. Use `totalInputTokens` or `totalInput` for the sum. Each paired difference compares the same cases on both sides. Earlier reports included only uncached tokens in these differences. In the current reports, changing the cache hit rate alone leaves the total difference at zero.
+
+| Comparison                    | Total input difference  | Uncached input difference       |
+| ----------------------------- | ----------------------- | ------------------------------- |
+| Reader, briefs minus overview | `pairedInputTokenDelta` | `pairedUncachedInputTokenDelta` |
+| Passive, direct minus blank   | `directExtraInput`      | `directExtraUncachedInput`      |
+| Arrival, direct minus blank   | `inputDelta`            | `uncachedInputDelta`            |
+
 ## Separate crowded-week benchmark
 
 ```sh
@@ -88,5 +98,7 @@ node --import tsx "$entry" report "$RUN"
 ```
 
 Use distinct fresh private paths outside the repository for the scripted and live journals. The dry run exercises all three arms of one situation. The live limit counts exchanges. Each may spend up to four individually guarded model requests. The 36 exchanges therefore allow at most 144 requests. Inspect first action, necessary clarification or abstention, joint accuracy, visible readings, accepted quotes and retrieval count separately. Annotation calls count as tools. A citation to a page can satisfy a requirement only through an authorized delivered claim. The benchmark uses a structured reply format and a small fictional library. It cannot evaluate the quality of free-form conversation or the writer that would produce such a library.
+
+The `proven` score requires the correct action and a quote covering each required relationship. All the terms for one relationship must occur together in a single passage from an eligible source. Different relationships can use different passages. An unrelated accepted quote, a citation without a matching delivered passage or a failed annotation batch disqualifies the exchange. If an older receipt records a tool failure without identifying its kind, rerating treats that failure as unresolved. This term check can miss paraphrases and cannot establish semantic entailment.
 
 The journal records the first gateway prompt **before** swapping the highlights. Compare `firstDispatchReady` with `observed`. For the control, an intact opening has no maintained overview. The bridge checks the unique calendar block before removing it. Each arm’s `firstDispatch` separates missing overviews, missing or changed highlights, other mismatches and openings still unobserved. If the bridge refuses an opening before model admission, rerun the same live command with the same journal. An earlier miss stays recorded. The `proven` count includes answers obtained after an unbilled restart. Use `firstPassProven` for the stricter measure over all assignments and `firstPassProvenWithinOneRead` for the same measure with at most one retrieval call. A guard refusal before the first opening records no observation. A started model request is never repeated.

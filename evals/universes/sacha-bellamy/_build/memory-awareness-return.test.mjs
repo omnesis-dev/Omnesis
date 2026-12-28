@@ -13,7 +13,12 @@ import {
   trials,
   question,
 } from "../../../brain-life/awareness/return-story.mts";
-import { delivered, opening, score } from "../../../brain-life/awareness/return-score.mts";
+import {
+  delivered,
+  opening,
+  observeOpening,
+  score,
+} from "../../../brain-life/awareness/return-score.mts";
 import { command, journal, report } from "../../../brain-life/awareness/return-run.mts";
 
 const inventory = (rows) => new Map(rows.map((row) => ["physical-" + row.id, row]));
@@ -100,6 +105,39 @@ it("checks the backend packet against physical identity, exact revision, size an
     const rows = afterChange(episodes.find((e) => e.name === name));
     expect(() => opening(system([wire(original)]), inventory(rows))).toThrow();
   }
+});
+
+it("records one content-free opening verdict before any invalid packet can halt the chat", () => {
+  const observed = [];
+  const inspect = (text, expected, roster = book) =>
+    observeOpening(text, roster, expected, (state) => observed.push(state));
+  const shown = system([wire(original)]);
+  expect(inspect(shown, [original.id])).toEqual(packet);
+  expect(inspect("no originals", [])).toEqual(empty);
+  expect(inspect("no originals", [original.id])).toEqual(empty);
+  expect(inspect(shown, [])).toEqual(packet);
+  expect(inspect(shown, [twin.id])).toEqual(packet);
+  expect(inspect(shown, [original.id, twin.id])).toEqual(packet);
+  expect(() => inspect(shown, [], inventory([twin]))).toThrow(/^Invalid returning opening$/);
+  expect(() => inspect(system([{ ...wire(original), content: "stale" }]), [])).toThrow(
+    /^Invalid returning opening$/,
+  );
+  expect(() => inspect(system([wire(original), wire(original)]), [])).toThrow(
+    /^Invalid returning opening$/,
+  );
+  expect(() => inspect(system(["unrecognized"]), [])).toThrow(/^Invalid returning opening$/);
+  expect(observed).toEqual([
+    "ready",
+    "ready",
+    "missing",
+    "unexpected",
+    "mismatch",
+    "mismatch",
+    "invalid",
+    "invalid",
+    "invalid",
+    "invalid",
+  ]);
 });
 
 it("counts terminal annotations only with an exact prior body and the required identity", () => {
@@ -271,11 +309,40 @@ it("requires every rehearsal and consumes a reserved failure even if the worker 
     );
     expect(journal(root, location, "changed").load).toThrow(/candidate/);
     put("guard", "pinned");
-    const entry = { inputBytes: 11, packetDocuments: 0, packetMatch: true };
-    for (const t of trials.slice(0, 2)) put(t.id + "-1", entry);
+    const entry = { opening: 2, inputBytes: 11, packetDocuments: 0, packetMatch: true };
+    put(trials[0].id + "-opening-1", "invalid");
+    expect(report(load().rows).openings).toMatchObject({
+      assigned: 20,
+      observed: 1,
+      firstDispatch: { invalid: 1, unobserved: 19 },
+    });
+    put(trials[0].id + "-opening-2", "ready");
+    put(trials[0].id + "-1", entry);
+    put(trials[1].id + "-opening-1", "missing");
+    put(trials[1].id + "-1", { ...entry, opening: 1, packetMatch: false });
     put(trials[1].id + "-1-usage", { inputTokens: 13, cachedTokens: 2, outputTokens: 3, ms: 4 });
     put(trials[1].id + "-result", { failure: "translation" });
-    const { arms, results } = report(load().rows);
+    const { arms, results, openings } = report(load().rows);
+    expect(openings).toEqual({
+      assigned: 20,
+      observed: 2,
+      restarts: 1,
+      firstPassSuccess: 0,
+      firstDispatch: { invalid: 1, missing: 1, unobserved: 18 },
+    });
+    expect(results[0]).toMatchObject({
+      firstDispatch: "invalid",
+      restarts: 1,
+      packetMatch: true,
+      packetDocuments: 0,
+    });
+    expect(results[1]).toMatchObject({
+      firstDispatch: "missing",
+      restarts: 0,
+      packetMatch: false,
+      packetDocuments: 0,
+    });
+    expect(results[2]).toMatchObject({ firstDispatch: "unobserved", packetMatch: null });
     expect(results.slice(0, 3).map((r) => r.state)).toEqual(["interrupted", "failed", "pending"]);
     expect(arms[0]).toMatchObject({ attempted: 1, completed: 0, unmetered: 1, success: 0 });
     expect(arms[1]).toMatchObject({ attempted: 1, unmetered: 0, input: 15, output: 3, success: 0 });
@@ -284,3 +351,93 @@ it("requires every rehearsal and consumes a reserved failure even if the worker 
     expect(load).toThrow(/seal/);
   });
 });
+
+it("separates recovery from first-pass success and refuses gaps, invalid launches and lost opening seals", async () => {
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "return-openings-")));
+  onTestFinished(() => rmSync(tmp, { force: true, recursive: true }));
+  const root = join(tmp, "run");
+  await exclusive(root, true, async (location) => {
+    const { load, put } = journal(root, location, "source");
+    put(
+      "dry",
+      trials.map((t) => ({
+        id: t.id,
+        packetDocuments: t.warm ? t.episode.expectedPacket.length : 0,
+      })),
+    );
+    const [cold, warm] = trials.map((t) => t.id);
+    put(cold + "-opening-1", "ready");
+    expect(load).toThrow(/Unordered opening/);
+    put("guard", "pinned");
+    put(warm + "-opening-1", "invalid");
+    expect(load).toThrow(/Unordered opening/);
+    const request = { opening: 1, inputBytes: 11, packetDocuments: 0, packetMatch: true };
+    const metering = { inputTokens: 8, cachedTokens: 1, outputTokens: 3, ms: 2 };
+    put(cold + "-1", request);
+    put(cold + "-1-usage", metering);
+    put(cold + "-2", request);
+    put(cold + "-2-usage", metering);
+    put(cold + "-result", {
+      metrics: {
+        ...assess({ steps: [read, cite()] }, empty, [[receipt]]),
+        chatMs: 4,
+        requests: 2,
+        requestBytes: 22,
+        packetMatch: true,
+      },
+    });
+    put(warm + "-opening-2", "missing");
+    put(warm + "-opening-3", "ready");
+    put(warm + "-1", { ...request, opening: 3, packetDocuments: 1 });
+    put(warm + "-1-usage", metering);
+    put(warm + "-result", {
+      metrics: { ...assess(), chatMs: 2, requests: 1, requestBytes: 11, packetMatch: true },
+    });
+    const { arms, results } = report(load().rows);
+    expect(arms[0]).toMatchObject({
+      success: 1,
+      firstPassSuccess: 1,
+      packetMatches: 1,
+      firstPassZeroRetrievalGrounded: 0,
+    });
+    expect(arms[1]).toMatchObject({
+      success: 1,
+      firstPassSuccess: 0,
+      zeroRetrievalGrounded: 1,
+      firstPassZeroRetrievalGrounded: 0,
+    });
+    expect(results[1]).toMatchObject({ firstDispatch: "invalid", restarts: 2, packetMatch: true });
+    put(warm + "-opening-4", "ready");
+    expect(load).toThrow(/Unverified opening/);
+    rmSync(join(root, warm + "-opening-1"));
+    expect(load).toThrow(/seal/);
+  });
+});
+
+it.each(["invalid", "unexpected", "missing", "mismatch"])(
+  "refuses a matching cold reservation after a %s opening",
+  async (state) => {
+    const tmp = realpathSync(mkdtempSync(join(tmpdir(), "return-invalid-")));
+    onTestFinished(() => rmSync(tmp, { force: true, recursive: true }));
+    const root = join(tmp, "run");
+    await exclusive(root, true, async (location) => {
+      const { load, put } = journal(root, location, "source");
+      put(
+        "dry",
+        trials.map((t) => ({
+          id: t.id,
+          packetDocuments: t.warm ? t.episode.expectedPacket.length : 0,
+        })),
+      );
+      put("guard", "pinned");
+      put(trials[0].id + "-opening-1", state);
+      put(trials[0].id + "-1", {
+        opening: 1,
+        inputBytes: 11,
+        packetDocuments: 0,
+        packetMatch: true,
+      });
+      expect(load).toThrow(/Unverified opening/);
+    });
+  },
+);

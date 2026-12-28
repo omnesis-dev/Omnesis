@@ -7,6 +7,20 @@ import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
 
+/** For documents aliased to d. Use the entire tombstone key so a removal
+ * in one stream cannot hide a sibling with the same external id. */
+export const unsuppressedOriginalSql = `NOT EXISTS (SELECT 1 FROM removed_documents
+  WHERE provider_id=d.provider_id AND source_id=d.source_id
+    AND external_id=d.external_id AND stream_id=d.stream_id)`;
+
+/** Legacy readers and partial stores may predate the per-item ledger.
+ * Full schemas always check it, including during writer-side validation. */
+export function originalVisibilityClause(db: Database.Database) {
+  return knowledgeLookup(db, "PRAGMA table_info(removed_documents)").get()
+    ? " AND " + unsuppressedOriginalSql
+    : "";
+}
+
 /**
  * How a cited document stands as knowledge evidence. Generated corpus mirrors
  * are never evidence; deleted documents and pending source removals are
@@ -46,7 +60,7 @@ export function prepareKnowledgeEvidenceRevision(db: Database.Database) {
       ${source ? "d.source_id" : "NULL"} source_id,
       ${metadata ? "json_extract(d.metadata,'$.documentType')" : "NULL"} document_type
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-      WHERE d.id=? AND coalesce(r.deleted,0)=0
+      WHERE d.id=? AND coalesce(r.deleted,0)=0${originalVisibilityClause(db)}
       ${removals ? "AND NOT EXISTS (SELECT 1 FROM removed_sources x WHERE x.id=d.source_id)" : ""}`,
   );
   return (documentId: string) => {
@@ -71,7 +85,7 @@ export function knowledgeEvidenceAvailability(
     : "NULL";
   const document = knowledgeLookup<[string], { source_id: string; document_type: string | null }>(
     db,
-    `SELECT source_id,${typeColumn} AS document_type FROM documents WHERE id=?`,
+    `SELECT source_id,${typeColumn} AS document_type FROM documents d WHERE id=?${originalVisibilityClause(db)}`,
   ).get(documentId);
   if (!document) return "unavailable";
   if (isGenerated(document)) return "generated";

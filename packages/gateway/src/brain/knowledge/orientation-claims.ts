@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import { originalVisibilityClause } from "./storage-source-fence.js";
 import type { QualifiedKnowledgeSupport } from "./qualified-support.js";
 import type Database from "better-sqlite3";
 
@@ -33,8 +34,10 @@ export function orientationSourceBudget(db: Database.Database, check: () => void
     .filter((name) => columns.has(name))
     .map((name) => `coalesce(octet_length(${name}),0)`)
     .join("+");
+  // The overview can reach an original through other pages, bypassing the
+  // brief's direct source shortlist. Check before charging or reading it.
   const lookup = db.prepare<[string], { bytes: number }>(
-    `SELECT ${size} AS bytes FROM documents WHERE id=?`,
+    `SELECT ${size} AS bytes FROM documents d WHERE d.id=?${originalVisibilityClause(db)}`,
   );
   let remaining = MAX_VIEW_BYTES;
   let reads = MAX_VIEW_READS;

@@ -12,6 +12,7 @@ import { createGatewayDocumentPort } from "./ports.js";
 import { originalFence } from "./returning-store.js";
 import { ReturningEvidence } from "./returning-evidence.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
+import type { ToolResult } from "@omnesis/core";
 
 let db: Database.Database;
 const then = "2026-06-26T19:45:00.000Z";
@@ -78,24 +79,13 @@ function fixture() {
     });
   const learn = async (
     list = ids,
-    opts: { deliver?: boolean; valid?: boolean; cancel?: boolean; query?: string } = {},
+    opts: { deliver?: boolean; extra?: ToolResult; cancel?: boolean; query?: string } = {},
   ) => {
     const observer = start(opts.query ?? question)!;
     for (const id of list) {
       const result = (await documents.fetch(id))!;
       if (opts.deliver !== false) citations.record(first, result, true);
-      observer.observe({
-        type: "agent.citation",
-        payload: {
-          ...first,
-          toolCallId: "cite",
-          documentId: id,
-          quote: (result.document as { content: string }).content,
-          ref: result.ref,
-        },
-      });
-    }
-    if (opts.valid === false)
+      const quote = (result.document as { content: string }).content;
       observer.observe({
         type: "agent.tool.result",
         payload: {
@@ -104,8 +94,29 @@ function fixture() {
           durationMs: 1,
           result: {
             kind: "annotate.batch",
-            items: [{ kind: "error", code: "citation_read_required", message: "Unread" }],
+            items: [{ kind: "annotate.recorded", documentId: id, quote, ref: result.ref }],
           },
+        },
+      });
+      observer.observe({
+        type: "agent.citation",
+        payload: {
+          ...first,
+          toolCallId: "cite",
+          documentId: id,
+          quote,
+          ref: result.ref,
+        },
+      });
+    }
+    if (opts.extra)
+      observer.observe({
+        type: "agent.tool.result",
+        payload: {
+          ...first,
+          toolCallId: "other",
+          durationMs: 1,
+          result: opts.extra,
         },
       });
     observer.observe({
@@ -179,11 +190,92 @@ it("accepts paraphrases with shared substance and rejects incidental single term
   expect((await f.prepare("Is the river clay suitable?")).sourcePassages).toBeUndefined();
 });
 
-it.each([{ cancel: true }, { valid: false }, { deliver: false }])(
+it.each([
+  ["12345", "#12345", "12346"],
+  ["#01234", "01234", "1234"],
+  ["AB12", "AB-12", "AB13"],
+  ["Q-7", "Q7", "R7"],
+  ["Q-7-B", "Q7B", "Q-7-C"],
+  ["2nd", "2", "3rd"],
+  ["7", "7.", "8"],
+  ["07/09", "07-09", "09/07"],
+])("requires the same numeric qualifiers for %s", async (label, same, changed) => {
+  const f = fixture();
+  const text = "Order " + label + " pickup is at the loading dock.";
+  const id = insert("order", text);
+  const ask = (value: string) => "Where is pickup for order " + value + "?";
+  await f.learn([id], { query: ask(label) });
+  expect((await f.prepare(ask(same))).sourcePassages?.()?.section).toContain(text);
+  expect((await f.prepare(ask(changed))).sourcePassages).toBeUndefined();
+  expect((await f.prepare(ask(""))).sourcePassages).toBeUndefined();
+});
+
+it("matches a ticket alone only when both questions mark it as a reference", async () => {
+  const f = fixture();
+  const id = insert("ticket", "Order #12345 pickup is at the loading dock.");
+  await f.learn([id], { query: "Order #12345 pickup?" });
+  expect((await f.prepare("Status of #12345?")).sourcePassages?.()?.section).toContain(
+    "loading dock",
+  );
+  expect((await f.prepare("Steps walked 12345?")).sourcePassages).toBeUndefined();
+  expect(f.start("12345")).toBeUndefined();
+});
+
+it("declines overflow in either question before a conflicting qualifier can be clipped", async () => {
+  const f = fixture();
+  const base = "Where is pickup for the clay order?";
+  const id = insert("order", "Clay order pickup is at the loading dock.");
+  const long = [
+    base + " ".repeat(1024) + "AB12",
+    base +
+      " " +
+      Array.from(
+        { length: 35 },
+        (_, i) => "sample" + String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26)),
+      ).join(" "),
+    base + " " + Array.from({ length: 17 }, (_, i) => i + 1).join(" "),
+  ];
+  for (const query of long) expect(f.start(query)).toBeUndefined();
+  await f.learn([id], { query: base });
+  expect((await f.prepare(base)).sourcePassages?.()?.section).toContain("loading dock");
+  for (const query of long) expect((await f.prepare(query)).sourcePassages).toBeUndefined();
+});
+
+it.each([{ cancel: true }, { deliver: false }])(
   "does not learn from incomplete turns %o",
   async (opts) => {
     const f = fixture();
     await f.learn(f.ids, opts);
+    expect((await f.prepare()).sourcePassages).toBeUndefined();
+  },
+);
+
+const refused = { kind: "error", code: "citation_read_required", message: "Unread" } as const;
+const incomplete: ToolResult[] = [
+  refused,
+  { kind: "annotate.batch", items: [refused] },
+  { kind: "search.batch", items: [refused] },
+  { kind: "document.batch", items: [refused] },
+  {
+    kind: "cite_record.recorded",
+    table: "kiln_settings",
+    recordKey: "kiln-1",
+    primaryKeyColumns: [{ name: "kiln", value: "north" }],
+    title: "Firing cycle",
+    keyFields: [{ label: "Cooling", value: "slow" }],
+    semanticTime: then,
+    snapshot: { cooling: "slow" },
+    sourceId: "fixture:art",
+    sourceType: "fixture",
+    tableDisplayName: "Kiln settings",
+    boundDocumentId: null,
+  },
+];
+it.each(incomplete)(
+  "never learns just the document when the turn also has $kind",
+  async (extra) => {
+    const f = fixture();
+    await f.learn([f.ids[0]!], { extra });
     expect((await f.prepare()).sourcePassages).toBeUndefined();
   },
 );
