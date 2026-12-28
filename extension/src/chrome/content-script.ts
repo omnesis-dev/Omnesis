@@ -126,8 +126,8 @@ export function startContentScript(env: ContentScriptEnvironment): void {
   let pageCaptureReason: CaptureContentStatus["reason"];
   /** The policy's sensitive-field rule as the worker last reported it; on by default. */
   let skipPasswordForms = true;
-  /** The content hash of the last capture this page emitted, which a screenshot illustrates. */
-  let lastEmittedHash: string | null = null;
+  /** The last capture this page emitted, which a screenshot illustrates, and the address it was of. */
+  let lastEmitted: { hash: string; url: string } | null = null;
   const contentInstanceId = crypto.randomUUID();
   const handoffBindings = new WeakMap<CaptureEmission, Promise<HandoffBinding | null>>();
   let handoffSequence = 0;
@@ -322,7 +322,7 @@ export function startContentScript(env: ContentScriptEnvironment): void {
       }
     },
     emit: (emission) => {
-      lastEmittedHash = emission.contentHash;
+      lastEmitted = { hash: emission.contentHash, url: location.href };
       return handoff.enqueue(emission);
     },
   });
@@ -389,7 +389,7 @@ export function startContentScript(env: ContentScriptEnvironment): void {
     sendResponse(
       torndown
         ? { ok: false, reason: "navigated" }
-        : checkScreenshot({ document, location, lastEmittedHash }, message),
+        : checkScreenshot({ document, location, lastEmitted }, message),
     );
     return false;
   };
@@ -417,7 +417,7 @@ export function startContentScript(env: ContentScriptEnvironment): void {
     else lifecycle.onBlur();
     // Back in view after a capture: a screenshot this tab missed may be taken
     // now. The worker asks the page again before shooting.
-    if (inView && !wasInView && lastEmittedHash !== null && !torndown && contextAlive()) {
+    if (inView && !wasInView && lastEmitted !== null && !torndown && contextAlive()) {
       void Promise.resolve()
         .then(() => chrome.runtime.sendMessage({ type: SCREENSHOT_IN_VIEW_TYPE }))
         .catch(() => undefined);

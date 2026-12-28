@@ -11,7 +11,11 @@ const REQUEST = { type: "screenshot-check" as const, url: URL_SHOWN, contentHash
 
 function page(
   body: string,
-  options: { focused?: boolean; href?: string; lastEmittedHash?: string | null } = {},
+  options: {
+    focused?: boolean;
+    href?: string;
+    lastEmitted?: { hash: string; url: string } | null;
+  } = {},
 ) {
   const { document } = parseHTML(`<!doctype html><html><body>${body}</body></html>`);
   const focused = options.focused ?? true;
@@ -22,7 +26,8 @@ function page(
   return {
     document: document as unknown as Document,
     location: { href: options.href ?? URL_SHOWN },
-    lastEmittedHash: options.lastEmittedHash === undefined ? HASH : options.lastEmittedHash,
+    lastEmitted:
+      options.lastEmitted === undefined ? { hash: HASH, url: URL_SHOWN } : options.lastEmitted,
   };
 }
 
@@ -57,10 +62,18 @@ describe("checkScreenshot", () => {
   });
 
   it("refuses when the page is on another capture, or emitted none", () => {
-    expect(checkScreenshot(page("<p>x</p>", { lastEmittedHash: "d".repeat(64) }), REQUEST)).toEqual(
-      { ok: false, reason: "other-capture" },
-    );
-    expect(checkScreenshot(page("<p>x</p>", { lastEmittedHash: null }), REQUEST)).toEqual({
+    const other = { hash: "d".repeat(64), url: URL_SHOWN };
+    for (const lastEmitted of [other, null]) {
+      expect(checkScreenshot(page("<p>x</p>", { lastEmitted }), REQUEST)).toEqual({
+        ok: false,
+        reason: "other-capture",
+      });
+    }
+  });
+
+  it("refuses when the last capture was of the address before an in-page navigation", () => {
+    const lastEmitted = { hash: HASH, url: "https://shop.example.com/products" };
+    expect(checkScreenshot(page("<p>x</p>", { lastEmitted }), REQUEST)).toEqual({
       ok: false,
       reason: "other-capture",
     });
