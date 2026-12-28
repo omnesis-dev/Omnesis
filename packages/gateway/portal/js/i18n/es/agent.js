@@ -301,6 +301,7 @@ export const agent = {
   "agent.tasks.save": "Guardar",
   "agent.tasks.loadingHistory": "Cargando historial…",
   "agent.tasks.noHistory": "Aún no hay historial.",
+  "agent.tasks.changeDetails": "Detalles del cambio en {title}",
   "agent.tasks.automaticToday": "Cambios de Omnesis hoy ({count})",
   "agent.tasks.latestChanges": "Se muestran los últimos {shown} de {total} cambios.",
   "agent.tasks.automaticDone": "Omnesis marcó la tarea como completada",

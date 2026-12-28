@@ -10755,7 +10755,9 @@ ${code}
   function checkScreenshot(page2, request) {
     const { document: document2 } = page2;
     if (page2.location.href !== request.url) return { ok: false, reason: "navigated" };
-    if (page2.lastEmittedHash !== request.contentHash) return { ok: false, reason: "other-capture" };
+    if (page2.lastEmitted?.hash !== request.contentHash || page2.lastEmitted.url !== request.url) {
+      return { ok: false, reason: "other-capture" };
+    }
     if (document2.visibilityState !== "visible" || !document2.hasFocus()) {
       return { ok: false, reason: "not-focused" };
     }
@@ -10782,7 +10784,7 @@ ${code}
     let pageCaptureState = "checking";
     let pageCaptureReason;
     let skipPasswordForms = true;
-    let lastEmittedHash = null;
+    let lastEmitted = null;
     const contentInstanceId = crypto.randomUUID();
     const handoffBindings = /* @__PURE__ */ new WeakMap();
     let handoffSequence = 0;
@@ -10948,7 +10950,7 @@ ${code}
         }
       },
       emit: (emission) => {
-        lastEmittedHash = emission.contentHash;
+        lastEmitted = { hash: emission.contentHash, url: location2.href };
         return handoff.enqueue(emission);
       }
     });
@@ -10994,7 +10996,7 @@ ${code}
     const onScreenshotCheck = (message, _sender, sendResponse) => {
       if (!isScreenshotCheckMessage(message)) return false;
       sendResponse(
-        torndown ? { ok: false, reason: "navigated" } : checkScreenshot({ document: document2, location: location2, lastEmittedHash }, message)
+        torndown ? { ok: false, reason: "navigated" } : checkScreenshot({ document: document2, location: location2, lastEmitted }, message)
       );
       return false;
     };
@@ -11008,7 +11010,7 @@ ${code}
       const inView = document2.visibilityState === "visible" && document2.hasFocus();
       if (inView) lifecycle.onFocus();
       else lifecycle.onBlur();
-      if (inView && !wasInView && lastEmittedHash !== null && !torndown && contextAlive()) {
+      if (inView && !wasInView && lastEmitted !== null && !torndown && contextAlive()) {
         void Promise.resolve().then(() => chrome2.runtime.sendMessage({ type: SCREENSHOT_IN_VIEW_TYPE })).catch(() => void 0);
       }
       wasInView = inView;

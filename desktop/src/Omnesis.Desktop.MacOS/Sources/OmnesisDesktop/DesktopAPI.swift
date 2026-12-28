@@ -18,7 +18,7 @@ private struct DesktopAPIRefusal: Decodable {
 /// Chat and its streaming protocol use the shared Apple client unchanged.
 @Observable
 final class DesktopAPI: @unchecked Sendable {
-    // Requests can read the connection away from the main actor. Publish both IDs together.
+    // Requests can read the connection away from the main actor. Publish a refresh as one value.
     private let registration: OSAllocatedUnfairLock<DesktopConnection>
     var connection: DesktopConnection {
         access(keyPath: \.connection)
@@ -26,8 +26,8 @@ final class DesktopAPI: @unchecked Sendable {
     }
 
     @MainActor
-    func completeRegistration(_ next: DesktopConnection) -> Bool {
-        guard next.completesRegistration(of: connection) else { return false }
+    func refresh(_ next: DesktopConnection) -> Bool {
+        guard next.refreshesInPlace(of: connection) else { return false }
         withMutation(keyPath: \.connection) { registration.withLock { $0 = next } }
         return true
     }

@@ -301,6 +301,7 @@ export const agent = {
   "agent.tasks.save": "保存",
   "agent.tasks.loadingHistory": "履歴を読み込み中…",
   "agent.tasks.noHistory": "履歴はまだありません。",
+  "agent.tasks.changeDetails": "{title} の変更の詳細",
   "agent.tasks.automaticToday": "今日の Omnesis による変更（{count} 件）",
   "agent.tasks.latestChanges": "{total} 件のうち最新の {shown} 件を表示しています。",
   "agent.tasks.automaticDone": "Omnesis が完了に変更",

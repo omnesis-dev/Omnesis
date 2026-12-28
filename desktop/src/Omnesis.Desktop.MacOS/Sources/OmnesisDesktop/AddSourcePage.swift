@@ -65,7 +65,7 @@ final class DesktopSourceCatalogSelection: Identifiable {
         }
         guard previous.canOpenLibrary, previous.installationId == next.installationId, previous.mode == next.mode,
               let old = previous.connection, let current = next.connection else { return false }
-        if old == current || current.completesRegistration(of: old) { return true }
+        if old == current || current.refreshesInPlace(of: old) { return true }
         guard let original = Scope(previous) else { return false }
         return Scope(next) == original
     }
