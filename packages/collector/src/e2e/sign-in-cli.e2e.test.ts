@@ -19,6 +19,9 @@ import { startFixtureCollectors, type FixtureCollectors } from "./native-live-co
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..");
 const ADDED = "example-files:maya.files@example.com";
 
+/** The terminal cases run the command under util-linux `script`, which gives it a pseudo-terminal; Windows has no `script` (#2367). */
+const atTerminal = test.runIf(process.platform === "linux");
+
 describe("a sign-in started with the omnesis command", () => {
   let harness: MultiCollectorHarness;
   let collectors: FixtureCollectors;
@@ -175,44 +178,50 @@ describe("a sign-in started with the omnesis command", () => {
     }
   });
 
-  test("while the feature is off, the command listens on nothing and takes a pasted address", async () => {
-    await signInAnywhere(false);
-    try {
-      const { signIn, type, output, exit } = await startAtTerminal(
-        "paste the address of the browser's last page",
+  atTerminal(
+    "while the feature is off, the command listens on nothing and takes a pasted address",
+    async () => {
+      await signInAnywhere(false);
+      try {
+        const { signIn, type, output, exit } = await startAtTerminal(
+          "paste the address of the browser's last page",
+        );
+        const back = await choose(signIn, "approve");
+        expect(back).toMatch(/^http:\/\/localhost:3103\/oauth2callback\?/);
+        await expect(fetch(back)).rejects.toThrow();
+        expect(output()).not.toContain('type "other"');
+        type(`${back}\n`);
+        expect(await exit, output()).toBe(0);
+        expect(await sourceIds()).toContain(ADDED);
+      } finally {
+        await signInAnywhere(true);
+      }
+    },
+  );
+
+  atTerminal(
+    "typed at a terminal, `other` lists the ways and takes the number of one",
+    async () => {
+      const { signIn, type, output, exit } = await startAtTerminal();
+      expect(signIn).toContain("localhost%3A3103");
+      const before = output().length;
+      type("other\n");
+      const listed = () => output().slice(before);
+      await waitForCondition(
+        () => Promise.resolve(listed().includes("Number of the way to use")),
+        10_000,
+        "the list of ways",
       );
-      const back = await choose(signIn, "approve");
-      expect(back).toMatch(/^http:\/\/localhost:3103\/oauth2callback\?/);
-      await expect(fetch(back)).rejects.toThrow();
-      expect(output()).not.toContain('type "other"');
-      type(`${back}\n`);
+      expect(listed()).toMatch(/This computer.*\(using this one\)/u);
+      type(`${/(\d) {2}Omnesis sign-in page/u.exec(listed())![1]}\n`);
+      const page = await printed(listed, exit);
+      const back = new URL(
+        await choose(new URLSearchParams(new URL(page).hash.slice(1)).get("next")!, "approve"),
+      );
+      // Pasted by hand: the address the browser would have stopped on.
+      type(`${back.toString()}\n`);
       expect(await exit, output()).toBe(0);
       expect(await sourceIds()).toContain(ADDED);
-    } finally {
-      await signInAnywhere(true);
-    }
-  });
-
-  test("typed at a terminal, `other` lists the ways and takes the number of one", async () => {
-    const { signIn, type, output, exit } = await startAtTerminal();
-    expect(signIn).toContain("localhost%3A3103");
-    const before = output().length;
-    type("other\n");
-    const listed = () => output().slice(before);
-    await waitForCondition(
-      () => Promise.resolve(listed().includes("Number of the way to use")),
-      10_000,
-      "the list of ways",
-    );
-    expect(listed()).toMatch(/This computer.*\(using this one\)/u);
-    type(`${/(\d) {2}Omnesis sign-in page/u.exec(listed())![1]}\n`);
-    const page = await printed(listed, exit);
-    const back = new URL(
-      await choose(new URLSearchParams(new URL(page).hash.slice(1)).get("next")!, "approve"),
-    );
-    // Pasted by hand: the address the browser would have stopped on.
-    type(`${back.toString()}\n`);
-    expect(await exit, output()).toBe(0);
-    expect(await sourceIds()).toContain(ADDED);
-  });
+    },
+  );
 });
