@@ -9,29 +9,30 @@ using Windows.System;
 namespace Omnesis.Desktop.WinUI.Views;
 
 /// <summary>
-/// A text field. On a page of settings it is a row with the field at its end; in a form, such as a
-/// dialog, the label stands above a field as wide as the form.
+/// A text field under its label. In a group it is a row of the card the group makes; a field for several
+/// lines on a card takes the card for its frame.
 /// </summary>
 internal sealed class TextRowView : WinView<TextRowProps>
 {
-    private const double FieldWidth = 360;
+    /// <summary>Enough for a number, a date or a time.</summary>
+    private const double ShortWidth = 240;
     private readonly TextRowEvents events;
     private readonly ContentControl holder = Look.NewHolder();
-    private readonly RowCard card;
-    private readonly TextBlock label = Look.NewText("BodyTextBlockStyle");
+    private readonly TextBlock label = Look.NewText("BodyStrongTextBlockStyle");
     private readonly TextBlock note = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
     private readonly BusyMark busy = new();
     private readonly Grid line = new();
-    private readonly StackPanel form = new() { Spacing = 4 };
+    private readonly StackPanel form = new() { Spacing = 6 };
+    private Border? surface;
+    private CardView? writing;
     private readonly PanelSlot trailing = PanelSlot.Line(8);
     private TextField? field;
     private TextRowProps? shown;
     private readonly TypedText typed = new();
 
-    public TextRowView(TextRowEvents events, Kit kit)
+    public TextRowView(TextRowEvents events)
     {
         this.events = events;
-        card = new RowCard(kit.Assets);
         line.ColumnDefinitions.Add(new ColumnDefinition());
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -40,12 +41,22 @@ internal sealed class TextRowView : WinView<TextRowProps>
         busy.Element.Margin = trailing.Panel.Margin = new Thickness(8, 0, 0, 0);
         line.Children.Add(busy.Element);
         line.Children.Add(trailing.Panel);
+        form.Children.Add(label);
+        form.Children.Add(line);
+        form.Children.Add(note);
         holder.Content = form;
     }
 
     public override FrameworkElement Element => holder;
 
-    public override bool IsRow => ReferenceEquals(holder.Content, card);
+    public override bool IsRow => surface is not null;
+
+    public override bool Joins => surface is not null;
+
+    public override void Join(bool first, bool last)
+    {
+        if (surface is not null) surface.CornerRadius = Corners.Of(first, last);
+    }
 
     public override bool Grows => true;
 
@@ -60,9 +71,6 @@ internal sealed class TextRowView : WinView<TextRowProps>
         label.Text = props.Label;
         note.Type("CaptionTextBlockStyle", props.Error is null ? TextTone.Secondary : TextTone.Danger);
         note.Show(props.Error ?? props.Help);
-        // Beside the field, the row says what the field is for; below it, what is wrong.
-        if (IsRow) note.Show(props.Error);
-        card.Show(props.Label, props.Help, null);
         holder.IsEnabled = props.Disabled != true;
         busy.Show(props.Busy == true);
         if (changes.Has(nameof(TextRowProps.Focus)) && props.Focus == true) field.Input.FocusWhenShown();
@@ -70,34 +78,23 @@ internal sealed class TextRowView : WinView<TextRowProps>
 
     protected override void Placed()
     {
-        bool row = Ancestor<DialogView>() is null && (Parent is GroupView || Parent is ExpanderView) && shown?.Input != TextInput.Multiline;
-        form.Children.Clear();
-        if (!row)
+        bool several = shown?.Input == TextInput.Multiline;
+        bool dialog = Ancestor<DialogView>() is not null;
+        writing = dialog ? null : Ancestor<CardView>();
+        if (several && writing is not null && field is ParagraphField paragraph)
         {
-            form.Children.Add(label);
-            form.Children.Add(line);
-            form.Children.Add(note);
-            if (shown?.Input == TextInput.Multiline) trailing.Panel.VerticalAlignment = VerticalAlignment.Top;
-            if (Parent is not GroupView) return;
-            // Too tall for the end of a row, so it takes the row's card for itself.
-            Border surface = new() { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Padding = new Thickness(16, 12, 16, 16) };
-            surface.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
-            holder.Content = null;
-            surface.Child = form;
-            holder.Content = surface;
-            return;
+            paragraph.TakeSurfaceOf(writing);
+            label.Show(string.IsNullOrEmpty(shown?.Placeholder));
         }
 
-        card.Stand(nested: Parent is ExpanderView);
-        line.Width = FieldWidth;
-        form.Children.Add(line);
-        form.Children.Add(note);
-        note.MaxWidth = FieldWidth;
-        note.HorizontalAlignment = HorizontalAlignment.Left;
-        holder.Content = card;
-        card.Content = form;
-        card.Pressed = () => field?.Input.Focus(FocusState.Pointer);
-        if (shown is not null) note.Show(shown.Error);
+        if (several) trailing.Panel.VerticalAlignment = VerticalAlignment.Top;
+        // A whole text has a frame of its own, which a card would only repeat.
+        if (Parent is not GroupView || dialog || writing is not null || shown?.Document == true) return;
+        surface = new Border { CornerRadius = Corners.Of(), BorderThickness = new Thickness(1), Padding = new Thickness(16, 12, 16, 16) };
+        surface.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+        holder.Content = null;
+        surface.Child = form;
+        holder.Content = surface;
     }
 
     protected override ISlot Slot(string slot) => slot == Slots.Trailing ? trailing : base.Slot(slot);
@@ -113,6 +110,12 @@ internal sealed class TextRowView : WinView<TextRowProps>
             TextInput.Multiline => new ParagraphField(whole: props.Document == true),
         };
         line.Children.Insert(0, field.Element);
+        if (input is TextInput.Number or TextInput.Date or TextInput.Time)
+        {
+            line.MaxWidth = ShortWidth;
+            line.HorizontalAlignment = HorizontalAlignment.Left;
+        }
+
         field.Changed += TakeText;
         field.Input.LostFocus += (_, _) => events.Blur();
         // A field for several lines takes every Enter for itself before it reports the key, so its shortcut is read ahead of it.
@@ -273,5 +276,18 @@ internal sealed class ParagraphField : LineField
         Box.MaxHeight = whole ? 560 : 260;
         if (whole) Box.FontFamily = Look.Resource<FontFamily>("OmnesisMonospace");
         ScrollViewer.SetVerticalScrollBarVisibility(Box, ScrollBarVisibility.Auto);
+    }
+
+    /// <summary>The card is the frame of the field, also while the keyboard is in it.</summary>
+    public void TakeSurfaceOf(CardView card)
+    {
+        SolidColorBrush clear = new(Microsoft.UI.Colors.Transparent);
+        foreach (string state in new[] { "", "PointerOver", "Focused", "Disabled" }) Box.Resources[$"TextControlBackground{state}"] = clear;
+        Box.Resources["TextControlBorderThemeThicknessFocused"] = new Thickness(0);
+        Box.Resources["TextControlBorderThemeThickness"] = new Thickness(0);
+        Box.BorderThickness = new Thickness(0);
+        Box.Padding = new Thickness(0, 2, 0, 2);
+        Box.GotFocus += (_, _) => card.Writing(true);
+        Box.LostFocus += (_, _) => card.Writing(false);
     }
 }

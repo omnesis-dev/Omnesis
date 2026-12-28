@@ -51,7 +51,7 @@ public interface INodeViewFactory
     INodeView<DialogProps> Dialog(DialogEvents events);
     /// <summary>A question that must be answered before going on.</summary>
     INodeView<AlertProps> Alert(AlertEvents events);
-    /// <summary>Related rows under one heading.</summary>
+    /// <summary>Related rows under one heading. The description stands below them.</summary>
     INodeView<GroupProps> Group();
     /// <summary>Children one after another.</summary>
     INodeView<StackProps> Stack();
@@ -115,6 +115,8 @@ public interface INodeViewFactory
     INodeView<CodeProps> Code(CodeEvents events);
     /// <summary>A QR code, drawn dark on light in either theme.</summary>
     INodeView<QrProps> Qr();
+    /// <summary>Short facts about one thing: a name and a value on each line, without the weight of rows. It stands inside a card.</summary>
+    INodeView<FactsProps> Facts();
     /// <summary>Records with several comparable values.</summary>
     INodeView<TableProps> Table(TableEvents events);
     /// <summary>Events in order. Children are timelineItem nodes.</summary>
@@ -233,6 +235,8 @@ public static class NodeBindings
             events, factory.Code(new CodeEvents(events)), ProtocolJson.Default.CodeProps, null),
         "qr" => new NodeBinding<QrProps>(
             events, factory.Qr(), ProtocolJson.Default.QrProps, null),
+        "facts" => new NodeBinding<FactsProps>(
+            events, factory.Facts(), ProtocolJson.Default.FactsProps, null),
         "table" => new NodeBinding<TableProps>(
             events, factory.Table(new TableEvents(events)), ProtocolJson.Default.TableProps, null),
         "timeline" => new NodeBinding<TimelineProps>(
@@ -424,7 +428,7 @@ public sealed class AlertEvents(NodeEvents events)
         events.Raise("choose", JsonSerializer.SerializeToNode(value, ProtocolJson.Default.String));
 }
 
-/// <summary>Related rows under one heading.</summary>
+/// <summary>Related rows under one heading. The description stands below them.</summary>
 public sealed record GroupProps
 {
     public string? Title { get; init; }
@@ -516,6 +520,7 @@ public sealed record TabsProps
 {
     public required IReadOnlyList<TabItem> Items { get; init; }
     public required string Selected { get; init; }
+    /// <summary>Places are the parts of a whole area, such as the settings: a large icon over each title, and a line below them all.</summary>
     public TabStyle? Style { get; init; }
 }
 
@@ -653,6 +658,8 @@ public sealed record RadioGroupProps
     public required string Label { get; init; }
     public string? Value { get; init; }
     public required IReadOnlyList<Option> Options { get; init; }
+    /// <summary>Cards stand side by side where there is room, each with a large icon, for a choice that decides what comes next. Plain has no surface, for short choices inside something else.</summary>
+    public RadioStyle? Style { get; init; }
     public bool? Disabled { get; init; }
 }
 
@@ -834,6 +841,8 @@ public sealed record SearchFieldProps
     public required string Placeholder { get; init; }
     public bool? Busy { get; init; }
     public bool? Focus { get; init; }
+    /// <summary>No wider than a name or two, so that a command fits beside it.</summary>
+    public bool? Compact { get; init; }
 }
 
 public sealed class SearchFieldEvents(NodeEvents events)
@@ -923,6 +932,8 @@ public sealed record CodeProps
     public required string Text { get; init; }
     public string? Label { get; init; }
     public bool? Copyable { get; init; }
+    /// <summary>Words for the copy button, where copying is the step to take. Otherwise it is a small sign.</summary>
+    public string? CopyTitle { get; init; }
     public bool? Wrap { get; init; }
     /// <summary>The owner reads it next to another screen: large monospaced characters with wide spacing, in the middle of the width. A copy button only when copyable is true.</summary>
     public bool? Compare { get; init; }
@@ -940,6 +951,12 @@ public sealed record QrProps
     /// <summary>One string of 0 and 1 for each line.</summary>
     public required IReadOnlyList<string> Modules { get; init; }
     public required string Description { get; init; }
+}
+
+/// <summary>Short facts about one thing: a name and a value on each line, without the weight of rows. It stands inside a card.</summary>
+public sealed record FactsProps
+{
+    public required IReadOnlyList<Fact> Items { get; init; }
 }
 
 /// <summary>Records with several comparable values.</summary>

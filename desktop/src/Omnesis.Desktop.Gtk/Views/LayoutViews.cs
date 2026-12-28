@@ -20,6 +20,7 @@ internal sealed class GroupView : GtkView<GroupProps>
     private readonly BoxSlot actions = new(Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap));
     private readonly Gtk.Box suffix = Gtk.Box.New(Gtk.Orientation.Horizontal, ActionGap);
     private readonly Gtk.Box lowerActions = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
+    private readonly Gtk.Label note = Gtk.Label.New(null);
 
     public GroupView(Kit kit)
     {
@@ -30,6 +31,12 @@ internal sealed class GroupView : GtkView<GroupProps>
         suffix.Append(busy.Widget);
         suffix.Append(actions.Box);
         group.Add(children.Box);
+        note.SetXalign(0);
+        note.SetWrap(true);
+        note.SetWrapMode(Pango.WrapMode.WordChar);
+        note.AddCssClass("dim-label");
+        note.AddCssClass("omn-group-note");
+        group.Add(note);
         actions.Changed += ShowHeader;
         kit.ShapeChanged += ShowHeader;
         AtEnd(() => kit.ShapeChanged -= ShowHeader);
@@ -41,7 +48,8 @@ internal sealed class GroupView : GtkView<GroupProps>
     {
         group.SetTitle(Markup.Escape(props.Title ?? ""));
         children.ListName = props.Title;
-        group.SetDescription(props.Description is null ? null : Markup.Escape(props.Description));
+        note.SetVisible(!string.IsNullOrEmpty(props.Description));
+        note.SetText(props.Description ?? "");
         busy.Show(props.Busy == true);
         ShowHeader();
     }
@@ -55,7 +63,7 @@ internal sealed class GroupView : GtkView<GroupProps>
         if (wanted != (suffix.GetParent() is not null)) group.SetHeaderSuffix(wanted ? suffix : null);
     }
 
-    /// <summary>Moves commands that would be cut beside the title of a narrow window below the description.</summary>
+    /// <summary>Moves commands that would be cut beside the title of a narrow window below it.</summary>
     private void PlaceActions(bool lower)
     {
         lowerActions.SetVisible(lower);
@@ -401,6 +409,7 @@ internal sealed class TileView : GtkView<TileProps>
     private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly StatusMark sign = new(showsLabel: false);
     private readonly Gtk.Image chosen = ThemeIcons.Image("object-select-symbolic");
+    private readonly Gtk.Image done = ThemeIcons.Image("omnesis-check-circle-symbolic");
     private readonly Gtk.Label detail = Gtk.Label.New(null);
     private readonly Gtk.Box marks = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly StatusMark status = new();
@@ -413,7 +422,8 @@ internal sealed class TileView : GtkView<TileProps>
     public TileView(TileEvents events, Kit kit)
     {
         this.events = events;
-        icon = new IconImage(kit.Assets, kit.Appearance, 24, 36, alwaysBadge: true);
+        icon = new IconImage(kit.Assets, kit.Appearance, 22, 32);
+        icon.Widget.AddCssClass("omn-tile-icon");
         AtEnd(icon.Dispose);
         content.AddCssClass("omn-tile");
         surface = new Surface(content, events.Activate);
@@ -426,11 +436,16 @@ internal sealed class TileView : GtkView<TileProps>
         overlay.SetChild(surface.Widget);
         overlay.AddOverlay(more.Widget);
         chosen.AddCssClass("omn-chosen-sign");
-        chosen.AddCssClass("omn-tile-chosen");
-        chosen.SetHalign(Gtk.Align.End);
-        chosen.SetValign(Gtk.Align.Start);
-        chosen.SetCanTarget(false);
-        overlay.AddOverlay(chosen);
+        done.AddCssClass("success");
+        done.SetAccessibleLabel(Symbols.Describe(StatusKind.Ready));
+        foreach (Gtk.Image corner in new[] { chosen, done })
+        {
+            corner.AddCssClass("omn-tile-chosen");
+            corner.SetHalign(Gtk.Align.End);
+            corner.SetValign(Gtk.Align.Start);
+            corner.SetCanTarget(false);
+            overlay.AddOverlay(corner);
+        }
 
         title.AddCssClass("heading");
         detail.AddCssClass("caption");
@@ -479,7 +494,11 @@ internal sealed class TileView : GtkView<TileProps>
         detail.SetText(props.Detail ?? "");
         // A state without words is a sign beside the title; one with words has a line of its own.
         Status? worded = props.Status?.Label is null ? null : props.Status;
-        sign.Show(worded is null ? props.Status : null);
+        // What is done is outlined and ticked in its corner, where the menu of another tile would be.
+        bool ticked = worded is null && props.Status?.Kind == StatusKind.Ready && props.Menu is null && props.Selected != true;
+        done.SetVisible(ticked);
+        surface.Widget.SetClass("omn-done", ticked);
+        sign.Show(worded is null && !ticked ? props.Status : null);
         status.Show(worded);
         badge.Show(props.Badge);
         busy.Show(props.Busy == true);
@@ -594,14 +613,15 @@ internal sealed class TabsView : GtkView<TabsProps>
     private void Build(IReadOnlyList<TabItem> items, TabStyle wanted)
     {
         DropTabs();
+        bool places = wanted == TabStyle.Places;
         Gtk.Box row = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
         row.SetHalign(wanted == TabStyle.Segments ? Gtk.Align.Start : Gtk.Align.Fill);
         if (wanted == TabStyle.Segments) row.AddCssClass("linked");
         else new WrapLayout(4, 4).Attach(row);
         foreach (TabItem item in items)
         {
-            Tab tab = new(item.Id, new IconImage(kit.Assets, kit.Appearance, 16, 18));
-            Gtk.Box content = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+            Tab tab = new(item.Id, new IconImage(kit.Assets, kit.Appearance, places ? 22 : 16, places ? 24 : 18));
+            Gtk.Box content = Gtk.Box.New(places ? Gtk.Orientation.Vertical : Gtk.Orientation.Horizontal, places ? 4 : 6);
             content.SetHalign(Gtk.Align.Center);
             content.Append(tab.Icon.Widget);
             content.Append(tab.Title);
@@ -610,7 +630,8 @@ internal sealed class TabsView : GtkView<TabsProps>
             tab.Count.AddCssClass("omn-count");
             tab.Count.SetValign(Gtk.Align.Center);
             tab.Button.SetChild(content);
-            if (wanted == TabStyle.Tabs) tab.Button.AddCssClass("flat");
+            if (wanted != TabStyle.Segments) tab.Button.AddCssClass("flat");
+            if (places) tab.Button.AddCssClass("omn-place-tab");
             tab.Button.AddCssClass("omn-tab");
             if (tabs.Count > 0) tab.Button.SetGroup(tabs[0].Button);
             tab.Button.OnToggled += (_, _) =>
@@ -621,7 +642,16 @@ internal sealed class TabsView : GtkView<TabsProps>
             tabs.Add(tab);
         }
 
-        bin.SetChild(row);
+        if (!places)
+        {
+            bin.SetChild(row);
+            return;
+        }
+
+        Gtk.Box lines = Gtk.Box.New(Gtk.Orientation.Vertical, 8);
+        lines.Append(row);
+        lines.Append(Gtk.Separator.New(Gtk.Orientation.Horizontal));
+        bin.SetChild(lines);
     }
 
     private void DropTabs()

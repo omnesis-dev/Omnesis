@@ -7,12 +7,15 @@ using Windows.Foundation;
 namespace Omnesis.Desktop.WinUI.Controls;
 
 /// <summary>
-/// Children one after another. In a column, rows of a list stand close together, and a child that
-/// fills its page takes what is left of the height. In a line, the widest texts give way first.
+/// Children one after another. In a column, the rows of a list make one card, and a child that fills
+/// its page takes what is left of the height. In a line, the widest texts give way first.
 /// </summary>
 internal sealed partial class StackingPanel : Panel
 {
-    /// <summary>Between two rows of one list, as in the settings of the system.</summary>
+    /// <summary>Two rows of one card share the line between them.</summary>
+    private const double SharedLine = -1;
+
+    /// <summary>Between two rows that have surfaces of their own.</summary>
     private const double RowGap = 4;
 
     public bool Horizontal { get; set; }
@@ -59,7 +62,20 @@ internal sealed partial class StackingPanel : Panel
     private bool Fills(UIElement child) => WinView.Of(child)?.FillsPage == true || (LastFills && child == Children[^1]);
 
     private double GapBetween(UIElement before, UIElement after) =>
-        WinView.Of(before)?.IsRow == true && WinView.Of(after)?.IsRow == true ? Math.Min(RowGap, Gap) : Gap;
+        Join(before, after) ? SharedLine : WinView.Of(before)?.IsRow == true && WinView.Of(after)?.IsRow == true ? Math.Min(RowGap, Gap) : Gap;
+
+    private static bool Join(UIElement? before, UIElement? after) =>
+        before is not null && after is not null && WinView.Of(before)?.Joins == true && WinView.Of(after)?.Joins == true;
+
+    /// <summary>Rounds the first and the last row of every card.</summary>
+    private static void ShapeCards(UIElement[] shown)
+    {
+        for (int index = 0; index < shown.Length; index++)
+        {
+            if (WinView.Of(shown[index]) is not { Joins: true } row) continue;
+            row.Join(!Join(shown.ElementAtOrDefault(index - 1), shown[index]), !Join(shown[index], shown.ElementAtOrDefault(index + 1)));
+        }
+    }
 
     private double Gaps(UIElement[] shown)
     {
@@ -71,6 +87,7 @@ internal sealed partial class StackingPanel : Panel
     private Size MeasureColumn(Size available)
     {
         UIElement[] shown = [.. Shown()];
+        ShapeCards(shown);
         double height = Gaps(shown);
         double width = 0;
         UIElement[] filling = double.IsInfinity(available.Height) ? [] : [.. shown.Where(Fills)];
@@ -162,8 +179,8 @@ internal sealed partial class StackingPanel : Panel
         double x = growing > 0 ? 0 : Offset(left);
         foreach (UIElement child in line)
         {
-            // The room that is left lies before the last child, which starts a line of its own like any other.
-            if (Justify == Alignment.Fill && growing == 0 && line.Length > 1 && child == line[^1] && child == Shown().Last()) x += left;
+            // The room that is left lies before the last child, also when it needs a line of its own.
+            if (Justify == Alignment.Fill && growing == 0 && child == line[^1] && child == Shown().Last() && child != Shown().First()) x += left;
             double share = child.DesiredSize.Width + (growing > 0 && Grows(child) ? left / growing : 0);
             Place(child, x, y, share, height);
             x += share + Gap;
@@ -250,8 +267,6 @@ internal sealed partial class TilePanel : Panel
     {
         int fitting = Math.Max(1, (int)((width + Gap) / (MinimumTileWidth + Gap)));
         columns = Math.Min(fitting, MaximumColumns);
-        // Few tiles share the width instead of leaving a hole at the end of the only line.
-        if (Children.Count > 1) columns = Math.Min(columns, Children.Count);
         return Math.Max(0, (width - (Gap * (columns - 1))) / columns);
     }
 

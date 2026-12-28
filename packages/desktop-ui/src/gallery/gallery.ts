@@ -386,6 +386,7 @@ export class Gallery {
         }),
       ),
       ui.radioGroup({
+        style: "cards",
         name: "gallery-radio",
         label: "What to share",
         value: this.#value("radio", "a"),
@@ -469,6 +470,7 @@ export class Gallery {
         }),
       ),
       ui.searchField({
+        compact: true,
         name: "gallery-search",
         value: this.#value("search", ""),
         placeholder: "Search your library",
@@ -525,6 +527,15 @@ export class Gallery {
         style: "tabs",
         onSelect: this.#edit("tabs"),
       }),
+      ui.tabs({
+        items: [
+          { id: "general", title: "General", icon: { symbol: "settings" } },
+          { id: "storage", title: "Storage", icon: { symbol: "storage" } },
+        ],
+        selected: this.#value("places", "general"),
+        style: "places",
+        onSelect: this.#edit("places"),
+      }),
     ];
   }
 
@@ -574,7 +585,15 @@ export class Gallery {
         wrap: true,
         onCopy: this.#log("copy"),
       }),
-      ui.code({ text: "0417 92", compare: true }),
+      ui.code({ text: "0417 92", compare: true, copyTitle: "Copy Code" }),
+      ui.card({}, [
+        ui.facts({
+          items: [
+            { label: "Runs on", value: "Studio desktop", status: "ready" },
+            { label: "Last seen", value: "5 minutes ago" },
+          ],
+        }),
+      ]),
       ui.qr({
         description: "A code to scan",
         modules: Array.from({ length: 21 }, (_, y) =>

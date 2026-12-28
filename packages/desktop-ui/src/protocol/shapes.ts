@@ -43,6 +43,7 @@ export const symbolName = oneOf(
   "cloud",
   "code",
   "collection",
+  "compose",
   "computer",
   "connection",
   "copy",
@@ -64,8 +65,10 @@ export const symbolName = oneOf(
   "home",
   "hourglass",
   "image",
+  "inbox",
   "info",
   "key",
+  "laptop",
   "library",
   "link",
   "location",
@@ -81,6 +84,7 @@ export const symbolName = oneOf(
   "note",
   "notification",
   "off",
+  "offline",
   "pause",
   "people",
   "performance",
@@ -270,6 +274,13 @@ export const step = shape("Step", {
   progress: optional(number, "From 0 to 1."),
 });
 export type Step = ShapeOf<(typeof step)["fields"]>;
+
+export const fact = shape("Fact", {
+  label: required(string),
+  value: required(string),
+  status: optional(statusKind, "Draw the sign of this state before the value."),
+});
+export type Fact = ShapeOf<(typeof fact)["fields"]>;
 
 export const alignment = oneOf("Alignment", "start", "center", "end", "fill");
 export const column = shape("Column", {

@@ -181,6 +181,8 @@ internal sealed class PageView : GtkView<PageProps>
         footer = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 6));
         footer.Box.AddCssClass("omn-page-footer");
         footerClamp.SetChild(footer.Box);
+        // Buttons close the page and stand apart from it; what is written below a page belongs to it.
+        footer.Changed += () => footerClamp.SetClass("omn-footer-line", footer.Children.Any(child => child is StackView or ButtonView));
         footerPlace = stage;
         corner = new BoxSlot(Gtk.Box.New(Gtk.Orientation.Vertical, 0)) { Placing = child => (child as StatusCardView)?.Float() };
         corner.Box.SetHalign(Gtk.Align.End);

@@ -11,14 +11,16 @@ internal sealed class CopyButton
 {
     private static readonly TimeSpan ConfirmationTime = TimeSpan.FromSeconds(1.5);
     private readonly FontIcon icon = Symbols.NewIcon(SymbolName.Copy, 14);
+    private readonly TextBlock title = new() { VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
 
     public CopyButton(Action copy)
     {
         Action? forget = null;
-        Element = new Button { Content = icon, Width = 32, Height = 32, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top };
-        Element.Wear("SubtleButtonStyle");
-        AutomationProperties.SetName(Element, "Copy");
-        ToolTipService.SetToolTip(Element, "Copy");
+        StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+        content.Children.Add(icon);
+        content.Children.Add(title);
+        Element = new Button { Content = content, MinWidth = 32, Height = 32, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Top };
+        Name(null);
         Element.Click += (_, _) =>
         {
             copy();
@@ -29,6 +31,17 @@ internal sealed class CopyButton
     }
 
     public Button Element { get; }
+
+    /// <param name="words">Words for the button, which then stands out. Nothing leaves a small sign.</param>
+    public void Name(string? words)
+    {
+        title.Show(words);
+        Element.Wear(words is null ? "SubtleButtonStyle" : "DefaultButtonStyle");
+        Element.Padding = new Thickness(words is null ? 0 : 12, 0, words is null ? 0 : 12, 0);
+        Element.VerticalAlignment = words is null ? VerticalAlignment.Top : VerticalAlignment.Center;
+        AutomationProperties.SetName(Element, words ?? "Copy");
+        ToolTipService.SetToolTip(Element, words is null ? "Copy" : null);
+    }
 }
 
 /// <summary>Exact text on a surface of its own, with a button to copy it.</summary>
@@ -58,14 +71,18 @@ internal sealed class CodeCard
         Element.Wear(null, ("Background", "CardBackgroundFillColorSecondaryBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
     }
 
-    public Border Element { get; } = new() { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1), Padding = new Thickness(12, 4, 4, 4) };
+    public Border Element { get; } = new() { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(12, 4, 4, 4) };
 
     public CopyButton Copy { get; }
 
     /// <summary>Draws the text large and spaced, to be read next to another screen.</summary>
     public void Compare(bool compares)
     {
-        text.FontSize = compares ? 24 : 13;
+        text.FontSize = compares ? 40 : 13;
+        text.FontWeight = compares ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
+        Element.CornerRadius = compares ? Corners.Of() : new CornerRadius(8);
+        Element.Padding = compares ? new Thickness(16) : new Thickness(12, 4, 4, 4);
+        Element.Wear(null, ("Background", compares ? "CardBackgroundFillColorDefaultBrush" : "CardBackgroundFillColorSecondaryBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
         text.CharacterSpacing = compares ? 120 : 0;
         text.TextAlignment = compares ? TextAlignment.Center : TextAlignment.Left;
     }

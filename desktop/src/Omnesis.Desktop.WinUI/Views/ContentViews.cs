@@ -344,6 +344,7 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
 
 internal sealed class SearchFieldView : WinView<SearchFieldProps>
 {
+    private const double CompactWidth = 420;
     private readonly StackingPanel panel = new() { Horizontal = true, Gap = 8 };
     private readonly AutoSuggestBox box = new() { QueryIcon = Symbols.NewIcon(SymbolName.Search, 12), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly BusyMark busy = new();
@@ -395,6 +396,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         box.PlaceholderText = props.Placeholder;
         AutomationProperties.SetName(box, props.Placeholder);
         busy.Show(props.Busy == true);
+        panel.MaxWidth = props.Compact == true ? CompactWidth : double.PositiveInfinity;
         if (changes.Has(nameof(SearchFieldProps.Focus)) && props.Focus == true) box.FocusWhenShown();
     }
 
@@ -564,7 +566,7 @@ internal sealed class LandingView : WinView<LandingProps>
     private const int Width = 640;
     private readonly ScrollViewer scroller = new() { HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly Grid grid = new() { Padding = PageView.SideMargin };
-    private readonly TextBlock title = Look.NewText("TitleTextBlockStyle");
+    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle");
     private readonly TextBlock message = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
 
     // The composer takes the width; a button does not.
@@ -578,13 +580,13 @@ internal sealed class LandingView : WinView<LandingProps>
     };
 
     private readonly PanelSlot caption = PanelSlot.Line(8);
-    private readonly Viewbox mark = Look.NewMark(112);
-    private readonly Viewbox quietMark = Look.NewMark(76, "TextFillColorPrimaryBrush");
+    private readonly Viewbox mark = Look.NewMark(128);
+    private readonly Viewbox quietMark = Look.NewMark(72, "TextFillColorPrimaryBrush");
 
     public LandingView()
     {
         // The drawing keeps an eighth of its side free all around, which would indent it from the title.
-        mark.Margin = new Thickness(-14, -14, -14, 0);
+        mark.Margin = new Thickness(-14, -14, -14, 8);
         quietMark.Margin = new Thickness(-9, -9, -9, 0);
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
         AutomationProperties.SetAccessibilityView(quietMark, AccessibilityView.Raw);
@@ -615,6 +617,8 @@ internal sealed class LandingView : WinView<LandingProps>
         quietMark.Visibility = props.Quiet == true ? Visibility.Visible : Visibility.Collapsed;
         mark.HorizontalAlignment = quietMark.HorizontalAlignment = caption.Panel.HorizontalAlignment = starts ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         title.Text = props.Title;
+        // Under the large mark the title is the second thing to see; on a page of setup it is the first.
+        title.FontSize = props.Quiet == true ? 24 : 21;
         message.Show(props.Message);
     }
 
@@ -719,6 +723,7 @@ internal sealed class CodeView : WinView<CodeProps>
         title.Show(props.Label);
         card.Show(props.Text, name: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
         card.Compare(props.Compare == true);
+        card.Copy.Name(props.CopyTitle);
     }
 
 #if AUTOMATION

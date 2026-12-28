@@ -16,7 +16,7 @@ internal sealed class TableView : WinView<TableProps>
     private static readonly Thickness RowPadding = new(16, 0, 8, 0);
     private readonly TableEvents events;
     private readonly Kit kit;
-    private readonly Border frame = new() { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
+    private readonly Border frame = new() { CornerRadius = Corners.Of(), BorderThickness = new Thickness(1) };
     private readonly TableColumns columns = new();
     private readonly TableRowPanel header;
     private readonly StackPanel list = new();
@@ -534,7 +534,7 @@ internal sealed class TimelineItemView : WinView<TimelineItemProps>
         StackPanel inside = new();
         inside.Children.Add(line);
         inside.Children.Add(frame);
-        Border card = new() { Child = inside, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 10) };
+        Border card = new() { Child = inside, CornerRadius = Corners.Of(), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 10) };
         card.Wear(null, ("Background", "CardBackgroundFillColorDefaultBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
 
         // The point lies beside the first line of the card.

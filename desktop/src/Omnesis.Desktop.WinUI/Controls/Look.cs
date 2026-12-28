@@ -65,6 +65,17 @@ internal static class Look
         TextTone.Danger => "SystemFillColorCriticalBackgroundBrush",
     };
 
+    /// <summary>The colour of words on the surface of a tone: a little darker than its sign, to be readable there.</summary>
+    public static string WordsOf(TextTone tone) => tone switch
+    {
+        TextTone.Normal => "TextFillColorPrimaryBrush",
+        TextTone.Secondary or TextTone.Tertiary => "TextFillColorSecondaryBrush",
+        TextTone.Accent => "OmnesisAccentWordsBrush",
+        TextTone.Success => "OmnesisSuccessWordsBrush",
+        TextTone.Warning => "OmnesisWarningWordsBrush",
+        TextTone.Danger => "OmnesisDangerWordsBrush",
+    };
+
     /// <summary>A step of the Fluent type ramp in the colour of a tone.</summary>
     public static T Type<T>(this T text, string ramp, TextTone? tone = null)
         where T : FrameworkElement

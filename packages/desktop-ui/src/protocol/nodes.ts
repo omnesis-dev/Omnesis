@@ -23,6 +23,7 @@ import {
   column,
   dataRow,
   diffLine,
+  fact,
   icon,
   menuItem,
   option,
@@ -177,7 +178,7 @@ export const nodes = {
   }),
 
   group: node({
-    doc: "Related rows under one heading.",
+    doc: "Related rows under one heading. The description stands below them.",
     props: {
       title: optional(string),
       description: optional(string),
@@ -250,7 +251,10 @@ export const nodes = {
     props: {
       items: required(list(tabItem)),
       selected: required(string),
-      style: optional(oneOf("TabStyle", "tabs", "segments")),
+      style: optional(
+        oneOf("TabStyle", "tabs", "segments", "places"),
+        "Places are the parts of a whole area, such as the settings: a large icon over each title, and a line below them all.",
+      ),
     },
     events: { select: string },
     slots: [],
@@ -359,6 +363,10 @@ export const nodes = {
       label: required(string),
       value: optional(string),
       options: required(list(option)),
+      style: optional(
+        oneOf("RadioStyle", "rows", "cards", "plain"),
+        "Cards stand side by side where there is room, each with a large icon, for a choice that decides what comes next. Plain has no surface, for short choices inside something else.",
+      ),
       disabled: optional(boolean),
     },
     events: { change: string },
@@ -498,6 +506,7 @@ export const nodes = {
       placeholder: required(string),
       busy: optional(boolean),
       focus: optional(boolean),
+      compact: optional(boolean, "No wider than a name or two, so that a command fits beside it."),
     },
     events: { change: string, submit: string },
     slots: ["trailing"],
@@ -570,6 +579,10 @@ export const nodes = {
       text: required(string),
       label: optional(string),
       copyable: optional(boolean),
+      copyTitle: optional(
+        string,
+        "Words for the copy button, where copying is the step to take. Otherwise it is a small sign.",
+      ),
       wrap: optional(boolean),
       compare: optional(
         boolean,
@@ -589,6 +602,12 @@ export const nodes = {
     slots: [],
   }),
 
+  facts: node({
+    doc: "Short facts about one thing: a name and a value on each line, without the weight of rows. It stands inside a card.",
+    props: { items: required(list(fact)) },
+    events: {},
+    slots: [],
+  }),
   table: node({
     doc: "Records with several comparable values.",
     props: {

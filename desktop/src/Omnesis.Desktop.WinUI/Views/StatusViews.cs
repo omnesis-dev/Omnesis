@@ -18,11 +18,11 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
     private readonly StatusCardEvents events;
     private readonly Kit kit;
     private readonly Border card = new() { CornerRadius = new CornerRadius(12), BorderThickness = new Thickness(1), Padding = new Thickness(16) };
-    private readonly Border tile = new() { Width = 36, Height = 36, CornerRadius = new CornerRadius(8), VerticalAlignment = VerticalAlignment.Top };
+    private readonly Border tile = new() { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid grid = new();
-    private readonly StatusMark mark = new(showsLabel: false);
+    private readonly StatusMark mark = new(showsLabel: false, size: 22);
     private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle");
-    private readonly TextBlock message = Look.NewText("BodyTextBlockStyle");
+    private readonly TextBlock message = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
     private readonly Button toggle = new() { Padding = new Thickness(4, 2, 8, 3), Margin = new Thickness(-4, 0, 0, 0), MinHeight = 0 };
     private readonly TextBlock toggleTitle = new();
     private readonly FontIcon toggleArrow = Symbols.NewIcon(SymbolName.ChevronRight, 10);
@@ -99,8 +99,8 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         strip = true;
         close.VerticalAlignment = VerticalAlignment.Center;
         close.Margin = new Thickness(12, 0, 0, 0);
-        tile.VerticalAlignment = VerticalAlignment.Center;
-        card.Padding = new Thickness(12, 8, 12, 8);
+        tile.Width = tile.Height = 24;
+        card.Padding = new Thickness(12, 6, 12, 6);
         card.Margin = new Thickness(16, 8, 16, 0);
         PlaceActions();
     }
@@ -109,6 +109,9 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
     private void PlaceActions()
     {
         bool wanted = strip || (!floats && !kit.Narrow && actions.Children.Count(action => action is not MenuButtonView { ShowsOnlyIcon: true }) == 1 && children.Children.Count == 0 && toggle.Visibility != Visibility.Visible);
+        // The sign stands beside the middle of words alone, and at the top of a card with more in it.
+        bool wordsOnly = strip || (toggle.Visibility != Visibility.Visible && children.Children.Count == 0 && (wanted || actions.Children.Count == 0));
+        tile.VerticalAlignment = wordsOnly ? VerticalAlignment.Center : VerticalAlignment.Top;
         if (wanted == beside) return;
         beside = wanted;
         if (wanted)
@@ -151,7 +154,7 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         AutomationProperties.SetName(card, props.Title);
         AutomationProperties.SetLiveSetting(title, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         kind = props.Kind;
-        tile.Wear(null, ("Background", props.Symbol is null ? Symbols.TileOf(kind) : "OmnesisTileBrush"));
+        tile.Wear(null, ("Background", strip ? "SubtleFillColorTransparentBrush" : props.Symbol is null ? Symbols.TileOf(kind) : "OmnesisTileBrush"));
         Paint();
         kit.AfterPatch(PlaceActions);
         if (changes.Has(nameof(StatusCardProps.Reveal)) && props.Reveal == true) Reveal();
@@ -166,6 +169,7 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
     }), ("BorderBrush", kind switch
     {
         StatusKind.Failed => "OmnesisDangerBorderBrush",
+        StatusKind.Working when !floats => "OmnesisAccentBorderBrush",
         StatusKind.Attention => "OmnesisWarningBorderBrush",
         _ => floats ? "SurfaceStrokeColorFlyoutBrush" : "CardStrokeColorDefaultBrush",
     }));
@@ -258,7 +262,7 @@ internal sealed class ProgressView : WinView<ProgressProps>
 internal sealed class StepsView : WinView<StepsProps>
 {
     private readonly StackPanel panel = new();
-    private readonly Border card = new() { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
+    private readonly Border card = new() { CornerRadius = Corners.Of(), BorderThickness = new Thickness(1) };
     private readonly List<StepLine> steps = [];
 
     public StepsView()
@@ -284,7 +288,7 @@ internal sealed class StepsView : WinView<StepsProps>
             if (index == steps.Count)
             {
                 steps.Add(new StepLine());
-                Border row = new() { Child = steps[index].Element, Padding = new Thickness(16, 12, 16, 12), BorderThickness = new Thickness(0, index == 0 ? 0 : 1, 0, 0) };
+                Border row = new() { Child = steps[index].Element, Margin = new Thickness(16, 0, 16, 0), Padding = new Thickness(0, 12, 0, 12), BorderThickness = new Thickness(0, index == 0 ? 0 : 1, 0, 0) };
                 row.Wear(null, ("BorderBrush", "CardStrokeColorDefaultBrush"));
                 panel.Children.Add(row);
             }
@@ -347,6 +351,56 @@ internal sealed class StepsView : WinView<StepsProps>
     }
 }
 
+/// <summary>A name and a value on each line, the values in one column.</summary>
+internal sealed class FactsView : WinView<FactsProps>
+{
+    private readonly Grid grid = new() { ColumnSpacing = 16, RowSpacing = 6 };
+
+    public FactsView()
+    {
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition());
+    }
+
+    public override FrameworkElement Element => grid;
+
+    public override bool Grows => true;
+
+    public override void Update(FactsProps props, PropertyChanges changes)
+    {
+        grid.Children.Clear();
+        grid.RowDefinitions.Clear();
+        foreach (Fact fact in props.Items)
+        {
+            TextBlock label = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
+            label.Text = fact.Label;
+            label.MaxWidth = 200;
+            TextBlock value = Look.NewText("BodyTextBlockStyle");
+            value.Text = fact.Value;
+            value.IsTextSelectionEnabled = true;
+            StatusMark mark = new(showsLabel: false, size: 14);
+            mark.Show(fact.Status is { } kind ? new Status { Kind = kind } : null);
+            mark.Element.VerticalAlignment = VerticalAlignment.Top;
+            mark.Element.Margin = new Thickness(0, 3, 0, 0);
+            Grid words = new() { ColumnSpacing = 8 };
+            words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            words.ColumnDefinitions.Add(new ColumnDefinition());
+            Grid.SetColumn(value, 1);
+            words.Children.Add(mark.Element);
+            words.Children.Add(value);
+            if (fact.Status is null) words.ColumnSpacing = 0;
+            int row = grid.RowDefinitions.Count;
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetRow(label, row);
+            Grid.SetRow(words, row);
+            Grid.SetColumn(words, 1);
+            AutomationProperties.SetName(value, $"{fact.Label}, {fact.Value}");
+            grid.Children.Add(label);
+            grid.Children.Add(words);
+        }
+    }
+}
+
 internal sealed class SkeletonView : WinView<SkeletonProps>
 {
     private static readonly TimeSpan Period = TimeSpan.FromSeconds(1.6);
@@ -392,9 +446,9 @@ internal sealed class SkeletonView : WinView<SkeletonProps>
         return bone;
     }
 
-    private static StackPanel Rows(int count)
+    private static Border Rows(int count)
     {
-        StackPanel rows = new() { Spacing = 4 };
+        StackPanel rows = new();
         for (int index = 0; index < count; index++)
         {
             StackPanel words = new() { Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
@@ -403,12 +457,14 @@ internal sealed class SkeletonView : WinView<SkeletonProps>
             StackPanel content = new() { Orientation = Orientation.Horizontal, Spacing = 20 };
             content.Children.Add(Bone(20, 20));
             content.Children.Add(words);
-            Border row = new() { Child = content, MinHeight = 68, Padding = new Thickness(16), CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
-            row.Wear(null, ("Background", "CardBackgroundFillColorDefaultBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+            Border row = new() { Child = content, MinHeight = 68, Margin = new Thickness(16, 0, 16, 0), Padding = new Thickness(0, 16, 0, 16), BorderThickness = new Thickness(0, index == 0 ? 0 : 1, 0, 0) };
+            row.Wear(null, ("BorderBrush", "CardStrokeColorDefaultBrush"));
             rows.Children.Add(row);
         }
 
-        return rows;
+        Border card = new() { Child = rows, CornerRadius = Corners.Of(), BorderThickness = new Thickness(1) };
+        card.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+        return card;
     }
 
     private static TilePanel Tiles(int count)
@@ -691,7 +747,7 @@ internal sealed partial class AxisPanel : Panel
 
 internal sealed class DiffView : WinView<DiffProps>
 {
-    private readonly Border frame = new() { CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(1) };
+    private readonly Border frame = new() { CornerRadius = Corners.Of(), BorderThickness = new Thickness(1) };
     private readonly StackPanel lines = new() { Padding = new Thickness(0, 6, 0, 6) };
 
     public DiffView()

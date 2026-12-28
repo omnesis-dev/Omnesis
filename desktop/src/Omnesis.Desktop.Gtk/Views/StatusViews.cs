@@ -15,7 +15,7 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
     private readonly StatusCardEvents events;
     private readonly Kit kit;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
-    private readonly StatusMark mark = new(showsLabel: false, size: 18);
+    private readonly StatusMark mark = new(showsLabel: false, size: 22);
     private readonly Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
     private readonly Gtk.Box tile = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Label title = Gtk.Label.New(null);
@@ -58,6 +58,7 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         words.SetValign(Gtk.Align.Center);
         words.SetVexpand(true);
         title.AddCssClass("heading");
+        message.AddCssClass("dim-label");
         foreach (Gtk.Label label in new[] { title, message })
         {
             label.SetXalign(0);
@@ -118,6 +119,9 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
     private void PlaceActions()
     {
         bool wanted = strip || (!floating && !kit.Narrow && actions.Children.Count(action => action is not MenuButtonView { ShownTitle: null }) == 1 && !toggle.GetVisible() && !children.Children.Any());
+        // The sign stands beside the middle of words alone, and at the top of a card with more in it.
+        bool wordsOnly = strip || (!toggle.GetVisible() && !children.Children.Any() && (wanted || actions.Children.Count == 0));
+        tile.SetValign(wordsOnly ? Gtk.Align.Center : Gtk.Align.Start);
         if (wanted == beside) return;
         beside = wanted;
         (actions.Box.GetParent() as Gtk.Box)?.Remove(actions.Box);
@@ -149,6 +153,7 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         kit.AfterPatch(PlaceActions);
         Expand(props.Expanded == true);
         box.SetGround(props.Kind);
+        box.SetClass("omn-working", props.Kind == StatusKind.Working);
         if (changes.Has(nameof(StatusCardProps.Reveal)) && props.Reveal == true) Reveal();
     }
 
@@ -327,6 +332,57 @@ internal sealed class StepsView : GtkView<StepsProps>
             bar.SetVisible(step.Progress is not null);
             if (step.Progress is { } progress) bar.SetFraction(Math.Clamp(progress, 0, 1));
         }
+    }
+}
+
+/// <summary>A name and a value on each line, the values in one column.</summary>
+internal sealed class FactsView : GtkView<FactsProps>
+{
+    private readonly Gtk.Grid grid = Gtk.Grid.New();
+
+    public FactsView()
+    {
+        grid.SetColumnSpacing(16);
+        grid.SetRowSpacing(6);
+    }
+
+    public override Gtk.Widget Widget => grid;
+
+    public override void Update(FactsProps props, PropertyChanges changes)
+    {
+        while (grid.GetFirstChild() is { } old) grid.Remove(old);
+        for (int row = 0; row < props.Items.Count; row++)
+        {
+            Fact fact = props.Items[row];
+            Gtk.Label label = Text(fact.Label);
+            label.AddCssClass("dim-label");
+            label.SetMaxWidthChars(24);
+            Gtk.Label value = Text(fact.Value);
+            value.SetSelectable(true);
+            value.SetHexpand(true);
+            Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
+            if (fact.Status is { } kind)
+            {
+                StatusMark mark = new(showsLabel: false, size: 14);
+                mark.Show(new Status { Kind = kind });
+                words.Append(mark.Widget);
+            }
+
+            words.Append(value);
+            value.SetAccessibleLabel($"{fact.Label}, {fact.Value}");
+            grid.Attach(label, 0, row, 1, 1);
+            grid.Attach(words, 1, row, 1, 1);
+        }
+    }
+
+    private static Gtk.Label Text(string words)
+    {
+        Gtk.Label label = Gtk.Label.New(words);
+        label.SetXalign(0);
+        label.SetYalign(0);
+        label.SetWrap(true);
+        label.SetWrapMode(Pango.WrapMode.WordChar);
+        return label;
     }
 }
 

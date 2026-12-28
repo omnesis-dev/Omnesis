@@ -30,7 +30,7 @@ internal sealed class GroupView : WinView<GroupProps>
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         StackPanel words = new() { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(title);
-        words.Children.Add(description);
+        title.FontSize = 17;
         Grid.SetColumn(busy.Element, 1);
         Grid.SetColumn(actions.Panel, 2);
         header.Children.Add(words);
@@ -38,6 +38,7 @@ internal sealed class GroupView : WinView<GroupProps>
         header.Children.Add(actions.Panel);
         panel.Children.Add(header);
         panel.Children.Add(children.Panel);
+        panel.Children.Add(description);
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         actions.Changed += ShowHeader;
     }
@@ -64,7 +65,7 @@ internal sealed class GroupView : WinView<GroupProps>
     };
 
     private void ShowHeader() =>
-        header.Show(shown?.Title is not null || shown?.Description is not null || shown?.Busy == true || actions.Children.Count > 0);
+        header.Show(shown?.Title is not null || shown?.Busy == true || actions.Children.Count > 0);
 }
 
 internal sealed class StackView : WinView<StackProps>
@@ -369,13 +370,16 @@ internal sealed class Surface
     private readonly UIElement content;
     private readonly Action activate;
     private readonly bool flat;
-    private readonly Border plain = new() { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4) };
-    private readonly Border chosen = new() { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(4), IsHitTestVisible = false };
+    private readonly bool tile;
+    private readonly Border plain = new() { BorderThickness = new Thickness(1), CornerRadius = Corners.Of() };
+    private readonly Border chosen = new() { BorderThickness = new Thickness(2), CornerRadius = Corners.Of(), IsHitTestVisible = false };
     private Button? button;
 
     /// <param name="flat">Shows nothing but the pointer over it, as an entry of a list does.</param>
-    public Surface(UIElement content, Action activate, bool flat = false)
+    /// <param name="tile">One of several to choose from, on a ground of its own.</param>
+    public Surface(UIElement content, Action activate, bool flat = false, bool tile = false)
     {
+        this.tile = tile;
         this.content = content;
         this.activate = activate;
         this.flat = flat;
@@ -399,7 +403,14 @@ internal sealed class Surface
     }
 
     public void Tone(TextTone? tone) =>
-        plain.Wear(null, ("Background", flat ? "SubtleFillColorTransparentBrush" : Look.SurfaceOf(tone)), ("BorderBrush", flat ? "SubtleFillColorTransparentBrush" : "CardStrokeColorDefaultBrush"));
+        plain.Wear(null, ("Background", flat ? "SubtleFillColorTransparentBrush" : tile ? "OmnesisChoiceBrush" : Look.SurfaceOf(tone)), ("BorderBrush", flat ? "SubtleFillColorTransparentBrush" : "CardStrokeColorDefaultBrush"));
+
+    /// <summary>Draws the edge in the colour of what was done, or of the field that is being written in.</summary>
+    public void Outline(string? brush)
+    {
+        chosen.Wear(null, ("BorderBrush", brush ?? "AccentFillColorDefaultBrush"));
+        chosen.Show(brush is not null);
+    }
 
     public void Activatable(bool activatable)
     {
@@ -416,7 +427,7 @@ internal sealed class Surface
                 VerticalContentAlignment = VerticalAlignment.Stretch,
                 Padding = new Thickness(0),
             };
-            button.Wear(flat ? "OmnesisLineButtonStyle" : "OmnesisSurfaceButtonStyle");
+            button.Wear(flat ? "OmnesisLineButtonStyle" : tile ? "OmnesisTileButtonStyle" : "OmnesisSurfaceButtonStyle");
             button.Click += (_, _) => activate();
             Element.Children[0] = button;
             return;
@@ -454,9 +465,9 @@ internal sealed class TileView : WinView<TileProps>
     public TileView(TileEvents events, Kit kit)
     {
         this.events = events;
-        icon = new IconImage(kit.Assets, 18, 36, tile: true);
+        icon = new IconImage(kit.Assets, 22, 36, accent: true);
         icon.Element.Margin = new Thickness(0, 0, 0, 8);
-        surface = new Surface(content, events.Activate);
+        surface = new Surface(content, events.Activate, tile: true);
         more = new MoreMenu(holder, events.Menu);
         more.Button.HorizontalAlignment = HorizontalAlignment.Right;
         more.Button.VerticalAlignment = VerticalAlignment.Top;
@@ -502,16 +513,22 @@ internal sealed class TileView : WinView<TileProps>
         if (changes.Has(nameof(TileProps.Icon))) icon.Show(props.Icon);
         title.Text = props.Title;
         detail.Show(props.Detail);
-        // A state without words is a sign beside the title; one with words has a line of its own.
-        Status? worded = props.Status?.Label is null ? null : props.Status;
-        sign.Show(worded is null ? props.Status : null);
+        // What is done has a sign in the corner. Another state without words has one beside the title, and one
+        // with words has a line of its own.
+        bool done = props.Status?.Kind == StatusKind.Ready && props.Menu is null;
+        Status? worded = done || props.Status?.Label is null ? null : props.Status;
+        sign.Show(worded is null && !done ? props.Status : null);
         status.Show(worded);
         badge.Show(props.Badge);
         busy.Show(props.Busy == true);
         marks.Show(worded is not null || props.Badge is not null || props.Busy == true);
         surface.Chosen = props.Selected == true;
-        chosen.Show(props.Selected == true && props.Menu is null);
-        surface.Describe(props.Detail is null ? props.Title : $"{props.Title}, {props.Detail}");
+        if (done && props.Selected != true) surface.Outline("OmnesisSuccessBorderBrush");
+        chosen.Show((props.Selected == true || done) && props.Menu is null);
+        chosen.Glyph = done ? Symbols.CircleCheck : Symbols.GlyphOf(SymbolName.Check);
+        chosen.Wear(null, ("Foreground", Look.ColorOf(done ? TextTone.Success : TextTone.Accent)!));
+        string?[] words = [props.Title, props.Detail, done ? props.Status?.Label ?? Symbols.Describe(StatusKind.Ready) : null];
+        surface.Describe(string.Join(", ", words.Where(word => word is not null)));
         holder.IsEnabled = props.Disabled != true;
         holder.Opacity = props.Disabled == true ? 0.5 : 1;
         more.Describe(props.Title);
@@ -539,6 +556,9 @@ internal sealed class CardView : WinView<CardProps>
         surface = new Surface(padding, events.Activate);
         EventsChanged();
     }
+
+    /// <summary>The card is the frame of a field in it, which has the keyboard or has lost it.</summary>
+    public void Writing(bool focused) => surface.Outline(focused ? "AccentFillColorDefaultBrush" : null);
 
     public override FrameworkElement Element => surface.Element;
 
@@ -588,8 +608,9 @@ internal sealed class TabsView(TabsEvents events, Kit kit) : WinView<TabsProps>
         }
 
         foreach ((Tab tab, TabItem item) in tabs.Zip(props.Items)) tab.Show(item);
+        ShowChoice();
         int index = tabs.FindIndex(tab => tab.Id == selected);
-        switch (holder.Content)
+        switch (holder.Content is StackPanel lines ? lines.Children[0] : holder.Content)
         {
             case SelectorBar bar when index >= 0:
                 bar.SelectedItem = bar.Items[index];
@@ -619,24 +640,43 @@ internal sealed class TabsView(TabsEvents events, Kit kit) : WinView<TabsProps>
             return;
         }
 
-        SelectorBar bar = new() { Padding = new Thickness(0), Margin = new Thickness(-12, 0, 0, 0), Style = Look.Named("WrappingSelectorBarStyle") };
+        bool places = wanted == TabStyle.Places;
+        SelectorBar bar = new() { Padding = new Thickness(0), Margin = new Thickness(places ? 0 : -12, 0, 0, 0), Style = Look.Named("WrappingSelectorBarStyle") };
         foreach (TabItem item in items)
         {
             SelectorBarItem entry = new();
-            tabs.Add(new Tab(item.Id, entry, new IconImage(kit.Assets, 14, 16)));
+            tabs.Add(new Tab(item.Id, entry, places ? new IconImage(kit.Assets, 20, 22) : new IconImage(kit.Assets, 14, 16), places));
             // The bar gives its margins only to a text of its own, and what has no background takes no click.
-            entry.Child = new Border { Child = tabs[^1].Content, Padding = new Thickness(12, 6, 12, 10), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            tabs[^1].Ground = new Border { Child = tabs[^1].Content, Padding = places ? new Thickness(12, 8, 12, 12) : new Thickness(12, 6, 12, 10), CornerRadius = new CornerRadius(places ? 8 : 0), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent) };
+            entry.Child = tabs[^1].Ground;
             bar.Items.Add(entry);
         }
 
         bar.SelectionChanged += (_, _) => Choose(bar.SelectedItem is null ? -1 : bar.Items.IndexOf(bar.SelectedItem));
-        holder.Content = bar;
+        if (!places)
+        {
+            holder.Content = bar;
+            return;
+        }
+
+        StackPanel lines = new() { Spacing = 8 };
+        lines.Children.Add(bar);
+        lines.Children.Add(BlockList.NewRule());
+        holder.Content = lines;
+    }
+
+    /// <summary>A place in view has a ground of its own under its icon.</summary>
+    private void ShowChoice()
+    {
+        if (style != TabStyle.Places) return;
+        foreach (Tab tab in tabs) tab.Ground?.Wear(null, ("Background", tab.Id == selected ? "OmnesisSelectedBrush" : "SubtleFillColorTransparentBrush"));
     }
 
     private void Choose(int index)
     {
         if (index < 0 || index >= tabs.Count || tabs[index].Id == selected) return;
         selected = tabs[index].Id;
+        ShowChoice();
         events.Select(selected);
     }
 
@@ -650,8 +690,16 @@ internal sealed class TabsView(TabsEvents events, Kit kit) : WinView<TabsProps>
         private readonly TextBlock title = new() { VerticalAlignment = VerticalAlignment.Center };
         private readonly BadgeLabel count = new();
 
-        public Tab(string id, FrameworkElement entry, IconImage icon)
+        public Tab(string id, FrameworkElement entry, IconImage icon, bool large = false)
         {
+            if (large)
+            {
+                Content.Orientation = Orientation.Vertical;
+                Content.Spacing = 4;
+                Content.MinWidth = 56;
+                icon.Element.HorizontalAlignment = title.HorizontalAlignment = HorizontalAlignment.Center;
+            }
+
             Id = id;
             Entry = entry;
             this.icon = icon;
@@ -667,6 +715,8 @@ internal sealed class TabsView(TabsEvents events, Kit kit) : WinView<TabsProps>
         public FrameworkElement Entry { get; }
 
         public StackPanel Content { get; } = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
+
+        public Border? Ground { get; set; }
 
         public void Show(TabItem item)
         {

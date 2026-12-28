@@ -306,6 +306,23 @@ internal sealed class ParagraphField : TextField
             return true;
         };
         view.AddController(keys);
+
+        // A card that is written on shows it, as a field would.
+        Gtk.EventControllerFocus focus = Gtk.EventControllerFocus.New();
+        focus.OnEnter += (_, _) => Card()?.AddCssClass("omn-writing");
+        focus.OnLeave += (_, _) => Card()?.RemoveCssClass("omn-writing");
+        view.AddController(focus);
+    }
+
+    /// <summary>The card whose surface is that of the field, if it stands on one.</summary>
+    private Gtk.Widget? Card()
+    {
+        for (Gtk.Widget? above = row.GetParent(); above is not null; above = above.GetParent())
+        {
+            if (above.HasCssClass("omn-card-padding")) return above.GetParent();
+        }
+
+        return null;
     }
 
     public override Gtk.Widget Row => row;
@@ -341,9 +358,7 @@ internal sealed class ParagraphField : TextField
 
     private void ShowLabel()
     {
-        bool inside = false;
-        for (Gtk.Widget? above = row.GetParent(); above is not null && !inside; above = above.GetParent()) inside = above.HasCssClass("omn-card-padding");
-        bool waits = inside && hint is null;
+        bool waits = Card() is not null && hint is null;
         title.SetVisible(!waits);
         placeholder.SetText(waits ? title.GetText() : hint ?? "");
     }

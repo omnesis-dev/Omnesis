@@ -8,18 +8,20 @@ using Omnesis.Desktop.Shared.Client;
 
 namespace Omnesis.Desktop.WinUI.Controls;
 
-/// <summary>A row as in the settings of the system, with an icon that can also be a picture.</summary>
+/// <summary>A row of settings, with an icon that can also be a picture.</summary>
 internal sealed partial class RowCard : SettingsCard
 {
     // A symbol and a logo take the same room, so the titles of a list line up.
     private const int IconSize = 28;
     private const double LineHeight = 52;
+    private const string TitleStyle = "BodyStrongTextBlockStyle";
     private readonly IconImage icon;
-    private readonly TextBlock title = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock title = Look.NewText(TitleStyle);
     private readonly TextBlock subtitle = new() { TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StatusMark sign = new(showsLabel: false);
     private readonly ProgressBar progress = new() { Maximum = 1, Margin = new Thickness(0, 6, 0, 2) };
     private bool hasIcon;
+    private bool inCard;
     private readonly StackPanel words = new();
     private bool hasSign;
     private Viewbox? holder;
@@ -54,6 +56,13 @@ internal sealed partial class RowCard : SettingsCard
     /// <param name="nested">The row belongs to one above it and has no surface of its own.</param>
     public void Stand(bool nested) => Style = Look.Named(nested ? "OmnesisNestedRowStyle" : "OmnesisRowStyle");
 
+    /// <summary>The row lies on a card, whose padding is also the row's.</summary>
+    public void StandInCard()
+    {
+        inCard = true;
+        Style = Look.Named("OmnesisCardRowStyle");
+    }
+
     public void Show(string name, string? explanation, Icon? picture)
     {
         title.Text = name;
@@ -70,7 +79,7 @@ internal sealed partial class RowCard : SettingsCard
         if (oneLine)
         {
             MinHeight = LineHeight;
-            Padding = new Thickness(16, 12, 16, 12);
+            Padding = new Thickness(inCard ? 0 : 16, 12, inCard ? 0 : 16, 12);
             return;
         }
 
@@ -112,8 +121,8 @@ internal sealed partial class RowCard : SettingsCard
     /// <summary>What the row does cannot be taken back.</summary>
     public void Warn(bool destructive)
     {
-        if (destructive) title.Type("BodyTextBlockStyle", TextTone.Danger);
-        else title.ClearValue(StyleProperty);
+        if (destructive) title.Type(TitleStyle, TextTone.Danger);
+        else title.Type(TitleStyle);
         icon.Warns = destructive;
     }
 
