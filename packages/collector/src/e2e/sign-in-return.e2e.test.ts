@@ -606,6 +606,8 @@ describe.skipIf(!browserAvailable)("a sign-in brought back to the portal", () =>
   });
 
   test("credentials saved before there was a list keep ending on localhost", async () => {
+    // Entered again over saved ones, credentials keep the list those had.
+    await call("/admin/credentials/notion", { method: "DELETE" });
     await saveCredentials("notion", { list: false });
     const portal = await openPortal(await profile(away));
     await startAdding(portal, "notion-databases");
