@@ -648,7 +648,21 @@ describe("real Maildir source through a real collector", () => {
     await syncAndWait(false, pictures);
     // Without the experiment, a picture that says nothing is no document at all.
     expect(rows(pictures).map((row) => row.title)).toEqual(["Weekend by the harbour"]);
+    const [built] = collector.engine.getSourcesById(pictures);
+    const synced = lastSynced(pictures);
     await harness.setLabFeature("imageUnderstanding", true);
+    // The source is rebuilt for the switch and syncs once. With the loop stopped,
+    // the engine drops a restart that has to wait for a sync in flight.
+    await waitForCondition(
+      () =>
+        Promise.resolve(
+          collector.engine.getSourcesById(pictures)[0] !== built &&
+            lastSynced(pictures) !== synced &&
+            collector.engine.getStatuses().find((s) => s.sourceId === pictures)?.state === "idle",
+        ),
+      30_000,
+      "the source was rebuilt for the switch and synced",
+    );
     await admin(`/admin/sources/${encodeURIComponent(pictures)}/resync`, { method: "POST" });
 
     interface Listed {
