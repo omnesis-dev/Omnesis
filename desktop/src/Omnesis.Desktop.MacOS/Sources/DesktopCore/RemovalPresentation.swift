@@ -62,8 +62,10 @@ public enum DesktopResetRole: String, Sendable {
         self.init(rawValue: mode)
     }
 
-    public func matches(_ state: DesktopState, installation: String) -> Bool {
-        !installation.isEmpty && state.installationId == installation && Self(state: state) == self
+    /// Whether `state` still has the library that was reviewed. Without an identity for it, only the role
+    /// can differ here; the runtime checks the library itself against the reviewed confirmation.
+    public func matches(_ state: DesktopState, installation: String?) -> Bool {
+        installation?.isEmpty != true && state.installationId == installation && Self(state: state) == self
     }
 
     public var warning: String {

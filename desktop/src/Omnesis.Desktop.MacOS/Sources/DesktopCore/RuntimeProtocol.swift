@@ -83,6 +83,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
     public let collecting: Bool?
     /// Display-only evidence that this joined Mac needs an explicit account sign-in.
     public let pairingRepairRequired: Bool?
+    /// Why a library kept on this Mac does not start, when the runtime knows. See `startProblem`.
+    public let startFailure: String?
 
     public struct Signup: Codable, Equatable, Sendable {
         public let policy: String?
@@ -121,7 +123,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         stopped: Bool? = nil,
         pending: String? = nil,
         collecting: Bool? = nil,
-        pairingRepairRequired: Bool? = nil
+        pairingRepairRequired: Bool? = nil,
+        startFailure: String? = nil
     ) {
         self.phase = phase
         self.mode = mode
@@ -144,6 +147,7 @@ public struct DesktopState: Codable, Equatable, Sendable {
         self.pending = pending
         self.collecting = collecting
         self.pairingRepairRequired = pairingRepairRequired
+        self.startFailure = startFailure
     }
 
     /// A separate setup may already be collecting from this Mac. The person can still opt in.
@@ -174,7 +178,8 @@ public struct DesktopState: Codable, Equatable, Sendable {
         case .chooseHome: "Choose where your library lives"
         case .preparing: "Preparing your private library"
         case .ready: canOpenLibrary ? "Connected" : "Checking your library’s protection"
-        case .waiting: waitingForLocalLibrary ? "Starting your library" : "Waiting to connect"
+        case .waiting: startProblem != nil ? "Your library can’t start"
+            : waitingForLocalLibrary ? "Starting your library" : "Waiting to connect"
         case .error: searchModel?.state == "needs-download" ? "Finish setting up search" : "Omnesis needs your attention"
         }
     }

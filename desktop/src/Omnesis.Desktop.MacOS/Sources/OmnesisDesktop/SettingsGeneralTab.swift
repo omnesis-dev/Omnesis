@@ -247,7 +247,7 @@ struct DesktopGeneralSettingsView: View {
             )
             .accessibilityIdentifier("settings-library-status")
         } else {
-            DesktopStatusCard(kind: store.failure == nil ? .working : .attention, title: store.state.statusLabel)
+            DesktopStatusCard(kind: store.failure == nil && store.state.startProblem == nil ? .working : .attention, title: store.state.statusLabel)
                 .accessibilityIdentifier("settings-library-status")
         }
     }

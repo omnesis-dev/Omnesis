@@ -5,6 +5,56 @@ import DesktopCore
 import ServiceManagement
 import SwiftUI
 
+/// The person stopped Omnesis from opening: nothing runs until they try again.
+struct DesktopCancelledStep: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopStatusCard(
+                kind: .off,
+                title: "Omnesis isn’t open on this Mac",
+                message: "Nothing was changed. Open it again when you’re ready."
+            ).accessibilityIdentifier("startup-cancelled")
+            Button("Try Again") { store.start() }
+                .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                .disabled(store.busy)
+                .accessibilityIdentifier("startup-cancelled-retry")
+        }
+    }
+}
+
+/// The way to a backup, the recovery key or the removal while no library is open.
+struct DesktopSetupSettingsLink: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        Button("Settings…") { store.openSettings() }
+            .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
+            .font(DesktopDesignTokens.Typography.secondary)
+            .accessibilityIdentifier("setup-settings")
+    }
+}
+
+/// Why the library on this Mac does not start, and what its owner can do about it.
+struct DesktopStartProblemStep: View {
+    let problem: DesktopStartProblem
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
+            DesktopStatusCard(kind: .failed, title: problem.title, message: problem.message)
+                .accessibilityIdentifier("library-start-failure")
+            if problem.restores {
+                Button("Restore from a Backup") { store.presentRestore = true }
+                    .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                    .accessibilityIdentifier("library-start-restore")
+            }
+            DesktopSetupSettingsLink()
+        }
+    }
+}
+
 /// Search is downloading: a bar with real sizes, and after a while the reassurance that the window
 /// can close.
 struct DesktopPreparingStep: View {
@@ -81,6 +131,7 @@ struct DesktopWaitingStep: View {
                 Button("Start Omnesis") { store.command("connect") }
                     .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("waiting-stopped-start")
+                DesktopSetupSettingsLink()
             }
         } else if let role = store.state.pendingSignIn {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.section) {
@@ -88,10 +139,21 @@ struct DesktopWaitingStep: View {
                     ? "You’ve approved access to your library. Sign in once more to collect from this Mac."
                     : "Sign in to finish connecting this Mac to your library.")
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Continue sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
-                    .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
-                    .accessibilityIdentifier("resume-library-sign-in")
+                HStack(spacing: DesktopDesignTokens.Space.medium) {
+                    Button("Continue sign-in") { store.command("connect", params: ["intent": .string("existing")]) }
+                        .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
+                        .accessibilityIdentifier("resume-library-sign-in")
+                    if role == "collector" {
+                        // Access to the library is approved already, so it can open without collecting.
+                        Button("Just Use Omnesis Here") { store.command("setCollecting", params: ["collect": .bool(false)]) }
+                            .buttonStyle(DesktopButtonStyle()).controlSize(.large)
+                            .accessibilityIdentifier("resume-library-use-only")
+                    }
+                }
+                DesktopSetupSettingsLink()
             }
+        } else if let problem = store.state.startProblem {
+            DesktopStartProblemStep(problem: problem)
         } else if store.state.waitingForLocalLibrary {
             DesktopLocalLibraryWait(delay: helpDelay) {
                 DesktopStatusCard(
@@ -114,6 +176,8 @@ struct DesktopWaitingStep: View {
                 if store.state.canChangeUnpreparedChoice {
                     Button("Change setup choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                         .font(DesktopDesignTokens.Typography.secondary)
+                } else {
+                    DesktopSetupSettingsLink()
                 }
             }
             // Keeps looking while this screen is shown; there is nothing to press.
@@ -145,6 +209,7 @@ struct DesktopLocalLibraryWait<Initial: View>: View {
                 Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
                     .buttonStyle(DesktopButtonStyle())
                     .accessibilityIdentifier("waiting-local-login-items")
+                DesktopSetupSettingsLink()
             } else {
                 initial()
             }
@@ -168,6 +233,7 @@ struct DesktopPairingRepairStep: View {
                 .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                 .disabled(store.busy)
                 .accessibilityIdentifier("pairing-repair-sign-in")
+            DesktopSetupSettingsLink()
         }
     }
 }

@@ -397,6 +397,26 @@ final class DesktopChat {
         modelCheckFailure = nil
         checkedRevision = nil
         cursor = nil
+        if let question = resuming {
+            resuming = nil
+            input = question.text
+            if let conversation = question.conversation { show(conversation: conversation, in: context) }
+        }
+    }
+
+    /// Words from an earlier connection to the same library, put back once this chat has a connection.
+    @ObservationIgnored private var resuming: DesktopUnsent.Question?
+
+    func resumeAfterBinding(_ question: DesktopUnsent.Question) {
+        resuming = question
+    }
+
+    /// What the composer holds, or the words the library has not answered yet.
+    var unsent: DesktopUnsent.Question? {
+        if let resuming { return resuming }
+        let words = input.isEmpty ? sentDraft?.text ?? "" : input
+        guard !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return DesktopUnsent.Question(conversation: selectedConversationId, text: words)
     }
 
     struct SidebarRequest: Equatable {

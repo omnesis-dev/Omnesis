@@ -9,7 +9,7 @@ struct DesktopResetRow: View {
     let role: DesktopResetRole
     @Environment(DesktopStore.self) private var store
     @State private var confirming = false
-    @State private var reviewed: (installation: String, role: DesktopResetRole, confirmation: String)?
+    @State private var reviewed: (installation: String?, role: DesktopResetRole, confirmation: String)?
     @State private var failure: String?
 
     var body: some View {
@@ -38,7 +38,9 @@ struct DesktopResetRow: View {
         reviewed = nil
         store.removalPlan = nil
         store.removalOutcome = nil
-        guard let identity = store.state.installationId, role.matches(store.state, installation: identity) else {
+        // Every installed state names its library, but a runtime of an earlier version names it only while open.
+        let identity = store.state.installationId
+        guard role.matches(store.state, installation: identity) else {
             failure = "Reopen Omnesis to check which library is connected."
             return
         }

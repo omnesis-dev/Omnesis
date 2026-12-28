@@ -33,7 +33,7 @@ struct DesktopOnboardingView: View {
                     .frame(maxWidth: Self.width, alignment: .leading)
                     .padding(DesktopDesignTokens.Layout.wideMargin)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height)
-                }.disabled(store.startupCancelled)
+                }
             }
             if store.launchingRuntime {
                 Button(store.cancellingStartup ? "Cancelling…" : "Cancel") {
@@ -71,7 +71,7 @@ struct DesktopOnboardingView: View {
         }
     }
 
-    private enum Step { case account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
+    private enum Step { case cancelled, account, question, settingUp, recovery, startupRepair, pairingRepair, failure, welcome, home, join, signIn, preparing, waiting, verifying, error }
 
     /// A pending backup restore is finished from Backups; every other pending change from Updates.
     private var restoring: Bool {
@@ -79,6 +79,7 @@ struct DesktopOnboardingView: View {
     }
 
     private var current: Step {
+        if store.startupCancelled, !store.launchingRuntime { return .cancelled }
         if store.accountProgress != nil { return .account }
         if store.interaction != nil { return .question }
         if store.setupProgress != nil { return .settingUp }
@@ -107,6 +108,7 @@ struct DesktopOnboardingView: View {
 
     private var title: String {
         switch current {
+        case .cancelled: return "Start-up was cancelled"
         case .account:
             guard let progress = store.accountProgress else { return "" }
             if progress.finished { return "You’re connected" }
@@ -140,6 +142,7 @@ struct DesktopOnboardingView: View {
             if store.state.pendingSignIn != nil { return "Finish connecting this Mac" }
             if store.state.canStartFresh(after: store.removalOutcome) { return "Ready to set up Omnesis" }
             if store.state.retired == true || store.state.stopped == true { return "Omnesis is stopped" }
+            if store.state.startProblem != nil { return "Your library can’t start" }
             return store.state.waitingForLocalLibrary ? "Starting your library" : "Looking for your library"
         case .verifying: return "Checking your library"
         case .error:
@@ -176,6 +179,7 @@ struct DesktopOnboardingView: View {
 
     @ViewBuilder private var step: some View {
         switch current {
+        case .cancelled: DesktopCancelledStep()
         case .account: if let progress = store.accountProgress { DesktopAccountProgressView(progress: progress) }
         case .question: if let interaction = store.interaction { RuntimeInteractionView(interaction: interaction, inline: true) }
         case .settingUp: if let progress = store.setupProgress { DesktopSetupProgressView(progress: progress) }

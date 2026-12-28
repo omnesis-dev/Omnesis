@@ -134,6 +134,10 @@ final class DesktopStore {
     func askChat(for context: DesktopAPIContext?) -> DesktopChat {
         if let slot = askChatSlot, slot.context === context { return slot.chat }
         let chat = DesktopChat()
+        if context != nil, let question = unsent?.question {
+            chat.resumeAfterBinding(question)
+            unsent?.question = nil
+        }
         askChatSlot = (context, chat)
         return chat
     }
@@ -154,7 +158,10 @@ final class DesktopStore {
     private(set) var sourceMetadataFailure: String?
     private(set) var retryingInitialMetadata = false
     // Applying a restore retires the API and its navigation stack before the runtime can reply.
-    var activeRestore: DesktopRestoreBackupFlow?
+    var activeRestore: DesktopRestoreBackupFlow? {
+        didSet { if activeRestore != nil { presentRestore = false } }
+    }
+
     var reviewModelsAfterRestore = false
     var interaction: RuntimeInteraction?
     /// Connecting an Omnesis account, shown as steps on the setup screen until the runtime ends it.
@@ -221,6 +228,8 @@ final class DesktopStore {
     var recoveryStatus: DesktopRecoveryStatus?
     var recoveryDraft: DesktopRecoveryDraft?
     var recoverySaved = false
+    /// Restoring a backup from the setup screen, for a library that cannot start.
+    var presentRestore = false
     var presentRemoval = false
     var removalPlan: DesktopRemovalPlan?
     var removalOutcome: DesktopRemovalOutcome?
@@ -240,13 +249,34 @@ final class DesktopStore {
     private(set) var apiContext: DesktopAPIContext?
     private(set) var apiContextEpoch: UInt64 = 0
     private var drainingAPIContext: DesktopAPIContext?
+    /// What the person was writing, held for the library it was written for.
+    @ObservationIgnored private var unsent: DesktopUnsent?
+    /// The library `api` belongs to.
+    @ObservationIgnored private var apiOwner: String?
+    /// Since when the open library's computer has not answered.
+    @ObservationIgnored private var outageSince: Date?
+    @ObservationIgnored var outageClock: () -> Date = { Date() }
+
     var api: DesktopAPI? {
         didSet {
             if oldValue !== api {
                 let previousContext = apiContext ?? drainingAPIContext
+                if oldValue != nil, let owner = apiOwner, let context = apiContext {
+                    unsent = DesktopUnsent(
+                        owner: owner,
+                        question: askChatSlot?.context === context ? askChatSlot?.chat.unsent : unsent?.question,
+                        note: context.notes.unsent
+                    )
+                }
+                apiOwner = api == nil ? nil : state.libraryIdentity
+                if api != nil, unsent?.owner != apiOwner { unsent = nil }
                 previousContext?.invalidate()
                 apiContextEpoch += 1
                 apiContext = api.map { DesktopAPIContext(api: $0, id: apiContextEpoch, predecessor: previousContext) }
+                if let note = unsent?.note, let apiContext {
+                    apiContext.notes.resume(note)
+                    unsent?.note = nil
+                }
                 approvals.follow(apiContext)
                 safariCapture.follow(api)
                 drainingAPIContext = api == nil ? previousContext : nil
@@ -957,6 +987,7 @@ final class DesktopStore {
             sourceRemovals = []
             devices = []
             descriptors = []
+            unsent = nil
             safariCapture.forget()
             state = DesktopState(phase: .waiting, message: outcome.message, retired: true)
         }
@@ -1014,7 +1045,8 @@ final class DesktopStore {
                 }
             } else { interaction = prompt }
         }
-        if let next = envelope.state ?? envelope.result {
+        if let next = envelope.state ?? envelope.result, !((command ?? "status") == "status" && outlasts(next)) {
+            outageSince = nil
             // A recovered status must not leave its old error above the library.
             if state.phase == .error, next.phase != .error, failure == state.message { failure = nil }
             state = next
@@ -1076,6 +1108,18 @@ final class DesktopStore {
         }
         continueUpdateAutomatically(after: envelope.ok == true ? command : nil)
     }
+
+    /// Whether the open library stays, with every page as it is, while the computer that keeps it answers
+    /// late. A routine check decides this; the outcome of something the person did always applies.
+    private func outlasts(_ next: DesktopState) -> Bool {
+        guard state.canOpenLibrary, api != nil, next.answersLate, next.mode == nil || next.mode == state.mode,
+              next.installationId == nil || next.installationId == state.installationId else { return false }
+        let since = outageSince ?? outageClock()
+        outageSince = since
+        return outageClock().timeIntervalSince(since) < Self.outageAllowance
+    }
+
+    static let outageAllowance: TimeInterval = 45
 
     private var readyForScheduledUpdates: Bool {
         allowsScheduledUpdates && nativeOwnerReady && applicationInstallationCurrent && installationIdentityReady &&
@@ -1270,9 +1314,12 @@ final class DesktopStore {
 
     /// Turns collecting on or off for a Mac joined to a library elsewhere. Turning it on may sign this
     /// Mac's collector in; turning it off expects the library's record of the collector already settled.
-    func setCollecting(_ collect: Bool) async throws {
+    /// `reconnect` signs in again a Mac that collects already, under the identity it has.
+    func setCollecting(_ collect: Bool, reconnect: Bool = false) async throws {
         // The reply is the new state, which `receive` applies like any other.
-        _ = try await request("setCollecting", params: ["collect": .bool(collect)])
+        var params: [String: BridgeValue] = ["collect": .bool(collect)]
+        if reconnect { params["reconnect"] = .bool(true) }
+        _ = try await request("setCollecting", params: params)
     }
 
     func request(_ name: String, params: [String: BridgeValue] = [:]) async throws -> BridgeValue {
@@ -1439,6 +1486,12 @@ final class DesktopStore {
     func openSettings(_ tab: String? = nil) {
         if let tab { settingsTab = tab }
         if state.canOpenLibrary { destination = .settings } else { presentSettings = true }
+    }
+
+    /// Whether this Mac collects, in Settings › General.
+    func openCollecting() {
+        openSettings("general")
+        showCollecting = true
     }
 
     func openPortal() {

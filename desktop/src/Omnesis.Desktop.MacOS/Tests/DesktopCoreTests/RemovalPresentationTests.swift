@@ -67,6 +67,11 @@ final class RemovalPresentationTests: XCTestCase {
         XCTAssertTrue(DesktopResetRole.joined.warning.contains("remote library and original files stay intact"))
         XCTAssertFalse(DesktopResetRole.joined.matches(home, installation: "first"))
         XCTAssertFalse(DesktopResetRole.home.matches(home, installation: "second"))
+        let closed = DesktopState(phase: .waiting, mode: "home", installationId: "first")
+        XCTAssertTrue(DesktopResetRole.home.matches(closed, installation: "first"), "A closed library can be reset too")
+        let unnamed = DesktopState(phase: .waiting, mode: "home")
+        XCTAssertTrue(DesktopResetRole.home.matches(unnamed, installation: nil))
+        XCTAssertFalse(DesktopResetRole.home.matches(home, installation: nil), "A library named since the review is reviewed again")
         XCTAssertNil(DesktopResetRole(state: DesktopState(phase: .waiting, mode: "home", retired: true)))
         XCTAssertNil(DesktopResetRole(state: DesktopState(phase: .waiting)))
     }

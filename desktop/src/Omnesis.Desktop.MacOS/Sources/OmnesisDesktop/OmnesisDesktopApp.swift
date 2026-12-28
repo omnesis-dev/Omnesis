@@ -108,6 +108,7 @@ struct DesktopRootView: View {
                     DesktopOnboardingView()
                         .modifier(DesktopRootPages())
                         .desktopPage(isPresented: $store.presentSettings) { DesktopSettingsView() }
+                        .desktopPage(isPresented: $store.presentRestore) { DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(of: store)) }
                 }
             }
         }
@@ -119,6 +120,7 @@ struct DesktopRootView: View {
             store.presentSettings = false
             store.destination = .settings
         } }
+        .onChange(of: store.state.canOpenLibrary) { if store.state.canOpenLibrary { store.presentRestore = false } }
         .omnesisTheme().omnesisWindowChrome()
     }
 

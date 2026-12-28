@@ -34,6 +34,14 @@ final class DesktopRestoreBackupFlow {
         self.request = request
     }
 
+    /// Restores over `store`'s own library.
+    convenience init(of store: DesktopStore) {
+        self.init(store: store) { [weak store] name, params in
+            guard let store else { throw CancellationError() }
+            return try await store.request(name, params: params)
+        }
+    }
+
     func observeAccountContext(_ state: DesktopState) {
         if state.phase == .accountRequired { requiresAccount = true
             signup = state.signup

@@ -279,10 +279,7 @@ struct DesktopBackupsView: View {
         case .moveGuide:
             DesktopLibraryMoveGuide()
         case .restore:
-            DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(store: store, request: { [weak store] name, params in
-                guard let store else { throw CancellationError() }
-                return try await store.request(name, params: params)
-            }))
+            DesktopRestoreBackupView(flow: DesktopRestoreBackupFlow(of: store))
         }
     }
 
