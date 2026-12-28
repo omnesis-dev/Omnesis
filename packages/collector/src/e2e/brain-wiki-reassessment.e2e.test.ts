@@ -30,10 +30,15 @@ const request = email({
   sourceId: dispatch,
   providerId: dispatch,
 });
-const checklist = note({
+const kitAccount = "packet:equipment";
+const checklist = email({
+  sourceId: kitAccount,
+  providerId: kitAccount,
+  metadata: { extra: { threadId: "handover", stamp: "kit-request" } },
   externalId: "canoe-kit",
   title: "FRT629 equipment list",
-  content: "At handover the paddles travel separately in the mesh bag.",
+  content:
+    "At handover the paddles travel separately in the mesh bag. Should I zip the spare clasps into its pocket?",
 });
 const rehearsal = note({
   externalId: "practice-message",
@@ -43,6 +48,7 @@ const rehearsal = note({
   providerId: excluded,
 });
 const changed = "Dispatch confirmed the west dock instead of the provisional east dock for FRT629.";
+const claspAnswer = "The dispatcher agreed to pack the spare clasps in the zipped pocket.";
 const placementAssessment = {
   status: "standalone",
   reason: "No other freight page in the library.",
@@ -74,6 +80,44 @@ const maintain = knowledgePuppet({
     if (item.id !== page || !item.node) return preserveCurrentOwner(item, ctx, steps);
     const list = call("knowledge_list", { kind: "wiki" });
     const review = { inputFingerprint: item.inputFingerprint, placementAssessment };
+    const consent = z
+      .array(z.object({ sourceId: z.string(), claimId: z.string(), reason: z.string() }))
+      .safeParse(item.reconciliation)
+      .data?.find((r) => r.claimId === "clasps" && r.reason === "linked_evidence");
+    if (consent && !item.node.markdown.includes(claspAnswer)) {
+      const parent = originals.get(checklist.title)!.id;
+      return {
+        calls: [
+          list,
+          call("knowledge_reference", { ref: "source:" + parent }),
+          call("knowledge_reference", { ref: "source:" + consent.sourceId }),
+          call("knowledge_edit", {
+            ...review,
+            node: {
+              id: page,
+              edits: [
+                {
+                  op: "replace_claim",
+                  claimId: "clasps",
+                  markdown: `<claim id="clasps" refs="source:${parent} source:${consent.sourceId}">${claspAnswer}</claim>`,
+                },
+              ],
+              claims: [
+                {
+                  id: "clasps",
+                  modality: "reported",
+                  epistemicStatus: "asserted",
+                  relations: {
+                    ["source:" + parent]: "supports",
+                    ["source:" + consent.sourceId]: "supports",
+                  },
+                },
+              ],
+            },
+          }),
+        ],
+      };
+    }
     const reply = route.safeParse(item.reconciliation).data?.[0];
     if (!reply || item.node.markdown.includes(changed)) {
       return {
@@ -148,7 +192,16 @@ const maintain = knowledgePuppet({
             markdown: [
               `<claim id="dock" refs="source:${booking.id}">The east dock is provisional for FRT629, pending assignment.</claim>`,
               packing(kit.id),
+              `<claim id="clasps" refs="source:${kit.id}">Should the spare clasps go in the zipped pocket?</claim>`,
             ].join("\n\n"),
+            claims: [
+              {
+                id: "clasps",
+                modality: "question",
+                epistemicStatus: "unsupported",
+                relations: { ["source:" + kit.id]: "context" },
+              },
+            ],
             inputVersions: {
               ["source:" + booking.id]: booking.version,
               ["source:" + kit.id]: kit.version,
@@ -359,6 +412,85 @@ it("reopens the right claim before filtering, retries a conflict and stops routi
       .get(page, before.revision),
   ).toEqual({ markdown: before.markdown });
 
+  // The collector publishes a capability for records already present.
+  // No edge declaration, subject, ticket or vocabulary links this reply.
+  const reading = () =>
+    bench.sql
+      .prepare(
+        "SELECT relation FROM knowledge_dependencies WHERE node_id=? AND claim_id='clasps' ORDER BY target_id",
+      )
+      .all(page);
+  expect(reading()).toEqual([{ relation: "context" }]);
+  expect(
+    await bench.harness.gatewayJson("/admin/source-document-profiles", {
+      method: "POST",
+      body: JSON.stringify({
+        entries: [
+          {
+            sourceType: "packet",
+            profile: {
+              documentTypes: ["email"],
+              messageReply: {
+                documentType: "email",
+                messageIdPath: "extra.stamp",
+                inReplyToPath: "extra.parent",
+              },
+            },
+          },
+        ],
+      }),
+    }),
+  ).toMatchObject({ ok: true, count: 1 });
+  const consent = email({
+    externalId: "packing-response",
+    sourceId: kitAccount,
+    providerId: kitAccount,
+    title: "Notice received",
+    content: "Yes.",
+    metadata: { extra: { threadId: "handover", stamp: "kit-response", parent: "kit-request" } },
+  });
+  await bench.push(consent);
+  const ack = await bench.docId(consent.externalId);
+  await expect.poll(() => pageState().markdown, { timeout: 60_000 }).toContain(claspAnswer);
+  await bench.drainUntilQuiet();
+  // The exact reply bypasses screening during interpretation. Because
+  // the puppet also requests organization, that later phase independently
+  // scores this terse message low and keeps it out of another cohort.
+  const phases = bench.sql.prepare<[string], { phase: string; status: string }>(
+    "SELECT phase,status FROM knowledge_discovery_coverage WHERE subject_id=? ORDER BY phase",
+  );
+  await expect
+    .poll(() => phases.all(ack), { timeout: 12_000 })
+    .toEqual([
+      { phase: "interpretation", status: "considered" },
+      { phase: "organization", status: "gated" },
+    ]);
+  expect(verdict.get("source:" + ack)).toEqual({ score: 0 });
+  const consentRun = await bench.obs.interpretationForSource(ack);
+  const review = await bench.obs.executedTools(consentRun.id);
+  const frontiers = review
+    .filter((s) => s.tool === "knowledge_next_frontier")
+    .map((s) => s.result?.data?.items);
+  expect(frontiers).toContainEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: page,
+        reconciliation: expect.arrayContaining([
+          { sourceId: ack, claimId: "clasps", reason: "linked_evidence" },
+        ]),
+      }),
+    ]),
+  );
+  expect(review.filter((s) => s.tool === "knowledge_reference").map((s) => s.args.ref)).toEqual(
+    expect.arrayContaining([
+      "source:" + (await bench.docId(checklist.externalId)),
+      "source:" + ack,
+    ]),
+  );
+  expect(reading()).toEqual([{ relation: "supports" }, { relation: "supports" }]);
+  const confirmed = pageState();
+  expect(confirmed.markdown).toContain(changed);
+
   // Excluding one of two supporting accounts leaves history intact. A
   // subsequent permitted original still goes through normal discovery.
   await bench.patchConfig({ brain: { excludedSources: [excluded, dispatch] } });
@@ -366,5 +498,5 @@ it("reopens the right claim before filtering, retries a conflict and stops routi
   expect(verdict.get("source:" + blocked)).toEqual({ score: 0 });
   expect(targets.all(blocked)).toEqual([]);
   expect(await bench.obs.runsForSource(blocked)).toEqual([]);
-  expect(pageState()).toEqual(revised);
+  expect(pageState()).toEqual(confirmed);
 }, 360_000);

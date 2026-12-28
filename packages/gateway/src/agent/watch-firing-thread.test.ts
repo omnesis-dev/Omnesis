@@ -427,6 +427,7 @@ describe("openWatchFiringThread", () => {
     // that is the mode in which the withholding is worth asserting.
     vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
     const seen: string[][] = [];
+    const guidance: boolean[] = [];
     const dir = mkdtempSync(join(tmpdir(), "omnesis-watch-thread-"));
     tempDirs.push(dir);
     const backend = new ReplayBackend({
@@ -436,40 +437,44 @@ describe("openWatchFiringThread", () => {
       ].map((events) => ({ entries: events.map((event) => ({ afterMs: 0, event })) })),
     });
     const original = backend.runTurn.bind(backend);
-    backend.runTurn = ((input: { tools?: { name: string }[] }, signal?: AbortSignal) => {
-      seen.push((input.tools ?? []).map((t) => t.name));
-      return original(input as never, signal as never);
-    }) as typeof backend.runTurn;
+    backend.runTurn = (input, signal) => {
+      guidance.push(input.systemPrompt.includes("owner recall guidance"));
+      seen.push(input.tools.map((t) => t.name));
+      return original(input, signal);
+    };
 
     const service = fixtureService({
       backendFactory: () => backend,
-      ports: { search: stubSearch, document: stubDocument },
-      systemPrompt: "test",
+      ports: { search: stubSearch, document: { ...stubDocument, supportsKnowledgeAliases: true } },
+      systemPrompt: (_, context) => (context.ownerRecall ? "owner recall guidance" : "test"),
       sessionIdGen: () => "S_watch",
       idleTimeoutMs: 60_000,
       store: new FsConversationStore(dir),
     });
     await service.openWatchFiringThread("device:test", FIRING);
+    await service.refreshLabFeatures();
 
     // A human resuming the thread gets the ordinary toolset back — the
     // constraint is on the turn nobody is watching, not on the thread.
-    await service.createSession("device:test", { resumeFromId: "S_watch" });
+    await service.createSession("device:test", {
+      resumeFromId: "S_watch",
+      caller: { kind: "operator" },
+    });
     service.sendMessage("device:test", "S_watch", "Change it then.");
     for (let i = 0; i < 200 && seen.length < 2; i++) {
       await new Promise((r) => setTimeout(r, 5));
     }
 
     const [unattended, resumed] = seen;
+    expect(guidance).toEqual([false, true]);
+    expect(unattended).not.toContain("knowledge_recall");
+    expect(resumed).toContain("knowledge_recall");
     expect(unattended).toBeDefined();
     expect(resumed).toBeDefined();
     // Every tool the unattended turn kept is one the resumed turn also has:
     // it is a withholding, never a different toolset.
     for (const name of unattended!) expect(resumed).toContain(name);
-    // Nothing that writes reaches the unattended turn. This service installs
-    // no interactive write profile, so the two lists coincide here; the
-    // guarantee this pins is that the unattended list is drawn from the
-    // read-only selector, which is what keeps the mutating tools out once a
-    // real gateway does install that profile.
+    // Nothing that writes reaches the unattended turn.
     for (const name of unattended!) {
       expect(name).not.toMatch(
         /_create$|_update$|_delete$|_append$|_rewrite$|adjudicate|schedule_/,

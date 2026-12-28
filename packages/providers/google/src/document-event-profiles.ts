@@ -91,6 +91,12 @@ export const gmailDocumentEventProfile: DocumentEventProfile = {
   // One document per message, one per unsent draft, plus one child document per attachment whose
   // text was successfully extracted.
   documentTypes: ["email", "attachment"],
+  messageReply: {
+    documentType: "email",
+    messageIdPath: "extra.messageId",
+    inReplyToPath: "extra.inReplyTo",
+    draftPath: "extra.isDraft",
+  },
   // `From` becomes the sender, `To` + `Cc` become recipients, and email
   // addresses or phone numbers found in the body become mentions. An
   // attachment document inherits the sender and recipients of its message and

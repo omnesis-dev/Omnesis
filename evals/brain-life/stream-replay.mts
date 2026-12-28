@@ -64,6 +64,7 @@ export async function replayTimeline(
   history?: Library[],
   extension: StreamDocument[] = [],
   survey?: Plan,
+  refine?: Plan,
 ) {
   const db = database();
   let engine: ReturnType<(typeof import("./production.mjs"))["production"]> | undefined;
@@ -182,6 +183,7 @@ export async function replayTimeline(
         follow,
         graph?.read,
         survey,
+        refine,
       );
       if (
         !packet ||
@@ -190,6 +192,7 @@ export async function replayTimeline(
           ...packet.hits.flat(),
           ...packet.connections.flat(),
           ...(packet.previews ?? []).map((r) => r.documentId),
+          ...(packet.refinement?.hits ?? []).map((r) => r.documentId),
           ...packet.ids,
           ...packet.gold.map((g) => g.id),
         ].some((id) => !visible(id))

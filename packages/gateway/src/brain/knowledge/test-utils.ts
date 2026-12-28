@@ -8,6 +8,9 @@
  * in practice.
  */
 
+import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
+import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { recordKnowledgeSourceChange, saveKnowledgeNode } from "./storage.js";
 import type Database from "better-sqlite3";
 
 /** Tables that grow with the corpus or with every maintenance batch ever run. */
@@ -126,4 +129,50 @@ export function recordStatements(handle: Database.Database): {
     });
   }) as typeof handle.prepare;
   return { statements, stop: () => (handle.prepare = prepare) };
+}
+
+/** Equip a minimal coordinator store with a direct reply and a question
+ * about an older generation. The returned repair adopts the new version
+ * without changing the page, then publishes any outstanding index work. */
+export function pendingQuestionRepair(db: Database.Database, now: number) {
+  db.exec(`
+    CREATE TABLE document_links(id INTEGER PRIMARY KEY,source_doc_id TEXT,target_doc_id TEXT,link_type TEXT);
+    CREATE INDEX idx_document_links_source_type ON document_links(source_doc_id,link_type);
+    CREATE INDEX idx_document_links_target_type ON document_links(target_doc_id,link_type);
+    INSERT INTO document_links VALUES(1,'reply','request','replies-to');
+  `);
+  const save = (expectedRevision: number) =>
+    saveKnowledgeNode(
+      db,
+      {
+        id: "shed",
+        kind: "wiki",
+        title: "Storage shed",
+        expectedRevision,
+        markdown: '<claim id="permit" refs="source:request">Was the permit granted?</claim>',
+        inputVersions: { "source:request": readKnowledgeSourceRevision(db, "request")! },
+        claims: [
+          {
+            id: "permit",
+            modality: "question",
+            epistemicStatus: "unsupported",
+            relations: { "source:request": "context" },
+          },
+        ],
+      },
+      now + expectedRevision,
+    );
+  const change = () =>
+    recordKnowledgeSourceChange(db, { documentId: "request", contentHash: "v1" }, now);
+  change();
+  save(0);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  db.exec("UPDATE documents SET title='Amended request' WHERE id='request'");
+  change();
+  db.exec("DELETE FROM knowledge_changes WHERE entity_id IN ('request','shed')");
+  return () => {
+    const result = save(1);
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    return result;
+  };
 }

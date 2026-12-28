@@ -4,7 +4,7 @@
 import { resolveSelfMemory } from "../self-memory.js";
 import { PreemptBuffer, PreemptToken } from "../../scheduler/preempt.js";
 import { namedPagesNote, renderKnowledgePageDirectory } from "./page-directory.js";
-import { relatedOriginals } from "./related-originals.js";
+import { relatedOriginals, type LinkedOriginal, type RecallFocus } from "./related-originals.js";
 import { renderKnowledgeRootContext } from "./root-context.js";
 import type { ReadPort } from "../../scheduler/read-port.js";
 import type { ProfileContext } from "../profile-selection.js";
@@ -12,18 +12,26 @@ import type Database from "better-sqlite3";
 
 type ProfileBudget = Required<ProfileContext>["budget"];
 
-function ownerProfile(
-  db: Database.Database,
-  query: string,
-  budget: ProfileBudget,
+class ReadCanceled extends Error {}
+
+// A signal may arrive in the queue, inside a transaction or after the
+// worker has posted the result. Unwind the whole optional read on cancel.
+function whileActive<T>(
   cancellation: SharedArrayBuffer,
-): string {
-  // A queued read may already have lost its turn. An in-flight SQLite
-  // statement can finish, but its result must not outlive the request.
+  empty: T,
+  read: (check: () => void) => T,
+): T {
   const canceled = new PreemptToken(cancellation);
-  if (canceled.requested()) return "";
-  const { selfMemory } = resolveSelfMemory(db, true, undefined, { query, budget });
-  return canceled.requested() ? "" : selfMemory;
+  if (canceled.requested()) return empty;
+  try {
+    const result = read(() => {
+      if (canceled.requested()) throw new ReadCanceled();
+    });
+    return canceled.requested() ? empty : result;
+  } catch (error) {
+    if (error instanceof ReadCanceled) return empty;
+    throw error;
+  }
 }
 
 /**
@@ -33,27 +41,82 @@ function ownerProfile(
 export const KNOWLEDGE_CONTEXT_READS = {
   knowledgeRootContext: renderKnowledgeRootContext,
   knowledgePageDirectory: renderKnowledgePageDirectory,
-  knowledgePageNote: namedPagesNote,
-  knowledgeRelatedOriginals: relatedOriginals,
-  knowledgeOwnerProfile: ownerProfile,
+  knowledgePageNote(
+    db: Database.Database,
+    message: string,
+    suggest: boolean,
+    cancellation: SharedArrayBuffer,
+  ) {
+    return whileActive(cancellation, "", (check) => namedPagesNote(db, message, suggest, check));
+  },
+  knowledgeRelatedOriginals(
+    db: Database.Database,
+    ids: string[],
+    focus: RecallFocus | undefined,
+    cancellation: SharedArrayBuffer,
+  ) {
+    return whileActive<LinkedOriginal[]>(cancellation, [], (check) =>
+      relatedOriginals(db, ids, focus, check),
+    );
+  },
+  knowledgeOwnerProfile(
+    db: Database.Database,
+    query: string,
+    budget: ProfileBudget,
+    cancellation: SharedArrayBuffer,
+  ) {
+    return whileActive(
+      cancellation,
+      "",
+      () => resolveSelfMemory(db, true, undefined, { query, budget }).selfMemory,
+    );
+  },
 };
 export type KnowledgeContextReads = ReadPort<typeof KNOWLEDGE_CONTEXT_READS>;
 
+// One flag per request. Never reset or reuse it: a queued invocation
+// can start after a later turn has already requested fresh context.
+async function optionalRead<T>(
+  signal: AbortSignal,
+  empty: T,
+  read: (cancellation: SharedArrayBuffer) => Promise<T>,
+): Promise<T> {
+  if (signal.aborted) return empty;
+  const cancellation = new PreemptBuffer();
+  const cancel = () => cancellation.requestYield();
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    const value = await read(cancellation.share());
+    return signal.aborted ? empty : value;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 /** Never use this unscoped reader for a grant or a background agent. */
-export async function readOwnerProfile(
+export function readOwnerProfile(
   reads: KnowledgeContextReads,
   query: string,
   budget: ProfileBudget,
   signal: AbortSignal,
 ): Promise<string> {
-  if (signal.aborted) return "";
-  const cancellation = new PreemptBuffer();
-  const cancel = () => cancellation.requestYield();
-  signal.addEventListener("abort", cancel, { once: true });
-  try {
-    const profile = await reads.knowledgeOwnerProfile(query, budget, cancellation.share());
-    return signal.aborted ? "" : profile;
-  } finally {
-    signal.removeEventListener("abort", cancel);
-  }
+  return optionalRead(signal, "", (flag) => reads.knowledgeOwnerProfile(query, budget, flag));
+}
+
+export function readPageNote(
+  reads: KnowledgeContextReads,
+  message: string,
+  suggest: boolean,
+  signal: AbortSignal,
+): Promise<string> {
+  return optionalRead(signal, "", (flag) => reads.knowledgePageNote(message, suggest, flag));
+}
+
+export function readRelatedOriginals(
+  reads: KnowledgeContextReads,
+  ids: string[],
+  focus: RecallFocus | undefined,
+  signal: AbortSignal,
+): Promise<LinkedOriginal[]> {
+  return optionalRead(signal, [], (flag) => reads.knowledgeRelatedOriginals(ids, focus, flag));
 }

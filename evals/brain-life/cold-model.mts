@@ -6,24 +6,34 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { planRecall, reconcileRecall } from "@omnesis/gateway/src/agent/recall-guidance.js";
 import { parseTurn } from "../watch/codex.js";
+import { recordReadings, verifiedReadings } from "./reader-receipt.mjs";
 import { withInference, model } from "./luna.mjs";
 import { pairedOutcomes } from "./pressure-score.mjs";
 import { questions } from "./stream-replay.mjs";
+import {
+  calibrationCase,
+  calibrationScore,
+  calibrationInstructions,
+} from "./calibration-score.mjs";
 import { coldGradeInputs, coldScore, type Grade, type Reading } from "./cold-score.mjs";
 import { followKey, surveyRoster, type ColdPacket } from "./recall.mjs";
 
 const [mode, stage, root, source, selector, gradeId] = process.argv.slice(2);
+const assessing = stage === "grade" || stage === "points";
 if (
   !root ||
   !isAbsolute(root) ||
   !source ||
-  (gradeId && stage !== "grade") ||
-  (stage === "grade" && !selector) ||
-  !["dry", "live", "rescore", "collect"].includes(mode ?? "") ||
-  !["plan", "follow", "select", "answer", "verify", "grade"].includes(stage ?? "")
+  (gradeId && !assessing) ||
+  (assessing && !selector) ||
+  (mode === "bind" && (stage !== "answer" || !!selector)) ||
+  !["dry", "live", "rescore", "collect", "bind"].includes(mode ?? "") ||
+  !["plan", "follow", "select", "refine", "answer", "verify", "grade", "points"].includes(
+    stage ?? "",
+  )
 )
   throw Error(
-    "dry|live|rescore|collect plan|follow|select|answer|verify|grade /absolute/output split|packet-file [id|response-file [grade-id]]",
+    "dry|live|rescore|collect|bind plan|follow|select|refine|answer|verify|grade|points /absolute/output split|packet-file [id|response-file [grade-id]]",
   );
 mkdirSync(root, { recursive: true, mode: 0o700 });
 const load = (file: string) => JSON.parse(readFileSync(file, "utf8"));
@@ -38,21 +48,32 @@ const packetSha256 =
   packetText === undefined ? undefined : createHash("sha256").update(packetText).digest("hex");
 const all: ColdPacket[] = data?.packets ?? [];
 const paired = typeof data?.split === "string" && data.split.startsWith("stream-pressure-");
-const responses: Reading[] = stage === "grade" ? load(selector!).items : [];
+const responses: Reading[] = assessing ? verifiedReadings(selector!, packetSha256!) : [];
 const selected = stage === "plan" ? questions(source) : all.map((packet) => packet.probe);
 const snapshot = selected.some((p) => p.asOf !== undefined);
 const collect = mode === "collect";
 const reading = stage === "answer" || stage === "verify";
-const isolate =
-  stage === "grade"
-    ? !!gradeId || collect
-    : stage === "select" || stage === "verify" || snapshot || !!selector || collect;
+const choosing = stage === "select" || stage === "refine";
+function selection(p: ColdPacket) {
+  const next = stage === "refine" ? p.refinement : undefined;
+  if (stage === "refine" && !next) throw Error("Missing follow-up survey");
+  const hits = next?.hits ?? p.previews;
+  const budget = next?.limit ?? Number(data.budget);
+  if (!hits || !Number.isInteger(budget) || budget < 1 || budget > 8)
+    throw Error("Missing survey or budget");
+  return { budget, ...surveyRoster(hits, next?.scope) };
+}
+const isolate = assessing
+  ? !!gradeId || collect
+  : choosing || stage === "verify" || snapshot || !!selector || collect;
+if (stage === "points" && (data?.split !== "stream-transfer-dev" || !isolate))
+  throw Error("Assess development answers individually");
 if (paired && !isolate) throw Error("Use one paired question at a time");
 if (!selected.length || new Set(selected.map((p) => p.id)).size !== selected.length)
   throw Error("Empty or duplicate requests");
-if (collect && (stage === "grade" ? !!gradeId : !!selector))
+if (collect && (assessing ? !!gradeId : !!selector))
   throw Error("Collect only complete sets of independent cases");
-const ids = collect ? selected.map((p) => p.id) : [stage === "grade" ? gradeId : selector];
+const ids = collect ? selected.map((p) => p.id) : [assessing ? gradeId : selector];
 if (
   isolate &&
   !ids.every((id) => id && /^[a-zA-Z0-9_-]+$/.test(id) && selected.some((p) => p.id === id))
@@ -90,12 +111,9 @@ for (const answers of ids) {
         "Answer as of the given instant. Source timestamps describe the records, not necessarily the events they report.",
       );
     }
-    if (stage === "select") {
-      const p = packets[0];
-      const budget = Number(load(source).budget);
-      if (!p?.previews || !Number.isInteger(budget) || budget < 1 || budget > 8)
-        throw Error("Missing survey or budget");
-      const { rows } = surveyRoster(p.previews);
+    if (choosing) {
+      const p = packets[0]!;
+      const { budget, rows } = selection(p);
       props.id = { type: "string", enum: [p.probe.id] };
       props.subjects = {
         type: "array",
@@ -108,8 +126,21 @@ for (const answers of ids) {
           ". Avoid duplicates. Open enough sources to cover every premise. Search rank and a more recent date do not establish authority.",
         "Connect identities, permissions, values, units and names. Include scope, exceptions, earlier rules that still apply, reversals, final outcomes, and premises of any calculation. Inspect competing interpretations, including cross-language equivalents and records that could refute the user's premise. Distinguish an event from a late report of it.",
       );
+      const next = stage === "refine" ? p.refinement : undefined;
+      if (next)
+        intro.push(
+          "Already opened originals are under read as [date, title, body]. The new searches are tentative. Choose only additional hits that could resolve a concrete missing premise, tie identities together or overturn the apparent answer. Return an empty array if none help.",
+        );
       inputs = [
-        { id: p.probe.id, question: p.probe.question, asOf: p.probe.asOf, hits: rows } as {
+        {
+          id: p.probe.id,
+          question: p.probe.question,
+          asOf: p.probe.asOf,
+          ...(next
+            ? { read: p.input.packet.map((row) => row.slice(1)), searches: next.requests }
+            : {}),
+          hits: rows,
+        } as {
           id: string;
         },
       ];
@@ -141,6 +172,15 @@ for (const answers of ids) {
         "Select the quotes first. Cite the question or original instructions behind a terse reply, any alias or scope connection, the relevant alternatives, and the evidence resolving them. For a short record prefer its complete relevant sentence. Then give the decision and answer. Use clarify for live alternatives, insufficient for missing evidence (no other searches), answer for a supported conclusion including explicitly pending outcomes and straightforward calculations. State the latest agreed position when asked about a plan. Do not infer completion or absence from silence. Omit unnecessary details.",
       );
       inputs = packets.map((p) => p.input);
+    } else if (stage === "points") {
+      const check = calibrationCase(packets[0]!, responses);
+      if (!check) {
+        if (collect) continue;
+        throw Error("Expected exactly one submission");
+      }
+      Object.assign(props, check.props);
+      intro.push(...calibrationInstructions);
+      inputs = [check.input];
     } else {
       props.verdict = {
         type: "string",
@@ -247,14 +287,13 @@ for (const answers of ids) {
         "Incomplete or reordered batch. Missing, duplicate or unusable items earn no extra searches.\n",
       );
     }
-    if (stage === "select") {
+    if (choosing) {
       const id = inputs[0]!.id;
-      const offered = all.find((p) => p.probe.id === id)!.previews!;
-      const { key, rows } = surveyRoster(offered);
+      const { key, rows, budget } = selection(all.find((p) => p.probe.id === id)!);
       const suggested = items.length === 1 && items[0]!.id === id ? (items[0]!.subjects ?? []) : [];
       const picks = [...new Set(suggested.filter((s) => rows.some((r) => r[0] === s)))].slice(
         0,
-        Number(load(source).budget),
+        budget,
       );
       if (collect) {
         collected.push({ id, subjects: [key, ...picks] });
@@ -285,12 +324,21 @@ for (const answers of ids) {
         continue;
       }
     }
-    if (stage === "grade" && !collect) {
-      const results = coldScore(
-        isolate ? all.filter((p) => p.probe.id === answers) : all,
-        responses,
-        items as Grade[],
-      );
+    if (reading && !isolate && (mode === "live" || mode === "bind"))
+      recordReadings(root, packetSha256!, stage!, items);
+    if (assessing && !collect) {
+      const results =
+        stage === "points"
+          ? calibrationScore(
+              all.filter((p) => p.probe.id === answers),
+              responses,
+              items,
+            )
+          : coldScore(
+              isolate ? all.filter((p) => p.probe.id === answers) : all,
+              responses,
+              items as Grade[],
+            );
       if (mode === "live") save("score.json", { ...results, packetSha256 });
       process.stdout.write(JSON.stringify(results.summary) + "\n");
     }
@@ -304,12 +352,15 @@ for (const answers of ids) {
   }
 }
 if (collect) {
-  if (stage === "grade") {
-    const scores = coldScore(all, responses, collected as Grade[]);
+  if (assessing) {
+    const scores =
+      stage === "points"
+        ? calibrationScore(all, responses, collected)
+        : coldScore(all, responses, collected as Grade[]);
     const pairs = paired ? pairedOutcomes(scores.rows, data.split) : undefined;
     write(root, "score.json", { ...scores, packetSha256, ...(pairs ? { pairs } : {}) });
     process.stdout.write(JSON.stringify({ summary: scores.summary, pairs: pairs?.summary }) + "\n");
-  } else if (reading) write(root, "answer.json", { items: collected });
+  } else if (reading) recordReadings(root, packetSha256!, stage!, collected);
   else write(root, "plan.json", Object.fromEntries(collected.map((x) => [x.id, x.subjects])));
   if (stage === "follow") {
     const phrases = new Map(collected.map((x) => [x.id, x.subjects]));

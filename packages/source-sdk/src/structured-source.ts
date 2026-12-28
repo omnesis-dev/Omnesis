@@ -503,6 +503,24 @@ const DOCUMENT_FIELD_SEMANTICS_TYPE: Readonly<
 };
 
 /**
+ * A direct reply between two messages from the same source and stream.
+ * Paths are relative to metadata. Only the first part of a split message
+ * names an endpoint. Compare the two nonempty identifiers verbatim within
+ * the thread. Thread membership alone says nothing about which message
+ * was answered. These paths do not add fields to the Watch vocabulary.
+ */
+export interface DocumentMessageReply {
+  /** The declared document type of both endpoints. */
+  documentType: string;
+  /** The opaque identifier of this message. */
+  messageIdPath: string;
+  /** The opaque identifier of the specific message this one answers. */
+  inReplyToPath: string;
+  /** A boolean marker for unsent drafts, which cannot be either endpoint. */
+  draftPath?: string;
+}
+
+/**
  * What a source's documents can be asked about: which kinds of thing it
  * emits, which person relationships it populates, and which metadata fields
  * carry meaning.
@@ -531,6 +549,8 @@ export interface DocumentEventProfile {
   personRoles?: PersonRole[];
   /** Queryable metadata fields, each with its own vocabulary. */
   metadataFields?: DocumentMetadataFieldSpec[];
+  /** Optional direct reply identifiers on individual message documents. */
+  messageReply?: DocumentMessageReply;
   /**
    * How a filter matches the people a record involves: which roles count,
    * which identifier kinds the source writes on them, and from which source
@@ -1599,6 +1619,34 @@ export function validateDocumentEventProfile(
         throw new Error(`${where} declares '${field.semantics}' semantics on two fields.`);
       }
       seenSemantics.add(field.semantics);
+    }
+  }
+  const reply = profile.messageReply;
+  if (reply !== undefined) {
+    const label = `${where} messageReply`;
+    if (!reply || !seenTypes.has(reply.documentType))
+      throw new Error(`${label} must name a declared document type.`);
+    const reserved = new Set(["documentType", "extra.threadId", "extra.conversationId"]);
+    for (const key of ["messageIdPath", "inReplyToPath", "draftPath"] as const) {
+      const path = reply[key];
+      if (key === "draftPath" && path === undefined) continue;
+      if (
+        typeof path !== "string" ||
+        path.length > DOCUMENT_PROFILE_MAX_PATH_LENGTH ||
+        !METADATA_PATH.test(path)
+      )
+        throw new Error(
+          `${label} ${key} must be a dotted metadata path of at most ${DOCUMENT_PROFILE_MAX_PATH_LENGTH} characters.`,
+        );
+      if (reserved.has(path))
+        throw new Error(
+          `${label} ${key} must be distinct from the document type, thread and other reply fields.`,
+        );
+      reserved.add(path);
+      const field = fields.find((f) => f.path === path);
+      const expected = key === "draftPath" ? "boolean" : "string";
+      if (field && field.type !== expected)
+        throw new Error(`${label} ${key} requires a ${expected} field.`);
     }
   }
   if (filters) validateFilterDeclarations(profile, where, filters);

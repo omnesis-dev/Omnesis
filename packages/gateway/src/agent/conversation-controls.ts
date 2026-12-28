@@ -67,6 +67,14 @@ export type ConversationSubmission = z.infer<typeof submissionSchema>;
 export const conversationControlsSchema = z.object({
   submissions: z.array(submissionSchema),
   pendingClarification: clarificationSchema.optional(),
+  // Internal queue binding, absent from the submission request and public
+  // snapshot. A recovered queue cannot take on its resumer's authority.
+  queuedFor: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("operator") }),
+      z.object({ kind: z.literal("integration"), slug: z.string() }),
+    ])
+    .optional(),
 });
 export type ConversationControlState = z.infer<typeof conversationControlsSchema>;
 export interface ConversationControlsSnapshot {

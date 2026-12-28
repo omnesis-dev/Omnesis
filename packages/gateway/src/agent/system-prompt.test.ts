@@ -44,21 +44,29 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
   );
 
   test("offers the same recall strategy as the offline reader only to owner conversations with the Brain", () => {
-    const owner = { experimental: true, memoryWrites: true, brainEnabled: true };
+    const owner = { experimental: true, memoryWrites: true, brainEnabled: true, ownerRecall: true };
     const text = buildSystemPrompt(owner);
     expect(text).toContain("knowledge_recall");
     expect(text).toContain("alreadyRead");
+    expect(text).toContain("Start a focused factual question with");
+    expect(text).toContain("search hits are not reads");
+    expect(text).not.toContain("primary corpus lookup");
+    expect(text).not.toContain("primary retrieval.");
+    expect(text).toContain("including the decisive condition");
     expect(text).toContain("survey=true");
     expect(text).toContain(planRecall);
     expect(text).toContain(reconcileRecall);
     for (const partial of [
       { audience: "subagent" as const },
+      { ownerRecall: false },
+      { ownerRecall: undefined },
       { knowledgeReads: false },
       { memoryWrites: false },
       { brainEnabled: false },
     ]) {
       const prompt = buildSystemPrompt({ ...owner, ...partial });
       expect(prompt).not.toContain("knowledge_recall");
+      expect(prompt).toContain("primary corpus lookup");
       expect(prompt).not.toContain("survey=true");
       expect(prompt).not.toContain(planRecall);
       expect(prompt).not.toContain(reconcileRecall);

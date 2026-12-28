@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   instantSafeEnd,
   withoutCutInstantAtEnd,
+  type CitationReads,
   type SearchPort,
   type SearchPortResult,
   type ToolContext,
@@ -31,7 +32,14 @@ export const MAX_PREVIEW_BODY_BYTES = 16 * 1024;
 const SURVEY_SNIPPET_CHARS = 192;
 
 const args = z.strictObject({
-  question: z.string().trim().min(1).max(640),
+  question: z
+    .string()
+    .trim()
+    .min(1)
+    .max(640)
+    .describe(
+      "Keep the user’s question brief. Omit procedural instructions and unsupported assumptions.",
+    ),
   subjects: z
     .array(z.string().trim().min(1).max(160))
     .max(2)
@@ -44,7 +52,7 @@ const args = z.strictObject({
     .max(8)
     .optional()
     .describe(
-      "For a targeted follow-up, skip up to eight document ids already read this turn. They can still lead to other records.",
+      "For a targeted follow-up, skip up to eight originals opened this turn. Search hits alone are insufficient. Skipped ids can still lead to other records.",
     ),
   limit: z.number().int().min(1).max(8).optional(),
   survey: z
@@ -339,6 +347,7 @@ export async function recallDocuments(
   enabled = () => true,
   related?: RelatedOriginals,
   now = Date.now(),
+  wasDelivered: (id: string) => boolean = () => false,
 ) {
   const { question, subjects = [] } = request;
   const limit = request.survey ? 6 : (request.limit ?? 6);
@@ -490,6 +499,7 @@ export async function recallDocuments(
       related,
       ids,
       request.survey ? { question: queries.join(" "), at: now } : undefined,
+      ctx.abortSignal,
     );
     ctx.abortSignal?.throwIfAborted();
     const bounded = suggestions.slice(
@@ -523,6 +533,9 @@ export async function recallDocuments(
     }
   }
   const pool = related ? [...seen.values()].sort(bestFirst) : ranked;
+  // Treat a model-supplied id as a hint. A search result may have been
+  // discarded or a real read superseded while these lookups were in flight.
+  const prior = request.alreadyRead?.filter(wasDelivered);
   const selected = chooseOriginals(
     groups,
     pool,
@@ -532,12 +545,12 @@ export async function recallDocuments(
     joint,
     queries,
     now,
-    request.alreadyRead,
+    prior,
   );
   ctx.abortSignal?.throwIfAborted();
   const previews = request.survey
     ? enabled()
-      ? survey(port, selected, pool, seen, groups, request.alreadyRead, focused)
+      ? survey(port, selected, pool, seen, groups, prior, focused)
       : null
     : undefined;
   const snippets = new Map<string, string>();
@@ -552,20 +565,23 @@ export async function recallDocuments(
 async function linked(
   related: RelatedOriginals,
   ids: string[],
-  focus?: RecallFocus,
+  focus: RecallFocus | undefined,
+  signal?: AbortSignal,
 ): Promise<LinkedOriginal[]> {
-  let timeout: ReturnType<typeof setTimeout> | undefined;
+  if (signal?.aborted) return [];
+  const timeout = new AbortController();
+  const stop = signal ? AbortSignal.any([signal, timeout.signal]) : timeout.signal;
+  const expired = Promise.withResolvers<LinkedOriginal[]>();
+  const cancel = () => expired.resolve([]);
+  stop.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(() => timeout.abort(), 150);
   try {
-    return await Promise.race([
-      focus ? related(ids, focus) : related(ids),
-      new Promise<LinkedOriginal[]>((resolve) => {
-        timeout = setTimeout(() => resolve([]), 150);
-      }),
-    ]);
+    return await Promise.race([related(ids, focus, stop), expired.promise]);
   } catch {
     return [];
   } finally {
-    if (timeout) clearTimeout(timeout);
+    clearTimeout(timer);
+    stop.removeEventListener("abort", cancel);
   }
 }
 
@@ -577,6 +593,7 @@ export function recallTool(
   enabled: () => boolean,
   related?: RelatedOriginals,
   clock: () => number = Date.now,
+  reads?: Pick<CitationReads, "deliveredSourceRevision">,
 ): ToolHandle {
   return {
     name: "knowledge_recall",
@@ -606,6 +623,10 @@ export function recallTool(
           enabled,
           related,
           clock(),
+          (id) => {
+            const revision = reads?.deliveredSourceRevision(ctx, id);
+            return !!revision && port.originalRevision?.(id) === revision;
+          },
         );
         if (!enabled() || previews === null) return disabled;
         const scan = coverage ? { coverage } : {};

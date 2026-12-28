@@ -308,7 +308,7 @@ it("answers the same durable clarification by speech and unblocks the preserved 
 
 it("refuses to leapfrog a preexisting queued submission when entering voice", async () => {
   const f = await fixture();
-  const created = await f.service.createSession("token:owner");
+  const created = await f.service.createSession("token:owner", { caller: { kind: "operator" } });
   f.service.sendMessage("token:owner", created.sessionId, "Ask a fictional question");
   await vi.waitFor(() =>
     expect(f.service.conversationControls(created.sessionId).pendingClarification).toBeDefined(),

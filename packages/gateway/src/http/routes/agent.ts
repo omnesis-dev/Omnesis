@@ -265,7 +265,8 @@ export interface AgentRoutesDeps {
   agentModelDisplay?: () => ModelDisplay;
   /**
    * The agent integration a paired device is, or null when the device is not
-   * one — a phone, the operator's own machine, an unpaired caller.
+   * one — a phone, the operator's own machine, an unpaired caller. An
+   * empty slug means the device can no longer be attributed.
    *
    * The same question the subscription routes ask before compiling a watch,
    * asked here for a different reason: it decides which audience a session
@@ -446,7 +447,7 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     }
     const deviceId = c.get("auth").deviceId;
     const harness = deviceId ? (deps.harnessOf(deviceId) ?? null) : null;
-    return harness ? { kind: "integration", slug: harness } : { kind: "operator" };
+    return harness !== null ? { kind: "integration", slug: harness } : { kind: "operator" };
   };
 
   // Always responds 200, even when the agent harness is disabled, so
@@ -855,6 +856,7 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
       }
       try {
         const result = service.sendMessage(callerOf(c), sessionId, body.text, {
+          caller: toolCallerOf(c),
           deepResearch: body.deepResearch === true,
           notifyAfterMs: body.notifyAfterMs,
         });
@@ -898,7 +900,12 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     async (c) => {
       try {
         return c.json(
-          await requireService().submitMessage(callerOf(c), c.req.param("id"), c.req.valid("json")),
+          await requireService().submitMessage(
+            callerOf(c),
+            c.req.param("id"),
+            c.req.valid("json"),
+            toolCallerOf(c),
+          ),
           202,
         );
       } catch (error) {
@@ -919,6 +926,7 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
             callerOf(c),
             c.req.param("id"),
             c.req.valid("json").submissionIds,
+            toolCallerOf(c),
           ),
           202,
         );
@@ -933,7 +941,7 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     const sessionId = c.req.param("id");
     if (!sessionId) throw new BadRequestError("session id required");
     try {
-      const result = service.cancelSession(callerOf(c), sessionId);
+      const result = service.cancelSession(callerOf(c), sessionId, toolCallerOf(c));
       return c.json(result);
     } catch (err) {
       throw mapAgentError(err);

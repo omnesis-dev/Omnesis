@@ -16,6 +16,8 @@ import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { upsertDocuments } from "../db.js";
 import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { createPersonAnnotation } from "./storage/person-annotations.js";
+import { saveKnowledgeNode } from "./knowledge/storage.js";
+import { readKnowledgeSourceRevision } from "./knowledge/source-revision.js";
 import { resolveSelfMemory } from "./self-memory.js";
 import type Database from "better-sqlite3";
 
@@ -152,6 +154,9 @@ describe("resolveSelfMemory", () => {
       VALUES ('pa_window','claim','role',0,4,'all','verified','f',1,'h',?,?)`,
     ).run(NOW, NOW + 2);
     const active = (now: number) => resolveSelfMemory(db, true, undefined, { now }).annotationIds;
+    // The manually seeded mirror is unavailable while its owner update is pending.
+    expect(active(NOW)).toEqual([]);
+    db.prepare("DELETE FROM knowledge_owner_changes WHERE owner_id='pa_window'").run();
     expect(active(NOW - 1)).toEqual([]);
     expect(active(NOW)).toEqual(["pa_window"]);
     expect(active(NOW + 2)).toEqual([]);
@@ -159,6 +164,41 @@ describe("resolveSelfMemory", () => {
       "UPDATE knowledge_claims SET epistemic_status='disputed' WHERE node_id='pa_window'",
     ).run();
     expect(active(NOW + 1)).toEqual([]);
+  });
+
+  test("withdraws a changed evidence binding before the queued cascade and restores it after review", () => {
+    insertPerson(db, "per_self", "TestSelf", 1);
+    const doc = insertDoc(db, "clay", "I prefer dark clay.");
+    selfFact(db, "pa_clay", "preference", "Prefers dark clay.", doc, NOW);
+    const other = insertDoc(db, "ink", "Use ink.");
+    selfFact(db, "pa_ink", "interest", "Uses ink.", other, NOW + 1);
+    const active = (query?: string) =>
+      resolveSelfMemory(db, true, undefined, { query, now: NOW + 10 }).annotationIds;
+    const save = (revision: number) => {
+      saveKnowledgeNode(
+        db,
+        {
+          id: "pa_clay",
+          ownerId: "pa_clay",
+          kind: "person_annotation",
+          title: "Material",
+          expectedRevision: revision,
+          markdown: `<claim id="clay" refs="source:${doc}">Prefers dark clay.</claim>`,
+          inputVersions: { [`source:${doc}`]: readKnowledgeSourceRevision(db, doc)! },
+        },
+        NOW + 2 + revision,
+      );
+      db.prepare("DELETE FROM knowledge_owner_changes WHERE owner_id='pa_clay'").run();
+    };
+    save(0);
+    expect(active()).toEqual(["pa_ink", "pa_clay"]);
+    // Same words of support, different context. A newer generation must be
+    // reviewed even if the original quotation still occurs.
+    expect(insertDoc(db, "clay", "For tiles only. I prefer dark clay.")).toBe(doc);
+    expect(active()).toEqual(["pa_ink"]);
+    expect(active("clay")).not.toContain("pa_clay");
+    save(1);
+    expect(active("clay")).toContain("pa_clay");
   });
 
   test("renders the self person's live annotations into the injected block", () => {

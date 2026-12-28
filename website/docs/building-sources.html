@@ -1139,7 +1139,17 @@ const { content, items } = out.finish();</pre>
           <code>boolean</code>, or <code>string-array</code>) and a <code>description</code>.
           Declare only what the source really writes. The collector publishes the description with
           the source's <code>outputRevision</code>, and the gateway keeps the one with the highest
-          revision, so a collector on an older build cannot replace a newer description.
+          revision. At equal revisions the latest publication replaces the previous description.
+        </p>
+        <p>
+          A source with one message per document may describe direct replies in
+          <code>messageReply</code>. Set <code>documentType</code> to one declared type. Give
+          <code>messageIdPath</code> and <code>inReplyToPath</code> as distinct paths from
+          <code>metadata</code> to the original identifier and the identifier it answers. Both must
+          produce strings in exactly the same format. If drafts are present, give a boolean
+          <code>draftPath</code>. Keep the conversation key separate in <code>extra.threadId</code>.
+          Omit the declaration if you only know the conversation or have no direct reply identifier.
+          The declaration does not make these fields queryable.
         </p>
         <p>
           A source whose every document declares <a href="#document-items">items</a> says so in the

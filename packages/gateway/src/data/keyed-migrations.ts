@@ -24,6 +24,7 @@
 
 import { createHash } from "node:crypto";
 import {
+  createKnowledgeSourceSupportIndex,
   migrateKnowledgeAnswerRoutes,
   migrateKnowledgeCues,
   migrateRoutingPairs,
@@ -471,6 +472,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Seek the current generation of each source challenging a claim",
     invalidatesSourceCursors: false,
     up: migrateKnowledgeAnswerRoutes,
+  },
+  {
+    key: "2026-12-28-knowledge-source-support",
+    description: "Bound reverse lookups of claims supported by a linked original",
+    invalidatesSourceCursors: false,
+    up: createKnowledgeSourceSupportIndex,
   },
 ];
 

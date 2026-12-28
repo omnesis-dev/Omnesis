@@ -57,6 +57,8 @@ import { renderOperatorInstructionsSection } from "../instructions/render.js";
 import {
   KNOWLEDGE_CONTEXT_READS,
   readOwnerProfile,
+  readPageNote,
+  readRelatedOriginals,
   type KnowledgeContextReads,
 } from "../brain/knowledge/context-reads.js";
 import { directReadPort } from "../scheduler/read-port.js";
@@ -481,6 +483,7 @@ export function createAgentService(
       selfPersonId,
       knowledgeRootContext: rootContext + pageDirectory,
       knowledgeReads: knowledgeReads && !options.authorization?.scopePolicies.length,
+      ownerRecall: !options.authorization && context.ownerRecall === true,
       memoryWrites: options.memoryWrites === true && !restricted,
       temporal: !restricted,
       messageCounts: !restricted,
@@ -507,11 +510,11 @@ export function createAgentService(
         ),
       ),
     relatedOriginals: knowledgeReads
-      ? (ids, focus) => knowledgeContextReads.knowledgeRelatedOriginals(ids, focus)
+      ? (ids, focus, signal) => readRelatedOriginals(knowledgeContextReads, ids, focus, signal)
       : undefined,
     namedPagesNote: knowledgeReads
-      ? (message, suggest) =>
-          knowledgeContextReads.knowledgePageNote(message.slice(0, 8192), suggest)
+      ? (message, suggest, signal) =>
+          readPageNote(knowledgeContextReads, message.slice(0, 8192), suggest, signal)
       : undefined,
     ports: createGatewayAgentPorts(deps),
     // Function form so today's date, the live analytics catalog, and the

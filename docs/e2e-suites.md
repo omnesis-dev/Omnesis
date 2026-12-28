@@ -84,6 +84,14 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-interest.e2e.test.ts` (the interest engine on the same scripted server: accepting, creating and ignoring tasks, thumbs on brief items and a statement in the Morning brief conversation each land as a signed example and undo takes one back; a new suggestion is judged against them in shadow, withheld or adopted under enforce with an undoable event, an outage fails open and a switched-off ledger asks nothing; a factual-error thumbs becomes a Tell Omnesis note; salience and intake urgency requests carry `owner_interest` only when the ledger holds something alike).
 
+- `brain-wiki-reassessment.e2e.test.ts` + `brain-discovery-race.e2e.test.ts` (reopen the right claim from a terse reply, including when publication overlaps a pending worth decision. Check conflicts, exclusions, chronological evidence and operation with Tasks off).
+
+- `brain-recall.e2e.test.ts` + `brain-synthesis-journey.e2e.test.ts` (follow an original to its correction, verify which reads and quotes reached an owner turn, and recheck after edits, withdrawals and Brain opt-out).
+
+- `brain-candidate-exclusion.e2e.test.ts` + `brain-noticing-limits.e2e.test.ts` (hide and restore a proposal across source changes and narrow later searches after refusals while keeping the last page verified).
+
+- `brain-life-outcomes.e2e.test.ts` (an accepted upload, a conflicting date, a correction and a separate payment receipt remain distinct decisions).
+
 - `brain-wiki-overlap.e2e.test.ts` (on the Brain Bench with more wiki pages than one library page holds: a new page on a subject an unread current page already covers is refused naming that page, the run enriches the existing page and settles the candidate as merged, and the wiki count is unchanged).
 
 - `brain-wiki-edit.e2e.test.ts` (on the Brain Bench: a review run enriches an existing page with `knowledge_edit` — one section replaced, one sentence changed — and the stored revision is exactly those edits, the untouched overview byte-identical and every claim kept; an edit without an editing read, to a missing heading, removing a claim without `claimRemovals` or citing a reference at a stale version is a tool error that saves nothing; each write and refusal logs one content-free adoption line).

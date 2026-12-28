@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it, vi } from "vitest";
+import { CitationReads } from "@omnesis/agent";
 import { recallDocuments, recallTool } from "./knowledge-recall.js";
 import type { SearchPort, ToolContext, ToolHandle } from "@omnesis/agent";
 
@@ -206,7 +207,18 @@ it("uses a previously read document as a lead without spending another read on i
       : [ref("record", "Travel box TM-509")],
   );
   const fetch = batch();
-  const tool = recallTool(port, fetch, () => true);
+  const reads = new CitationReads();
+  port.originalRevision = () => "read";
+  reads.record(
+    ctx,
+    {
+      ref: ref("record", "Travel box"),
+      document: { id: "record", content: "box" },
+      readSnapshot: { documentId: "record", version: "v", sourceRevision: "read" },
+    },
+    true,
+  );
+  const tool = recallTool(port, fetch, () => true, undefined, Date.now, reads);
   expect(
     await tool.invoke({ question: "Travel box", alreadyRead: ["record"], limit: 1 }, ctx),
   ).toMatchObject({ kind: "document.batch" });
@@ -214,6 +226,56 @@ it("uses a previously read document as a lead without spending another read on i
     { documents: [{ documentId: "receipt", maxContentChars: 2048 }] },
     expect.objectContaining(ctx),
   );
+});
+
+it("keeps an original until its current text reached this turn, including after a search-only preview", async () => {
+  const first = ref("letter", "Cobalt linen deposit");
+  const port = fixture(() => [first, ref("byline", "Linen request")]);
+  let current = "r1";
+  port.originalRevision = vi.fn(() => current);
+  const reads = new CitationReads(),
+    fetch = batch();
+  const tool = recallTool(port, fetch, () => true, undefined, Date.now, reads);
+  const expectNext = async (documentId: string, turn = ctx) => {
+    const result = await tool.invoke(
+      { question: "Cobalt linen deposit", limit: 1, alreadyRead: ["letter"] },
+      turn,
+    );
+    expect(result.kind).toBe("document.batch");
+    expect(fetch.invoke).toHaveBeenLastCalledWith(
+      { documents: [{ documentId, maxContentChars: 2048 }] },
+      expect.objectContaining({ messageId: turn.messageId }),
+    );
+  };
+  await tool.invoke({ question: "Cobalt linen deposit", survey: true }, ctx);
+  await expectNext("letter");
+  expect(port.originalRevision).not.toHaveBeenCalled();
+  let publish: (() => void) | undefined;
+  const staged = {
+    ...ctx,
+    deliverDocumentRead: (_id: string, commit: () => void) => {
+      publish = commit;
+    },
+  };
+  reads.record(
+    staged,
+    {
+      ref: first,
+      document: { id: "letter", content: "Linen" },
+      readSnapshot: { documentId: "letter", sourceRevision: "r1", version: "exact" },
+    },
+    false,
+    { offset: 0, length: 5 },
+  );
+  await expectNext("letter");
+  publish!();
+  await expectNext("byline");
+  await expectNext("letter", { ...ctx, messageId: "later" });
+  current = "r2";
+  await expectNext("letter");
+  current = "r1";
+  reads.forgetTurn(ctx);
+  await expectNext("letter");
 });
 
 it("reserves a distinct witness for each subject even if a shared announcement leads both", async () => {
@@ -274,7 +336,11 @@ it("follows sparse corrections from the best three hits, without giving authorit
     undefined,
     related,
   );
-  expect(related).toHaveBeenCalledWith(["hit0", "hit1", "hit2"]);
+  expect(related).toHaveBeenCalledWith(
+    ["hit0", "hit1", "hit2"],
+    undefined,
+    expect.any(AbortSignal),
+  );
   expect(res.ids).toEqual(["hit0", "reply", "hit1"]);
   expect(res.snippets.has("reply")).toBe(false);
   await recallDocuments(port, { question: "Balloon fittings", limit: 1 }, ctx, undefined, related);
@@ -443,7 +509,15 @@ it("limits weak follow-up reads but can still reach the first new item after fou
     ["a", "b", "c", "d", "e", "f"].map((id) => ref(id, "Rope and canvas")),
   );
   const follow = (alreadyRead: string[]) =>
-    recallDocuments(port, { question, alreadyRead, limit: 2 }, ctx);
+    recallDocuments(
+      port,
+      { question, alreadyRead, limit: 2 },
+      ctx,
+      undefined,
+      undefined,
+      undefined,
+      () => true,
+    );
   expect((await follow(["a", "b", "c"])).ids).toEqual(["d"]);
   expect((await follow(["a", "b", "c", "d"])).ids).toEqual(["e"]);
   expect((await follow(["a", "b", "c", "d", "e", "f"])).ids).toEqual([]);
@@ -538,7 +612,10 @@ it("offers a bounded shortlist of distinct originals without giving search hits 
   ]);
   const fetch = batch();
   const onRead = vi.fn();
-  const tool = recallTool(port, fetch, () => true);
+  port.originalRevision = () => "live";
+  const tool = recallTool(port, fetch, () => true, undefined, Date.now, {
+    deliveredSourceRevision: (_ctx, id) => (id === "outside-0" ? "live" : undefined),
+  });
   const result = await tool.invoke(
     {
       question: "amendment",
@@ -642,7 +719,7 @@ it("puts optional wiki leads in a survey even on a keyword miss, without grantin
   );
   const question = "quiet rehearsal";
   const result = await tool.invoke({ question, survey: true }, ctx);
-  expect(link).toHaveBeenCalledWith([], { question, at: 123 });
+  expect(link).toHaveBeenCalledWith([], { question, at: 123 }, expect.any(AbortSignal));
   expect(result).toMatchObject({ kind: "search.results", results: [{ documentId: "order" }] });
   expect(fetch.invoke).not.toHaveBeenCalled();
   await tool.invoke({ question }, ctx);

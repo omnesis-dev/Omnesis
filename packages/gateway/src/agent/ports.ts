@@ -204,6 +204,7 @@ export function createGatewaySearchPort(
     ...(db && !authorization
       ? {
           originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
+          originalRevision: (id: string) => readKnowledgeSourceRevision(db, id),
           originalPreviews: (hits: readonly DocRef[], includeOpening?: ReadonlySet<string>) =>
             originalPreviews(db, hits, includeOpening),
         }
@@ -565,6 +566,11 @@ function extraMimeType(metadata: Record<string, unknown> | undefined): string | 
 
 // ─── DocumentPort ──────────────────────────────────────────────────────────
 
+// Recall may choose eight originals without a second user or agent action.
+// Bound total synchronous materialization and hashing to 1 MiB per batch.
+// An explicit read can page a larger file using its ordinary permissions.
+const MAX_AUTO_READ_BYTES = 128 * 1024;
+
 export function createGatewayDocumentPort(
   db: Db,
   syncStatus?: SyncStatusRegistry,
@@ -610,30 +616,27 @@ export function createGatewayDocumentPort(
           !decideDocumentAccess(db, documentAccessGrant(db, authorization), documentId).readable
         )
           return null;
-        const rows =
-          options?.maxStoredDocumentBytes === undefined && !permitted
-            ? listDocumentsByIds(db, [documentId])
-            : db.transaction((id: string, maxBytes: number | undefined) => {
-                const size = db
-                  .prepare<[string], { source_id: string; stored_bytes: number }>(
-                    `SELECT
-                     source_id,
-                     length(CAST(content AS BLOB)) +
-                     length(CAST(metadata AS BLOB)) +
-                     length(CAST(title AS BLOB)) AS stored_bytes
-                   FROM documents
-                   WHERE id = ?`,
-                  )
-                  .get(id);
-                if (size && permitted && !permitted.has(size.source_id)) return [];
-                if (size && maxBytes !== undefined && size.stored_bytes > maxBytes) {
-                  throw new Error("Document exceeds the configured read-size limit");
-                }
-                // The size check and full read share one synchronous SQLite
-                // transaction/snapshot, so a collector update cannot enlarge
-                // the body between authorization and materialization.
-                return listDocumentsByIds(db, [id]);
-              })(documentId, options?.maxStoredDocumentBytes);
+        const maxBytes = options?.maxStoredDocumentBytes;
+        // The outer read transaction holds authorization, size, full text and
+        // receipt in one snapshot. SQLite can check the lengths from its record
+        // header, before loading a large text column into memory.
+        if (opts?.originalsOnly || maxBytes !== undefined || permitted) {
+          const size = db
+            .prepare<[string], { source_id: string; stored_bytes: number }>(
+              `SELECT source_id,
+                    octet_length(content) + octet_length(metadata) + octet_length(title) AS stored_bytes
+               FROM documents WHERE id=?`,
+            )
+            .get(documentId);
+          if (size && permitted && !permitted.has(size.source_id)) return null;
+          if (size && maxBytes !== undefined && size.stored_bytes > maxBytes)
+            throw new Error("Document exceeds the configured read-size limit");
+          if (size && opts?.originalsOnly && size.stored_bytes > MAX_AUTO_READ_BYTES)
+            throw new Error(
+              `Large document. Use fetch_many with documentId ${JSON.stringify(documentId)} and maxContentChars.`,
+            );
+        }
+        const rows = listDocumentsByIds(db, [documentId]);
         const freshProjection =
           rows[0] || options?.knowledgeReads === false
             ? null
@@ -722,11 +725,13 @@ export function createGatewayDocumentPort(
           metadata,
           sourceCreatedAt: row.sourceCreatedAt,
         });
+        const sourceRevision = readKnowledgeSourceRevision(db, row.id);
         result.readSnapshot = {
+          ...(sourceRevision ? { sourceRevision } : {}),
           ...(pageAuthority ? { fullPageAuthorityVersion: pageAuthority } : {}),
           documentId: row.id,
           version: createHash("sha256")
-            .update(JSON.stringify([readKnowledgeSourceRevision(db, row.id), result.document]))
+            .update(JSON.stringify([sourceRevision, result.document]))
             .digest("hex"),
         };
         // Preserve the ordinary authorized page receipt. A focused claim can

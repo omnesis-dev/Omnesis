@@ -109,6 +109,7 @@ import {
   selectSubagentTools,
   PlanStore,
   SubagentPortError,
+  UNATTRIBUTED_CALLER,
   UnknownSpecialistError,
   type ChatBackend,
   type ChatMessage,
@@ -166,7 +167,7 @@ export type AgentPromptProfile = "interactive" | "answer" | "voice";
 /**
  * Per-session context the prompt builder needs but cannot derive from the
  * profile alone. Grows as the prompt learns more about who is on the other
- * end; today it carries only where they are.
+ * end and which tools this surface offers.
  */
 export interface AgentPromptContext {
   /**
@@ -175,6 +176,21 @@ export interface AgentPromptContext {
    */
   timeZone?: string;
   locale?: SupportedLocale;
+  ownerRecall?: boolean;
+}
+
+/** Admins share transcripts, but a live turn must keep the audience of
+ * its tools. Two devices can both speak for the operator, or for the
+ * same integration. A transport lacking attribution speaks for neither. */
+function requireSameAudience(session: ToolCaller | undefined, caller: ToolCaller): void {
+  const current = session ?? UNATTRIBUTED_CALLER;
+  if (
+    current.kind !== caller.kind ||
+    (current.kind === "integration" &&
+      caller.kind === "integration" &&
+      current.slug !== caller.slug)
+  )
+    throw new AgentError("forbidden", "This conversation is active for a different audience.");
 }
 export const MAX_READ_ONLY_ANSWER_CANDIDATE_CHARS = 200_000;
 const MAX_ACTIVE_TURN_REPLAY_EVENTS = 256;
@@ -457,9 +473,9 @@ export interface CreateSessionResult {
 
 export interface CreateSessionOptions {
   /**
-   * Resume an existing conversation by id. Any admin-scope caller may
-   * resume any conversation; doing so transfers live ownership to the
-   * resuming caller for per-caller cap accounting and SSE routing.
+   * Resume a shared conversation by id. A live session or pending queue
+   * keeps its audience across devices and transfers caller bookkeeping
+   * only after that check.
    */
   resumeFromId?: string;
   /**
@@ -817,6 +833,8 @@ export const MORNING_BRIEF_CALLER_ID = "brain:morning-brief";
 
 /** Bookkeeping for one live in-memory session held by {@link AgentService}. */
 interface LiveSessionEntry {
+  /** A watch opening has only a read-only tool set until a person resumes it. */
+  unattended?: boolean;
   /** Controls safe for unrelated transcript saves; tentative mutations never escape their transaction. */
   committedControls?: ConversationControlState;
   session: AgentSession;
@@ -1300,6 +1318,9 @@ export class AgentService {
       }
       const live = this.sessions.get(opts.resumeFromId);
       if (live) {
+        if (opts.caller) requireSameAudience(live.session.caller, opts.caller);
+        if (live.unattended && live.meta.notificationSatisfied)
+          throw new AgentError("session_busy", "the conversation is still opening");
         if (this.realtimeOwners.has(opts.resumeFromId) || this.voiceOwners.has(opts.resumeFromId)) {
           if (opts.profile !== undefined && opts.profile !== live.promptProfile)
             throw new AgentError("session_busy", "conversation is in a voice call");
@@ -1318,18 +1339,24 @@ export class AgentService {
         // open in the app must stop speaking TTS prose, and a Siri
         // follow-up into an app-resumed conversation must start. No
         // profile requested ⇒ the session keeps its current profile.
-        const requested = opts.profile;
+        const requested = opts.profile ?? (live.unattended ? live.promptProfile : undefined);
         if (
           requested !== undefined &&
-          (requested !== live.promptProfile || live.pendingProfileSwap !== undefined)
+          (live.unattended ||
+            requested !== live.promptProfile ||
+            live.pendingProfileSwap !== undefined)
         ) {
           // A pending swap can carry updated Lab instructions for this same
           // profile. Rebuild the latest requested profile rather than dropping
           // that update when a caller cancels a queued voice/profile switch.
-          const prompt = await this.resolveChatPrompt(requested, {
-            timeZone: live.session.timeZone,
-            ...(live.locale ? { locale: live.locale } : {}),
-          });
+          const prompt = await this.resolveChatPrompt(
+            requested,
+            {
+              timeZone: live.session.timeZone,
+              ...(live.locale ? { locale: live.locale } : {}),
+            },
+            live.session.caller,
+          );
           if (live.session.busy || this.deepResearchActive.has(opts.resumeFromId)) {
             live.pendingProfileSwap = { profile: requested, systemPrompt: prompt };
           } else {
@@ -1428,6 +1455,20 @@ export class AgentService {
       resumedTerminalFailure = normalized.terminalFailure;
       resumedLastTurnFailure = normalized.lastTurnFailure;
       resumedControls = restoreConversationControls(normalized.controls);
+      if (resumedControls.submissions.some((item) => item.status === "queued")) {
+        if (resumedControls.queuedFor) {
+          requireSameAudience(resumedControls.queuedFor, opts.caller ?? UNATTRIBUTED_CALLER);
+        } else {
+          // Older transcripts recorded only a transport id, which cannot
+          // establish who a device speaks for. Preserve the text for retry.
+          for (const item of resumedControls.submissions) {
+            if (item.status !== "queued") continue;
+            item.status = "failed";
+            item.error =
+              "The saved message has no verified audience. Review it before sending again.";
+          }
+        }
+      }
     } else {
       sessionId = this.sessionIdGen();
       createdAt = new Date().toISOString();
@@ -1455,7 +1496,11 @@ export class AgentService {
       }
       backend = agentBackend;
       chatProfile = opts.profile ?? "interactive";
-      systemPrompt = await this.resolveChatPrompt(chatProfile, promptContext);
+      systemPrompt = await this.resolveChatPrompt(
+        chatProfile,
+        promptContext,
+        opts.unattended ? undefined : opts.caller,
+      );
       const latestBrief = latestDailyBrief(resumedOrigin);
       if (latestBrief && this.dailyBriefContext)
         systemPrompt = `${systemPrompt}\n\n${this.dailyBriefContext(latestBrief)}`;
@@ -1469,7 +1514,7 @@ export class AgentService {
           // rather than relying on the model to decline. A human resuming
           // the thread later gets the ordinary toolset back.
           selectSubagentTools(this.activeTools())
-        : this.buildInteractiveTools(sessionId, chatProfile, resumedOrigin?.kind);
+        : this.buildInteractiveTools(sessionId, chatProfile, opts.caller, resumedOrigin?.kind);
     }
     const session = new AgentSession({
       sessionId,
@@ -1501,6 +1546,7 @@ export class AgentService {
     this.attachSessionEvents(sessionId, session);
     this.sessions.set(sessionId, {
       session,
+      unattended: opts.unattended,
       ...(opts.locale ? { locale: opts.locale } : {}),
       callerId,
       lastActive: Date.now(),
@@ -1607,14 +1653,21 @@ export class AgentService {
   async refreshLabFeatures(): Promise<void> {
     const generation = ++this.labRefreshGeneration;
     for (const [sessionId, entry] of this.sessions) {
+      // Never promote an automatic opening into an interactive turn while
+      // changing Lab settings. A resume builds the latest prompt and tools.
+      if (entry.unattended) continue;
       // A resume can select a different profile while its prompt is loading.
       // Refresh that latest choice, rather than restoring the earlier one.
       for (;;) {
         const profile = entry.pendingProfileSwap?.profile ?? entry.promptProfile;
-        const systemPrompt = await this.resolveChatPrompt(profile, {
-          timeZone: entry.session.timeZone,
-          ...(entry.locale ? { locale: entry.locale } : {}),
-        });
+        const systemPrompt = await this.resolveChatPrompt(
+          profile,
+          {
+            timeZone: entry.session.timeZone,
+            ...(entry.locale ? { locale: entry.locale } : {}),
+          },
+          entry.session.caller,
+        );
         if (generation !== this.labRefreshGeneration) return;
         if (this.sessions.get(sessionId) !== entry) break;
         if ((entry.pendingProfileSwap?.profile ?? entry.promptProfile) !== profile) continue;
@@ -1642,12 +1695,16 @@ export class AgentService {
   private async resolveChatPrompt(
     profile: "interactive" | "voice",
     context: AgentPromptContext,
+    caller: ToolCaller | undefined,
   ): Promise<string> {
     for (;;) {
       const generation = this.labRefreshGeneration;
       const base =
         typeof this.systemPrompt === "function"
-          ? await this.systemPrompt(profile, context)
+          ? await this.systemPrompt(
+              profile,
+              this.offersRecall(caller) ? { ...context, ownerRecall: true } : context,
+            )
           : this.systemPrompt;
       // A profile request may predate a concurrent Lab toggle. Never install
       // the old product instructions after that toggle's refresh completed.
@@ -1722,9 +1779,19 @@ export class AgentService {
     this.planStore.forgetSession(sessionId);
   }
 
+  private offersRecall(caller: ToolCaller | undefined): boolean {
+    return (
+      caller?.kind === "operator" &&
+      this.knowledgeReads &&
+      this.labEnabled("brain") &&
+      this.documentPort.supportsKnowledgeAliases === true
+    );
+  }
+
   private buildInteractiveTools(
     sessionId: string,
     profile: "interactive" | "voice",
+    caller: ToolCaller | undefined,
     originKind?: string,
   ): readonly ToolHandle[] {
     const evidenceTools: ToolHandle[] = [];
@@ -1756,12 +1823,7 @@ export class AgentService {
     ];
 
     const fetchMany = base.find((tool) => tool.name === "fetch_many");
-    if (
-      fetchMany &&
-      this.knowledgeReads &&
-      this.labEnabled("brain") &&
-      this.documentPort.supportsKnowledgeAliases
-    ) {
+    if (fetchMany && this.offersRecall(caller)) {
       base.push(
         ...withLabTools(
           [
@@ -1770,6 +1832,8 @@ export class AgentService {
               fetchMany,
               () => this.labEnabled("brain"),
               this.relatedOriginals,
+              Date.now,
+              this.citationReads,
             ),
           ],
           this.labEnabled,
@@ -1927,7 +1991,14 @@ export class AgentService {
     const session = new AgentSession({
       sessionId,
       backend,
-      tools: [...this.buildInteractiveTools(sessionId, profile, entry.meta.origin?.kind)],
+      tools: [
+        ...this.buildInteractiveTools(
+          sessionId,
+          profile,
+          entry.session.caller,
+          entry.meta.origin?.kind,
+        ),
+      ],
       systemPrompt,
       systemPromptSection: () => this.originPromptSection(sessionId),
       initialHistory: entry.session.historySnapshot(),
@@ -1939,6 +2010,7 @@ export class AgentService {
     entry.meta.model = backend.model;
     entry.meta.backend = backend.name;
     entry.promptProfile = profile;
+    delete entry.unattended;
     delete entry.pendingProfileSwap;
     log.info(`session ${sessionId} switched to the ${profile} prompt profile`);
   }
@@ -2790,6 +2862,8 @@ export class AgentService {
     sessionId: string,
     text: string,
     opts: {
+      /** Supplied at authenticated transport boundaries, never from JSON. */
+      caller?: ToolCaller;
       deepResearch?: boolean;
       notifyAfterMs?: number;
       acceptedSubmission?: boolean;
@@ -2813,6 +2887,7 @@ export class AgentService {
       throw new AgentError("session_busy", "conversation already has a deletion in progress");
     }
     const entry = this.requireSession(sessionId);
+    if (opts.caller) requireSameAudience(entry.session.caller, opts.caller);
     if (entry.meta.terminalFailure) {
       throw new AgentError("context_window_exceeded", entry.meta.terminalFailure.message);
     }
@@ -3382,8 +3457,7 @@ export class AgentService {
     if (entry.session.busy || this.deepResearchActive.has(sessionId)) {
       throw new AgentError("session_busy", "session is busy; cancel the in-flight turn first");
     }
-    // Any admin caller can drive a shared conversation. Ownership only feeds
-    // cap accounting and persistence telemetry.
+    // A device change within the same audience updates bookkeeping only.
     entry.callerId = callerId;
     entry.meta.model = opts.backend?.model ?? entry.session.model;
     entry.meta.backend = opts.backend?.name ?? entry.session.backendName;
@@ -3433,7 +3507,7 @@ export class AgentService {
         modelNote: opts.modelNote,
         prepareContext: prepareTurnContext(
           this.turnReads,
-          entry.session.caller,
+          entry.unattended ? undefined : entry.session.caller,
           text,
           this.labEnabled,
         ),
@@ -3817,14 +3891,23 @@ export class AgentService {
     const parent = this.sessions.get(input.sessionId);
     const parentZone = parent?.session.timeZone;
     const parentProfile = parent?.promptProfile ?? "voice";
-    const finalPrompt = await this.resolveChatPrompt(parentProfile, { timeZone: parentZone });
+    const finalPrompt = await this.resolveChatPrompt(
+      parentProfile,
+      { timeZone: parentZone },
+      parent?.session.caller,
+    );
     const finalizer = new AgentSession({
       // Keep the parent session id in tool context, so normal annotate_many
       // events and their durable Timeline records belong to the parent turn.
       sessionId: input.sessionId,
       backend,
       tools: [
-        ...this.buildInteractiveTools(input.sessionId, parentProfile, parent?.meta.origin?.kind),
+        ...this.buildInteractiveTools(
+          input.sessionId,
+          parentProfile,
+          parent?.session.caller,
+          parent?.meta.origin?.kind,
+        ),
       ],
       systemPrompt: finalPrompt,
       systemPromptSection: () => this.originPromptSection(input.sessionId),
@@ -4218,11 +4301,17 @@ export class AgentService {
     return this.sessions.has(sessionId) ? this.controls.snapshot(sessionId) : null;
   }
 
-  async submitMessage(callerId: CallerId, sessionId: string, input: SubmissionInput) {
+  async submitMessage(
+    callerId: CallerId,
+    sessionId: string,
+    input: SubmissionInput,
+    caller?: ToolCaller,
+  ) {
     this.assertConversationAdmission();
     if (this.realtimeOwners.has(sessionId) && input.mode === "interrupt")
       throw new AgentError("session_busy", "End the voice call before sending a message now.");
     const entry = this.requireSession(sessionId);
+    if (caller) requireSameAudience(entry.session.caller, caller);
     if (this.disposing || this.answerDeleteLocks.has(sessionId)) {
       throw new AgentError("session_busy", "The conversation is closing. Try again shortly.");
     }
@@ -4233,7 +4322,12 @@ export class AgentService {
     return this.controls.submit(sessionId, input, callerId);
   }
 
-  async sendQueuedNow(callerId: CallerId, sessionId: string, submissionIds: string[]) {
+  async sendQueuedNow(
+    callerId: CallerId,
+    sessionId: string,
+    submissionIds: string[],
+    caller?: ToolCaller,
+  ) {
     this.assertConversationAdmission();
     if (this.realtimeOwners.has(sessionId))
       throw new AgentError(
@@ -4241,6 +4335,7 @@ export class AgentService {
         "End the voice call before sending queued messages now.",
       );
     const entry = this.requireSession(sessionId);
+    if (caller) requireSameAudience(entry.session.caller, caller);
     if (this.disposing || this.answerDeleteLocks.has(sessionId))
       throw new AgentError("session_busy", "The conversation is closing. Try again shortly.");
     if (entry.meta.terminalFailure)
@@ -4250,8 +4345,9 @@ export class AgentService {
     return this.controls.sendNow(sessionId, submissionIds);
   }
 
-  cancelSession(callerId: CallerId, sessionId: string): { ok: true } {
+  cancelSession(callerId: CallerId, sessionId: string, caller?: ToolCaller): { ok: true } {
     const entry = this.requireSession(sessionId);
+    if (caller) requireSameAudience(entry.session.caller, caller);
     entry.callerId = callerId;
     entry.session.cancel("user");
     this.deepResearchAborts.get(sessionId)?.abort();
@@ -4563,9 +4659,15 @@ export class AgentService {
       // Resolve inside the persistence tail: a transcript captured before an acceptance
       // must not overwrite it, and a failed control proposal must never leak through it.
       const controls = controlsWrite ?? entry?.committedControls;
+      const savedControls = controls && structuredClone(controls);
+      if (savedControls && entry) {
+        if (savedControls.submissions.some((item) => item.status === "queued"))
+          savedControls.queuedFor = entry.session.caller ?? UNATTRIBUTED_CALLER;
+        else delete savedControls.queuedFor;
+      }
       await this.store!.save({
         ...record,
-        ...(controls ? { controls: structuredClone(controls) } : {}),
+        ...(savedControls ? { controls: savedControls } : {}),
       });
       if (controlsWrite && entry) entry.committedControls = structuredClone(controlsWrite);
     });

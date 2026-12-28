@@ -213,6 +213,7 @@ import {
 } from "./sources/agent-conversations/index.js";
 import { mountSearchRoutes } from "./http/routes/search.js";
 import { createGatewaySearchPort } from "./agent/ports.js";
+import { deviceToolCaller } from "./agent/device-caller.js";
 import {
   mountAgentRoutes,
   withCallerResolver,
@@ -2347,9 +2348,8 @@ export function createServer(
 
   /**
    * Which agent integration a paired device is, read from the device's own
-   * declared capability. Shared by the routes that need to know who is asking:
-   * the subscription routes, to aim a wake, and the agent routes, to decide
-   * which audience a session's tools answer.
+   * declared capability. Subscription delivery needs a named harness.
+   * Agent tools also distinguish an unknown device from the operator.
    */
   const harnessOf = (deviceId: string): string | null =>
     getDevice(db, deviceId as DeviceId)?.capabilities?.agentIntegration?.harness ?? null;
@@ -2360,7 +2360,10 @@ export function createServer(
       disabledReason: opts?.agentDisabledReason,
       agentConfig: opts?.agentConfig,
     },
-    harnessOf,
+    (deviceId) => {
+      const caller = deviceToolCaller(getDevice(db, deviceId as DeviceId));
+      return caller.kind === "integration" ? caller.slug : null;
+    },
   );
   // An injected `deviceAnswerScope` (a test double) takes precedence.
   agentDeps.deviceAnswerScope ??= (deviceId, tokenId) =>

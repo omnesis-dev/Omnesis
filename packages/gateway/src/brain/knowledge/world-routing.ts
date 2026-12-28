@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { expandOneHop } from "../../domain/DocumentGraphService.js";
 import { isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { corroboratedReply } from "./reply-counterpart.js";
@@ -10,6 +9,7 @@ import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
 import { cueKey, isRoutingReference, routingReferences, routingTerms } from "./cue-index.js";
 import { isKnowledgeNodeReadable } from "./storage-fence.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
+import { routingLinks } from "./routing-links.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import type { KnowledgeNodeKind } from "./types.js";
 import type Database from "better-sqlite3";
@@ -95,7 +95,6 @@ function replySignals(body: string) {
     attributed,
   };
 }
-const structural = new Set(["part-of-thread", "replies-to", "contains"]);
 const shared = (a: string[], b: Set<string>) => a.filter((term) => b.has(term));
 const periods = (text: string) =>
   new Set(text.match(/(?<![\p{L}\p{N}])(?<!\p{L}[-_/‐])(?:19|20)\d{2}(?![\p{L}\p{N}])/gu) ?? []);
@@ -135,33 +134,45 @@ export function matchWorldChanges(db: Db, input: RoutingInput): ReconciliationMa
       !isKnowledgeEvidenceReadable(db, input.id)
     )
       return [];
-    const neighbors = expandOneHop(db, input.id, {
-      fanout: 12,
-      policy: {
-        linkTypes: structural,
-        excludes: (id) => isBrainExcludedSource(input.excluded, id),
-      },
-    }).neighbors;
     // Preserve the direction of an actual reply. Sharing a thread with a
     // source is weaker than replying directly to that source.
     const linked = new Map<string, Map<string, boolean>>();
+    type Reference = { node_id: string; claim_id: string };
+    const link = (ref: Reference, reply: boolean) => {
+      const ids = linked.get(ref.node_id) ?? new Map<string, boolean>();
+      ids.set(ref.claim_id, reply || !!ids.get(ref.claim_id));
+      linked.set(ref.node_id, ids);
+    };
+    const parents = new Set<string>();
     const refs = db.prepare<
       [string],
-      { node_id: string; claim_id: string }
-    >(`SELECT node_id,claim_id FROM knowledge_dependencies
+      Reference
+    >(`SELECT node_id,claim_id FROM knowledge_dependencies INDEXED BY knowledge_source_support
       WHERE target_kind='source' AND target_id=? AND relation='supports' LIMIT 24`);
-    for (const neighbor of neighbors) {
-      if (
-        !structural.has(neighbor.edgeType) ||
-        !isKnowledgeEvidenceReadable(db, neighbor.documentId)
-      )
-        continue;
-      for (const ref of refs.all(neighbor.documentId)) {
-        const ids = linked.get(ref.node_id) ?? new Map<string, boolean>();
-        const reply = neighbor.edgeType === "replies-to" && neighbor.direction === "outbound";
-        ids.set(ref.claim_id, reply || !!ids.get(ref.claim_id));
-        linked.set(ref.node_id, ids);
-      }
+    for (const { documentId, reply } of routingLinks(
+      db,
+      input.id,
+      source.sourceId,
+      input.excluded,
+    )) {
+      if (!isKnowledgeEvidenceReadable(db, documentId)) continue;
+      if (reply) parents.add(documentId);
+      for (const ref of refs.all(documentId)) link(ref, reply);
+    }
+    // An unanswered question uses its original as context. A direct reply
+    // to that exact version can prompt a review without promoting the lead
+    // to evidence. Preserve the support slots and bound the additional
+    // dependency reads before filtering, even on a heavily cited original.
+    if (parents.size) {
+      const questions = db.prepare<[string], Reference>(`
+        SELECT k.node_id,k.claim_id FROM (
+          SELECT node_id,claim_id,target_id,relation,input_version_json FROM knowledge_dependencies
+          WHERE target_kind='source' AND target_id=? LIMIT 24
+        ) k CROSS JOIN knowledge_claims c ON c.node_id=k.node_id AND c.id=k.claim_id
+        CROSS JOIN documents d ON d.id=k.target_id
+        WHERE k.relation='context' AND c.modality='question' AND c.epistemic_status='unsupported'
+          AND k.input_version_json=json_quote(${knowledgeSourceRevisionSql()})`);
+      for (const parent of parents) for (const ref of questions.all(parent)) link(ref, true);
     }
     const title = routingTerms(source.title);
     const replySubject = source.title

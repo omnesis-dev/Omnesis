@@ -166,6 +166,10 @@ export interface KnowledgeFenceTarget {
   selector?: { kind: "claim" | "field"; id: string };
 }
 
+// Page hints can be omitted. A full read or review must always run the
+// complete walk, including on a wiki with many generations of ancestors.
+const PAGE_HINT_ANCESTORS = 4096;
+
 /**
  * {@link knowledgeNodeFence} for each target, in order, read in one statement.
  * Each distinct ancestor is judged once however many targets reach it, so the
@@ -174,8 +178,16 @@ export interface KnowledgeFenceTarget {
 export function knowledgeNodeFences(
   db: Database.Database,
   targets: readonly KnowledgeFenceTarget[],
+  mode?: "page-hint",
 ): Array<{ hidden: boolean; stale: boolean }> {
   if (targets.length === 0) return [];
+  // A truncated walk proves nothing about any member of its batch. Mark
+  // the entire batch hidden if SQLite admits the extra sentinel row.
+  const bounded = mode === "page-hint";
+  const cap = bounded ? `LIMIT ${PAGE_HINT_ANCESTORS + 1}` : "";
+  const overflow = bounded
+    ? `EXISTS(SELECT 1 FROM reached LIMIT 1 OFFSET ${PAGE_HINT_ANCESTORS}) OR`
+    : "";
   return db
     .prepare<[string], { hidden: number; stale: number }>(
       `
@@ -185,6 +197,7 @@ export function knowledgeNodeFences(
     ),
     reached(target,kind,id,selector_kind,selector_id,observed_version,context_parent) AS MATERIALIZED (
       SELECT target,'node',node_id,selector_kind,selector_id,NULL,0 FROM wanted ${ancestorSteps("reached", "target")}
+      ${cap}
     ),
     judged AS MATERIALIZED (
       SELECT a.*,
@@ -200,7 +213,7 @@ export function knowledgeNodeFences(
       JOIN wanted w ON w.target=r.target
       WHERE j.changed OR (j.stored_stale AND r.id!=w.node_id)
     )
-    SELECT ${hiddenNodeSql(db, "w.node_id")} AS hidden,
+    SELECT ${overflow} ${hiddenNodeSql(db, "w.node_id")} AS hidden,
       w.target IN (SELECT target FROM stale) AS stale
     FROM wanted w ORDER BY w.target`,
     )

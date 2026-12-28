@@ -12,7 +12,11 @@ export interface TurnContextReads {
   /** Changes on a source removal, deletion or purge, even if later undone. */
   contextErasureGeneration?: () => number;
   /** A model-only reminder to open any maintained pages the message names. */
-  namedPagesNote?: (message: string, suggest: boolean) => string | Promise<string>;
+  namedPagesNote?: (
+    message: string,
+    suggest: boolean,
+    signal: AbortSignal,
+  ) => string | Promise<string>;
   /** An unscoped profile is for the operator alone, independently of Brain or Tasks. */
   profileSection?: (message: string, signal: AbortSignal) => Promise<string>;
 }
@@ -64,7 +68,7 @@ export function prepareTurnContext(
       const tasks = !!pages && enabled("tasks");
       const [systemPromptSection, modelNote] = await Promise.all([
         profile ? read(() => profile(text.slice(0, 4096), stop)) : "",
-        pages ? read(() => pages(text, suggest)) : "",
+        pages ? read(() => pages(text, suggest, stop)) : "",
       ]);
       signal.throwIfAborted();
       // The session can still be waiting for a separate model note. Recheck

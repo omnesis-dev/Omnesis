@@ -147,6 +147,36 @@ it("limits follow-ups to three fresh reads and never exceeds eight per question"
     const choices = { venue: [surveyRoster(list.previews).key, "D", "A"] };
     const [picked] = await selection(choices, {});
     const bound = { venue: [followKey(picked.input), ...follow.venue] };
+    const refine = async (answers, follow = bound) =>
+      retrieve(db, replay, [probe], "recall", {}, 6, port, follow, undefined, choices, answers);
+    const [menu] = await refine({});
+    expect(menu.ids).toEqual(picked.ids);
+    const { hits, scope, limit } = menu.refinement;
+    expect(hits.map((r) => r.documentId)).not.toContain(picked.ids[0]);
+    expect(hits.map((r) => r.documentId)).not.toContain(picked.ids[1]);
+    expect(limit).toBe(3);
+    const key = surveyRoster(hits, scope).key;
+    const response = { venue: [key, "C", "B"] };
+    const [narrow] = await refine(response);
+    expect(narrow.ids).toEqual([...picked.ids, hits[2].documentId, hits[1].documentId]);
+    expect(counts([narrow])).toMatchObject({
+      extraReads: 2,
+      refinementCases: 1,
+      refinementHits: hits.length,
+    });
+    const [none] = await refine({ venue: [key] });
+    expect(none.ids).toEqual(picked.ids);
+    await expect(refine({ venue: [key, "A", "B", "C", "D"] })).rejects.toThrow(/survey/);
+    await expect(refine({ venue: [surveyRoster(hits).key, "B"] })).rejects.toThrow(/survey/);
+    await expect(refine({ elsewhere: [key] })).rejects.toThrow(/refinement/);
+    await expect(refine(response, { venue: [bound.venue[0], "revised venue"] })).rejects.toThrow(
+      /survey/,
+    );
+    const [complete] = await refine({}, { venue: [bound.venue[0]] });
+    expect(complete.refinement).toBeUndefined();
+    expect(complete.lookups).toEqual(picked.lookups);
+    expect(complete.ids).toEqual(picked.ids);
+    await expect(refine(response, { venue: [bound.venue[0]] })).rejects.toThrow(/refinement/);
     const [more] = await selection(choices, bound);
     expect(more.initialReads).toBe(2);
     expect(more.ids).toHaveLength(5);

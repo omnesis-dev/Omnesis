@@ -62,6 +62,35 @@ async function cite(
   return result.items[0];
 }
 
+it("reveals a source revision only to same-turn deduplication after a body reaches the caller", () => {
+  const reads = new CitationReads(1);
+  const result = (id: string, version = "v") => ({
+    document: { content: "Full text" },
+    ref: { documentId: id, sourceId: "source", sourceType: "fixture" },
+    readSnapshot: { documentId: id, version, sourceRevision: "host-only" },
+  });
+  const check = () => reads.deliveredSourceRevision(ctx, "one");
+  const callbacks: Array<() => void> = [];
+  const staged = {
+    ...ctx,
+    deliverDocumentRead: (_id: string, commit: () => void) => callbacks.push(commit),
+  };
+  reads.record(ctx, result("one"), false, { offset: 0, length: 0 });
+  expect(check()).toBeUndefined();
+  reads.record(staged, result("one"), false, { offset: 0, length: 4 });
+  expect(check()).toBeUndefined();
+  callbacks[0]!();
+  expect(check()).toBe("host-only");
+  expect(reads.deliveredSourceRevision({ ...ctx, sessionId: "parallel" }, "one")).toBeUndefined();
+  expect(JSON.stringify(reads.snapshot(ctx))).not.toContain("host-only");
+  reads.record(ctx, result("one", "newer"), false);
+  expect(check()).toBeUndefined();
+  reads.record(ctx, result("one", "newer"), true);
+  expect(check()).toBe("host-only");
+  reads.record(ctx, result("two"), true);
+  expect(check()).toBeUndefined();
+});
+
 it("binds recalled owner citations to delivered spans while leaving ordinary search-only citations unchanged", async () => {
   const f = fixture(512, undefined, false);
   const tools = buildBuiltinTools({

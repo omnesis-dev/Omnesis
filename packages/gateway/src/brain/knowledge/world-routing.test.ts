@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { COGNITION_AUTHORED_SOURCES } from "../cognition-authored.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
@@ -19,7 +19,9 @@ import {
   migrateRoutingPairs,
   cueTerms,
 } from "./cue-index.js";
+import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
 import { matchWorldChanges } from "./world-routing.js";
+import { queryPlan, recordStatements } from "./test-utils.js";
 import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
 
 let db: Database.Database;
@@ -73,6 +75,12 @@ it("rejects stale index work even after deleting and recreating the same identit
   expect(matchWorldChanges(db, input)).toMatchObject([
     { nodeId: "case", claimId: "ask", reason: "open_question" },
   ]);
+});
+it("does not reindex a repeated save with the same source version", () => {
+  seed();
+  expect(index()).toBe(1);
+  seed("case", "Cobalt glasshouse", "GH723", 1);
+  expect(index()).toBe(0);
 });
 it("rebuilds existing pages in bounded batches, drops common keys and cannot accumulate duplicate work", () => {
   for (let i = 0; i < 47; i++) seed("p" + i, "Cobalt glasshouse", "GH" + (723 + i));
@@ -323,100 +331,237 @@ it("accepts a correction explicitly bridging the year boundary", () => {
   expect(receive("Cobalt glasshouse 2027 GH723", "Another session.")).toEqual([]);
 });
 
-it("uses the live reply graph for a terse response, but never to force a conflicting ticket", () => {
+function workshopGraph() {
   const dir = mkdtempSync(join(tmpdir(), "omnesis-knowledge-routing-"));
   const store = createFreshTestDatabase(join(dir, "graph.db"));
-  try {
-    const put =
-      store.prepare(`INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
-   VALUES (?1,'provider',?2,?1,?3,?4,?1,'{}','2025-10-02','2025-10-02','2025-10-02','2025-10-02')`);
-    put.run({ 1: "origin", 2: "material:one", 3: "Workshop CAX376", 4: "Waiting for approval" });
-    put.run({ 1: "response", 2: "material:two", 3: "Re: workshop", 4: "Yes." });
-    put.run({ 1: "sibling", 2: "material:two", 3: "Workshop CAX379", 4: "Approved." });
-    const link =
-      store.prepare(`INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,target_doc_id,resolved_at,created_at)
-     VALUES (?,?,'origin','origin','origin','2025-10-02','2025-10-02')`);
-    link.run("response", "replies-to");
-    link.run("sibling", "part-of-thread");
-    // A real reply must find its target even when dozens of unrelated
-    // questions precede it on the same page.
-    const earlier = Array.from({ length: 70 }, (_, i) => "slot-" + i);
-    saveKnowledgeNode(
-      store,
-      {
-        id: "cax",
-        kind: "wiki",
-        title: "Workshop approval",
-        expectedRevision: 0,
-        inputVersions: { "source:origin": readKnowledgeSourceRevision(store, "origin")! },
-        markdown: [
-          ...earlier.map((id) => '<claim id="' + id + '" refs="">Who has the next shift?</claim>'),
-          '<claim id="ask" refs="source:origin">Waiting for approval of CAX376.</claim>',
-        ].join("\n"),
-        claims: [
-          ...earlier.map((id) => ({
-            id,
-            modality: "question" as const,
-            epistemicStatus: "unsupported" as const,
-          })),
-          { id: "ask", modality: "question" },
-        ],
-      },
-      1,
-    );
-    function check(id: string, excluded: string[] = []) {
-      return matchWorldChanges(store, {
-        id,
-        excluded,
-        revision: readKnowledgeSourceRevision(store, id)!,
-        tasks: true,
-      });
-    }
-    expect(check("response")).toMatchObject([
-      { nodeId: "cax", claimId: "ask", reason: "linked_evidence" },
-    ]);
-    expect(check("response", ["material:one"])).toEqual([]);
-    expect(check("sibling")).toEqual([]);
-
-    // Many statements cite the very same document. Route a direct change
-    // to the relevant field, rather than all the pending claims above it.
-    saveKnowledgeNode(
-      store,
-      {
-        id: "cax",
-        kind: "wiki",
-        title: "Workshop approval",
-        expectedRevision: 1,
-        inputVersions: { "source:origin": readKnowledgeSourceRevision(store, "origin")! },
-        markdown: [
-          ...earlier
-            .slice(0, 7)
-            .map(
-              (id) =>
-                '<claim id="' + id + '" refs="source:origin">CAX376 materials pending.</claim>',
-            ),
-          '<claim id="time" refs="source:origin">CAX376 starts Tuesday at 10:00.</claim>',
-          '<claim id="charge" refs="source:origin">CAX376 costs €50.</claim>',
-          '<claim id="parallel" refs="source:origin">CAX379 starts Tuesday at 10:00.</claim>',
-        ].join("\n"),
-      },
-      2,
-    );
-    const update = store.prepare("UPDATE documents SET title=?,content=? WHERE id=?");
-    update.run("Re: workshop", "€47 rather than €50.", "response");
-    expect(check("response")).toMatchObject([{ claimId: "charge", reason: "linked_evidence" }]);
-    update.run("Re: workshop", "Thursday at 13:00 instead.", "response");
-    expect(check("response")).toEqual([]);
-    update.run("Re: workshop CAX376", "Thursday at 13:00 instead.", "response");
-    expect(check("response")).toMatchObject([{ claimId: "time", reason: "linked_evidence" }]);
-    update.run("Re: workshop CAX378", "Thursday at 13:00 instead.", "response");
-    expect(check("response")).toEqual([]);
-    update.run("Re: workshop", "€50.00", "response");
-    expect(check("response")).toEqual([]);
-  } finally {
+  onTestFinished(() => {
     store.close();
     rmSync(dir, { recursive: true, force: true });
+  });
+  const put =
+    store.prepare(`INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,metadata,source_created_at,source_updated_at,ingested_at,updated_at)
+   VALUES (?1,'provider',?2,?1,?3,?4,?1,'{}','2025-10-02','2025-10-02','2025-10-02','2025-10-02')`);
+  put.run({ 1: "origin", 2: "material:one", 3: "Workshop CAX376", 4: "Waiting for approval" });
+  put.run({ 1: "response", 2: "material:two", 3: "Re: workshop", 4: "Yes." });
+  put.run({ 1: "sibling", 2: "material:two", 3: "Workshop CAX379", 4: "Approved." });
+  const link =
+    store.prepare(`INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,target_doc_id,resolved_at,created_at)
+     VALUES (?,?,'origin','origin','origin','2025-10-02','2025-10-02')`);
+  link.run("response", "replies-to");
+  link.run("sibling", "part-of-thread");
+  function check(id: string, excluded: string[] = []) {
+    return matchWorldChanges(store, {
+      id,
+      excluded,
+      revision: readKnowledgeSourceRevision(store, id)!,
+      tasks: true,
+    });
   }
+
+  return { store, check };
+}
+
+it("seeks structural neighbors and reaches support behind a long run of context links", () => {
+  const { store, check } = workshopGraph();
+  const context = Array.from({ length: 96 }, (_, i) => "reference-" + i);
+  saveKnowledgeNode(
+    store,
+    {
+      id: "workshop",
+      title: "Access keys",
+      kind: "wiki",
+      expectedRevision: 0,
+      inputVersions: { "source:origin": readKnowledgeSourceRevision(store, "origin")! },
+      markdown: [
+        ...context.map((id) => `<claim id="${id}" refs="source:origin">Index entry.</claim>`),
+        '<claim id="key" refs="source:origin">Pickup pending.</claim>',
+      ].join("\n"),
+      claims: context.map((id) => ({ id, relations: { "source:origin": "context" as const } })),
+    },
+    1,
+  );
+  // Thousands of other links in both directions, including one very
+  // popular structural edge. The direct reply has its own window.
+  store.exec(`
+    WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<1024)
+    INSERT INTO document_links(source_doc_id,link_type,raw_target,normalized_target,target_doc_id,created_at)
+      SELECT 'response','url','url-'||i,'url-'||i,'sibling','2025-10-02' FROM ids
+      UNION ALL SELECT 'sibling','part-of-thread','link-'||i,'link-'||i,'response','2025-10-02' FROM ids;
+  `);
+  const { statements, stop } = recordStatements(store);
+  const routes = check("response");
+  stop();
+  expect(routes).toMatchObject([{ nodeId: "workshop", claimId: "key", reason: "linked_evidence" }]);
+  expect(check("response", ["material:one"])).toEqual([]);
+  const plans = [...statements]
+    .filter(([sql]) => /FROM document_links|knowledge_source_support/u.test(sql))
+    .flatMap(([sql, args]) => queryPlan(store, sql, args));
+  for (const endpoint of ["source", "target"])
+    expect(plans).toContainEqual(
+      expect.stringContaining(
+        `idx_document_links_${endpoint}_type (${endpoint}_doc_id=? AND link_type=?)`,
+      ),
+    );
+  expect(plans).toContainEqual(expect.stringContaining("knowledge_source_support (target_id=?)"));
+  expect(
+    plans.some((line) =>
+      /TEMP B-TREE|SCAN (?:document_links|d|knowledge_dependencies)\b/u.test(line),
+    ),
+  ).toBe(false);
+  expect([...statements.keys()].some((sql) => sql.includes("near_dup_edges"))).toBe(false);
+});
+
+it("routes a direct reply to a current question with only context, without treating that lead as proof", () => {
+  const { store, check } = workshopGraph();
+  const revision = readKnowledgeSourceRevision(store, "origin")!;
+  const relations = { "source:origin": "context" } as const;
+  saveKnowledgeNode(
+    store,
+    {
+      id: "review",
+      kind: "wiki",
+      title: "Workshop approval",
+      expectedRevision: 0,
+      inputVersions: { "source:origin": revision },
+      markdown: [
+        '<claim id="ask" refs="source:origin">Was CAX376 approved?</claim>',
+        '<claim id="note" refs="source:origin">Other details pending.</claim>',
+      ].join("\n"),
+      claims: [
+        { id: "ask", modality: "question", epistemicStatus: "unsupported", relations },
+        { id: "note", modality: "observation", epistemicStatus: "unsupported", relations },
+      ],
+    },
+    1,
+  );
+  publishKnowledgeCues(store, prepareKnowledgeCues(store));
+  const changes = () => store.prepare("SELECT total_changes()").pluck().get();
+  const before = changes();
+  const { statements, stop } = recordStatements(store);
+  const match = check("response");
+  stop();
+  expect(match).toEqual([
+    { nodeId: "review", claimId: "ask", kind: "wiki", revision: 1, reason: "linked_evidence" },
+  ]);
+  expect(changes()).toBe(before);
+  const plan = [...statements]
+    .filter(([sql]) => sql.includes("k.input_version_json=json_quote"))
+    .flatMap(([sql, params]) => queryPlan(store, sql, params));
+  expect(plan).toContainEqual(
+    expect.stringMatching(/SEARCH knowledge_dependencies .*target_kind=\? AND target_id=\?/),
+  );
+  for (const table of ["c", "d", "knowledge_source_revisions"])
+    expect(
+      plan.some((line) => line.startsWith("SEARCH " + table + " ")),
+      plan.join("\n"),
+    ).toBe(true);
+  expect(plan.some((line) => /TEMP B-TREE/.test(line))).toBe(false);
+  expect(sourceHasDiscoveryObligation(store, "response")).toBe(false);
+  recordKnowledgeDiscoveryTargets(
+    store,
+    {
+      sourceId: "response",
+      sourceRevision: readKnowledgeSourceRevision(store, "response")!,
+      nodeIds: match.map((m) => m.nodeId),
+      routes: match,
+    },
+    2,
+  );
+  expect(sourceHasDiscoveryObligation(store, "response")).toBe(true);
+  expect(
+    store
+      .prepare(
+        "SELECT target_id,relation FROM knowledge_dependencies WHERE node_id='review' AND claim_id='ask'",
+      )
+      .all(),
+  ).toEqual([{ target_id: "origin", relation: "context" }]);
+  expect(check("response", ["material:one"])).toEqual([]);
+  expect(check("response", ["material:two"])).toEqual([]);
+  store.exec("UPDATE documents SET title='Re: workshop CAX379' WHERE id='response'");
+  expect(check("response")).toEqual([]);
+  store.exec("UPDATE documents SET title='Re: workshop',content='Yes.' WHERE id='sibling'");
+  expect(check("sibling")).toEqual([]);
+  store.exec(`UPDATE document_links SET source_doc_id='origin',link_type='replies-to',
+    raw_target='sibling',normalized_target='sibling',target_doc_id='sibling' WHERE source_doc_id='sibling'`);
+  expect(check("sibling")).toEqual([]);
+  store.exec("UPDATE documents SET title='Re: workshop' WHERE id='response'");
+  expect(check("response")).toEqual(match);
+  // Same body and identity, but the original version is no longer current.
+  store.exec(
+    "UPDATE knowledge_source_revisions SET generation=generation+1 WHERE document_id='origin'",
+  );
+  expect(readKnowledgeSourceRevision(store, "origin")).not.toBe(revision);
+  expect(check("response")).toEqual([]);
+});
+
+it("uses the live reply graph for a terse response, but never to force a conflicting ticket", () => {
+  const { store, check } = workshopGraph();
+  // A real reply must find its target even when dozens of unrelated
+  // questions precede it on the same page.
+  const earlier = Array.from({ length: 70 }, (_, i) => "slot-" + i);
+  saveKnowledgeNode(
+    store,
+    {
+      id: "cax",
+      kind: "wiki",
+      title: "Workshop approval",
+      expectedRevision: 0,
+      inputVersions: { "source:origin": readKnowledgeSourceRevision(store, "origin")! },
+      markdown: [
+        ...earlier.map((id) => '<claim id="' + id + '" refs="">Who has the next shift?</claim>'),
+        '<claim id="ask" refs="source:origin">Waiting for approval of CAX376.</claim>',
+      ].join("\n"),
+      claims: [
+        ...earlier.map((id) => ({
+          id,
+          modality: "question" as const,
+          epistemicStatus: "unsupported" as const,
+        })),
+        { id: "ask", modality: "question" },
+      ],
+    },
+    1,
+  );
+  expect(check("response")).toMatchObject([
+    { nodeId: "cax", claimId: "ask", reason: "linked_evidence" },
+  ]);
+  expect(check("response", ["material:one"])).toEqual([]);
+  expect(check("sibling")).toEqual([]);
+
+  // Many statements cite the very same document. Route a direct change
+  // to the relevant field, rather than all the pending claims above it.
+  saveKnowledgeNode(
+    store,
+    {
+      id: "cax",
+      kind: "wiki",
+      title: "Workshop approval",
+      expectedRevision: 1,
+      inputVersions: { "source:origin": readKnowledgeSourceRevision(store, "origin")! },
+      markdown: [
+        ...earlier
+          .slice(0, 7)
+          .map(
+            (id) => '<claim id="' + id + '" refs="source:origin">CAX376 materials pending.</claim>',
+          ),
+        '<claim id="time" refs="source:origin">CAX376 starts Tuesday at 10:00.</claim>',
+        '<claim id="charge" refs="source:origin">CAX376 costs €50.</claim>',
+        '<claim id="parallel" refs="source:origin">CAX379 starts Tuesday at 10:00.</claim>',
+      ].join("\n"),
+    },
+    2,
+  );
+  const update = store.prepare("UPDATE documents SET title=?,content=? WHERE id=?");
+  update.run("Re: workshop", "€47 rather than €50.", "response");
+  expect(check("response")).toMatchObject([{ claimId: "charge", reason: "linked_evidence" }]);
+  update.run("Re: workshop", "Thursday at 13:00 instead.", "response");
+  expect(check("response")).toEqual([]);
+  update.run("Re: workshop CAX376", "Thursday at 13:00 instead.", "response");
+  expect(check("response")).toMatchObject([{ claimId: "time", reason: "linked_evidence" }]);
+  update.run("Re: workshop CAX378", "Thursday at 13:00 instead.", "response");
+  expect(check("response")).toEqual([]);
+  update.run("Re: workshop", "€50.00", "response");
+  expect(check("response")).toEqual([]);
 });
 
 it("does not spend on a shared subject and a single common status word", () => {

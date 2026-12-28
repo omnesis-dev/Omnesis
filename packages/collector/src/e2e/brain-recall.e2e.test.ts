@@ -63,12 +63,22 @@ function plan({ history, message }: ConversationContext) {
     const hit = hits.data?.results.find((r) => r.title === correction.title);
     if (hit) calls.push(call("fetch_many", { documents: [{ documentId: hit.documentId }] }));
     const opened = batch.safeParse(collectToolSteps(history)[1]?.result).data?.items[0];
-    if (opened)
+    if (opened && hits.data) {
+      // Deliberately confuse every hit with a read. Only the correction has
+      // been opened. Search hits must still be eligible as evidence.
+      calls.push(
+        call("knowledge_recall", {
+          question: "Glazebridge",
+          alreadyRead: hits.data.results.map((r) => r.documentId),
+          limit: 4,
+        }),
+      );
       calls.push(
         call("annotate_many", {
           annotations: [{ documentId: opened.ref.documentId, quote: opened.document.content }],
         }),
       );
+    }
     return { calls, finalText: "The booking was changed." };
   }
   if (message.includes(searchOnly)) {
@@ -221,6 +231,7 @@ test("a cold recall follows a ticket to its correction, cites only read original
   expect(choice.steps.map((s) => s.name)).toEqual([
     "knowledge_recall",
     "fetch_many",
+    "knowledge_recall",
     "annotate_many",
   ]);
   expect(choice.steps[0]!.result).toMatchObject({
@@ -232,7 +243,13 @@ test("a cold recall follows a ticket to its correction, cites only read original
   expect(batch.parse(choice.steps[1]!.result).items.map((r) => r.ref.documentId)).toEqual([
     changedId,
   ]);
-  expect(choice.steps[2]!.result).toMatchObject({
+  expect(
+    batch
+      .parse(choice.steps[2]!.result)
+      .items.map((r) => r.ref.documentId)
+      .sort(),
+  ).toEqual([originalId, otherId].sort());
+  expect(choice.steps[3]!.result).toMatchObject({
     kind: "annotate.batch",
     items: [{ kind: "annotate.recorded", documentId: changedId, quote: correction.content }],
   });

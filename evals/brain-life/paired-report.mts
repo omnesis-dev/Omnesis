@@ -57,6 +57,30 @@ const packet = z.object({
   lookups: strings,
   ms: z.number().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
+// The document inventory and the actual vectors are independent. Even a
+// warm document cache does not guarantee a vector for every search phrase.
+const semantic = z.object({
+  pool: z.object({
+    sha256: sha,
+    vectorsSha256: sha,
+    documents: count,
+    cached: count,
+    missing: count,
+  }),
+  searches: count,
+  queryHits: count,
+  queryMisses: count,
+  hybrid: count,
+  fallback: z.object({ queryMissing: count, noVectors: count, noPositiveCosine: count }),
+  livePairs: z.object({
+    visible: count,
+    outsideSample: count,
+    stale: count,
+    cacheMiss: count,
+    available: count,
+    compared: count,
+  }),
+});
 const capture = z.object({
   split: z.enum(["dev", "stream-dev", "stream-transfer-dev", "stream-pressure-dev"]),
   corpus: sha,
@@ -68,7 +92,7 @@ const capture = z.object({
   links: z.enum(["on", "off"]).optional(),
   diagnostic: z.literal("neutral-evidence").optional(),
   libraryHash: sha.optional(),
-  semantic: z.object({ pool: z.object({ sha256: sha, vectorsSha256: sha }) }).optional(),
+  semantic: semantic.optional(),
   packets: z.array(packet).min(1).max(1000),
 });
 const score = z.object({
@@ -88,6 +112,7 @@ const score = z.object({
   strict: z.boolean(),
   fullProof: z.boolean(),
   acceptedProof: z.boolean(),
+  obligations: count.optional(),
   verdict: z.enum([
     "correct",
     "partial",
@@ -98,7 +123,11 @@ const score = z.object({
     "ungraded",
   ]),
 });
-const scores = z.object({ rows: z.array(score), packetSha256: sha.optional() });
+const scores = z.object({
+  rows: z.array(score),
+  packetSha256: sha.optional(),
+  rubricHash: sha.optional(),
+});
 type Packet = z.infer<typeof packet>;
 type Score = z.infer<typeof score>;
 
@@ -172,10 +201,41 @@ function observation(p: Packet, s: Score | undefined, dated: boolean) {
 }
 type Row = ReturnType<typeof observation>;
 
+function vectorCoverage(run: z.infer<typeof capture>) {
+  if (run.engine !== "vectors") {
+    if (run.semantic) throw Error("Unexpected vector coverage");
+    return;
+  }
+  if (!run.semantic || run.split === "dev") throw Error("Missing vector timeline");
+  const { pool, ...coverage } = run.semantic;
+  const { searches, queryHits, queryMisses, hybrid, fallback, livePairs: pairs } = coverage;
+  if (
+    pool.documents !== pool.cached + pool.missing ||
+    searches !== run.packets.reduce((sum, p) => sum + p.lookups.length, 0) ||
+    searches !== queryHits + queryMisses ||
+    queryMisses !== fallback.queryMissing ||
+    queryHits !== hybrid + fallback.noVectors + fallback.noPositiveCosine ||
+    pairs.visible !== pairs.available + pairs.cacheMiss + pairs.outsideSample + pairs.stale ||
+    pairs.cacheMiss > pool.missing * searches ||
+    pairs.compared < hybrid + fallback.noPositiveCosine ||
+    pairs.compared > pairs.available ||
+    pairs.compared > pool.cached * (queryHits - fallback.noVectors) ||
+    pairs.available - pairs.compared > pool.cached * queryMisses
+  )
+    throw Error("Inconsistent vector coverage");
+  return coverage;
+}
+
 function arm(packetFile: string, scoreFile: string) {
   const { value: run, sha256 } = load(packetFile, capture);
   const file = scoreFile === "-" ? undefined : load(scoreFile, scores);
   const binding = file?.value.packetSha256;
+  const gradingRubricSha256 = file?.value.rubricHash;
+  if (
+    (gradingRubricSha256 && run.split !== "stream-transfer-dev") ||
+    file?.value.rows.some((r) => (r.obligations !== undefined) !== !!gradingRubricSha256)
+  )
+    throw Error("Inconsistent grading rubric");
   const fixed = !!run.diagnostic;
   if (
     (fixed && run.split !== "stream-pressure-dev") ||
@@ -207,12 +267,15 @@ function arm(packetFile: string, scoreFile: string) {
     packetsSha256: sha256,
     scoresSha256: file?.sha256 ?? null,
     scoreBinding: binding ? "file-sha256" : file ? "row-checks-only" : "none",
+    grading: gradingRubricSha256 ? "points" : file ? "grade" : "none",
+    gradingRubricSha256,
     engine: run.engine,
     budget: run.budget,
     links: run.links,
     diagnostic: run.diagnostic,
     librarySha256: run.libraryHash,
     vectorPool: run.semantic?.pool,
+    vectorCoverage: vectorCoverage(run),
   };
   return { assignment, rows, report: { provenance, ...describe([...rows.values()], fixed) } };
 }
@@ -362,9 +425,16 @@ export function pairedReport(args: readonly string[]) {
   const a = arm(args[0]!, args[1]!),
     b = arm(args[2]!, args[3]!);
   if (digest(a.assignment) !== digest(b.assignment)) throw Error("Incomparable assignments");
-  const poolA = a.report.provenance.vectorPool,
-    poolB = b.report.provenance.vectorPool;
-  if (poolA && poolB && poolA.sha256 !== poolB.sha256) throw Error("Incomparable vector pools");
+  const left = a.report.provenance,
+    right = b.report.provenance;
+  if (
+    left.scoresSha256 &&
+    right.scoresSha256 &&
+    left.gradingRubricSha256 !== right.gradingRubricSha256
+  )
+    throw Error("Incomparable grading rubrics");
+  if (left.vectorPool && right.vectorPool && digest(left.vectorPool) !== digest(right.vectorPool))
+    throw Error("Incomparable vector pools");
   const pressure = a.assignment.split === "stream-pressure-dev";
   const units = new Map<string, Pair[]>();
   const pairs = [...a.rows].map(([id, before]) => {
@@ -404,7 +474,9 @@ export function pairedReport(args: readonly string[]) {
         "First observed gap from scoring availability through accepted proof. Proof includes correct abstentions. Citation coverage excludes no-target questions.",
       cost: "Sum of UTF-8 reader JSON bytes. Lookup/read times use sorted index floor(n*p) and exclude models and indexing. Fixed evidence has no independent retrieval cost.",
       provenance:
-        "Rubric hashes cover question type, source keys and literal anchors. Judge settings are unknown. Row checks alone cannot verify which input was graded.",
+        "The assignment rubric covers question type, source keys and literal anchors. Point grading has a separate rubric digest. Judge settings are unknown. Row checks alone cannot verify which input was graded.",
+      vectors:
+        "Vector runs share the same document inventory and cached document vectors when both arms use them. Query misses fall back to lexical search. Live pair counts repeat each visible document per search.",
     },
     before: a.report,
     after: b.report,

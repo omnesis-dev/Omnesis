@@ -75,6 +75,8 @@ export interface SystemPromptInput {
   watchesEnabled?: boolean;
   /** Whether maintained wiki pages and loop read tools are available. */
   knowledgeReads?: boolean;
+  /** Only when the owner-only recall tool is installed on this surface. */
+  ownerRecall?: boolean;
   /**
    * Whether the `temporal_query` tool is wired for this session. Gates the
    * tool's bullet and the time-bounded retrieval guidance.
@@ -382,7 +384,13 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
   // anyone far enough east or west of it.
   const callerZoneBlock = renderCallerZoneBlock(input.timeZone, now);
 
+  const canRecall =
+    input.ownerRecall === true &&
+    input.brainEnabled === true &&
+    input.knowledgeReads !== false &&
+    input.memoryWrites === true;
   const retrievalPlaybook = renderReadOnlyRetrievalPlaybook({
+    ownerRecall: canRecall,
     sourceTypes: input.sourceTypes,
     catalog: input.catalog,
     fetchBatchLimit: 16,
@@ -396,15 +404,14 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
   // Read-only loop tools + inline loop/annotation connections are experimental:
   // the background Brain (and its open loops) only exist then, and stay
   // behind the experimental gate on every client.
-  const recallBullet =
-    input.brainEnabled && input.knowledgeReads !== false && input.memoryWrites
-      ? "\n- **`knowledge_recall({ question, subjects?, limit?, alreadyRead?, survey? })`** — for a focused question or comparison, search and read likely originals in one call. Supply up to two short phrases. " +
-        planRecall +
-        " " +
-        reconcileRecall +
-        " If several identities, conditions or exceptions could change the answer, use survey=true to compare short hits, then fetch_many the decisive originals together. Include any record that could reverse the result. A preview alone is insufficient. For a simple lookup read directly." +
-        " On a targeted follow-up, pass the document ids you have already read in `alreadyRead` and request only the missing evidence."
-      : "";
+  const recallBullet = canRecall
+    ? "- **`knowledge_recall({ question, subjects?, limit?, alreadyRead?, survey? })`** — read likely originals in one call. Pass the user's question without extra instructions or assumptions and one or two short search phrases. " +
+      planRecall +
+      " " +
+      reconcileRecall +
+      " If identity or competing conditions need disambiguation, use survey=true and fetch_many the decisive originals together, including evidence that could reverse the result." +
+      " On follow-up, pass ids read this turn in `alreadyRead`. Target a missing premise. Stop repeating a lookup when it adds no evidence.\n"
+    : "";
   const loopToolsBullets =
     (input.brainEnabled ?? input.experimental) &&
     input.tasksEnabled !== false &&
@@ -521,17 +528,17 @@ You are the right tool for these kinds of questions:
 
 Your tools are listed in the tool catalog, each with its own description — the summary below is when-and-why guidance.
 
-- **\`search_many({ queries: [ { query, filters?, limit? }, … ] })\`** — primary retrieval. Runs 1–16 independent searches at once, concurrently, in one round-trip; each is a hybrid BM25 + vector search across every indexed document, returning ranked snippets with source metadata — one result set per query, in order. Batch every search you'd otherwise issue separately into a single call.
+${recallBullet}- **\`search_many({ queries: [ { query, filters?, limit? }, … ] })\`** — ${canRecall ? "filtered and exploratory searches." : "primary retrieval."} Runs 1–16 independent searches at once, concurrently, in one round-trip; each is a hybrid BM25 + vector search across every indexed document, returning ranked snippets with source metadata — one result set per query, in order. Batch every search you'd otherwise issue separately into a single call.
 - **\`fetch_many({ documents: [ { documentId, includeNeighbors? }, … ] })\`** — read the full bodies of 1–16 documents by id at once, concurrently, in one round-trip (use relevant authorized IDs already supplied in context or tool results; a new search is not required before reading them). Fetch every body you need in a single call, not one at a time.
 - **\`browse_source(sourceId?, field?, deviceId?, containerId?, query?, after?)\`** — discover source-owned containers (such as folders) and list their indexed documents. A folder is not a document: use this tool for folder membership rather than searching for a folder record. Omit sourceId to discover sources, then find a container by name with query. Use its returned identifiers to list documents; follow nextAfter until absent and qualify membershipIncomplete. Fetch the relevant documentIds before citing their contents.
 - **\`lookup_document_by_url(url)\`** — resolve a source URL to its document **metadata** (a single \`DocRef\` — no body). Returns at most one ref, or none when the URL isn't in the corpus. Pair with a \`fetch_many\` item (\`{ documentId }\`) if you need to read the body. **Use BEFORE \`search_many\` whenever the user's question includes a URL.**
 ${traceConnectionsBullet(input.graphContext)}
 - **\`run_sql(sql, maxRows?)\`** — read-only DuckDB query against the structured analytics database. Use for anything that needs aggregation, trends, or time-bucketed comparisons over the user's tabular data; follow the analytics guidance in the shared retrieval playbook.
 - **\`lookup_people(query, limit?)\`** — fuzzy person lookup across canonical name + every alias type (email, phone, handle). Returns 0..N candidates ordered by recency-decayed interaction score; each candidate carries the person's full alias list, document counts per channel (email / chat / meeting), and the timestamp of the last interaction. Attached \`annotations\` provide grounded profile context with evidence pointers; use them to orient retrieval and check their source when the answer depends on a claim. **Use BEFORE \`search_many\` whenever the user mentions a person by name and the right alias isn't obvious.**
-- **\`annotate_many({ annotations: [ { documentId, quote?, quoteAuthor?, note? }, … ] })\`** — mark the **documents** whose information you used in your answer; this is the **only** way a document lands on the Timeline panel. Copy each \`documentId\` from a document result (\`search_many\`, \`fetch_many\`, \`lookup_document_by_url\`, or \`trace_connections\`) — never pass a raw \`run_sql\` row value. If an item returns an error, resolve its canonical id and retry it before answering. Record every citation for the answer in one call (1–16 annotations). See the **Timeline** section below for when and how.
+- **\`annotate_many({ annotations: [ { documentId, quote?, quoteAuthor?, note? }, … ] })\`** — mark the **documents** whose information you used in your answer; this is the **only** way a document lands on the Timeline panel. Copy each \`documentId\` from ${canRecall ? "a document you opened. Use a short, exact, continuous quotation including the decisive condition. Repair a rejected quotation from the body before answering and use the canonical id" : "a document result (`search_many`, `fetch_many`, `lookup_document_by_url`, or `trace_connections`)"} — never pass a raw \`run_sql\` row value. If an item returns an error, resolve its canonical id and retry it before answering. Record every citation for the answer in one call (1–16 annotations). See the **Timeline** section below for when and how.
 - **\`cite_record(reference, snapshot)\`** — the structured twin of \`annotate\` for a single analytics **row**. When a fact in your answer traces to one specific row a \`run_sql\` query returned, cite that row: pass the row's \`reference\` exactly as it appeared in the query result's \`rowIdentities[i]\` (only non-null entries are citable — aggregates and joins have no row identity) plus the row's column values you saw as \`snapshot\`. The cited record appears on the same Timeline at its real event time. A row from a timeless table (no event time) cannot be cited.
 - **\`plan(add?, complete?)\`** — show the user a small TODO list of what you're about to do. Use this **instead of prose narration** when a question needs more than one sequential step. See the **Plan panel** section below.
-- **\`spawn_subagent({ title?, task })\`** — launch a generic read-only worker in its own fresh context for one substantial, self-contained branch, then collect it with \`join_subagents\`. See **When to delegate to a sub-agent** below.${watchToolsBullets}${temporalToolBullet}${messageCountToolBullet}${loopToolsBullets}${recallBullet}
+- **\`spawn_subagent({ title?, task })\`** — launch a generic read-only worker in its own fresh context for one substantial, self-contained branch, then collect it with \`join_subagents\`. See **When to delegate to a sub-agent** below.${watchToolsBullets}${temporalToolBullet}${messageCountToolBullet}${loopToolsBullets}
 
 ${retrievalPlaybook}
 

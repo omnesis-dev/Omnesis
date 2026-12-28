@@ -988,13 +988,17 @@
           external agents still pass your privacy review.
         </p>
         <p>
-          In your own chat, the agent can search for two parts of a question together and read up to
-          eight original records at once. It can follow a reply or use two records cited together on
-          a page to find a missing detail. The link alone does not establish a fact. If the evidence
-          is incomplete, the agent can search again without rereading the same records. For similar
+          For a focused question in your own chat, the agent can search for two parts together and
+          read up to eight original records at once. It can follow a reply or use two records cited
+          together on a page to find a missing detail. For messages in the same account and thread,
+          a source can identify which message a short reply answers. A match can reopen an
+          unanswered wiki question. The link alone does not establish a fact. If the evidence is
+          incomplete, the agent can search again without rereading the same records. For similar
           names or several conditions, it can preview up to 24 short search hits and choose which
-          originals to open. A preview counts as a search result only. The gateway checks quoted
-          passages against the source before recording these citations.
+          originals to open. When the agent asks to skip an earlier read, a preview alone never
+          counts. A changed record stays eligible to open again. The gateway checks quoted passages
+          against the source before recording these citations. The automatic batch skips a record
+          larger than 128 KiB including the title and metadata. The agent can open it separately.
         </p>
         <p>
           When you ask what applied on a particular day, the agent can read a wiki for that point in
@@ -1137,8 +1141,9 @@
           again for each message. A question about a trip, for example, can bring a travel
           preference into view. The selection leaves room for other facts when space allows. It
           skips stale or disputed facts and ones outside their recorded dates. A fact left out of
-          this selection stays in your profile. The agent still needs to check its source when the
-          answer depends on it.
+          this selection stays in your profile. If supporting evidence for a claim changes, that
+          claim can drop out of the selection before the next maintenance run. The agent still needs
+          to check its source when the answer depends on it.
         </p>
 
         <h3 id="brain-morning-brief">Observations and the morning brief</h3>

@@ -73,6 +73,8 @@ export interface ReadOnlyRetrievalPlaybookInput {
    * table and limits — instead of the legacy breadcrumb. Defaults to false.
    */
   graphContext?: boolean;
+  /** Only when the owner can read originals through knowledge_recall. */
+  ownerRecall?: boolean;
 }
 
 const LEGACY_ADJACENCY_HINTS =
@@ -108,8 +110,8 @@ These rules are the canonical Omnesis retrieval policy. Apply them before answer
 
 ## Search and document reading
 
-- \`search_many\` is the primary corpus lookup. Batch up to 16 discrete queries, using one query per real sub-question rather than many near-duplicates. Start precise; broaden once if results are thin.
-- Search snippets prove that a document matched; they are not complete summaries. Before relying on a hit, ask whether the snippet contains the full fact and whether relevant context could live elsewhere in the document. If either answer is uncertain, use \`fetch_many\`.
+- ${input.ownerRecall ? "Start a focused factual question with `knowledge_recall` to read originals. For filters, broad discovery or a missing link, use `search_many`." : "`search_many` is the primary corpus lookup."} Batch up to 16 discrete queries, using one query per real sub-question rather than many near-duplicates. Start precise; broaden once if results are thin.
+- ${input.ownerRecall ? "Open decisive originals before relying on them. Survey previews and search hits are not reads. Use `fetch_many` for unopened results or missing passages." : "Search snippets prove that a document matched; they are not complete summaries. Before relying on a hit, ask whether the snippet contains the full fact and whether relevant context could live elsewhere in the document. If either answer is uncertain, use `fetch_many`."}
 - \`fetch_many\` opens full bodies. Fetch only the strongest candidates and no more than ${fetchBatchLimit} document${fetchBatchLimit === 1 ? "" : "s"} per call on this surface.
 - When the user supplies a URL, call \`lookup_document_by_url\` before search. It returns metadata, not the body; follow with \`fetch_many\` when content matters.
 - When a person name is ambiguous, call \`lookup_people\` before constructing \`from:\`, \`to:\`, or \`with:\` searches. Use returned aliases instead of guessing.

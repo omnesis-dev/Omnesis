@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
-import { UnsupportedSearchFilterError } from "@omnesis/agent";
+import { CitationReads, UnsupportedSearchFilterError } from "@omnesis/agent";
+import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { relatedOriginals } from "../brain/knowledge/related-originals.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
@@ -406,6 +407,65 @@ describe("maintained knowledge read boundary", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  test("automatic recall skips oversized UTF-8 bodies before making receipts and preserves explicit recovery", async () => {
+    const sourceId = "files:test";
+    insertDocument({
+      id: "broadside",
+      sourceId,
+      title: "Wayside fair",
+      content: "ë".repeat(90_000),
+    });
+    insertDocument({
+      id: "guide",
+      sourceId,
+      title: "Wayside fair guide",
+      content: "Open at noon.",
+    });
+    const search = async () => ({
+      timing: { totalMs: 1 },
+      results: ["broadside", "guide"].map((documentId) => ({
+        documentId,
+        sourceId,
+        title: "Wayside fair",
+        score: 1,
+      })),
+    });
+    const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+    const docs = createGatewayDocumentPort(db);
+    const reads = new CitationReads();
+    const batch = createFetchManyTool({ port: docs, citationReads: reads });
+    const turn = { sessionId: "session", messageId: "turn", caller: { kind: "operator" as const } };
+    const result = await recallTool(port, batch, () => true).invoke(
+      { question: "Wayside fair" },
+      turn,
+    );
+    if (result.kind !== "document.batch") throw Error("Expected a batch");
+    expect(result.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "error",
+          message: expect.stringMatching(/fetch_many.*broadside/),
+        }),
+        expect.objectContaining({
+          kind: "document",
+          ref: expect.objectContaining({ documentId: "guide" }),
+        }),
+      ]),
+    );
+    expect(reads.snapshot(turn).map((r) => r.documentId)).toEqual(["guide"]);
+    const retry = await batch.invoke(
+      { documents: [{ documentId: "broadside", maxContentChars: 512 }] },
+      turn,
+    );
+    expect(retry).toMatchObject({
+      kind: "document.batch",
+      items: [{ kind: "document", document: { content: "ë".repeat(512) } }],
+    });
+    expect(reads.snapshot(turn)).toContainEqual(
+      expect.objectContaining({ documentId: "broadside", full: false }),
+    );
   });
 
   test("original reads omit memory overlays, preserve citation versions and reject removed sources before cleanup", async () => {

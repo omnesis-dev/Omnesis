@@ -186,6 +186,43 @@ it("uses the cue index beyond the recent name scan and rechecks the projection r
   expect(namedPagesNote(db, query, true)).toBe("");
 });
 
+it("looks past gaps in recent projections within a bounded window and keeps the full directory and cues", () => {
+  page("older", "Cerulean tide study", 1);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  db.exec(`
+    WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<999)
+    INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+    SELECT 'gap-'||i,'wiki','Unprojected','','',1,1,'h','current','{}','{}',2,2 FROM seq`);
+  const query = "What happened with the Cerulean tide study?";
+  expect(namedPagesNote(db, query)).toContain("wiki:older");
+  page("last", "One more gap", 3, "wiki", false);
+  expect(namedPagesNote(db, query)).toBe("");
+  expect(namedPagesNote(db, query, true)).toContain("wiki:older");
+  expect(renderKnowledgePageDirectory(db)).toContain("wiki:older");
+});
+
+it("omits a hint on ancestry overflow without changing full readability", () => {
+  const query = "Sky mapper";
+  page("mapper", query, 100);
+  // The candidate and its existing source count too. Give each additional
+  // claim up to 64 unique targets and stop at exactly 4,096 reached rows.
+  db.exec(`
+    WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<4095)
+    INSERT INTO knowledge_nodes(id,kind,title,markdown,plain_text,revision,meaning_revision,meaning_hash,validity,metadata_json,fields_json,created_at,updated_at)
+    SELECT 'parent-'||i,'wiki','Parent','','',1,1,'h','current','{}','{}',1,1 FROM seq;
+    WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<63)
+    INSERT INTO knowledge_claims(node_id,id,text,span_start,span_end,support_logic,verification,fingerprint,meaning_revision,meaning_hash)
+    SELECT 'mapper','group-'||i,'text',0,4,'all','verified','f',1,'h' FROM seq;
+    WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<4094)
+    INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+    SELECT 'mapper','group-'||((i-1)/64),'wiki:parent-'||i,'parent-'||i,'node','supports','1' FROM seq`);
+  expect(namedPagesNote(db, query)).toContain("wiki:mapper");
+  db.exec(`INSERT INTO knowledge_dependencies(node_id,claim_id,ref,target_id,target_kind,relation,input_version_json)
+    VALUES('mapper','group-63','wiki:parent-4095','parent-4095','node','supports','1')`);
+  expect(namedPagesNote(db, query)).toBe("");
+  expect(renderKnowledgePageDirectory(db)).toContain("wiki:mapper");
+});
+
 it("keeps a precise lead when another copy is unprojected or belongs to a non-wiki owner", () => {
   page("night", "Observatory request MW-840", 100);
   page("delayed", "Instrument order MW-840", 200, "wiki", false);

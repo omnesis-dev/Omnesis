@@ -160,6 +160,13 @@ Old decision cassettes remain recovery fixtures for explicitly seeded persisted
 legacy datum rows. New source discovery requests use the current rubric; an old
 cassette miss proves fail-open behavior rather than silently substituting an old request.
 
+For a reply that carries almost no text, see `brain-wiki-reassessment.e2e.test.ts`.
+Inspect both interpretation and organization coverage. A reply can reopen an
+existing claim during interpretation and still be screened out of later
+organization. The two decisions have different evidence and clocks.
+`brain-discovery-race.e2e.test.ts` holds a verdict across publication to check
+that an outdated negative result cannot settle new work.
+
 ### The behavior table
 
 A `PuppetBehavior` matches a run and supplies a plan. Every field present must match;
@@ -221,6 +228,11 @@ substring of the user's latest message and runs a plan with the same `call`/`ref
 counting only the tool calls since that message. `bench.conversationCalls` records what the
 model was given (the latest message, the system prompt, the context window). With a
 `cassetteDir`, `agent: "replay"` serves the directory's `agent`-role cassettes instead.
+
+Use `brain-recall.e2e.test.ts` for an owner search. Its scripted turn checks
+a preview, an actual read, the next lookup and the resulting citations.
+`brain-synthesis-journey.e2e.test.ts` checks joint support through the editor
+and the owner conversation, including after a withdrawal.
 
 ### Observation salience (the `decision` role)
 

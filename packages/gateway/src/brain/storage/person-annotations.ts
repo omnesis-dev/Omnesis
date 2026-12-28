@@ -31,7 +31,7 @@ import { containsNormalized } from "../quote-match.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { resolvePersonId } from "../../domain/PeopleResolutionService.js";
 import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
-import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
+import { knowledgeNodeFences, knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import {
   breakAnnotationEvidenceForDoc,
   insertAnnotationEvidenceRows,
@@ -568,10 +568,14 @@ export function listLivePersonAnnotationsForPerson(
     params.push(options.before.sortAt, options.before.sortAt, options.before.id);
   }
   params.push(options.limit ?? 20);
+  const materialized =
+    options.profileAt === undefined
+      ? ""
+      : ", EXISTS(SELECT 1 FROM knowledge_nodes n WHERE n.id=person_annotations.id) AS materialized";
   const rows = db
-    .prepare<(string | number)[], PersonAnnotationDbRow>(
+    .prepare<(string | number)[], PersonAnnotationDbRow & { materialized?: number }>(
       `WITH ${MERGE_CLASS_CTE}
-       SELECT * FROM person_annotations
+       SELECT * ${materialized} FROM person_annotations
         WHERE ${knowledgeOwnerReadPredicate(db, "person_annotations.id")} AND person_id IN (SELECT id FROM merge_class)
           AND invalidated_at IS NULL
           AND EXISTS (SELECT 1 FROM documents WHERE documents.id = person_annotations.evidence_doc_id)
@@ -581,7 +585,16 @@ export function listLivePersonAnnotationsForPerson(
         ORDER BY COALESCE(updated_at, created_at) DESC, id DESC LIMIT ?`,
     )
     .all(...params);
-  return rows.map(rowToPersonAnnotation);
+  if (options.profileAt === undefined) return rows.map(rowToPersonAnnotation);
+  // The cascade may still be queued after a source edit. Check the current
+  // dependency versions of the bounded profile window in one read. Owners
+  // awaiting their first mirror still follow the usual evidence rules.
+  const mirrored = rows.filter((row) => row.materialized);
+  const fences = knowledgeNodeFences(db, mirrored, "page-hint");
+  const withheld = new Set(
+    mirrored.filter((_, i) => fences[i]!.hidden || fences[i]!.stale).map((row) => row.id),
+  );
+  return rows.filter((row) => !withheld.has(row.id)).map(rowToPersonAnnotation);
 }
 
 /**

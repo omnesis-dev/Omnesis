@@ -40,7 +40,7 @@ import { installKnowledgeOwnerTriggers } from "./owner-triggers.js";
 import { createKnowledgeSourceTriggers } from "./source-triggers.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
-import { queryPlan, recordStatements } from "./test-utils.js";
+import { pendingQuestionRepair, queryPlan, recordStatements } from "./test-utils.js";
 import { createKnowledgeDecisionTable, recordKnowledgeDecision } from "./decision-storage.js";
 import { readKnowledgeDecisionAudit } from "./decision-query.js";
 import { createKnowledgeTables } from "./schema.js";
@@ -230,6 +230,35 @@ describe("knowledge coordinator", () => {
       ]);
     },
   );
+
+  it("rematches a low verdict when an unchanged question adopts the current request", async () => {
+    source("request", "v1", "May we start?");
+    source("reply", "response", "Yes.");
+    db.exec("ALTER TABLE documents ADD COLUMN metadata TEXT DEFAULT '{}'");
+    const repair = pendingQuestionRepair(db, now);
+    await engine.tick();
+    const batch = batchFor("reply");
+    const settle = writeGate["knowledge.settleFrontier"];
+    let repairs = 0;
+    vi.spyOn(writeGate, "knowledge.settleFrontier").mockImplementation(async (input, at) => {
+      if (input.gate && ++repairs === 1) expect(repair().meaningChanged).toBe(false);
+      return settle(input, at);
+    });
+    score = 0;
+    const before = decisions;
+    const view = await engine.next(batch.id, batch.runId, { preflight: true });
+    expect(repairs).toBe(1);
+    expect(decisions - before).toBe(1);
+    const offered = view.items.find((item) => item.source?.id === "reply")!;
+    expect(offered).toBeDefined();
+    await engine.completeSource(batch.id, batch.runId, offered.id, offered.inputFingerprint);
+    const page = (await engine.next(batch.id, batch.runId)).items.find(
+      (item) => item.id === "shed",
+    );
+    expect(page?.reconciliation).toEqual([
+      { sourceId: "reply", claimId: "permit", reason: "linked_evidence" },
+    ]);
+  });
 
   it("rematches a low verdict when the page's supporting source becomes visible", async () => {
     const proposal = "The Halcyon workshop booking HAL482 is pending.";

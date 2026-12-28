@@ -22,6 +22,7 @@ const [
   vectorLimit = "all",
   writerPath,
   afterSelection,
+  refinement,
 ] = process.argv.slice(2);
 const wiki = writerPath === "-" ? undefined : writerPath;
 if (!root || !isAbsolute(root))
@@ -88,6 +89,17 @@ if (
     ))
 )
   throw Error("Missing or invalid survey selections");
+const refine = refinement === "survey" ? {} : refinement ? load(refinement) : undefined;
+if (
+  refinement &&
+  (!afterSelection ||
+    (refinement !== "survey" &&
+      (!isAbsolute(refinement) ||
+        !refine ||
+        !Object.keys(refine).length ||
+        Object.keys(refine).some((id) => !selected.some((p) => p.id === id)))))
+)
+  throw Error("Invalid refinement file");
 const strategies = ["direct", "recall"] as const;
 mkdirSync(root, { mode: 0o700, recursive: true });
 const save = (
@@ -102,6 +114,18 @@ const save = (
         diagnostic: "neutral-evidence",
         corpus: run.corpus,
         packets: fixedPackets(run.packets, split),
+      }),
+      { mode: 0o600, flag: "wx" },
+    );
+  }
+  if (refinement === "survey" && strategy === "recall") {
+    // Only questions with a gap and a non-empty menu incur a selector call.
+    writeFileSync(
+      join(root, "gaps.json"),
+      JSON.stringify({
+        split,
+        corpus: run.corpus,
+        packets: run.packets.filter((p) => p.refinement),
       }),
       { mode: 0o600, flag: "wx" },
     );
@@ -138,6 +162,7 @@ if (split.startsWith("stream-")) {
       history,
       timelineExtension(split),
       survey,
+      refine,
     );
     if (direct) save("direct", { ...run, packets: direct });
     save(strategy === "direct" ? "direct" : "recall", run);
@@ -159,6 +184,7 @@ if (split.startsWith("stream-")) {
           follow,
           undefined,
           survey,
+          refine,
         );
         save(strategy, { corpus: replay.fingerprint, packets });
       }

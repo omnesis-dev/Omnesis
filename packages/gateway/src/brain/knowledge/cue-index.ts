@@ -6,6 +6,14 @@ import type Database from "better-sqlite3";
 
 type Db = Database.Database;
 
+/** The ordinary reverse index interleaves context, contradiction and
+ * support. A heavily referenced original must still have a bounded seek
+ * for supporting claims, regardless of how many context links came first. */
+export function createKnowledgeSourceSupportIndex(db: Db): void {
+  db.exec(`CREATE INDEX IF NOT EXISTS knowledge_source_support ON knowledge_dependencies(target_id)
+    WHERE target_kind='source' AND relation='supports'`);
+}
+
 /** A derived lookup, never evidence. Keep neither quotations nor a second profile.
  * A generation is a queue ticket, not a wall clock or a reusable node revision. */
 export function createKnowledgeCueIndex(db: Db): void {
@@ -47,6 +55,7 @@ export function createKnowledgeCueIndex(db: Db): void {
       DELETE FROM knowledge_cues WHERE node_id=OLD.id;
     END;
   `);
+  createKnowledgeSourceSupportIndex(db);
   migrateKnowledgeAnswerRoutes(db);
 }
 

@@ -305,6 +305,19 @@ export function saveKnowledgeNode(
       ]),
     );
     const newRefs = new Map(dependencies.map((dep) => [dep.ref, JSON.stringify(dep.inputVersion)]));
+    const changedRefs = [...new Set([...oldRefs.keys(), ...newRefs.keys()])]
+      .filter((ref) => oldRefs.get(ref) !== newRefs.get(ref))
+      .sort();
+    // A version-only repair can make a reply eligible without changing
+    // any words. Invalidate in-flight negative matches in this same commit.
+    // The ordinary node trigger already handles changes of meaning.
+    if (
+      !meaningChanged &&
+      input.kind !== "root" &&
+      input.kind !== "observation" &&
+      changedRefs.some((ref) => ref.startsWith("source:"))
+    )
+      db.prepare("INSERT OR IGNORE INTO knowledge_cue_pending(node_id) VALUES(?)").run(input.id);
     const oldFields = existing ? (JSON.parse(existing.fields_json) as Record<string, unknown>) : {};
     snapshotKnowledgeRevision(
       db,
@@ -313,9 +326,7 @@ export function saveKnowledgeNode(
         changedClaimIds: [...new Set([...oldClaims.keys(), ...newClaims.keys()])]
           .filter((id) => oldClaims.get(id) !== newClaims.get(id))
           .sort(),
-        changedRefs: [...new Set([...oldRefs.keys(), ...newRefs.keys()])]
-          .filter((ref) => oldRefs.get(ref) !== newRefs.get(ref))
-          .sort(),
+        changedRefs,
         changedFieldKeys: [...new Set([...Object.keys(oldFields), ...Object.keys(fields)])]
           .filter(
             (key) =>

@@ -263,6 +263,89 @@ it("rejects a different roster, corpus, split, clock, reference or evidence rubr
     expect(() => pairedReport([...left, ...other])).toThrow("Incomparable assignments");
 });
 
+it("pairs calibrated verdicts only under the same point rubric and still compares ungraded retrieval", () => {
+  const file = files();
+  const a = packet(1);
+  const options = { split: "stream-transfer-dev" };
+  const calibrated = { ...grade(a), obligations: 2 };
+  const rubricHash = hash("first rubric");
+  const left = file([a], [calibrated], options, { rubricHash });
+  const right = file([a], [calibrated], options, { rubricHash });
+  const result = pairedReport([...left, ...right]);
+  expect(result.before.provenance).toMatchObject({
+    grading: "points",
+    gradingRubricSha256: rubricHash,
+  });
+  expect(result.paired.correct).toMatchObject({ eligible: 1, both: 1 });
+  const retrieval = pairedReport([...left, ...file([a], null, options)]);
+  expect(retrieval.paired.fullRetrieval.both).toBe(1);
+  expect(retrieval.paired.correct.eligible).toBe(0);
+  for (const other of [
+    file([a], [calibrated], options, { rubricHash: hash("changed rubric") }),
+    file([a], [grade(a)], options),
+    file([a], [calibrated], options),
+    file([a], [calibrated], options, { rubricHash: "invalid digest" }),
+  ])
+    expect(() => pairedReport([...left, ...other])).toThrow();
+});
+
+it("distinguishes lexical searches, vector coverage and fallback without accepting a changed vector pool", () => {
+  const file = files();
+  const packets = [packet(1), packet(2)];
+  packets[1].lookups = ["different search"];
+  const pool = {
+    sha256: hash("document inventory"),
+    vectorsSha256: hash("vector material"),
+    documents: 4,
+    cached: 3,
+    missing: 1,
+  };
+  const semantic = {
+    pool,
+    searches: 2,
+    queryHits: 1,
+    queryMisses: 1,
+    hybrid: 1,
+    fallback: { queryMissing: 1, noVectors: 0, noPositiveCosine: 0 },
+    livePairs: { visible: 8, outsideSample: 0, stale: 0, cacheMiss: 2, available: 6, compared: 3 },
+  };
+  const vector = (patch = {}) =>
+    file(packets, null, { engine: "vectors", semantic: { ...semantic, ...patch } });
+  const left = vector();
+  const comparison = pairedReport([...file(packets), ...left]);
+  expect(comparison.before.provenance.engine).toBe("records");
+  expect(comparison.before.provenance.vectorCoverage).toBeUndefined();
+  expect(comparison.after.provenance).toMatchObject({
+    engine: "vectors",
+    vectorPool: pool,
+    vectorCoverage: { queryMisses: 1, hybrid: 1, livePairs: { cacheMiss: 2, compared: 3 } },
+  });
+  expect(pairedReport([...left, ...vector()]).paired.fullRetrieval.both).toBe(2);
+  const warm = vector({
+    queryHits: 2,
+    queryMisses: 0,
+    hybrid: 2,
+    fallback: { ...semantic.fallback, queryMissing: 0 },
+    livePairs: { ...semantic.livePairs, compared: 6 },
+  });
+  expect(pairedReport([...left, ...warm]).after.provenance.vectorCoverage).toMatchObject({
+    queryMisses: 0,
+    livePairs: { cacheMiss: 2, compared: 6 },
+  });
+  for (const other of [
+    vector({ pool: { ...pool, sha256: hash("changed inventory") } }),
+    vector({ pool: { ...pool, vectorsSha256: hash("different vectors") } }),
+    vector({ pool: { ...pool, missing: 0 } }),
+    vector({ queryMisses: 0 }),
+    vector({ searches: 3, queryHits: 2, hybrid: 2 }),
+    vector({ livePairs: { ...semantic.livePairs, compared: 4 } }),
+    vector({ livePairs: { ...semantic.livePairs, compared: 7 } }),
+    file(packets, null, { engine: "vectors" }),
+    file(packets, null, { engine: "records", semantic }),
+  ])
+    expect(() => pairedReport([...left, ...other])).toThrow();
+});
+
 it("fails closed on invalid files, rankings, score rosters and mismatched grades", () => {
   const file = files();
   const a = packet(1),

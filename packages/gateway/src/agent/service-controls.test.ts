@@ -171,6 +171,61 @@ it("retains a question across restart and accepts text from an old client", asyn
   h.turns[1]!.finish();
 });
 
+it("preserves the queued audience on disk while letting another device of that audience resume", async () => {
+  const h = await setup();
+  const caller = { kind: "integration" as const, slug: "fixture" };
+  const { sessionId } = await h.service.createSession("device:A", { caller });
+  h.service.sendMessage("device:A", sessionId, "Ask a question", { caller });
+  await vi.waitFor(() =>
+    expect(h.service.conversationControls(sessionId).pendingClarification).toBeDefined(),
+  );
+  await h.service.submitMessage("device:A", sessionId, request("waiting", "Later"), caller);
+  h.turns[0]!.finish();
+  await vi.waitFor(() => expect(h.service.conversationControls(sessionId).busy).toBe(false));
+  await h.service.dispose();
+  const saved = await h.store.load(sessionId);
+  expect(saved?.controls?.queuedFor).toEqual(caller);
+  const service = h.create();
+  await expect(
+    service.createSession("device:B", {
+      resumeFromId: sessionId,
+      caller: { kind: "operator" },
+    }),
+  ).rejects.toMatchObject({ code: "forbidden" });
+  await service.createSession("device:C", { resumeFromId: sessionId, caller });
+  expect(service.conversationControls(sessionId)).not.toHaveProperty("queuedFor");
+  expect(service.conversationControls(sessionId).queuedMessages).toMatchObject([{ id: "waiting" }]);
+  await service.sendQueuedNow("device:C", sessionId, ["waiting"], caller);
+  await h.turnStarted(2);
+  expect(h.turns[1]?.text).toBe("Later");
+  h.turns[1]!.finish();
+  await service["controls"].settle();
+  expect((await h.store.load(sessionId))?.controls?.queuedFor).toBeUndefined();
+});
+
+it("keeps unattributed legacy queued text available for review without running it as the operator", async () => {
+  const h = await setup();
+  const id = "legacy-queue";
+  const at = new Date().toISOString();
+  await h.store.save({
+    id,
+    callerId: "device:A",
+    createdAt: at,
+    updatedAt: at,
+    model: "scripted",
+    backend: "scripted",
+    title: "Agenda",
+    messages: [],
+    pinned: false,
+    controls: { submissions: [{ ...request("q", "Before restart"), id: "q", status: "queued" }] },
+  });
+  await h.service.createSession("device:A", { resumeFromId: id, caller: { kind: "operator" } });
+  expect(h.service.conversationControls(id).queuedMessages).toMatchObject([
+    { id: "q", text: "Before restart", status: "failed" },
+  ]);
+  expect(h.turns).toHaveLength(0);
+});
+
 it("pauses queued work for a question and prioritizes its answer", async () => {
   const h = await setup();
   const { sessionId } = await h.service.createSession("device:A");

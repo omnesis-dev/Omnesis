@@ -54,7 +54,12 @@ and privacy cleanup continue when autonomous synthesis is stopped.
 ### Finding originals from a question
 
 For an owner conversation the gateway runs page matching and profile selection
-on a reader worker with one shared 200 ms deadline. An unavailable hint stays
+on a reader worker with one shared 200 ms deadline. After cancellation,
+optional lookups stop between queries. A running SQL statement can finish.
+Title matching inspects up to 1,000 recent index entries to find 500 projected
+titles. A visibility check reaching over 4,096 dependency rows withholds its
+optional hints. Full directory and page reads retain their own limits.
+An unavailable hint stays
 out of the turn. If an erasure races the lookup, optional context is discarded
 before model dispatch, even after an immediate restore. Disabling Tasks also
 drops the affected page hint. Existing conversation history is outside this
@@ -77,7 +82,8 @@ be incomplete until the Brain processes the local queue.
 
 With the Brain enabled and knowledge reads allowed, the owner's chat can call
 `knowledge_recall` with a question, up to two short search phrases and a read
-limit. It searches the original documents through the ordinary search port,
+limit. The prompt recommends this first for focused factual questions and
+keeps ordinary filtered searches for broader exploration and missing links. It searches the original documents through the ordinary search port,
 can follow reference numbers from the leading results and reads candidates
 through `fetch_many`. From up to three leading hits the reader can follow
 resolved replies, revisions, thread, event and containment links one step.
@@ -102,6 +108,16 @@ a much later record can break a near tie in the last two reads. A timestamp
 never establishes that a statement is correct. The selector skips this
 adjustment for explicit dates, historical phrasing and reference numbers.
 
+The collector can publish a `messageReply` description for existing messages.
+The gateway reads it at lookup time for both routing and owner recall. Gmail,
+IMAP and Maildir declare their own fields. A missing declaration leaves
+ordinary thread links available. A match requires exact stored identifiers
+in the same source, provider, device stream and thread. It uses only the
+primary part and omits known drafts, ambiguous identifiers and threads above
+32 indexed documents. No backfill or stored edge is needed. Missing headers,
+truncated identifiers and unmarked drafts limit what this can establish.
+These hints carry no citation authority.
+
 For uncertain identities or chains of conditions, `survey: true` returns
 up to 24 short search hits within 12,000 serialized characters. The order
 starts with the default picks and fills from the separate rankings. This
@@ -115,7 +131,11 @@ the reason for a match are never part of the preview. A record over 16 KiB
 can return only metadata. The agent chooses which originals to open together
 with `fetch_many`. The extra round can save full reads and adds latency.
 
-The batch omits generated memory overlays. If a selected record changes version
+The automatic batch skips a record above 128 KiB of stored text, metadata
+and title. An error in its slot names the large record for an explicit
+`fetch_many` read. The other records can still be delivered. No unread
+body receives a citation receipt. The batch omits generated memory overlays.
+If a selected record changes version
 or becomes unavailable during the read, the batch withholds both text and
 citation receipts. This preserves the session's citation checks, including
 the exact-quote requirement for partial reads. A quotation from a recalled
@@ -127,7 +147,11 @@ just part of that original, only the delivered text can support its quotation.
 If any lookup sees an incomplete scan, the batch keeps that
 warning even when another lookup finishes later. A targeted follow-up can
 supply up to eight original IDs in `alreadyRead` so a missing link gets
-space in the next read. The first read defaults to six originals and each
+space in the next read. After the searches finish, the gateway checks each ID
+against the current source revision and a body delivered in the same turn.
+A search hit, a dropped result or a newer revision leaves the record eligible.
+An earlier partial read can be skipped on request. Use `fetch_many` to open
+a missing passage. The first read defaults to six originals and each
 invocation allows at most eight. Ordinary search and analytics remain necessary for filters,
 exhaustive work, calculations and follow-up. Generated pages, tracked outcome
 mirrors and the agent's own conversations are excluded as original witnesses.
@@ -158,7 +182,10 @@ annotations. An unfocused summary examines the newest 40. Ranking can use
 active secondary evidence links as well as primary sources, within the first
 128 supplied document IDs. Selection applies source visibility and skips
 removed sources, deleted evidence, stale records, rejected
-or disputed claims and claims outside their validity interval. A restricted
+or disputed claims and claims outside their validity interval. For an annotation
+with a knowledge record, it also compares current evidence versions in the
+same snapshot. A change can withdraw a fact before the background cleanup
+runs. A restricted
 answer uses its own authorized evidence, and background runs respect
 `brain.excludedSources`.
 
@@ -490,7 +517,9 @@ similar subjects. Missing dates and similar names still leave ambiguity.
 
 The lookup is local and bounded. A migration queues existing nodes except the
 root and observations. Withdrawn nodes lose their entries as the queue drains.
-A title or meaning change queues the node again. A maintenance pass prepares
+A change in title, meaning or cited source version queues the node again.
+Refreshing the same words against a newer original can make a reply relevant
+while a discovery score is pending. A maintenance pass prepares
 up to eight batches of 12 records, with up to 48 hashed terms per record, giving priority to the
 title and unsettled claims. A queue ticket prevents an older computation from
 replacing newer work. Common terms matching more than 32 nodes are skipped.
@@ -534,7 +563,17 @@ The agent must still read the evidence, check the person, period and decision,
 and establish any dependency through a normal save. A match alone never
 answers a question or completes a task. Use `modality: "question"` and
 `epistemicStatus: "unsupported"` for an unresolved point, with references that
-only frame the question marked `context`.
+only frame the question marked `context`. A direct reply to the current
+revision of that original can also reopen the question. Sharing a thread or
+carrying incidental context alone cannot trigger that rule.
+
+For each of the reply, containment and thread links, the router inspects
+up to 12 recent links per direction before checking the other document.
+It selects up to 12 distinct neighbors plus a direct parent identified by
+message headers. Each neighbor has a separate lookup for up to 24 supporting
+claims. For a direct reply, the extra question lookup inspects up to 24
+dependency rows per parent. On a heavily cited original, the question can
+still fall outside this window.
 
 A current page can start a smaller review when every incoming selection points
 to specific open questions or linked evidence. The initial list also includes

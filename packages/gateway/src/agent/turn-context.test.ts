@@ -9,6 +9,7 @@ import {
   prepareDecisionPayloadErasureReader,
 } from "../brain/decision-payload.js";
 import { AgentService } from "./service.js";
+import { buildSystemPrompt } from "./system-prompt.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
 
 const owner = { kind: "operator" } as const;
@@ -25,6 +26,7 @@ function fixture(
   knowledge = true,
   brain = () => false,
   tasks = () => false,
+  recallTools = false,
 ) {
   const inputs: TurnInput[] = [];
   const events: unknown[] = [];
@@ -43,12 +45,20 @@ function fixture(
   const service = new AgentService({
     ...reads,
     backendFactory: () => backend,
-    systemPrompt: "fixed",
+    systemPrompt: recallTools
+      ? (_, { ownerRecall }) =>
+          buildSystemPrompt({
+            brainEnabled: brain(),
+            experimental: true,
+            memoryWrites: true,
+            ownerRecall,
+          })
+      : "fixed",
     labEnabled: (id) => (id === "tasks" ? tasks() : id === "brain" && brain()),
     useBrainKnowledgeMode: knowledge ? "check_stale_claims" : "off",
     ports: {
       search: { search: async (q) => ({ query: q.query, durationMs: 1, results: [] }) },
-      document: { fetch: async () => null },
+      document: { fetch: async () => null, supportsKnowledgeAliases: recallTools },
     },
     broadcastEvent(event) {
       events.push(event);
@@ -65,6 +75,45 @@ function fixture(
   };
   return { service, open, send, inputs, events, backend };
 }
+
+it("keeps the owner recall prompt and registry together across refresh, profile swap and voice attachment", async () => {
+  let enabled = true;
+  const { service, open, send, inputs } = fixture(
+    {},
+    true,
+    () => enabled,
+    () => false,
+    true,
+  );
+  for (const caller of [owner, { kind: "integration" as const, slug: "fixture" }, undefined]) {
+    const id = await open(caller);
+    const check = async (allowed: boolean) => {
+      await send(id, "Which opening?");
+      const turn = inputs.at(-1)!;
+      expect(turn.systemPrompt.includes("knowledge_recall")).toBe(allowed);
+      expect(turn.tools.some((tool) => tool.name === "knowledge_recall")).toBe(allowed);
+      expect(turn.caller).toEqual(caller);
+    };
+    await check(caller === owner);
+    enabled = false;
+    await service.refreshLabFeatures();
+    await check(false);
+    enabled = true;
+    await service.refreshLabFeatures();
+    await service.createSession(client, { resumeFromId: id, caller, profile: "voice" });
+    await check(caller === owner);
+    if (caller !== owner) {
+      const forbidden = { code: "forbidden" };
+      await expect(service.openVoiceSession(client, { conversationId: id })).rejects.toMatchObject(
+        forbidden,
+      );
+      await expect(
+        service.openRealtimeSession(client, { conversationId: id }),
+      ).rejects.toMatchObject(forbidden);
+      await check(false);
+    }
+  }
+});
 
 it("keeps owner facts separate from page notes and refreshes them without Brain or Tasks", async () => {
   const profileSection = vi.fn(async (message: string) =>
@@ -100,8 +149,8 @@ it("withholds the owner profile from missing and integration callers while retai
   }
   expect(profileSection).not.toHaveBeenCalled();
   expect(namedPagesNote.mock.calls).toEqual([
-    ["which page?", false],
-    ["which page?", false],
+    ["which page?", false, expect.any(AbortSignal)],
+    ["which page?", false, expect.any(AbortSignal)],
   ]);
   for (const input of inputs) {
     expect(input.systemPrompt).toBe("fixed");
@@ -121,7 +170,7 @@ it("accepts a prompt and page hint together, limits the profile query and drops 
   await send(id, query);
   await send(id, "retry");
   expect(profileSection.mock.calls[0]![0]).toHaveLength(4096);
-  expect(namedPagesNote).toHaveBeenCalledWith("retry", false);
+  expect(namedPagesNote).toHaveBeenCalledWith("retry", false, expect.any(AbortSignal));
   expect(inputs[0]).toMatchObject({
     systemPrompt: "fixed\n\nowner context",
     userMessage: query + "\n\nnamed hint",
@@ -157,14 +206,18 @@ it("cancels both pending reads without waiting for a timer or sending to the bac
   vi.useFakeTimers();
   const gate = Promise.withResolvers<string>();
   const profileSection = vi.fn(async (_query: string, _signal: AbortSignal) => gate.promise);
+  const namedPagesNote = vi.fn(
+    (_query: string, _suggest: boolean, _signal: AbortSignal) => gate.promise,
+  );
   const { service, open, send, inputs } = fixture({
     profileSection,
-    namedPagesNote: () => gate.promise,
+    namedPagesNote,
   });
   const id = await open(owner);
   const pending = send(id, "canceled");
   service.cancelSession(client, id);
   expect(profileSection.mock.calls[0]![1].aborted).toBe(true);
+  expect(namedPagesNote.mock.calls[0]![2]).toBe(profileSection.mock.calls[0]![1]);
   await pending;
   gate.resolve("late result");
   await vi.advanceTimersByTimeAsync(250);
@@ -174,13 +227,17 @@ it("cancels both pending reads without waiting for a timer or sending to the bac
 it("keeps a timely profile when its page hint misses the shared deadline", async () => {
   vi.useFakeTimers();
   const gate = Promise.withResolvers<string>();
+  const namedPagesNote = vi.fn(
+    (_query: string, _suggest: boolean, _signal: AbortSignal) => gate.promise,
+  );
   const { open, send, inputs } = fixture({
     profileSection: async () => "timely",
-    namedPagesNote: () => gate.promise,
+    namedPagesNote,
   });
   const pending = send(await open(owner), "question");
   await vi.advanceTimersByTimeAsync(200);
   expect(inputs).toHaveLength(1);
+  expect(namedPagesNote.mock.calls[0]![2].aborted).toBe(true);
   await pending;
   gate.resolve("late hint");
   expect(inputs[0]).toMatchObject({ systemPrompt: "fixed\n\ntimely", userMessage: "question" });
@@ -214,7 +271,7 @@ it("withdraws an optional page suggestion when Brain goes off while the standing
   const id = await open(owner);
   const pending = send(id, "opening date");
   await Promise.resolve();
-  expect(namedPagesNote).toHaveBeenCalledWith("opening date", true);
+  expect(namedPagesNote).toHaveBeenCalledWith("opening date", true, expect.any(AbortSignal));
   enabled = false;
   gate.resolve("standing profile");
   await pending;

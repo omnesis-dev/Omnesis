@@ -155,6 +155,7 @@ import { BackupService, DEFAULT_PRE_UPDATE_BACKUP_COUNT } from "./http/services/
 import { ExportService } from "./http/services/ExportService.js";
 import { FsConversationStore } from "./agent/conversation-store.js";
 import { AgentLifecycle, resolveRoleBackend } from "./agent/agent-lifecycle.js";
+import { deviceToolCaller } from "./agent/device-caller.js";
 import { TemporalQueryService } from "./enrichment/temporal/temporal-query-service.js";
 import { sendAgentAnswerPush } from "./agent/answer-push.js";
 import { ConfigChangeOrchestrator } from "./http/services/ConfigChangeOrchestrator.js";
@@ -4080,7 +4081,12 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     getAgent: () => agentLifecycle.routeDeps.agentService,
     isAuthorized: (token, callerId) => {
       const auth = lookupToken(db, token);
-      return !!auth && auth.scopes.includes(SCOPE_ADMIN) && callerId === `token:${auth.id}`;
+      return (
+        !!auth &&
+        auth.scopes.includes(SCOPE_ADMIN) &&
+        callerId === `token:${auth.id}` &&
+        deviceToolCaller(getDevice(db, auth.deviceId)).kind === "operator"
+      );
     },
     recordUsage: (usage, model) => {
       void writeGate

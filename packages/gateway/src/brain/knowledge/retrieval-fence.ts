@@ -61,6 +61,7 @@ const generated = (id: string) => id === KNOWLEDGE_SOURCE_ID || id === OPEN_LOOP
 export function knowledgeDocumentsReadable(
   db: Database.Database,
   refs: readonly KnowledgeDocumentRef[],
+  mode?: "page-hint",
 ): boolean[] {
   if (refs.length === 0) return [];
   const hasTable = (name: string) =>
@@ -132,6 +133,7 @@ export function knowledgeDocumentsReadable(
   const fences = knowledgeNodeFences(
     db,
     mirrors.map(([, mirror]) => ({ id: mirror.nodeId })),
+    mode,
   );
   for (const [index, [key, mirror]] of mirrors.entries()) {
     const fence = fences[index]!;

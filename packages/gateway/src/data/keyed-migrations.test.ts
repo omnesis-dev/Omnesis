@@ -161,13 +161,15 @@ describe("the keyed migration list", () => {
     }
   });
 
-  test("upgrades the revision-ordered challenge index on an already stamped gateway", () => {
+  test("upgrades the routing indexes on an already stamped gateway", () => {
     const db = new Database(":memory:") as unknown as Db;
     try {
       runSchemaSetup(db);
       runMigrations(db);
       const fresh = schemaObjects(db as unknown as Database.Database);
       db.exec(`
+        DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-source-support';
+        DROP INDEX knowledge_source_support;
         DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-answer-source-seeks';
         DROP INDEX knowledge_answer_routes;
         CREATE INDEX knowledge_answer_routes
@@ -178,6 +180,7 @@ describe("the keyed migration list", () => {
       runMigrations(db);
       expect(schemaObjects(db as unknown as Database.Database)).toEqual(fresh);
       expect(appliedKeys(db)).toContain("2026-12-28-knowledge-answer-source-seeks");
+      expect(appliedKeys(db)).toContain("2026-12-28-knowledge-source-support");
     } finally {
       db.close();
     }

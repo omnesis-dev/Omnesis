@@ -68,7 +68,7 @@ export function lexical(db: DB): SearchPort {
 export type Plan = Record<string, string[]>;
 // An opaque, single-question menu. Re-ranking may use visible search hits
 // only. Later reads fail closed if even one offered hit changed.
-export function surveyRoster(hits: DocRef[]) {
+export function surveyRoster(hits: DocRef[], scope?: string) {
   const rows = hits.map((r, i) => [
     String.fromCharCode(65 + i),
     Number.isFinite(r.ts) ? new Date(r.ts!).toISOString() : null,
@@ -76,15 +76,15 @@ export function surveyRoster(hits: DocRef[]) {
     r.snippet,
   ]);
   const key = createHash("sha256")
-    .update(JSON.stringify([hits.map((r) => r.documentId), rows]))
+    .update(JSON.stringify([hits.map((r) => r.documentId), rows, ...(scope ? [scope] : [])]))
     .digest("hex");
   return { key, rows };
 }
-export function pickSurvey(hits: DocRef[], limit: number, selection?: string[]) {
+export function pickSurvey(hits: DocRef[], limit: number, selection?: string[], scope?: string) {
   if (!selection) return hits.slice(0, limit);
   const [key, ...choices] = selection;
   if (
-    key !== surveyRoster(hits).key ||
+    key !== surveyRoster(hits, scope).key ||
     choices.length > limit ||
     new Set(choices).size !== choices.length
   )
@@ -116,6 +116,7 @@ export async function retrieve(
   follow: Plan = {},
   related?: RelatedOriginals,
   survey?: Plan,
+  refine?: Plan,
 ) {
   // The search engine supplies candidates. Real tool argument validation,
   // excerpt selection and citation receipts run on both arms. Only the
@@ -151,8 +152,8 @@ export async function retrieve(
     const connections: string[][] = [];
     const joint: string[][] = [];
     const linked: RelatedOriginals | undefined = related
-      ? async (seeds, focus) => {
-          const pointers = await related(seeds, focus);
+      ? async (seeds, focus, signal) => {
+          const pointers = await related(seeds, focus, signal);
           connections.push(pointers.map((p) => p.ref.documentId));
           joint.push(...pointers.flatMap((p) => p.joint ?? []));
           return pointers;
@@ -160,6 +161,10 @@ export async function retrieve(
       : undefined;
     const counted: SearchPort = {
       originalSnapshot: snapshot,
+      originalRevision: (id) => {
+        const row = read.get(id);
+        return row ? version(row) : null;
+      },
       // The local shelf and reads share an immutable cutoff. A gateway
       // port may additionally rehydrate stale index hits before release.
       originalPreviews:
@@ -212,7 +217,7 @@ export async function retrieve(
               sourceType: "synthetic",
             },
             document: { id, content: row.content, at: row.at },
-            readSnapshot: { documentId: id, version: version(row) },
+            readSnapshot: { documentId: id, version: version(row), sourceRevision: version(row) },
           };
         },
       },
@@ -223,9 +228,21 @@ export async function retrieve(
       () => true,
       linked,
       () => instant,
+      receipts,
     );
+    const open = (candidates: DocRef[]) => {
+      const documents = candidates.map((r) => ({
+        documentId: r.documentId,
+        maxContentChars: 2048,
+      }));
+      return documents.length
+        ? fetchMany.invoke({ documents }, ctx)
+        : { kind: "document.batch" as const, items: [] };
+    };
     let result;
     let previews: DocRef[] | undefined;
+    let refinement:
+      { hits: DocRef[]; scope: string; requests: string[]; limit: number } | undefined;
     if (strategy === "direct") {
       const direct = await counted.search({ query: question, limit });
       const documents = direct.results.map((r) => ({
@@ -243,16 +260,14 @@ export async function retrieve(
       if (Object.keys(survey).length && !Object.hasOwn(survey, id))
         throw Error("Missing survey response");
       const chosen = pickSurvey(previews, limit, survey[id]);
-      const documents = chosen.map((r) => ({ documentId: r.documentId, maxContentChars: 2048 }));
-      result = documents.length
-        ? await fetchMany.invoke({ documents }, ctx)
-        : { kind: "document.batch" as const, items: [] };
+      result = await open(chosen);
     } else result = await recall.invoke({ question, subjects, limit }, ctx);
     if (result.kind !== "document.batch")
       throw Error("Failed to read candidate evidence for " + id);
     const items = [...result.items];
     const initialReads = items.length;
     let requests = follow[id];
+    let bound: string | undefined;
     if (strategy === "recall" && survey && Object.keys(follow).length) {
       // A follow-up can contain phrases from the first read. Check the exact
       // passages and clock seen by the planner before issuing new searches.
@@ -269,6 +284,7 @@ export async function retrieve(
         requests[0] !== followKey({ id, question, asOf: probe.asOf, packet })
       )
         throw Error("Changed follow-up evidence");
+      bound = requests[0];
       requests = requests.slice(1);
     }
     if (strategy === "recall" && requests?.length && items.length < 8) {
@@ -276,18 +292,43 @@ export async function retrieve(
         if (item.kind !== "document") throw Error("Missing original");
         return item.ref.documentId;
       });
-      const extra = await recall.invoke(
-        {
-          question: requests[0],
-          subjects: requests.slice(1),
-          alreadyRead,
-          limit: Math.min(3, 8 - items.length),
-        },
-        ctx,
-      );
-      if (extra.kind !== "document.batch") throw Error("Follow-up failed");
-      items.push(...extra.items);
+      const request = {
+        question: requests[0],
+        subjects: requests.slice(1),
+        alreadyRead,
+        limit: Math.min(3, 8 - items.length),
+      };
+      if (refine) {
+        if (!bound) throw Error("Unbound refinement");
+        const offered = await recall.invoke({ ...request, survey: true }, ctx);
+        if (
+          offered.kind !== "search.results" ||
+          offered.results.some((r) => alreadyRead.includes(r.documentId))
+        )
+          throw Error("Invalid refinement");
+        const hits = offered.results;
+        if (hits.length) {
+          // A letter is local to this menu. Bind it to the question, time,
+          // exact earlier reads and search plan even when results are tied.
+          const scope = JSON.stringify([bound, alreadyRead, requests, request.limit]);
+          refinement = { hits, scope, requests, limit: request.limit };
+          if (Object.keys(refine).length) {
+            if (!Object.hasOwn(refine, id) || !Array.isArray(refine[id]))
+              throw Error("Missing refinement");
+            const chosen = pickSurvey(hits, request.limit, refine[id], scope);
+            const extra = await open(chosen);
+            if (extra.kind !== "document.batch") throw Error("Follow-up read failed");
+            items.push(...extra.items);
+          }
+        }
+      } else {
+        const extra = await recall.invoke(request, ctx);
+        if (extra.kind !== "document.batch") throw Error("Follow-up failed");
+        items.push(...extra.items);
+      }
     }
+    if (strategy === "recall" && refine && !refinement && Object.hasOwn(refine, id))
+      throw Error("Unexpected refinement");
     const spans = receipts.snapshot(ctx);
     const docs = items.map((item) => {
       if (item.kind !== "document" || typeof item.document.content !== "string")
@@ -338,6 +379,7 @@ export async function retrieve(
       reachable,
       initialReads,
       ...(previews ? { previews } : {}),
+      ...(refinement ? { refinement } : {}),
       input: { id, question, ...(probe.asOf ? { asOf: probe.asOf } : {}), packet },
     });
   }
@@ -351,10 +393,11 @@ export function counts(packets: ColdPacket[]) {
   const supported = packets.filter((p) => p.ranks.length);
   const times = packets.map((p) => p.ms).sort((a, b) => a - b);
   const previews = packets.filter((p) => p.previews);
+  const refinements = packets.flatMap((p) => (p.refinement ? [p.refinement] : []));
   const offered = previews
     .filter((p) => p.gold.length)
     .map((p) => {
-      const ids = new Set(p.previews!.map((h) => h.documentId));
+      const ids = new Set([...p.previews!, ...(p.refinement?.hits ?? [])].map((h) => h.documentId));
       return p.gold.map((g) => ids.has(g.id));
     });
   return {
@@ -367,6 +410,16 @@ export function counts(packets: ColdPacket[]) {
           ),
           offered: offered.flat().filter(Boolean).length,
           allOffered: offered.filter((row) => row.every(Boolean)).length,
+        }
+      : {}),
+    ...(refinements.length
+      ? {
+          refinementCases: refinements.length,
+          refinementHits: refinements.reduce((sum, r) => sum + r.hits.length, 0),
+          refinementChars: refinements.reduce(
+            (sum, r) => sum + JSON.stringify(surveyRoster(r.hits).rows).length,
+            0,
+          ),
         }
       : {}),
     questions: packets.length,

@@ -99,6 +99,8 @@ export class UnsupportedSearchFilterError extends Error {
 export interface SearchPort {
   /** Internal owner recall only. Null invalidates the entire pending batch. */
   originalSnapshot?(ids: readonly string[]): string | null;
+  /** Cheap comparison for an original already delivered in this turn. */
+  originalRevision?(documentId: string): string | null;
   /** Rehydrate a survey shortlist in one authorized snapshot, in request
    * order. For selected originals without a search passage, include a
    * bounded opening when available. Null withdraws the batch. */
@@ -121,6 +123,8 @@ export interface DocumentPortResult {
   readSnapshot?: {
     documentId: string;
     version: string;
+    /** Optional source version for avoiding a repeated read. Never grants a citation. */
+    sourceRevision?: string;
     /** Server-bound qualified page authority, usable only after a complete page read. */
     fullPageAuthorityVersion?: string;
     /** Host-only digests of current statements explicitly qualified in a focused read. */

@@ -40,6 +40,7 @@ export class CitationReads {
     string,
     {
       version: string;
+      sourceRevision?: string;
       fullPageAuthorityVersion?: string;
       full: boolean;
       spans: Span[];
@@ -75,6 +76,16 @@ export class CitationReads {
     };
   }
 
+  /** A search result, declined delivery or empty range cannot suppress
+   * a later read. The gateway compares this with the live revision after
+   * its searches finish. Citation resolution still checks the full view. */
+  deliveredSourceRevision(ctx: Turn, id: string): string | undefined {
+    const read = this.reads.get(this.key(ctx, id));
+    return read && (read.full || read.spans.some((span) => span.length > 0))
+      ? read.sourceRevision
+      : undefined;
+  }
+
   /** Called once the whole turn settles, including cancellation. */
   forgetTurn(ctx: Turn): void {
     this.required.delete(this.turn(ctx));
@@ -95,7 +106,11 @@ export class CitationReads {
       if (sessionId === ctx.sessionId && messageId === ctx.messageId)
         result.push({
           documentId: documentId!,
-          ...value,
+          version: value.version,
+          full: value.full,
+          ...(value.fullPageAuthorityVersion
+            ? { fullPageAuthorityVersion: value.fullPageAuthorityVersion }
+            : {}),
           spans: value.spans.map((span) => ({ ...span })),
         });
     }
@@ -180,6 +195,7 @@ export class CitationReads {
     this.reads.delete(key);
     this.reads.set(key, {
       version: snapshot.version,
+      ...(snapshot.sourceRevision ? { sourceRevision: snapshot.sourceRevision } : {}),
       ...(full && snapshot.fullPageAuthorityVersion
         ? { fullPageAuthorityVersion: snapshot.fullPageAuthorityVersion }
         : same && prior?.fullPageAuthorityVersion

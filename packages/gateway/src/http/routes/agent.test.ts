@@ -508,6 +508,50 @@ describe("POST /agent/sessions", () => {
     );
   });
 
+  test.each([
+    [null, "openclaw"],
+    ["openclaw", null],
+    ["openclaw", "hermes"],
+  ] as const)(
+    "rejects a live caller change from %s to %s before starting or queuing work",
+    async (first, next) => {
+      let harness: string | null = first;
+      const client = buildApp(service, { harnessOf: () => harness });
+      const post = (url: string, body: object) =>
+        client.request(url, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+      const created = await post("/agent/sessions", {});
+      const { sessionId } = (await created.json()) as { sessionId: string };
+      expect(sessionId).toBeTruthy();
+      const session = `/agent/sessions/${sessionId}`;
+      harness = next;
+      expect(
+        (await post("/agent/sessions", { resumeFromId: sessionId, profile: "voice" })).status,
+      ).toBe(403);
+      expect((await post(`${session}/messages`, { text: "Who is this for?" })).status).toBe(403);
+      expect(
+        (
+          await post(`${session}/submissions`, {
+            text: "Which room?",
+            mode: "interrupt",
+            clientMessageId: "followup",
+            caller: { kind: "operator" },
+          })
+        ).status,
+      ).toBe(403);
+      expect(
+        (await post(`${session}/queue/send-now`, { submissionIds: ["followup"] })).status,
+      ).toBe(403);
+      expect((await post(`${session}/cancel`, {})).status).toBe(403);
+      expect(service.conversationControls(sessionId).queuedMessages).toEqual([]);
+      harness = first;
+      expect((await post("/agent/sessions", { resumeFromId: sessionId })).status).toBe(200);
+    },
+  );
+
   // A wiring with no resolver cannot tell the two audiences apart. Answering
   // "operator" then is the exact bug that shipped once — every off-host
   // integration reading every watch on the install — so the routes fail closed
@@ -1297,7 +1341,7 @@ describe("cross-caller conversation sharing", () => {
 
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ ok: true });
-    expect(cancel).toHaveBeenCalledWith("token:tokenB", created.sessionId);
+    expect(cancel).toHaveBeenCalledWith("token:tokenB", created.sessionId, UNATTRIBUTED_CALLER);
   });
 
   test("an ordinary send during Deep Research uses the session-busy client envelope", async () => {

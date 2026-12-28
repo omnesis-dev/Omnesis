@@ -14,6 +14,7 @@ import { KnowledgeOrganization } from "./engine-organization.js";
 import { narrowOrganizationSelection } from "./organization-cohorts.js";
 import { directKnowledgeSelectionReads } from "./selection-reads.js";
 import { createKnowledgeDecisionTable, recordKnowledgeDecision } from "./decision-storage.js";
+import { pendingQuestionRepair } from "./test-utils.js";
 import type { DecisionCapability, Logger } from "@omnesis/core";
 import type { KnowledgeEngineDeps } from "./engine.js";
 
@@ -569,6 +570,28 @@ describe("screening organization cohorts by current discovery worth", () => {
         .all()
         .map((row) => [row.id, row.status]),
     );
+
+  it("keeps a terse reply when its question adopts fresh context during screening", async () => {
+    evidence(["reply", "blueprint"]);
+    db.exec(`
+      INSERT INTO documents(id,source_id,content_hash,metadata) VALUES('request','archive','v1','{}');
+      UPDATE documents SET content='Yes.' WHERE id='reply';
+    `);
+    const repair = pendingQuestionRepair(db, now);
+    worth.set("reply", 0);
+    const gate = deps.writeGate["knowledge.gateOrganizationSources"];
+    const commits = vi
+      .spyOn(deps.writeGate, "knowledge.gateOrganizationSources")
+      .mockImplementationOnce(async (input, at) => {
+        expect(input.sourceVersions).toEqual({ reply: "v1" });
+        expect(repair().meaningChanged).toBe(false);
+        return gate(input, at);
+      });
+    expect(await organization.plan()).toBe(1);
+    expect(commits).toHaveBeenCalledOnce();
+    expect(cohorts()).toEqual([{ subject: null, members: ["blueprint", "reply"] }]);
+    expect(coverage().reply).toBe("considered");
+  });
 
   it("withdraws low-worth members and starts the cohort with the rest, judging each once", async () => {
     // Invented routine status notifications across streams, and two sources worth organizing.

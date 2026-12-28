@@ -33,6 +33,7 @@ export function focusClaimGroups(
   limit: number,
   historical = question === undefined,
   minimumOverlap = 1,
+  check?: () => void,
 ) {
   const dateOnly = question === undefined;
   const maxClaims = dateOnly ? limit : 8;
@@ -76,6 +77,7 @@ export function focusClaimGroups(
   };
   const ranked = claims
     .flatMap((claim) => {
+      check?.();
       // A date-only read has no lexical signal. Only active intervals can
       // seed a group. Enclosing qualifications still travel with it.
       if (dateOnly) return scopeAt(claim) === 2 ? [{ claim, exact: [], shared: [], scope: 2 }] : [];
@@ -113,6 +115,7 @@ export function focusClaimGroups(
   let remaining = limit;
   let characters = PROVENANCE_CHARS;
   const include = (claim: Candidate) => {
+    check?.();
     const group = new Map<string, Candidate>();
     let current: Candidate | undefined = claim;
     let cost = 0;

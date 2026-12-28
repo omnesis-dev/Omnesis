@@ -84,7 +84,8 @@ async function fixture(run: ChatBackend["runTurn"] = answer) {
       sourceType: "fixture",
       title: "Fictional workshop guide",
     },
-    document: { text: "The fictional workshop has two rooms." },
+    document: { id: documentId, content: "The fictional workshop has two rooms." },
+    readSnapshot: { documentId, version: "original" },
   }));
   const sql = vi.fn(async (query: string) => ({
     sql: query,
@@ -555,7 +556,10 @@ describe("configured agent voice lease", () => {
       if (input.userMessage === "Held typed question") await gate.promise;
       yield* answer(input);
     });
-    const initial = await f.service.createSession("token:fixture", { profile: "voice" });
+    const initial = await f.service.createSession("token:fixture", {
+      profile: "voice",
+      caller: { kind: "operator" },
+    });
     f.service.sendMessage("token:fixture", initial.sessionId, "Held typed question");
     await vi.waitFor(() => expect(f.inputs).toHaveLength(1));
     const voice = await f.service.openVoiceSession("token:fixture", {
@@ -615,7 +619,9 @@ describe("configured agent voice lease", () => {
         yield* researchedAnswer(input, signal);
       else yield* answer(input);
     });
-    const initial = await f.service.createSession("token:fixture");
+    const initial = await f.service.createSession("token:fixture", {
+      caller: { kind: "operator" },
+    });
     f.service.sendMessage("token:fixture", initial.sessionId, "Initial typed request");
     await vi.waitFor(() => expect(f.spend).toHaveBeenCalledOnce());
     let callbacks: LiveProviderCallbacks | undefined;
@@ -959,7 +965,7 @@ describe("configured agent voice lease", () => {
       await gate.promise;
       yield* answer(input);
     });
-    const initial = await f.service.createSession("token:other");
+    const initial = await f.service.createSession("token:other", { caller: { kind: "operator" } });
     await f.service.submitMessage("token:other", initial.sessionId, {
       ...submit("portal-owned", "Original portal request"),
       mode: "queue",
@@ -984,7 +990,7 @@ describe("configured agent voice lease", () => {
       await gate.promise;
       yield* answer(input);
     });
-    const created = await f.service.createSession("token:other");
+    const created = await f.service.createSession("token:other", { caller: { kind: "operator" } });
     await f.service.submitMessage("token:other", created.sessionId, {
       ...submit("portal"),
       mode: "queue",

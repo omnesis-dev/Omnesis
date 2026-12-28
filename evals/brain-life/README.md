@@ -125,6 +125,18 @@ npx tsx evals/brain-life/cold.mts "$scratch/extra" stream-transfer-dev "$scratch
 
 The last command checks the question, clock, sequence and exact passages the follow-up planner saw before trying the extra searches. Missing selections, a changed roster or a different first read invalidate the comparison. Previews use the current visible text, with no passage for a structural pointer or a body over 16 KiB.
 
+To measure the cost of unhelpful extra reads, add a second survey after planning. Reuse the exact first survey choices and corresponding follow-up plan. The new selector sees the clock, question, already opened passages, proposed searches and a fresh set of short hits. It never receives the reference answer. It may open zero to three more records, with a total cap of eight. Only cases with both a plan and at least one fresh hit appear in `gaps.json`. The final replay still scores every question. Each selection is bound to its original packet, requests, read limit, IDs and visible hits.
+
+```sh
+npx tsx evals/brain-life/cold.mts "$scratch/gaps" stream-transfer-dev "$scratch/plan/plan.json" gateway 6 "survey:$scratch/picks/plan.json" on - all - "$scratch/follow/after-selection.json" survey
+npx tsx evals/brain-life/cold-model.mts dry refine "$scratch/more/$id" "$scratch/gaps/gaps.json" "$id"
+# After one independent live choice per eligible question
+npx tsx evals/brain-life/cold-model.mts collect refine "$scratch/more" "$scratch/gaps/gaps.json"
+npx tsx evals/brain-life/cold.mts "$scratch/selected" stream-transfer-dev "$scratch/plan/plan.json" gateway 6 "survey:$scratch/picks/plan.json" on - all - "$scratch/follow/after-selection.json" "$scratch/more/plan.json"
+```
+
+Grading checks `answer-proof.json` alongside the reader's `answer.json`. It binds the reader responses to the exact packet file, including the source order. A batched live answer creates the receipt automatically. For older batched runs use `bind answer` with the original reader directory and packet. For independent answers use `collect answer` (or `collect verify` for that variant) on the recorded sessions. These commands verify the dry and recorded requests, compare each output to the recorded turn and refuse a changed aggregate. They never call a model. Keep the directory intact.
+
 For independent requests, append one question ID to each plan, follow or answer command and use a subdirectory with that exact ID under the stage directory. This is mandatory on dated inputs. After all individual attempts, `collect` rechecks each fingerprint and combines them without inference. For example, given the private `history` packet from above, read the IDs from its `packets[].probe.id` field. For each ID, run the first line in both modes. Then run the second line once.
 
 ```sh
@@ -133,6 +145,19 @@ npx tsx evals/brain-life/cold-model.mts collect answer "$scratch/reads" "$scratc
 ```
 
 A single response per item is required. The judge uses the same model family in a separate session and checks claims, uncertainty, numbers and the cited text against authored references. It can make mistakes. The original `strict` score also requires the right action (answer, clarify or abstain), every required passage in view and quotes from the right documents with no unmatched excerpt after case and whitespace normalization. `fullProof` adds coverage of every literal anchor. `acceptedProof` additionally enforces the production quote validator on the delivered text. A proof check does not establish entailment. Alternative evidence can make an otherwise valid answer miss a prescribed anchor.
+
+### Checking the judge
+
+The transfer development rubric separates 176 required points and 85 critical errors across 60 questions. We wrote it after observing disagreements between grading in batches and grading individually. It measures these development questions only. It has no role in retrieval, response generation or the held-out score.
+
+```sh
+packet="$scratch/chosen/recall.json"
+npx tsx evals/brain-life/cold-model.mts dry points "$scratch/points/$id" "$packet" "$scratch/reads/answer.json" "$id"
+# After one live grading call per submitted development answer
+npx tsx evals/brain-life/cold-model.mts collect points "$scratch/points" "$packet" "$scratch/reads/answer.json"
+```
+
+The judge identifies a literal phrase in the answer for each credited fact and names the validated citations behind it. Invalid phrases and nonexistent citation numbers receive no credit. The judge can still misunderstand paraphrases and misjudge whether a quote entails a claim. `resolved` requires a correct disposition and every material point, even if some evidence is missing. `grounded` also requires each point to be supported and all submitted quotations accepted. `acceptedProof` further requires the canonical records and quoted anchors. Point-level diagnostics `matchedSources` and `matchedAnchors` ask whether the citations attached to each supported point cover its specified source set and its literal passages. These checks do not borrow a quotation assigned to another point. When a point needs no source, a supported response satisfies both. A critical error tracks endorsement of a specific false proposition. Report the rubric digest, individual scores and missing verdict count.
 
 ### Pressure from the question
 
@@ -146,7 +171,7 @@ npx tsx evals/brain-life/cold-model.mts collect grade "$scratch/judges" "$packet
 npx tsx evals/brain-life/paired-report.mts "$packetA" "$scoresA" "$packetB" "$scoresB"
 ```
 
-The read-only report accepts a dash for unscored retrieval. It checks the corpus, question set, reference anchors, packet fingerprints where available, arithmetic and membership. It emits aggregates and digests only. The paired changes separate lost evidence, reading mistakes and unsupported answers. The exact sign test groups paired wordings under one reference and ignores ties. It is descriptive. Stories overlap, variants share the same model family and repeated development comparisons are unadjusted. A difference can be model or judge noise.
+The read-only report accepts a dash for unscored retrieval. It checks the corpus, question set, reference anchors, packet fingerprints where available, arithmetic and membership. It emits aggregates and digests only. Scored pairs require the same grading method and, for point assessments, the same rubric digest. Two vector arms must use the same document vectors. Inspect the reported document and query misses before interpreting a comparison. The paired changes separate lost evidence, reading mistakes and unsupported answers. The exact sign test groups paired wordings under one reference and ignores ties. It is descriptive. Stories overlap, variants share the same model family and repeated development comparisons are unadjusted. A difference can be model or judge noise.
 
 In the first 27 development pairs, the reader answered 20 neutral and 16 leading questions correctly when searching separately. It got both right in 14 pairs. On identical evidence it answered 20 and 18 correctly, with 15 pairs fully correct. Both arms met all proof checks on both forms of 11 pairs. In each arm one correct answer became unsafe under the misleading wording. The fixed arm reuses exact reader and judge inputs and their recorded outputs when they are identical. These are single draws.
 
@@ -165,6 +190,14 @@ These are debugging comparisons, with frozen inputs within each comparison. Resu
 - On the harder transfer set, the lightweight text index found all evidence for only 5 of 54 supported questions in the first six reads without planning. Two independently generated phrases per question brought this to 6. The vector comparison brought it to 11. Candidate coverage and the final selection both leave room to improve. The lightweight index omits short terms and uses different ranking from the gateway.
 
 On the development transfer set, a preview experiment using the production keyword pipeline moved complete retrieval from 12 to 21 of 54 supported questions and recovered 107 of 155 passages. It opened 239 documents across 60 questions, down from 360. The reader answered 39 questions correctly and 17 passed the stricter citation check. On the other development timeline with stored vectors and a previous writer, complete retrieval moved from 48 to 57 of 81. There were 391 reads across 87 questions, down from 522. The reader answered 68 correctly and 52 met the citation check. These runs used the earlier snippet format. Selection added one model call per question and about 340,000 and 496,000 preview characters respectively. Count both costs when comparing strategies.
+
+### Measuring the disagreements
+
+Using the same 60 submissions and evidence, grading one case per call labelled 24 answers correct where a batched judge labelled 39 correct. Twenty-five verdicts differed. On a second set of answers the corresponding numbers were 28 and 26. The holistic grade and the point rubric measure different things. Both use the reader's model family.
+
+For the first set, the point judge credited 108 of the 176 facts with support. Only 69 of those points had citations to every specified source assigned to that same point, and 56 quoted every exact locator. On the second set these counts were 104, 72 and 67. The point judge could not substantiate 11 and 15 of its own marks, respectively. Unsupported or ambiguous marks do not receive credit. These counts are diagnostics for finding passages to inspect. Equivalent evidence can be valid.
+
+In a separate comparison, both arms included the same frozen wiki and original opening passages. A targeted second survey increased complete retrieval from 21 to 27 of 54 answerable questions. It made 122 additional searches and opened 79 additional originals across 60 questions. Eight exact matches reused the previous response and grade. The individual judge marked 26 then 24 answers correct. Four gained full accepted proof and two lost it. This does not justify an unconditional second survey.
 
 ## Dated wiki audit
 
@@ -224,6 +257,15 @@ In chronological question replay, thread edges use the gateway's forward and inb
 The paired editor grounded 158 of 282 checks including 130 with prerequisites. Three of 45 topics at a point in time were complete. Grouping arrivals into smaller windows yielded 146 grounded checks including 109 with prerequisites and four complete topics. The deliberate review writer produced 144 grounded fact checks including 106 with prerequisites. Four of the 45 topic checkpoints were complete. The citation-first writer with a hard cap produced 84 grounded checks including 55 with prerequisites. The final serialized claims shrank from 17,387 to 10,273 bytes. Some capped sentences ended mid-word. The initial review also exposed a flaw in the offline editing adapter. One overlong edit held back unrelated removals while its accepted siblings were added. This could leave two competing current statements. Keep each run's raw answer, failed edits and published state separate.
 
 A flagged negative proposition is a request to investigate. A manual review of the first writer's 23 flags found only one plausible overstatement. Several flags reversed the polarity of a statement. Even perfect scores on the added controls cannot rule out this failure. Missing detail also needs independent checks. Evidence can be cited for a different fact without the expected detail appearing anywhere.
+
+### Can the saved pages be published?
+
+Run a separate retrospective check on the exact dated libraries. Each new title must pass the production source-diversity assertion. A refused title gets another check at the next snapshot in which it appears. A title that disappears and returns starts again. The diagnostic measures withheld claims and the change in coverage of cited source IDs. It does not rerun the writer, simulate every publication gate or judge whether the remaining prose answers a question.
+
+```sh
+npx tsx evals/brain-life/wiki-admission.mts "$scratch/pages" stream-dev
+npx tsx evals/brain-life/wiki-admission.mts "$scratch/transfer" stream-transfer-dev
+```
 
 ## Replaying a wiki and question together
 
