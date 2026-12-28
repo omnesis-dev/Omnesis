@@ -61,6 +61,18 @@ enum SourceDetailCopy {
         String(localized: "This source no longer exists")
     }
 
+    static func removed(_ name: String) -> String {
+        String(localized: "\(name) was removed")
+    }
+
+    static var removedBody: String {
+        String(localized: "Omnesis is deleting what it indexed from this source in the background. The originals stay where they are.")
+    }
+
+    static var backToSources: String {
+        String(localized: "Back to sources")
+    }
+
     static func searchable(_ percent: Int) -> String {
         String(localized: "\(percent)% ready to search")
     }

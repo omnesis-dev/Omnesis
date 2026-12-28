@@ -14,7 +14,7 @@
     <string name="watch_route_stream_closed">Los disparos van al flujo push de la app. Ahora está cerrado, así que esperan hasta que la app se reconecte, y Omnesis te avisa de uno que espere 10 minutos.</string>
     <string name="watch_route_connection_hook_suspended">Los disparos van al hook de la conexión en %1$s. Está suspendido tras un día de entregas fallidas, hasta que lo guardes de nuevo en Ajustes → Acceso.</string>
     <string name="watch_route_connection_hook">Los disparos van al hook de la conexión en %1$s, definido en Ajustes → Acceso.</string>
-    <string name="watch_route_poll">Los disparos esperan en Omnesis hasta que la app vuelva a comprobarlos. Omnesis te avisa de los que nadie consulte en 30 minutos.</string>
+    <string name="watch_route_poll">Los disparos esperan en Omnesis hasta que la app vuelva a comprobarlos.</string>
     <string name="watch_route_none">Nada recibe los disparos de este Watch. La app no se ha suscrito a ellos ni los ha comprobado últimamente, así que Omnesis te avisa cada vez que se dispara.</string>
     <string name="watch_route_summary_suspended">Entrega suspendida</string>
     <string name="watch_route_summary_connected">%1$s conectada</string>
@@ -26,7 +26,7 @@
     <string name="watch_outcome_no_session_since">Ninguna sesión conectada desde %1$s. %2$s lo recibirá cuando empiece una sesión.</string>
     <string name="watch_outcome_no_session">No hay ninguna sesión de %1$s conectada. Lo recibirá cuando empiece una sesión.</string>
     <string name="watch_outcome_waiting_check">Esperando a que %1$s compruebe</string>
-    <string name="watch_outcome_waiting_check_detail">%1$s comprueba por sí misma si hay disparos nuevos y recibirá este en su próxima comprobación. Omnesis te avisa si nadie pregunta por él en 30 minutos.</string>
+    <string name="watch_outcome_waiting_check_detail">%1$s comprueba por sí misma si hay disparos nuevos y recibirá este en su próxima comprobación.</string>
     <string name="watch_outcome_sending">Enviando a %1$s…</string>
     <string name="watch_outcome_sending_detail">Omnesis sigue intentando entregarlo.</string>
     <string name="watch_outcome_received_at">Recibido por %1$s a las %2$s</string>

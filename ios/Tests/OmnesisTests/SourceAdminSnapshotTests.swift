@@ -43,6 +43,15 @@ extension PreviewSnapshotTests {
         snapshot(sourceDetail(SourceAdminPreviewData.exclusive), name: "source-admin-one-device")
     }
 
+    /// The page of a source the person just removed from it.
+    func testSourceRemovedHere() {
+        snapshot(
+            NavigationStack { SourceDetailView(sourceId: "notes:removed", removedName: "Notes") }
+                .environment(AppStore.preview()),
+            name: "source-removed-here"
+        )
+    }
+
     /// What setting the type up again adds, from the page of the source there is.
     func testSourceSetsUpAnother() {
         let source = SourceAdminPreviewData.exclusive

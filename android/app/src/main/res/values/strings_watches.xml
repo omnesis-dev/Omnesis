@@ -14,7 +14,7 @@
     <string name="watch_route_stream_closed">Firings go to the app\'s push stream. It is closed now, so firings wait until the app reconnects, and Omnesis tells you about one that waits 10 minutes.</string>
     <string name="watch_route_connection_hook_suspended">Firings go to the connection\'s hook at %1$s. It is suspended after a day of failed deliveries, until you save it again in Settings → Access.</string>
     <string name="watch_route_connection_hook">Firings go to the connection\'s hook at %1$s, set in Settings → Access.</string>
-    <string name="watch_route_poll">Firings wait in Omnesis until the app next checks for them. Omnesis tells you about one nobody asks about within 30 minutes.</string>
+    <string name="watch_route_poll">Firings wait in Omnesis until the app next checks for them.</string>
     <string name="watch_route_none">Nothing receives this watch\'s firings. The app has not subscribed to them or checked for them lately, so Omnesis tells you each time it fires.</string>
     <string name="watch_route_summary_suspended">Delivery suspended</string>
     <string name="watch_route_summary_connected">%1$s connected</string>
@@ -26,7 +26,7 @@
     <string name="watch_outcome_no_session_since">No session connected since %1$s. %2$s gets it when a session starts.</string>
     <string name="watch_outcome_no_session">No session of %1$s is connected. It gets this when a session starts.</string>
     <string name="watch_outcome_waiting_check">Waiting for %1$s to check</string>
-    <string name="watch_outcome_waiting_check_detail">%1$s checks for new firings itself and gets this at its next check. Omnesis tells you if nobody asks about it within 30 minutes.</string>
+    <string name="watch_outcome_waiting_check_detail">%1$s checks for new firings itself and gets this at its next check.</string>
     <string name="watch_outcome_sending">Sending to %1$s…</string>
     <string name="watch_outcome_sending_detail">Omnesis is still trying to deliver it.</string>
     <string name="watch_outcome_received_at">Received by %1$s at %2$s</string>

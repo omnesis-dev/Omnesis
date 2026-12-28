@@ -195,6 +195,7 @@ export const ja: ExtensionCatalog = {
   "chrome.popup.hostExcluded": "{host}は除外されています。",
   "chrome.popup.excludeHost": "{host}を除外",
   "chrome.popup.excludeFailed": "{host}を除外できませんでした: {error}",
+  "chrome.popup.viaRelay": "Omnesisリレー経由",
   "chrome.popup.stateUnpaired": "未ペアリング",
   "chrome.popup.statePaused": "一時停止中",
   "chrome.popup.stateNotSyncing": "同期していません",

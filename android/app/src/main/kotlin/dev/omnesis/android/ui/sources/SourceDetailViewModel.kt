@@ -13,6 +13,8 @@ import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.setup.notices.toNoticeUi
 import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.sources.SourceChange
+import dev.omnesis.android.sources.SourceChanges
 import dev.omnesis.android.transport.ResyncOffer
 import dev.omnesis.android.transport.client.resyncSourceMember
 import dev.omnesis.android.transport.client.sourceWatermark
@@ -124,12 +126,14 @@ data class SourceHostDeviceUi(
 /** Whether a re-fetched [status] belongs to the detail showing [sourceId]. */
 internal fun isStatusFor(sourceId: String, status: SourceSyncStatus): Boolean = status.sourceId == sourceId
 
-internal class SourceNoLongerAvailable : IllegalStateException("Source removed")
+/** The source is gone. [removedLabel] names it when the person removed it from this page. */
+internal class SourceNoLongerAvailable(val removedLabel: String? = null) : IllegalStateException("Source removed")
 
 @HiltViewModel
 class SourceDetailViewModel @Inject constructor(
     private val session: SessionManager,
     private val catalog: SourceCatalog,
+    private val changes: SourceChanges,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -163,6 +167,9 @@ class SourceDetailViewModel @Inject constructor(
     /** Kept beside [snapshot], as every update of the page is built from both. */
     private var running: SourceDetailAction? = null
     private var result: SourceActionResult? = null
+
+    /** The person removed the source here, so its absence is confirmed rather than reported. */
+    private var removedHere = false
 
     private val refetcher = SyncStatusRefetcher(
         scope = viewModelScope,
@@ -225,7 +232,9 @@ class SourceDetailViewModel @Inject constructor(
                     snapshot = snap
                     loads.succeeded(generation, build(snap))
                 },
-                onFailure = { loads.failed(generation, it) },
+                onFailure = {
+                    if (it is SourceNoLongerAvailable && loads.owns(generation)) markRemoved() else loads.failed(generation, it)
+                },
             )
         }
     }
@@ -412,8 +421,11 @@ class SourceDetailViewModel @Inject constructor(
     }
 
     private fun markRemoved() {
+        // A phone that hosts the source can hear that it is gone before its own request is answered.
+        if (running == SourceDetailAction.Remove) removedHere = true
         snapshot = null
-        loads.removed(SourceNoLongerAvailable())
+        loads.removed(SourceNoLongerAvailable(removedLabel = if (removedHere) catalog.label(sourceId) else null))
+        changes.announce(SourceChange.Removed(sourceId))
     }
 
     // --- Actions (mirror the iOS AdminCoordinator) ---
@@ -459,7 +471,13 @@ class SourceDetailViewModel @Inject constructor(
     private fun resyncOfferFor(snap: Snapshot): ResyncOffer =
         if (snap.isInternal) ResyncOffer.Unavailable else resyncOffer(snap.record.resyncModes)
 
-    fun remove() = runAction(SourceDetailAction.Remove, onSuccess = ::markRemoved) {
+    fun remove() = runAction(
+        SourceDetailAction.Remove,
+        onSuccess = {
+            removedHere = true
+            markRemoved()
+        },
+    ) {
         session.requireSession().admin.removeSource(sourceId)
         null
     }
@@ -478,7 +496,10 @@ class SourceDetailViewModel @Inject constructor(
 
     private fun runAction(
         action: SourceDetailAction,
-        onSuccess: () -> Unit = ::refresh,
+        onSuccess: () -> Unit = {
+            refresh()
+            changes.announce(SourceChange.Updated(sourceId))
+        },
         body: suspend () -> SourceActionNote.Kind?,
     ) {
         // The page offers a gateway-internal source no action, so reaching here is a mistake in the page.

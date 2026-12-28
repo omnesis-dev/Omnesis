@@ -23,7 +23,10 @@ import {
   type FetchLikeResponse,
   type DurableStore,
 } from "@omnesis/extension";
+import { provesGateway } from "@omnesis/extension/chrome/gateway-proof";
+import { GatewayRoute } from "@omnesis/extension/chrome/gateway-route";
 import { judgeCaptureUrl } from "@omnesis/provider-web/capture-policy";
+import { FakeHostTailscale } from "./fake-host-tailscale.js";
 import { gatewayLogTail } from "./gateway-request.js";
 import { waitForCondition } from "./multi-collector-harness.js";
 import { SyntheticE2EHarness } from "./synth-harness.js";
@@ -72,7 +75,13 @@ import { SyntheticE2EHarness } from "./synth-harness.js";
  *       credential paths are refused with no policy entry at all — by the
  *       browser's judge and again by the gateway on ingest;
  *   (11) a page pushed with credentials in its text — by a browser that did
- *       not redact them — is stored with them redacted, on both planes.
+ *       not redact them — is stored with them redacted, on both planes;
+ *   (12) an address the gateway gets later reaches a paired browser in its
+ *       policy when it asks, and in no public answer; the gateway proves itself
+ *       there to the browser's own token; when the paired address stops
+ *       answering, a page and its visit arrive through the other one, once
+ *       even when the first address had taken them, and the paired address is
+ *       used again when it is back.
  *
  * All fixtures are invented (example.com hosts, fictional titles/text) — never
  * real corpus.
@@ -138,6 +147,7 @@ const FAKE_JWT = [
 ].join("");
 
 describe("Browser-capture push path (spawned gateway)", () => {
+  const tailscale = new FakeHostTailscale();
   let harness: SyntheticE2EHarness;
   let gatewayUrl: string;
   let webToken: string;
@@ -145,7 +155,10 @@ describe("Browser-capture push path (spawned gateway)", () => {
   let browserProfile: { deviceId: string; label: string };
 
   beforeAll(async () => {
-    harness = new SyntheticE2EHarness({ gatewayMode: "stable" });
+    harness = new SyntheticE2EHarness({
+      gatewayMode: "stable",
+      extraGatewayEnv: tailscale.env,
+    });
     await harness.start();
     gatewayUrl = harness.gatewayUrl;
     gatewayLogPath = harness.getGatewayLogPath();
@@ -175,6 +188,7 @@ describe("Browser-capture push path (spawned gateway)", () => {
 
   afterAll(async () => {
     await harness.destroy();
+    tailscale.remove();
   }, 15000);
 
   /** A fresh PushClient over a fresh store (the common case). */
@@ -990,4 +1004,104 @@ describe("Browser-capture push path (spawned gateway)", () => {
     const visits = await sql(`SELECT title FROM page_visits WHERE url = '${url}'`);
     expect(visits.rows.map((row) => String(row[0]))).toEqual(["Deploy runbook [redacted]"]);
   });
+
+  test("(12) a browser moves to an address the gateway got later, and back", async () => {
+    const policies = new CapturePolicyClient(gatewayUrl, webToken, nodeFetch);
+    expect((await policies.readWithAddresses()).gatewayAddresses).toEqual([]);
+
+    const other = tailscale.serve("study.tailnet.example.com", 8443, harness.gatewayPort);
+    await waitForCondition(
+      async () => (await policies.readWithAddresses()).gatewayAddresses?.[0]?.origin === other,
+      20_000,
+      "the policy to list the new address",
+    );
+    expect(await policies.read(), "a browser that does not ask").not.toHaveProperty(
+      "gatewayAddresses",
+    );
+    const health = await (await fetch(`${gatewayUrl}/health`)).text();
+    expect(health).not.toContain("tailnet.example.com");
+
+    // Both names reach the one gateway. While `away`, the paired one takes a
+    // request and its answer is lost, or no request gets through at all.
+    const network = { away: false as false | "answer lost" | "unreachable" };
+    const reached: string[] = [];
+    let stored: string | undefined;
+    const pairing = { gatewayUrl, deviceId: browserProfile.deviceId };
+    const send = async (input: string | URL | Request, init?: RequestInit) => {
+      const { origin, pathname, search } = new URL(String(input));
+      const paired = origin === gatewayUrl;
+      const lost = network.away === "answer lost" && pathname !== "/health";
+      if (paired && network.away && !lost) throw new TypeError("fetch failed");
+      const response = await fetch(`${gatewayUrl}${pathname}${search}`, init);
+      if (paired && network.away) throw new TypeError("fetch failed");
+      if (new Headers(init?.headers).has("authorization")) reached.push(origin);
+      return response;
+    };
+    // The gateway proves itself to the token it gave this browser, and to no other.
+    const holding = (token: string) =>
+      provesGateway(send, other, { ...pairing, token }, AbortSignal.timeout(10_000));
+    expect(await holding(webToken)).toBe(true);
+    expect(await holding("omn_token_of_another_gateway")).toBe(false);
+    const route = new GatewayRoute({
+      pairing: () => Promise.resolve(pairing),
+      proves: (origin, { deviceId }, signal) =>
+        provesGateway(send, origin, { deviceId, token: webToken }, signal),
+      read: () => Promise.resolve(stored),
+      write: (record) => Promise.resolve(void (stored = record ?? undefined)),
+      permitted: () => Promise.resolve(true),
+      fetch: send,
+    });
+    const routed: FetchLike = (input, init) =>
+      route.fetch(input, { ...init, body: init.method === "GET" ? undefined : init.body });
+    await route.learn(pairing, await policies.readWithAddresses());
+
+    const store = new MemStore();
+    const client = newClient(store, routed);
+    const read = async (url: string) => {
+      const text = `An invented almanac entry kept at ${url}, long enough to read.`;
+      const visitedAt = new Date().toISOString();
+      await client.enqueueDocument(
+        await buildWebPageDocument({
+          normalizedUrl: url,
+          title: "Almanac entry (fictional)",
+          text,
+          contentHash: await hashText(text),
+          visitedAt,
+          browserProfile,
+        }),
+      );
+      await client.enqueueVisit(
+        buildPageVisit({
+          normalizedUrl: url,
+          title: "Fictional almanac entry",
+          visitedAt,
+          dwellMs: 6_000,
+          browserProfile,
+        }),
+      );
+      reached.length = 0;
+      expect(await client.drain()).toMatchObject({ delivered: 2, retained: 0, dropped: 0 });
+    };
+
+    const before = await webDocCount();
+    network.away = "answer lost";
+    const awayUrl = "https://almanac.example.net/away";
+    await read(awayUrl);
+    expect(new Set(reached)).toEqual(new Set([other]));
+    expect(await webDocCount()).toBe(before + 1);
+    const visits = await sql(`SELECT COUNT(*) FROM page_visits WHERE url = '${awayUrl}'`);
+    expect(Number(visits.rows[0]?.[0])).toBe(1);
+
+    network.away = "unreachable";
+    await route.goBack({ now: true });
+    await read("https://almanac.example.net/still-away");
+    expect(new Set(reached)).toEqual(new Set([other]));
+
+    network.away = false;
+    await route.goBack({ now: true });
+    await read("https://almanac.example.net/home");
+    expect(new Set(reached)).toEqual(new Set([gatewayUrl]));
+
+    expect(await webDocCount()).toBe(before + 3);
+  }, 60_000);
 });

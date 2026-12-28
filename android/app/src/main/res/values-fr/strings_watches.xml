@@ -14,7 +14,7 @@
     <string name="watch_route_stream_closed">Les déclenchements sont envoyés au flux push de l’application. Il est actuellement fermé : ils attendent donc que l’application se reconnecte, et Omnesis vous signale ceux qui attendent depuis 10 minutes.</string>
     <string name="watch_route_connection_hook_suspended">Les déclenchements sont envoyés au hook de la connexion sur %1$s. Il est suspendu après une journée d’échecs de livraison, jusqu’à ce que vous l’enregistriez de nouveau dans Réglages → Accès.</string>
     <string name="watch_route_connection_hook">Les déclenchements sont envoyés au hook de la connexion sur %1$s, défini dans Réglages → Accès.</string>
-    <string name="watch_route_poll">Les déclenchements attendent dans Omnesis jusqu’à la prochaine vérification par l’application. Omnesis vous signale ceux dont personne ne s’enquiert dans les 30 minutes.</string>
+    <string name="watch_route_poll">Les déclenchements attendent dans Omnesis jusqu’à la prochaine vérification par l’application.</string>
     <string name="watch_route_none">Rien ne reçoit les déclenchements de cette Watch. L’application ne s’y est pas abonnée et ne les a pas vérifiés récemment : Omnesis vous prévient donc à chaque déclenchement.</string>
     <string name="watch_route_summary_suspended">Livraison suspendue</string>
     <string name="watch_route_summary_connected">%1$s connectée</string>
@@ -26,7 +26,7 @@
     <string name="watch_outcome_no_session_since">Aucune session connectée depuis %1$s. %2$s le recevra au démarrage d’une session.</string>
     <string name="watch_outcome_no_session">Aucune session de %1$s n’est connectée. Il sera reçu au démarrage d’une session.</string>
     <string name="watch_outcome_waiting_check">En attente de la vérification par %1$s</string>
-    <string name="watch_outcome_waiting_check_detail">%1$s vérifie elle-même les nouveaux déclenchements et recevra celui-ci à sa prochaine vérification. Omnesis vous prévient si personne ne s’en enquiert dans les 30 minutes.</string>
+    <string name="watch_outcome_waiting_check_detail">%1$s vérifie elle-même les nouveaux déclenchements et recevra celui-ci à sa prochaine vérification.</string>
     <string name="watch_outcome_sending">Envoi à %1$s…</string>
     <string name="watch_outcome_sending_detail">Omnesis essaie encore de le livrer.</string>
     <string name="watch_outcome_received_at">Reçu par %1$s à %2$s</string>

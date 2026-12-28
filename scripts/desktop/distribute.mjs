@@ -107,7 +107,9 @@ export async function distribute({
       entitlements.set(
         bundle,
         await expandEntitlements(
-          fileURLToPath(new URL(`../../macos-experimental/${file}`, import.meta.url)),
+          fileURLToPath(
+            new URL(`../../desktop/src/Omnesis.Desktop.MacOS/${file}`, import.meta.url),
+          ),
           team,
           join(temporary, file),
         ),
@@ -136,7 +138,7 @@ export async function distribute({
     await expandEntitlements(
       fileURLToPath(
         new URL(
-          `../../macos-experimental/LaunchAgents/${basename(CAPTURE_AGENT_PLIST)}`,
+          `../../desktop/src/Omnesis.Desktop.MacOS/LaunchAgents/${basename(CAPTURE_AGENT_PLIST)}`,
           import.meta.url,
         ),
       ),
