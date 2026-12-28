@@ -190,6 +190,12 @@ export class ShareService {
           "This capture ID already belongs to another note",
         );
       const id = meta.appendTo ?? entry.id;
+      // When the device captured the share against when it arrived here tells a slow
+      // client apart from a slow gateway (#2355).
+      const lag = Date.parse(entry.receivedAt) - Date.parse(capturedAt);
+      log.info(
+        `Share ${id} ${committed ? "accepted" : "already held"}: ${items.length} item(s) from ${meta.surface}, received ${lag}ms after capture`,
+      );
       this.deps.project(getNoteEntry(this.deps.db, id)?.day ?? entry.day);
       this.wake();
       return { id, status: committed ? "pending" : this.receipt(id).status };
