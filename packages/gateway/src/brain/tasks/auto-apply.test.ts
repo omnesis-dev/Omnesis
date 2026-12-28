@@ -75,7 +75,6 @@ describe("the auto-apply policy", () => {
       { kind: "edit", fields: { title: "Pay the window cleaner by card" } },
       { kind: "edit", fields: { description: "Paid by card." } },
       { kind: "edit", fields: { description: `${LOOP.description} Paid by card.` } },
-      { kind: "edit", fields: { deadline: null } },
     ];
     for (const proposal of context) {
       const planned = plan(proposal, { evidence: undefined });
@@ -101,7 +100,7 @@ describe("the auto-apply policy", () => {
     ).toEqual({ eligible: false, why: "the user wrote this description" });
   });
 
-  test("the user's title and deadline are theirs to change", () => {
+  test("a recent user title or deadline is protected", () => {
     expect(
       plan(
         { kind: "edit", fields: { title: "Pay the window cleaner by card" } },
@@ -122,12 +121,21 @@ describe("the auto-apply policy", () => {
       });
   });
 
-  test("a fact on an inference, on no evidence, or with auto-apply turned off is a proposal", () => {
+  test("inferred completion needs proof and deadlines need an explicit source", () => {
+    const evidence = { ...EXPLICIT, basis: "inferred" as const };
+    const completion = plan({ kind: "complete" }, { evidence });
+    expect(decideTaskAutoApply(completion, "entailment").apply).toBe(true);
+    expect(decideTaskAutoApply(completion, "neutral").apply).toBe(false);
+    for (const deadline of [DEADLINE, null]) {
+      const edit: Proposal = { kind: "edit", fields: { deadline } };
+      expect(plan(edit, { evidence }).eligible).toBe(false);
+      expect(plan(edit, { evidence: undefined }).eligible).toBe(false);
+      expect(decideTaskAutoApply(plan(edit), "entailment").apply).toBe(true);
+    }
+  });
+
+  test("no evidence or auto-apply turned off leaves a proposal", () => {
     for (const fact of FACTS) {
-      expect(plan(fact.proposal, { evidence: { ...EXPLICIT, basis: "inferred" } })).toEqual({
-        eligible: false,
-        why: "the change rests on an inference",
-      });
       expect(plan(fact.proposal, { evidence: undefined })).toEqual({
         eligible: false,
         why: "no evidence was stated",
@@ -162,7 +170,7 @@ describe("the auto-apply policy", () => {
       eligible: true,
       change: { kind: "complete" },
       claim:
-        "The window cleaner invoice was paid in full today. So this is done: Pay the window cleaner.",
+        "The window cleaner invoice was paid in full today. So this is done: Pay the window cleaner. Task details: Invoice for the spring clean.",
     });
     const mixed: Proposal = {
       kind: "edit",
@@ -171,7 +179,7 @@ describe("the auto-apply policy", () => {
     expect(plan(mixed)).toEqual({
       eligible: true,
       change: mixed,
-      claim: "The window cleaner invoice was paid in full today.",
+      claim: `The window cleaner invoice was paid in full today. The task “Pay the window cleaner” has this deadline: ${JSON.stringify(DEADLINE)}.`,
     });
     // A context change that rides along with a fact still waits on its verdict.
     expect(decideTaskAutoApply(plan(mixed), "neutral").apply).toBe(false);

@@ -107,7 +107,7 @@ internal sealed class PageView : GtkView<PageProps>
     private readonly Adw.HeaderBar header = Adw.HeaderBar.New();
     private readonly Adw.WindowTitle title = Adw.WindowTitle.New("", "");
     private readonly Gtk.MenuButton menu = PrimaryMenu.NewButton();
-    private readonly Gtk.Button backButton = Gtk.Button.NewFromIconName("go-previous-symbolic");
+    private readonly Gtk.Button backButton = ThemeIcons.Button("go-previous-symbolic");
     private readonly WindowButtons startButtons;
     private readonly WindowButtons endButtons;
     private readonly Gtk.Box heading = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);

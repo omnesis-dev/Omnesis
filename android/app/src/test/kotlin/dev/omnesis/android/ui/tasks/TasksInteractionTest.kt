@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.assertContentDescriptionEquals
@@ -20,7 +22,10 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
 import dev.omnesis.android.transport.client.TaskAction
+import dev.omnesis.android.transport.dto.AutomaticTaskChangeDto
+import dev.omnesis.android.transport.dto.TaskDetailDto
 import dev.omnesis.android.transport.dto.TaskDto
+import dev.omnesis.android.transport.dto.TaskEventDto
 import java.time.LocalDate
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
@@ -99,6 +104,50 @@ class TasksInteractionTest {
     }
 
     private fun node(tag: String) = compose.onNodeWithTag(tag, useUnmergedTree = true)
+
+    @Test
+    fun automatic_changes_open_history_with_evidence_and_undo_even_on_an_empty_day() {
+        val event = TaskEventDto(
+            seq = 12, kind = "auto_applied", change = "complete", surface = "brain",
+            note = "The booking was confirmed.", evidence = listOf("confirmation"),
+        )
+        val state = TasksUiState(
+            loading = false,
+            automaticChanges = listOf(AutomaticTaskChangeDto(tuner.id, tuner.title, event)),
+        )
+        var opened by mutableStateOf<TaskDto?>(null)
+        var evidence: String? = null
+        var undone: Long? = null
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                val task = opened
+                if (task == null) {
+                    TasksContent(state, today, experimental = true, actions = TaskRowActions(onHistory = { opened = it }))
+                } else {
+                    val history = TaskHistoryState(
+                        task = task,
+                        detail = TaskDetailDto(task = task, history = listOf(event), undoSeq = event.seq),
+                        loading = false,
+                    )
+                    TaskHistoryContent(
+                        history,
+                        onUndo = { undone = history.autoAppliedUndoSeq },
+                        onOpenEvidence = { evidence = it },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText(tuner.title).assertDoesNotExist()
+        node("tasks.changes").performClick()
+        compose.onNodeWithText(tuner.title).assertIsDisplayed().performClick()
+        compose.onNodeWithText("View source 1").performClick()
+        undo()
+        compose.runOnIdle {
+            assertEquals(tuner.id, opened?.id)
+            assertEquals("confirmation", evidence)
+            assertEquals(event.seq, undone)
+        }
+    }
 
     @Test
     fun a_resolved_tasks_context_menu_opens_tell_without_reopening() {

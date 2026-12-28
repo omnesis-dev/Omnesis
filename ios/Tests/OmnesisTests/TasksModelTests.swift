@@ -84,6 +84,25 @@ final class TasksModelTests: XCTestCase {
         TasksModel(service: service, now: { [now] in now })
     }
 
+    func testAutomaticChangesCanIncludeOtherTasksAndClearOnAnOlderResponse() async throws {
+        let service = FakeService()
+        let model = model(service)
+        let data = Data("""
+        {"automaticChanges":[{"id":"t","title":"File the form","undoSeq":14,
+          "event":{"seq":14,"kind":"auto_applied","note":"Filed","evidence":["d"]}}],"automaticChangeCount":101}
+        """.utf8)
+        try await service.setPage(JSONDecoder().decode(TaskViewPage.self, from: data))
+        await model.load()
+        XCTAssertTrue(model.tasks.isEmpty)
+        XCTAssertEqual(model.page(.today).automaticChangeCount, 101)
+        XCTAssertEqual(model.page(.today).automaticChanges.first?.event.note, "Filed")
+        XCTAssertEqual(model.page(.today).automaticChanges.first?.event.evidence, ["d"])
+        try await service.setPage(JSONDecoder().decode(TaskViewPage.self, from: Data("{}".utf8)))
+        await model.load()
+        XCTAssertTrue(model.page(.today).automaticChanges.isEmpty)
+        XCTAssertEqual(model.page(.today).automaticChangeCount, 0)
+    }
+
     func testLoadSendsTheLocalDay() async {
         let service = FakeService()
         let task = TaskRecord(id: "t", title: "Pay the invoice")

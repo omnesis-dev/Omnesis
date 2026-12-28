@@ -23,8 +23,7 @@ struct DesktopCollectionAccessCard: View {
     var navigate: (DesktopPermissionSettings.Category) -> DesktopPermissionSettings.NavigationResult = { DesktopPermissionSettings.open($0) }
     var pollInterval: Duration = .seconds(3)
     var sharesAction = false
-    @State private var openedSettings = false
-    @State private var restartedForVisit = false
+    @State private var settingsVisit: UUID?
     @State private var proceeded = false
 
     private var declarations: [DesktopPermissionRequirement] {
@@ -221,12 +220,12 @@ struct DesktopCollectionAccessCard: View {
     /// visited Settings, collection on this Mac restarts once so it can pick up the new permission.
     private func returned() async {
         guard let api = store.api else { return }
+        let visit = settingsVisit
         await flow.foreground(api: api)
-        guard openedSettings, local, !restartedForVisit,
+        guard let visit, store.accessSettingsVisit.returned(visit), local, store.api === api,
               flow.state == .denied || (flow.state == .unavailable && flow.target?.sourceId != nil),
               actions.contains(where: { $0.kind == .restart }),
               flow.target?.deviceId == api.connection.collectorDeviceId else { return }
-        restartedForVisit = true
         let context = store.apiContext
         await flow.restartCollector(api: api) {
             try context?.check()
@@ -235,8 +234,9 @@ struct DesktopCollectionAccessCard: View {
     }
 
     private func openSettings(_ category: DesktopPermissionAction.Category?) {
-        restartedForVisit = false
-        openedSettings = navigate(category == .fullDiskAccess ? .fullDiskAccess : .privacySecurity) != .unavailable
+        guard navigate(category == .fullDiskAccess ? .fullDiskAccess : .privacySecurity) != .unavailable else { return }
+        let persist = local && category == .fullDiskAccess && actions.contains { $0.kind == .restart }
+        settingsVisit = store.accessSettingsVisit.opened(store: store, fullDiskTarget: persist ? flow.target : nil)
     }
 }
 

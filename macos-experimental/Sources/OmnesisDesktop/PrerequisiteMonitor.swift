@@ -79,9 +79,14 @@ final class DesktopPrerequisiteMonitor {
         store.collectionAccess.configure(targets: store.requiredAccessTargets, api: enabled ? api : nil, context: context)
         store.applyCollectionHealthEvidence()
         let access = store.collectionAccess
-        replace(.access, key: enabled && api != nil ? apiKey + ":" + context : nil) { [access, weak api, intervals] in
+        replace(.access, key: enabled && api != nil ? apiKey + ":" + context : nil) { [access, weak api, weak store, intervals] in
             guard let api else { return }
-            await access.observe(api: api, refreshInterval: intervals.collection)
+            await access.observe(api: api, refreshInterval: intervals.collection) { [weak store] flow in
+                guard let store else { return }
+                await store.accessSettingsVisit.recover(store: store, api: api, flow: flow) {
+                    try await store.request("restartCollector")
+                }
+            }
         }
         // A foreground operation is bound to the same role, incarnation and API.
         if let pending = lanes[.foreground], pending.key != apiKey { replace(.foreground, key: nil, operation: {}) }

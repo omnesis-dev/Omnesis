@@ -243,6 +243,7 @@ export function mountTaskRoutes(app: RouteApp, opts: MountTaskRoutesOpts): void 
     const before = parseDoneCursor(c.req.query("before"));
     const limit = Math.min(200, Math.max(1, Number(c.req.query("limit")) || 50));
     const result = tasks.view(view, day, { limit, ...(before ? { before } : {}) });
+    const changes = view === "today" ? tasks.automaticChanges() : { total: 0, entries: [] };
     const last = result.tasks.at(-1)?.row;
     const documents = tasks.documents(result.tasks);
     return c.json({
@@ -250,6 +251,11 @@ export function mountTaskRoutes(app: RouteApp, opts: MountTaskRoutesOpts): void 
       day: result.day,
       tasks: result.tasks.map((item) => taskDto(item, documents)),
       counts: result.counts,
+      automaticChangeCount: changes.total,
+      automaticChanges: changes.entries.map(({ event, ...task }) => ({
+        ...task,
+        event: taskEventDto(event),
+      })),
       // Done pages back through history: pass this as `before` for the next page.
       ...(view === "done" && result.tasks.length === limit && last?.resolvedAt
         ? { nextBefore: `${last.resolvedAt}:${last.id}` }

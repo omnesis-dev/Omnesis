@@ -6,7 +6,12 @@
     "desktop": "no: Experimental, and the desktop applications leave experimental features out."
   },
   "files": {
-    "portal": ["views/tasks.js", "lib/task-counts.js", "lib/tasks-model.js"],
+    "portal": [
+      "views/tasks.js",
+      "components/task-history.js",
+      "lib/task-counts.js",
+      "lib/tasks-model.js"
+    ],
     "ios": ["Omnesis/UI/Tasks/", "Omnesis/Tasks/", "Omnesis/Transport/Task*.swift"],
     "android": [
       "ui/tasks/",

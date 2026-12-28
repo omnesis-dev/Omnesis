@@ -125,8 +125,7 @@ struct DesktopSourceStatus: Equatable {
         if !signIns.isEmpty {
             // A report without a computer is never attributed to the source's owner when several report.
             let repairable = signIns.lazy.compactMap { report -> (DesktopSourceHealth, String)? in
-                let device = report.deviceId ?? (reports.count == 1 ? source.deviceId : "")
-                return policy.canRepair(device) ? (report, device) : nil
+                policy.signInDevice(report, reportCount: reports.count).map { (report, $0) }
             }.first
             let expiring = (repairable?.0 ?? signIns[0]).state == "auth-expiring"
             return Self(

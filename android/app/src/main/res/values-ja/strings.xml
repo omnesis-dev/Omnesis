@@ -2352,4 +2352,15 @@
     <plurals name="models_count">
         <item quantity="other">モデル%1$d件</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="other">今日のOmnesisによる変更（%1$d件）</item>
+    </plurals>
+    <string name="tasks_changes_view">表示</string>
+    <string name="tasks_changes_hide">非表示</string>
+    <string name="tasks_changes_latest">最新の%1$d件の変更を表示中</string>
+    <string name="tasks_changes_open_history">タスクの履歴を開く</string>
+    <string name="tasks_changes_history">履歴</string>
+    <string name="tasks_changes_source">情報源%1$dを表示</string>
+    <string name="tasks_changes_completed">Omnesisが完了に設定</string>
+    <string name="tasks_changes_updated">Omnesisが更新</string>
 </resources>
