@@ -47,17 +47,17 @@ export default tseslint.config(
       "ios/**",
 
       // Generated macOS builds and integrity-checked runtime fixtures. Keep the
-      // handwritten JavaScript under macos-experimental/ in the lint surface.
-      "macos-experimental/.build/**",
-      "macos-experimental/.swiftpm/**",
-      "macos-experimental/build/**",
-      "macos-experimental/DerivedData/**",
-      "macos-experimental/OmnesisDesktop.xcodeproj/**",
-      "macos-experimental/.node-fixture/**",
-      "macos-experimental/.codex-keychain-fixture/**",
-      "macos-experimental/.codex-backend-fixture/**",
-      "macos-experimental/.analytics-build-fixture/**",
-      "macos-experimental/.package-build-fixture/**",
+      // handwritten JavaScript under desktop/src/Omnesis.Desktop.MacOS/ in the lint surface.
+      "desktop/src/Omnesis.Desktop.MacOS/.build/**",
+      "desktop/src/Omnesis.Desktop.MacOS/.swiftpm/**",
+      "desktop/src/Omnesis.Desktop.MacOS/build/**",
+      "desktop/src/Omnesis.Desktop.MacOS/DerivedData/**",
+      "desktop/src/Omnesis.Desktop.MacOS/OmnesisDesktop.xcodeproj/**",
+      "desktop/src/Omnesis.Desktop.MacOS/.node-fixture/**",
+      "desktop/src/Omnesis.Desktop.MacOS/.codex-keychain-fixture/**",
+      "desktop/src/Omnesis.Desktop.MacOS/.codex-backend-fixture/**",
+      "desktop/src/Omnesis.Desktop.MacOS/.analytics-build-fixture/**",
+      "desktop/src/Omnesis.Desktop.MacOS/.package-build-fixture/**",
       "evidence/**",
 
       // Kotlin / Android — handled by the Gradle toolchain; build dirs contain

@@ -52,7 +52,7 @@ final class SignInReturnTests: XCTestCase {
 
     private func fixture() throws -> Fixture {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../ios/Tests/OmnesisTests/wire-fixtures/sign-in-return.json").standardizedFileURL
+            .appendingPathComponent("../../../../../ios/Tests/OmnesisTests/wire-fixtures/sign-in-return.json").standardizedFileURL
         return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: file))
     }
 

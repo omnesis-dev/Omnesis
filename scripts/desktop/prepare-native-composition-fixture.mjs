@@ -11,7 +11,7 @@ import { inventoryBundle, refreshRuntimeInventory } from "./native-inventory.mjs
 import {
   ORIGINAL_ENTRY,
   parseCompositionResource,
-} from "../../macos-experimental/Tests/Composition/desktop-native-entry.mjs";
+} from "../../desktop/src/Omnesis.Desktop.MacOS/Tests/Composition/desktop-native-entry.mjs";
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 async function canonicalDirectory(path, privateMode = false) {
@@ -139,7 +139,7 @@ export async function prepareNativeCompositionFixture({
     await cp(
       fileURLToPath(
         new URL(
-          "../../macos-experimental/Tests/Composition/desktop-native-entry.mjs",
+          "../../desktop/src/Omnesis.Desktop.MacOS/Tests/Composition/desktop-native-entry.mjs",
           import.meta.url,
         ),
       ),

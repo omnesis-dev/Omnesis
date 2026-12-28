@@ -77,7 +77,8 @@ async function verifyArtifact(root, manifest, signal) {
     manifest.kind !== "unsigned-native-qa-services" ||
     manifest.architecture !== process.arch ||
     manifest.nodeVersion !== process.versions.node ||
-    manifest.entry !== "service/macos-experimental/Tests/Composition/desktop-service-entry.mjs" ||
+    manifest.entry !==
+      "service/desktop/src/Omnesis.Desktop.MacOS/Tests/Composition/desktop-service-entry.mjs" ||
     !Array.isArray(manifest.inventory) ||
     manifest.inventory.length > 100000
   )
@@ -170,7 +171,7 @@ export async function runNativeCompositionServiceEntry() {
     throw new Error("QA services require the actual OS user's home");
   // Only this standalone QA tool's ordinary child command search is fixed to system tools.
   process.env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../../../../..");
   if ((await realpath(root)) !== root) throw new Error("QA service artifact is aliased");
   const rootInfo = await lstat(root);
   if (!rootInfo.isDirectory() || rootInfo.uid !== process.getuid() || rootInfo.mode & 0o077)
@@ -189,7 +190,8 @@ export async function runNativeCompositionServiceEntry() {
     const manifest = JSON.parse(manifestBytes);
     await verifyArtifact(root, manifest, controller.signal);
     ({ atomicWriteFile, ownedProcessCleanupReceipt } = await import("@omnesis/core"));
-    const { runFixtureOpenSsl } = await import("../../../scripts/desktop/fixture-openssl.mjs");
+    const { runFixtureOpenSsl } =
+      await import("../../../../../scripts/desktop/fixture-openssl.mjs");
     const systemTool = "/usr/bin/openssl";
     if ((await realpath(systemTool)) !== systemTool || !(await lstat(systemTool)).isFile())
       throw new Error("QA system crypto executable is not canonical");
@@ -248,7 +250,7 @@ export async function runNativeCompositionServiceEntry() {
     const data = join(run, "services");
     await mkdir(data, { mode: 0o700 });
     const { createNativeCompositionWorld } =
-      await import("../../../scripts/desktop/native-composition-world.js");
+      await import("../../../../../scripts/desktop/native-composition-world.js");
     world = await createNativeCompositionWorld(data, controller.signal);
     controller.signal.throwIfAborted();
     const receipt = {
