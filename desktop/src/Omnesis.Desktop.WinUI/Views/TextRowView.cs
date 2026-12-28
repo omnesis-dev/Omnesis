@@ -98,6 +98,12 @@ internal sealed class TextRowView : WinView<TextRowProps>
         holder.Content = surface;
     }
 
+#if AUTOMATION
+    /// <summary>A short field ends well before its row does.</summary>
+    protected override FrameworkElement Shown =>
+        field is not null && !double.IsInfinity(line.ColumnDefinitions[0].MaxWidth) ? field.Input : holder;
+#endif
+
     protected override ISlot Slot(string slot) => slot == Slots.Trailing ? trailing : base.Slot(slot);
 
     private void Create(TextRowProps props)
@@ -113,8 +119,7 @@ internal sealed class TextRowView : WinView<TextRowProps>
         line.Children.Insert(0, field.Element);
         if (input is TextInput.Number or TextInput.Date or TextInput.Time)
         {
-            line.MaxWidth = ShortWidth;
-            line.HorizontalAlignment = HorizontalAlignment.Left;
+            line.ColumnDefinitions[0].MaxWidth = ShortWidth;
         }
 
         field.Changed += TakeText;
