@@ -36,14 +36,15 @@ class SignInReturnTest {
     val onFailure = object : TestWatcher() {
         override fun failed(e: Throwable, description: Description) {
             phone.shot("failed-${description.methodName}")
-            // Its page would stand in the way of the next test.
-            phone.shell("am force-stop $CHROME")
         }
     }
 
     @Before
     fun openTheSetup() {
         phone.close()
+        // Closing a Custom Tab leaves Chrome and its pool of localhost connections alive.
+        // Start each journey with a fresh browser process. Retries within it share the same one.
+        phone.shell("am force-stop $CHROME")
         gateway.removeSource("example-files:$ACCOUNT")
         phone.device.setOrientationNatural()
         phone.openSources()
@@ -108,9 +109,12 @@ class SignInReturnTest {
         phone.tapOnPage("Decline")
         phone.see("You declined the sign-in", Phone.LONG_MS)
         phone.seeNoTab()
+        assertTrue("the declined sign-in still holds the address", runCatching { ask("/") }.isFailure)
         phone.shot("declined")
         phone.tap("Sign in again")
         phone.tap(OPEN)
+        phone.seeConsent()
+        assertTrue("the retry is not listening on localhost", ask("/").contains("404"))
         phone.tapOnPage("Approve")
         assertAdded()
     }

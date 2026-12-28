@@ -32,7 +32,7 @@ let fixture;
 
 function writeFixture(version) {
   mkdirSync(join(fixture, "ios"), { recursive: true });
-  mkdirSync(join(fixture, "macos-experimental"), { recursive: true });
+  mkdirSync(join(fixture, "desktop/src/Omnesis.Desktop.MacOS"), { recursive: true });
   mkdirSync(join(fixture, "android", "app"), { recursive: true });
   writeFileSync(
     join(fixture, "ios/project.yml"),

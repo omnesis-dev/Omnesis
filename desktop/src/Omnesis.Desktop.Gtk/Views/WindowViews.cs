@@ -162,7 +162,7 @@ internal sealed class SidebarView : GtkView<SidebarProps>
     /// <summary>The mark and the name of Omnesis, above the places.</summary>
     private Gtk.Box Brand()
     {
-        Gtk.Image mark = Gtk.Image.NewFromIconName("omnesis-mark");
+        Gtk.Image mark = ThemeIcons.Image("omnesis-mark");
         mark.SetPixelSize(34);
         title.AddCssClass("omn-brand-title");
         subtitle.AddCssClass("omn-brand-subtitle");
@@ -262,7 +262,7 @@ internal sealed class NavItemView : SidebarRowView<NavItemProps>
 
     public override void Update(NavItemProps props, PropertyChanges changes)
     {
-        icon.SetFromIconName(Symbols.PlaceNameOf(props.Symbol));
+        icon.ShowIcon(Symbols.PlaceNameOf(props.Symbol));
         title.SetText(props.Title);
         count.SetVisible(props.Count is > 0);
         count.SetText(props.Count?.ToString(System.Globalization.CultureInfo.CurrentCulture) ?? "");
@@ -342,7 +342,7 @@ internal sealed class ConversationItemView : SidebarRowView<ConversationItemProp
     private readonly Kit kit;
     private readonly Gtk.Label title = NewTitle();
     private readonly Gtk.Box unread = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
-    private readonly Gtk.Image pin = Gtk.Image.NewFromIconName("omnesis-pin-symbolic");
+    private readonly Gtk.Image pin = ThemeIcons.Image("omnesis-pin-symbolic");
     private readonly BusyMark busy = new();
     private readonly MoreButton more;
     private readonly ContextMenu context;
@@ -404,7 +404,7 @@ internal sealed class SidebarStatusView : GtkView<SidebarStatusProps>
     private readonly Gtk.Button button = Gtk.Button.New();
     private readonly Gtk.Box dot = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Label title = Gtk.Label.New(null);
-    private readonly Gtk.Image arrow = Gtk.Image.NewFromIconName("go-next-symbolic");
+    private readonly Gtk.Image arrow = ThemeIcons.Image("go-next-symbolic");
 
     public SidebarStatusView(SidebarStatusEvents events)
     {

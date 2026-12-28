@@ -138,10 +138,14 @@ export async function buildDesktopRelease({
   output = resolve(output);
   await mkdir(output, { mode: 0o700 });
   const shell = join(output, "shell");
-  invoke("xcodegen", ["generate", "--spec", join(source, "macos-experimental/project.yml")]);
+  invoke("xcodegen", [
+    "generate",
+    "--spec",
+    join(source, "desktop/src/Omnesis.Desktop.MacOS/project.yml"),
+  ]);
   invoke("/usr/bin/xcodebuild", [
     "-project",
-    join(source, "macos-experimental/OmnesisDesktop.xcodeproj"),
+    join(source, "desktop/src/Omnesis.Desktop.MacOS/OmnesisDesktop.xcodeproj"),
     "-scheme",
     "OmnesisDesktop",
     "-configuration",

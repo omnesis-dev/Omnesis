@@ -11,6 +11,7 @@ import {
   REMOVED_PAGES_RESPONSE_CAP,
   normalizeCaptureDomain,
   pauseActive,
+  type WebCaptureGatewayAddress,
   type WebCapturePolicy,
   type WebCaptureSettings,
 } from "@omnesis/provider-web/capture-policy";
@@ -62,6 +63,8 @@ export interface WebCapturePolicyDeps {
   documentService: DocumentService;
   /** The union of every source's `ownedWebDomains`, as the collector last pushed it. */
   ownedDomains: () => readonly string[];
+  /** The addresses a paired browser may move between. */
+  gatewayAddresses?: { list(): Promise<WebCaptureGatewayAddress[] | undefined> };
   /**
    * Whether the gateway can keep page screenshots at all. While it cannot (its
    * preview store did not open), the policy reports screenshots off and
@@ -136,6 +139,16 @@ export class WebCapturePolicyService {
       removedPages: removed.ids,
       removedPagesTruncated: removed.truncated,
     };
+  }
+
+  /**
+   * The policy with the gateway's addresses, looked up again when they are
+   * stale. Only for a browser that asked: every other one gets {@link read},
+   * which waits for nothing.
+   */
+  async readWithAddresses(): Promise<WebCapturePolicy> {
+    const gatewayAddresses = await this.deps.gatewayAddresses?.list();
+    return { ...this.read(), ...(gatewayAddresses ? { gatewayAddresses } : {}) };
   }
 
   /**

@@ -22,9 +22,9 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
     private readonly Gtk.Label message = Gtk.Label.New(null);
     private readonly Gtk.Button toggle = Gtk.Button.New();
     private readonly Gtk.Label toggleTitle = Gtk.Label.New(null);
-    private readonly Gtk.Image toggleArrow = Gtk.Image.NewFromIconName("pan-end-symbolic");
+    private readonly Gtk.Image toggleArrow = ThemeIcons.Image("pan-end-symbolic");
     private readonly Gtk.Revealer revealer = Gtk.Revealer.New();
-    private readonly Gtk.Button close = Gtk.Button.NewFromIconName("window-close-symbolic");
+    private readonly Gtk.Button close = ThemeIcons.Button("window-close-symbolic");
     private readonly ListSlot children = new(8, hideWhenEmpty: true);
     private readonly ListSlot details = new(8);
     // Its words wrap, so there is always room for a button.
@@ -177,7 +177,7 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         expanded = open;
         revealer.SetVisible(open || revealer.GetChildRevealed());
         revealer.SetRevealChild(open);
-        toggleArrow.SetFromIconName(open ? "pan-down-symbolic" : "pan-end-symbolic");
+        toggleArrow.ShowIcon(open ? "pan-down-symbolic" : "pan-end-symbolic");
         toggle.SetAccessibleExpanded(open);
     }
 
@@ -313,7 +313,7 @@ internal sealed class StepsView : GtkView<StepsProps>
             };
             bool active = step.State == StepState.Active;
             image.SetVisible(!active);
-            image.SetFromIconName(icon);
+            image.ShowIcon(icon);
             image.SetOneClass(ToneClasses, tone);
             image.SetAccessibleLabel(state);
             spinner.SetVisible(active);

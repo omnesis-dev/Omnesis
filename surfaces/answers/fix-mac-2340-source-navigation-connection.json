@@ -1,6 +1,0 @@
-{
-  "journeys": ["connection"],
-  "notNeeded": {
-    "linux-windows": "The shared desktop already decodes gatewayHosted in library/descriptors.ts and retries from the catalog. Mac lacked that field."
-  }
-}

@@ -17,6 +17,7 @@ import {
 } from "./chrome/storage.js";
 import { NOTES_TOKEN_KEY } from "./chrome/notes-credential.js";
 import { NOTES_STATE_KEY } from "./chrome/notes-service.js";
+import { GATEWAY_ROUTE_KEY } from "./chrome/gateway-route.js";
 import { PAIRING_ATTEMPT_KEY } from "./chrome/pairing-attempt.js";
 import { CAPTURE_POLICY_KEY } from "./capture/policy.js";
 import { PUSH_SERVER_STATE_KEY } from "./push/observability.js";
@@ -52,6 +53,7 @@ describe("chrome.storage.local keys are append-only", () => {
       PAIRING_ATTEMPT_KEY,
       NOTES_STATE_KEY,
       NOTES_TOKEN_KEY,
+      GATEWAY_ROUTE_KEY,
     }).toEqual({
       PAIRING_KEY: "omnesis.pairing.v1",
       TOKEN_KEY: "omnesis.token.v1",
@@ -77,6 +79,7 @@ describe("chrome.storage.local keys are append-only", () => {
       PAIRING_ATTEMPT_KEY: "omnesis.pairing.attempt.v1",
       NOTES_STATE_KEY: "omnesis.notes.state.v1",
       NOTES_TOKEN_KEY: "omnesis.notes.token.v1",
+      GATEWAY_ROUTE_KEY: "omnesis.gateway.route.v1",
     });
   });
 });

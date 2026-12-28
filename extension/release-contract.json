@@ -22,6 +22,11 @@
       "authenticated": false
     },
     {
+      "method": "POST",
+      "path": "/devices/gateway-proof",
+      "authenticated": false
+    },
+    {
       "method": "GET",
       "path": "/devices/account/config",
       "authenticated": false

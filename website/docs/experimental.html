@@ -649,10 +649,7 @@
               </tr>
               <tr>
                 <td>The portal, with the Omnesis browser extension</td>
-                <td>
-                  By itself, when the extension is paired with this gateway at the address you
-                  opened the portal at.
-                </td>
+                <td>By itself, when the extension is paired with this gateway.</td>
               </tr>
               <tr>
                 <td>The portal, on the collector's own computer</td>
@@ -762,10 +759,11 @@
           When you add a source in the portal and the provider's sign-in ends on a
           <code>localhost</code> page that does not open on this computer, the extension passes that
           address to the portal and the tab says how the sign-in ended. It works while this browser
-          is paired, in a portal opened at the gateway address you paired it with. Opened at another
-          address of the same gateway, the portal asks you to paste the address instead. The
-          extension looks only for the sign-in you started, for at most fifteen minutes, and leaves
-          other <code>localhost</code> pages alone.
+          is paired, in a portal opened at the gateway address you paired it with or at
+          <a href="setup#browser-extension-addresses">another one the gateway lists</a>. Opened at
+          any other address, such as an IP address, the portal asks you to paste the address
+          instead. The extension looks only for the sign-in you started, for at most fifteen
+          minutes, and leaves other <code>localhost</code> pages alone.
         </p>
         <h3 id="sign-in-anywhere-sources">In a source you build</h3>
         <p>
@@ -3859,7 +3857,7 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           or a delivery ticket from <code>get_watch_ticket</code>: an <code>omtk_</code> token that
           receives one watch's firings and can do nothing else. A connection that checked within the
           last day is its watches' route, so their firings wait for its next check instead of going
-          straight to you; you are told about one nobody asks about within 30 minutes.
+          straight to you, and Omnesis does not notify you while one waits.
         </p>
         <p>
           A script or client speaking MCP protocol version 2026-07-28 sends three HTTP headers with
@@ -3944,8 +3942,10 @@ curl -s -X POST "$OMNESIS_GATEWAY_URL/admin/watch/compile" \
           through the route and reports what each webhook answered; tests of one watch are at least
           ten seconds apart. Omnesis notifies you once about a watch that starts with nowhere to go,
           and once about each firing that had no route, could not be delivered, waited 10 minutes
-          for a push stream that stayed closed, or that no agent asked about within 30 minutes. The
-          notification says only that a watch needs a look, never what it saw.
+          for a push stream that stayed closed, or that no agent asked about within 30 minutes. A
+          firing that waits for an app that <a href="#watch-polling">checks for them itself</a> is
+          not notified, however long the app takes. The notification says only that a watch needs a
+          look, never what it saw.
         </p>
         <h3 id="watch-claude-code">Watches in Claude Code</h3>
         <p>

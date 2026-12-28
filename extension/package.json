@@ -9,6 +9,8 @@
   "exports": {
     ".": "./src/push/index.ts",
     "./capture/lifecycle": "./src/capture/lifecycle.ts",
+    "./chrome/gateway-proof": "./src/chrome/gateway-proof.ts",
+    "./chrome/gateway-route": "./src/chrome/gateway-route.ts",
     "./safari": "./src/safari/index.ts",
     "./scripts/test-manifest": "./scripts/test-manifest.mjs"
   },

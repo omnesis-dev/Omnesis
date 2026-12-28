@@ -103,14 +103,14 @@ export function checkProductVersion(root = defaultRoot, expectedTag) {
     mismatches.push(`invalid iOS build ${iosBuild}`);
   if (iosVersion !== productVersion) mismatches.push(`ios/project.yml: ${iosVersion}`);
 
-  const macos = readFileSync(join(root, "macos-experimental/project.yml"), "utf8");
+  const macos = readFileSync(join(root, "desktop/src/Omnesis.Desktop.MacOS/project.yml"), "utf8");
   const macosVersion = capture(
     macos,
     /MARKETING_VERSION:\s*["']?([^"'\s]+)/,
     "macOS marketing version",
   );
   if (macosVersion !== productVersion)
-    mismatches.push(`macos-experimental/project.yml: ${macosVersion}`);
+    mismatches.push(`desktop/src/Omnesis.Desktop.MacOS/project.yml: ${macosVersion}`);
 
   const android = readFileSync(join(root, "android/app/build.gradle.kts"), "utf8");
   const androidVersion = capture(android, /versionName\s*=\s*"([^"]+)"/, "Android version name");

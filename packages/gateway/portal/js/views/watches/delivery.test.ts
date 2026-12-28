@@ -58,7 +58,7 @@ describe("a watch's route", () => {
 
   test("says firings wait for an app that checks for them, and that the owner hears of one left unasked", () => {
     expect(watchRouteText({ kind: "poll" })).toBe(
-      "Firings wait in Omnesis until the app next checks for them. Omnesis tells you about one nobody asks about within 30 minutes.",
+      "Firings wait in Omnesis until the app next checks for them.",
     );
     expect(watchRouteSummary({ kind: "poll" }, "deskbot 5")).toEqual({
       label: "deskbot 5 checks for firings",
@@ -94,7 +94,7 @@ describe("a firing's delivery state", () => {
       label: "Waiting for deskbot 5 to check",
       tone: "muted",
       detail:
-        "deskbot 5 checks for new firings itself and gets this at its next check. Omnesis tells you if nobody asks about it within 30 minutes.",
+        "deskbot 5 checks for new firings itself and gets this at its next check.",
     });
   });
 

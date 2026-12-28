@@ -14,7 +14,7 @@
     <string name="watch_route_stream_closed">발생은 앱의 푸시 스트림으로 전달됩니다. 지금은 닫혀 있어 앱이 다시 연결될 때까지 대기하며, 10분 동안 대기한 발생은 Omnesis가 알려 드립니다.</string>
     <string name="watch_route_connection_hook_suspended">발생은 %1$s에 있는 연결의 훅으로 전달됩니다. 하루 동안 전달에 실패하여 설정 → 접근에서 다시 저장할 때까지 일시 중단됩니다.</string>
     <string name="watch_route_connection_hook">발생은 설정 → 접근에서 지정한 %1$s의 연결 훅으로 전달됩니다.</string>
-    <string name="watch_route_poll">앱이 다음에 확인할 때까지 발생은 Omnesis에서 대기합니다. 30분 안에 아무도 묻지 않는 발생은 Omnesis가 알려 드립니다.</string>
+    <string name="watch_route_poll">앱이 다음에 확인할 때까지 발생은 Omnesis에서 대기합니다.</string>
     <string name="watch_route_none">이 Watch의 발생을 받는 곳이 없습니다. 앱이 최근에 구독하거나 확인하지 않아, 발생할 때마다 Omnesis가 알려 드립니다.</string>
     <string name="watch_route_summary_suspended">전달 일시 중단됨</string>
     <string name="watch_route_summary_connected">%1$s 연결됨</string>
@@ -26,7 +26,7 @@
     <string name="watch_outcome_no_session_since">%1$s부터 연결된 세션이 없습니다. 세션이 시작되면 %2$s이(가) 받습니다.</string>
     <string name="watch_outcome_no_session">%1$s의 연결된 세션이 없습니다. 세션이 시작되면 받습니다.</string>
     <string name="watch_outcome_waiting_check">%1$s의 확인을 기다리는 중</string>
-    <string name="watch_outcome_waiting_check_detail">%1$s은(는) 새 발생을 직접 확인하며 다음 확인 때 받습니다. 30분 안에 아무도 묻지 않으면 Omnesis가 알려 드립니다.</string>
+    <string name="watch_outcome_waiting_check_detail">%1$s은(는) 새 발생을 직접 확인하며 다음 확인 때 받습니다.</string>
     <string name="watch_outcome_sending">%1$s(으)로 전송 중…</string>
     <string name="watch_outcome_sending_detail">Omnesis가 아직 전달을 시도하고 있습니다.</string>
     <string name="watch_outcome_received_at">%1$s이(가) 받음(%2$s)</string>

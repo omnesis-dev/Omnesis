@@ -136,6 +136,43 @@ describe("the macOS block waits for mDNSResponder to load its resolvers", () => 
   });
 });
 
+describe("the check that every other name still resolves", () => {
+  // Runs the real function against a lookup that fails `failures` times.
+  const othersResolve = (failures) => {
+    const body = readFileSync(script, "utf8").match(/^others_resolve\(\) \{[\s\S]*?^\}$/mu);
+    expect(body).not.toBeNull();
+    const result = spawnSync(
+      "bash",
+      [
+        "-euo",
+        "pipefail",
+        "-c",
+        [
+          "asked=0",
+          "sleep() { :; }",
+          `system_resolves() { echo "$1"; ((++asked > ${failures})); }`,
+          body[0],
+          "others_resolve",
+        ].join("\n"),
+      ],
+      { encoding: "utf8" },
+    );
+    return { status: result.status, asked: result.stdout.trim().split("\n") };
+  };
+
+  test("asks once when the first lookup is answered", () => {
+    expect(othersResolve(0)).toEqual({ status: 0, asked: ["github.com"] });
+  });
+
+  test("asks again when a lookup goes unanswered", () => {
+    expect(othersResolve(2)).toEqual({ status: 0, asked: Array(3).fill("github.com") });
+  });
+
+  test("fails when no lookup is answered", () => {
+    expect(othersResolve(99)).toEqual({ status: 1, asked: Array(3).fill("github.com") });
+  });
+});
+
 describe("verify", () => {
   test("fails a job that was never isolated", () => {
     scratch = mkdtempSync(join(tmpdir(), "omnesis-network-verify-"));

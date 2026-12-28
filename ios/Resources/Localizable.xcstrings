@@ -2437,60 +2437,60 @@
         }
       }
     },
-    "%@ checks for new firings itself and gets this at its next check. Omnesis tells you if nobody asks about it within 30 minutes.": {
+    "%@ checks for new firings itself and gets this at its next check.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ fragt selbst nach neuen Auslösungen und erhält diese bei der nächsten Abfrage. Omnesis informiert Sie, wenn innerhalb von 30 Minuten niemand danach fragt."
+            "value": "%@ fragt selbst nach neuen Auslösungen und erhält diese bei der nächsten Abfrage."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ comprueba por sí misma si hay disparos nuevos y recibirá este en su próxima comprobación. Omnesis te avisa si nadie pregunta por él en 30 minutos."
+            "value": "%@ comprueba por sí misma si hay disparos nuevos y recibirá este en su próxima comprobación."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ vérifie elle-même les nouveaux déclenchements et recevra celui-ci à sa prochaine vérification. Omnesis vous prévient si personne ne s’en enquiert dans les 30 minutes."
+            "value": "%@ vérifie elle-même les nouveaux déclenchements et recevra celui-ci à sa prochaine vérification."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ controlla da sé le nuove attivazioni e riceverà questa al prossimo controllo. Omnesis ti avvisa se nessuno ne chiede entro 30 minuti."
+            "value": "%@ controlla da sé le nuove attivazioni e riceverà questa al prossimo controllo."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@は自分で新しい発火を確認し、次の確認時にこれを受け取ります。30分以内に誰も問い合わせない場合は、Omnesisがあなたに知らせます。"
+            "value": "%@は自分で新しい発火を確認し、次の確認時にこれを受け取ります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@은(는) 새 발생을 직접 확인하며 다음 확인 때 받습니다. 30분 안에 아무도 묻지 않으면 Omnesis가 알려 드립니다."
+            "value": "%@은(는) 새 발생을 직접 확인하며 다음 확인 때 받습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ verifica novos disparos por conta própria e recebe este na próxima verificação. O Omnesis avisa você se ninguém perguntar sobre ele em 30 minutos."
+            "value": "%@ verifica novos disparos por conta própria e recebe este na próxima verificação."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ сам проверяет новые срабатывания и получит это при следующей проверке. Если за 30 минут никто о нём не спросит, Omnesis сообщит вам."
+            "value": "%@ сам проверяет новые срабатывания и получит это при следующей проверке."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 会自行检查新触发，并在下次检查时获取。若 30 分钟内无人询问，Omnesis 会告知你。"
+            "value": "%@ 会自行检查新触发，并在下次检查时获取。"
           }
         }
       }
@@ -5855,6 +5855,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ 未更改。"
+          }
+        }
+      }
+    },
+    "%@ was removed": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ wurde entfernt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se quitó la fuente %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La source %@ a été retirée"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La sorgente %@ è stata rimossa"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を削除しました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 소스를 제거했습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A fonte %@ foi removida"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Источник «%@» удалён"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已移除 %@"
           }
         }
       }
@@ -21689,6 +21747,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "返回 Omnesis"
+          }
+        }
+      }
+    },
+    "Back to sources": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück zu den Quellen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volver a las fuentes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour aux sources"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Torna alle sorgenti"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ソースに戻る"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "소스로 돌아가기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Voltar às fontes"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Назад к источникам"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "返回数据源"
           }
         }
       }
@@ -45183,60 +45299,60 @@
         }
       }
     },
-    "Firings wait in Omnesis until the app next checks for them. Omnesis tells you about one nobody asks about within 30 minutes.": {
+    "Firings wait in Omnesis until the app next checks for them.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auslösungen warten in Omnesis, bis die App sie das nächste Mal abfragt. Omnesis informiert Sie über eine, nach der innerhalb von 30 Minuten niemand fragt."
+            "value": "Auslösungen warten in Omnesis, bis die App sie das nächste Mal abfragt."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los disparos esperan en Omnesis hasta que la app vuelva a comprobarlos. Omnesis te avisa de los que nadie consulte en 30 minutos."
+            "value": "Los disparos esperan en Omnesis hasta que la app vuelva a comprobarlos."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les déclenchements attendent dans Omnesis jusqu’à la prochaine vérification par l’application. Omnesis vous signale ceux dont personne ne s’enquiert dans les 30 minutes."
+            "value": "Les déclenchements attendent dans Omnesis jusqu’à la prochaine vérification par l’application."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le attivazioni attendono in Omnesis finché l'app non le controlla. Omnesis ti avvisa di quelle di cui nessuno chiede entro 30 minuti."
+            "value": "Le attivazioni attendono in Omnesis finché l'app non le controlla."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "発火はアプリが次に確認するまでOmnesisで待機します。30分以内に誰も問い合わせない場合は、Omnesisがあなたに知らせます。"
+            "value": "発火はアプリが次に確認するまでOmnesisで待機します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "앱이 다음에 확인할 때까지 발생은 Omnesis에서 대기합니다. 30분 안에 아무도 묻지 않는 발생은 Omnesis가 알려 드립니다."
+            "value": "앱이 다음에 확인할 때까지 발생은 Omnesis에서 대기합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os disparos esperam no Omnesis até o app verificar da próxima vez. O Omnesis avisa você sobre um que ninguém consultar em 30 minutos."
+            "value": "Os disparos esperam no Omnesis até o app verificar da próxima vez."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Срабатывания ждут в Omnesis, пока приложение их не проверит. О срабатывании, о котором никто не спросил за 30 минут, Omnesis сообщит вам."
+            "value": "Срабатывания ждут в Omnesis, пока приложение их не проверит."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "触发会在 Omnesis 中等待，直到应用下次来检查。若 30 分钟内无人询问某个触发，Omnesis 会告知你。"
+            "value": "触发会在 Omnesis 中等待，直到应用下次来检查。"
           }
         }
       }
@@ -73483,6 +73599,64 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omnesis 已收到登录并正在完成。你可以关闭此页面。"
+          }
+        }
+      }
+    },
+    "Omnesis is deleting what it indexed from this source in the background. The originals stay where they are.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis löscht im Hintergrund, was aus dieser Quelle indexiert wurde. Die Originale bleiben, wo sie sind."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis está eliminando en segundo plano lo que indexó de esta fuente. Los originales se quedan donde están."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis supprime en arrière-plan ce qui a été indexé depuis cette source. Les originaux restent où ils sont."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis sta eliminando in background ciò che ha indicizzato da questa sorgente. Gli originali restano dove sono."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このソースからインデックスした内容を、Omnesisがバックグラウンドで削除しています。元のデータはそのまま残ります。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis가 이 소스에서 색인한 내용을 백그라운드에서 삭제하고 있습니다. 원본은 그대로 유지됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Omnesis está excluindo em segundo plano o que indexou desta fonte. Os originais continuam onde estão."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis в фоновом режиме удаляет всё, что было проиндексировано из этого источника. Оригиналы остаются на месте."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omnesis 正在后台删除从此数据源索引的内容。原始数据保持不变。"
           }
         }
       }

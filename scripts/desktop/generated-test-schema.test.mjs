@@ -21,7 +21,7 @@ import { afterEach, expect, test } from "vitest";
 
 const helper = fileURLToPath(
   new URL(
-    "../../macos-experimental/Tests/Support/capture-generated-test-schema.py",
+    "../../desktop/src/Omnesis.Desktop.MacOS/Tests/Support/capture-generated-test-schema.py",
     import.meta.url,
   ),
 );

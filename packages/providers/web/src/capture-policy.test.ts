@@ -104,6 +104,13 @@ describe("judgeCaptureUrl", () => {
       allowed: true,
     });
   });
+  it("refuses the gateway's other hosts exactly, and nothing beside them", () => {
+    const listed = { ...context, otherGatewayHosts: ["omnesis.example.org"] };
+    const judge = (url: string) => judgeCaptureUrl(policy(), url, listed).allowed;
+    expect(judge("https://OMNESIS.example.org./portal/search")).toBe(false);
+    expect(judge("https://journal.omnesis.example.org/post")).toBe(true);
+    expect(judge("https://example.org/post")).toBe(true);
+  });
   it("refuses the gateway's own host and its subdomains", () => {
     expect(
       judgeCaptureUrl(policy(), "https://gateway.example.ts.net:7600/portal", context),

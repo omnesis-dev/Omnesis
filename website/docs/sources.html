@@ -354,14 +354,15 @@
                   <strong>Settings → Linked Devices → Link a Device</strong>, and the collector
                   starts syncing without a restart. If WhatsApp accepts the scan but Omnesis cannot
                   save the link, remove just that new entry from Linked Devices before scanning a
-                  fresh code. WhatsApp may unlink a device after roughly two weeks without activity;
-                  run <code>omnesis sources reauth whatsapp:&lt;account&gt;</code> and scan a new QR
-                  code to reconnect it. A lost connection is retried with a growing delay. When
-                  WhatsApp refuses the link itself, the collector stops at once and the source says
-                  why: an unlinked device, or an account WhatsApp refuses (which can mean it is
-                  banned or restricted), makes no further attempt, even after a restart, until it is
-                  linked again with that command; a link that another connection took over stays
-                  down until the source is turned off and on again.
+                  fresh code. WhatsApp may unlink a device after roughly two weeks without activity.
+                  Open Sources, choose <strong>Sign in again</strong> on the WhatsApp card and scan
+                  the new QR code from Linked Devices on your phone. From the command line, use
+                  <code>omnesis sources reauth whatsapp:&lt;account&gt;</code>. A lost connection is
+                  retried with a growing delay. When WhatsApp refuses the link itself, the collector
+                  stops at once and the source says why: an unlinked device, or an account WhatsApp
+                  refuses (which can mean it is banned or restricted), makes no further attempt,
+                  even after a restart, until it is linked again. A link that another connection
+                  took over stays down until the source is turned off and on again.
                 </td>
               </tr>
               <tr>
@@ -2890,7 +2891,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                   The <strong>Sign in again</strong> banner on the Sources page of the portal and
                   the apps, <strong>Sign in again</strong> on the source's own page in the apps, or
                   <code>omnesis sources reauth &lt;provider&gt;:&lt;account&gt;</code>.<br />
-                  Renews the sign-in for every source under that account (for example
+                  The apps open sign-in for the existing account on the device that reported the
+                  problem. This renews the sign-in for every source under that account (for example
                   <code>google:maya@example.com</code> covers Gmail, Calendar, Drive, and Contacts).
                   It must resolve to the same account; add a different account as a new source
                   instead. Adding a source that is already set up on the same device renews its
