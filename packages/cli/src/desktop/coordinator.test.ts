@@ -5,7 +5,11 @@ import { ChildProcess } from "node:child_process";
 import { PassThrough } from "node:stream";
 import { basename, join } from "node:path";
 import { GatewayLockHeldError, ManagedDesktopNearbyCleanupError } from "@omnesis/core";
-import { DeviceSignInEnded, GatewayRequestRefused } from "@omnesis/cloud-relay";
+import {
+  DeviceSignInEnded,
+  GatewayRequestRefused,
+  GatewayTlsIdentityRefused,
+} from "@omnesis/cloud-relay";
 import { describe, expect, test, vi } from "vitest";
 import { DesktopNearbyHints } from "./nearby-hints.js";
 import { DesktopCoordinator, type DesktopStateCommand } from "./coordinator.js";
@@ -1781,6 +1785,22 @@ test("collector resume is constrained to the independently approved interactive 
   });
   expect(options.expectedGateway).not.toHaveProperty("token");
   expect(options.expectedGateway).not.toHaveProperty("gatewayCertificate");
+});
+
+test("a network that answers in the library's place is named, and another library stays reachable", async () => {
+  const f = fixture("joined");
+  f.save("cli");
+  f.save("collector");
+  f.deps.startTransport.mockRejectedValueOnce(
+    new Error("Fixed refusal", { cause: new GatewayTlsIdentityRefused("fictional pin") }),
+  );
+  expect(await f.run("status")).toMatchObject({
+    phase: "error",
+    mode: "joined",
+    message: expect.stringContaining("sign-in page"),
+  });
+  expect(await f.run("status")).toMatchObject({ phase: "ready" });
+  await f.coordinator.close(false);
 });
 
 test("verified rejected joined grants offer explicit repair without automatic enrollment", async () => {

@@ -84,7 +84,7 @@ export {
   privateDirectAddress,
 } from "./direct-path.js";
 export type { DirectCandidate } from "./direct-path.js";
-export { tlsSpkiFingerprint } from "./pinned-key.js";
+export { GatewayTlsIdentityRefused, tlsSpkiFingerprint } from "./pinned-key.js";
 
 export { createGatewayAcmeController } from "./acme-integration.js";
 export {

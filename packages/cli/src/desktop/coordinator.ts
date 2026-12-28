@@ -12,7 +12,11 @@ import {
 import { desktopNearbyCleanupRetry } from "./nearby-hints.js";
 import { readDesktopRolePair, persistDesktopRolePair } from "./coordinator-credentials.js";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
-import { desktopFailureReason, desktopLibraryFailureReason } from "./failure-reason.js";
+import {
+  desktopFailureReason,
+  desktopLibraryFailureReason,
+  desktopObstacle,
+} from "./failure-reason.js";
 import { DesktopFreshInstallFailure } from "./fresh-install-errors.js";
 import { DesktopFreshInstallService } from "./fresh-install.js";
 import {
@@ -1029,7 +1033,15 @@ export class DesktopCoordinator {
         signal.throwIfAborted();
         if (!this.transportStartupCleanup && desktopInteractiveGrantRejected(error))
           return desktopInteractiveRepairState;
-        throw error;
+        if (desktopObstacle(error) !== "impostor") throw error;
+        log.warn(`The library's address is answered by somebody else: ${String(error)}`);
+        return {
+          phase: "error",
+          mode: "joined",
+          collecting,
+          ...(pairing.homeName ? { homeName: pairing.homeName } : {}),
+          message: desktopFailureReason(error)!,
+        };
       }
     }
     try {

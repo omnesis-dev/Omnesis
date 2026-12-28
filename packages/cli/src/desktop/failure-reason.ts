@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { DeviceSignInEnded } from "@omnesis/cloud-relay";
+import { DeviceSignInEnded, GatewayTlsIdentityRefused } from "@omnesis/cloud-relay";
+import { tlsErrorCode } from "@omnesis/core";
 import { DesktopGatewayRefusal } from "./gateway-access.js";
 
 const OFFLINE = new Set([
@@ -24,11 +25,24 @@ const UNANSWERED_NAMES = new Set(["TimeoutError", "AbortError"]);
 /** A certificate that is good reads so when this computer's date is wrong. */
 const WRONG_DATE = new Set(["CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED"]);
 
+/** What a server that does not speak TLS, or not this server's, makes of the attempt. */
+const NOT_TLS = new Set(["EPROTO", "ERR_SSL_WRONG_VERSION_NUMBER"]);
+
+/** Somebody else answered: the sign-in page of a public network, or a filter in between. */
+const isImpostor = (error: Error, code: unknown): boolean =>
+  error instanceof GatewayTlsIdentityRefused ||
+  // The code of this error alone: a cause further down is looked at in its turn.
+  tlsErrorCode({ code }) !== null ||
+  (typeof code === "string" && NOT_TLS.has(code));
+
 /** A reason outside Omnesis why a step could not finish. */
-export type DesktopObstacle = "offline" | "full" | "forbidden" | DeviceSignInEnded["reason"];
+export type DesktopObstacle =
+  "offline" | "impostor" | "full" | "forbidden" | DeviceSignInEnded["reason"];
 
 const reasons: Readonly<Record<DesktopObstacle, string>> = {
   offline: "Omnesis could not connect. Check your internet connection and try again.",
+  impostor:
+    "Something on this network answered in place of Omnesis, so it did not connect. If the network has a sign-in page, as hotels do, open a website in your browser and sign in there, then try again.",
   full: "There is not enough free space on this computer. Free up some space, then try again.",
   forbidden:
     "Omnesis is not allowed to save files in its own folder. Check the folder's permissions, then try again.",
@@ -73,6 +87,7 @@ export function desktopObstacle(failure: unknown): DesktopObstacle | undefined {
       if (WRONG_DATE.has(code)) return "clock";
       if (OFFLINE.has(code)) return "offline";
     }
+    if (isImpostor(error, code)) return "impostor";
   }
   return undefined;
 }

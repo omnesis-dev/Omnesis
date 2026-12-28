@@ -451,6 +451,13 @@ describe("setup", () => {
     expect(ui.get("runtime-error").props.title).toBe("The disk is full.");
   });
 
+  it("offers another library when the one it joined cannot be trusted", async () => {
+    const joined = await open({ phase: "error", mode: "joined", message: "Somebody answered." });
+    expect(joined.ui.get("account-other-library")).toBeDefined();
+    const home = await open({ phase: "error", mode: "home", message: "Somebody answered." });
+    expect(home.ui.find("account-other-library")).toBeUndefined();
+  });
+
   it("says why the keyring did not open", async () => {
     const { ui, lifecycle } = await open({ phase: "error", mode: "home", locked: true });
     lifecycle.answers.set("unlock", () => {

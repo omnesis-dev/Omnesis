@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { GatewayTlsIdentityRefused } from "@omnesis/cloud-relay";
 import { expect, test } from "vitest";
 import { desktopFailureReason, desktopLibraryFailureReason } from "./failure-reason.js";
 import { DesktopGatewayRefusal } from "./gateway-access.js";
@@ -34,6 +35,21 @@ test.each(["CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED"])("a wrong date is named: %s
   expect(desktopFailureReason(new TypeError("fetch failed", { cause: coded(code) }))).toMatch(
     /date and time/,
   );
+});
+
+test.each([
+  [new Error("fictional", { cause: new GatewayTlsIdentityRefused("fictional pin") })],
+  [new GatewayTlsIdentityRefused("fictional", "DEPTH_ZERO_SELF_SIGNED_CERT")],
+  [new TypeError("fetch failed", { cause: coded("ERR_TLS_CERT_ALTNAME_INVALID") })],
+  [new TypeError("fetch failed", { cause: coded("ERR_SSL_WRONG_VERSION_NUMBER") })],
+])("a network that answers in between is named: %s", (error) => {
+  expect(desktopFailureReason(error)).toMatch(/sign-in page/);
+  expect(desktopLibraryFailureReason(error)).toMatch(/sign-in page/);
+});
+
+test("a wrong date is not taken for somebody else", () => {
+  const refused = new GatewayTlsIdentityRefused("fictional", "CERT_NOT_YET_VALID");
+  expect(desktopFailureReason(new Error("fictional", { cause: refused }))).toMatch(/date and time/);
 });
 
 test.each([

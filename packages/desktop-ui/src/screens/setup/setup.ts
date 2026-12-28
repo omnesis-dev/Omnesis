@@ -1071,7 +1071,9 @@ class SetupScreen extends Screen {
             session.command("prepare", { mode: "home" }),
           )
         : this.#primary("onboarding-error-retry", "Try Again", () => session.command("status")),
-      leave: this.#settings(),
+      // A library that was replaced or moved can fail this way for good.
+      leave:
+        state.mode === "joined" ? this.#otherLibrary("Use a Different Library…") : this.#settings(),
     };
   }
 
