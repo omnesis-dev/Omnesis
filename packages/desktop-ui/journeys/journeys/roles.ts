@@ -53,11 +53,20 @@ async function create(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await stage.see("sidebar-place-search", WORK_MS);
 }
 
+/** A search answers from what the library has read so far, so one without the item is made again. */
 async function find(stage: Stage, wanted: { title: string; word: string }): Promise<void> {
+  const deadline = Date.now() + WORK_MS;
   await stage.click("sidebar-place-search");
-  await stage.fill("library-search-input", wanted.word);
-  await stage.press("Return");
-  await stage.titled("search-document-", wanted.title);
+  for (;;) {
+    await stage.fill("library-search-input", wanted.word);
+    await stage.press("Return");
+    try {
+      await stage.titled("search-document-", wanted.title, 5_000);
+      return;
+    } catch (error) {
+      if (Date.now() >= deadline) throw error;
+    }
+  }
 }
 
 /** Names the folder of notes on the page that adds it. */
@@ -73,7 +82,7 @@ async function chooseNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await stage.picture("folder");
 }
 
-/** Adds the folder of notes and waits for its note to be in the library. */
+/** Adds the folder of notes and waits for it to be among the sources. */
 async function addNotes(stage: Stage, elsewhere: Elsewhere): Promise<void> {
   await chooseNotes(stage, elsewhere);
   await stage.click("source-setup-continue");
