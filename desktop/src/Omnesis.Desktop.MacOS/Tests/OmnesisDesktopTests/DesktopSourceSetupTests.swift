@@ -1784,11 +1784,14 @@ final class DesktopSourceSetupTests: XCTestCase {
             XCTAssertTrue(try DesktopAccessibilityDriver.contains("No computer that is on can collect Invented", in: view))
             XCTAssertNoThrow(try DesktopAccessibilityDriver.element("source-setup-devices", in: view))
         }
-        waiting.look(in: [nobody])
-        XCTAssertTrue(waiting.hasNoComputer)
-        try waiting.look(in: [basicDescriptor()])
-        XCTAssertFalse(waiting.hasNoComputer)
-        XCTAssertEqual(waiting.deviceId, "local")
+        // A rendered page can outlive its window, and would go on with the computer found here
+        // against a library that is already closed, so this setup has no page.
+        let found = DesktopSourceFlow(descriptor: nobody, api: fixture.api)
+        found.look(in: [nobody])
+        XCTAssertTrue(found.hasNoComputer)
+        try found.look(in: [basicDescriptor()])
+        XCTAssertFalse(found.hasNoComputer)
+        XCTAssertEqual(found.deviceId, "local")
     }
 
     func testReplacingLibraryImmediatelyInvalidatesOwnedSourceDraftBeforeAnyLaterDispatch() async throws {
