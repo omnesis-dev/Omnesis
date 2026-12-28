@@ -14,7 +14,17 @@ import type { StreamDocument } from "./stream/index.js";
  * direct reply declares a document ID, as a provider-resolved edge would.
  * Read previews through the production reader. No semantic or gold edges. */
 export function streamGraph(db: ReturnType<typeof database>) {
+  // The production reader checks per-document tombstones before physical
+  // deletion. This replay has one synthetic provider, one default stream
+  // per channel, and uses the authored id as both external and local id.
   db.exec(`ALTER TABLE documents ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}';
+  ALTER TABLE documents ADD COLUMN provider_id TEXT NOT NULL DEFAULT 'synthetic';
+  ALTER TABLE documents ADD COLUMN external_id TEXT GENERATED ALWAYS AS (id) VIRTUAL;
+  ALTER TABLE documents ADD COLUMN stream_id TEXT NOT NULL DEFAULT '';
+  CREATE TABLE removed_documents(
+    provider_id TEXT NOT NULL, source_id TEXT NOT NULL, external_id TEXT NOT NULL,
+    stream_id TEXT NOT NULL DEFAULT '', removed_at INTEGER NOT NULL, original_document_id TEXT,
+    PRIMARY KEY(provider_id,source_id,external_id,stream_id));
   CREATE TABLE removed_sources(id TEXT PRIMARY KEY);
   CREATE TABLE refresh_meta(job TEXT PRIMARY KEY, dirty_version INTEGER, needs_refresh INTEGER);
   CREATE TABLE document_links(id INTEGER PRIMARY KEY,source_doc_id TEXT REFERENCES documents(id) ON DELETE CASCADE,link_type TEXT,
@@ -32,6 +42,7 @@ export function streamGraph(db: ReturnType<typeof database>) {
   const pending = db.prepare(
     "UPDATE document_links SET target_doc_id=? WHERE target_doc_id IS NULL AND link_type='replies-to' AND normalized_target=?",
   );
+  let readFailure: Error | undefined;
   return {
     add(d: StreamDocument) {
       pending.run(d.id, d.id);
@@ -49,6 +60,19 @@ export function streamGraph(db: ReturnType<typeof database>) {
       write.run(d.id, "part-of-thread", d.thread, edge?.docId ?? null);
       resolveInboundLinks(db, d.id, null, d.channel, d.id);
     },
-    read: async (ids: string[], focus?: RecallFocus) => relatedOriginals(db, ids, focus),
+    read: async (ids: string[], focus?: RecallFocus) => {
+      try {
+        return relatedOriginals(db, ids, focus);
+      } catch (error) {
+        // Interactive recall can fall back to search alone. A replay with a
+        // broken graph must stop before that fallback becomes a scored miss.
+        readFailure =
+          error instanceof Error ? error : new Error("Graph read failed", { cause: error });
+        throw readFailure;
+      }
+    },
+    assertHealthy() {
+      if (readFailure) throw readFailure;
+    },
   };
 }

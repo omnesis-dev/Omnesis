@@ -20,7 +20,7 @@ export function ownerRetrievalRoutes(surface: {
 }) {
   const routes = [
     "Use the shortest route that settles every part of the question.",
-    "- If Open originals already establish it, use those bodies. For broader context start from the life overview. For known IDs batch fetch_many. For a precise unknown use knowledge_recall with the user's question and up to two search phrases.",
+    "- First look for opened bodies in Open originals or rows ending in OPEN in Brain highlights. Use those if sufficient. Other highlight rows are leads only. For broader context start from the life overview. For known IDs batch fetch_many. For a precise unknown use knowledge_recall with the user's question and up to two search phrases.",
     "- " + planRecall,
     "- For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true. Open relevant `unopened` hits with fetch_many before relying on them. Use survey=true only to choose records for a later read. If a premise is missing, target it and pass ids read this turn as alreadyRead. Stop when a lookup adds nothing.",
     "- " + reconcileRecall,
@@ -43,7 +43,7 @@ export function ownerRetrievalRoutes(surface: {
     );
   if (surface.citations)
     routes.push(
-      "- Even a one-word factual reply needs support. For each link copy a short continuous quote including the decisive condition from the right opened original. In one annotate_many call, pair each passage with its canonical documentId. Omit other hits. Repair rejected quotes from the body. When offered, put the complete reply in finalAnswer to finish with the citations.",
+      "- Even a one-word factual reply needs support. For each necessary link copy a short continuous quote including the decisive condition. Use original bodies you read or a fetched wiki for exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit other hits. Repair rejected quotes from the body. When offered, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
       "- For an individual dated SQL row pass its non-null rowIdentities[i] reference and the observed snapshot to cite_record. Never substitute a SQL value for a document id. Aggregates, joins and timeless rows have no citable event.",
     );
   return routes.join("\n");

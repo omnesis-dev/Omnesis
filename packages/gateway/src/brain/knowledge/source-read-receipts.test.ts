@@ -1176,6 +1176,33 @@ async function progress(f: ReturnType<typeof fixture>) {
     })
     .parse(result.data).items[0]!.sourceRead;
 }
+it("checks truncated offers without materializing bodies, reserving inline proof for exact text", async () => {
+  const materialize = vi.fn((): string => body);
+  db.function("read_body", materialize);
+  db.exec(`ALTER TABLE documents RENAME TO originals;
+    CREATE VIEW documents AS SELECT id,read_body() AS content,content_hash FROM originals`);
+  const f = fixture();
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "source_read_required",
+  });
+  db.exec(`INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation)
+    VALUES('doc','v1',0,1,2)`);
+  expect(await progress(f)).toEqual({ status: "unavailable" });
+  const sourceRevision = () => "v1:knowledge:2";
+  expect(await progress(fixture({ sourceRevision }))).toEqual({
+    status: "required",
+    nextOffset: 0,
+  });
+  expect(materialize).not.toHaveBeenCalled();
+
+  const whole = fixture({ truncated: false, sourceRevision });
+  materialize.mockReturnValueOnce("A different body.");
+  expect(await progress(whole)).toEqual({ status: "required", nextOffset: 0 });
+  expect(await progress(whole)).toEqual({ status: "complete" });
+  expect(materialize).toHaveBeenCalledTimes(2);
+});
+
 it("reports exact source read progress without treating deferred references as reads", async () => {
   let page = fetchedPage(0, 12);
   const f = fixture({

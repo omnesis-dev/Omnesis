@@ -228,7 +228,7 @@ describe("OpenAIResponsesBackend.runTurn", () => {
     },
   );
 
-  it.each(["complete", "canceled", "incomplete", "dropped", "tool_error", "revoked"])(
+  it.each(["complete", "canceled", "incomplete", "dropped", "tool_error", "revoked", "ingest"])(
     "grants a read only after a delivered tool result (%s)",
     async (outcome) => {
       const controller = new AbortController();
@@ -281,6 +281,7 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       for await (const event of newBackend().runTurn(
         baseInput({
           tools: [tool],
+          caller: { kind: "operator" },
           [dispatchContext]: {
             refresh: async () => {
               refreshPhases.push(continuing);
@@ -289,7 +290,18 @@ describe("OpenAIResponsesBackend.runTurn", () => {
               systemPrompt: "owner",
               userMessage: allowed ? "question and private hint" : "question",
             }),
-            guardStart: () => () => allowed,
+            guardStart: (scope) => {
+              const atAdmission = continuing;
+              return () =>
+                allowed &&
+                (scope === "inherited" || outcome !== "ingest" || atAdmission === continuing);
+            },
+            ...(outcome === "ingest"
+              ? {
+                  sourcePassages: () =>
+                    continuing ? undefined : { section: "volatile excerpt", confirm: () => {} },
+                }
+              : {}),
           },
         }),
         controller.signal,
@@ -313,7 +325,20 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       expect(events.find((e) => e.type === "agent.tool.result")).toMatchObject({
         payload: { result: { kind: outcome === "tool_error" ? "error" : "document" } },
       });
-      expect(delivered).toHaveBeenCalledTimes(outcome === "complete" ? 1 : 0);
+      if (outcome === "ingest") {
+        const requests = vi
+          .mocked(globalThis.fetch)
+          .mock.calls.map(([, req]) => JSON.parse(String(req?.body)));
+        expect(requests.some((r) => r.instructions?.includes("volatile excerpt"))).toBe(true);
+        expect(requests.at(-1)).toMatchObject({
+          previous_response_id: "r1",
+          instructions: "owner",
+        });
+        expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+      }
+      expect(delivered).toHaveBeenCalledTimes(
+        outcome === "complete" || outcome === "ingest" ? 1 : 0,
+      );
       if (outcome === "dropped")
         expect(events.at(-1)?.payload).toMatchObject({
           stopReason: "error",

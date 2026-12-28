@@ -13,7 +13,7 @@ const finalAnswer = z
   .min(1)
   .max(32000)
   .describe(
-    "When ready, submit your complete final reply here with all exact quotes in annotations, from sources read this turn. Make this the sole tool call with no separate text. The reply is sent only after every citation succeeds. If asked to continue, repair errors or give the reply normally.",
+    "Submit your complete reply here only when every annotation quotes an original body read this turn. Omit this field for any wiki citation and reply after the call. Make this the sole tool call with no separate text. Every exact quote must pass before the reply is sent.",
   );
 const candidate = z.object({
   finalAnswer,
@@ -59,7 +59,7 @@ export function unsentReplyResult(raw: string) {
   return JSON.stringify({
     ...JSON.parse(raw),
     replyStatus:
-      "Your draft was not sent. The citations may have changed or failed. Reopen current sources before relying on them, then answer normally.",
+      "Your draft was not sent. Reopen current sources for original or rejected citations. For a successfully cited wiki, follow its answerPolicy. Reply normally without finalAnswer.",
   });
 }
 

@@ -181,3 +181,39 @@ it.each(["ZX-421", "zx_421", "ZX/421", "ZX421"])(
     expect(briefs.today[0]?.text).toBe(exact.text);
   },
 );
+
+it("covers a second subject before another nearly identical appointment and its overlap", () => {
+  const rows = [
+    "Morning orchid trials with Rumi",
+    "Morning orchid trials with Sal",
+    "Studio inventory",
+    "Deliver glassware to the van",
+    "Morning orchid trials at the terrace",
+    "Handle incoming post",
+    "Illustration workshop",
+    "Schedule conference calls",
+  ].map((text, index) => {
+    const at = now + (index === 2 ? 0 : index === 3 ? 5 : index === 4 ? 2 : index) * 3600000;
+    return event({ text, at, until: at + 1800000, refs: ["source:x" + index] });
+  });
+  const { briefs, text } = renderOrientationBriefs(
+    rows,
+    view("Which morning orchid trials are before the glassware delivery?", "UTC"),
+  );
+  expect(briefs.today.map((row) => row.text)).toContain("Deliver glassware to the van");
+  expect(briefs.today.length).toBeLessThanOrEqual(3);
+  expect(text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+});
+
+it("opens only originals whose specific reference agrees with the question", () => {
+  const rows = ["XZ482", "XZ483"].map((code, i) =>
+    event({ text: code + " clay samples", at: now + (1 + i) * 60_000, refs: ["source:" + code] }),
+  );
+  const opens = (query: string) =>
+    renderOrientationBriefs(rows, { ...view(query), proposeExcerpts: true }).proposals.map(
+      (p) => p.documentId,
+    );
+  expect(opens("XZ482 clay samples")).toEqual(["XZ482"]);
+  expect(opens("XZ481 clay samples")).toEqual([]);
+  expect(opens("XZ482 and XZ483 clay samples").sort()).toEqual(["XZ482", "XZ483"]);
+});

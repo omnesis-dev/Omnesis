@@ -2,16 +2,19 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { CitationReads } from "@omnesis/agent";
 import { upsertDocuments } from "../data/repositories/DocumentRepository.js";
 import { runSchemaSetup } from "../data/schema.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../sources/omnesis-chat/ids.js";
+import { BRIEF_HEADER, BRIEF_CHARACTERS } from "../brain/knowledge/orientation-briefs.js";
+import { liveOriginals } from "../brain/knowledge/related-originals.js";
 import { createGatewayDocumentPort } from "./ports.js";
 import { originalFence } from "./returning-store.js";
 import { ReturningEvidence } from "./returning-evidence.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
+import type { HighlightContext } from "../brain/knowledge/orientation-types.js";
 import type { ToolResult } from "@omnesis/core";
 
 let db: Database.Database;
@@ -140,7 +143,7 @@ function fixture() {
     );
     return pending!(signal, next);
   };
-  return { ids, access, cache, citations, documents, start, learn, prepare };
+  return { ids, reads, access, cache, citations, documents, start, learn, prepare };
 }
 
 it("reopens whole groups and grants exact body spans only after provider acceptance", async () => {
@@ -396,3 +399,237 @@ it.each(["agent.error", "tool_use"])(
     expect((await f.prepare()).sourcePassages).toBeUndefined();
   },
 );
+
+function highlights() {
+  const f = fixture();
+  const documentId = f.ids[0]!;
+  const { source: sourceId, revision } = liveOriginals(db, [documentId]).get(documentId)!;
+  const line = ["2026-06-26", "recorded", content, "wiki:craft", "source:" + documentId];
+  const candidate = { documentId, sourceId, revision: revision!, line, scheduled: false };
+  const view: HighlightContext = { text: "", highlights: "", candidates: [candidate] };
+  const show = () => {
+    view.highlights =
+      BRIEF_HEADER + JSON.stringify({ Today: view.candidates.map((c) => c.line), "This week": [] });
+    view.text = "Life overview" + view.highlights;
+  };
+  show();
+  f.reads.ownerOrientation!.read = async (request) => (request.proposeExcerpts ? view : view.text);
+  return { ...f, documentId, line, candidate, view, show };
+}
+
+it.each(["oversized", "excluded", "failed", "too long", "removed during read"] as const)(
+  "opens the independent highlight when the first candidate is %s",
+  async (reason) => {
+    const f = highlights();
+    const extra = reason === "oversized" ? 6001 : reason === "too long" ? 181 : 0;
+    const sourceId = "fixture:studio";
+    const id = insert("schedule", "Clay samples available." + ".".repeat(extra), sourceId);
+    const revision = liveOriginals(db, [id]).get(id)!.revision!;
+    const line = ["2026-06-26", "scheduled", "Clay samples", "source:" + id];
+    f.view.candidates.unshift({ documentId: id, sourceId, revision, line, scheduled: true });
+    f.show();
+    if (reason === "excluded") f.access.excluded = [sourceId];
+    const fetch = f.documents.fetch.bind(f.documents);
+    const observed = vi.spyOn(f.documents, "fetch").mockImplementation(async (key, opts) => {
+      if (key === id && reason === "failed") throw new Error("read unavailable");
+      const result = await fetch(key, opts);
+      if (key === id && reason === "removed during read")
+        db.prepare(
+          "INSERT INTO removed_documents(provider_id,source_id,external_id,stream_id,removed_at) SELECT provider_id,source_id,external_id,stream_id,10 FROM documents WHERE id=?",
+        ).run(id);
+      return result;
+    });
+    const ctx = await f.prepare(question);
+    expect(observed.mock.calls.some(([key]) => key === id)).toBe(
+      reason !== "oversized" && reason !== "excluded",
+    );
+    const inherited = ctx.guardStart!("inherited");
+    const packet = ctx.sourcePassages!()!;
+    expect(packet.section).not.toContain("Clay samples available.");
+    expect(packet.section).toContain(JSON.stringify([...f.line, "OPEN"]));
+    packet.confirm();
+    expect(f.citations.snapshot(next).map((r) => r.documentId)).toEqual([f.documentId]);
+    expect(f.citations.requiresRead(next, id)).toBe(false);
+    if (reason === "too long") {
+      insert("schedule", "Clay samples moved.", sourceId);
+      expect(inherited()).toBe(true);
+      expect(ctx.sourcePassages?.()).toBeUndefined();
+      expect(f.citations.snapshot(next)).toEqual([]);
+      insert("glaze", "Use a lower temperature.");
+      expect(inherited()).toBe(false);
+    }
+  },
+);
+
+it.each(["erasure", "ingest", "exclusion"] as const)(
+  "withdraws the entire selection on %s during an independent read",
+  async (change) => {
+    const f = highlights();
+    const fetch = f.documents.fetch.bind(f.documents);
+    vi.spyOn(f.documents, "fetch").mockImplementationOnce(async (id, opts) => {
+      const record = await fetch(id, opts);
+      if (change === "erasure") f.access.erasure++;
+      if (change === "ingest") insert("correction", "Choose a different glaze.");
+      if (change === "exclusion") f.access.excluded = ["fixture:studio"];
+      return record;
+    });
+    const ctx = await f.prepare(question);
+    expect(ctx.sourcePassages?.()).toBeUndefined();
+    expect(f.citations.snapshot(next)).toEqual([]);
+    expect(f.citations.requiresRead(next, f.documentId)).toBe(false);
+  },
+);
+
+it("keeps the whole learned group closed if a single read fails", async () => {
+  const f = highlights();
+  await f.learn();
+  vi.spyOn(f.documents, "fetch").mockRejectedValueOnce(new Error("read unavailable"));
+  expect((await f.prepare(again)).sourcePassages).toBeUndefined();
+  expect(f.citations.snapshot(next)).toEqual([]);
+});
+
+it("opens a first-question original in place, granting only the delivered exact text", async () => {
+  const f = highlights();
+  const ctx = await f.prepare(question);
+  const packet = ctx.sourcePassages!()!;
+  expect(packet.replaces).toBe(f.view.highlights);
+  expect(ctx.systemPromptSection).toContain(packet.replaces!);
+  expect(ctx.systemPromptSection).not.toContain("OPEN");
+  expect(packet.section.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+  expect(packet.section).toContain(JSON.stringify([...f.line, "OPEN"]));
+  expect(packet.section.split(content)).toHaveLength(2);
+  const doc = (await f.documents.fetch(f.documentId))!;
+  expect(f.citations.resolve(next, doc, content)).toBeNull();
+  packet.confirm();
+  expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+  expect(f.citations.resolve(next, doc, "Clay samples")).toBeNull();
+  expect(f.citations.resolve(next, doc)).toBeNull();
+  expect(f.citations.resolve(first, doc, content)).toBeNull();
+  f.access.erasure++;
+  expect(ctx.sourcePassages?.()).toBeUndefined();
+  expect(f.citations.resolve(next, doc, content)).toBeNull();
+});
+it.each([
+  "different wording",
+  "different link",
+  "changed source",
+  "hidden",
+  "overflow",
+  "missing",
+  "other turn",
+] as const)("keeps a lead unconfirmed for %s", async (reason) => {
+  const f = highlights();
+  switch (reason) {
+    case "different wording":
+      f.line[2] = "Use a different glaze.";
+      f.show();
+      break;
+    case "different link":
+      f.line[4] = "source:unrelated";
+      f.show();
+      break;
+    case "changed source":
+      insert("glaze", "Use plain clay only.");
+      break;
+    case "hidden":
+      f.access.excluded = ["fixture"];
+      break;
+    case "overflow":
+      f.view.highlights += "x".repeat(BRIEF_CHARACTERS);
+      break;
+    case "missing":
+      f.view.highlights = "";
+      break;
+    case "other turn":
+      f.access.allowed = false;
+      break;
+  }
+  const ctx = await f.prepare(question);
+  expect(ctx.sourcePassages).toBeUndefined();
+  expect(f.citations.snapshot(next)).toEqual([]);
+});
+it("carries the whole short scheduled body, even its correction, or opens nothing", async () => {
+  const f = highlights();
+  const text = 'Clay samples — new location $& "North". The original slot was cancelled.';
+  insert("glaze", text);
+  f.candidate.revision = liveOriginals(db, [f.documentId]).get(f.documentId)!.revision!;
+  f.line[2] = "Clay samples";
+  f.line.splice(3, 1);
+  f.show();
+  expect((await f.prepare(question)).sourcePassages).toBeUndefined();
+  f.candidate.scheduled = true;
+  const packet = (await f.prepare(question)).sourcePassages!()!;
+  expect(packet.section).toContain(JSON.stringify(text));
+  packet.confirm();
+  expect(f.citations.resolve(next, (await f.documents.fetch(f.documentId))!, text)).toEqual({
+    quote: text,
+  });
+});
+
+it.each(["first", "repeat"])(
+  "admits a prompt with a slow sibling but keeps the %s original independently",
+  async (mode) => {
+    const f = highlights();
+    if (mode === "repeat") await f.learn();
+    let version = 1;
+    f.reads.ownerOrientation!.dataVersion = () => version;
+    f.reads.namedPagesNote = () => new Promise<string>(() => {});
+    const abort = new AbortController();
+    vi.useFakeTimers();
+    try {
+      const preparation = f.prepare(mode === "repeat" ? again : question, undefined, abort.signal);
+      await vi.advanceTimersByTimeAsync(201);
+      const prepared = await preparation;
+      const packet = prepared.sourcePassages?.();
+      expect(packet?.section).toContain(content);
+      packet!.confirm();
+      const doc = (await f.documents.fetch(f.documentId))!;
+      expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+      version++;
+      await prepared.refresh!();
+      expect(prepared.systemPromptSection).toContain("Life overview");
+      expect(prepared.sourcePassages?.()?.section).toContain(content);
+      abort.abort();
+      expect(prepared.sourcePassages?.()).toBeUndefined();
+      expect(f.citations.resolve(next, doc, content)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("allows an unrelated ingest during a response chain but withdraws both quote and packet", async () => {
+  const f = highlights();
+  const context = await f.prepare(question);
+  const inherited = context.guardStart!("inherited");
+  const initial = context.guardStart!();
+  const packet = context.sourcePassages!()!;
+  packet.confirm();
+  const doc = (await f.documents.fetch(f.documentId))!;
+  expect(f.citations.resolve(next, doc, content)).toEqual({ quote: content });
+  insert("new", "Photograph the gallery windows.", "fixture:photos");
+  expect(inherited()).toBe(true);
+  expect(initial()).toBe(false);
+  expect(context.sourcePassages?.()).toBeUndefined();
+  expect(f.citations.resolve(next, doc, content)).toBeNull();
+  insert("glaze", "New cone.");
+  expect(inherited()).toBe(false);
+});
+
+it("keeps a complete original ahead of derived timing under the shared cap", async () => {
+  const f = highlights();
+  f.view.timing = ["Today rows 1 & 2 overlap by 15 min", "This week rows 1 & 2 overlap by 5 min"];
+  const frame = (s: string) =>
+    BRIEF_HEADER + JSON.stringify({ Today: [f.line], "This week": [[s]], Timing: f.view.timing });
+  f.view.highlights = frame("x".repeat(BRIEF_CHARACTERS - frame("").length));
+  f.view.text = "Overview" + f.view.highlights;
+  expect(f.view.highlights).toHaveLength(BRIEF_CHARACTERS);
+  const packet = (await f.prepare(question)).sourcePassages!()!;
+  expect(packet.section).toContain(content);
+  expect(packet.section.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+  expect(packet.section).not.toContain('"Timing"');
+  packet.confirm();
+  expect(f.citations.resolve(next, (await f.documents.fetch(f.documentId))!, content)).toEqual({
+    quote: content,
+  });
+});

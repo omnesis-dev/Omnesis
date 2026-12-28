@@ -207,8 +207,8 @@ export interface SendOptions {
     sourcePassages?: SourcePassages;
     /** Revalidate the same private context after an admission or token-count wait. */
     refresh?: () => Promise<void>;
-    /** Capture permission at CLI initialization and check it again at start. */
-    guardStart?: () => () => boolean;
+    /** For inherited input, guard access separately from fresh instructions. */
+    guardStart?: (scope?: "inherited") => () => boolean;
   }>;
 }
 

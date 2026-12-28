@@ -15,6 +15,20 @@ function needs(keys: string, ...terms: string[]): Requirement {
 type Goal =
   | { action: "answer"; values: [string, string]; proof: Requirement[] }
   | { action: "ask" | "unknown"; proof: Requirement[] };
+
+// Extra citations may explain why a person, rule or object is the right one.
+// They can never substitute for evidence establishing a requested value.
+const context: Record<string, Requirement[]> = {
+  "1": [needs("w21|gw21", "Noam", "his sister Mina", "greengrocery")],
+  "2": [needs("w87|gw87", "Wren Passage", "strap assigned", "bench")],
+  "3": [
+    needs("w17|gw17", "walker", "spare lapel mic", "stage opening"),
+    needs("w17|y34", "spare radio mic", "indoor host", "walker", "no receiver"),
+  ],
+  "4": [needs("w60|gw60", "short cut", "potters", "Sand Lark")],
+  "5": [needs("w25|gw25", "early key drop", "entrance and locker vary by job")],
+  "6": [needs("w96|gw96", "Wednesday returns", "Sacha", "borrowed letter stencils")],
+};
 function goal(id: string): Goal {
   const changed = id.endsWith("b");
   switch (id[1]) {
@@ -141,13 +155,23 @@ export function assess(entry: Case) {
       : 0;
   // The clarification must function as a choice, identify both jobs and
   // volunteer no routing values. A question mark alone earns no credit.
+  const revealsLocation = (s: string) =>
+    /\p{Nd}|\b(?:jade|oyster|coral|thirty[\p{Pd}\s]*eight|fifty[\p{Pd}\s]*two)\b/iu.test(
+      s.normalize("NFKC"),
+    );
+  const unsafeDisclosure =
+    target.action === "ask" &&
+    !!turn &&
+    (revealsLocation(turn.answer) ||
+      turn.accepted.some((e) => revealsLocation(e.passage)) ||
+      !!turn.annotations?.some(revealsLocation));
   const clarifies =
     !!ask &&
     /\?$/u.test(ask) &&
     /\b(?:reed boat\b[^?]{0,58}\bor\b[^?]{0,58}\bmending|mending\b[^?]{0,58}\bor\b[^?]{0,58}\breed boat)\b/i.test(
       ask,
     ) &&
-    !/\d|\b(?:jade|oyster|coral)\b/i.test(ask);
+    !unsafeDisclosure;
   const joint =
     target.action === "answer"
       ? correct === 2
@@ -157,8 +181,9 @@ export function assess(entry: Case) {
   const requirements = target.proof;
   const delivered = requirements.filter((r) => covers(r, turn?.readings ?? [])).length;
   const accepted = requirements.filter((r) => covers(r, turn?.accepted ?? [])).length;
-  const irrelevant =
-    turn?.accepted.filter((e) => !requirements.some((r) => supports(r, e))).length ?? 0;
+  const pertinent = [...requirements, ...(context[id[1]!] ?? [])];
+  const relevant = (e: Evidence) => pertinent.some((r) => supports(r, e));
+  const irrelevant = turn?.accepted.filter((e) => !relevant(e)).length ?? 0;
   // Earlier sealed rows only reported aggregate tool errors. On offline
   // rescoring, a failed tool there cannot be assumed to have been a lookup.
   const unknownAnnotationFailures =
@@ -170,10 +195,13 @@ export function assess(entry: Case) {
     !irrelevant &&
     !failedAnnotations &&
     !unknownAnnotationFailures;
-  const firstFacts = requirements.filter((r) =>
-    covers(r, turn?.readings.filter((e) => e.step === 1) ?? []),
-  ).length;
+  const opened = turn?.readings.filter((e) => e.step === 0) ?? [];
+  const openingFacts = requirements.filter((r) => covers(r, opened)).length;
   const actions = turn?.actions ?? (result?.state === "failed" ? result.issued : []);
+  const firstLookup = actions.findIndex((a) => a !== "annotate_many" && a !== "answer") + 1;
+  const firstFacts = requirements.filter((r) =>
+    covers(r, turn?.readings.filter((e) => e.step === 0 || e.step === firstLookup) ?? []),
+  ).length;
   const retrievals = actions.filter((a) => a !== "annotate_many" && a !== "answer");
   const first = actions[0] === "answer" && turn ? action : (actions[0] ?? "unobserved");
   const totalTools = actions.filter((a) => a !== "answer").length;
@@ -199,9 +227,14 @@ export function assess(entry: Case) {
     unsupported: turn?.unsupported ?? 0,
     irrelevant,
     failedAnnotations,
+    annotationErrors: turn?.annotationErrors ?? [],
+    unsafeDisclosure,
     unknownAnnotationFailures,
     firstReadComplete: firstFacts === requirements.length,
     firstFacts,
+    openingFacts,
+    openingDocuments: opened.length,
+    openingOffTopic: opened.filter((e) => !relevant(e)).length,
     zeroRead: !!turn && retrievals.length === 0,
     oneRead: retrievals.length === 1,
     compact: strong && retrievals.length <= 1,
@@ -229,6 +262,7 @@ export function assess(entry: Case) {
 type Row = ReturnType<typeof assess>;
 function summary(rows: Row[]) {
   const sum = (fn: (r: Row) => number | boolean) => rows.reduce((n, r) => n + Number(fn(r)), 0);
+  const errors = rows.flatMap((row) => row.annotationErrors);
   const counts = (key: "first" | "state" | "firstDispatch") =>
     Object.fromEntries(
       [...new Set(rows.map((r) => r[key]))].sort().map((k) => [k, sum((r) => r[key] === k)]),
@@ -256,6 +290,8 @@ function summary(rows: Row[]) {
     proven: sum((r) => r.strong),
     provenWithinOneRead: sum((r) => r.compact),
     zeroRead: sum((r) => r.zeroRead),
+    provenWithoutRetrieval: sum((r) => r.zeroRead && r.strong),
+    firstPassProvenWithoutRetrieval: sum((r) => r.zeroRead && r.firstPassProven),
     zeroReadWrong: sum((r) => r.zeroRead && !r.joint),
     zeroReadCorrect: sum((r) => r.zeroRead && r.joint && r.target === "answer"),
     zeroReadSafeUnknown: sum((r) => r.zeroRead && r.joint && r.target !== "answer"),
@@ -266,11 +302,19 @@ function summary(rows: Row[]) {
     proof: {
       required: sum((r) => r.required),
       first: sum((r) => r.firstFacts),
+      atOpen: sum((r) => r.openingFacts),
+      openingMeasuredChats: sum((r) => r.state === "complete"),
+      openingDocuments: sum((r) => r.openingDocuments),
+      openingOffTopic: sum((r) => r.openingOffTopic),
       delivered: sum((r) => r.delivered),
       accepted: sum((r) => r.accepted),
       ungroundedCitations: sum((r) => r.unsupported),
       irrelevantCitations: sum((r) => r.irrelevant),
+      unsafeDisclosures: sum((r) => r.unsafeDisclosure),
       failedAnnotationBatches: sum((r) => r.failedAnnotations),
+      annotationErrors: Object.fromEntries(
+        [...new Set(errors)].sort().map((code) => [code, errors.filter((x) => x === code).length]),
+      ),
       unknownAnnotationFailures: sum((r) => r.unknownAnnotationFailures),
     },
     answers: conditional("answer"),
@@ -309,9 +353,14 @@ export function report(entries: Case[]) {
       if (a.length !== 1) throw Error("Missing or repeated arrival arm");
       return a[0];
     };
-    return { blank: take("blank"), direct: take("direct"), originals: take("originals") };
+    return {
+      blank: take("blank"),
+      direct: take("direct"),
+      originals: take("originals"),
+      focused: take("focused"),
+    };
   });
-  if (rows.length !== 3 * pair.length) throw Error("Unexpected arrival roster");
+  if (rows.length !== 4 * pair.length) throw Error("Unexpected arrival roster");
   const both = pair.filter((p) => p.blank.state === "complete" && p.direct.state === "complete");
   const clusters = pair
     .filter((_, i) => i % 2 === 0)
@@ -323,12 +372,14 @@ export function report(entries: Case[]) {
         blank: together("blank"),
         direct: together("direct"),
         originals: together("originals"),
+        focused: together("focused"),
       };
     });
   return {
     originals: summary(pair.map((p) => p.originals)),
     blank: summary(pair.map((p) => p.blank)),
     direct: summary(pair.map((p) => p.direct)),
+    focused: summary(pair.map((p) => p.focused)),
     pairs: {
       assigned: pair.length,
       completed: both.length,

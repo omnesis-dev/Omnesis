@@ -196,6 +196,7 @@ export async function replayTimeline(
         survey,
         refine,
       );
+      graph?.assertHealthy();
       if (
         !packet ||
         packet.gold.some(({ id, anchor }) => !anchor || !contains.get(id, anchor)) ||

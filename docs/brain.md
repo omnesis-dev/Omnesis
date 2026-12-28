@@ -1219,6 +1219,24 @@ calendar, communication and task capabilities. The full attribution,
 sensitive-data, operator and verification rules still apply. A request
 for live outside information stops at the limits of the indexed records.
 
+### Opening an original on the first question
+
+On supported owner text turns, up to three relevant highlights can carry
+the complete text of their linked originals. The gateway reads the live
+versions. A single-source update must match the whole body. A scheduled
+item can expand from its exact title to a body beginning with that title.
+The limit is 180 UTF-16 units per body within the same 1,350-unit highlight
+budget. Optional timing hints can yield their space first. A row marked
+`OPEN` contains an original in its third field. Other links remain leads.
+Asking a question can change the selection. A new record can withdraw
+an opening before the next model request, even if the answer can continue
+on the same authorized conversation. A slow optional profile read cannot
+extend the deadline for choosing a highlight.
+
+Opening uses the same transport, permission and quote checks as repeat
+questions below. A matching repeat group takes precedence. Neither path
+grants a read of a neighbor, an attachment or a linked wiki page.
+
 ### Repeat questions in owner chat
 
 A successful ordinary chat with up to three cited originals can leave a

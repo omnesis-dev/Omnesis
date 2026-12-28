@@ -3,7 +3,10 @@
 
 import { createLogger, hostTimeZone, normalizeTimeZone } from "@omnesis/core";
 import { renderCallerZoneBlock } from "./system-prompt.js";
-import type { OwnerOrientationRequest } from "../brain/knowledge/orientation-types.js";
+import type {
+  HighlightContext,
+  OwnerOrientationRequest,
+} from "../brain/knowledge/orientation-types.js";
 import type { ReturningTurn } from "./returning-evidence.js";
 import type { OriginalFence } from "./returning-store.js";
 import type { LabEnabled } from "./lab-tools.js";
@@ -20,9 +23,15 @@ interface OwnerOrientation {
     request: OwnerOrientationRequest,
     signal: AbortSignal,
   ) => Promise<OwnerOrientationRequest["schedule"]>;
-  read: (request: OwnerOrientationRequest, signal: AbortSignal) => Promise<string>;
+  read: (
+    request: OwnerOrientationRequest,
+    signal: AbortSignal,
+  ) => Promise<string | HighlightContext>;
   /** The retained root and directory only, without active Brain highlights. */
-  retained?: (request: OwnerOrientationRequest, signal: AbortSignal) => Promise<string>;
+  retained?: (
+    request: OwnerOrientationRequest,
+    signal: AbortSignal,
+  ) => Promise<string | HighlightContext>;
   /** Always sampled on the same gateway reader, outside the worker transaction. */
   dataVersion: () => number;
   settings: () => Pick<OwnerOrientationRequest, "rootMaxChars" | "excludedSources">;
@@ -60,6 +69,7 @@ async function prepareOrientation(
   source: OwnerOrientation,
   request: OwnerOrientationRequest,
   signal: AbortSignal,
+  lifetime: AbortSignal,
   brain: boolean,
   allowed: () => boolean,
 ) {
@@ -89,12 +99,14 @@ async function prepareOrientation(
     if (signal.aborted || !permitted()) return;
     let version = source.dataVersion();
     if (!Number.isSafeInteger(version) || version < 0) return;
-    const section = await capture(request.now, signal);
+    const snapshot = await capture(request.now, signal);
+    const section = typeof snapshot === "string" ? snapshot : snapshot?.text;
     if (signal.aborted) return;
     if (version !== source.dataVersion()) continue;
     if (!section) return;
     let withdrawn = false;
     return {
+      excerpts: typeof snapshot === "object" ? snapshot : undefined,
       read(now: number) {
         try {
           return !withdrawn &&
@@ -113,10 +125,10 @@ async function prepareOrientation(
         // the *same* snapshot. Once it changes or the recheck fails, never
         // reintroduce that private section during the rest of this turn.
         try {
-          if (withdrawn || signal.aborted || !permitted() || calendar.format(now) !== day) return;
+          if (withdrawn || lifetime.aborted || !permitted() || calendar.format(now) !== day) return;
           if (version === source.dataVersion()) return;
           withdrawn = true;
-          const stop = AbortSignal.any([signal, AbortSignal.timeout(TURN_CONTEXT_MS)]);
+          const stop = AbortSignal.any([lifetime, AbortSignal.timeout(TURN_CONTEXT_MS)]);
           const expired = new Promise<undefined>((resolve) =>
             stop.addEventListener("abort", () => resolve(undefined), { once: true }),
           );
@@ -124,7 +136,12 @@ async function prepareOrientation(
             const changed = source.dataVersion();
             if (!Number.isSafeInteger(changed) || changed < 0) return;
             const fresh = await Promise.race([capture(now, stop), expired]);
-            if (stop.aborted || fresh !== section || !permitted()) return;
+            if (
+              stop.aborted ||
+              (typeof fresh === "string" ? fresh : fresh?.text) !== section ||
+              !permitted()
+            )
+              return;
             if (changed !== source.dataVersion()) continue;
             version = changed;
             withdrawn = false;
@@ -187,12 +204,10 @@ export function prepareTurnContext(
       const tasks = !!(pages || orientation) && enabled("tasks");
       const suggest = !!pages && brain;
       const query = text.slice(0, 4096);
-      const [facts, modelNote, originals, overview] = await Promise.all([
-        profile ? read(() => profile(query, stop)) : "",
-        pages ? read(() => pages(text, suggest, stop)) : "",
-        brain && orientation && turn && returning?.prepare
-          ? read(() => returning.prepare!(turn, stop))
-          : undefined,
+      // An unrelated slow profile must not consume the time available to
+      // open an already selected row. Race each read against the common
+      // admission deadline, then use the turn's own signal for delivery.
+      const overviewRead =
         orientation && (brain || orientation.retained)
           ? read(() => {
               const { rootMaxChars, excludedSources } = orientation.settings();
@@ -201,17 +216,32 @@ export function prepareTurnContext(
                 {
                   query,
                   tasks,
+                  ...(brain && turn && returning?.excerpts ? { proposeExcerpts: true } : {}),
                   now: (clock ?? Date.now)(),
                   timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
                   rootMaxChars,
                   excludedSources: [...excludedSources],
                 },
                 stop,
+                signal,
                 brain,
                 () => current() && brain === enabled("brain") && tasks === enabled("tasks"),
               );
             })
+          : undefined;
+      const [facts, modelNote, originals, overview] = await Promise.all([
+        profile ? read(() => profile(query, stop)) : "",
+        pages ? read(() => pages(text, suggest, stop)) : "",
+        brain && orientation && turn && returning
+          ? returning.prepare
+            ? read(() => returning.prepare!(turn, signal))
+            : overviewRead?.then((view) =>
+                !stop.aborted && view?.excerpts && returning.excerpts
+                  ? read(() => returning.excerpts!(turn, signal, view.excerpts!))
+                  : undefined,
+              )
           : undefined,
+        overviewRead,
       ]);
       signal.throwIfAborted();
       // A CLI handshake, HTTP redirect or provider-side continuation can
@@ -220,7 +250,7 @@ export function prepareTurnContext(
       const day = new Intl.DateTimeFormat("en-CA", {
         timeZone: normalizeTimeZone(timeZone) ?? hostTimeZone(),
       });
-      const permission = () => {
+      const permission = (scope?: "inherited") => {
         try {
           const revision = erasureGeneration(reads);
           // An unavailable erasure stamp at admission permits a bare prompt
@@ -232,7 +262,7 @@ export function prepareTurnContext(
             enabled("brain"),
             enabled("tasks"),
             orientation?.settings(),
-            originals?.valid(),
+            scope === "inherited" ? originals?.canContinue() : originals?.valid(),
             day.format((clock ?? Date.now)()),
           ]);
         } catch {
@@ -244,9 +274,9 @@ export function prepareTurnContext(
           ? () => (current() && enabled("brain") ? originals.packet() : undefined)
           : undefined,
         refresh: overview ? () => overview.refresh((clock ?? Date.now)()) : undefined,
-        guardStart() {
-          const admitted = permission();
-          return () => !signal.aborted && admitted !== undefined && admitted === permission();
+        guardStart(scope) {
+          const admitted = permission(scope);
+          return () => !signal.aborted && admitted !== undefined && admitted === permission(scope);
         },
         get systemPromptSection() {
           const now = (clock ?? Date.now)();

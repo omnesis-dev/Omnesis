@@ -2,12 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it, vi } from "vitest";
+import * as originals from "@omnesis/gateway/src/brain/knowledge/related-originals.js";
 import { episodes } from "../../../brain-life/cases.ts";
 import { inventory } from "../../../brain-life/history.ts";
 import { probes } from "../../../brain-life/queries/index.ts";
 import { expected } from "../../../brain-life/recall.mts";
 import { database, populate } from "../../../brain-life/replay.mts";
 import * as stream from "../../../brain-life/stream/index.ts";
+import { streamGraph } from "../../../brain-life/stream-graph.mts";
 import {
   questions,
   replayTimeline,
@@ -261,6 +263,60 @@ it("searches only the then-visible corpus, including unselected hits and exact a
     wrapper.mockRestore();
   }
 }, 30000);
+
+it("uses the production deletion key for linked originals even before a withdrawn row is purged", async () => {
+  const db = database();
+  try {
+    const graph = streamGraph(db);
+    const insert = db.prepare(
+      "INSERT INTO documents(id,source_id,content_hash,content,title) VALUES(?, 'paper', ?, 'Paper', 'Notes')",
+    );
+    for (const id of ["first", "second"]) {
+      insert.run(id, id);
+      graph.add({
+        id,
+        channel: "paper",
+        thread: "notes",
+        at: "2001-01-01",
+        title: "Notes",
+        body: "Paper",
+      });
+    }
+    // Call the production reader directly. The interactive tool can recover
+    // from a broken query by returning only the lexical hit.
+    const peers = async () => (await graph.read(["first"])).map((p) => p.ref.documentId);
+    expect(await peers()).toEqual(["second"]);
+    const suppress = db.prepare(
+      "INSERT INTO removed_documents(provider_id, source_id, external_id, stream_id, removed_at) " +
+        "SELECT provider_id, source_id, external_id, ?, 1 FROM documents WHERE id='second'",
+    );
+    suppress.run("other");
+    expect(await peers()).toEqual(["second"]);
+    suppress.run("");
+    expect(await peers()).toEqual([]);
+    expect(await graph.read(["second"])).toEqual([]);
+  } finally {
+    db.close();
+  }
+});
+
+it("stops a scored replay when the optional graph lookup fails behind an otherwise valid search", async () => {
+  const instant = "2001-01-01T12:00:00.000Z";
+  const doc = { id: "fold", at: instant, title: "Paper", body: "creasedpetal", channel: "craft" };
+  const probe = { id: "lookup", asOf: instant, question: "creasedpetal", evidence: [] };
+  const error = new Error("synthetic graph query failed");
+  const read = vi.spyOn(originals, "relatedOriginals").mockImplementationOnce(() => {
+    throw error;
+  });
+  try {
+    await expect(
+      replayTimeline([probe], "recall", {}, 3, {}, true, undefined, undefined, [doc]),
+    ).rejects.toBe(error);
+    expect(read).toHaveBeenCalledOnce();
+  } finally {
+    read.mockRestore();
+  }
+});
 
 it("resolves threads at arrival regardless of omitted or repeated replay cutoffs", async () => {
   const start = "2001-01-01T12:00:00.000Z";

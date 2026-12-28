@@ -51,7 +51,9 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(text).toContain("alreadyRead");
     expect(text).toContain("Skip a page detour if originals suffice");
     expect(text).toContain("Open originals");
-    expect(text).toContain("finalAnswer");
+    expect(text).toContain(
+      "use finalAnswer only if every citation quotes an original read this turn",
+    );
     const wikiOnly = buildSystemPrompt({ ...owner, tasksEnabled: false });
     expect(wikiOnly).toContain("start from the life overview");
     expect(wikiOnly).toContain('answerPolicy.mode: "source_checks"');
@@ -62,6 +64,10 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(text).not.toContain("primary corpus lookup");
     expect(text).not.toContain("primary retrieval.");
     expect(text).toContain("including the decisive condition");
+    expect(text).toContain("rows ending in OPEN");
+    expect(text).toContain("Other highlight rows are leads only");
+    expect(text).toContain("Cite that wiki with its own documentId");
+    expect(wikiOnly).toContain("If any citation is a wiki, omit finalAnswer");
     expect(text).toContain("survey=true");
     expect(text).toContain("limit=8 and includeLeads=true");
     expect(text).toContain("`unopened` hits with fetch_many before relying on them");

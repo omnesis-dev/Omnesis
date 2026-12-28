@@ -34,12 +34,19 @@ export class SourcePassageDelivery {
       (this.delivered !== undefined && this.delivered !== packet.section)
     )
       packet = undefined;
+    if (packet?.replaces !== undefined) {
+      const block = packet.replaces;
+      const at = prompt.indexOf(block);
+      if (!block.trim() || at === -1 || prompt.lastIndexOf(block) !== at) packet = undefined;
+    }
     if (purpose === "count") this.counted = packet?.section ?? "";
     if (purpose === "generate") {
       // A replacement arriving after the last count cannot borrow its budget.
       if (this.counted !== undefined && packet?.section !== this.counted) packet = undefined;
       this.pending = packet;
     }
+    // A document may contain literal replacement tokens such as $&.
+    if (packet?.replaces) return prompt.replace(packet.replaces, () => packet.section);
     return packet ? prompt + "\n\n" + packet.section : prompt;
   }
 

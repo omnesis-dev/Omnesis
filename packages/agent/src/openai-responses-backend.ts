@@ -313,12 +313,16 @@ export class OpenAIResponsesBackend implements ChatBackend {
       // references the preceding provider response and supplies new instructions.
       const bind = (purpose: "count" | "generate") => {
         if (!context) return;
-        if (previousResponseId === undefined) allowed = context.guardStart?.();
+        // Continue only with permission for the original chain. Check the
+        // new instructions independently so unrelated ingest can remove a
+        // time-sensitive passage without canceling an authorized exchange.
+        if (previousResponseId === undefined) allowed = context.guardStart?.("inherited");
+        const fresh = context.guardStart?.();
         const prompt = context.read();
         body.instructions = passages.bind(prompt.systemPrompt, purpose);
         if (nextInput === initialInput)
           initialInput[initialInput.length - 1] = { role: "user", content: prompt.userMessage };
-        return guardedTransport(allowed);
+        return guardedTransport(() => !revoked() && (fresh?.() ?? true));
       };
       // Recount once if a refresh restored text missing from the count,
       // or an over-limit count would close the chat on an obsolete prompt.

@@ -16,11 +16,17 @@ import { readyIndex } from "../open/transfer-roster.mjs";
 import { isolate } from "../gateway.mjs";
 import { inventory, request } from "./arrival-fixture.mjs";
 import { arrivalNow } from "./arrival-story.mjs";
+import {
+  inspectHighlights,
+  neutral,
+  openingAnnotations,
+  restoreQuestion,
+} from "./arrival-opening.mjs";
 import { citation, evidence, receipts } from "./arrival-proof.mjs";
+import type { Trace } from "../dialogue-trace.mjs";
 
 export const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const count = z.number().int().nonnegative();
-const arm = z.enum(["blank", "direct", "originals"]);
 export const issuedAction = z.enum([
   "answer",
   "fetch_many",
@@ -29,6 +35,22 @@ export const issuedAction = z.enum([
   "knowledge_fetch",
   "annotate_many",
 ]);
+// Error strings are externally supplied. Retain only static annotation codes,
+// counting item errors separately from the number of affected tool batches.
+const annotationError = z.enum([
+  "invalid_args",
+  "document_not_found",
+  "citation_read_required",
+  "document_lookup_failed",
+  "other",
+]);
+export function annotationErrors(steps: Pick<Trace["steps"][number], "tool" | "errors">[]) {
+  return steps.flatMap((step) =>
+    step.tool === "annotate_many"
+      ? step.errors.map((value) => annotationError.safeParse(value).data ?? "other")
+      : [],
+  );
+}
 export const receipt = z.strictObject({
   answer: z.string(),
   readings: z.array(evidence),
@@ -37,6 +59,8 @@ export const receipt = z.strictObject({
   actions: z.array(issuedAction),
   failedTools: count,
   failedAnnotations: count,
+  annotationErrors: z.array(annotationError).optional(),
+  annotations: z.array(z.string()).default([]),
   chatMs: count,
   toolMs: count,
 });
@@ -57,7 +81,7 @@ export const LIMIT = 4;
 export const exposure = z.enum(["ready", "missing-overview", "missing-highlights", "mismatch"]);
 export type Job = {
   question: string;
-  arm: z.infer<typeof arm>;
+  arm: "blank" | "direct" | "originals" | "focused";
   image: Buffer;
   blank: string;
   inventoryHash: string;
@@ -82,7 +106,7 @@ const instructions = [
 ].join("\n");
 
 type View = Pick<ReturnType<typeof captureOwnerOrientation>, "overview" | "text">;
-// Measure the actual first owner prompt before either arm replaces its
+// Measure the actual first owner prompt before a control replaces its
 // highlights. An omitted section must survive even an unbilled restart.
 export function observeOpening<T>(
   system: string,
@@ -120,11 +144,14 @@ export function materialize(
   blank: View,
   which: Job["arm"],
   number: number,
+  focused: View = direct,
 ) {
   const position = system.indexOf(direct.text);
   if (
     position < 0 ||
     direct.overview !== blank.overview ||
+    focused.overview !== blank.overview ||
+    !focused.text.startsWith(focused.overview) ||
     (which === "originals" ? !!blank.overview : !blank.overview) ||
     !direct.text ||
     ![direct, blank].every((v) => v.text.startsWith(v.overview)) ||
@@ -138,7 +165,9 @@ export function materialize(
   const extra =
     which === "originals"
       ? ""
-      : (which === "blank" ? blank : direct).text.slice(direct.overview.length);
+      : (which === "blank" ? blank : which === "focused" ? focused : direct).text.slice(
+          direct.overview.length,
+        );
   const original = "At most " + (MAX_ROUNDS + 1 - number) + " responses remain including this one.";
   if (!right.includes(original)) throw Error("Missing dialogue budget");
   const tail =
@@ -174,8 +203,8 @@ const item = z.object({
       .optional(),
   }),
 });
-// Offline smoke. Select a projected page and original solely from the actual
-// visible links and quote only the delivered readings, never an authored key.
+// Offline smoke. Cite delivered opening bodies without a lookup. Otherwise
+// follow visible links and quote only the resulting readings.
 export const script: RunModel = async (system, input, _signal, _schema, citedReplyOffered) => {
   const log = messages.parse(JSON.parse(input));
   const reply = (next: unknown) => ({
@@ -185,7 +214,14 @@ export const script: RunModel = async (system, input, _signal, _schema, citedRep
     cachedTokens: 0,
   });
   const answer = JSON.stringify({ unknown: true });
+  const cite = (annotations: { documentId: string; quote: string }[]) =>
+    reply({
+      tool: "annotate_many",
+      arguments: { annotations, ...(citedReplyOffered ? { finalAnswer: answer } : {}) },
+    });
   if (log.length === 1) {
+    const opened = openingAnnotations(system);
+    if (opened.length) return cite(opened);
     const page = system.match(/"ref":"(wiki:w\d+)"/)?.[1] ?? system.match(/"(wiki:w\d+)"/)?.[1];
     const original = system.match(/"source:([0-9a-f-]{36})"/i)?.[1];
     if (!page && !original && log[0]?.content)
@@ -200,6 +236,7 @@ export const script: RunModel = async (system, input, _signal, _schema, citedRep
     });
   }
   if (log.length === 3) {
+    if (log[1]?.tool_calls?.[0]?.function.name === "annotate_many") return reply({ answer });
     const { items } = z
       .object({
         kind: z.literal("document.batch"),
@@ -226,13 +263,7 @@ export const script: RunModel = async (system, input, _signal, _schema, citedRep
       const quote = (claim ?? document.content.split(" — ")[0]).split(/\s+/).slice(0, 22).join(" ");
       return { documentId: ref.documentId, quote };
     });
-    return reply({
-      tool: "annotate_many",
-      arguments: {
-        annotations,
-        ...(citedReplyOffered ? { finalAnswer: answer } : {}),
-      },
-    });
+    return cite(annotations);
   }
   return reply({ answer });
 };
@@ -261,22 +292,37 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
       }
     })();
     const proof = receipts(state.roster.library);
+    const liveQuestion = job.arm === "direct";
+    const presented = liveQuestion ? job.question : neutral;
     let number = 0;
-    const measured: RunModel = async (system, input, signal, schema, citedReplyOffered) => {
+    const measured: RunModel = async (system, submitted, signal, schema, citedReplyOffered) => {
       number++;
       phase("context");
+      const shown = (() => {
+        try {
+          return liveQuestion
+            ? inspectHighlights(system, state.direct, state.roster.library)
+            : { actual: state.blank, opened: [] };
+        } catch (error) {
+          if (number === 1) driver.observe("mismatch");
+          throw error;
+        }
+      })();
+      const { actual, opened } = shown;
       const prepare = () => {
-        const prompt = materialize(system, state.direct, state.blank, job.arm, number);
+        const input = liveQuestion ? submitted : restoreQuestion(submitted, job.question);
+        const prompt = materialize(system, actual, state.blank, job.arm, number, state.direct);
         const history = messages.parse(JSON.parse(input));
         const shape = hash([prompt.shape, history[0], schema]);
         if (number === 1 && job.expectedShape && job.expectedShape !== shape)
           throw Error("Unpaired conversation prompt");
-        return { prompt, history, shape };
+        return { prompt, history, shape, input };
       };
-      const { prompt, history, shape } =
+      const { prompt, history, shape, input } =
         number === 1
-          ? observeOpening(system, state.direct, driver.observe, prepare, job.arm === "originals")
+          ? observeOpening(system, actual, driver.observe, prepare, job.arm === "originals")
           : prepare();
+      if (number === 1) proof.opening(opened);
       if (number > 1) {
         const last = history.at(-1);
         if (last?.role !== "tool" || !last.content) throw Error("Missing delivered result");
@@ -304,7 +350,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
       phase("translation");
       return result;
     };
-    const session = dialogue(job.question, measured, driver.guard);
+    const session = dialogue(presented, measured, driver.guard);
     // Keep the normal dialogue tool roster, including search and correction
     // paths. Multiple reads are allowed and count against the same budget.
     const { documents } = state.roster;
@@ -399,7 +445,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
         const { trace, chatMs } = await ask(
           h,
           { ...documents, checkResult },
-          job.question,
+          presented,
           bridge.arm,
           stop,
           (name) => {
@@ -417,13 +463,31 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
           !trace.steps.every((step, i) => step.tool === session.rounds[i]?.outcome)
         )
           throw Error("Unconfirmed final answer");
-        const { reads, accepted, unsupported, failedAnnotations } = proof.finish(trace);
+        const { reads, accepted, unsupported, failedAnnotations, annotations } =
+          proof.finish(trace);
+        if (driver.run === script) {
+          const opening = reads.filter((r) => r.step === 0);
+          if (
+            opening.length &&
+            (failedAnnotations ||
+              unsupported ||
+              accepted.length !== opening.length ||
+              !opening.every((e) =>
+                accepted.some(
+                  (a) => a.acceptedAt === 1 && a.key === e.key && a.passage === e.passage,
+                ),
+              ))
+          )
+            throw Error("Incomplete dry opening citations");
+        }
         return receipt.parse({
           answer: trace.answer,
           readings: reads,
           accepted,
           unsupported,
           failedAnnotations,
+          annotationErrors: annotationErrors(trace.steps),
+          annotations,
           chatMs,
           toolMs: Math.round(trace.steps.reduce((n, s) => n + s.ms, 0)),
           failedTools: trace.steps.filter((s) => s.errors.length).length,

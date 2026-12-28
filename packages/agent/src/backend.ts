@@ -385,7 +385,15 @@ export function startLlmRequest(
 export const dispatchContext = Symbol("dispatchContext");
 
 /** Host-only. Reading a candidate for a token count never grants a citation. */
-export type SourcePassages = () => { section: string; confirm: () => void } | undefined;
+export type SourcePassages = () =>
+  | {
+      section: string;
+      /** Replace this one matching generated block. If missing or ambiguous,
+       * withhold the passage and the delivery receipt together. */
+      replaces?: string;
+      confirm: () => void;
+    }
+  | undefined;
 
 export interface TurnInput {
   sessionId: string;
@@ -428,8 +436,8 @@ export interface TurnInput {
     /** Bounded host revalidation of the original snapshot after a wait.
      * Never call on a continuation that inherits model input. */
     refresh?: () => Promise<void>;
-    /** Check a prompt bound before a CLI handshake or network admission. */
-    guardStart?: () => () => boolean;
+    /** Guard the bound prompt, or the portion carried by a previous response. */
+    guardStart?: (scope?: "inherited") => () => boolean;
   };
   /**
    * A stable key naming the workflow this turn belongs to, so a provider that

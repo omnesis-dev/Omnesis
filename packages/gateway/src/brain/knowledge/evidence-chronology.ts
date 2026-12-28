@@ -101,6 +101,7 @@ export function selectKnowledgeChronology(provenance: Provenance, at: number, ex
         (Number.isFinite(a.date) ? a.date : Infinity) -
           (Number.isFinite(b.date) ? b.date : Infinity) || a.index - b.index,
     );
+  const blockers = new Map<string, string>();
   const timeline = [...provenance.claims]
     .sort(
       (a, b) =>
@@ -112,6 +113,17 @@ export function selectKnowledgeChronology(provenance: Provenance, at: number, ex
       const refs = ordered.filter(({ item }) => item.claimId === claim.id);
       const supports = refs.filter(({ item }) => item.relation === "supports");
       const conflicts = refs.filter(({ item }) => item.relation === "contradicts");
+      const blocker =
+        conflicts.length || claim.epistemicStatus === "disputed"
+          ? "conflict"
+          : claim.modality === "question" || claim.epistemicStatus === "unsupported"
+            ? "unresolved"
+            : claim.incomplete || !supports.length
+              ? "support_unavailable"
+              : supports.some(({ item }) => item.stale)
+                ? "stale_support"
+                : undefined;
+      if (blocker) blockers.set(claim.id, blocker);
       const reason =
         window === "invalid"
           ? "invalid_interval"
@@ -119,15 +131,7 @@ export function selectKnowledgeChronology(provenance: Provenance, at: number, ex
             ? "outside_interval"
             : explicit && window === "undated"
               ? "unknown_interval"
-              : conflicts.length || claim.epistemicStatus === "disputed"
-                ? "conflict"
-                : claim.modality === "question" || claim.epistemicStatus === "unsupported"
-                  ? "unresolved"
-                  : claim.incomplete || !supports.length
-                    ? "support_unavailable"
-                    : supports.some(({ item }) => item.stale)
-                      ? "stale_support"
-                      : undefined;
+              : blocker;
       return {
         claimId: claim.id,
         window,
@@ -137,6 +141,17 @@ export function selectKnowledgeChronology(provenance: Provenance, at: number, ex
         ...(reason ? { reason } : {}),
       };
     });
+  // A dated child can precede an undated qualifier in the timeline. Inherit
+  // evidence problems even when the qualifier itself shows a date warning.
+  // Keep each row's own pointers and its more specific reason intact.
+  for (const row of timeline) {
+    let parent = byId.get(row.claimId)?.parentId;
+    for (let depth = 1; parent && !row.reason && depth < byId.size; depth++) {
+      const blocker = blockers.get(parent);
+      if (blocker) row.reason = blocker;
+      parent = byId.get(parent)?.parentId;
+    }
+  }
   return {
     ...(explicit ? { asOf: at } : {}),
     timeline,
@@ -163,4 +178,4 @@ export function historicalKnowledgeContext(value: unknown, asOf: number) {
   };
 }
 export const chronologyGuidance =
-  "Chronology applies enclosing claim intervals too. Indices are zero-based positions in provenance.items ordered by source creation within a claim. For all, read the whole support group together. For any, check a sufficient alternative. Read conflictItems too. Missing or stale pointers need fresh source checks. Source timestamps do not date events.";
+  "Enclosing dates and evidence apply. Check parent claims for inherited conflicts. Indices are zero-based positions in provenance.items ordered by source creation within a claim. For all, read the whole support group together. For any, check a sufficient alternative. Read conflictItems too. Missing or stale pointers need fresh source checks. Source timestamps do not date events.";

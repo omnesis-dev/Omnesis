@@ -22,6 +22,8 @@ export interface OwnerOrientationRequest {
   schedule?: readonly OrientationScheduleEntry[];
   /** Skip both new horizons when background processing is disabled. */
   retainedOnly?: boolean;
+  /** An eligible owner transport can validate exact bodies on the document port. */
+  proposeExcerpts?: boolean;
 }
 
 /** Half-open calendar intervals in the caller's time zone. */
@@ -43,4 +45,20 @@ export interface OrientationCandidate {
   priority: number;
   subject?: string;
   status?: string;
+}
+
+/** A prompt candidate identifies the source version behind one displayed
+ * row. It confers no permission to read, disclose, or cite the document. */
+export interface HighlightCandidate {
+  documentId: string;
+  sourceId: string;
+  revision: string;
+  line: readonly string[];
+  scheduled: boolean;
+}
+export interface HighlightContext {
+  text: string;
+  highlights: string;
+  timing?: readonly string[];
+  candidates: HighlightCandidate[];
 }

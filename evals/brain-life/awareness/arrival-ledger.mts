@@ -24,16 +24,14 @@ import {
   usage,
 } from "./arrival-gateway.mjs";
 
-const version = "arrival-v4";
-// All six presentation orders occur twice. The same model, budget and
-// verifier apply to both selection policies and the originals-only arm.
-const orders = [
-  ["blank", "direct", "originals"],
-  ["blank", "originals", "direct"],
-  ["direct", "originals", "blank"],
-  ["direct", "blank", "originals"],
-  ["originals", "blank", "direct"],
-  ["originals", "direct", "blank"],
+const version = "arrival-v5";
+// Each arm comes first three times. Every ordered pair of consecutive
+// presentations also occurs three times across these twelve histories.
+export const orders = [
+  ["blank", "direct", "originals", "focused"],
+  ["direct", "focused", "blank", "originals"],
+  ["focused", "originals", "direct", "blank"],
+  ["originals", "blank", "focused", "direct"],
 ] as const;
 const rawHash = (buf: Buffer) => createHash("sha256").update(buf).digest("hex");
 const sources = (files: string[]) =>
@@ -50,6 +48,7 @@ const contract = () =>
       "score",
       "run",
       "candidate",
+      "opening",
     ].map((n) => "arrival-" + n + ".mts"),
     "replay.mts",
     "story.mts",
@@ -71,7 +70,7 @@ export function command(args: string[], env: NodeJS.ProcessEnv) {
     throw Error("Manual arrivals only");
   if (stage === "report" && args.length === 2) return { stage, root } as const;
   const size = (n = "2") => {
-    if (!/^(?:[1-9]|[12]\d|3[0-6])$/.test(n)) throw Error("Expected 1 to 36 exchanges");
+    if (!/^(?:[1-9]|[1-3]\d|4[0-8])$/.test(n)) throw Error("Expected 1 to 48 exchanges");
     return Number(n);
   };
   if (stage === "dry" && args.length <= 3) return { stage, root, max: size(third) } as const;
@@ -109,7 +108,7 @@ const outcome = z.discriminatedUnion("state", [
 ]);
 export type Case = {
   id: string;
-  arm: "direct" | "blank" | "originals";
+  arm: (typeof orders)[number][number];
   exposures: z.infer<typeof exposure>[];
   calls: { info: z.infer<typeof round>; usage?: z.infer<typeof usage> }[];
   result?: z.infer<typeof outcome>;
@@ -284,7 +283,10 @@ export async function manual(config: Config, drive = withModel, perform = exchan
           if (rawHash(packed) !== chosen.image) throw Error("Changed launch image");
           const prior = raw
             ? undefined
-            : rows.find((r) => r.id === entry.id && r.arm !== entry.arm && r.arm !== "originals");
+            : rows.find(
+                (r) =>
+                  r.id === entry.id && r.arm !== entry.arm && r.arm !== "originals" && !!r.calls[0],
+              );
           let phase = "start",
             blocked = false,
             admitted = false,

@@ -46,7 +46,7 @@ import { markActivity } from "./activity.js";
 import { codexPoolAuthOwner, prepareCodexPrivateState } from "./codex-private-state.js";
 import { toolInputJsonSchema } from "./zod-to-json-schema.js";
 import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
-import { serializeToolResultForModel } from "./tool-result-text.js";
+import { CODEX_TOOL_OUTPUT_TOKENS, CodexReadDeliveries } from "./codex-app-server-reads.js";
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import {
   childEventHooks,
@@ -145,6 +145,7 @@ network_access = false
 const STRICT_CODEX_CONFIG_OBJECT = {
   approval_policy: "never",
   sandbox_mode: "read-only",
+  tool_output_token_limit: CODEX_TOOL_OUTPUT_TOKENS,
   web_search: "disabled",
   features: {
     shell_tool: false,
@@ -591,6 +592,7 @@ export class CodexAppServerRuntime {
       heldForTurnId: [],
       client,
       pendingTools: new Set(),
+      reads: new CodexReadDeliveries(),
       progressItems: new Set(),
     };
 
@@ -1128,6 +1130,13 @@ export class CodexAppServerRuntime {
     );
 
     const start = Date.now();
+    const read = state.reads.begin(
+      state.toolCalls <= state.maxToolIterations && exactReadTurn(state, p)
+        ? (stringField(p, "callId") ?? undefined)
+        : undefined,
+      tool,
+    );
+    let abortSignal: AbortSignal | undefined;
     let result: ToolResult;
     if (state.toolCalls > state.maxToolIterations) {
       result = {
@@ -1145,13 +1154,14 @@ export class CodexAppServerRuntime {
       };
     } else {
       try {
-        const abortSignal = state.signal
+        abortSignal = state.signal
           ? AbortSignal.any([state.signal, AbortSignal.timeout(state.toolTimeoutMs)])
           : AbortSignal.timeout(state.toolTimeoutMs);
         result = await handle.invoke(args, {
           sessionId: state.sessionId,
           messageId: state.messageId,
           abortSignal,
+          ...read.hooks,
           timeZone: state.timeZone,
           caller: state.caller,
           // Batch tools stream one child card per operation live: push each
@@ -1171,6 +1181,19 @@ export class CodexAppServerRuntime {
       }
     }
 
+    let text: string;
+    try {
+      ({ result, text } = read.serialize(result, state.timeZone, abortSignal));
+    } catch {
+      // A malformed tool result must grant no receipt or escape to the
+      // transcript, even if its serializer throws with private contents.
+      result = {
+        kind: "error",
+        code: "tool_serialization_failed",
+        message: "Could not deliver the tool result.",
+      };
+      text = JSON.stringify(result);
+    }
     state.queue.push(
       wrapEvent("agent.tool.result", {
         sessionId: state.sessionId,
@@ -1186,7 +1209,7 @@ export class CodexAppServerRuntime {
       contentItems: [
         {
           type: "inputText",
-          text: serializeToolResultForModel(result, { timeZone: state.timeZone }),
+          text,
         },
       ],
     };
@@ -1242,6 +1265,25 @@ export class CodexAppServerRuntime {
       if (!this.acceptTurnScopedParams(state, params)) return;
       const p = asRecord(params);
       const usage = parseCodexUsage(p?.tokenUsage);
+      // The accounting view can fall back to the last request. A receipt
+      // needs a strictly advancing cumulative count for this exact turn.
+      const output = asRecord(asRecord(p?.tokenUsage)?.total)?.outputTokens;
+      if (
+        exactReadTurn(state, p) &&
+        typeof output === "number" &&
+        Number.isSafeInteger(output) &&
+        output > (state.progressUsage.outputTokens ?? 0)
+      ) {
+        try {
+          state.reads.advance(!state.pendingTools.size && !state.signal?.aborted);
+        } catch {
+          this.failActiveTurn(
+            "codex_read_delivery_failed",
+            "Could not confirm tool result delivery.",
+          );
+          return;
+        }
+      }
       if (
         (["inputTokens", "outputTokens", "cacheReadTokens"] as const).some(
           (key) => (usage[key] ?? 0) > (state.progressUsage[key] ?? 0),
@@ -1309,9 +1351,18 @@ export class CodexAppServerRuntime {
 
     if (method === "item/started" || method === "item/completed") {
       if (!this.acceptTurnScopedParams(state, params)) return;
-      const item = asRecord(asRecord(params)?.item);
+      const p = asRecord(params);
+      const item = asRecord(p?.item);
       const itemType = stringField(item, "type");
       const itemId = stringField(item, "id");
+      if (
+        method === "item/completed" &&
+        itemType === "dynamicToolCall" &&
+        item &&
+        itemId &&
+        exactReadTurn(state, p)
+      )
+        state.reads.acknowledge(itemId, item);
       if (
         itemId &&
         itemType &&
@@ -1776,6 +1827,7 @@ interface ActiveCodexTurn {
   heldForTurnId: Array<() => void> | null;
   client: CodexJsonRpcClient;
   pendingTools: Set<Promise<unknown>>;
+  reads: CodexReadDeliveries;
   progressItems: Set<string>;
   idleTimer?: ReturnType<typeof setTimeout>;
   idleCleanup?: Promise<void>;
@@ -1786,6 +1838,10 @@ type AgentEndUsage = {
   outputTokens?: number;
   cacheReadTokens?: number;
 };
+
+function exactReadTurn(state: ActiveCodexTurn, params: Record<string, unknown> | null): boolean {
+  return !!state.turnId && params?.threadId === state.threadId && params?.turnId === state.turnId;
+}
 
 type RequestId = string | number;
 

@@ -4,15 +4,15 @@
 /**
  * Opt in manually only. RUN must be a new absolute path outside Git, GUARD
  * an absolute executable. Keep DRY separate. A number limits exchanges, not
- * individual model requests. Three exchanges cover the same situation.
+ * individual model requests. Four exchanges cover the same situation.
  *
- *   node --import tsx evals/brain-life/awareness/arrival-run.mts dry "$DRY" 3
+ *   node --import tsx evals/brain-life/awareness/arrival-run.mts dry "$DRY" 4
  *   node --import tsx evals/brain-life/awareness/arrival-run.mts freeze "$RUN" "$GUARD"
- *   node --import tsx evals/brain-life/awareness/arrival-run.mts live "$RUN" "$GUARD" 36
+ *   node --import tsx evals/brain-life/awareness/arrival-run.mts live "$RUN" "$GUARD" 48
  *   node --import tsx evals/brain-life/awareness/arrival-run.mts report "$RUN"
  *
  * Only live invokes Luna. At most four model requests per owner exchange
- * (144 across three arms), each separately guarded and reserved. Stop on a
+ * (192 across four arms), each separately guarded and reserved. Stop on a
  * failed request. Reusing the run skips all started exchanges. A malformed
  * reply is still charged. The score is an atomic-answer development measure.
  * Calls to annotate_many are counted separately from retrieval and included

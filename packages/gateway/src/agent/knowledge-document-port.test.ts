@@ -1804,6 +1804,47 @@ it("applies enclosing event bounds through the interactive historical view witho
   }
 });
 
+it.each([
+  ["disputed", "conflict"],
+  ["unsupported", "unresolved"],
+])(
+  "keeps a %s condition on nested claims without blocking an independent fact",
+  (status, reason) => {
+    page(
+      "visits",
+      [
+        '<claim id="z_pass" refs="source:evidence">A pass is required. <claim id="b_entry" refs="source:evidence">Entry for pass holders. <claim id="a_time" refs="source:evidence">Doors open at noon.</claim></claim></claim>',
+        '<claim id="c_parking" refs="source:evidence">Parking is free.</claim>',
+      ].join("\n"),
+    );
+    db.prepare(
+      `UPDATE knowledge_claims SET valid_from=0,valid_until=CASE WHEN id='c_parking' THEN 10 END,
+      epistemic_status=CASE WHEN id='z_pass' THEN ? ELSE 'asserted' END WHERE node_id='visits'`,
+    ).run(status);
+    const read = (asOf: number) =>
+      readKnowledgeDocumentContext(db, "projection-visits", { asOf })!.chronology!;
+    const before = read(9);
+    expect(before.unavailable).toBeUndefined();
+    expect(before.timeline.map((row) => [row.claimId, row.reason])).toEqual([
+      ["a_time", reason],
+      ["b_entry", reason],
+      ["c_parking", undefined],
+      ["z_pass", reason],
+    ]);
+    expect(read(10).unavailable).toBe("no_uncontested_support");
+    db.exec("UPDATE knowledge_claims SET valid_from=NULL WHERE node_id='visits' AND id='z_pass'");
+    expect(read(10)).toMatchObject({
+      unavailable: "no_uncontested_support",
+      timeline: [
+        { claimId: "a_time", reason },
+        { claimId: "b_entry", reason },
+        { claimId: "c_parking", reason: "outside_interval" },
+        { claimId: "z_pass", reason: "unknown_interval" },
+      ],
+    });
+  },
+);
+
 it("marks the entire visible branch incomplete when an enclosing date fell outside the read", async () => {
   page(
     "gardens",

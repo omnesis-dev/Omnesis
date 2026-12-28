@@ -527,14 +527,22 @@ describe("HttpChatBackend", () => {
     expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
     expect(JSON.stringify(events)).not.toContain("private label");
   });
-  function citationTools(documentId: string, content: string) {
+  function citationTools(
+    documentId: string,
+    content: string,
+    sourceRevision: string | null = "r1",
+  ) {
     const citationReads = new CitationReads();
     const port = {
       async fetch() {
         return {
           ref: { documentId, sourceId: "studio", sourceType: "fixture" },
           document: { id: documentId, content },
-          readSnapshot: { documentId, version: "v1", sourceRevision: "r1" },
+          readSnapshot: {
+            documentId,
+            version: "v1",
+            ...(sourceRevision ? { sourceRevision } : {}),
+          },
         };
       },
     };
@@ -829,6 +837,52 @@ describe("HttpChatBackend", () => {
       expect(session.citationsSnapshot()).toMatchObject([{ entries: [{ quote: content }] }]);
       expect(send).toHaveBeenCalledTimes(accept ? 2 : 3);
       expect(text).toBe(accept ? "At 22:30." : "I'll recheck.");
+    },
+  );
+
+  it.each([false, true])(
+    "keeps a fetched wiki citable and waits for a normal reply (draft submitted: %s)",
+    async (draft) => {
+      const documentId = "workshop-guide";
+      const quote = "The dye is indigo.";
+      // A maintained page has its own read version and no original-source revision.
+      const { tools } = citationTools(documentId, quote, null);
+      const send = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody(toolUseSSE("read", "fetch_many", { documents: [{ documentId }] })),
+          ),
+        )
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody(
+              toolUseSSE("cite", "annotate_many", {
+                annotations: [{ documentId, quote }],
+                ...(draft ? { finalAnswer: "Unsent draft." } : {}),
+              }),
+            ),
+          ),
+        )
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["Indigo."]))));
+      globalThis.fetch = send;
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+      const events = await Array.fromAsync(
+        backend.runTurn(baseInput({ tools, caller: { kind: "operator" } })),
+      );
+      expect(send).toHaveBeenCalledTimes(3);
+      const schema = JSON.parse(send.mock.calls[0]![1].body).tools[1].function.parameters;
+      expect(schema.properties.finalAnswer.description).toContain(
+        "Omit this field for any wiki citation",
+      );
+      const last = JSON.parse(send.mock.calls[2]![1].body).messages.at(-1);
+      const result = JSON.parse(last.content);
+      expect(result.items).toMatchObject([{ kind: "annotate.recorded", documentId, quote }]);
+      if (draft) expect(result.replyStatus).toContain("follow its answerPolicy");
+      else expect(result.replyStatus).toBeUndefined();
+      expect(events.filter((e) => e.type === "agent.text.delta")).toMatchObject([
+        { payload: { delta: "Indigo." } },
+      ]);
     },
   );
 

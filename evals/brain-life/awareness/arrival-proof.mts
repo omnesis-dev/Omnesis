@@ -26,19 +26,21 @@ const annotation = z.object({
   kind: z.literal("annotate.recorded"),
   documentId: z.string(),
   quote: z.string().optional(),
+  note: z.string().optional(),
+  quoteAuthor: z.string().optional(),
 });
 const envelope = z.object({ kind: z.string(), items: z.array(z.unknown()).optional() });
 const nested = z.object({ statement: z.string() });
 const local = (s: string) => annotateLocalTimes(s, "UTC");
 export const evidence = z.strictObject({
   key: z.string(),
-  step: z.number().int().positive(),
+  step: z.number().int().nonnegative(),
   passage: z.string(),
   qualified: z.boolean(),
 });
 export type Evidence = z.infer<typeof evidence>;
 export const citation = evidence.extend({ acceptedAt: z.number().int().positive() });
-type Batch = { reads: Evidence[]; cites: Array<{ key: string; quote: string }> };
+type Batch = { reads: Evidence[]; cites: Array<{ key: string; quote: string; caption: string }> };
 
 // Never turn a search result, a preview, an ordinary paragraph, an
 // unqualified wiki, or an annotation on a later read into proof.
@@ -95,6 +97,10 @@ export function receipts(library: LibraryEntry[]) {
         cites.push({
           key: get(a.documentId).key,
           quote: model ? (a.quote ?? "") : local(a.quote ?? ""),
+          caption: [a.quoteAuthor, a.note]
+            .filter(Boolean)
+            .map((s) => (model ? s : local(s!)))
+            .join(" "),
         });
       }
     }
@@ -102,7 +108,26 @@ export function receipts(library: LibraryEntry[]) {
   }
   const owner: Batch[] = [],
     delivered: Batch[] = [];
+  const initial: Evidence[] = [];
+  let bound = false;
   return {
+    opening(ids: readonly string[]) {
+      if (
+        bound ||
+        owner.length ||
+        delivered.length ||
+        new Set(ids).size !== ids.length ||
+        ids.length > 3
+      )
+        throw Error("Late opening");
+      bound = true;
+      for (const id of ids) {
+        const { key, body, qualified } = get(id);
+        if (key === "orientation" || Object.keys(qualified).length || !body)
+          throw Error("Opening requires originals");
+        initial.push({ key, passage: local(body), step: 0, qualified: false });
+      }
+    },
     owner: (value: unknown) => owner.push(batch(value, owner.length + 1, false)),
     model: (value: unknown) => delivered.push(batch(value, delivered.length + 1, true)),
     finish(trace: Trace) {
@@ -116,7 +141,7 @@ export function receipts(library: LibraryEntry[]) {
         (missing && trace.steps.at(-1)?.tool !== "annotate_many")
       )
         throw Error("Unpaired result");
-      const reads: Evidence[] = [],
+      const reads: Evidence[] = [...initial],
         accepted: Array<z.infer<typeof citation>> = [];
       let unsupported = 0;
       for (const [i, b] of owner.entries()) {
@@ -144,7 +169,10 @@ export function receipts(library: LibraryEntry[]) {
       const failedAnnotations = trace.steps.filter(
         (s) => s.tool === "annotate_many" && (s.errors.length > 0 || !s.citations),
       ).length;
-      return { reads, accepted, unsupported, failedAnnotations };
+      const annotations = owner.flatMap((batch) =>
+        batch.cites.map((c) => [c.quote, c.caption].join(" ")),
+      );
+      return { reads, accepted, unsupported, failedAnnotations, annotations };
     },
   };
 }

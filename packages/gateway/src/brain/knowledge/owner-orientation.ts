@@ -7,6 +7,7 @@ import { renderOrientationBriefs } from "./orientation-briefs.js";
 import { taskCandidates } from "./orientation-tasks.js";
 import { calendarCandidates } from "./orientation-calendar.js";
 import { wikiCandidates } from "./orientation-wiki.js";
+import { liveOriginals } from "./related-originals.js";
 import { ownerLifeOverview } from "./orientation-root.js";
 import { ownerRouteLookup } from "./page-directory.js";
 import type { OwnerOrientationRequest } from "./orientation-types.js";
@@ -37,8 +38,26 @@ export function captureOwnerOrientation(
         ...wikiCandidates(db, window, check, canOpen),
       ];
       check();
-      const { text, briefs } = renderOrientationBriefs(candidates, window);
-      return { overview, briefs, text: overview + text };
+      const { text, briefs, proposals, timing } = renderOrientationBriefs(candidates, window);
+      const view = { overview, briefs, text: overview + text };
+      if (!proposals.length) return view;
+      check();
+      const rows = liveOriginals(
+        db,
+        proposals.map((p) => p.documentId),
+      );
+      return {
+        ...view,
+        excerpts: {
+          text: view.text,
+          highlights: text,
+          ...(timing ? { timing } : {}),
+          candidates: proposals.flatMap((p) => {
+            const row = rows.get(p.documentId);
+            return row?.revision ? [{ ...p, sourceId: row.source, revision: row.revision }] : [];
+          }),
+        },
+      };
     }),
   )();
 }

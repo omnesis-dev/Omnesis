@@ -111,7 +111,7 @@ export function history(id: string) {
       dispatch: "j23",
       statement:
         change === "j23"
-          ? "Two early key drops need runners on Thursday. The reed boat crew uses Jade Court locker 38. The mending crew uses Oyster House locker 52."
+          ? "Two early key drops on Thursday are for the reed boat and mending crews. Reed boat uses Jade Court locker 38. Mending uses Oyster House locker 52."
           : "Thursday's only early key drop is for the reed boat crew. The runner uses Jade Court locker 38.",
     },
     {

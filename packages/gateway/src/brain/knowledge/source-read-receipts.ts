@@ -473,14 +473,18 @@ export function createKnowledgeSourceReadGuard(
                   stable: stable(),
                 });
               });
-              const current = snapshot(source.id);
+              // A truncated offer can report prior progress but cannot prove
+              // a read. Keep its potentially large body out of this lookup.
+              const current = source.contentTruncated ? undefined : snapshot(source.id);
+              const currentRevision = source.contentTruncated
+                ? readKnowledgeSourceRevision(db, source.id)
+                : current?.revision;
               // The status describes this response if delivered. Other calls
               // may rely on it only after the host accepts the entire packet.
               const inline =
-                !source.contentTruncated &&
                 !!current &&
                 record(source.id, revision, source.content, generation, deliver, current, false);
-              const available = inline || (current?.revision === revision && readable(source.id));
+              const available = inline || (currentRevision === revision && readable(source.id));
               const complete =
                 inline || (available && readVersions.get(source.id)?.revision === revision);
               const partial = available ? partialReads.get(source.id) : undefined;
