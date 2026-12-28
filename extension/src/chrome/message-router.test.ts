@@ -418,10 +418,10 @@ describe("capture frame address", () => {
     });
   }
 
-  it("hands the worker the exact frame address the capture was sent from", async () => {
+  it("hands the worker the tab's address, which follows in-page navigations", async () => {
     const deps = makeDeps();
     await routeFrom(
-      { id: runtimeId, url: `${PAGE_URL}?ref=1`, tab: { id: 7, url: "https://elsewhere.example" } },
+      { id: runtimeId, url: "https://news.example.com/", tab: { id: 7, url: `${PAGE_URL}?ref=1` } },
       deps,
     );
     expect(deps.handleCapture).toHaveBeenCalledWith(CAPTURE, {
@@ -430,9 +430,9 @@ describe("capture frame address", () => {
     });
   });
 
-  it("falls back to the tab's address when the sender names no frame", async () => {
+  it("falls back to the sender's address when the tab names none", async () => {
     const deps = makeDeps();
-    await routeFrom({ id: runtimeId, tab: { id: 7, url: PAGE_URL } }, deps);
+    await routeFrom({ id: runtimeId, url: PAGE_URL, tab: { id: 7 } }, deps);
     expect(deps.handleCapture).toHaveBeenCalledWith(CAPTURE, { id: 7, frameUrl: PAGE_URL });
   });
 });

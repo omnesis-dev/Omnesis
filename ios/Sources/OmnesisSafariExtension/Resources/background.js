@@ -2728,7 +2728,7 @@
         if (sender.id !== runtimeId) return false;
         const fromPage = sender.tab?.id !== void 0 && sender.tab.incognito !== true;
         if (fromPage && isCaptureMessage(message)) {
-          const frameUrl = sender.url ?? sender.tab?.url;
+          const frameUrl = sender.tab?.url ?? sender.url;
           const tab = sender.tab?.id !== void 0 && sender.tab.incognito === false && frameUrl ? { id: sender.tab.id, frameUrl } : void 0;
           respond(
             handleCapture(message, tab).then((ack) => {
