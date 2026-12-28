@@ -79,6 +79,7 @@ extension PreviewSnapshotTests {
             ("ready", Data.signingInHere()),
             ("open", Data.signingInHere(.open)),
             ("closed", Data.signingInHere(.closed)),
+            ("sending", Data.signingInHere(.back, unsentCode: .init(code: "example-code"), isSending: true)),
             ("unsent", Data.signingInHere(.back, unsentCode: .init(code: "example-code"))),
             ("declined", Data.flow(Data.mail, .signInFailed(.declined))),
         ] {

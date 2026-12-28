@@ -1,9 +1,0 @@
-{
-  "journeys": ["sources/add"],
-  "notNeeded": {
-    "portal": "Only adds diagnostic logging when the iPhone app's ASWebAuthenticationSession does not show the sign-in page. Behaviour is unchanged, and the other clients open the page through their own platform browsers, which have no equivalent silent failure path.",
-    "android": "Only adds diagnostic logging when the iPhone app's ASWebAuthenticationSession does not show the sign-in page. Behaviour is unchanged, and the other clients open the page through their own platform browsers, which have no equivalent silent failure path.",
-    "macos": "Only adds diagnostic logging when the iPhone app's ASWebAuthenticationSession does not show the sign-in page. Behaviour is unchanged, and the other clients open the page through their own platform browsers, which have no equivalent silent failure path.",
-    "linux-windows": "Only adds diagnostic logging when the iPhone app's ASWebAuthenticationSession does not show the sign-in page. Behaviour is unchanged, and the other clients open the page through their own platform browsers, which have no equivalent silent failure path."
-  }
-}
