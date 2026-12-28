@@ -24,6 +24,7 @@ parallel rays. All assets derive from this single shape.
 - omnesis-mark-tight.svg currentColor, tight viewBox (favicons / app icons)
 - omnesis-mark-{blue,blue-dark,white,black,orange,orange-dark}.svg color-baked
 - plugins/omnesis/assets/icon.png 512×512 PNG rendered from omnesis-mark-blue.svg, the agent-plugin listing icon
+- omnesis-logo-400.png 400×400 PNG of the white mark on a rounded brand-blue tile, for MCP directory listings
 
 ## Swing
 
