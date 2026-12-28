@@ -69,7 +69,7 @@ final class DesktopAPI: @unchecked Sendable {
             session = pinned.session
         } else {
             pin = nil
-            session = URLSession(configuration: .ephemeral)
+            session = URLSession(configuration: .ephemeral.withoutResponseCache())
         }
         // A joined library can reuse the same local proxy address after a switch.
         previews = DocumentPreviewLoader(

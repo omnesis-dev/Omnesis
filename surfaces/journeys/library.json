@@ -54,6 +54,7 @@
     ],
     "macos": [
       "OmnesisDesktop/DesktopOpenInSource.swift",
+      "OmnesisDesktop/DesktopSearchDiagnostics.swift",
       "OmnesisDesktop/DesktopSearchSourcePicker.swift",
       "OmnesisDesktop/Document*.swift",
       "OmnesisDesktop/SearchView.swift"

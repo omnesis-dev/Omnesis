@@ -34,7 +34,7 @@
       "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Notes.kt",
       "/android/core-transport/src/main/kotlin/dev/omnesis/android/transport/dto/Dictation.kt"
     ],
-    "macos": ["OmnesisDesktop/DesktopNotes.swift"],
+    "macos": ["OmnesisDesktop/DesktopNotes.swift", "OmnesisDesktop/DesktopSharedItems.swift"],
     "linux-windows": ["screens/notes/"]
   },
   "journeys": {

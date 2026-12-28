@@ -171,6 +171,12 @@ final class DesktopStoreRefreshTests: XCTestCase {
         XCTAssertNil(store.api)
     }
 
+    func testALibraryIsReadWithoutTheResponseCache() throws {
+        let api = try DesktopAPI(connection: api().connection)
+        XCTAssertNil(api.session.configuration.urlCache)
+        XCTAssertEqual(api.session.configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
+    }
+
     func testRegistrationCannotReplaceTransportOrAuthority() throws {
         let before = try api().connection
         let next = try api(collectorDeviceId: "fixture").connection

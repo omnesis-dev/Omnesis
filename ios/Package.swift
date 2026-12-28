@@ -82,7 +82,6 @@ let package = Package(
                 "AppearanceTests.swift",
                 // Exercises GatewayErrorView (a SwiftUI view), UIKit-gated.
                 "GatewayErrorViewTests.swift",
-                "HostedImageStoreTests.swift",
                 // Exercises AdminCoordinator (a UIKit-gated coordinator).
                 "AdminCoordinatorReconnectTests.swift",
                 "AdminCoordinatorPendingAccessTests.swift",

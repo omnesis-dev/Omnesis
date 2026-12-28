@@ -49,15 +49,18 @@ final class DesktopStore {
                 updateInstallationId = identity
             }
             if let api, identityChanged || roleChanged || api.connection != state.connection {
-                if oldValue.canOpenLibrary, state.canOpenLibrary, installationIdentityReady,
-                   oldValue.installationId == state.installationId, !roleChanged,
-                   oldValue.connection == api.connection, let connection = state.connection,
-                   api.refresh(connection) {
+                let connection = oldValue.canOpenLibrary && state.canOpenLibrary && installationIdentityReady &&
+                    oldValue.installationId == state.installationId && !roleChanged &&
+                    oldValue.connection == api.connection ? state.connection : nil
+                if let connection, api.refresh(connection) {
                     // Registration finishes, and a joined Mac learns its library's direct addresses,
                     // after the library can open. Keep the window, drafts and outstanding writes
                     // in this same authenticated context.
                     configuredConnection = connection
                     safariCapture.follow(api)
+                } else if let connection, state.mode == "home", connection.replacesFirstCredential(of: api.connection),
+                          takeOwnCredential(connection) {
+                    // The pages open again on the new client with the source that was being set up.
                 } else {
                     configuredConnection = nil
                     self.api = nil
@@ -77,7 +80,10 @@ final class DesktopStore {
     var destination: Destination? = .ask {
         didSet {
             if destination != .settings { showCollecting = false }
-            if destination != .sources { sourceCatalog = nil }
+            if destination != .sources {
+                sourceCatalog = nil
+                startingSource = nil
+            }
         }
     }
     var settingsTab = "general" {
@@ -148,6 +154,8 @@ final class DesktopStore {
 
     private var prerequisiteMonitor: DesktopPrerequisiteMonitor?
     private var sourceDrafts: [String: DesktopSourceFlow] = [:]
+    /// The source type whose setup is open over the Sources page.
+    var startingSource: DesktopDescriptor?
     private let allowsAutomaticStartup: Bool
     private var automaticStartupTask: Task<Void, Never>?
     private var startupInstallation: String?
@@ -266,6 +274,8 @@ final class DesktopStore {
     /// Stands still while this Mac sleeps: the library had no chance to answer then.
     @ObservationIgnored var outageClock: () -> SuspendingClock.Instant = { SuspendingClock.now }
 
+    @ObservationIgnored var makeAPI: (DesktopConnection) throws -> DesktopAPI = { try DesktopAPI(connection: $0) }
+
     var api: DesktopAPI? {
         didSet {
             if oldValue !== api {
@@ -305,6 +315,8 @@ final class DesktopStore {
                     draft.invalidatePresentation()
                 }
                 sourceDrafts = [:]
+                startingSource = nil
+                sourceCatalog?.chosen = nil
                 sourceSettingsFocus = nil
                 accessFocus = nil
                 presentAccess = false
@@ -1186,7 +1198,7 @@ final class DesktopStore {
             if next.canOpenLibrary, let connection = next.connection, connection != configuredConnection {
                 configuredConnection = connection
                 do {
-                    api = try DesktopAPI(connection: connection)
+                    api = try makeAPI(connection)
                     // The prerequisite monitor already starts a read when the API changes.
                     if prerequisiteMonitor == nil { Task { await refreshPrerequisiteMetadata() } }
                 } catch { failure = error.localizedDescription
@@ -1542,12 +1554,37 @@ final class DesktopStore {
     func sourceDraft(_ descriptor: DesktopDescriptor, api: DesktopAPI) -> DesktopSourceFlow {
         if let draft = sourceDrafts[descriptor.id], draft.api === api, !draft.complete { return draft }
         let draft = DesktopSourceFlow(descriptor: descriptor, api: api)
-        let context = apiContext
-        draft.isCurrentAPI = { [weak self, weak api, weak context] in
-            api != nil && self?.api === api && context?.isCurrent == true
-        }
+        draft.isCurrentAPI = isCurrent(draft)
         sourceDrafts[descriptor.id] = draft
         return draft
+    }
+
+    /// Whether a source's setup still belongs to the open library.
+    func isCurrent(_ draft: DesktopSourceFlow) -> () -> Bool {
+        { [weak self, weak draft, weak context = apiContext] in
+            guard let self, let draft else { return false }
+            return api === draft.api && context?.isCurrent == true
+        }
+    }
+
+    /// Goes on with the same library through the credential it gave this application, keeping the
+    /// source that is being set up.
+    private func takeOwnCredential(_ connection: DesktopConnection) -> Bool {
+        guard let next = try? makeAPI(connection) else { return false }
+        let drafts = sourceDrafts, starting = startingSource, chosen = sourceCatalog?.chosen
+        sourceDrafts = [:]
+        configuredConnection = connection
+        api = next
+        for draft in drafts.values {
+            draft.follow(next)
+            draft.isCurrentAPI = isCurrent(draft)
+        }
+        sourceDrafts = drafts
+        startingSource = starting
+        sourceCatalog?.chosen = chosen
+        // The prerequisite monitor already starts a read when the API changes.
+        if prerequisiteMonitor == nil { Task { await refreshPrerequisiteMetadata() } }
+        return true
     }
 
     func refreshPrerequisiteMetadata() async {

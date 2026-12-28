@@ -38,4 +38,20 @@ final class DesktopConnectionRouteTests: XCTestCase {
         XCTAssertFalse(first.refreshesInPlace(of: try connection(capture: false)), "A capture route arriving changes how the library is reached")
         XCTAssertFalse(try connection(capture: false).refreshesInPlace(of: first))
     }
+
+    func testOnlyTheFirstCredentialIsReplacedAsTheSameLibrary() throws {
+        func home(_ token: String, device: String? = nil, url: String = "http://localhost") throws -> DesktopConnection {
+            var fields: [String: Any] = ["url": url, "token": token]
+            fields["deviceId"] = device
+            return try JSONDecoder().decode(DesktopConnection.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+        let first = try home("first-token")
+        let own = try home("own-token", device: "app")
+        XCTAssertTrue(own.replacesFirstCredential(of: first))
+        XCTAssertFalse(own.refreshesInPlace(of: first))
+        XCTAssertFalse(first.replacesFirstCredential(of: first))
+        XCTAssertFalse(try home("third-token", device: "app").replacesFirstCredential(of: own))
+        XCTAssertFalse(try home("own-token", device: "app", url: "http://localhost:18000").replacesFirstCredential(of: first))
+        XCTAssertFalse(try home("own-token", device: "").replacesFirstCredential(of: first))
+    }
 }

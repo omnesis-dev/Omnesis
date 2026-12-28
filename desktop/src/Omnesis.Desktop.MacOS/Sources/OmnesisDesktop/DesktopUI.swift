@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import AppKit
+import Omnesis
 import SwiftUI
 
 // The shared building blocks every page uses. `desktop/src/Omnesis.Desktop.MacOS/DESIGN.md` describes when to use each.
@@ -240,8 +241,8 @@ struct DesktopIdentityIcon: View {
                     Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                 }
             } else if let source = art.image, source.hasPrefix("https:"), let url = URL(string: source) {
-                AsyncImage(url: url) { phase in
-                    if let image = phase.image { image.resizable().aspectRatio(contentMode: .fit) } else { fallback }
+                HostedImage(url: url) { image in
+                    if let image { image.resizable().aspectRatio(contentMode: .fit) } else { fallback }
                 }
             } else {
                 fallback

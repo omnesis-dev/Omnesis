@@ -36,10 +36,8 @@ struct SourceSetupView: View {
         }
         .disabled(store.api !== flow.api)
         .onAppear {
-            let context = store.apiContext
-            flow.isCurrentAPI = { [weak owner = store, weak api = flow.api, weak context] in
-                api != nil && owner?.api === api && context?.isCurrent == true
-            }
+            flow.pages += 1
+            flow.isCurrentAPI = store.isCurrent(flow)
         }
         .onChange(of: store.api.map(ObjectIdentifier.init)) {
             if store.api !== flow.api { flow.invalidatePresentation()
@@ -65,7 +63,10 @@ struct SourceSetupView: View {
             return .handled
         })
         .onChange(of: flow.complete) { if flow.complete { Task { await store.refresh(reportFailure: false) } } }
-        .onDisappear { Task { await flow.leave() } }
+        .onDisappear {
+            flow.pages -= 1
+            Task { if flow.pages == 0 { await flow.leave() } }
+        }
     }
 
     private var setup: some View {

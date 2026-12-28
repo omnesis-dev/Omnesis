@@ -41,6 +41,22 @@ public struct DesktopConnection: Codable, Equatable, Sendable {
         )
     }
 
+    /// Whether this is the library of `previous` after it gave the application a credential of its own.
+    /// A new library first opens with the credential it was made with, which names no device, and
+    /// replaces it soon after setup.
+    public func replacesFirstCredential(of previous: DesktopConnection) -> Bool {
+        guard previous.deviceId == nil, deviceId?.isEmpty != true, collectorDeviceId?.isEmpty != true,
+              token != previous.token else { return false }
+        return self == DesktopConnection(
+            url: previous.url,
+            token: token,
+            deviceId: deviceId,
+            collectorDeviceId: previous.collectorDeviceId ?? collectorDeviceId,
+            certificatePEM: previous.certificatePEM,
+            capture: previous.capture
+        )
+    }
+
     public struct CaptureRoute: Codable, Equatable, Sendable {
         public let url: URL
         public let fingerprint: String

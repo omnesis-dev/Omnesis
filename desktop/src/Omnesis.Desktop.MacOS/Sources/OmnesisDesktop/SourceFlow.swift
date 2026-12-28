@@ -13,7 +13,9 @@ final class DesktopSourceFlow {
     private(set) var descriptorDeviceId: String?
     private(set) var needsDescriptorReview = false
     var isCurrentAPI: (() -> Bool)?
-    let api: DesktopAPI
+    /// The pages showing this setup. Another one can take over before the first is gone.
+    @ObservationIgnored var pages = 0
+    private(set) var api: DesktopAPI
     var deviceId: String {
         didSet {
             if oldValue != deviceId {
@@ -195,6 +197,17 @@ final class DesktopSourceFlow {
         do { try await bindSelectedDescriptor(current) }
         catch is CancellationError {} catch {
             if current == generation { self.error = DesktopSourceText.plain(error, fallback: Self.fallback) }
+        }
+    }
+
+    /// Goes on with what was entered, and a sign-in under way, through the same library's new credential.
+    func follow(_ next: DesktopAPI) {
+        api = next
+        guard let target = access.target else { return }
+        access.configure(target, api: next)
+        Task { [weak self] in
+            guard let self, api === next else { return }
+            await access.check(api: next)
         }
     }
 
