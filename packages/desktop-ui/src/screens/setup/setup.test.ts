@@ -637,6 +637,26 @@ describe("setup", () => {
     expect(ui.get("pairing-repair-sign-in")).toBeDefined();
   });
 
+  it.each([
+    ["has to reconnect", { phase: "error", mode: "joined", pairingRepairRequired: true }],
+    ["waits for its library", { phase: "waiting", mode: "joined", homeName: "Studio" }],
+  ] as const)("lets a computer that %s use another library instead", async (_, state) => {
+    const { ui, lifecycle } = await open(state);
+    lifecycle.answers.set("removePreview", () => ({
+      available: true,
+      mode: "erase-data",
+      confirmationId: "b".repeat(64),
+      dataKept: false,
+      keyKept: false,
+    }));
+    await ui.act("account-other-library");
+    const question = ui.get("settings-reset-confirm").props;
+    expect(question.title).toBe("Use a different library?");
+    expect(question.message).toContain("Your library on the other computer");
+    await ui.act("settings-reset-confirm", "choose", "cancel");
+    expect(ui.get("account-other-library").props.disabled).toBeFalsy();
+  });
+
   it("asks for no new sign-in when a library elsewhere only could not be reached", async () => {
     const { app, ui } = await open({ phase: "waiting", mode: "joined", homeName: "Studio" });
     app.session.fail(new LifecycleError("X", "Your library could not be reached."));

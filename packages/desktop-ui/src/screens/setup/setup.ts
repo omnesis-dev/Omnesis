@@ -171,6 +171,20 @@ class SetupScreen extends Screen {
     );
   }
 
+  /** The ways on for an owner who no longer wants the library this computer is set up with. */
+  #otherLibrary(title: string): UiNode {
+    return this.#buttons([
+      ui.button({
+        name: "account-other-library",
+        title,
+        style: "link",
+        disabled: this.#app.session.busy,
+        onActivate: () => void this.#useAnother(),
+      }),
+      this.#settings(),
+    ]);
+  }
+
   #buttons(children: Children): UiNode {
     return ui.stack({ direction: "horizontal", gap: "normal", wrap: true }, children);
   }
@@ -295,7 +309,7 @@ class SetupScreen extends Screen {
           buttons: this.#primary("pairing-repair-sign-in", "Sign In Again", () =>
             session.command("connect", { intent: "existing" }),
           ),
-          leave: this.#settings(),
+          leave: this.#otherLibrary("Use a Different Library…"),
         };
       case "failure":
         return {
@@ -761,21 +775,7 @@ class SetupScreen extends Screen {
             style: "link",
             onActivate: () => this.#app.postponeRestore(),
           })
-        : this.#buttons([
-            ui.button({
-              name: "account-other-library",
-              title: "Use a Library on Another Computer…",
-              style: "link",
-              disabled: session.busy,
-              onActivate: () => void this.#useAnother(),
-            }),
-            ui.button({
-              name: "setup-settings",
-              title: "Settings…",
-              style: "link",
-              onActivate: () => this.#app.show("settings"),
-            }),
-          ]),
+        : this.#otherLibrary("Use a Library on Another Computer…"),
     };
   }
 
@@ -992,7 +992,7 @@ class SetupScreen extends Screen {
           style: "link",
           onActivate: () => void session.command("status"),
         }),
-      leave: state.mode !== undefined && this.#settings(),
+      leave: state.mode !== undefined && this.#otherLibrary("Use a Different Library…"),
     };
   }
 
@@ -1124,7 +1124,7 @@ class SetupScreen extends Screen {
     });
   }
 
-  /** Gives up the library that was started here, for one that another computer keeps. */
+  /** Gives up the library this computer is set up with, for another one. */
   async #useAnother(): Promise<void> {
     try {
       const refusal = await resetOmnesis(this.#app, "switch");

@@ -252,7 +252,7 @@ test("stable leaf-key pin survives same-key certificate renewal while exact lega
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 2 * 86400_000 });
     await expect(
       connectOrigin(origin, original, undefined, false, exact, "127.0.0.1", undefined, pin),
-    ).rejects.toThrow("validity");
+    ).rejects.toMatchObject({ code: "CERT_HAS_EXPIRED" });
     expect(requests).toBe(1);
   } finally {
     vi.useRealTimers();
