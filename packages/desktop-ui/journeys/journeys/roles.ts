@@ -349,6 +349,68 @@ export const rolesJourneys: readonly AccountJourney[] = [
     },
   },
   {
+    id: "answers-fail",
+    title:
+      "Ask while the AI service refuses, then breaks off, and get the answer once it works again",
+    areas: ["ask"],
+    starts: "account",
+    async run(stage, elsewhere) {
+      await join(stage, elsewhere, "use");
+      await stage.click("sidebar-place-ask");
+      await elsewhere.assistant("refuses its key");
+      await stage.fill("chat-input", "When is the regatta?");
+      await stage.press("Return");
+      await stage.see("chat-failure-remedy", WORK_MS);
+      await stage.picture("refused");
+      await elsewhere.assistant("breaks off");
+      await stage.click("chat-ask-again");
+      await stage.gone("chat-failure-remedy", WORK_MS);
+      await stage.see("chat-ask-again", WORK_MS);
+      await stage.picture("broken-off");
+      await elsewhere.assistant("answers");
+      await stage.click("chat-ask-again");
+      await stage.read(new RegExp(answer, "u"), WORK_MS);
+      await stage.gone("chat-ask-again");
+      await stage.picture("answered");
+    },
+  },
+  {
+    id: "removed-elsewhere",
+    title: "Be removed from the library on another device, reconnect, then choose another library",
+    areas: ["devices", "connection", "checklist", "lifecycle"],
+    starts: "account",
+    async run(stage, elsewhere) {
+      await join(stage, elsewhere, "collect");
+      await openCollecting(stage);
+      await stage.see("collecting-stop", WORK_MS);
+      await elsewhere.remove("collection");
+      await stage.click("sidebar-place-setup");
+      await stage.see("setup-reconnect", WORK_MS);
+      await stage.picture("collection-removed");
+      await stage.click("setup-reconnect");
+      await stage.click("collecting-reconnect");
+      await elsewhere.signIn();
+      await compare(stage, elsewhere);
+      await stage.see("collecting-on", WORK_MS);
+      await addNotes(stage, elsewhere);
+      await find(stage, note);
+
+      await elsewhere.remove("access");
+      await stage.see("pairing-repair-sign-in", WORK_MS);
+      await stage.picture("access-removed");
+      // Its owner may be done with that library instead.
+      await stage.click("account-other-library");
+      await stage.read(/Your library on the other computer/u);
+      await stage.picture("other-library");
+      await stage.click("settings-reset-confirm", { part: "confirm" });
+      await stage.see("reset-setup", WORK_MS);
+      await stage.click("reset-setup");
+      await stage.see("setup-welcome", WORK_MS);
+      if (!(await elsewhere.holds(note.word)))
+        throw new Error("The library on the other computer lost what this one collected.");
+    },
+  },
+  {
     id: "passkey-change",
     title: "Open the account, then let a phone in, which the library allows only with the passkey",
     areas: ["connection/passkey", "away/account", "devices"],
