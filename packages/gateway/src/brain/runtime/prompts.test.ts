@@ -1703,6 +1703,11 @@ describe("Brain run prompts", () => {
     const prompt = buildCognitionRunPrompt(actualRun, deps());
     expect(prompt).toContain("even when the source adds no new request, wiki or observation");
     expect(prompt).toContain("bounded open_loop_search for the same outcome");
+    if (actualRun.kind === "synthesis") {
+      expect(prompt).toContain("pendingDiscovery");
+      expect(prompt).toContain("A page proposal is not publication");
+      expect(prompt).toContain("one focused lookup");
+    }
     expect(prompt).toContain("preserving independently outstanding scope");
     expect(prompt).toContain(
       "A reply or partial delivery does not establish completion of the entire outcome",

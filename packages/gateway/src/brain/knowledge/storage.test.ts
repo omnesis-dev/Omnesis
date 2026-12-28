@@ -908,7 +908,7 @@ describe("dependency version refusals", () => {
     );
     expect(earlier).toMatchObject({
       code: "claim_invalid",
-      message: "Claim relation names a missing reference",
+      message: expect.stringContaining("this claim’s own refs"),
     });
   });
 });

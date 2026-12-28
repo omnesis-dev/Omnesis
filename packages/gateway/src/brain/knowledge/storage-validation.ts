@@ -443,7 +443,7 @@ export function validateKnowledgeDependencies(
       if (Object.keys(state?.relations ?? {}).some((ref) => !claim.refs.some((r) => r.raw === ref)))
         throw new KnowledgeStorageError(
           "claim_invalid",
-          "Claim relation names a missing reference",
+          "Claim relation names a missing reference. Only use this claim’s own refs in its relations. A nested claim has separate refs. Use sibling claims for independent facts.",
         );
       for (const ref of claim.refs) {
         const target = resolveKnowledgeReference(db, ref);

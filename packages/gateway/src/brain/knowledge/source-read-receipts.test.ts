@@ -173,7 +173,7 @@ it("accepts the sources of a saved wiki edit even though the tool omits its mark
   const result = await edit("A complete source body.");
   expect(result, JSON.stringify(result)).toMatchObject({
     kind: "structured",
-    data: { node: { revision: 2 } },
+    data: { node: { revision: 2 }, pendingDiscovery: [{ id: "source:doc" }] },
   });
   expect(result).not.toHaveProperty("data.node.markdown");
   expect(await complete()).toMatchObject({ kind: "structured" });
@@ -248,7 +248,10 @@ it("reports an accepted action only for its source and keeps a joint decision se
   });
   settled.mockResolvedValue(terminal);
   await invoke("knowledge_next_frontier");
-  await invoke("knowledge_propose_page");
+  expect(await invoke("knowledge_propose_page")).toMatchObject({
+    data: { pendingDiscovery: [{ id: "source:doc", jointDecisionPending: true }] },
+  });
+  expect(settled).not.toHaveBeenCalled();
   expect(await invoke("knowledge_discovery_complete", { ...completion, review: "use" })).toEqual({
     ...terminal,
     data: {
@@ -377,6 +380,98 @@ it("does not accept an unrelated action or transfer a prior generation to an edi
     code: "source_use_required",
   });
 });
+it.each(["excluded", "revised", "erased", "replaced", "settled"] as const)(
+  "keeps a committed write but withholds advice if the source was %s during the call",
+  async (change) => {
+    db.exec(`
+      ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'files:archive';
+      CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL);
+      INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)`);
+    const excluded: string[] = [];
+    const proposal = Promise.withResolvers<ToolResult>();
+    const { invoke, settled } = fixture({ truncated: false, excluded, proposal: proposal.promise });
+    settled.mockResolvedValue(terminal);
+    await invoke("knowledge_next_frontier");
+    const pending = invoke("knowledge_propose_page");
+    if (change === "excluded") excluded.push("files");
+    if (change === "revised") db.exec("UPDATE documents SET content_hash='v2'");
+    if (change === "erased")
+      db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+    if (change === "replaced") await invoke("knowledge_next_frontier");
+    if (change === "settled") await invoke("knowledge_discovery_complete", completion);
+    const accepted = {
+      kind: "structured",
+      resultType: "knowledge_propose_page",
+      data: { status: "proposed" },
+    } as const;
+    proposal.resolve(accepted);
+    expect(await pending).toEqual(accepted);
+  },
+);
+
+it("does not turn a declined proposal into a recorded action or a discovery reminder", async () => {
+  const refusal = {
+    kind: "structured",
+    resultType: "record.not_saved",
+    data: { reason: "declined" },
+  } as const;
+  const { invoke } = fixture({ truncated: false, proposal: refusal });
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_propose_page")).toEqual(refusal);
+  expect(
+    await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+  ).toMatchObject({ code: "source_use_required" });
+});
+
+it("includes the unresolved source once even when a loop result has no top-level document list", async () => {
+  const { invoke, settled } = fixture({
+    truncated: false,
+    extraTools: [
+      {
+        name: "open_loop_create",
+        schema: z.unknown(),
+        description: "test",
+        mutates: true,
+        async invoke(_, ctx) {
+          recordSourceUse(ctx)?.(["doc", "doc", "other"]);
+          return {
+            kind: "structured",
+            resultType: "open_loop.created",
+            data: { loop: { id: "one" } },
+          };
+        },
+      },
+    ],
+  });
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("open_loop_create")).toMatchObject({
+    data: { loop: { id: "one" }, pendingDiscovery: [{ id: "source:doc" }] },
+  });
+  expect(settled).not.toHaveBeenCalled();
+});
+
+it("preserves the actual action and its receipt when the pending list would not fit", async () => {
+  const proposal = {
+    kind: "structured",
+    resultType: "knowledge_propose_page",
+    data: { status: "proposed" },
+  } as const;
+  const { invoke, settled } = fixture({ truncated: false, proposal });
+  settled.mockResolvedValue(terminal);
+  await invoke("knowledge_next_frontier");
+  const limit = JSON.stringify(proposal.data).length;
+  expect(
+    await invoke(
+      "knowledge_propose_page",
+      {},
+      { structuredReadDelivery: { maxCharacters: limit, stage: vi.fn() } },
+    ),
+  ).toEqual(proposal);
+  expect(
+    await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+  ).toMatchObject({ data: { recordedAction: true, settled: true } });
+});
+
 it("does not backdate a concurrent first read to an in-flight proposal", async () => {
   const proposal = Promise.withResolvers<ToolResult>();
   const { invoke, settled } = fixture({ truncated: false, proposal: proposal.promise });

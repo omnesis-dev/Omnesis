@@ -47,3 +47,80 @@ export function missingSourceAction(): ToolResult {
       "This review says to use the source, but no recorded action in this run names it. Check what changes for the owner. Save a grounded outcome or propose a durable page first when warranted, or name existing records needing review in targets. Otherwise choose unchanged for redundant evidence, wait for missing context or unrelated for noise. Do not create an artifact just to settle the source.",
   };
 }
+
+export interface SourceReadProof {
+  revision: string;
+  explicit: boolean;
+  sequence: number;
+  used: boolean;
+}
+export interface SourceOffer {
+  fingerprint: string;
+  revision: string;
+  joint: boolean;
+  generation: number;
+  sequence: number;
+  stable: boolean;
+  settled?: true;
+}
+
+export function sourceActionReceipt(
+  result: ToolResult,
+  accepted: ReadonlyMap<string, SourceReadProof>,
+  {
+    generation,
+    before,
+    offered,
+    readVersions,
+    refreshPrivacy,
+    currentRead,
+    limit,
+  }: {
+    generation: number;
+    before: number;
+    offered: ReadonlyMap<string, SourceOffer>;
+    readVersions: ReadonlyMap<string, SourceReadProof>;
+    refreshPrivacy: () => number;
+    currentRead: (id: string) => string | undefined;
+    limit?: number;
+  },
+): ToolResult {
+  if (result.kind !== "structured" || !accepted.size || result.resultType === "record.not_saved")
+    return result;
+  // The write has already returned. Optional reminders must never
+  // convert a committed write into a failure, grant a read or settle
+  // coverage. Check only a small subset of the actual accepted ids.
+  try {
+    if (refreshPrivacy() !== generation) return result;
+    for (const read of accepted.values()) read.used = true;
+    if (!result.data || typeof result.data !== "object" || Array.isArray(result.data))
+      return result;
+    const pendingDiscovery: Array<{ id: string; jointDecisionPending?: true }> = [];
+    let checked = 0;
+    for (const [doc, read] of accepted) {
+      if (checked++ === 6) break;
+      const id = "source:" + doc;
+      const item = offered.get(id);
+      if (
+        !item ||
+        item.sequence > before ||
+        item.generation !== generation ||
+        item.settled ||
+        id.length > 256 ||
+        readVersions.get(doc) !== read ||
+        item.revision !== read.revision ||
+        currentRead(doc) !== read.revision
+      )
+        continue;
+      pendingDiscovery.push(item.joint ? { id, jointDecisionPending: true } : { id });
+    }
+    if (pendingDiscovery.length && refreshPrivacy() === generation) {
+      const data = { ...result.data, pendingDiscovery };
+      if (limit === undefined || JSON.stringify(data).length <= limit) return { ...result, data };
+    }
+  } catch {
+    // A closing reader or a changed permissions fence can make the
+    // optional check unavailable. Preserve the actual tool receipt.
+  }
+  return result;
+}

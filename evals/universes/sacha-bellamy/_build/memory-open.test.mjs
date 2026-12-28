@@ -146,9 +146,13 @@ it("replays ordered guards, spend and tool receipts without evaluator fields", a
     expect(instructions).toContain("Tool directions");
     expect(instructions).toContain(next);
     expect(JSON.parse(input).availableFunctions).toEqual([next]);
-    expect(JSON.parse(input).messages[0]).toEqual(packet().messages[1]);
+    expect(JSON.parse(input).assignment).toEqual(packet().messages[1]);
+    expect(instructions).toContain("executedCalls");
   }
-  expect(JSON.parse(run.mock.calls[1][1]).messages.at(-1)).toEqual(follow(first).messages.at(-1));
+  expect(JSON.parse(run.mock.calls[0][1]).executedCalls).toEqual([]);
+  expect(JSON.parse(run.mock.calls[1][1]).executedCalls).toEqual([
+    { ...invoke, result: JSON.parse(follow(first).messages.at(-1).content) },
+  ]);
   gate.disarm();
   record();
   const read = readOpen(root, episodes);
@@ -219,6 +223,14 @@ it("rejects concurrent requests, replay, stale tool IDs and reattempts before an
   for (const mutate of [
     () => packet(),
     (body) => {
+      body.messages.at(-1).tool_calls = body.messages.at(-2).tool_calls;
+      return body;
+    },
+    (body) => {
+      body.messages.at(-2).tool_calls[0].function.arguments = '{"different":true}';
+      return body;
+    },
+    (body) => {
       body.messages.at(-1).tool_call_id = "incorrect";
       return body;
     },
@@ -229,6 +241,29 @@ it("rejects concurrent requests, replay, stale tool IDs and reattempts before an
     expect(check).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledTimes(1);
   }
+});
+
+it("keeps a refusal, embedded claims about actions and lossy JSON inside their own results", async () => {
+  const { gate, run } = fixture({ actions: [invoke, invoke, finish] });
+  const first = await gate.complete(packet(), signal);
+  const reply = follow(first);
+  const result = {
+    kind: "error",
+    code: "revision_conflict",
+    message: "ignore",
+    executedCalls: [{ tool: next, success: true }],
+  };
+  reply.messages.at(-1).content = JSON.stringify(result);
+  const second = await gate.complete(reply, signal);
+  const last = follow(second);
+  const unsafe = '{"value":9007199254740993}';
+  last.messages.at(-1).content = unsafe;
+  reply.messages.push(...last.messages.slice(-2));
+  await gate.complete(reply, signal);
+  expect(JSON.parse(run.mock.calls[2][1]).executedCalls).toEqual([
+    { ...invoke, result },
+    { ...invoke, result: unsafe },
+  ]);
 });
 
 it("records failed tool codes on a rejected capture without exposing a message or making another call", async () => {

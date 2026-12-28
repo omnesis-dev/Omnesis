@@ -1226,6 +1226,52 @@ it("batch reference reads preserve singular compatibility and reject mixed or ov
   expect(read).not.toHaveBeenCalled();
 });
 
+it("repairs a mixed-source root with direct claim relations and each reference's own receipt", async () => {
+  db.exec("INSERT INTO documents VALUES ('materials','Bring greyboard.','v2')");
+  const tools = buildKnowledgeTools(service, { runId: "run" });
+  const read = tools.find((t) => t.name === "knowledge_reference")!;
+  const save = tools.find((t) => t.name === "knowledge_save")!;
+  expect(
+    await read.invoke({ refs: ["source:evidence", "source:materials"] }, context),
+  ).toMatchObject({
+    data: {
+      items: [
+        { ok: true, value: { revision: "v1" } },
+        { ok: true, value: { revision: "v2" } },
+      ],
+    },
+  });
+  const child = '<claim id="supplies" refs="source:materials">Bring greyboard.</claim>';
+  const base = { id: "root-workshop", kind: "root", title: "Workshop", expectedRevision: 0 };
+  const parent = {
+    id: "schedule",
+    relations: { "source:evidence": "supports", "source:materials": "supports" },
+  };
+  const nested = {
+    ...base,
+    markdown: '<claim id="schedule" refs="source:evidence">Workshop Friday. ' + child + "</claim>",
+    claims: [parent],
+  };
+  expect(await save.invoke({ node: nested }, context)).toMatchObject({
+    kind: "error",
+    code: "claim_invalid",
+    message: expect.stringContaining("sibling claims"),
+  });
+  const split = {
+    ...base,
+    markdown: '<claim id="schedule" refs="source:evidence">Workshop Friday.</claim> ' + child,
+  };
+  const inputVersions = { "source:evidence": "v1", "source:materials": "v1" };
+  expect(await save.invoke({ node: { ...split, inputVersions } }, context)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+    message: expect.stringContaining("source:materials"),
+  });
+  expect(getKnowledgeNode(db, base.id)).toBeNull();
+  expect(await save.invoke({ node: split }, context)).toMatchObject({ kind: "structured" });
+  expect(getKnowledgeNode(db, base.id)?.revision).toBe(1);
+});
+
 it("uses only the exact registered quote receipt and preserves explicit stale overrides", async () => {
   const tools = buildKnowledgeTools(service, { runId: "run" });
   const register = tools.find((tool) => tool.name === "knowledge_evidence")!;

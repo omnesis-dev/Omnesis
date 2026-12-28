@@ -782,6 +782,15 @@ checks still apply. Other choices and older clients omitting the field
 keep their usual behavior. No label grants write authority, removes an
 existing target or creates a future reminder.
 
+A successful write may include `pendingDiscovery`, a short list of source
+reviews that still need a decision. The gateway checks up to six originals
+from the accepted action against their read versions, delivered offers and
+current access. Replaced offers and settled sources drop out of this list.
+The agent still needs to finish any other work on each source and settle it
+explicitly. A proposal can trigger this reminder before a page exists.
+A joint organization decision stays separate. The next frontier remains
+the authority on outstanding work.
+
 A page can change between selecting an earlier reply for review and
 publishing that selection. Even saving identical wording advances the page
 revision. The writer leaves a stale selection pending so the next reader

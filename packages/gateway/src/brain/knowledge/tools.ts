@@ -143,7 +143,7 @@ const claimState = z.strictObject(
       .record(z.string(), z.enum(["supports", "contradicts", "context", "depends_on"]))
       .optional()
       .describe(
-        "Omit to preserve relations for retained refs, including context-only converted owner refs; new refs default to supports. After reading the evidence, explicitly map each entailing ref to supports for verifier checking and keep merely related refs as context. An explicit map replaces the previous map; {} resets every ref to supports, so do not use it to promote unreviewed context. Claim markup alone is not verification.",
+        "Only map refs directly on this claim tag. Nested refs belong to their child claim. Use sibling claims for independent facts. Omit to preserve retained relations, including context-only converted owner refs. New refs default to supports. After reading the evidence, explicitly map each entailing ref to supports for verifier checking and keep merely related refs as context. An explicit map replaces the previous map; {} resets every ref to supports, so do not use it to promote unreviewed context. Claim markup alone is not verification.",
       ),
     validFrom: epochMs
       .optional()
@@ -211,7 +211,7 @@ const knowledgeSaveArgs = z
       inputVersions: versions
         .optional()
         .describe(
-          "Prefer omission. This run remembers exact knowledge_reference reads and a complete knowledge_fetch's own node and claim revisions, never its cited sources. An editing read also preserves unchanged claim trees with unchanged meaning. New or edited uses need their own reads or exact overrides. Key overrides by the actual refs in markdown. Source revisions are opaque strings, all others JSON numbers without quotes. Wrong overrides fail even after a read.",
+          "Prefer omission. Batch the actual new refs in knowledge_reference({refs:[...]}). Each has its own revision. A fetch_many read gives no dependency receipt. This run remembers exact knowledge_reference reads and a complete knowledge_fetch's own node and claim revisions, never its cited sources. An editing read also preserves unchanged claim trees with unchanged meaning. New or edited uses need their own reads or exact overrides. Key overrides by the actual refs in markdown. Source revisions are opaque strings, all others JSON numbers without quotes. Wrong overrides fail even after a read.",
         ),
     }),
     candidateId: id

@@ -4,7 +4,14 @@
 import { z } from "zod";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { knowledgeSourceRevisionSql, readKnowledgeSourceRevision } from "./source-revision.js";
-import { missingSourceAction, needsRecordedAction, trackSourceUse } from "./source-use.js";
+import {
+  missingSourceAction,
+  needsRecordedAction,
+  trackSourceUse,
+  sourceActionReceipt,
+  type SourceReadProof,
+  type SourceOffer,
+} from "./source-use.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { knowledgeHash } from "./storage-validation.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
@@ -99,8 +106,7 @@ export function createKnowledgeSourceReadGuard(
   db: Database.Database,
   options: ReadOptions = {},
 ): SourceReadGuard {
-  type Read = { revision: string; explicit: boolean; sequence: number; used: boolean };
-  const readVersions = new Map<string, Read>();
+  const readVersions = new Map<string, SourceReadProof>();
   let sequence = 0;
   const acceptRead = (id: string, revision: string, explicit: boolean) => {
     const prior = readVersions.get(id);
@@ -145,17 +151,7 @@ export function createKnowledgeSourceReadGuard(
   });
   // Once different inputs have been offered for a source, its id alone
   // no longer identifies what the agent reviewed.
-  const offered = new Map<
-    string,
-    {
-      fingerprint: string;
-      revision: string;
-      joint: boolean;
-      generation: number;
-      stable: boolean;
-      settled?: true;
-    }
-  >();
+  const offered = new Map<string, SourceOffer>();
   const snapshot = (id: string) =>
     db
       .prepare<[string], { content: string; revision: string }>(
@@ -275,21 +271,25 @@ export function createKnowledgeSourceReadGuard(
           // qualify it. Bind the advice to this attempt and source revision.
           const before = sequence;
           if (!before) return tool.invoke(args, context);
-          const accepted = new Set<Read>();
+          const accepted = new Map<string, SourceReadProof>();
           const result = await tool.invoke(
             args,
             trackSourceUse(context, (ids) => {
               for (const id of ids) {
                 const read = readVersions.get(id);
-                if (read && read.sequence <= before) accepted.add(read);
+                if (read && read.sequence <= before) accepted.set(id, read);
               }
             }),
           );
-          if (result.kind === "structured" && accepted.size && refreshPrivacy() === generation) {
-            // A replaced or evicted receipt is unreachable from a later offer.
-            for (const read of accepted) read.used = true;
-          }
-          return result;
+          return sourceActionReceipt(result, accepted, {
+            generation,
+            before,
+            offered,
+            readVersions,
+            refreshPrivacy,
+            currentRead,
+            limit: context.structuredReadDelivery?.maxCharacters,
+          });
         }
         if (tool.name === "observation_note") {
           const parsed = observationSources.safeParse(args);
@@ -466,6 +466,7 @@ export function createKnowledgeSourceReadGuard(
               deliver(() => {
                 if (privacyGeneration !== generation) return;
                 offered.set(id, {
+                  sequence: ++sequence,
                   fingerprint: inputFingerprint,
                   revision,
                   joint: jointSource,
