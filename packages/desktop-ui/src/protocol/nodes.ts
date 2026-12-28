@@ -246,7 +246,11 @@ export const nodes = {
   }),
   card: node({
     doc: "A surface that sets its content apart.",
-    props: { tone: optional(textTone), padded: optional(boolean) },
+    props: {
+      tone: optional(textTone),
+      padded: optional(boolean),
+      selected: optional(boolean, "The one of its kind the owner came for."),
+    },
     events: { activate: null },
     slots: ["children"],
   }),

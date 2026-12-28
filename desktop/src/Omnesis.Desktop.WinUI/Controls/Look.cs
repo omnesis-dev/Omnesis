@@ -58,7 +58,7 @@ internal static class Look
     public static string SurfaceOf(TextTone? tone) => (tone ?? TextTone.Normal) switch
     {
         TextTone.Normal => "CardBackgroundFillColorDefaultBrush",
-        TextTone.Secondary or TextTone.Tertiary => "SystemFillColorNeutralBackgroundBrush",
+        TextTone.Secondary or TextTone.Tertiary => "CardBackgroundFillColorSecondaryBrush",
         TextTone.Accent => "SystemFillColorAttentionBackgroundBrush",
         TextTone.Success => "SystemFillColorSuccessBackgroundBrush",
         TextTone.Warning => "SystemFillColorCautionBackgroundBrush",

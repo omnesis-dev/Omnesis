@@ -135,6 +135,6 @@ internal sealed class BadgeLabel
         Element.Show(text is not null);
         label.Text = text ?? "";
         label.Wear("CaptionTextBlockStyle", ("Foreground", Look.WordsOf(tone ?? TextTone.Normal)));
-        Element.Wear(null, ("Background", tone is null or TextTone.Normal ? "SystemFillColorNeutralBackgroundBrush" : Look.SurfaceOf(tone)), ("BorderBrush", "CardStrokeColorDefaultBrush"));
+        Element.Wear(null, ("Background", tone is null or TextTone.Normal or TextTone.Secondary or TextTone.Tertiary ? "SystemFillColorNeutralBackgroundBrush" : Look.SurfaceOf(tone)), ("BorderBrush", "CardStrokeColorDefaultBrush"));
     }
 }

@@ -346,6 +346,8 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
 internal sealed class SearchFieldView : WinView<SearchFieldProps>
 {
     private const double CompactWidth = 420;
+    /// <summary>Its one column ends at the width of a short field, which then stands where the line begins.</summary>
+    private readonly Grid place = new() { ColumnDefinitions = { new ColumnDefinition() } };
     private readonly StackingPanel panel = new() { Horizontal = true, Gap = 8 };
     private readonly AutoSuggestBox box = new() { QueryIcon = Symbols.NewIcon(SymbolName.Search, 12), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly BusyMark busy = new();
@@ -359,6 +361,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         panel.Children.Add(box);
         panel.Children.Add(busy.Element);
         panel.Children.Add(trailing.Panel);
+        place.Children.Add(panel);
         box.TextChanged += OnTextChanged;
         // The field reports a change a little later than it happens, which can be after its page has closed.
         AtEnd(() => box.TextChanged -= OnTextChanged);
@@ -387,7 +390,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         }
     }
 
-    public override FrameworkElement Element => panel;
+    public override FrameworkElement Element => place;
 
     public override bool Grows => true;
 
@@ -397,7 +400,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         box.PlaceholderText = props.Placeholder;
         AutomationProperties.SetName(box, props.Placeholder);
         busy.Show(props.Busy == true);
-        panel.MaxWidth = props.Compact == true ? CompactWidth : double.PositiveInfinity;
+        place.ColumnDefinitions[0].MaxWidth = props.Compact == true ? CompactWidth : double.PositiveInfinity;
         if (changes.Has(nameof(SearchFieldProps.Focus)) && props.Focus == true) box.FocusWhenShown();
     }
 

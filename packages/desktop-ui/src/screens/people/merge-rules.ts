@@ -6,7 +6,7 @@ import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { failureLine } from "../library/failure-line.js";
+import { failureCard } from "../library/failure-card.js";
 import { avatar } from "./avatar.js";
 import { technicalDetails, judgement } from "./judgement.js";
 import { PagedSearch, parameters } from "./paged-search.js";
@@ -160,7 +160,7 @@ export class MergeRules extends Screen {
             onActivate: () => this.#app.run(this.#undo(chosen)),
           }),
       ),
-      this.#failure && failureLine("merge-rules-undo-failed", this.#failure),
+      this.#failure && failureCard("merge-rules-undo-failed", this.#failure),
       this.#undoing &&
         ui.statusCard({
           key: "undoing",

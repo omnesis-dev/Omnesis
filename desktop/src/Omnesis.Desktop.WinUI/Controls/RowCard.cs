@@ -22,6 +22,7 @@ internal sealed partial class RowCard : SettingsCard
     private readonly ProgressBar progress = new() { Maximum = 1, Margin = new Thickness(0, 6, 0, 2) };
     private bool hasIcon;
     private bool inCard;
+    private bool oneLine;
     private readonly StackPanel words = new();
     private bool hasSign;
     private Viewbox? holder;
@@ -61,6 +62,7 @@ internal sealed partial class RowCard : SettingsCard
     {
         inCard = true;
         Style = Look.Named("OmnesisCardRowStyle");
+        Fit();
     }
 
     public void Show(string name, string? explanation, Icon? picture)
@@ -68,14 +70,16 @@ internal sealed partial class RowCard : SettingsCard
         title.Text = name;
         subtitle.Text = explanation ?? "";
         Description = string.IsNullOrEmpty(explanation) ? null! : words;
-        if (!IsHeader) Fit(oneLine: string.IsNullOrEmpty(explanation));
+        oneLine = string.IsNullOrEmpty(explanation);
+        Fit();
         ShowIcon(picture);
         AutomationProperties.SetName(this, string.IsNullOrEmpty(explanation) ? name : $"{name}, {explanation}");
     }
 
     /// <summary>A line of its own needs less room than one with an explanation.</summary>
-    private void Fit(bool oneLine)
+    private void Fit()
     {
+        if (IsHeader) return;
         if (oneLine)
         {
             MinHeight = LineHeight;

@@ -7,7 +7,7 @@ import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { failureLine } from "../library/failure-line.js";
+import { failureCard } from "../library/failure-card.js";
 import { avatar } from "./avatar.js";
 import {
   judgement,
@@ -343,7 +343,7 @@ export class MergeCandidates extends Screen {
         people.map((person) => this.#member(cluster, person, included.includes(person.id))),
       ),
       cluster.suggestions.map((item) => this.#opinion(cluster, item)),
-      failure && failureLine(`merge-candidate-failed-${id}`, failure),
+      failure && failureCard(`merge-candidate-failed-${id}`, failure),
       pending &&
         ui.stack(
           { key: "answers", direction: "horizontal", gap: "normal", justify: "end" },

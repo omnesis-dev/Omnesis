@@ -798,7 +798,7 @@ export class Gallery {
             ui.text({ text: "A card that opens something" }),
           ),
         },
-        ui.card({}, ui.text({ text: "2.4 TB", style: "figure" })),
+        ui.card({ selected: true }, ui.text({ text: "2.4 TB", style: "figure" })),
       ),
       ui.meter({
         name: "gallery-meter",

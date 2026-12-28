@@ -120,7 +120,7 @@ export class CredentialsStep extends Model {
         prose(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
       ),
       ui.stack(
-        { direction: "horizontal", gap: "normal", justify: index > 0 ? "fill" : "start" },
+        { direction: "horizontal", gap: "normal", justify: index > 0 ? "fill" : "end" },
         index > 0 &&
           ui.button({
             name: "source-credentials-back",
@@ -213,7 +213,7 @@ export class CredentialsStep extends Model {
         {
           direction: "horizontal",
           gap: "normal",
-          justify: this.#steps.length > 0 ? "fill" : "start",
+          justify: this.#steps.length > 0 ? "fill" : "end",
         },
         this.#steps.length > 0 &&
           ui.button({

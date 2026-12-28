@@ -65,7 +65,8 @@ internal sealed class TextRowView : WinView<TextRowProps>
         shown = props;
         if (field is null) Create(props);
         if (typed.Show(props.Value, field!.Text) is { } text) field.Text = text;
-        field.Placeholder = props.Placeholder ?? "";
+        // Written on a card there is no label above it, so the field itself says what it is for.
+        field.Placeholder = props.Placeholder ?? (props.Bare == true ? props.Label : "");
         AutomationProperties.SetName(field.Input, props.Label);
         AutomationProperties.SetHelpText(field.Input, props.Error ?? props.Help ?? "");
         label.Text = props.Label;

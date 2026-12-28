@@ -11,7 +11,7 @@ import { Pictures, previewRef } from "../../library/pictures.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { firstSource } from "../first-source.js";
 import { openDocument, showSettings } from "../links.js";
-import { failureLine } from "./failure-line.js";
+import { failureCard } from "./failure-card.js";
 import {
   diagnosticsFields,
   scoreBreakdown,
@@ -499,7 +499,7 @@ export class SearchScreen extends Screen {
       ),
       this.#more && ui.skeleton({ key: "more", shape: "rows", count: 3 }),
       this.#moreFailed &&
-        failureLine("search-more-failed", "More results could not be loaded.", {
+        failureCard("search-more-failed", "More results could not be loaded.", {
           name: "search-more-retry",
           again: () => void this.#loadMore(),
         }),

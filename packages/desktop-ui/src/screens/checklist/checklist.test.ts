@@ -420,7 +420,9 @@ describe("the optional steps", () => {
     expect(ui.get("chatgpt-invitation")).toBeDefined();
     expect(ui.find("setup-models")).toBeUndefined();
     const texts = ui.text();
-    expect(texts.indexOf("Get answers with ChatGPT")).toBeLessThan(texts.indexOf("Optional steps"));
+    expect(texts.indexOf("Get answers with ChatGPT")).toBeGreaterThan(
+      texts.indexOf("Optional steps"),
+    );
     await ui.act("ai-hero-other");
     expect(ui.get("settings-tabs").props.selected).toBe("ai");
   });

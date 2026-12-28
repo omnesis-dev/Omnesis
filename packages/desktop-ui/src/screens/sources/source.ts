@@ -432,20 +432,28 @@ export class SourceScreen extends Screen {
   #manage(source: SourceRow, policy: SourcePolicy): UiNode {
     const history = this.#app.library.descriptors.get(source.type)?.historyImport;
     const { enabled } = source;
+    const others = [
+      policy.canSync && this.#button(source, "sync", "Collect Now", "refresh"),
+      enabled && !policy.historical && this.#button(source, "pause", "Pause", "pause"),
+      policy.canReadAgain &&
+        this.#button(source, "read-again", "Read Everything Again…", "history"),
+      history &&
+        !policy.historical &&
+        this.#button(source, "history", `${history.label}…`, "download"),
+      !policy.historical &&
+        nextSetup(this.#app, source.type) === "account" &&
+        this.#button(source, "set-up", nextSetupTitles.account, "add"),
+    ].filter((button) => button !== false && button !== undefined);
     return ui.group(
       { title: "Manage" },
       ui.stack(
-        { direction: "horizontal", gap: "tight", wrap: true, justify: "fill" },
-        policy.canSync && this.#button(source, "sync", "Collect Now", "refresh"),
-        enabled && !policy.historical && this.#button(source, "pause", "Pause", "pause"),
-        policy.canReadAgain &&
-          this.#button(source, "read-again", "Read Everything Again…", "history"),
-        history &&
-          !policy.historical &&
-          this.#button(source, "history", `${history.label}…`, "download"),
-        !policy.historical &&
-          nextSetup(this.#app, source.type) === "account" &&
-          this.#button(source, "set-up", nextSetupTitles.account, "add"),
+        {
+          direction: "horizontal",
+          gap: "tight",
+          wrap: true,
+          justify: others.length > 0 ? "fill" : "end",
+        },
+        others,
         this.#button(source, "remove", "Remove…", "delete", { style: "flat" }),
       ),
     );

@@ -330,6 +330,8 @@ radio:not(:checked) {
 /* The words of a row line up with what else the card says, and its surface under the pointer reaches past them. */
 .omn-card-padding list.boxed-list > row:not(.entry) {
   border-radius: 9px;
+  /* A row is never asked for less room than its margins take. */
+  min-width: 24px;
   margin-left: -12px;
   margin-right: -12px;
 }
@@ -366,6 +368,10 @@ image.omn-chosen-sign {
 .card.omn-tone-secondary {
   background: @palette_surface;
   color: inherit;
+}
+
+.card.omn-selected {
+  background: @palette_selected;
 }
 
 .card.omn-tone-accent {

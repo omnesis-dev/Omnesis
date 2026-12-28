@@ -404,8 +404,9 @@ internal sealed class Surface
         }
     }
 
-    public void Tone(TextTone? tone) =>
-        plain.Wear(null, ("Background", flat ? "SubtleFillColorTransparentBrush" : tile ? "OmnesisChoiceBrush" : Look.SurfaceOf(tone)), ("BorderBrush", flat ? "SubtleFillColorTransparentBrush" : "CardStrokeColorDefaultBrush"));
+    /// <param name="selected">The one of its kind the owner came for.</param>
+    public void Tone(TextTone? tone, bool selected = false) =>
+        plain.Wear(null, ("Background", flat ? "SubtleFillColorTransparentBrush" : tile ? "OmnesisChoiceBrush" : selected ? "SystemFillColorNeutralBackgroundBrush" : Look.SurfaceOf(tone)), ("BorderBrush", flat ? "SubtleFillColorTransparentBrush" : "CardStrokeColorDefaultBrush"));
 
     /// <summary>Draws the edge in the colour of what was done, or of the field that is being written in.</summary>
     public void Outline(string? brush)
@@ -571,7 +572,7 @@ internal sealed class CardView : WinView<CardProps>
     public override void Update(CardProps props, PropertyChanges changes)
     {
         padding.Padding = new Thickness(props.Padded == false ? 0 : 16);
-        surface.Tone(props.Tone);
+        surface.Tone(props.Tone, props.Selected == true);
     }
 
     protected override ISlot Slot(string name) => name == Slots.Children ? children : base.Slot(name);

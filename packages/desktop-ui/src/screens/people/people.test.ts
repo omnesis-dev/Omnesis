@@ -129,7 +129,7 @@ describe("the list of people", () => {
     });
     const { ui } = await open();
     await reachEnd(ui);
-    expect(ui.get("people-more-failed").props.text).toBe("The rest could not be loaded.");
+    expect(ui.get("people-more-failed").props.title).toBe("The rest could not be loaded.");
     library.on("GET", "/people", page([maya, jamie]));
     await ui.act("people-more");
     expect(ui.find("person-p2")).toBeDefined();
@@ -150,7 +150,7 @@ describe("the list of people", () => {
       throw refusal(500);
     });
     const { ui } = await open();
-    expect(ui.get("people-failed").props.text).toBe("People could not be loaded.");
+    expect(ui.get("people-failed").props.title).toBe("People could not be loaded.");
     library.on("GET", "/people", page([maya]));
     await ui.act("people-retry");
     expect(ui.find("person-p1")).toBeDefined();
@@ -512,7 +512,7 @@ describe("a person", () => {
     await ui.act("person-merge");
     await ui.act("merge-with-p2");
     await ui.act("merge-confirm", "choose", "confirm");
-    expect(ui.get("merge-failed").props.text).toBe("These two could not be merged. Try again.");
+    expect(ui.get("merge-failed").props.title).toBe("These two could not be merged. Try again.");
   });
 
   it("says when the person is gone, and tries again after a failure", async () => {
@@ -520,7 +520,7 @@ describe("a person", () => {
       throw refusal(404);
     });
     const { ui } = await openMaya();
-    expect(ui.get("person-failed").props.text).toBe("This person is no longer in your library.");
+    expect(ui.get("person-failed").props.title).toBe("This person is no longer in your library.");
     library.on("GET", "/people/p1", record);
     await ui.act("person-retry");
     expect(ui.page.props.title).toBe("Maya Reeves");
@@ -655,7 +655,7 @@ describe("possible duplicates", () => {
   it("keeps the group when the choice is not saved", async () => {
     const { ui } = await review();
     await ui.act("merge-candidate-merge-k1");
-    expect(ui.get("merge-candidate-failed-k1").props.text).toBe(
+    expect(ui.get("merge-candidate-failed-k1").props.title).toBe(
       "That choice could not be saved. Try again.",
     );
   });
@@ -828,7 +828,7 @@ describe("merge decisions", () => {
     const { ui } = await decisions();
     await ui.act("merge-rule-undo-g1");
     await ui.act("merge-rules-confirm", "choose", "confirm");
-    expect(ui.get("merge-rules-undo-failed").props.text).toBe(
+    expect(ui.get("merge-rules-undo-failed").props.title).toBe(
       "The merge could not be undone. Try again.",
     );
     expect(ui.find("merge-rule-expand-g1")).toBeDefined();

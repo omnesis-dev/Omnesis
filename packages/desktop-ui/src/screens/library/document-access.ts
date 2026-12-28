@@ -7,7 +7,7 @@ import { isRefusal, plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { failureLine } from "./failure-line.js";
+import { failureCard } from "./failure-card.js";
 import type { App } from "../../app/app.js";
 
 const verdict = z.looseObject({ readable: z.boolean(), text: z.string() });
@@ -101,7 +101,7 @@ export class DocumentAccess extends Screen {
 
   #content(): Children {
     if (this.#failure) {
-      return failureLine("document-access-failed", this.#failure, {
+      return failureCard("document-access-failed", this.#failure, {
         name: "document-access-retry",
         again: () => void this.#load(),
       });

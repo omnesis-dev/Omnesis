@@ -5,7 +5,7 @@ import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort } from "../../library/api.js";
 import { ui, type UiNode } from "../../runtime/element.js";
-import { failureLine } from "../library/failure-line.js";
+import { failureCard } from "../library/failure-card.js";
 import { choosePerson, peopleSearch, type PersonSummary } from "./person-row.js";
 import type { App } from "../../app/app.js";
 import type { PagedSearch } from "./paged-search.js";
@@ -79,7 +79,7 @@ export class MergePicker extends Screen {
           kind: "working",
           title: "Merging…",
         }),
-      this.#failure && failureLine("merge-failed", this.#failure),
+      this.#failure && failureCard("merge-failed", this.#failure),
       choosePerson(this.#app, this.#people, {
         name: "merge-with",
         except: this.person.id,

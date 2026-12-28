@@ -168,6 +168,8 @@ internal sealed class PageView : GtkView<PageProps>
             Placing = child =>
             {
                 child.Widget.SetValign(Gtk.Align.Center);
+                // A few words ask for the width they need on one line, or they would be cut beside the title.
+                if (child.Widget is Gtk.Label words) words.SetNaturalWrapMode(Gtk.NaturalWrapMode.None);
                 kit.AfterPatch(PlaceActions);
             },
         };

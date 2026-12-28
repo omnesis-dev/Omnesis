@@ -546,6 +546,7 @@ internal sealed class CardView : GtkView<CardProps>
     public override void Update(CardProps props, PropertyChanges changes)
     {
         children.Box.SetClass("omn-card-padding", props.Padded != false);
+        surface.Widget.SetClass("omn-selected", props.Selected == true);
         surface.Widget.SetOneClass(ToneClasses, (props.Tone ?? TextTone.Normal) switch
         {
             TextTone.Normal => null,

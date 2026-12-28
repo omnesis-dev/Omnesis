@@ -321,9 +321,9 @@ class KeyScreen extends Screen {
       this.#credential?.spec.fields.map((field) => ({
         name: field.name,
         label: field.label,
-        placeholder: field.placeholder ?? undefined,
+        placeholder: field.placeholder ?? "Paste your key",
         pattern: field.pattern ?? undefined,
-      })) ?? [{ name: "apiKey", label: "API key" }]
+      })) ?? [{ name: "apiKey", label: "API key", placeholder: "Paste your key" }]
     );
   }
 

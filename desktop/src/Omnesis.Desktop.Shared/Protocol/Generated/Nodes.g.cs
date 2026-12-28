@@ -502,6 +502,8 @@ public sealed record CardProps
 {
     public TextTone? Tone { get; init; }
     public bool? Padded { get; init; }
+    /// <summary>The one of its kind the owner came for.</summary>
+    public bool? Selected { get; init; }
 }
 
 public sealed class CardEvents(NodeEvents events)

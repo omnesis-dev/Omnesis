@@ -203,7 +203,7 @@ export class AccessCheck extends Model {
       case "unsupported":
         return ui.statusCard({
           name: "collection-access-unsupported",
-          kind: "attention",
+          kind: "off",
           title: "Omnesis can’t check this access in advance",
           message: this.#mayTry()
             ? "Continue, and Omnesis tells you if it can’t read something."

@@ -7,7 +7,7 @@ import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument, openPerson } from "../links.js";
 import { avatar } from "../people/avatar.js";
-import { failureLine } from "./failure-line.js";
+import { failureCard } from "./failure-card.js";
 import {
   documentPeople,
   fileState,
@@ -455,7 +455,7 @@ function timeline(state: InspectorState): Children {
   const { app, trail } = state;
   if (trail === undefined) return ui.skeleton({ key: "trail", shape: "rows", count: 3 });
   if (trail === "failed") {
-    return failureLine("document-timeline-failed", "The timeline could not be built.", {
+    return failureCard("document-timeline-failed", "The timeline could not be built.", {
       name: "document-timeline-retry",
       again: () => state.selectView("timeline"),
     });

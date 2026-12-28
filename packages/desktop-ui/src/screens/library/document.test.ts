@@ -334,7 +334,7 @@ describe("a document", () => {
     const { ui } = await open();
     expect(library.to("GET", "/documents/doc-1/trail")).toEqual([]);
     await ui.act("document-connections-view", "select", "timeline");
-    expect(ui.get("document-timeline-failed").props.text).toContain("could not be built");
+    expect(ui.get("document-timeline-failed").props.title).toContain("could not be built");
     library.on("GET", "/documents/doc-1/trail", {
       events: [
         {
@@ -556,6 +556,6 @@ describe("who can read a document", () => {
     });
     const { ui } = await open();
     await ui.act("document-access");
-    expect(ui.get("document-access-failed").props.text).toContain("Only the library owner");
+    expect(ui.get("document-access-failed").props.title).toContain("Only the library owner");
   });
 });

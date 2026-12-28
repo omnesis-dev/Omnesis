@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { sourceIdentity, sourceTypeOf } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { failureLine } from "../library/failure-line.js";
+import { failureCard } from "../library/failure-card.js";
 import { avatar } from "./avatar.js";
 import { PagedSearch, parameters } from "./paged-search.js";
 import type { App } from "../../app/app.js";
@@ -103,7 +103,7 @@ export function listEnd<T extends { readonly id: string }>(
 ): Children {
   if (list.loadingMore) return ui.skeleton({ key: "more", shape: "rows", count: 2 });
   if (!list.moreFailed) return null;
-  return failureLine(`${name}-more-failed`, "The rest could not be loaded.", {
+  return failureCard(`${name}-more-failed`, "The rest could not be loaded.", {
     name: `${name}-more`,
     again: () => void list.more(),
   });
@@ -114,7 +114,7 @@ export function listFailure<T extends { readonly id: string }>(
   name: string,
 ): Children {
   if (!list.failure) return null;
-  return failureLine(`${name}-failed`, list.failure, {
+  return failureCard(`${name}-failed`, list.failure, {
     name: `${name}-retry`,
     again: () => void list.reload(),
   });

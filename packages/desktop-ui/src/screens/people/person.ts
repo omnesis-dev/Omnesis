@@ -12,7 +12,7 @@ import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { DeveloperNote } from "../developer-note.js";
 import { compareRoles, roleLabel, typeLabel } from "../library/document-facts.js";
 import { annotationDetail } from "../library/document-inspector.js";
-import { failureLine } from "../library/failure-line.js";
+import { failureCard } from "../library/failure-card.js";
 import { openDocument, openPerson } from "../links.js";
 import { OwnerChooserScreen } from "../owner-question.js";
 import { avatar } from "./avatar.js";
@@ -235,7 +235,7 @@ export class PersonScreen extends Screen {
         { title: this.known || "Person", width: "wide" },
         this.known && ui.icon({ key: "avatar", icon: avatar(this.known), size: AVATAR }),
         this.#failure
-          ? failureLine("person-failed", this.#failure, {
+          ? failureCard("person-failed", this.#failure, {
               name: "person-retry",
               again: () => void this.#load(),
             })
@@ -361,7 +361,7 @@ export class PersonScreen extends Screen {
             this.changed();
           },
         }),
-      this.#failure && failureLine("person-refresh-failed", this.#failure),
+      this.#failure && failureCard("person-refresh-failed", this.#failure),
     ];
   }
 
@@ -463,10 +463,9 @@ export class PersonScreen extends Screen {
         tooltip: `${label}${seen}. Click to copy.`,
       };
     };
-    return ui.stack(
-      { key: "identities", gap: "tight" },
-      aliases.length > 0 && [
-        ui.text({ style: "heading", text: "Aliases" }),
+    return ui.group(
+      { key: "identities", title: aliases.length > 0 ? "Aliases" : undefined },
+      aliases.length > 0 &&
         ui.chips({
           name: "person-aliases",
           label: `Names, addresses and numbers of ${person.canonicalName}`,
@@ -489,7 +488,6 @@ export class PersonScreen extends Screen {
               },
             }),
         }),
-      ],
       sources.length > 0 &&
         ui.stack(
           {
@@ -514,34 +512,31 @@ export class PersonScreen extends Screen {
     const merged = person.mergedFrom ?? [];
     if (merged.length === 0) return null;
     const { formats } = this.#app;
-    return ui.stack(
-      { key: "merged-from", name: "person-merged-from", gap: "tight" },
-      ui.text({
-        style: "heading",
-        text:
+    return ui.group(
+      {
+        key: "merged-from",
+        name: "person-merged-from",
+        title:
           merged.length === 1
             ? "1 person merged into this profile"
             : `${formats.number(merged.length)} people merged into this profile`,
-      }),
+      },
       ui.text({
         tone: "secondary",
         text: "Their aliases, documents and interactions are included here.",
       }),
       merged.map((entry) =>
-        ui.group(
-          { key: entry.id },
-          ui.row({
-            name: `person-merged-from-${entry.id}`,
-            title: entry.canonicalName || "Unnamed person",
-            subtitle:
-              entry.appliedAt && !Number.isNaN(Date.parse(entry.appliedAt))
-                ? `Merged ${formats.date(entry.appliedAt)}`
-                : undefined,
-            icon: avatar(entry.canonicalName || "Unnamed person"),
-            trailing: sourceIcons(this.#app, entry.sourceIds),
-            onActivate: () => openPerson(this.#app, entry.id, entry.canonicalName),
-          }),
-        ),
+        ui.row({
+          name: `person-merged-from-${entry.id}`,
+          title: entry.canonicalName || "Unnamed person",
+          subtitle:
+            entry.appliedAt && !Number.isNaN(Date.parse(entry.appliedAt))
+              ? `Merged ${formats.date(entry.appliedAt)}`
+              : undefined,
+          icon: avatar(entry.canonicalName || "Unnamed person"),
+          trailing: sourceIcons(this.#app, entry.sourceIds),
+          onActivate: () => openPerson(this.#app, entry.id, entry.canonicalName),
+        }),
       ),
     );
   }
@@ -590,20 +585,20 @@ export class PersonScreen extends Screen {
     const list = this.#documents;
     const { formats, library } = this.#app;
     const failure = listFailure(list, "person-documents");
-    const heading = (title: string): UiNode =>
-      ui.text({ key: "documents-title", style: "heading", text: title });
+    const section = (title: string, ...content: Children[]): UiNode =>
+      ui.group({ key: "documents", name: "person-documents", title }, content);
     if (!list.items) {
-      return [
-        heading("Documents"),
+      return section(
+        "Documents",
         failure ?? ui.skeleton({ key: "documents-loading", shape: "rows", count: 5 }),
-      ];
+      );
     }
     const documents = list.items.filter((document) => library.hasDocument(document.id));
     if (documents.length === 0 && !list.hasMore) {
       const text = person.isSelf
         ? "No documents mention you yet."
         : `No documents mention ${person.canonicalName} yet.`;
-      return [heading("Documents"), ui.text({ key: "no-documents", tone: "secondary", text })];
+      return section("Documents", ui.text({ key: "no-documents", tone: "secondary", text }));
     }
     const shown = documents.filter(
       (document) =>
@@ -614,8 +609,8 @@ export class PersonScreen extends Screen {
     const total = `${formats.number(documents.length)}${list.hasMore ? "+" : ""}`;
     const count =
       this.#source || this.#role ? `${formats.number(shown.length)} of ${total}` : total;
-    return [
-      heading(`Documents (${count})`),
+    return section(
+      `Documents (${count})`,
       failure,
       this.#documentFilters(documents),
       shown.length === 0
@@ -624,10 +619,7 @@ export class PersonScreen extends Screen {
             tone: "secondary",
             text: "None of the documents loaded so far match.",
           })
-        : ui.group(
-            { key: "documents", name: "person-documents" },
-            shown.map((document) => this.#document(document)),
-          ),
+        : shown.map((document) => this.#document(document)),
       listEnd(list, "person-documents") ??
         (list.hasMore &&
           ui.button({
@@ -636,7 +628,7 @@ export class PersonScreen extends Screen {
             style: "link",
             onActivate: () => void list.more(),
           })),
-    ];
+    );
   }
 
   #documentFilters(documents: readonly PersonDocument[]): Children {

@@ -726,7 +726,7 @@ export class DocumentScreen extends Screen {
     if (linked) {
       const name = "document-linked-item";
       return ui.card(
-        { key: `item-${index}`, name, tone: "secondary", padded: true },
+        { key: `item-${index}`, name, selected: true, padded: true },
         ui.stack({ gap: "tight" }, lines),
       );
     }

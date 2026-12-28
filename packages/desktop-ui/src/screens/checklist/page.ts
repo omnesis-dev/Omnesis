@@ -95,7 +95,6 @@ export class ChecklistScreen extends Screen {
     return ui.page(
       { name: "setup", title: "Setup", width: "reading" },
       this.#hero(),
-      this.#readiness.state === "ready" && this.#chatGpt(),
       this.#computer(),
       this.#asksOwner && ownerQuestionCard(this.#app, this.#owner),
       this.#reports.notice(),
@@ -288,7 +287,7 @@ export class ChecklistScreen extends Screen {
     const { browser } = this.#connections;
     return ui.group(
       { title: "Optional steps" },
-      this.#readiness.state !== "ready" && this.#chatGpt(),
+      this.#chatGpt(),
       ui.grid(
         { minTileWidth: 150 },
         this.#steps().map(({ name, title, detail, symbol, tint, status, run }) =>
