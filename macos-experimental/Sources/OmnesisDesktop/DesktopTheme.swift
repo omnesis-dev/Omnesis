@@ -72,6 +72,7 @@ enum DesktopTheme {
     static let strongBorder = adaptive(0x7B8594, 0x818C9C)
     static let separator = adaptive(0xE2E5E9, 0x242E3B)
     static let accent = adaptive(0x075FC4, 0x75B5FF)
+    static let brandLogo = adaptive(0x1F6FEB, 0x58A6FF)
     static let accentHover = adaptive(0x285CAD, 0xA1CEFF)
     static let accentPressed = adaptive(0x204D96, 0x75A3E4)
     static let accentForeground = adaptive(0xFFFFFF, 0x101B2C)

@@ -287,7 +287,7 @@ private struct DesktopAskContent: View {
                             DesktopLoadingRows(count: 4, style: .chat).accessibilityLabel("Opening conversation")
                         }
                         if engine.hasOlderMessages {
-                            DesktopActivityIndicator().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 8)
+                            AskActivityIndicator().frame(maxWidth: .infinity).padding(.vertical, 8)
                                 .onGeometryChange(for: Bool.self) { geometry in
                                     guard let height = geometry.bounds(of: .named("chat-scroll"))?.height, height > 0 else { return false }
                                     let frame = geometry.frame(in: .named("chat-scroll"))
@@ -388,7 +388,7 @@ private struct DesktopAskContent: View {
         Group {
             if chat.opening {
                 if !chat.sendingFirst, !engine.turns.isEmpty || !engine.transcriptLoading {
-                    DesktopActivityIndicator("Opening conversation…").controlSize(.small)
+                    AskActivityIndicator(label: "Opening conversation…")
                 }
             } else if let failure = chat.terminalFailure {
                 HStack(spacing: DesktopDesignTokens.Space.medium) {

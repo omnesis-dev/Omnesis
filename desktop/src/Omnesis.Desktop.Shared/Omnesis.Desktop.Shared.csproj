@@ -3,4 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsTrimmable>true</IsTrimmable>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../../assets/brand/omnesis-swing.png" LogicalName="omnesis-swing.png" />
+  </ItemGroup>
 </Project>

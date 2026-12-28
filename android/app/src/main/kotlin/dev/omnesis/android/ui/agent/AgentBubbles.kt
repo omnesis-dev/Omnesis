@@ -378,7 +378,7 @@ private fun ThinkingBlock(text: String, active: Boolean) {
                     modifier = Modifier.size(14.dp).rotate(if (expanded) 90f else 0f),
                 )
                 ThinkingShimmerLabel("Thinking")
-                ThinkingDots()
+                AgentSwing(diameter = 18.dp, contentDescription = "Thinking")
             }
             AnimatedVisibility(visible = expanded) {
                 Text(
@@ -390,15 +390,6 @@ private fun ThinkingBlock(text: String, active: Boolean) {
             }
         }
     }
-}
-
-/**
- * The thinking disclosure's three accent dots, travelling the shared wave at the
- * label's scale. Mirrors the portal `.agent-thinking-dots`.
- */
-@Composable
-private fun ThinkingDots() {
-    AgentWaveDots(dotSize = 3.dp, spacing = 2.dp, contentDescription = "Thinking")
 }
 
 // The turn-level working indicator reveals its dots only after a short quiet
@@ -434,7 +425,7 @@ internal fun agentHold(): suspend (Long) -> Unit =
  *
  * Returns true only once [revision] — which bumps on every streamed token — has held steady for
  * [WorkingRevealMs] while [active], so the dots surface in a genuine gap but never flash
- * mid-stream. Split from [WorkingDots] and hoisted to the caller (which keeps it always composed,
+ * mid-stream. Split from [AgentSwing] and hoisted to the caller (which keeps it always composed,
  * so the debounce runs continuously) so the transcript adds the dots' LazyColumn item ONLY when
  * revealed — leaving no empty inter-item slot while hidden. Mirrors the iOS `AgentWorkingIndicator`.
  */
@@ -454,11 +445,7 @@ internal fun rememberWorkingDotsRevealed(active: Boolean, revision: Int): Boolea
     return revealed
 }
 
-/**
- * The turn-level working indicator: the standalone twin of [ThinkingDots], a touch
- * larger since it stands on its own line rather than beside a label, travelling the
- * same shared wave.
- */
+/** The smaller dots used by the privacy feed and audit spine. */
 @Composable
 internal fun WorkingDots(modifier: Modifier = Modifier, contentDescription: String = "Working") {
     AgentWaveDots(
