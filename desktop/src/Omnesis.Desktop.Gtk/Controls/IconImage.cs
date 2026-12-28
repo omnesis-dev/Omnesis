@@ -125,7 +125,7 @@ internal sealed class IconImage : IDisposable
         }
 
         image.SetPixelSize(badge ? imageSize / 2 : size);
-        image.SetFromIconName(Symbols.NameOf(icon.Symbol ?? SymbolName.Source));
+        image.ShowIcon(Symbols.NameOf(icon.Symbol ?? SymbolName.Source));
         // A symbol on a pale square of its own would disappear in the dark theme's white.
         if (icon.Color is { } color) Paint(image, "color", color);
         else if (icon.Background is not null) Paint(image, "color", $"#{Palette.Ink.Light:x6}");
@@ -210,7 +210,7 @@ internal sealed class StatusMark
         spinner.SetVisible(false);
         label.SetVisible(false);
         image.SetVisible(true);
-        image.SetFromIconName(Symbols.NameOf(symbol));
+        image.ShowIcon(Symbols.NameOf(symbol));
         image.SetPixelSize(size);
         image.SetOneClass(ToneClasses, "accent");
         image.SetAccessibleHidden();
@@ -224,7 +224,7 @@ internal sealed class StatusMark
         if (status is null) return;
         string? name = Symbols.NameOf(status.Kind);
         image.SetVisible(name is not null && signed);
-        if (name is not null) image.SetFromIconName(name);
+        if (name is not null) image.ShowIcon(name);
         image.SetOneClass(ToneClasses, Symbols.ToneClass(status.Kind));
         spinner.SetVisible(name is null && signed);
         string words = status.Label ?? Symbols.Describe(status.Kind);

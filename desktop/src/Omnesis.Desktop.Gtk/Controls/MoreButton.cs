@@ -15,7 +15,7 @@ internal sealed class MoreButton
         Widget = button ?? Gtk.MenuButton.New();
         if (button is null)
         {
-            Widget.SetIconName("view-more-symbolic");
+            Widget.ShowIcon("view-more-symbolic");
             Widget.SetTooltipText("More actions");
             Widget.AddCssClass("flat");
             Widget.AddCssClass("circular");
@@ -72,7 +72,7 @@ internal static class PrimaryMenu
         menu.AppendSection(null, end);
 
         Gtk.MenuButton button = Gtk.MenuButton.New();
-        button.SetIconName("open-menu-symbolic");
+        button.ShowIcon("open-menu-symbolic");
         button.SetTooltipText("Main Menu");
         button.SetPrimary(true);
         // Every page has this button. A menu that is made asks its window about each entry, as long as it exists.

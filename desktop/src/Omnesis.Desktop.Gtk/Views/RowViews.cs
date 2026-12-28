@@ -80,7 +80,7 @@ internal sealed class RowSuffix
         valueLength = valueText?.Length ?? 0;
         busy.Show(working);
         arrow.SetVisible(arrowName is not null && !working);
-        if (arrowName is not null) arrow.SetFromIconName(arrowName);
+        if (arrowName is not null) arrow.ShowIcon(arrowName);
         arrow.SetClass("dim-label", arrowName != Chosen);
         arrow.SetClass("omn-chosen-sign", arrowName == Chosen);
         Arrange();
@@ -286,7 +286,7 @@ internal sealed class ExpanderView : GtkView<ExpanderProps>
         };
         row.AddSuffix(suffix.Widget);
         // Themes disagree on the direction of the arrow that the toolkit turns.
-        RowWords.ArrowOf(row)?.SetFromIconName("omnesis-unfold-symbolic");
+        RowWords.ArrowOf(row)?.ShowIcon("omnesis-unfold-symbolic");
         row.OnNotify += (_, change) =>
         {
             if (!updating && change.Pspec.GetName() == "expanded") events.Toggle(row.GetExpanded());
@@ -451,7 +451,7 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
     private readonly IconImage icon;
     private readonly Gtk.Label value = Gtk.Label.New(null);
     private readonly BusyMark busy = new();
-    private readonly Gtk.Image arrow = Gtk.Image.NewFromIconName("pan-down-symbolic");
+    private readonly Gtk.Image arrow = ThemeIcons.Image("pan-down-symbolic");
     private readonly Gtk.Popover popover = Gtk.Popover.New();
     private readonly Gtk.SearchEntry search = Gtk.SearchEntry.New();
     private readonly Gtk.ScrolledWindow scroller = Gtk.ScrolledWindow.New();
@@ -585,7 +585,7 @@ internal sealed class SelectRowView : GtkView<SelectRowProps>
         foreach (Option option in props.Options)
         {
             (Gtk.Box content, IconImage picture) = OptionContent.New(option, kit);
-            Gtk.Image check = Gtk.Image.NewFromIconName("object-select-symbolic");
+            Gtk.Image check = ThemeIcons.Image("object-select-symbolic");
             content.Append(check);
             Gtk.ListBoxRow candidate = Gtk.ListBoxRow.New();
             candidate.SetChild(content);
