@@ -35,10 +35,12 @@
       { "name": "Alex Chen", "email": "alex.chen@globex.example" }
     ],
     "calendar_event": {
-      "id": "evt_q3planning",
-      "title": "Acme Q3 Planning",
-      "start_time": "2026-05-04T15:00:00.000Z",
-      "end_time": "2026-05-04T16:00:00.000Z"
+      "event_title": "Acme Q3 Planning",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "evt_q3planning",
+      "scheduled_start_time": "2026-05-04T15:00:00.000Z",
+      "scheduled_end_time": "2026-05-04T16:00:00.000Z"
     },
     "folder_membership": [{ "id": "fol_acmeplanning1", "name": "Acme" }]
   },
@@ -71,10 +73,12 @@
       { "name": "Jane Doe", "email": "jane.doe@acme.example" }
     ],
     "calendar_event": {
-      "id": "evt_1on1jane",
-      "title": "1:1 with Jane",
-      "start_time": "2026-05-11T17:30:00.000Z",
-      "end_time": "2026-05-11T18:00:00.000Z"
+      "event_title": "1:1 with Jane",
+      "invitees": [],
+      "organiser": null,
+      "calendar_event_id": "evt_1on1jane",
+      "scheduled_start_time": "2026-05-11T17:30:00.000Z",
+      "scheduled_end_time": "2026-05-11T18:00:00.000Z"
     },
     "folder_membership": [{ "id": "fol_oneonones01", "name": "1:1s" }]
   },

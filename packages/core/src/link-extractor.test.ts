@@ -189,6 +189,17 @@ describe("extractLinks", () => {
     ]);
   });
 
+  test("emits one calendar-event link per id in metadata.extra.calendarEventIds", () => {
+    const links = extractLinks("content", {
+      extra: { calendarEventIds: ["inventedevent_20260302T090000Z", "", null] as unknown[] },
+    });
+    expect(
+      links
+        .filter((l: ExtractedLink) => l.type === "calendar-event")
+        .map((l) => l.normalizedTarget),
+    ).toEqual(["inventedevent_20260302T090000Z"]);
+  });
+
   test("skips empty / non-string entries in iCalUIDs array", () => {
     const links = extractLinks("content", {
       extra: { iCalUIDs: ["uid-real", "", null, 42, "uid-other"] as unknown[] },

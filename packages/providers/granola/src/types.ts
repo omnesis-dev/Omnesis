@@ -118,10 +118,13 @@ export interface GranolaTranscriptSegment {
 }
 
 export interface GranolaCalendarEvent {
-  id?: string;
-  title?: string | null;
-  start_time?: string | null;
-  end_time?: string | null;
+  event_title: string | null;
+  invitees: Array<{ email: string }>;
+  organiser: string | null;
+  /** The calendar service's own event id; a recurring meeting's names the occurrence. */
+  calendar_event_id: string | null;
+  scheduled_start_time: string | null;
+  scheduled_end_time: string | null;
 }
 
 export interface GranolaFolder {

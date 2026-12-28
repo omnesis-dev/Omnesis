@@ -145,7 +145,7 @@ export default defineProvider<GranolaContext>({
       icon: granolaIcon,
       analyticsSchemas: allSchemas,
       contract: {
-        outputRevision: 1,
+        outputRevision: 2,
         // The host resolves the stored cursor against this before
         // `syncStructured` runs, so a value from a build that could not read
         // it never reaches the source.

@@ -1246,7 +1246,8 @@ WHERE contains(m.text, '&lt;@' || m.self_id || '&gt;')
                 </td>
                 <td>
                   Meeting notes as documents — summaries and transcripts — plus a meetings analytics
-                  table; attendees feed the people graph. Several accounts can be connected, one API
+                  table; attendees feed the people graph, and a meeting links to its event when the
+                  calendar it came from is also a source. Several accounts can be connected, one API
                   key each. Each sync reads new and edited notes, and a full pass once a day picks
                   up deleted ones.
                 </td>

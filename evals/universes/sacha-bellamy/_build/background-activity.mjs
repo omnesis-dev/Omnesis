@@ -63,10 +63,12 @@ export function addActivity(state) {
         owner: { name: ctx.person(SELF).name, email: OWNER_EMAIL },
         attendees: [{ name: peer.name, email: peer.emails[0] }],
         calendar_event: {
-          id: id("club-meeting", i),
-          title: `${topic[0]} discussion`,
-          start_time: at(day, "14:00"),
-          end_time: at(day, "14:30"),
+          event_title: `${topic[0]} discussion`,
+          invitees: [],
+          organiser: null,
+          calendar_event_id: id("club-meeting", i),
+          scheduled_start_time: at(day, "14:00"),
+          scheduled_end_time: at(day, "14:30"),
         },
         folder_membership: [{ id: "club-notes", name: "Leisure group" }],
         transcript: c.messages.slice(0, 6).map((text, j) => ({
