@@ -44,7 +44,12 @@ export function guideFrontier<T extends KnowledgeFrontierView>(
       tasksEnabled &&
         !packet.organization &&
         "Use open_loop_search. Update or resolve a match when warranted. An empty search finds no duplicate. Use open_loop_create only for a distinct, supported obligation still open after reconciliation.",
-      "What do related records establish together? For enduring context check knowledge_list and knowledge_candidates, then target an existing page or use knowledge_propose_page and knowledge_save for a new one when warranted.",
+      packet.organization
+        ? "After comparing the originals, what would still matter after each action is complete? Check the shared subject, roles, timing, place and conditions against knowledge_list and knowledge_candidates. Preserve a supported enduring connection on its page, or use knowledge_propose_page then knowledge_save for a distinct one. Shared wording alone is insufficient."
+        : "What do related records establish together? For enduring context check knowledge_list and knowledge_candidates, then target an existing page or use knowledge_propose_page and knowledge_save for a new one when warranted.",
+      tasksEnabled &&
+        packet.organization &&
+        "A task records an action. Check for context it leaves out. Target a task only for an actual change or gap.",
       "Skip noise. Only then call knowledge_discovery_complete for each reviewed id. Omit inputFingerprint for stable offers.",
     ]
       .filter(Boolean)
@@ -57,7 +62,7 @@ export function guideFrontier<T extends KnowledgeFrontierView>(
       "Read the offered candidates with knowledge_candidates. Resolve each current revision before requesting more work.";
   } else if (packet.organization?.readyToComplete) {
     nextAction =
-      "Record the joint decision with knowledge_organization_complete using the offered organization id and fingerprint.";
+      "Does any durable relationship across the originals remain unrepresented? Preserve it if supported. Record the joint decision with knowledge_organization_complete using the offered organization id and fingerprint.";
   } else return packet;
   const data = { ...packet, nextAction };
   return JSON.stringify({ kind: "structured", resultType: "knowledge_next_frontier", data })

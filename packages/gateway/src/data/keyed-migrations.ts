@@ -23,6 +23,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { createOrientationDeadlineIndex } from "../brain/knowledge/orientation-index.js";
 import {
   createKnowledgeSourceSupportIndex,
   migrateKnowledgeAnswerRoutes,
@@ -485,6 +486,12 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     description: "Rebuild derived terms with binary keys and one identity per owner",
     invalidatesSourceCursors: false,
     up: migrateCompactKnowledgeCues,
+  },
+  {
+    key: "2026-12-28-knowledge-active-deadlines",
+    description: "Seek active task deadlines for local day and week summaries",
+    invalidatesSourceCursors: false,
+    up: createOrientationDeadlineIndex,
   },
 ];
 

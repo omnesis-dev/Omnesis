@@ -16,6 +16,7 @@ import {
   type Result,
 } from "../dialogue-run.mjs";
 import { hash, readOpen, type Episode } from "./records.mjs";
+import { stoppedPhase } from "./transfer-phase.mjs";
 import type { Fork } from "./transfer-forks.mjs";
 import type { Arm } from "./transfer-roster.mjs";
 
@@ -189,10 +190,13 @@ export async function captureChats(
       let phase = "fork";
       try {
         const { h, roster } = await fork(arm, bridge.backend, stop);
+        phase = "fork-inventory";
         const path = join(root, arm + ".inventory");
         if (!i) write(path, roster.inventory);
         if (hash(readPrivate(path)) !== hash(roster.inventory)) throw Error("Reader library drift");
+        phase = "fork-journal";
         log = openLog(root, plan, arm, writer.mode);
+        phase = "events";
         const { trace, chatMs } = await ask(
           h,
           roster.documents,
@@ -209,6 +213,8 @@ export async function captureChats(
         record.trace = trace;
         record.chatMs = chatMs;
       } catch (error) {
+        const stopped = stoppedPhase(error);
+        if (stopped) phase = stopped;
         // Never print gateway tails, filesystem paths or model data. Dry
         // failures retain only the exception class and local call sites.
         if (writer.mode === "dry" && error instanceof Error) {
@@ -228,6 +234,7 @@ export async function captureChats(
           process.stderr.write(JSON.stringify({ arm, id, phase, name, frames }) + "\n");
         }
         Object.assign(record, failureDetails(phase, session.failure));
+        if (stopped) throw error;
         throw Error("Transfer stopped at " + id + " " + arm + " " + record.failure, {
           cause: error,
         });

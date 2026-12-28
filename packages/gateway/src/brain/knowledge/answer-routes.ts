@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { knowledgeLookup } from "./read-lookups.js";
 import { routedSourcesSql, unresolvedAnswerRoute } from "./cue-index.js";
 import { routedStatementReplacedSql, type restoringRouteOutcomes } from "./route-outcomes.js";
 import { pendingRouteReview } from "./route-pages.js";
@@ -22,7 +23,12 @@ export function answerRouteGuard(
   db: Database.Database,
   offlineProjection?: ReturnType<typeof restoringRouteOutcomes>,
 ) {
-  const leads = db.prepare<{ node: string; claim: string; revision: number; limit: number }, Lead>(`
+  const leads = knowledgeLookup<
+    { node: string; claim: string; revision: number; limit: number },
+    Lead
+  >(
+    db,
+    `
     ${routedSourcesSql("answer")}
     SELECT s.id AS source_id,h.source_revision,coalesce(h.result_revision,h.node_revision) revision
     FROM sources s
@@ -32,7 +38,8 @@ export function answerRouteGuard(
       ON h.source_id=s.id AND h.source_revision=${joinedKnowledgeSourceRevisionSql()}
       AND h.node_id=@node AND h.claim_id=@claim AND coalesce(r.deleted,0)=0
       AND coalesce(h.result_revision,h.node_revision)<=@revision
-    WHERE s.id IS NOT NULL`);
+    WHERE s.id IS NOT NULL`,
+  );
   // Bound aggregate work across nested proofs as well as each lookup.
   let sourcesRemaining = 128;
   let checksRemaining = 64;

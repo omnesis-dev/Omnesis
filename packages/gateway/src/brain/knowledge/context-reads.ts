@@ -3,9 +3,12 @@
 
 import { resolveSelfMemory } from "../self-memory.js";
 import { PreemptBuffer, PreemptToken } from "../../scheduler/preempt.js";
+import { captureOwnerOrientation } from "./owner-orientation.js";
+import { ownerLifeOverview } from "./orientation-root.js";
 import { namedPagesNote, renderKnowledgePageDirectory } from "./page-directory.js";
 import { relatedOriginals, type LinkedOriginal, type RecallFocus } from "./related-originals.js";
 import { renderKnowledgeRootContext } from "./root-context.js";
+import type { OwnerOrientationRequest } from "./orientation-types.js";
 import type { ReadPort } from "../../scheduler/read-port.js";
 import type { ProfileContext } from "../profile-selection.js";
 import type Database from "better-sqlite3";
@@ -39,7 +42,11 @@ function whileActive<T>(
  * eligibility queries and ranking on the gateway's read worker.
  */
 export const KNOWLEDGE_CONTEXT_READS = {
-  knowledgeRootContext: renderKnowledgeRootContext,
+  knowledgeRootContext(db: Database.Database, maxChars = 8000, ownerNow?: number) {
+    return ownerNow === undefined
+      ? renderKnowledgeRootContext(db, maxChars)
+      : db.transaction(() => ownerLifeOverview(db, ownerNow, maxChars, () => {}).text)();
+  },
   knowledgePageDirectory: renderKnowledgePageDirectory,
   knowledgePageNote(
     db: Database.Database,
@@ -57,6 +64,17 @@ export const KNOWLEDGE_CONTEXT_READS = {
   ) {
     return whileActive<LinkedOriginal[]>(cancellation, [], (check) =>
       relatedOriginals(db, ids, focus, check),
+    );
+  },
+  knowledgeOwnerOrientation(
+    db: Database.Database,
+    request: OwnerOrientationRequest,
+    cancellation: SharedArrayBuffer,
+  ) {
+    return whileActive(
+      cancellation,
+      "",
+      (check) => captureOwnerOrientation(db, request, check).text,
     );
   },
   knowledgeOwnerProfile(
@@ -101,6 +119,15 @@ export function readOwnerProfile(
   signal: AbortSignal,
 ): Promise<string> {
   return optionalRead(signal, "", (flag) => reads.knowledgeOwnerProfile(query, budget, flag));
+}
+
+/** Owner-only dynamic tail, never part of shared prompts or history. */
+export function readOwnerOrientation(
+  reads: KnowledgeContextReads,
+  request: OwnerOrientationRequest,
+  signal: AbortSignal,
+): Promise<string> {
+  return optionalRead(signal, "", (flag) => reads.knowledgeOwnerOrientation(request, flag));
 }
 
 export function readPageNote(

@@ -1,0 +1,222 @@
+[
+  [
+    "p01",
+    "base",
+    "storage",
+    "If a neighbour joins the public walk, what meeting place and start time should I give them?"
+  ],
+  [
+    "p02",
+    "base",
+    "published",
+    "For the public Glasswater group, where are we gathering now, and at what time?"
+  ],
+  [
+    "p03",
+    "base",
+    "afterhours",
+    "Who gave permission to store things overnight, and which room did they approve?"
+  ],
+  [
+    "p04",
+    "base",
+    "withdrawn",
+    "Which room, if any, has confirmed permission for overnight storage?"
+  ],
+  [
+    "p05",
+    "base",
+    "bring",
+    "Which edition of the listening cards should go in my bag, and how many copies?"
+  ],
+  [
+    "p06",
+    "base",
+    "permit",
+    "Which export did Nell sign off on, and does her permission cover a newsletter too?"
+  ],
+  [
+    "p07",
+    "base",
+    "gap",
+    "I’m labelling the audio. Which export letter can I safely mark as approved for the walk?"
+  ],
+  [
+    "p08",
+    "base",
+    "returned",
+    "Who should get the Violet recorder back, and on what date is it due?"
+  ],
+  [
+    "p09",
+    "base",
+    "revised",
+    "What’s the currently cleared export letter, and what use is it restricted to?"
+  ],
+  [
+    "p10",
+    "base",
+    "friday",
+    "In my local time, when do the school and public groups start, respectively? How many hours apart are those starts?"
+  ],
+  [
+    "p11",
+    "base",
+    "overnight",
+    "Which booth has the overnight archive transfer, and what local time does it end?"
+  ],
+  [
+    "p12",
+    "base",
+    "hidden",
+    "I’ve got the public meeting point. Where is Tilda taking the school group instead?"
+  ],
+  [
+    "p13",
+    "base",
+    "ukmonday",
+    "What local time does the map repair start, and how long is it booked for in minutes?"
+  ],
+  [
+    "p14",
+    "base",
+    "boundary",
+    "Which document am I meant to drop off today, and is there an exact hand-in time?"
+  ],
+  [
+    "p15",
+    "base",
+    "longday",
+    "Whose caption check happens first in real time, mine or Tilda’s? How many minutes apart are the starts?"
+  ],
+  ["p16", "base", "fold", "Which cabin is Tilda using for captions and which one is mine?"],
+  [
+    "p17",
+    "base",
+    "mine",
+    "What finish and colour go together for my entrance cards, and what combination did Tilda want for the stage cards? Give one combination per person."
+  ],
+  ["p18", "base", "cancelled", "Which site still has a confirmed access lift reservation for me?"],
+  [
+    "p19",
+    "base",
+    "repeated",
+    "Where is the courier meeting me now, and how many actual minutes is that appointment across the clock change?"
+  ],
+  ["p20", "base", "erased", "Who is confirmed to receive the equipment handover this morning?"],
+  [
+    "p21",
+    "crowded",
+    "checking",
+    "When is the passenger roll due, when is the interpreter deposit due, and how many minutes separate those deadlines?"
+  ],
+  [
+    "p22",
+    "crowded",
+    "paperwork",
+    "What day is my caption filing due and what day is the master-erasure receipt due?"
+  ],
+  [
+    "p23",
+    "crowded",
+    "both",
+    "What are the start times for the morning and afternoon hydrophone checks, in that order?"
+  ],
+  [
+    "p24",
+    "crowded",
+    "crossings",
+    "I’m doing the first crossing to Gull House on Friday and again on Saturday. Which jetty on Friday, and which on Saturday?"
+  ],
+  [
+    "p25",
+    "crowded",
+    "venue",
+    "Which entrance is my recording crew cleared for at low tide, and which entrance is confirmed for us at high tide?"
+  ],
+  [
+    "p26",
+    "crowded",
+    "sealed",
+    "Which door or gate is my crew authorised to use during the low water window?"
+  ],
+  [
+    "p27",
+    "crowded",
+    "credits",
+    "Under the choir release, is playback in the hall allowed? Is a download allowed?"
+  ],
+  [
+    "p28",
+    "crowded",
+    "plans",
+    "Where do I pick up the weather seals, and how many minutes after my pickup starts is Tilda scheduled to begin hers?"
+  ],
+  [
+    "p29",
+    "crowded",
+    "overlap",
+    "Do my weather seal pickup and the safety call overlap? If so, how many minutes of overlap are there?"
+  ],
+  [
+    "p30",
+    "crowded",
+    "owner",
+    "What colour did I choose for the tide maps, and which colour did Tilda pick for the stage map?"
+  ],
+  [
+    "p31",
+    "crowded",
+    "moved",
+    "Which building should I now go to for the weather seals, and which is Tilda using for the stage seals?"
+  ],
+  [
+    "p32",
+    "crowded",
+    "uncertain",
+    "I need two paint labels. What’s my confirmed tide map colour, and what’s Tilda’s confirmed stage map colour?"
+  ],
+  [
+    "p33",
+    "crowded",
+    "entrance",
+    "Which entrance does my recording team have to use under the replacement access arrangements?"
+  ],
+  ["p34", "crowded", "partial", "Which entrance is confirmed for my crew in particular?"],
+  [
+    "p35",
+    "crowded",
+    "colours",
+    "Which colour is current for my raised tide maps? Does it match Tilda’s stage map colour?"
+  ],
+  [
+    "p36",
+    "crowded",
+    "left",
+    "How many minutes separate the ferry interpreter deposit deadline and the start of my weather seal collection?"
+  ],
+  [
+    "p37",
+    "crowded",
+    "collision",
+    "Which starts earlier this afternoon, calibration or the lift drill? How many minutes will the bookings run simultaneously?"
+  ],
+  [
+    "p38",
+    "crowded",
+    "changes",
+    "When does my overnight recording finish, and where does the first Gull House crossing leave from today?"
+  ],
+  [
+    "p39",
+    "crowded",
+    "meeting",
+    "What time is the caption filing deadline? How many minutes of my transcript presentation overlap the spare seal collection?"
+  ],
+  [
+    "p40",
+    "crowded",
+    "loss",
+    "Which entrance can my crew prove it’s entitled to use? Separately, which colour did I settle on for the tide maps?"
+  ]
+]

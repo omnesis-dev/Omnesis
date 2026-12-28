@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { knowledgeLookup } from "./read-lookups.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import type Database from "better-sqlite3";
@@ -21,11 +22,10 @@ const HIDDEN_RECORD_CONDITION = `
  */
 function relatedLoopPrivacyEdges(db: Database.Database, ownerColumn: string): string {
   if (
-    !db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_related_loops'",
-      )
-      .get()
+    !knowledgeLookup(
+      db,
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_related_loops'",
+    ).get()
   )
     return "";
   return `UNION SELECT brl.loop_id FROM observation_related_loops brl
@@ -142,12 +142,12 @@ export function knowledgeNodeFence(
   id: string,
   selector?: { kind: "claim" | "field"; id: string },
 ): { hidden: boolean; stale: boolean } {
-  const result = db
-    .prepare<
-      [string, string, string | null, string | null, string],
-      { hidden: number; stale: number }
-    >(
-      `
+  const result = knowledgeLookup<
+    [string, string, string | null, string | null, string],
+    { hidden: number; stale: number }
+  >(
+    db,
+    `
     WITH RECURSIVE candidate(id) AS (SELECT ?),
     ${CURRENT_ANCESTORS_CTE} SELECT
       (SELECT ${hiddenNodeSql(db, "candidate.id")} FROM candidate) AS hidden,
@@ -155,8 +155,7 @@ export function knowledgeNodeFence(
         WHERE ${STALE_ANCESTOR_CONDITION})
  AS stale
   `,
-    )
-    .get(id, id, selector?.kind ?? null, selector?.id ?? null, id)!;
+  ).get(id, id, selector?.kind ?? null, selector?.id ?? null, id)!;
   return { hidden: !!result.hidden, stale: !!result.stale };
 }
 
@@ -188,9 +187,9 @@ export function knowledgeNodeFences(
   const overflow = bounded
     ? `EXISTS(SELECT 1 FROM reached LIMIT 1 OFFSET ${PAGE_HINT_ANCESTORS}) OR`
     : "";
-  return db
-    .prepare<[string], { hidden: number; stale: number }>(
-      `
+  return knowledgeLookup<[string], { hidden: number; stale: number }>(
+    db,
+    `
     WITH RECURSIVE
     wanted(target,node_id,selector_kind,selector_id) AS MATERIALIZED (
       SELECT key,json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]') FROM json_each(?)
@@ -216,7 +215,7 @@ export function knowledgeNodeFences(
     SELECT ${overflow} ${hiddenNodeSql(db, "w.node_id")} AS hidden,
       w.target IN (SELECT target FROM stale) AS stale
     FROM wanted w ORDER BY w.target`,
-    )
+  )
     .all(
       JSON.stringify(
         targets.map(({ id, selector }) => [id, selector?.kind ?? null, selector?.id ?? null]),
@@ -274,9 +273,8 @@ export function knowledgeNodeStaleAncestors(
  * the node's ancestors for staleness, which readability never depends on.
  */
 export function isKnowledgeNodeReadable(db: Database.Database, id: string): boolean {
-  return !db
-    .prepare<[string], { hidden: number }>(
-      `SELECT ${hiddenNodeSql(db, "candidate.id")} AS hidden FROM (SELECT ? AS id) candidate`,
-    )
-    .get(id)!.hidden;
+  return !knowledgeLookup<[string], { hidden: number }>(
+    db,
+    `SELECT ${hiddenNodeSql(db, "candidate.id")} AS hidden FROM (SELECT ? AS id) candidate`,
+  ).get(id)!.hidden;
 }

@@ -40,6 +40,7 @@ export { annotateLocalTimes, instantSafeEnd, withoutCutInstantAtEnd } from "./lo
 
 export {
   DEFAULT_MAX_TOOL_ITERATIONS,
+  dispatchContext,
   type ChatBackend,
   type ChatMessage,
   type AssistantPart,

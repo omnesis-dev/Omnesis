@@ -52,6 +52,7 @@ import {
 import { thinkingBudgetTokens } from "./thinking-budget.js";
 import {
   childEventHooks,
+  dispatchContext,
   DEFAULT_MAX_TOOL_ITERATIONS,
   startLlmRequest,
   ToolProgressQueue,
@@ -136,11 +137,11 @@ export interface AnthropicClientLike {
   messages: {
     create(
       params: MessageCreateParamsStreaming,
-      opts?: { signal?: AbortSignal; headers?: Record<string, string> },
+      opts?: { signal?: AbortSignal; headers?: Record<string, string>; maxRetries?: number },
     ): Promise<AsyncIterable<RawMessageStreamEvent>> | AsyncIterable<RawMessageStreamEvent>;
     countTokens?(
       params: MessageCountTokensParams,
-      opts?: { signal?: AbortSignal },
+      opts?: { signal?: AbortSignal; maxRetries?: number },
     ): Promise<MessageTokensCount>;
   };
 }
@@ -283,7 +284,14 @@ export class AnthropicBackend implements ChatBackend {
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
 
     const messages: MessageParam[] = convertHistoryToAnthropic(input.history, { timeZone });
-    messages.push({ role: "user", content: input.userMessage });
+    // A stable text block lets us update this turn without disturbing the
+    // moving history cache marker or any prior message.
+    const user = { type: "text" as const, text: input.userMessage };
+    messages.push({ role: "user", content: [user] });
+    // SDK retries would replay the same body after a delay without a
+    // permission check. Leave the default retry policy for fixed prompts.
+    const context = input[dispatchContext];
+    const requestOptions = context ? { signal, maxRetries: 0 } : { signal };
 
     const totalUsage = {
       inputTokens: 0,
@@ -312,6 +320,7 @@ export class AnthropicBackend implements ChatBackend {
       let iterationInputTokens = 0;
       let iterationCacheReadTokens = 0;
       contextAssessment = beginContextIteration(contextAssessment, requestIteration);
+      if (context?.refresh && !signal?.aborted) await context.refresh();
       if (signal?.aborted) {
         yield canceledEnd();
         return;
@@ -341,23 +350,41 @@ export class AnthropicBackend implements ChatBackend {
         ...(turnThinking ? { thinking: turnThinking } : {}),
       };
 
+      const bind = () => {
+        const prompt = context?.read();
+        if (!prompt) return false;
+        const changed =
+          requestInput.system[0]!.text !== prompt.systemPrompt || user.text !== prompt.userMessage;
+        requestInput.system[0]!.text = prompt.systemPrompt;
+        user.text = prompt.userMessage;
+        return changed;
+      };
       if (client.messages.countTokens) {
+        bind();
         try {
-          const count = await client.messages.countTokens(requestInput, { signal });
-          contextAssessment = recordContextInput(
-            contextAssessment,
-            count.input_tokens,
-            "provider_count",
-            requestIteration,
-          );
-          if (
-            exceedsAnthropicContext(
+          // Recount once if a refresh restored text missing from the count,
+          // or an over-limit count would close the chat on an obsolete prompt.
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const count = await client.messages.countTokens(requestInput, requestOptions);
+            if (attempt === 0 && context?.refresh && !signal?.aborted) await context.refresh();
+            if (signal?.aborted) {
+              yield canceledEnd();
+              return;
+            }
+            const exceeds = exceedsAnthropicContext(
               count.input_tokens,
               this.maxTokens,
               this.contextSafetyMarginTokens,
               this.modelLimits,
-            )
-          ) {
+            );
+            if ((exceeds || (attempt === 0 && context?.refresh)) && bind()) continue;
+            contextAssessment = recordContextInput(
+              contextAssessment,
+              count.input_tokens,
+              "provider_count",
+              requestIteration,
+            );
+            if (!exceeds) break;
             yield wrapEvent("agent.error", {
               sessionId,
               messageId,
@@ -381,6 +408,8 @@ export class AnthropicBackend implements ChatBackend {
             return;
           }
         } catch (err) {
+          // A failed count may have waited just as long as a successful one.
+          if (context?.refresh && !signal?.aborted) await context.refresh();
           if (signal?.aborted) {
             yield canceledEnd();
             return;
@@ -396,13 +425,15 @@ export class AnthropicBackend implements ChatBackend {
       const llmReq = startLlmRequest(input.llmProbe, requestIteration);
       let stream: AsyncIterable<RawMessageStreamEvent>;
       try {
+        // A token count can itself wait, so recheck before handing over the request.
+        bind();
         const streamMaybe = client.messages.create(
           {
             ...requestInput,
             max_tokens: this.maxTokens,
             stream: true,
           },
-          { signal, ...(turnHeaders ? { headers: turnHeaders } : {}) },
+          { ...requestOptions, ...(turnHeaders ? { headers: turnHeaders } : {}) },
         );
         stream = await streamMaybe;
       } catch (err) {

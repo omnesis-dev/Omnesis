@@ -151,7 +151,11 @@ export async function traceDialogue(
         for (const item of items) {
           if (item.kind === "error") {
             step.errors.push(item.code);
-            if ("retryDocumentId" in item && item.retryDocumentId)
+            if (
+              "retryDocumentId" in item &&
+              typeof item.retryDocumentId === "string" &&
+              item.retryDocumentId
+            )
               step.hits.push(
                 documents.lookup(item.retryDocumentId, fail)?.id ?? fail("unknown-document"),
               );

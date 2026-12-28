@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import Database from "better-sqlite3";
 import { createLogger, type AnthropicCatalogEntry, type Manifest } from "@omnesis/core";
 import { AnthropicBackend, HttpAgentBackend, type ChatBackend } from "@omnesis/agent";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -15,10 +16,17 @@ import { Scheduler } from "../scheduler/scheduler.js";
 import { MainTaskRunner } from "../scheduler/runners/main.js";
 import { createBackendReprobeTask } from "../scheduler/tasks/backend-reprobe.js";
 import { createDatabase, upsertDocuments } from "../db.js";
+import { createFreshTestDatabase } from "../testing/fresh-database.js";
+import { directReadPort } from "../scheduler/read-port.js";
+import { KNOWLEDGE_CONTEXT_READS } from "../brain/knowledge/context-reads.js";
+import { setLabFlag } from "../lab/store.js";
+import { SyncStatusRegistry } from "../sync-status.js";
 import { createIndexDatabase } from "../indexer/db.js";
 import { directWriteGate } from "../write-gate.js";
 import {
   AgentLifecycle,
+  createAgentService,
+  type AgentServiceDeps,
   PRIVACY_STATE_SWEEP_INTERVAL_MS,
   decorateSpecialist,
   resolveRoleBackend,
@@ -26,6 +34,7 @@ import {
 } from "./agent-lifecycle.js";
 import { readConversationCleanupCandidates } from "./conversation-retention.js";
 import { FsConversationStore } from "./conversation-store.js";
+import type { OwnerOrientationRequest } from "../brain/knowledge/orientation-types.js";
 import type { ResolvedSpecialist } from "./subagent-service.js";
 import type { OmnesisConfig } from "@omnesis/config";
 import type { ClaudeCodeService } from "../models/claude-code-service.js";
@@ -141,6 +150,113 @@ describe("AgentLifecycle", () => {
       expirePrivacyApprovals,
     };
   }
+
+  test("replaces cached owner pages only while Brain is on and retries a cross-connection edit", async () => {
+    const path = join(configDir, "orientation.db");
+    const db = createFreshTestDatabase(path);
+    const writer = new Database(path);
+    const conversationStore = new FsConversationStore(join(configDir, "conversations"));
+    const prompts: string[] = [];
+    const backend: ChatBackend = {
+      name: "recording",
+      model: "recording",
+      async *runTurn({ systemPrompt, sessionId, messageId }) {
+        prompts.push(systemPrompt);
+        yield {
+          type: "agent.message.end",
+          payload: { sessionId, messageId, stopReason: "end_turn" },
+        };
+      },
+    };
+    const now = Date.parse("2031-03-09T07:59:00Z");
+    const orientation = vi.fn(async (request: OwnerOrientationRequest) =>
+      request.retainedOnly ? "retained knowledge" : "live root " + request.query,
+    );
+    orientation.mockImplementationOnce(async () => {
+      writer.exec("CREATE TABLE example_revision(revision INTEGER)");
+      return "outdated overview";
+    });
+    const legacy = vi.fn(async () => "cached root");
+    const directory = vi.fn(async () => "cached directory");
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "brain", true);
+    const service = createAgentService(
+      {
+        db,
+        conversationStore,
+        searchPipeline: { agentSearchV2Enabled: false } as AgentServiceDeps["searchPipeline"],
+        syncStatus: new SyncStatusRegistry(),
+        analyticsDb: { getCatalog: async () => [] } as unknown as AgentServiceDeps["analyticsDb"],
+        writeGate: directWriteGate(db),
+        wsServer: { broadcast: () => {} } as unknown as AgentServiceDeps["wsServer"],
+        isApnsConfigured: () => false,
+        getWatchAuthoring: () => null,
+        watchFirings: () => [],
+        watchFiringCount: () => 0,
+        getOmnesisChatRuntime: () => undefined,
+        brainClock: () => now,
+        getKnowledgeRootMaxChars: () => 1700,
+        getExcludedSources: () => ["example"],
+        knowledgeContextReads: {
+          ...directReadPort(KNOWLEDGE_CONTEXT_READS, db),
+          knowledgeOwnerOrientation: orientation,
+          knowledgeRootContext: legacy,
+          knowledgePageDirectory: directory,
+        },
+      },
+      () => backend,
+      { depthCap: 1, concurrencyCap: 1 },
+    );
+    try {
+      const { sessionId } = await service.createSession("device:test", {
+        caller: { kind: "operator" },
+        timeZone: "America/Los_Angeles",
+      });
+      const send = async (text: string) => {
+        const lease = await service.openRealtimeSession("device:test", {
+          conversationId: sessionId,
+        });
+        try {
+          await lease.run(text, backend, new AbortController().signal);
+        } finally {
+          await lease.close();
+        }
+        return prompts.at(-1)!;
+      };
+      const first = await send("morning");
+      expect(first).toContain("live root morning");
+      expect(first).not.toContain("outdated overview");
+      expect(first.match(/# Where and when the user is/g)).toHaveLength(1);
+      expect(first).toContain("March 8, 2031");
+      expect(legacy).not.toHaveBeenCalled();
+      expect(directory).not.toHaveBeenCalled();
+      expect(orientation).toHaveBeenCalledTimes(2);
+      expect(orientation.mock.calls[1]![0]).toMatchObject({
+        now,
+        rootMaxChars: 1700,
+        excludedSources: ["example"],
+      });
+      setLabFlag(db, "brain", false);
+      await service.refreshLabFeatures();
+      expect(await send("afternoon")).toContain("retained knowledge");
+      expect(orientation).toHaveBeenCalledTimes(3);
+      expect(legacy).not.toHaveBeenCalled();
+      expect(directory).not.toHaveBeenCalled();
+      expect(orientation.mock.calls[2]?.[0]).toMatchObject({ retainedOnly: true, now });
+      setLabFlag(db, "brain", true);
+      await service.refreshLabFeatures();
+      const last = await send("evening");
+      expect(last).toContain("live root evening");
+      expect(last).not.toContain("cached root");
+      expect(last).not.toContain("cached directory");
+    } finally {
+      vi.unstubAllEnvs();
+      await service.dispose();
+      await conversationStore.close();
+      writer.close();
+      db.close();
+    }
+  });
 
   test("manual cleanup resumes a bounded corpus/index cascade with the agent disabled", async () => {
     const db = createDatabase(":memory:");

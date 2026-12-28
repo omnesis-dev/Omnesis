@@ -12,6 +12,7 @@ import { createAnnotateManyTool } from "./tools/annotate-many.js";
 import { HttpChatBackend, convertHistoryToOpenAI, convertToolsToOpenAI } from "./http-backend.js";
 import { agentFailureScope } from "./http-error.js";
 import { AgentSession } from "./session.js";
+import { dispatchContext } from "./backend.js";
 import type { LlmRequestTiming, ToolHandle } from "./backend.js";
 
 // ─── Helpers ────────────────────────────────────────────────────────────
@@ -431,6 +432,101 @@ describe("convertToolsToOpenAI", () => {
 });
 
 describe("HttpChatBackend", () => {
+  it("does not post after cancellation during refresh", async () => {
+    const wire = vi.fn();
+    globalThis.fetch = wire;
+    const controller = new AbortController();
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+    const events = await Array.fromAsync(
+      backend.runTurn(
+        baseInput({
+          [dispatchContext]: {
+            refresh: async () => {
+              controller.abort();
+            },
+            read: () => ({ systemPrompt: "private", userMessage: "question" }),
+          },
+        }),
+        controller.signal,
+      ),
+    );
+    expect(wire).not.toHaveBeenCalled();
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
+  });
+
+  it("revalidates after a tool and a request retry without disturbing history or tool results", async () => {
+    let phase = "open";
+    let current = "queued";
+    const refresh = vi.fn(async () => {
+      await Promise.resolve();
+      current = phase;
+    });
+    const reads = vi.fn(() => ({
+      systemPrompt: "system " + current,
+      userMessage: "question " + current,
+    }));
+    const tool = fakeToolHandle("sample", () => {
+      phase = "edited";
+      return { kind: "search.results", query: "inventory", durationMs: 1, results: [] };
+    });
+    const wire = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(sseBody(toolUseSSE("one", "sample", { query: "inventory" }))),
+      )
+      .mockImplementationOnce(async () => {
+        phase = "removed";
+        return jsonResponse({ error: { message: "no stream options" } }, 422);
+      })
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["done"]))));
+    globalThis.fetch = wire;
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+    const input = baseInput({
+      systemPrompt: "queued",
+      userMessage: "queued",
+      tools: [tool],
+      history: [{ role: "user", parts: [{ kind: "text", text: "earlier" }] }],
+      [dispatchContext]: { read: reads, refresh },
+    });
+    const events = await Array.fromAsync(backend.runTurn(input));
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+    expect(reads).toHaveBeenCalledTimes(3);
+    expect(refresh).toHaveBeenCalledTimes(3);
+    for (const [index, stage] of ["open", "edited", "removed"].entries()) {
+      const body = JSON.parse(wire.mock.calls[index]![1].body);
+      expect(body.messages.slice(0, 3)).toEqual([
+        { role: "system", content: "system " + stage },
+        { role: "user", content: "earlier" },
+        { role: "user", content: "question " + stage },
+      ]);
+      if (index > 0)
+        expect(body.messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "one" });
+      expect(JSON.stringify(body)).not.toMatch(/queued|dispatchContext|guardStart/);
+    }
+  });
+
+  it("blocks a redirect when permission changes after the body was serialized", async () => {
+    let allowed = true;
+    const wire = vi.fn(async () => {
+      allowed = false;
+      return new Response(null, { status: 307, headers: { location: "/forward" } });
+    });
+    globalThis.fetch = wire;
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:18084", model: "fixture" });
+    const events = await Array.fromAsync(
+      backend.runTurn(
+        baseInput({
+          [dispatchContext]: {
+            read: () => ({ systemPrompt: "private label", userMessage: "inventory" }),
+            guardStart: () => () => allowed,
+          },
+        }),
+      ),
+    );
+    expect(wire).toHaveBeenCalledTimes(1);
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "error" });
+    expect(JSON.stringify(events)).not.toContain("private label");
+  });
   function citationTools(documentId: string, content: string) {
     const citationReads = new CitationReads();
     const port = {

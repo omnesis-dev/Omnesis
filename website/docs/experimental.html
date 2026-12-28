@@ -1844,6 +1844,16 @@
           <code>brain.knowledge.rootMaxChars</code> (8000 characters by default).
         </p>
         <p>
+          With Brain and knowledge reads on, your conversations can start with a life overview and
+          two short lists. <strong>Today</strong> covers your local day.
+          <strong>This week</strong> covers the rest of the same Monday through Sunday week. The
+          agent refreshes them each turn from matching calendar entries, dated tasks when Tasks is
+          on, and supported updates on wiki pages. Each list carries up to three highlights with
+          links back to the records. The lists can omit items or be absent when a reliable view is
+          unavailable. They do not establish that a plan happened. They cost no separate model call
+          and are independent of your morning brief.
+        </p>
+        <p>
           The answering agent can retrieve maintained pages through its document tools. Page reads
           separate claim evidence pointers from navigation links and mark truncated lists. Root
           edits explicitly acknowledge removal of readable wiki navigation; this prevents silent

@@ -2,6 +2,8 @@
 
 This is an offline extension of the [fictional household](../universes/sacha-bellamy/README.md). It asks whether a later record reaches the right page and whether a reader can reconstruct a decision when similar but irrelevant evidence is present. A second suite starts with just a question. All runs use invented data. The optional gateway adapter boots an isolated test instance.
 
+The [first-turn awareness experiments](awareness/README.md) measure what the owner agent sees before any lookup, what short highlights omit and whether the agent can reach the proof with one read. They use separate development questions.
+
 ## Reproduce
 
 Run from the repository root with the workspace dependencies installed. Use a new private scratch directory outside the repository. The dry command performs the full simulation, storage and scripted rubric checks. It does not start Codex.

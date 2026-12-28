@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+/** Transient lookup keys for one turn. Titles and dates are read from the
+ * live document only after it matches the projection's fingerprint. */
+export interface OrientationScheduleEntry {
+  sourceId: string;
+  externalId: string;
+  fingerprint: string;
+  sourceUpdatedAt: number | null;
+  projectedAt: number;
+}
+
+/** Only the interactive owner's read worker accepts this request. */
+export interface OwnerOrientationRequest {
+  now: number;
+  timeZone: string;
+  query: string;
+  tasks: boolean;
+  excludedSources: readonly string[];
+  rootMaxChars: number;
+  schedule?: readonly OrientationScheduleEntry[];
+  /** Skip both new horizons when background processing is disabled. */
+  retainedOnly?: boolean;
+}
+
+/** Half-open calendar intervals in the caller's time zone. */
+export interface OrientationWindow extends Omit<OwnerOrientationRequest, "rootMaxChars"> {
+  todayStart: number;
+  tomorrowStart: number;
+  weekStart: number;
+  weekEnd: number;
+}
+
+/** Internal ranking input. A reference is a lead, never a citation receipt. */
+export interface OrientationCandidate {
+  kind: "scheduled" | "deadline" | "update" | "task" | "open" | "fact";
+  at: number;
+  until?: number;
+  allDay?: boolean;
+  text: string;
+  refs: string[];
+  priority: number;
+  subject?: string;
+  status?: string;
+}

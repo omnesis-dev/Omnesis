@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createFreshTestDatabase } from "@omnesis/gateway/src/testing/fresh-database.js";
+import { upsertWithCursor } from "@omnesis/gateway/src/data/repositories/DocumentRepository.js";
+import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledge/mirror.js";
+import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/owner-orientation.js";
+import {
+  CONTEXTUAL_VERIFIER,
+  knowledgeClaimContexts,
+} from "@omnesis/gateway/src/brain/knowledge/claim-context.js";
+import { parseClaimMarkup } from "@omnesis/gateway/src/brain/knowledge/claims.js";
+import {
+  prepareKnowledgeCues,
+  publishKnowledgeCues,
+} from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
+import { readKnowledgeSourceRevision } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
+import { KNOWLEDGE_SOURCE_ID } from "@omnesis/gateway/src/brain/knowledge/source-meta.js";
+import {
+  getKnowledgeNode,
+  saveKnowledgeNode,
+  knowledgeClaimFingerprint,
+} from "@omnesis/gateway/src/brain/knowledge/storage.js";
+import { readQualifiedKnowledgeSupport } from "@omnesis/gateway/src/brain/knowledge/qualified-support.js";
+import { dialogueRoster, type Projection } from "../dialogue-documents.mjs";
+import { writeSource } from "./replay.mjs";
+import { arrivalNow, at, history, overview } from "./arrival-story.mjs";
+import type Database from "better-sqlite3";
+import type { SaveKnowledgeNodeInput } from "@omnesis/gateway/src/brain/knowledge/types.js";
+
+type Db = Database.Database;
+function save(db: Db, input: SaveKnowledgeNodeInput) {
+  const contexts = knowledgeClaimContexts(input);
+  input.claims = parseClaimMarkup(input.markdown).claims.map((claim) => ({
+    id: claim.id,
+    verification: {
+      status: "verified",
+      verifier: CONTEXTUAL_VERIFIER,
+      fingerprint: knowledgeClaimFingerprint(
+        claim,
+        input.inputVersions,
+        undefined,
+        contexts.get(claim.id),
+      ),
+    },
+  }));
+  const { node } = saveKnowledgeNode(db, input, arrivalNow - 60_000);
+  const projection = buildKnowledgeDocumentInput(node);
+  upsertWithCursor(db, {
+    providerId: projection.providerId,
+    sourceId: projection.sourceId,
+    documents: [projection],
+    cursor: { complete: true },
+    hasMore: false,
+  });
+}
+
+// Only the verifier is scripted. Both the stored claim fingerprint and the
+// projected body are produced by production code. Each page cites separate
+// standing and operational originals. No launch receives a prior chat.
+function populate(db: Db, id: string) {
+  const { events, pages } = history(id);
+  for (const event of events) writeSource(db, event, arrivalNow - 300_000);
+  const guides = new Map<string, string>();
+  const versions: SaveKnowledgeNodeInput["inputVersions"] = {};
+  for (const page of pages) {
+    const inputs: SaveKnowledgeNodeInput["inputVersions"] = {};
+    const claim = (name: string, external: string, title: string, text: string, day: number) => {
+      const source = writeSource(
+        db,
+        {
+          form: "page",
+          source: "example-notes:cooperative",
+          id: external,
+          date: at("13:15", day),
+          title,
+          label: text,
+        },
+        Date.parse(at("13:30", day)),
+      );
+      const ref = "source:" + source.id;
+      const revision = readKnowledgeSourceRevision(db, source.id);
+      if (!revision) throw Error("Missing dispatch");
+      inputs[ref] = revision;
+      return '<claim id="' + name + '" refs="' + ref + '">' + text + "</claim>";
+    };
+    const guide = claim("route", "g" + page.id, "Working agreement — " + page.title, page.guide, 4);
+    const detail = claim("detail", page.dispatch, "Crew desk — " + page.title, page.statement, 17);
+    save(db, {
+      id: page.id,
+      title: page.title,
+      kind: "wiki",
+      markdown: guide + "\n\n" + detail,
+      inputVersions: inputs,
+      expectedRevision: 0,
+    });
+    guides.set(page.id, page.guide);
+  }
+  const markdown = overview
+    .map((line) =>
+      line.replace(/^\[\[(w\d+)\]\]$/, (_, node: string) => {
+        const ref = "wiki:" + node + "#claim:route";
+        if (!guides.has(node)) throw Error("Missing overview link");
+        versions[ref] = 1;
+        return '<claim id="' + node + '" refs="' + ref + '">' + guides.get(node) + "</claim>";
+      }),
+    )
+    .join("\n\n");
+  if (markdown.length < 7200 || markdown.length > 8000)
+    throw Error("Expected a full life overview");
+  save(db, {
+    id: "orientation",
+    kind: "root",
+    title: "Current context",
+    markdown,
+    inputVersions: versions,
+    expectedRevision: 0,
+  });
+  for (let batch = 0; batch < 40; batch++) {
+    const updates = prepareKnowledgeCues(db);
+    if (!updates.length) return;
+    publishKnowledgeCues(db, updates);
+  }
+  throw Error("Unsettled cue queue");
+}
+
+export const request = (query: string) => ({
+  now: arrivalNow,
+  timeZone: "UTC",
+  tasks: false,
+  excludedSources: [],
+  rootMaxChars: 8000,
+  query,
+});
+
+type DocumentRow = {
+  id: string;
+  sourceId: string;
+  external: string;
+  content: string;
+  title: string;
+};
+export type LibraryEntry = {
+  id: string;
+  key: string;
+  body: string;
+  qualified: Record<string, string>;
+};
+export function inventory(db: Db) {
+  const rows = db
+    .prepare<[], DocumentRow>(
+      "SELECT id, source_id sourceId, external_id external, content, title FROM documents ORDER BY id",
+    )
+    .all();
+  const originals = new Map<string, { id: string; content: string; sourceId: string }>();
+  const views = new Map<string, Projection>();
+  const library: LibraryEntry[] = [];
+  for (const { id, sourceId, external, content, title } of rows) {
+    const qualified: Record<string, string> = {};
+    if (sourceId === KNOWLEDGE_SOURCE_ID) {
+      const node = getKnowledgeNode(db, external);
+      if (
+        !node ||
+        node.validity !== "current" ||
+        node.title !== title ||
+        content !== buildKnowledgeDocumentInput(node).content
+      )
+        throw Error("Unexpected mirror");
+      views.set(id, {
+        nodeId: external,
+        kind: node.kind,
+        revision: node.revision,
+        sourceId,
+        content,
+      });
+      if (node.kind === "wiki") {
+        for (const entry of readQualifiedKnowledgeSupport(db, external, { now: arrivalNow })
+          .verifiedSupport)
+          qualified[entry.ref] = entry.text;
+        if (Object.keys(qualified).length !== 2) throw Error("Unqualified fixture page");
+      }
+    } else originals.set(id, { id: external, sourceId, content });
+    library.push({ id, key: external, body: content, qualified });
+  }
+  const { events, pages } = history("s1a");
+  if (
+    views.size !== pages.length + 1 ||
+    originals.size !== events.length + 2 * pages.length ||
+    new Set(library.map((l) => l.key)).size !== rows.length
+  )
+    throw Error("Unexpected arrival inventory");
+  return { rows, library, documents: dialogueRoster(originals, views) };
+}
+
+/** Capture all uncued reads before loading the question module. Keep the
+ * original generated IDs in a sealed, disposable image shared by the arms. */
+export function fixture(id: string) {
+  const dir = mkdtempSync(join(tmpdir(), "arrival-library-"));
+  try {
+    const db = createFreshTestDatabase(join(dir, "image.db"));
+    try {
+      populate(db, id);
+      const { rows } = inventory(db);
+      const blank = captureOwnerOrientation(db, request(""));
+      if (
+        !blank.overview.includes(overview.at(-1)!) ||
+        !blank.overview.includes("wiki:w44") ||
+        !blank.overview.includes("wiki:w21") ||
+        blank.text === blank.overview
+      )
+        throw Error("Incomplete arrival orientation");
+      return { image: db.serialize(), rows, blank };
+    } finally {
+      db.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

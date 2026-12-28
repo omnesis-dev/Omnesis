@@ -50,6 +50,7 @@ import { serializeToolResultForModel } from "./tool-result-text.js";
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import {
   childEventHooks,
+  dispatchContext,
   DEFAULT_MAX_TOOL_ITERATIONS,
   probeTurnEvents,
   safeJsonParse,
@@ -605,7 +606,9 @@ export class CodexAppServerRuntime {
       this.completeActiveTurn("canceled");
     };
 
+    const context = input[dispatchContext];
     try {
+      if (context?.refresh && !signal?.aborted) await context.refresh();
       if (signal?.aborted) {
         yield wrapEvent("agent.message.end", {
           sessionId,
@@ -617,6 +620,10 @@ export class CodexAppServerRuntime {
       }
       signal?.addEventListener("abort", abort, { once: true });
 
+      // The pool and auth checks can wait. Bind only now. Once turn/start
+      // is admitted, subsequent model rounds run inside the CLI.
+      const allowed = context?.guardStart?.();
+      const prompt = context?.read() ?? input;
       const threadResult = await client.request(
         "thread/start",
         {
@@ -625,7 +632,7 @@ export class CodexAppServerRuntime {
           approvalPolicy: "never",
           approvalsReviewer: "user",
           sandbox: "read-only",
-          developerInstructions: input.systemPrompt,
+          developerInstructions: prompt.systemPrompt,
           personality: null,
           ephemeral: true,
           serviceName: "omnesis",
@@ -651,7 +658,7 @@ export class CodexAppServerRuntime {
       }
       // Cancelled while thread/start was in flight, with no active turn for the
       // abort to complete. Starting one now would only spend the model's time.
-      if (signal?.aborted) abort();
+      if (signal?.aborted || allowed?.() === false) abort();
 
       if (!state.completed) {
         const turnResult = await client.request(
@@ -661,7 +668,7 @@ export class CodexAppServerRuntime {
             input: [
               {
                 type: "text",
-                text: renderTranscriptUserInput(input.history, input.userMessage, {
+                text: renderTranscriptUserInput(input.history, prompt.userMessage, {
                   timeZone: input.timeZone,
                 }),
               },

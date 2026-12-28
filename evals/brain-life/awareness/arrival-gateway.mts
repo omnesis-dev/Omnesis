@@ -1,0 +1,379 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import Database from "better-sqlite3";
+import { z } from "zod";
+import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/owner-orientation.js";
+import { dialogue, MAX_ROUNDS, MODEL, type Guard, type RunModel } from "../dialogue-protocol.mjs";
+import { openBridge } from "../dialogue-bridge.mjs";
+import { ask } from "../dialogue-gateway.mjs";
+import { readyIndex } from "../open/transfer-roster.mjs";
+import { isolate } from "../gateway.mjs";
+import { inventory, request } from "./arrival-fixture.mjs";
+import { arrivalNow } from "./arrival-story.mjs";
+import { citation, evidence, receipts } from "./arrival-proof.mjs";
+
+export const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
+const count = z.number().int().nonnegative();
+export const arm = z.enum(["blank", "direct"]);
+export const issuedAction = z.enum([
+  "answer",
+  "fetch_many",
+  "search_many",
+  "knowledge_recall",
+  "knowledge_fetch",
+  "annotate_many",
+]);
+export const receipt = z.strictObject({
+  answer: z.string(),
+  readings: z.array(evidence),
+  accepted: z.array(citation),
+  unsupported: count,
+  actions: z.array(issuedAction),
+  failedTools: count,
+  chatMs: count,
+  toolMs: count,
+});
+export type Receipt = z.infer<typeof receipt>;
+export const round = z.strictObject({
+  stamp: z.string(),
+  shape: z.string(),
+  inputBytes: count,
+  highlightBytes: count,
+});
+export const usage = z.strictObject({
+  inputTokens: count,
+  outputTokens: count,
+  cachedTokens: count,
+  ms: count,
+});
+export const LIMIT = 4;
+export type Job = {
+  question: string;
+  arm: z.infer<typeof arm>;
+  image: Buffer;
+  blank: string;
+  inventoryHash: string;
+  expectedShape?: string;
+};
+export type Driver = {
+  guard?: Guard;
+  stop: AbortSignal;
+  run: RunModel;
+  issue: (action: string) => void;
+  begin: (number: number, info: z.infer<typeof round>) => void;
+  finish: (number: number, meter: z.infer<typeof usage>) => void;
+  phase: (name: string) => void;
+};
+
+const instructions = [
+  "For this conversation format only the final answer (also finalAnswer in a cited reply) as a JSON string containing one object.",
+  'Use {"values":["short value", "..."]} with one plain value per requested detail in order. Give only the requested name, number, colour or yes/no, without commentary.',
+  'If you need a choice, use {"ask":"one short question naming the alternatives"}. If neither detail can be established, use {"unknown":true}.',
+  "The ordinary evidence and citation requirements still apply.",
+].join("\n");
+
+type View = Pick<ReturnType<typeof captureOwnerOrientation>, "overview" | "text">;
+// Neither the question nor page hints are blanked. Swap a single byte-exact
+// interval in the actual owner prompt, after checking it against the same DB.
+export function materialize(
+  system: string,
+  direct: View,
+  blank: View,
+  which: Job["arm"],
+  number: number,
+) {
+  const position = system.indexOf(direct.text);
+  if (
+    position < 0 ||
+    direct.overview !== blank.overview ||
+    !blank.overview ||
+    ![direct, blank].every((v) => v.text.startsWith(v.overview)) ||
+    system.lastIndexOf(direct.overview) !== position ||
+    number < 1 ||
+    number > LIMIT
+  )
+    throw Error("Missing unique owner context");
+  const left = system.slice(0, position + direct.overview.length);
+  const right = system.slice(position + direct.text.length);
+  const extra = (which === "blank" ? blank : direct).text.slice(direct.overview.length);
+  const original = "At most " + (MAX_ROUNDS + 1 - number) + " responses remain including this one.";
+  if (!right.includes(original)) throw Error("Missing dialogue budget");
+  const tail =
+    right.replace(
+      original,
+      "At most " + (LIMIT + 1 - number) + " responses remain including this one.",
+    ) +
+    "\n" +
+    instructions;
+  return {
+    system: left + extra + tail,
+    shape: hash([left, tail]),
+    highlightBytes: Buffer.byteLength(extra),
+  };
+}
+
+const messages = z.array(z.object({ role: z.string(), content: z.string().nullable() }));
+const item = z.object({
+  kind: z.literal("document"),
+  ref: z.object({ documentId: z.string() }),
+  document: z.object({
+    content: z.string(),
+    knowledgeContext: z
+      .object({
+        verifiedSupport: z.array(z.object({ text: z.string() })).optional(),
+      })
+      .optional(),
+  }),
+});
+// Offline smoke. Select a projected page and original solely from the actual
+// visible links and quote only the delivered readings, never an authored key.
+export const script: RunModel = async (system, input) => {
+  const log = messages.parse(JSON.parse(input));
+  const reply = (next: unknown) => ({
+    text: JSON.stringify(next),
+    inputTokens: 0,
+    outputTokens: 0,
+    cachedTokens: 0,
+  });
+  const answer = JSON.stringify({ unknown: true });
+  if (log.length === 1) {
+    const page = system.match(/"ref":"(wiki:w\d+)"/)?.[1] ?? system.match(/"(wiki:w\d+)"/)?.[1];
+    const original = system.match(/"source:([0-9a-f-]{36})"/i)?.[1];
+    if (!page || !original) throw Error("No visible paths");
+    return reply({
+      tool: "fetch_many",
+      arguments: { documents: [{ documentId: page }, { documentId: original }] },
+    });
+  }
+  if (log.length === 3) {
+    const { items } = z
+      .object({ items: z.array(item).length(2) })
+      .parse(JSON.parse(log.at(-1)!.content!));
+    const annotations = items.map(({ ref, document }) => {
+      const support = document.knowledgeContext?.verifiedSupport?.[0];
+      const claim = support
+        ? z
+            .object({ claim: z.string() })
+            .parse(
+              JSON.parse(
+                z.object({ statement: z.string() }).parse(JSON.parse(support.text)).statement,
+              ),
+            ).claim
+        : undefined;
+      const quote = (claim ?? document.content.split(" — ")[0]).split(/\s+/).slice(0, 22).join(" ");
+      return { documentId: ref.documentId, quote };
+    });
+    return reply({
+      tool: "annotate_many",
+      arguments: {
+        annotations,
+        ...(system.includes('"finalAnswer"') ? { finalAnswer: answer } : {}),
+      },
+    });
+  }
+  return reply({ answer });
+};
+
+export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
+  const env = process.env;
+  const home = mkdtempSync(join(tmpdir(), "arrival-home-"));
+  process.env = { PATH: env.PATH, LANG: env.LANG, HOME: home, TZ: "UTC" };
+  const restore = isolate();
+  const { phase, stop } = driver;
+  let bridge: Awaited<ReturnType<typeof openBridge>> | undefined;
+  try {
+    phase("image");
+    const original = join(home, "before.db");
+    writeFileSync(original, job.image, { flag: "wx", mode: 0o600 });
+    const source = new Database(original, { readonly: true, fileMustExist: true });
+    const state = (() => {
+      try {
+        const roster = inventory(source);
+        const blank = captureOwnerOrientation(source, request(""));
+        if (hash(roster.rows) !== job.inventoryHash || hash(blank) !== job.blank)
+          throw Error("Changed arrivals");
+        return { roster, blank, direct: captureOwnerOrientation(source, request(job.question)) };
+      } finally {
+        source.close();
+      }
+    })();
+    const proof = receipts(state.roster.library);
+    let number = 0;
+    const measured: RunModel = async (system, input, signal, schema) => {
+      number++;
+      phase("context");
+      const prompt = materialize(system, state.direct, state.blank, job.arm, number);
+      const history = messages.parse(JSON.parse(input));
+      const shape = hash([prompt.shape, history[0], schema]);
+      if (number === 1 && job.expectedShape && job.expectedShape !== shape)
+        throw Error("Unpaired conversation prompt");
+      if (number > 1) {
+        const last = history.at(-1);
+        if (last?.role !== "tool" || !last.content) throw Error("Missing delivered result");
+        proof.model(JSON.parse(last.content));
+      }
+      phase("reservation");
+      signal.throwIfAborted();
+      driver.begin(number, {
+        shape,
+        stamp: hash([prompt.system, input, schema]),
+        inputBytes: Buffer.byteLength(prompt.system) + Buffer.byteLength(input),
+        highlightBytes: prompt.highlightBytes,
+      });
+      signal.throwIfAborted();
+      phase("model");
+      const started = performance.now();
+      const result = await driver.run(prompt.system, input, signal, schema);
+      const { inputTokens, cachedTokens, outputTokens } = result;
+      driver.finish(number, {
+        inputTokens,
+        cachedTokens,
+        outputTokens,
+        ms: Math.round(performance.now() - started),
+      });
+      phase("translation");
+      return result;
+    };
+    const session = dialogue(job.question, measured, driver.guard);
+    // Keep the normal dialogue tool roster, including search and correction
+    // paths. Multiple reads are allowed and count against the same budget.
+    const { documents } = state.roster;
+    // The outer transcript reports a generic incomplete response after
+    // any bridge error. Preserve the first failing step without content.
+    let failedRequest = false;
+    bridge = await openBridge({
+      ...session,
+      complete: async (raw, signal, docs) => {
+        if (session.rounds.length >= LIMIT) {
+          failedRequest = true;
+          phase("limit");
+          throw Error("Arrival budget reached");
+        }
+        if (!docs) throw Error("Missing inventory");
+        const translated = await session
+          .complete(raw, signal, {
+            ...docs,
+            checkResult: documents.checkResult,
+          })
+          .catch((error: unknown) => {
+            if (!failedRequest && session.failure && session.failure !== "model")
+              phase("request-" + session.failure);
+            failedRequest = true;
+            throw error;
+          });
+        const issued = session.rounds.at(-1)?.outcome;
+        if (!issued) throw Error("Missing issued action");
+        driver.issue(issued);
+        return translated;
+      },
+    });
+    const { SyntheticE2EHarness } =
+      await import("../../../packages/collector/src/e2e/synth-harness.js");
+    const h = new SyntheticE2EHarness({
+      gatewayMode: "experimental",
+      universe: "e2e-minimal",
+      labFeatures: { brain: true, tasks: false, watches: false },
+      extraGatewayConfig: {
+        brain: { bootstrap: { enabled: false }, mergeAdjudication: { enabled: false } },
+        agent: { useBrainKnowledgeMode: "check_stale_claims" },
+      },
+      extraGatewayEnv: {
+        OMNESIS_CHAT_DEBOUNCE_MS: "0",
+        TZ: "UTC",
+        OMNESIS_BRIEFS_VIRTUAL_CLOCK: "1",
+        OMNESIS_BRIEFS_VIRTUAL_CLOCK_INITIAL_MS: String(arrivalNow),
+      },
+      extraInference: {
+        backends: { arrival: bridge.backend },
+        assignments: { agent: "arrival/" + MODEL, "background-agent": "missing/parked" },
+        allowRemoteInference: false,
+      },
+    });
+    try {
+      phase("start");
+      writeFileSync(h.getDbPath(), job.image, { flag: "wx", mode: 0o600 });
+      await h.start();
+      const status = await h.gatewayJson<{
+        lab: { brain: boolean; tasks: boolean };
+        brain: { active: boolean };
+      }>("/status", { signal: stop });
+      if (!status.lab.brain || status.lab.tasks || status.brain.active !== false)
+        throw Error("Unexpected Lab state");
+      phase("drain");
+      const drain = await h.stopSyncLoopsAndDrain();
+      if (drain.inflight || drain.timedOut) throw Error("Busy fixture");
+      const db = new Database(h.getDbPath(), { readonly: true, fileMustExist: true });
+      const verify = () => {
+        const current = inventory(db);
+        if (
+          hash(current.rows) !== job.inventoryHash ||
+          !isDeepStrictEqual(current.library, state.roster.library) ||
+          !isDeepStrictEqual(captureOwnerOrientation(db, request(job.question)), state.direct)
+        )
+          throw Error("Unstable owner fixture");
+      };
+      try {
+        phase("index");
+        await readyIndex(h, db, stop);
+        phase("inventory");
+        verify();
+        if (env.HOME) process.env.HOME = env.HOME;
+        if (env.CODEX_HOME) process.env.CODEX_HOME = env.CODEX_HOME;
+        const checkResult: typeof documents.checkResult = (tool, value, fail, args) => {
+          const result = documents.checkResult(tool, value, fail, args);
+          // A progress frame lacks the request arguments and is not a read.
+          if (args !== undefined) proof.owner(value);
+          return result;
+        };
+        phase("send");
+        const { trace, chatMs } = await ask(
+          h,
+          { ...documents, checkResult },
+          job.question,
+          bridge.arm,
+          stop,
+          (name) => {
+            if (!failedRequest) phase(name);
+          },
+        );
+        phase("delivery");
+        const last = session.rounds.at(-1);
+        if (
+          session.failure ||
+          (!session.done &&
+            (!last?.citedAnswerHash || last.citedAnswerHash !== hash(trace.answer))) ||
+          (last?.outcome === "answer" ? session.rounds.length - 1 : session.rounds.length) !==
+            trace.steps.length ||
+          !trace.steps.every((step, i) => step.tool === session.rounds[i]?.outcome)
+        )
+          throw Error("Unconfirmed final answer");
+        const { reads, accepted, unsupported } = proof.finish(trace);
+        return receipt.parse({
+          answer: trace.answer,
+          readings: reads,
+          accepted,
+          unsupported,
+          chatMs,
+          toolMs: Math.round(trace.steps.reduce((n, s) => n + s.ms, 0)),
+          failedTools: trace.steps.filter((s) => s.errors.length).length,
+          actions: session.rounds.map((r) => r.outcome),
+        });
+      } finally {
+        db.close();
+      }
+    } finally {
+      await h.destroy();
+    }
+  } finally {
+    restore();
+    process.env = env;
+    await bridge?.close();
+    rmSync(home, { force: true, recursive: true });
+  }
+}

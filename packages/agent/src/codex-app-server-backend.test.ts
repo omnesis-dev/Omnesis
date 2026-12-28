@@ -39,6 +39,7 @@ import {
 } from "./codex-app-server-backend.js";
 import { renderTranscriptUserInput } from "./transcript-user-input.js";
 import { setActivityMarker } from "./activity.js";
+import { dispatchContext } from "./backend.js";
 import type { ChatMessage, ToolHandle, TurnInput } from "./backend.js";
 
 const fakeCodexPath = fileURLToPath(
@@ -522,6 +523,54 @@ describe("parseCodexUsage", () => {
 });
 
 describe("CodexAppServerBackend", () => {
+  it.each([true, false])(
+    "checks private context again after thread initialization (allowed=%s)",
+    async (allowed) => {
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), "omnesis-codex-dispatch-")));
+      const logPath = join(dir, "fake-codex.jsonl");
+      const backend = makeBackend({ codexHome: join(dir, "home"), logPath, scenario: "no-tool" });
+      let current = false;
+      const refresh = vi.fn(async () => {
+        await Promise.resolve();
+        current = true;
+      });
+      try {
+        const events = await collect(
+          backend.runTurn(
+            baseInput({
+              userMessage: "stale question",
+              systemPrompt: "stale instructions",
+              [dispatchContext]: {
+                refresh,
+                read: () => ({
+                  systemPrompt: current ? "active instructions" : "stale instructions",
+                  userMessage: "fresh question",
+                }),
+                guardStart: () => () => allowed,
+              },
+            }),
+          ),
+        );
+        const wire = readLog(logPath);
+        expect(refresh).toHaveBeenCalledOnce();
+        expect(
+          firstPayload<{ params: { developerInstructions: string } }>(wire, "thread_start").params
+            .developerInstructions,
+        ).toBe("active instructions");
+        expect(JSON.stringify(wire)).not.toMatch(
+          /stale question|stale instructions|dispatchContext|guardStart/,
+        );
+        expect(wire.some((e) => e.event === "turn_start")).toBe(allowed);
+        expect(JSON.stringify(wire).includes("fresh question")).toBe(allowed);
+        expect(events.at(-1)?.payload).toMatchObject({
+          stopReason: allowed ? "end_turn" : "canceled",
+        });
+      } finally {
+        await backend.dispose();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
   it("roundtrips Unicode separators through a real tool and chunked app-server output", async () => {
     const dir = mkdtempSync(join(tmpdir(), "omnesis-codex-unicode-"));
     const logPath = join(dir, "fake-codex.jsonl");

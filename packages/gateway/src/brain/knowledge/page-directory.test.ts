@@ -8,7 +8,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
-import { namedPagesNote, pagesNamedIn, renderKnowledgePageDirectory } from "./page-directory.js";
+import {
+  ownerRouteLookup,
+  namedPagesNote,
+  pagesNamedIn,
+  renderKnowledgePageDirectory,
+} from "./page-directory.js";
 import { KNOWLEDGE_PROVIDER_ID } from "./source-meta.js";
 import { saveKnowledgeNode } from "./storage.js";
 import type Database from "better-sqlite3";
@@ -260,4 +265,35 @@ it("never replaces an explicitly named page to fit an optional lead", () => {
   const note = namedPagesNote(db, "First bridge, second bridge, third bridge and PZ964", true);
   expect(note.match(/wiki:/g)).toHaveLength(3);
   expect(note).not.toContain("wiki:four");
+});
+
+it("keeps owner routes short, once per subject and readable after withdrawal", () => {
+  page("linked", "Instrument rental", 30);
+  page("kept", "Open questions", 20);
+  page("retired", "Old bright point", 40);
+  db.exec(
+    "UPDATE knowledge_nodes SET fields_json=json_set(fields_json,'$.withdrawn',1) WHERE id='retired'",
+  );
+  const routes = () => ownerRouteLookup(db, () => {}).otherPages(new Set(["wiki:linked"]));
+  expect(listed(routes())).toEqual([{ title: "Open questions", ref: "wiki:kept" }]);
+  for (let i = 0; i < 40; i++) page("older" + i, "Another subject with a long name " + i, 5);
+  expect(routes().length).toBeLessThanOrEqual(1800);
+  expect(routes()).toContain("wiki:kept");
+  db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='evidence'");
+  expect(routes()).toBe("");
+});
+
+it("advertises owner routes only while the same projection is readable and current", () => {
+  page("waiting", "Unpublished card", 10, "wiki", false);
+  page("detail", "Detail", 20);
+  page("overview", "Overview", 30, "root");
+  const { canOpen: snapshot } = ownerRouteLookup(db, () => {});
+  expect(snapshot("wiki:waiting")).toBe(false);
+  expect(snapshot("wiki:detail")).toBe(true);
+  expect(snapshot("wiki:overview")).toBe(true);
+  expect(snapshot("source:detail")).toBe(false);
+  db.exec("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='detail'");
+  expect(ownerRouteLookup(db, () => {}).canOpen("wiki:detail")).toBe(false);
+  db.exec("UPDATE knowledge_source_revisions SET deleted=1 WHERE document_id='evidence'");
+  expect(ownerRouteLookup(db, () => {}).canOpen("wiki:overview")).toBe(false);
 });

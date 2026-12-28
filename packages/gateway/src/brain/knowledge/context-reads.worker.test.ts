@@ -81,7 +81,11 @@ it("skips canceled jobs on the real user-priority worker without affecting a lat
   try {
     await scheduler.start();
     const worker = ioGateFromScheduler(scheduler);
-    for (const op of ["io.knowledgePageNote", "io.knowledgeRelatedOriginals"])
+    for (const op of [
+      "io.knowledgePageNote",
+      "io.knowledgeRelatedOriginals",
+      "io.knowledgeOwnerOrientation",
+    ])
       expect(IoOps.get(op)).toMatchObject({ runner: "io", priority: "user" });
     const canceled = new PreemptBuffer();
     canceled.requestYield();
@@ -120,6 +124,22 @@ it("stops between indexed reads and unwinds a partial batch without leaking resu
     const reads = directReadPort(KNOWLEDGE_CONTEXT_READS, reader);
     cancel.requestYield();
     expect(await reads.knowledgePageNote(question, true, cancel.share())).toBe("");
+    for (const retainedOnly of [true, false]) {
+      expect(
+        await reads.knowledgeOwnerOrientation(
+          {
+            now: 1,
+            timeZone: "UTC",
+            tasks: true,
+            rootMaxChars: 8000,
+            query: question,
+            excludedSources: [],
+            retainedOnly,
+          },
+          cancel.share(),
+        ),
+      ).toBe("");
+    }
     expect(await reads.knowledgeRelatedOriginals(["request"], focus, cancel.share())).toEqual([]);
     expect(statements).toEqual([]);
     cancel = new PreemptBuffer();
@@ -191,7 +211,12 @@ it("signals the queued page job at the shared deadline and discards late titles"
   expect(flag.requested()).toBe(true);
   const result = await pending;
   blocked.resolve("late title");
-  expect(result).toEqual({ systemPromptSection: "profile", modelNote: "" });
+  expect(result).toEqual({
+    systemPromptSection: "profile",
+    modelNote: "",
+    guardStart: expect.any(Function),
+    refresh: undefined,
+  });
 });
 
 it.each(["abort", "deadline"])("signals an abandoned survey graph on %s", async (reason) => {

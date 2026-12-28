@@ -9,6 +9,10 @@ import { expect, it, onTestFinished, vi } from "vitest";
 import { createKnowledgeDecisionTable } from "@omnesis/gateway/src/brain/knowledge/decision-storage.js";
 import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledge/mirror.js";
 import {
+  readKnowledgeOwner,
+  saveOwnedKnowledgeNode,
+} from "@omnesis/gateway/src/brain/knowledge/owner-adapters.js";
+import {
   createKnowledgeTables,
   saveKnowledgeNode,
 } from "@omnesis/gateway/src/brain/knowledge/storage.js";
@@ -142,7 +146,7 @@ it("dates a quotation by the authored revision, separately from arrival and crea
   ]);
 });
 
-it.each(["raw-start", "raw-intake", "raw-freeze", "raw-stop"])(
+it.each(["raw-start", "raw-intake", "raw-freeze", "raw-stop", "fork-index", "fork-roster"])(
   "exposes only the failed phase for a %s error",
   async (phase) => {
     const secret = "invented-gateway-log-marker";
@@ -225,7 +229,7 @@ it("recognizes a parked raw library before its first upkeep tick, but refuses ol
   expect(roster).toThrow("version");
 });
 
-it("checks even the first maintained reader against the pre-shutdown writer snapshot", async () => {
+function maintainedLibrary() {
   const db = new Database(":memory:");
   onTestFinished(() => db.close());
   db.exec(`CREATE TABLE documents(id TEXT PRIMARY KEY,source_id,provider_id,external_id,title,
@@ -238,7 +242,7 @@ it("checks even the first maintained reader against the pre-shutdown writer snap
     db
       .prepare("INSERT OR REPLACE INTO documents VALUES(?,?,?,?,?,?,?,?,?,?)")
       .run(
-        "mirror-" + doc.externalId,
+        doc.sourceId + "-" + doc.externalId,
         doc.sourceId,
         doc.providerId,
         doc.externalId,
@@ -262,7 +266,42 @@ it("checks even the first maintained reader against the pre-shutdown writer snap
     VALUES ('print','fiction',1,0.5,'Print the atlas',1,1)`);
   const loop = () => put(buildOpenLoopDocumentInput(getOpenLoop(db, "print"), []));
   loop();
-  const step = await snapshot({ sql: db }, "2026-03-01T00:00:00.000Z", new Map(), new Set());
+  const capture = () => snapshot({ sql: db }, "2026-03-01T00:00:00.000Z", new Map(), new Set());
+  return { db, put, loop, capture };
+}
+
+it("refuses stale task prose even with a fresh knowledge projection for the same loop", async () => {
+  const { db, put, loop, capture } = maintainedLibrary();
+  const owner = readKnowledgeOwner(db, "loop", "print");
+  const { node } = saveOwnedKnowledgeNode(
+    db,
+    {
+      ownerVersion: owner.versionFingerprint,
+      node: {
+        id: "print",
+        ownerId: "print",
+        kind: "loop",
+        title: owner.title,
+        markdown: "Bring the revised atlas to the print desk.",
+        expectedRevision: 0,
+        inputVersions: {},
+      },
+    },
+    2,
+  );
+  put(buildKnowledgeDocumentInput(node));
+  const step = await capture();
+  const read = () => readerRoster(db, [], step, "maintained");
+  const failure = await transferPhase("writer-checkpoint", read).catch((error) => error);
+  expect(transferFailure(failure)).toBe("Transfer stopped at checkpoint-loop-content");
+  expect(getOpenLoop(db, "print").description).toBe(node.plainText);
+  loop();
+  expect(read().inventory.projections).toBe(4);
+});
+
+it("checks even the first maintained reader against the pre-shutdown writer snapshot", async () => {
+  const { db, loop, capture } = maintainedLibrary();
+  const step = await capture();
   const roster = () => readerRoster(db, [], step, "maintained");
   expect(roster().inventory.projections).toBe(3);
   for (const sql of [
@@ -428,7 +467,23 @@ it("rejects a later branch if a prior conversation leaked into its inventory", a
     if (fork.mock.calls.length === 3) value.roster.inventory.fingerprint = "f".repeat(64);
     return value;
   });
-  await expect(capture()).rejects.toThrow("fork");
+  await expect(capture()).rejects.toThrow("fork-inventory");
+  expect(() => sealPair(root, episodes)).toThrow();
+});
+
+it("propagates only the local reader stage before any chat or reservation", async () => {
+  const { root, episodes, capture, fork, calls } = fixture();
+  const secret = "invented-failure-detail";
+  fork.mockImplementationOnce(() =>
+    transferPhase("fork-history", () => {
+      throw Object.assign(Error(secret), { phase: secret });
+    }),
+  );
+  const failure = await transferPhase("readers", capture).catch((error) => error);
+  expect(transferFailure(failure)).toBe("Transfer stopped at fork-history");
+  expect(failure.stack).not.toContain(secret);
+  expect(failure.cause).toBeUndefined();
+  expect(calls).toHaveLength(0);
   expect(() => sealPair(root, episodes)).toThrow();
 });
 

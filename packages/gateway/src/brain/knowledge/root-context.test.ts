@@ -15,6 +15,7 @@ import { queryPlan, recordStatements } from "./test-utils.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
+import { ownerLifeOverview } from "./orientation-root.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { recordRouteOutcomes } from "./route-outcomes.js";
 import { KnowledgeReferenceReader, selectedReferenceAuthority } from "./reference-reader.js";
@@ -191,7 +192,9 @@ it("retains existing verified field support without granting new authority", () 
   const captured = captureKnowledgeRootContext(db);
   expect(captured.support).toHaveLength(1);
   expect(isCapturedKnowledgeRootSupportCurrent(db, captured)).toBe(true);
+  expect(life().text).toContain("The stored colour is blue.");
   setLabFlag(db, "tasks", false);
+  expect(life().text).not.toMatch(/stored colour|detail|blue/);
   expect(captureKnowledgeRootContext(db).support).toEqual([]);
   expect(isCapturedKnowledgeRootSupportCurrent(db, captured)).toBe(false);
   setLabFlag(db, "tasks", true);
@@ -329,7 +332,9 @@ it("withholds a challenged assertion and its dependants without disclosing the l
   const prior = captureKnowledgeRootContext(db);
   expect(prior.support).toHaveLength(1);
   expect(fast()).toHaveLength(3);
+  expect(life().text).toContain("prism has six faces");
   challenge();
+  expect(life().text).not.toMatch(/prism has six faces|incoming|calibration|linked_evidence/);
   expect(fast()).toEqual(["wiki:detail#claim:stand"]);
   expect(isCapturedKnowledgeRootSupportCurrent(db, prior)).toBe(false);
   const current = captureKnowledgeRootContext(db);
@@ -571,3 +576,66 @@ it.each([
     }
   },
 );
+
+const life = (now = 20, max = 8000) =>
+  ownerLifeOverview(
+    db,
+    now,
+    max,
+    () => {},
+    () => true,
+  );
+
+it("puts a single overview and its live child route in the owner's prompt without proof receipts", () => {
+  save({ id: "detail", kind: "wiki", title: "Bench hardware" });
+  save({
+    markdown: '<claim id="shape" refs="wiki:detail#claim:shape">The prism has six faces.</claim>',
+    inputVersions: { "wiki:detail#claim:shape": 1 },
+  });
+  const { text, linked } = life();
+  expect(text.split("The prism has six faces.")).toHaveLength(2);
+  expect(text).toContain("wiki:orientation");
+  expect(text).toContain("Bench hardware");
+  expect(linked).toEqual(new Set(["wiki:detail"]));
+  expect(text).not.toMatch(/verifiedSupport|verifier|fingerprint/);
+  expect(text.length).toBeLessThan(captureKnowledgeRootContext(db).text.length);
+  const brief = life(20, 256);
+  expect(brief.text.length).toBeLessThanOrEqual(256);
+  expect(brief.text).toContain("wiki:orientation");
+  expect(brief.linked.size).toBe(0);
+  expect(life(20, 20).text).toBe("");
+  db.exec(
+    "UPDATE knowledge_nodes SET fields_json=json_set(fields_json,'$.withdrawn',json('true')) WHERE kind='root'",
+  );
+  expect(life().text).toBe("");
+});
+
+it("keeps intact observations under their original scope while a sibling expires, changes or is rejected", () => {
+  save({
+    markdown:
+      '<claim id="shape" refs="source:record">The prism has six faces.</claim>\n\n<claim id="colour" refs="source:other">The stand is blue.</claim>',
+    claims: [{ id: "colour", validFrom: 10, validUntil: 50 }],
+    inputVersions: { "source:record": "v1", "source:other": "v1" },
+  });
+  expect(life(10).text).toContain("stand is blue");
+  for (const t of [9, 50]) {
+    expect(life(t).text).toContain("partial");
+    expect(life(t).text).toContain("Optics notes");
+    expect(life(t).text).toContain("prism has six faces");
+    expect(life(t).text).not.toContain("stand is blue");
+  }
+  db.exec("UPDATE documents SET content_hash='v2' WHERE id='other'");
+  expect(life(20).text).not.toContain("stand is blue");
+  expect(life(20).text).toContain("prism has six faces");
+  db.exec("UPDATE knowledge_claims SET verification='rejected' WHERE id='shape'");
+  expect(life(20).text).not.toContain("prism has six faces");
+});
+
+it("keeps an older untagged life overview only as unchecked orientation", () => {
+  db.exec("DELETE FROM knowledge_nodes");
+  save({ id: "legacy", markdown: "The optics club meets on weekends.", inputVersions: {} });
+  const text = life().text;
+  expect(text).toContain("optics club");
+  expect(text).toContain('"unchecked":true');
+  expect(text).not.toContain("verifiedSupport");
+});

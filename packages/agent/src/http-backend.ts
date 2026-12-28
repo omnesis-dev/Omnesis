@@ -33,6 +33,8 @@ import {
 import { modelReasoningRequestFields } from "./model-reasoning-wire.js";
 import {
   childEventHooks,
+  dispatchContext,
+  guardedTransport,
   DEFAULT_MAX_TOOL_ITERATIONS,
   startLlmRequest,
   ToolProgressQueue,
@@ -384,6 +386,16 @@ export class HttpChatBackend implements ChatBackend {
       replayReasoningDetails,
       { timeZone },
     );
+    const user = messages.at(-1)!;
+    const context = input[dispatchContext];
+    const bind = () => {
+      if (!context) return;
+      const transport = guardedTransport(context.guardStart?.());
+      const prompt = context.read();
+      messages[0]!.content = prompt.systemPrompt;
+      user.content = prompt.userMessage;
+      return transport;
+    };
 
     const totalUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     let initialOutputTokenBudget: number;
@@ -450,8 +462,6 @@ export class HttpChatBackend implements ChatBackend {
       // attempt, including budget-raise retries. Pre-request aborts issue
       // no request, so they correctly leave no span.
       const llmReq = startLlmRequest(input.llmProbe, requestIteration);
-      // What the server was asked to evaluate, for the truncation check below.
-      const requestText = promptText(messages);
       const attempt = await this.requestCompletion(
         messages,
         tools,
@@ -465,7 +475,11 @@ export class HttpChatBackend implements ChatBackend {
         input.reasoning,
         input.rateLimitPatience,
         input.requestHeaders,
+        bind,
+        context?.refresh,
       );
+      // Include only what the final attempt actually sent, after any waits.
+      const requestText = promptText(messages);
 
       if (attempt.kind === "error") {
         // The request failed before (or without) streaming: still close the
@@ -1197,6 +1211,8 @@ export class HttpChatBackend implements ChatBackend {
     reasoning?: ReasoningBound,
     rateLimitPatience?: RateLimitPatience,
     requestHeaders?: Record<string, string>,
+    bind?: () => typeof fetch | undefined,
+    refresh?: () => Promise<void>,
   ): Promise<CompletionAttempt> {
     let selectedFields: Record<string, unknown>;
     try {
@@ -1295,9 +1311,14 @@ export class HttpChatBackend implements ChatBackend {
         let deadline = AbortSignal.timeout(timeoutMs);
         try {
           res = await retryRateLimitedRequest(
-            (attempt) => {
+            async (attempt) => {
+              if (refresh) {
+                signal?.throwIfAborted();
+                await refresh();
+                signal?.throwIfAborted();
+              }
               if (attempt > 1) deadline = AbortSignal.timeout(timeoutMs);
-              return this.post(body, signal, deadline, requestHeaders);
+              return this.post(body, signal, deadline, requestHeaders, bind?.());
             },
             {
               ...rateLimitPatience,
@@ -1522,6 +1543,7 @@ export class HttpChatBackend implements ChatBackend {
     signal?: AbortSignal,
     deadline = AbortSignal.timeout(this.timeoutMs),
     requestHeaders?: Record<string, string>,
+    fetchFn?: typeof fetch,
   ): Promise<Response> {
     const headers: Record<string, string> = {
       ...(requestHeaders ?? {}),
@@ -1536,7 +1558,7 @@ export class HttpChatBackend implements ChatBackend {
         body: JSON.stringify(body),
         signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
       },
-      { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential },
+      { allowRemoteInference: this.allowRemoteInference, confidential: this.confidential, fetchFn },
     );
   }
 }

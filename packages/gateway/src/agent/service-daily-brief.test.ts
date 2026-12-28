@@ -211,6 +211,28 @@ describe("Morning brief conversation", () => {
     expect(record!.title).toBe(MORNING_BRIEF_TITLE);
   });
 
+  it("keeps the latest morning context and history boundary after a live zone change", async () => {
+    const { service, store, seen } = makeService();
+    service.setDailyBriefContextProvider((latest) => "Items for " + latest.day);
+    await service.appendMorningBrief(brief("2026-03-10"));
+    const { conversationId } = await service.appendMorningBrief(brief("2026-03-11"));
+    await service.createSession("token:t1", { resumeFromId: conversationId, timeZone: "UTC" });
+    await service.createSession("token:t1", {
+      resumeFromId: conversationId,
+      timeZone: "Europe/Paris",
+    });
+    service.sendMessage("token:t1", conversationId, "What is first?");
+    await waitFor(
+      () => store.load(conversationId),
+      (record) => (record?.messages.length ?? 0) >= 4,
+    );
+    const turn = seen.at(-1)!;
+    expect(turn.timeZone).toBe("Europe/Paris");
+    expect(turn.systemPrompt).toContain("Items for 2026-03-11");
+    expect(JSON.stringify(turn.history)).toContain("Two things for 2026-03-11");
+    expect(JSON.stringify(turn.history)).not.toContain("Two things for 2026-03-10");
+  });
+
   it("a new brief evicts an idle live session so the next reply sees it", async () => {
     const { service, store, seen } = makeService();
     const first = await service.appendMorningBrief(brief("2026-03-10"));

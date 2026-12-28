@@ -11,6 +11,7 @@ import {
   convertHistoryToResponsesInput,
   convertToolsToResponses,
 } from "./openai-responses-backend.js";
+import { dispatchContext } from "./backend.js";
 import type { LlmRequestTiming, ToolContext, ToolHandle } from "./backend.js";
 
 // ─── Helpers ────────────────────────────────────────────────────────────
@@ -171,7 +172,7 @@ describe("OpenAIResponsesBackend.runTurn", () => {
   const newBackend = () =>
     new OpenAIResponsesBackend({ baseUrl: "http://localhost:18083", model: "o1-pro", apiKey: "k" });
 
-  it.each(["complete", "canceled", "incomplete", "dropped", "tool_error"])(
+  it.each(["complete", "canceled", "incomplete", "dropped", "tool_error", "revoked"])(
     "grants a read only after a delivered tool result (%s)",
     async (outcome) => {
       const controller = new AbortController();
@@ -218,15 +219,40 @@ describe("OpenAIResponsesBackend.runTurn", () => {
         ],
       );
       const events: AgentEvent[] = [];
+      let allowed = true;
+      let continuing = false;
+      const refreshPhases: boolean[] = [];
       for await (const event of newBackend().runTurn(
-        baseInput({ tools: [tool] }),
+        baseInput({
+          tools: [tool],
+          [dispatchContext]: {
+            refresh: async () => {
+              refreshPhases.push(continuing);
+            },
+            read: () => ({
+              systemPrompt: "owner",
+              userMessage: allowed ? "question and private hint" : "question",
+            }),
+            guardStart: () => () => allowed,
+          },
+        }),
         controller.signal,
       )) {
         events.push(event);
         if (event.type === "agent.tool.result") {
+          continuing = true;
           expect(delivered).not.toHaveBeenCalled();
           if (outcome === "canceled") controller.abort();
+          if (outcome === "revoked") allowed = false;
         }
+      }
+      expect(refreshPhases).toContain(false);
+      expect(refreshPhases).not.toContain(true);
+      if (outcome === "revoked") {
+        // The provider still has the old hint. Do not send a continuation
+        // or count carrying that previous_response_id.
+        expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+        expect(events.at(-1)?.payload).toMatchObject({ stopReason: "canceled" });
       }
       expect(events.find((e) => e.type === "agent.tool.result")).toMatchObject({
         payload: { result: { kind: outcome === "tool_error" ? "error" : "document" } },
@@ -257,7 +283,19 @@ describe("OpenAIResponsesBackend.runTurn", () => {
     });
     globalThis.fetch = fetchSpy;
 
-    const pending = collect(newBackend().runTurn(baseInput()));
+    const refreshAt: number[] = [];
+    const pending = collect(
+      newBackend().runTurn(
+        baseInput({
+          [dispatchContext]: {
+            refresh: async () => {
+              refreshAt.push(fetchSpy.mock.calls.length);
+            },
+            read: () => ({ systemPrompt: "same", userMessage: "question" }),
+          },
+        }),
+      ),
+    );
     const generationCallCount = (): number =>
       fetchSpy.mock.calls.filter(([input]) => !String(input).endsWith("/responses/input_tokens"))
         .length;
@@ -271,6 +309,8 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       ([input]) => !String(input).endsWith("/responses/input_tokens"),
     );
     expect(generationCalls).toHaveLength(3);
+    expect(refreshAt).toContain(2);
+    expect(refreshAt).toContain(3);
     expect(textOf(events)).toBe("done");
   });
 
@@ -364,6 +404,149 @@ describe("OpenAIResponsesBackend.runTurn", () => {
       outputTokens: 5,
       cacheReadTokens: 0,
     });
+  });
+
+  it.each(["system", "note", "still large", "moving"] as const)(
+    "checks an over-limit count against the prompt that would actually be sent (%s)",
+    async (change) => {
+      const tooLarge = change === "still large";
+      const wire = routedFetch(
+        [
+          jsonResponse({ input_tokens: 5001 }),
+          jsonResponse({ input_tokens: tooLarge || change === "moving" ? 5001 : 40 }),
+        ],
+        tooLarge
+          ? []
+          : [
+              sseResponse([
+                { type: "response.created", response: { id: "r" } },
+                { type: "response.output_text.delta", delta: "done" },
+                { type: "response.completed", response: { id: "r", usage: {} } },
+              ]),
+            ],
+      );
+      globalThis.fetch = wire;
+      const backend = new OpenAIResponsesBackend({
+        baseUrl: "http://localhost:18083",
+        model: "o1-pro",
+        modelLimits: { maxInputTokens: 5000 },
+        contextSafetyMarginTokens: 0,
+      });
+      const events = await collect(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({
+                systemPrompt:
+                  change === "moving"
+                    ? `revision ${wire.mock.calls.length}`
+                    : change !== "note" && !wire.mock.calls.length
+                      ? "withdrawn"
+                      : "current",
+                userMessage:
+                  change === "note" && !wire.mock.calls.length ? "question with hint" : "question",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(wire.mock.calls.map(([url]) => String(url).endsWith("/input_tokens"))).toEqual(
+        tooLarge ? [true, true] : [true, true, false],
+      );
+      const bodies = wire.mock.calls.map(([, request]) => JSON.parse(request.body));
+      expect(bodies[1]).toMatchObject({
+        instructions: change === "moving" ? "revision 1" : "current",
+        input: [{ role: "user", content: "question" }],
+      });
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: tooLarge ? "error" : "end_turn" });
+      if (!tooLarge)
+        expect(bodies[2]).toMatchObject({
+          instructions: change === "moving" ? "revision 2" : "current",
+          input: [{ role: "user", content: "question" }],
+        });
+    },
+  );
+
+  it.each([false, true])(
+    "revalidates only the original overview across a count wait (restored after count=%s)",
+    async (restored) => {
+      const wire = routedFetch(
+        [jsonResponse({ input_tokens: 40 }), jsonResponse({ input_tokens: 60 })],
+        [
+          sseResponse([
+            { type: "response.created", response: { id: "r" } },
+            { type: "response.output_text.delta", delta: "done" },
+            { type: "response.completed", response: { id: "r", usage: {} } },
+          ]),
+        ],
+      );
+      globalThis.fetch = wire;
+      let visible = false;
+      const versions: number[] = [];
+      const events = await collect(
+        newBackend().runTurn(
+          baseInput({
+            [dispatchContext]: {
+              refresh: async () => {
+                await Promise.resolve();
+                versions.push(wire.mock.calls.length);
+                visible = !restored || wire.mock.calls.length > 0;
+              },
+              read: () => ({
+                systemPrompt: visible ? "original overview" : "bare",
+                userMessage: "question",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+      expect(versions).toContain(0);
+      expect(versions).toContain(1);
+      const bodies = wire.mock.calls.map(([, request]) => JSON.parse(request.body));
+      expect(bodies).toHaveLength(restored ? 3 : 2);
+      expect(bodies.at(-2)?.instructions).toBe("original overview");
+      expect(bodies.at(-1)?.instructions).toBe("original overview");
+    },
+  );
+
+  it("rechecks the instructions and current user note after counting before generation", async () => {
+    const wire = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ input_tokens: 45 }))
+      .mockResolvedValueOnce(
+        sseResponse([
+          { type: "response.created", response: { id: "r" } },
+          { type: "response.output_text.delta", delta: "done" },
+          { type: "response.completed", response: { id: "r", usage: {} } },
+        ]),
+      );
+    globalThis.fetch = wire;
+    const events = await collect(
+      newBackend().runTurn(
+        baseInput({
+          systemPrompt: "queued",
+          userMessage: "queued",
+          [dispatchContext]: {
+            read: () =>
+              wire.mock.calls.length
+                ? { systemPrompt: "current", userMessage: "question" }
+                : { systemPrompt: "fresh", userMessage: "question and hint" },
+          },
+        }),
+      ),
+    );
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+    const bodies = wire.mock.calls.map(([, request]) => JSON.parse(request.body));
+    expect(bodies[0]).toMatchObject({
+      instructions: "fresh",
+      input: [{ role: "user", content: "question and hint" }],
+    });
+    expect(bodies[1]).toMatchObject({
+      instructions: "current",
+      input: [{ role: "user", content: "question" }],
+    });
+    expect(JSON.stringify(bodies)).not.toMatch(/queued|dispatchContext/);
   });
 
   it("posts to the /responses endpoint with input + instructions", async () => {

@@ -4,6 +4,7 @@
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLabTable, setLabFlag } from "../../lab/store.js";
+import { COGNITION_AUTHORED_SOURCES } from "../cognition-authored.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
 import { reconsiderPublishedRetrieval } from "./retrieval-reconsideration.js";
@@ -48,7 +49,11 @@ afterEach(() => {
   db.close();
 });
 function evidence(id: string, policy = KNOWLEDGE_DISCOVERY_POLICY) {
-  db.prepare("INSERT INTO documents VALUES(?,?,?,'{}')").run(id, `source-${id}`, "v1");
+  db.prepare("INSERT INTO documents(id,source_id,content_hash,metadata) VALUES(?,?,?,'{}')").run(
+    id,
+    `source-${id}`,
+    "v1",
+  );
   recordKnowledgeCoverage(
     db,
     {
@@ -1064,7 +1069,9 @@ describe("subject cohorts for important outcomes without a page", () => {
       const loop = `unread-${String(i).padStart(2, "0")}`;
       outcome(loop, 0.95, []);
       for (const doc of [`${loop}-a`, `${loop}-b`]) {
-        db.prepare("INSERT INTO documents VALUES(?,?,?,'{}')").run(doc, `source-${doc}`, "v1");
+        db.prepare(
+          "INSERT INTO documents(id,source_id,content_hash,metadata) VALUES(?,?,?,'{}')",
+        ).run(doc, `source-${doc}`, "v1");
         db.prepare("INSERT INTO open_loop_docs VALUES(?,?)").run(loop, doc);
       }
     }
@@ -1314,6 +1321,270 @@ describe("publication retries that cannot be admitted", () => {
         db,
         { ...later, id: "other", batchId: "stale", intervalMs: 100, retryMs: 500 },
         101,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("pairing one fresh original with recent inconclusive evidence", () => {
+  const settings = { intervalMs: 100, retryMs: 500, now: 200 };
+  function add(id: string, title: string, content: string) {
+    evidence(id);
+    db.prepare("UPDATE documents SET title=?, content=? WHERE id=?").run(title, content, id);
+  }
+  beforeEach(() => {
+    db.exec(
+      "ALTER TABLE documents ADD COLUMN title TEXT; ALTER TABLE documents ADD COLUMN content TEXT",
+    );
+    add("a", "Behind the scenes", "The theatre has a new light booth.");
+    add("b", "sienna canopy | trial", "The linen prototype is in the dye bath.");
+    add("z", "Inspection SX-0442", "Request an inspection before assembly.");
+  });
+  function prior(outcome: "no_page" | "deferred" = "no_page") {
+    const cohort = admit();
+    expect(
+      completeOrganizationCohort(
+        db,
+        {
+          id: cohort.id,
+          batchId: cohort.batchId,
+          inputFingerprint: cohort.inputFingerprint,
+          outcome,
+          reasonCode: "insufficient_evidence",
+          retryAt: 1000,
+        },
+        110,
+      ),
+    ).toBe(true);
+    db.exec("UPDATE knowledge_batches SET status='completed'");
+  }
+  function arrival() {
+    add(
+      "new",
+      "Workshop findings",
+      "SX0442 cleared. The sienna canopy linen will dry by Thursday.",
+    );
+  }
+  it.each(["no_page", "deferred"] as const)(
+    "uses an exact reference ahead of a phrase or an arbitrary neighbour after %s",
+    (outcome) => {
+      prior(outcome);
+      arrival();
+      expect(select(199)).toBeNull();
+      const picked = select(200)!;
+      expect(picked.sourceVersions).toEqual({ new: "v1", z: "v1" });
+      expect(picked.publicationRetry).toBeUndefined();
+      const skipped = new Set([picked.inputFingerprint]);
+      const next = selectOrganizationCohort(db, { ...settings, skipFingerprints: skipped })!;
+      expect(next.sourceVersions).toEqual({ new: "v1", b: "v1" });
+      skipped.add(next.inputFingerprint);
+      const fallback = selectOrganizationCohort(db, { ...settings, skipFingerprints: skipped })!;
+      expect(fallback.sourceVersions).toEqual({ new: "v1", a: "v1" });
+      const pair = admit(200, "joint", picked);
+      expect(
+        completeOrganizationCohort(
+          db,
+          {
+            id: pair.id,
+            batchId: pair.batchId,
+            inputFingerprint: pair.inputFingerprint,
+            outcome: "no_page",
+            reasonCode: "insufficient_shared_context",
+            retryAt: 1100,
+          },
+          210,
+        ),
+      ).toBe(true);
+      db.exec("UPDATE knowledge_batches SET status='completed'");
+      expect(select(300)).toBeNull();
+      expect(db.prepare("SELECT COUNT(*) n FROM knowledge_nodes").get()).toEqual({ n: 0 });
+    },
+  );
+
+  it("allows a distinctive title with corroborating detail, but not a signature, conflicting reference or common words", () => {
+    prior();
+    add("new", "Colour samples", "The sienna canopy linen will dry by Thursday.");
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", b: "v1" });
+    for (const text of [
+      "A linen order for another studio.\n\nsienna canopy",
+      "The sienna canopy delivery is ready.",
+      "Sienna linen is here. The canopy is still in transit.",
+      "SX0443 cleared. The inspection was a success.",
+      "SX0443 and SX0442 have different inspections.",
+      "The inspection was for a different build.\n> SX0442 cleared.",
+    ]) {
+      db.prepare("UPDATE documents SET content=? WHERE id='new'").run(text);
+      expect(select(200)?.sourceVersions, text).toEqual({ new: "v1", a: "v1" });
+    }
+  });
+
+  it.each([
+    ["replaced", "UPDATE documents SET content_hash='changed' WHERE id='z'"],
+    [
+      "new generation",
+      "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation) VALUES('z','v1',0,1,2)",
+    ],
+    ["deleted", "DELETE FROM documents WHERE id='z'"],
+    ["removed", "INSERT INTO removed_sources VALUES('source-z')"],
+    ["worth gated", "UPDATE knowledge_discovery_coverage SET status='gated' WHERE subject_id='z'"],
+    [
+      "pending",
+      "INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status) VALUES('work','z','source','review','v1',1,'routine',1,1,1,'pending')",
+    ],
+    [
+      "parked",
+      "INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status,last_error) VALUES('work','z','source','change','v1',1,'routine',1,1,1,'deferred','parked')",
+    ],
+    ["already organized", "INSERT INTO knowledge_organization_targets VALUES('cohort','page')"],
+    ["subject-owned", "UPDATE knowledge_organization_cohorts SET subject_loop_id='subject'"],
+    [
+      "published retry pending",
+      "UPDATE knowledge_organization_cohorts SET retrieval_reconsider_at=220",
+    ],
+  ])("leaves %s evidence out of preference", (_label, change) => {
+    prior();
+    add("new", "Inspection", "SX0442 cleared.");
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", z: "v1" });
+    db.exec(change);
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", a: "v1" });
+  });
+
+  it("checks opt-outs and rejects a newly gated candidate before admission", () => {
+    prior();
+    arrival();
+    expect(
+      selectOrganizationCohort(db, { ...settings, excludedSources: ["source-z"] })?.sourceVersions,
+    ).toEqual({ new: "v1", b: "v1" });
+    expect(
+      selectOrganizationCohort(db, { ...settings, excludedSources: ["source-new"] }),
+    ).toBeNull();
+    const selection = select(200)!;
+    db.exec("UPDATE knowledge_discovery_coverage SET status='gated' WHERE subject_id='z'");
+    expect(
+      createOrganizationCohort(db, { ...selection, ...settings, id: "raced", batchId: "foo" }, 201),
+    ).toBe(false);
+  });
+
+  it("prefers two fresh originals without waiting for cadence and never reopens ancient history", () => {
+    prior();
+    arrival();
+    expect(select(601)?.sourceVersions).toEqual({ new: "v1", a: "v1" });
+    add("peer", "Sailing", "Adjust the jib.");
+    expect(select(120)?.sourceVersions).toEqual({ new: "v1", peer: "v1" });
+    expect(select(200)?.sourceVersions).toEqual({ new: "v1", peer: "v1" });
+  });
+
+  it("never matches a newly authored transcript at selection or admission", () => {
+    prior();
+    arrival();
+    const selected = select(200)!;
+    for (const source of COGNITION_AUTHORED_SOURCES) {
+      db.prepare("UPDATE documents SET source_id=? WHERE id='z'").run(source.sourceId);
+      expect(select(200)?.sourceVersions).toEqual({ new: "v1", b: "v1" });
+      expect(
+        createOrganizationCohort(
+          db,
+          { ...selected, ...settings, id: "raced", batchId: "unavailable" },
+          201,
+        ),
+      ).toBe(false);
+    }
+  });
+
+  it("does not search past eight newer cohorts or revive an older decision", () => {
+    prior();
+    arrival();
+    for (let i = 0; i < 8; i++) {
+      const key = "later-" + i;
+      db.prepare(
+        "INSERT INTO knowledge_batches(id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES(?,?,?,'routine','completed',120,120)",
+      ).run(key, key, key);
+      db.prepare(
+        "INSERT INTO knowledge_organization_cohorts(id,batch_id,input_fingerprint,policy_version,status,retry_at,created_at,updated_at) VALUES(?,?,?,?,'abandoned',1000,120,120)",
+      ).run(key, key, key, KNOWLEDGE_DISCOVERY_POLICY);
+    }
+    expect(select(220)?.sourceVersions).toEqual({ new: "v1", a: "v1" });
+    db.exec("DELETE FROM knowledge_organization_cohorts WHERE id='later-0'");
+    expect(select(220)?.sourceVersions).toEqual({ new: "v1", z: "v1" });
+    db.exec("INSERT INTO knowledge_organization_members VALUES('later-7','z','v1')");
+    expect(select(220)?.sourceVersions).toEqual({ new: "v1", b: "v1" });
+  });
+
+  it("does not admit a member parked under a different obligation since selection", () => {
+    prior();
+    arrival();
+    const selection = select(200)!;
+    db.exec(
+      "INSERT INTO knowledge_work(id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status,last_error) VALUES('late','z','source','change','v1',1,'routine',1,1,1,'deferred','parked')",
+    );
+    expect(
+      createOrganizationCohort(
+        db,
+        { ...selection, ...settings, id: "raced", batchId: "unavailable" },
+        201,
+      ),
+    ).toBe(false);
+    db.exec("UPDATE knowledge_work SET input_revision='previous'");
+    admit(201, "valid", selection);
+  });
+
+  it("permits a new version to find recent evidence and blocks its earlier selection", () => {
+    prior();
+    arrival();
+    const old = select(200)!;
+    db.exec(
+      "INSERT INTO knowledge_source_revisions(document_id,content_hash,deleted,updated_at,generation) VALUES('new','v1',0,10,2)",
+    );
+    expect(select(200)).toBeNull();
+    recordKnowledgeCoverage(
+      db,
+      {
+        subjectId: "new",
+        inputRevision: "v1:knowledge:2",
+        phase: "organization",
+        policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+        status: "considered",
+      },
+      201,
+    );
+    const next = select(201)!;
+    expect(next.sourceVersions).toEqual({ new: "v1:knowledge:2", z: "v1" });
+    expect(next.inputFingerprint).not.toBe(old.inputFingerprint);
+    expect(
+      createOrganizationCohort(
+        db,
+        { ...old, ...settings, id: "raced", batchId: "unavailable" },
+        201,
+      ),
+    ).toBe(false);
+    admit(201, "reopened", next);
+  });
+
+  it("uses indexed bounded lookups without reading decision JSON or matching on the writer", () => {
+    prior();
+    arrival();
+    const { statements, stop } = recordStatements(db);
+    const pair = select(200)!;
+    stop();
+    const reads = [...statements].filter(
+      ([sql]) =>
+        sql.includes("c.created_at BETWEEN") ||
+        sql.includes("substr(d.content") ||
+        sql.includes("SELECT source_id id,content_hash revision"),
+    );
+    expect(reads).toHaveLength(3);
+    const plans = reads.flatMap(([sql, args]) => queryPlan(db, sql, args));
+    expect(plans).toContainEqual(expect.stringContaining("knowledge_organization_created"));
+    expect(plans.filter((step) => /SCAN |TEMP B-TREE/.test(step))).toEqual([]);
+    expect(reads.some(([sql]) => /json_(?:each|extract)\([^)]*outcome_json/iu.test(sql))).toBe(
+      false,
+    );
+    const writer = recordStatements(db);
+    admit(200, "preferred", pair);
+    writer.stop();
+    expect(
+      [...writer.statements.keys()].some(
+        (sql) => sql.includes("substr(d.content") || sql.includes("c.created_at BETWEEN"),
       ),
     ).toBe(false);
   });

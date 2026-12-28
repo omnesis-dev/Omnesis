@@ -35,6 +35,7 @@ import {
 import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./turn-outcome.js";
 import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
 import { markActivity } from "./activity.js";
+import { dispatchContext } from "./backend.js";
 import { PendingToolUses, priorRecallIds } from "./tools/citation-history.js";
 import type {
   AssistantPart,
@@ -199,6 +200,10 @@ export interface SendOptions {
   prepareContext?: (signal: AbortSignal) => Promise<{
     systemPromptSection?: string;
     modelNote?: string;
+    /** Revalidate the same private context after an admission or token-count wait. */
+    refresh?: () => Promise<void>;
+    /** Capture permission at CLI initialization and check it again at start. */
+    guardStart?: () => () => boolean;
   }>;
 }
 
@@ -612,20 +617,34 @@ export class AgentSession {
             ? await Promise.all([pending, opts.modelNote])
             : ([undefined, opts.modelNote] as const);
         signal.throwIfAborted();
-        const systemPrompt = this.turnPrompt(text, context?.systemPromptSection);
-        const modelNote = [note, context?.modelNote].filter(Boolean).join("\n\n");
+        const read = () => {
+          const systemPrompt = this.turnPrompt(text, context?.systemPromptSection);
+          const modelNote = [note, context?.modelNote].filter(Boolean).join("\n\n");
+          return {
+            systemPrompt,
+            userMessage: modelNote ? `${text}\n\n${modelNote}` : text,
+            ...(modelNote ? { modelNote } : {}),
+          };
+        };
         const stream = (opts.backend ?? this.backend).runTurn(
           {
             sessionId: this.sessionId,
             messageId: turn.messageId,
             history: priorHistory,
-            userMessage: modelNote ? `${text}\n\n${modelNote}` : text,
-            ...(modelNote ? { modelNote } : {}),
+            ...read(),
+            ...(context
+              ? {
+                  [dispatchContext]: {
+                    read,
+                    refresh: context.refresh,
+                    guardStart: context.guardStart,
+                  },
+                }
+              : {}),
             tools: this.toolsForHistory(priorHistory),
             ...(opts.httpToolSelection ? { httpToolSelection: opts.httpToolSelection } : {}),
             timeZone: this.zone,
             caller: this.speaksFor,
-            systemPrompt,
             ...(this.reasoning === undefined ? {} : { reasoning: this.reasoning }),
             ...(this.rateLimitPatience === undefined
               ? {}

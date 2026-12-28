@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { systemClock } from "../storage/types.js";
+import { knowledgeLookup } from "./read-lookups.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { KnowledgeReferenceReader, selectedReferenceAuthority } from "./reference-reader.js";
 import { getKnowledgeNodeContent } from "./storage-read.js";
@@ -80,6 +81,8 @@ export function readQualifiedKnowledgeSupport(
     now?: number;
     capturedRefs?: readonly string[];
     captureAuthority?: boolean;
+    /** Optional owner previews can skip expensive originals, never grant support. */
+    allowSourceRead?: (id: string) => boolean;
   } = {},
 ): { verifiedSupport: QualifiedKnowledgeSupport[]; truncated: boolean } {
   return qualifiedSupport(db, nodeId, options, "deliver");
@@ -108,47 +111,49 @@ function qualifiedSupport(
       return { verifiedSupport, truncated: true };
     const at = options.asOf ?? options.now ?? systemClock();
     const prefix = node.kind === "loop" ? "loop" : "wiki";
-    const claims = db
-      .prepare<
-        (string | number)[],
-        {
-          id: string;
-          epistemic_status: string;
-          modality: string;
-          attribution: string | null;
-          valid_from: number | null;
-          valid_until: number | null;
-        }
-      >(
-        `SELECT id,epistemic_status,modality,attribution,valid_from,valid_until
+    const claims = knowledgeLookup<
+      (string | number)[],
+      {
+        id: string;
+        epistemic_status: string;
+        modality: string;
+        attribution: string | null;
+        valid_from: number | null;
+        valid_until: number | null;
+      }
+    >(
+      db,
+      `SELECT id,epistemic_status,modality,attribution,valid_from,valid_until
       FROM knowledge_claims WHERE node_id=? AND verification='verified'
       AND epistemic_status='asserted' AND verifier=? AND modality!='question'
       AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>?)
       ${options.asOf === undefined ? "" : "AND (valid_from IS NOT NULL OR valid_until IS NOT NULL)"}
       ${options.capturedRefs ? `AND id IN (SELECT value FROM json_each(?))` : ""}
       ORDER BY span_start,id LIMIT 17`,
-      )
-      .all(
-        nodeId,
-        CONTEXTUAL_VERIFIER,
-        at,
-        at,
-        ...(options.capturedRefs
-          ? [
-              JSON.stringify(
-                options.capturedRefs.map((ref) => {
-                  const prefixRef = `${prefix}:${nodeId}#claim:`;
-                  return ref.startsWith(prefixRef) ? ref.slice(prefixRef.length) : "";
-                }),
-              ),
-            ]
-          : []),
-      );
+    ).all(
+      nodeId,
+      CONTEXTUAL_VERIFIER,
+      at,
+      at,
+      ...(options.capturedRefs
+        ? [
+            JSON.stringify(
+              options.capturedRefs.map((ref) => {
+                const prefixRef = `${prefix}:${nodeId}#claim:`;
+                return ref.startsWith(prefixRef) ? ref.slice(prefixRef.length) : "";
+              }),
+            ),
+          ]
+        : []),
+    );
     let truncated = claims.length > 16;
     let bytes = 0;
-    const views = new KnowledgeReferenceReader(db, options.captureAuthority, at).references(
-      claims.slice(0, 16).map((claim) => `${prefix}:${nodeId}#claim:${claim.id}`),
-    );
+    const views = new KnowledgeReferenceReader(
+      db,
+      options.captureAuthority,
+      at,
+      options.allowSourceRead,
+    ).references(claims.slice(0, 16).map((claim) => `${prefix}:${nodeId}#claim:${claim.id}`));
     for (const view of views) {
       if (!view.verified || view.stale) continue;
       const claim = claims.find((claim) => view.ref === `${prefix}:${nodeId}#claim:${claim.id}`)!;

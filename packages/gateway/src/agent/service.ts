@@ -86,6 +86,7 @@ import {
   InferenceUrlPolicyError,
   experimentalVisible,
   hostTimeZone,
+  normalizeTimeZone,
   makeEvent,
   type AgentConversationTerminalFailure,
   type AgentEvent,
@@ -178,6 +179,9 @@ export interface AgentPromptContext {
   timeZone?: string;
   locale?: SupportedLocale;
   ownerRecall?: boolean;
+  /** Only a positively identified attended owner gets the live prompt tail. */
+  refreshOwnerDate?: boolean;
+  refreshOwnerOrientation?: boolean;
 }
 
 /** Admins share transcripts, but a live turn must keep the audience of
@@ -832,6 +836,14 @@ export const MORNING_BRIEF_REDACTED_TEXT =
 /** Caller the Morning brief conversation is created under; any operator caller resumes it. */
 export const MORNING_BRIEF_CALLER_ID = "brain:morning-brief";
 
+/** Keep the reader paired with the prompt it replaces across queued Lab and
+ * voice profile swaps. A cached root must never accompany a second live one. */
+interface ChatPrompt {
+  timeZone?: string;
+  systemPrompt: string;
+  turnReads: TurnContextReads;
+}
+
 /** Bookkeeping for one live in-memory session held by {@link AgentService}. */
 interface LiveSessionEntry {
   /** A watch opening has only a read-only tool set until a person resumes it. */
@@ -839,6 +851,7 @@ interface LiveSessionEntry {
   /** Controls safe for unrelated transcript saves; tentative mutations never escape their transaction. */
   committedControls?: ConversationControlState;
   session: AgentSession;
+  turnReads: TurnContextReads;
   locale?: SupportedLocale;
   callerId: CallerId;
   lastActive: number;
@@ -856,7 +869,7 @@ interface LiveSessionEntry {
    * is resolved at resume time (the thunk is async); the swap itself
    * is applied synchronously right before the next turn starts.
    */
-  pendingProfileSwap?: { profile: "interactive" | "voice"; systemPrompt: string };
+  pendingProfileSwap?: { profile: "interactive" | "voice" } & ChatPrompt;
   /**
    * Metadata mirrored into each save. `createdAt`/`model`/`backend`
    * are written once on createSession; `pinned` is seeded from the
@@ -1163,6 +1176,8 @@ export class AgentService {
     this.turnReads = {
       contextErasureGeneration: deps.contextErasureGeneration,
       profileSection: deps.profileSection,
+      ownerClock: deps.ownerClock,
+      ownerOrientation: this.knowledgeReads ? deps.ownerOrientation : undefined,
       namedPagesNote: this.knowledgeReads ? deps.namedPagesNote : undefined,
     };
     const tools = buildBuiltinTools({
@@ -1341,10 +1356,21 @@ export class AgentService {
         // open in the app must stop speaking TTS prose, and a Siri
         // follow-up into an app-resumed conversation must start. No
         // profile requested ⇒ the session keeps its current profile.
-        const requested = opts.profile ?? (live.unattended ? live.promptProfile : undefined);
+        // A different device may resume an existing chat across a civil-day
+        // boundary. Rebuild its date, brief reader and tool zone together.
+        // Without an explicit valid zone, preserve a pending change.
+        const zone = normalizeTimeZone(opts.timeZone);
+        const previousZone = live.pendingProfileSwap?.timeZone ?? live.session.timeZone;
+        const changedZone = zone !== undefined && zone !== previousZone;
+        const requested =
+          opts.profile ??
+          (live.unattended || changedZone
+            ? (live.pendingProfileSwap?.profile ?? live.promptProfile)
+            : undefined);
         if (
           requested !== undefined &&
           (live.unattended ||
+            changedZone ||
             requested !== live.promptProfile ||
             live.pendingProfileSwap !== undefined)
         ) {
@@ -1354,13 +1380,13 @@ export class AgentService {
           const prompt = await this.resolveChatPrompt(
             requested,
             {
-              timeZone: live.session.timeZone,
+              timeZone: zone ?? previousZone,
               ...(live.locale ? { locale: live.locale } : {}),
             },
             live.session.caller,
           );
           if (live.session.busy || this.deepResearchActive.has(opts.resumeFromId)) {
-            live.pendingProfileSwap = { profile: requested, systemPrompt: prompt };
+            live.pendingProfileSwap = { profile: requested, ...prompt };
           } else {
             this.applyProfileSwap(opts.resumeFromId, live, requested, prompt);
           }
@@ -1486,6 +1512,7 @@ export class AgentService {
     };
     let backend: ChatBackend;
     let systemPrompt: string;
+    let turnReads: TurnContextReads;
     let tools: readonly ToolHandle[];
     // The switchable chat profile: interactive or voice.
     let chatProfile: "interactive" | "voice";
@@ -1500,14 +1527,11 @@ export class AgentService {
       }
       backend = agentBackend;
       chatProfile = opts.profile ?? "interactive";
-      systemPrompt = await this.resolveChatPrompt(
+      ({ systemPrompt, turnReads } = await this.resolveChatPrompt(
         chatProfile,
         promptContext,
         opts.unattended ? undefined : opts.caller,
-      );
-      const latestBrief = latestDailyBrief(resumedOrigin);
-      if (latestBrief && this.dailyBriefContext)
-        systemPrompt = `${systemPrompt}\n\n${this.dailyBriefContext(latestBrief)}`;
+      ));
       tools = opts.unattended
         ? // An unattended turn reads the corpus with nobody watching the
           // stream, and the documents it was pointed at can be authored by
@@ -1524,15 +1548,8 @@ export class AgentService {
       sessionId,
       backend,
       tools: [...tools],
-      systemPrompt,
-      systemPromptSection: () => this.originPromptSection(sessionId),
+      ...this.chatSessionContext(sessionId, systemPrompt, resumedOrigin),
       initialHistory,
-      ...(resumedOrigin?.kind === "daily_brief"
-        ? {
-            historyView: (history: ReadonlyArray<ChatMessage>) =>
-              this.dailyBriefView(sessionId, history),
-          }
-        : {}),
       timeZone: opts.timeZone,
       ...(opts.locale ? { locale: opts.locale } : {}),
       caller: opts.caller,
@@ -1551,6 +1568,7 @@ export class AgentService {
     this.attachSessionEvents(sessionId, session);
     this.sessions.set(sessionId, {
       session,
+      turnReads,
       unattended: opts.unattended,
       ...(opts.locale ? { locale: opts.locale } : {}),
       callerId,
@@ -1602,6 +1620,23 @@ export class AgentService {
         ? { replayEvents: [...activeReplay.events] }
         : {}),
       eventCursor: this.nextSeq - 1,
+    };
+  }
+
+  // New and resumed profiles share the same history boundary. Changing
+  // zones or Lab settings must never bring older Morning briefs back.
+  private chatSessionContext(sessionId: string, base: string, origin?: ConversationOrigin) {
+    const latest = latestDailyBrief(origin);
+    return {
+      systemPrompt:
+        latest && this.dailyBriefContext ? `${base}\n\n${this.dailyBriefContext(latest)}` : base,
+      systemPromptSection: () => this.originPromptSection(sessionId),
+      ...(origin?.kind === "daily_brief"
+        ? {
+            historyView: (history: ReadonlyArray<ChatMessage>) =>
+              this.dailyBriefView(sessionId, history),
+          }
+        : {}),
     };
   }
 
@@ -1665,26 +1700,31 @@ export class AgentService {
       // Refresh that latest choice, rather than restoring the earlier one.
       for (;;) {
         const profile = entry.pendingProfileSwap?.profile ?? entry.promptProfile;
-        const systemPrompt = await this.resolveChatPrompt(
+        const timeZone = entry.pendingProfileSwap?.timeZone ?? entry.session.timeZone;
+        const prompt = await this.resolveChatPrompt(
           profile,
           {
-            timeZone: entry.session.timeZone,
+            timeZone,
             ...(entry.locale ? { locale: entry.locale } : {}),
           },
           entry.session.caller,
         );
         if (generation !== this.labRefreshGeneration) return;
         if (this.sessions.get(sessionId) !== entry) break;
-        if ((entry.pendingProfileSwap?.profile ?? entry.promptProfile) !== profile) continue;
+        if (
+          (entry.pendingProfileSwap?.profile ?? entry.promptProfile) !== profile ||
+          (entry.pendingProfileSwap?.timeZone ?? entry.session.timeZone) !== timeZone
+        )
+          continue;
         if (
           entry.session.busy ||
           this.deepResearchActive.has(sessionId) ||
           this.realtimeOwners.has(sessionId) ||
           this.voiceOwners.has(sessionId)
         ) {
-          entry.pendingProfileSwap = { profile, systemPrompt };
+          entry.pendingProfileSwap = { profile, ...prompt };
         } else {
-          this.applyProfileSwap(sessionId, entry, profile, systemPrompt);
+          this.applyProfileSwap(sessionId, entry, profile, prompt);
         }
         break;
       }
@@ -1701,20 +1741,31 @@ export class AgentService {
     profile: "interactive" | "voice",
     context: AgentPromptContext,
     caller: ToolCaller | undefined,
-  ): Promise<string> {
+  ): Promise<ChatPrompt> {
     for (;;) {
       const generation = this.labRefreshGeneration;
+      const owner = caller?.kind === "operator";
+      const refreshOwnerDate = owner && !!this.turnReads.ownerClock;
+      const refreshOwnerOrientation = owner && !!this.turnReads.ownerOrientation;
       const base =
         typeof this.systemPrompt === "function"
-          ? await this.systemPrompt(
-              profile,
-              this.offersRecall(caller) ? { ...context, ownerRecall: true } : context,
-            )
+          ? await this.systemPrompt(profile, {
+              ...context,
+              ...(this.offersRecall(caller) ? { ownerRecall: true } : {}),
+              ...(refreshOwnerDate ? { refreshOwnerDate } : {}),
+              ...(refreshOwnerOrientation ? { refreshOwnerOrientation } : {}),
+            })
           : this.systemPrompt;
       // A profile request may predate a concurrent Lab toggle. Never install
       // the old product instructions after that toggle's refresh completed.
       if (generation === this.labRefreshGeneration)
-        return composeAgentPromptForProfile(base, profile);
+        return {
+          systemPrompt: composeAgentPromptForProfile(base, profile),
+          timeZone: context.timeZone,
+          turnReads: refreshOwnerOrientation
+            ? this.turnReads
+            : { ...this.turnReads, ownerOrientation: undefined },
+        };
     }
   }
 
@@ -2033,7 +2084,7 @@ export class AgentService {
     sessionId: string,
     entry: LiveSessionEntry,
     profile: "interactive" | "voice",
-    systemPrompt: string,
+    prompt: ChatPrompt,
   ): void {
     const backend = this.backendFactory("agent");
     if (!backend) throw new AgentError("agent_unconfigured", "no agent model is assigned");
@@ -2048,14 +2099,15 @@ export class AgentService {
           entry.meta.origin?.kind,
         ),
       ],
-      systemPrompt,
-      systemPromptSection: () => this.originPromptSection(sessionId),
+      ...this.chatSessionContext(sessionId, prompt.systemPrompt, entry.meta.origin),
       initialHistory: entry.session.historySnapshot(),
-      timeZone: entry.session.timeZone,
+      timeZone: prompt.timeZone,
+      ...(entry.locale ? { locale: entry.locale } : {}),
       caller: entry.session.caller,
     });
     this.attachSessionEvents(sessionId, session);
     entry.session = session;
+    entry.turnReads = prompt.turnReads;
     entry.meta.model = backend.model;
     entry.meta.backend = backend.name;
     entry.promptProfile = profile;
@@ -2958,7 +3010,7 @@ export class AgentService {
     // below refuses busy sessions anyway).
     if (entry.pendingProfileSwap && !entry.session.busy) {
       const swap = entry.pendingProfileSwap;
-      this.applyProfileSwap(sessionId, entry, swap.profile, swap.systemPrompt);
+      this.applyProfileSwap(sessionId, entry, swap.profile, swap);
     }
     // Explicit-only Deep Research entry. The loop runs ONLY when the
     // caller set the per-message flag (no implicit auto-gating). When the
@@ -3555,10 +3607,11 @@ export class AgentService {
         submissionIds: opts.submissionIds,
         modelNote: opts.modelNote,
         prepareContext: prepareTurnContext(
-          this.turnReads,
+          entry.turnReads,
           entry.unattended ? undefined : entry.session.caller,
           text,
           this.labEnabled,
+          entry.session.timeZone,
         ),
       });
     } catch (err) {
@@ -3940,10 +3993,11 @@ export class AgentService {
     const parent = this.sessions.get(input.sessionId);
     const parentZone = parent?.session.timeZone;
     const parentProfile = parent?.promptProfile ?? "voice";
+    const attendedCaller = parent?.unattended ? undefined : parent?.session.caller;
     const finalPrompt = await this.resolveChatPrompt(
       parentProfile,
       { timeZone: parentZone },
-      parent?.session.caller,
+      attendedCaller,
     );
     const finalizer = new AgentSession({
       // Keep the parent session id in tool context, so normal annotate_many
@@ -3958,7 +4012,7 @@ export class AgentService {
           parent?.meta.origin?.kind,
         ),
       ],
-      systemPrompt: finalPrompt,
+      systemPrompt: finalPrompt.systemPrompt,
       systemPromptSection: () => this.originPromptSection(input.sessionId),
       timeZone: parentZone,
       caller: parent?.session.caller,
@@ -3986,9 +4040,11 @@ export class AgentService {
         signal: input.signal,
         // Focus on the owner's question, never on the private research packet.
         prepareContext: prepareTurnContext(
-          { ...this.turnReads, namedPagesNote: undefined },
-          finalizer.caller,
+          { ...finalPrompt.turnReads, namedPagesNote: undefined },
+          attendedCaller,
           input.query,
+          this.labEnabled,
+          finalizer.timeZone,
         ),
       });
       await turn.completion.finally(() =>
@@ -4270,9 +4326,11 @@ export class AgentService {
       // The transport opens before there is a transcript. Only standing
       // facts belong in that snapshot. Spoken turns use their own query.
       const prepare = prepareTurnContext(
-        { ...this.turnReads, namedPagesNote: undefined },
+        { ...entry.turnReads, namedPagesNote: undefined, ownerOrientation: undefined },
         entry.session.caller,
         "",
+        this.labEnabled,
+        entry.session.timeZone,
       );
       const standing = prepare ? await prepare(new AbortController().signal) : undefined;
       if (this.disposing || this.sessions.get(sessionId) !== entry)

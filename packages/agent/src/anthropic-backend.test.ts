@@ -13,6 +13,7 @@ import {
   supportsAdaptiveThinking,
   type AnthropicClientLike,
 } from "./anthropic-backend.js";
+import { dispatchContext } from "./backend.js";
 import type {
   MessageCountTokensParams,
   MessageCreateParamsStreaming,
@@ -401,6 +402,134 @@ function redactedThinkingThenToolUseStream(
 }
 
 describe("AnthropicBackend", () => {
+  it.each([false, true])(
+    "revalidates only the original overview across a count wait (restored after count=%s)",
+    async (restored) => {
+      const { client, countCalls, calls } = stubClient([textOnlyStream(["ok"])], [40, 60]);
+      const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+      let visible = false;
+      const versions: number[] = [];
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              refresh: async () => {
+                await Promise.resolve();
+                versions.push(countCalls.length);
+                visible = !restored || countCalls.length > 0;
+              },
+              read: () => ({
+                systemPrompt: visible ? "original overview" : "bare",
+                userMessage: "question",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+      expect(versions).toContain(0);
+      expect(versions).toContain(1);
+      expect(countCalls).toHaveLength(restored ? 2 : 1);
+      expect(countCalls.at(-1)?.system).toEqual(calls[0]?.system);
+      expect(calls[0]?.system).toMatchObject([{ text: "original overview" }]);
+    },
+  );
+
+  it("prevents SDK retries of private request bodies without changing ordinary retries", async () => {
+    const { client } = stubClient([textOnlyStream(["ok"]), textOnlyStream(["ok"])], [30, 30]);
+    const count = vi.spyOn(client.messages, "countTokens");
+    const create = vi.spyOn(client.messages, "create");
+    const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+    const context = {
+      read: () => ({ systemPrompt: "current", userMessage: "current question" }),
+      guardStart: () => () => true,
+    };
+    await Array.fromAsync(backend.runTurn(baseInput({ [dispatchContext]: context })));
+    await Array.fromAsync(backend.runTurn(baseInput()));
+    for (const calls of [count.mock.calls, create.mock.calls]) {
+      expect(calls).toHaveLength(2);
+      expect(calls[0]![1]).toStrictEqual({ signal: undefined, maxRetries: 0 });
+      expect(calls[1]![1]).not.toHaveProperty("maxRetries");
+      expect(Object.getOwnPropertySymbols(calls[0]![0])).toEqual([]);
+    }
+  });
+
+  it.each(["system", "note", "still large", "moving"] as const)(
+    "checks an over-limit count against the prompt that would actually be sent (%s)",
+    async (change) => {
+      const tooLarge = change === "still large";
+      const { client, countCalls, calls } = stubClient(tooLarge ? [] : [textOnlyStream(["ok"])], [
+        5001,
+        tooLarge || change === "moving" ? 5001 : 40,
+      ]);
+      const backend = new AnthropicBackend({
+        apiKey: "test",
+        model: "claude-test",
+        client,
+        modelLimits: { maxInputTokens: 5000 },
+        contextSafetyMarginTokens: 0,
+      });
+      const events = await Array.fromAsync(
+        backend.runTurn(
+          baseInput({
+            [dispatchContext]: {
+              read: () => ({
+                systemPrompt:
+                  change === "moving"
+                    ? `revision ${countCalls.length}`
+                    : change !== "note" && !countCalls.length
+                      ? "withdrawn"
+                      : "current",
+                userMessage:
+                  change === "note" && !countCalls.length ? "question with hint" : "question",
+              }),
+            },
+          }),
+        ),
+      );
+      expect(countCalls).toHaveLength(2);
+      expect(countCalls[1]).toMatchObject({
+        system: [{ text: change === "moving" ? "revision 1" : "current" }],
+        messages: [{ content: [{ text: "question" }] }],
+      });
+      expect(calls).toHaveLength(tooLarge ? 0 : 1);
+      expect(events.at(-1)?.payload).toMatchObject({ stopReason: tooLarge ? "error" : "end_turn" });
+      if (!tooLarge)
+        expect(calls[0]).toMatchObject({
+          system: [{ text: change === "moving" ? "revision 2" : "current" }],
+          messages: [{ content: [{ text: "question" }] }],
+        });
+    },
+  );
+
+  it("withdraws optional context between counting tokens and issuing the model request", async () => {
+    const { client, countCalls, calls } = stubClient([textOnlyStream(["ok"])], [30]);
+    const backend = new AnthropicBackend({ apiKey: "test", model: "claude-test", client });
+    const events = await Array.fromAsync(
+      backend.runTurn(
+        baseInput({
+          userMessage: "queued",
+          systemPrompt: "queued",
+          [dispatchContext]: {
+            read: () =>
+              countCalls.length
+                ? { systemPrompt: "safe", userMessage: "question" }
+                : { systemPrompt: "fresh", userMessage: "question with hint" },
+          },
+        }),
+      ),
+    );
+    expect(events.at(-1)?.payload).toMatchObject({ stopReason: "end_turn" });
+    expect(countCalls[0]).toMatchObject({
+      system: [{ text: "fresh" }],
+      messages: [{ content: [{ text: "question with hint" }] }],
+    });
+    expect(calls[0]).toMatchObject({
+      system: [{ text: "safe" }],
+      messages: [{ content: [{ text: "question", cache_control: { type: "ephemeral" } }] }],
+    });
+    expect(JSON.stringify(calls)).not.toMatch(/queued|dispatchContext|hint/);
+  });
   it("commits only delivered reads in tool and item order, even when the last call finishes first", async () => {
     const delivered: string[] = [];
     const doc = (id: string) => ({

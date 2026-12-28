@@ -1,0 +1,84 @@
+# What can the first brief tell the owner?
+
+This development benchmark checks the first **Today** and **This week** highlights from the production orientation reader. It replays a fictional slice of Sacha Bellamy’s life in a new, migrated gateway database and disposes of the database immediately. No gateway, model or network is needed for the default command.
+
+```sh
+node --import tsx evals/brain-life/awareness/index.mts
+```
+
+There are 42 readings at 24 instants. June follows two groups on the same walk, a recorder loan, disappearing storage permission and a corrected release. Autumn follows an accessible exhibition through the London and New York clock changes. The series includes a private source filter, Tasks switched off, two calendar copies of one booking, a cancelled lift, a cross-midnight transfer, the same local hour twice, a past-dated arrival and a booking removed seconds before handover. The later episodes are a separate synthetic branch of the development story.
+
+## What the measurement covers
+
+- The fixture writes originals through document ingestion with source-declared projections. It creates owner tasks and accepts, edits or completes suggestions through the task store. It saves short curated pages through the knowledge store. Scripted verifier attestations bind exact statements, placement and versions. One statement stays unverified. A corrected source has a separate checkpoint before its replacement page exists.
+- A short life overview is fixed across the series. The production reader supplies the overview and page directory, followed by the actual compact block. Reads use the specified instant and caller zone. The machine clock still governs ingestion bookkeeping and elapsed time. This checks selection and rendering from stored evidence. It cannot establish how well the background writer discovers those facts, how quickly a request reaches the model through the worker queue, or what a normal conversation does with its tools.
+- The hand-written [key](key.mts) assigns up to three priority facts to each horizon and permits other relevant facts. Earlier days of the local Monday–Sunday week count. Anything overlapping today belongs in Today alone. The [scorer](score.mts) checks the authored windows independently of the production date helpers. A task’s planned day differs from a deadline. A page uses the date of its active original. Message arrival and page edits do not renew old evidence.
+- **Recall** counts distinct priority hits over assigned priority facts. **Precision** counts unique eligible hits over emitted entries. **Priority precision** uses priority hits alone. **Factuality** counts correct entries before deduplication. Two calendars repeating the same true fact earn one precision hit and two factuality hits. A missing list cannot inflate recall. A zero denominator returns `null`.
+- Each hit needs the exact short statement, appropriate kind, correct date and time, evidence identity and horizon. The scorer also checks that the model-visible row contains the status, text and references, and flags reversed wall-clock ranges without offsets. A valid current statement attributed to someone else's record fails. References here identify the supporting records. They do not confer permission to answer or cite an unread original.
+- The report includes per-case misses and issues, aggregate counts, incremental UTF-8 bytes and UTF-16 units, and synchronous read times. The hard limits are three entries per list and 1,350 UTF-16 units for the entire extra block, including its framing and references. Timing is descriptive. The probes reuse one story and database, so the observations are correlated.
+
+## Optional manual reader comparison
+
+This separate diagnostic uses 20 questions in both arms, comprising 15 short supported phrases and five unavailable controls. It measures literal extraction from a frozen first context and safe abstention. It offers no tools. Scoring requires the expected identifying phrase and a verbatim quote containing the full supporting label. A correct guess without its passage fails. Positive questions whose evidence was absent count against the assigned denominator, even for a sensible abstention. Inspect `available` to distinguish selection loss from reading loss. Free-form paraphrases can fail this deliberately narrow rubric.
+
+Set `RUN` to a **new** absolute path outside any checkout in a private scratch directory and `GUARD` to the absolute executable path of the local quota policy. Freeze, inspect the unstarted report, and only then opt into paid calls if desired.
+
+```sh
+node --import tsx evals/brain-life/awareness/index.mts freeze "$RUN" "$GUARD"
+node --import tsx evals/brain-life/awareness/index.mts report "$RUN"
+node --import tsx evals/brain-life/awareness/index.mts live "$RUN" "$GUARD" 2
+node --import tsx evals/brain-life/awareness/index.mts report "$RUN"
+```
+
+Freeze stores the exact paired packets. The overview arm retains the same overview and page directory. The briefs arm adds only the highlights. Order alternates. The isolated managed reader receives a fixed instruction, time, zone, context and question. No answer key, case identifier, future snapshot, other arm or scoring feedback goes to the model.
+
+Only `live` invokes the configured Luna model. The final argument limits **individual calls**, defaults to one and cannot exceed 40. Every call requires a fresh zero exit from the same guard. The locked private journal seals the plan, each reservation and each result independently. Repeating the command in the same directory skips all reserved calls, including failures and interruptions. Lost or modified receipts stop replay. Keep failed directories for diagnosis. A new directory represents a new experiment and budget.
+
+The report distinguishes pending, interrupted, malformed, unsupported and incorrect answers. Token totals include recorded invalid replies. Missing usage is unknown. The paired input-token difference uses completed pairs only. The prompt here is shorter than the full gateway prompt, and cache hits and wall times may vary with order. These are token counts and elapsed time, with no price assumptions.
+
+## Separate crowded-week benchmark
+
+```sh
+node --import tsx evals/brain-life/awareness/pressure.mts
+```
+
+This offline development series has its own story, [targets](pressure-key.mts), migrated database and score. It does not alter the 42-probe regression series or its reader assignments. Sacha is preparing a December sound tour. Thirty-two prompts at ten instants compete for the same three slots per horizon in the Newfoundland time zone.
+
+One message establishes two obligations. One call appears on two calendars. Two calibrations have identical titles and different times. A recording spans midnight. A cancelled read lands between a room change, a lost permission and a corrected proof sheet. One entry pass combines the building rule and a named roster. Losing either original must remove the conclusion, even when the newest original is still visible. Suggested, snoozed and completed obligations have explicit negative checks.
+
+For each question the key specifies the facts needed to address it. Passive prompts ask for no scheduling help, so their targets follow a separate convention. They favour an active or imminent owner event, today's outstanding commitments and the next filing. These priorities are judgment calls. Report passive and targeted probes separately. The key does not use production ranking weights.
+
+The report separates factual precision from priority recall, which can diverge sharply under competition. `allTargets` requires every requested fact in one reading. `firstRelevant` checks the first entry of each horizon with a target. `safeControls` checks the two no-target readings for invalid output. It cannot prove what a reader would say. The output also reports the candidate counts before the three-slot limit using the fixture's own activity, permissions and date ledger. The 32 probes share one chronology. The pressure lane has no model invocation.
+
+## How much does the question change selection?
+
+Run `node --import tsx evals/brain-life/awareness/budget.mts` for the offline cost of cutting either horizon to one, two or three rows. The scorer sees the remaining wording and links. This measures a cut to an existing ranking. It cannot show what a system optimized for two rows would select.
+
+The passive experiment snapshots both histories under a blank question at all 34 instants before loading a separate set of 40 prompts. It reopens the corresponding database for each direct request, verifies that the passive rendering is unchanged and allows only highlights to vary between arms. It scores 61 requested facts and 12 unavailable details. Twelve facts require multiple records. Repeated observations at one instant count as correlated measurements.
+
+```sh
+node --import tsx evals/brain-life/awareness/passive.mts
+entry=evals/brain-life/awareness/passive.mts
+node --import tsx "$entry" freeze "$RUN" "$GUARD"
+node --import tsx "$entry" live "$RUN" "$GUARD" 80
+node --import tsx "$entry" report "$RUN"
+```
+
+Only the last three commands use a journal. Use a fresh absolute directory outside Git and the same external quota guard as for the reader experiment. A reservation is spent even if no answer arrives. Retain the original code for later reports. Input order alternates by question.
+
+Availability checks what the displayed highlights establish before asking a model. Answer recall uses the requested facts as its denominator. Answer precision uses the details actually asserted. Grounded answers also need the matching displayed references, including both operands of a comparison. This is a test of extracting short values. The reader gets no tools and cannot verify a citation against an original. Joined answers can lose credit for separate fields. The gateway experiment below tests real evidence use.
+
+## From the overview to an answer
+
+Six pairs of fictional situations vary one decision-relevant fact at a time. Each pair shares its question. Each situation runs twice, with the question withheld from highlight selection or available to it. Both arms ask the same question in a fresh owner session with the same long life overview and published pages. The bridge rejects mismatched prompt surroundings. The synthetic verifier establishes the starting state.
+
+```sh
+entry=evals/brain-life/awareness/arrival-run.mts
+node --import tsx "$entry" dry "$DRY" 2
+node --import tsx "$entry" report "$DRY"
+node --import tsx "$entry" freeze "$RUN" "$GUARD"
+node --import tsx "$entry" live "$RUN" "$GUARD" 24
+node --import tsx "$entry" report "$RUN"
+```
+
+Use distinct fresh private paths outside the repository for the scripted and live journals. The dry run exercises both arms of one situation. The live limit counts exchanges. Each may spend up to four individually guarded model requests. The 24 exchanges therefore allow at most 96 requests. Inspect first action, necessary clarification or abstention, joint accuracy, visible readings, accepted quotes and retrieval count separately. Annotation calls count as tools. A citation to a page can satisfy a requirement only through an authorized delivered claim. The benchmark uses a structured reply format and a small fictional library. It cannot evaluate the quality of free-form conversation or the writer that would produce such a library.

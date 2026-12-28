@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { OPEN_LOOP_SOURCE_ID, OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-source/source-meta.js";
+import { knowledgeLookup } from "./read-lookups.js";
 import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
@@ -58,29 +59,30 @@ export function knowledgeEvidenceAvailability(
   db: Database.Database,
   documentId: string,
 ): KnowledgeEvidenceAvailability {
-  const row = db
-    .prepare<[string], { deleted: number }>(
-      "SELECT deleted FROM knowledge_source_revisions WHERE document_id=?",
-    )
-    .get(documentId);
+  const row = knowledgeLookup<[string], { deleted: number }>(
+    db,
+    "SELECT deleted FROM knowledge_source_revisions WHERE document_id=?",
+  ).get(documentId);
   if (row?.deleted) return "unavailable";
-  const columns = db.prepare<[], { name: string }>("PRAGMA table_info(documents)").all();
+  const columns = knowledgeLookup<[], { name: string }>(db, "PRAGMA table_info(documents)").all();
   if (!columns.some((column) => column.name === "source_id")) return "readable";
   const typeColumn = columns.some((column) => column.name === "metadata")
     ? "json_extract(metadata,'$.documentType')"
     : "NULL";
-  const document = db
-    .prepare<[string], { source_id: string; document_type: string | null }>(
-      `SELECT source_id,${typeColumn} AS document_type FROM documents WHERE id=?`,
-    )
-    .get(documentId);
+  const document = knowledgeLookup<[string], { source_id: string; document_type: string | null }>(
+    db,
+    `SELECT source_id,${typeColumn} AS document_type FROM documents WHERE id=?`,
+  ).get(documentId);
   if (!document) return "unavailable";
   if (isGenerated(document)) return "generated";
   if (
-    !db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'").get()
+    !knowledgeLookup(
+      db,
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'",
+    ).get()
   )
     return "readable";
-  return db.prepare("SELECT 1 FROM removed_sources WHERE id=?").get(document.source_id)
+  return knowledgeLookup(db, "SELECT 1 FROM removed_sources WHERE id=?").get(document.source_id)
     ? "unavailable"
     : "readable";
 }

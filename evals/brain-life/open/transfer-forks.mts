@@ -110,23 +110,27 @@ async function startReader(
   try {
     process.env = { ...env, HOME: privateHome };
     delete process.env.CODEX_HOME;
-    await h.restartGateway({
-      ...launch(at, backend),
-      whileStopped: () => {
-        const dir = home(h);
-        rmSync(dir, { recursive: true });
-        copyStopped(from, dir);
-      },
-    });
-    await parked(h);
-    const history = await h.gatewayJson<{ conversations: unknown[] }>(
-      "/agent/conversations?limit=1",
-      { signal: stop },
+    await transferPhase("fork-restart", () =>
+      h.restartGateway({
+        ...launch(at, backend),
+        whileStopped: () => {
+          const dir = home(h);
+          rmSync(dir, { recursive: true });
+          copyStopped(from, dir);
+        },
+      }),
     );
-    if (history.conversations.length) throw Error("Nonempty checkpoint conversation history");
+    await transferPhase("fork-parked", () => parked(h));
+    await transferPhase("fork-history", async () => {
+      const history = await h.gatewayJson<{ conversations: unknown[] }>(
+        "/agent/conversations?limit=1",
+        { signal: stop },
+      );
+      if (history.conversations.length) throw Error("Nonempty checkpoint conversation history");
+    });
     const db = new Database(h.getDbPath(), { readonly: true, fileMustExist: true });
     try {
-      await readyIndex(h, db, stop);
+      await transferPhase("fork-index", () => readyIndex(h, db, stop));
       return db;
     } catch (error) {
       db.close();
@@ -138,6 +142,19 @@ async function startReader(
 }
 
 type Capture = Awaited<ReturnType<typeof runOpen>>;
+
+// A stopped writer may already have a stale searchable projection. Catch it
+// before spending a reader call in either arm, without repairing the artifact.
+// Each running reader must still pass the same checks after its own restart.
+function checkStopped(file: string, episodes: Episode[], step: Capture["steps"][number], arm: Arm) {
+  const db = new Database(file, { readonly: true, fileMustExist: true });
+  try {
+    db.transaction(() => readerRoster(db, episodes, step, arm))();
+  } finally {
+    db.close();
+  }
+}
+
 export type Fork = (
   arm: Arm,
   backend: Backend,
@@ -212,11 +229,21 @@ export async function withForks(
           if (env.HOME) process.env.HOME = env.HOME;
           if (env.CODEX_HOME) process.env.CODEX_HOME = env.CODEX_HOME;
           const step = writer.steps.at(-1)!;
+          for (const arm of ["maintained", "raw"] as const) {
+            await transferPhase(arm === "maintained" ? "writer-checkpoint" : "raw-checkpoint", () =>
+              checkStopped(join(directory, arm, basename(h.getDbPath())), episodes, step, arm),
+            );
+          }
           const fork: Fork = async (arm, backend, signal) => {
             if (arm !== "raw" && arm !== "maintained") throw Error("Unknown transfer arm");
-            const db = await startReader(h, join(directory, arm), at, backend, signal);
+            const db = await transferPhase("fork-open", () =>
+              startReader(h, join(directory, arm), at, backend, signal),
+            );
             try {
-              return { h, roster: db.transaction(() => readerRoster(db, episodes, step, arm))() };
+              const roster = await transferPhase("fork-roster", () =>
+                db.transaction(() => readerRoster(db, episodes, step, arm))(),
+              );
+              return { h, roster };
             } finally {
               db.close();
             }

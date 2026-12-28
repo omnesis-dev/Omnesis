@@ -591,7 +591,10 @@ same time, not a subject: no section is named for a date, a batch or a cohort.
 Both maintenance modes ask for an account of each durable subject, including
 the quieter ones. Compare the earlier request, the response and any evidence of
 execution separately. The frontier may suggest pairs of offered documents
-sharing a distinctive reference or multiple uncommon words. The comparison
+sharing a distinctive reference or multiple uncommon words. In a small group,
+a phrase in one title repeated in two independent bodies can also suggest a
+comparison when the records share another clue. The agent checks for context
+that would still matter after the associated actions are complete. The comparison
 uses only visible excerpts and drops out when the frontier budget is full.
 It cannot confer read authority, settle a claim or make the documents about
 the same event.
@@ -1157,6 +1160,48 @@ ordinary read and write checks still apply. The cache keeps hashes and verdict
 labels. It drops raw feedback and never caches an outage. An identical negative
 verdict calls for a correction to the claim or its support before retrying.
 
+### The owner's three time horizons
+
+In attended owner conversations the gateway refreshes orientation on each turn,
+including replies in a resumed conversation. With the Brain and knowledge
+reads enabled, the agent gets the life overview, a short directory of other
+recent pages, and two highlights lists when there is evidence to display.
+Use the overview to recognize people and subjects before searching. The
+directory avoids repeating linked titles and fits in 1,800 characters.
+An older untagged overview is marked unchecked. A stale or oversized
+overview falls back to whole, independently supported observations under
+their page and heading, or just the route to the root. No prompt text
+confers permission to cite a source.
+
+- **Today** includes scheduled intervals that overlap the local day, active
+  task deadlines and plans, and recent verified observations recorded today.
+- **This week** uses the rest of the same Monday–Sunday calendar week.
+  A week can include a clock change. Multi-day items overlapping today
+  appear once. A recorded time describes the evidence, never proof of when
+  a planned activity occurred.
+- Up to three entries per horizon share 1,350 UTF-16 code units including
+  headings, instructions and references. Whole entries compete by urgency,
+  time, distinctive terms in the question and overlap with other entries.
+  The result is selective. A missing event does not prove availability.
+  Page and source handles lead to the normal read and citation checks.
+
+The read worker builds these views from an authoritative snapshot on demand.
+There is no new model call, scheduled summary, stored copy or circular
+ingestion. Calendar projections must still match the original. A separate
+analytics lookup gets up to 50 ms of the shared 200 ms context budget.
+Task entries require Tasks. The gateway rechecks the day, permissions and
+data generation before handing over context. The reader shares compiled
+queries only for the duration of a single synchronous walk. After a tool
+call or a wait, a changed database generation allows up to 200 ms to
+confirm an identical view. A changed or unverifiable view stays out for
+the remainder of that turn. It can omit highlights under load. A provider already handling an accepted message
+controls any further internal requests. Background work, integrations and
+unattended openings do not receive the two lists. Turning off the Brain
+leaves retained pages readable without new highlights. The morning brief
+has a separate delivery schedule and history.
+
+### Maintaining the life overview
+
 The root wiki is the compact overview and entry point to relevant detail pages.
 It links to existing wikis instead of reproducing their full contents.
 An unclaimed first review of the current root can absorb later orientation
@@ -1469,7 +1514,12 @@ revisions into one maintenance cohort, with at most one active cohort. At least
 two revisions that have never entered a cohort can advance their first joint
 review without waiting for the routine cadence, sharing the Brain's budget.
 Repeat reviews and a lone new revision paired with prior context use
-`routineDelay` with a one-minute minimum. Only already-considered evidence is
+`routineDelay` with a one-minute minimum. Before pairing a lone new revision
+by time alone, the reader looks in up to eight recent groups for inconclusive
+decisions. It compares at most 15 previous records with the newcomer using
+an exact identifier or an adjacent title phrase with an independent shared
+clue. Admission rechecks generation and eligibility. The match can justify a
+second look and never requires a new page. Only already-considered evidence is
 eligible; this does not admit additional history. Owners and existing wikis are
 retrieved as context. A settled decision or arrangement can justify a wiki even
 when it creates no loop. Enrich an existing reusable topic or project

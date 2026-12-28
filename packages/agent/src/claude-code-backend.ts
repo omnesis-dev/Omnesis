@@ -49,6 +49,7 @@ import {
 
 import {
   childEventHooks,
+  dispatchContext,
   DEFAULT_MAX_TOOL_ITERATIONS,
   probeTurnEvents,
   summarizeToolArgs,
@@ -522,6 +523,9 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
       yield* failedTurn(input, model, err);
       return;
     }
+    const context = input[dispatchContext];
+    // The lane and workspace are ready. A CLI cannot rebind a prompt once initialized.
+    if (context?.refresh && !signal?.aborted) await context.refresh();
     if (signal?.aborted) {
       yield wrapEvent("agent.message.end", {
         sessionId,
@@ -569,21 +573,29 @@ export class ClaudeCodeRuntime implements ClaudeCodeTurnRunner {
     try {
       session.start();
       try {
+        // Resolve only after lane admission. Once the user message is
+        // accepted the CLI owns any further model requests in this turn.
+        const allowed = context?.guardStart?.();
+        const prompt = context?.read() ?? input;
         const initialized = await session.request({
           subtype: "initialize",
           ...(input.tools.length > 0 ? { sdkMcpServers: [CLAUDE_CODE_TOOL_SERVER] } : {}),
           systemPrompt: [
             input.tools.length > 0
-              ? `${input.systemPrompt}\n\n${claudeCodeToolNamingNote(input.tools)}`
-              : input.systemPrompt,
+              ? `${prompt.systemPrompt}\n\n${claudeCodeToolNamingNote(input.tools)}`
+              : prompt.systemPrompt,
           ],
         });
         // Nothing of the conversation leaves Omnesis until the CLI has shown
         // it built a session without agents or commands of its own.
-        if (turn.acceptInitialize(asRecord(initialized))) {
+        if (allowed?.() === false) turn.cancel();
+        else if (turn.acceptInitialize(asRecord(initialized))) {
           session.send({
             type: "user",
-            message: { role: "user", content: claudeCodeUserContent(input) },
+            message: {
+              role: "user",
+              content: claudeCodeUserContent({ ...input, userMessage: prompt.userMessage }),
+            },
             parent_tool_use_id: null,
           });
         }

@@ -43,6 +43,7 @@ import { setActivityMarker } from "./activity.js";
 import { CitationReads } from "./tools/citation-reads.js";
 import { createFetchManyTool } from "./tools/fetch-many.js";
 import { createAnnotateManyTool } from "./tools/annotate-many.js";
+import { dispatchContext } from "./backend.js";
 import type { DocumentPort } from "./tools/types.js";
 import type { ToolHandle, TurnInput } from "./backend.js";
 import type { AgentEvent, ToolResult } from "@omnesis/core";
@@ -549,6 +550,40 @@ process.on('SIGTERM', () => child.kill('SIGTERM'));
 });
 
 describe("Claude Code runtime against a scripted CLI", () => {
+  it.each([true, false])(
+    "rechecks context at initialization and before handing over the user message (allowed=%s)",
+    async (allowed) => {
+      const { runtime, records } = setup();
+      const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
+      let current = false;
+      const refresh = vi.fn(async () => {
+        await Promise.resolve();
+        current = true;
+      });
+      const events = await collect(
+        backend.runTurn(
+          input({
+            systemPrompt: "stale instructions",
+            userMessage: "stale question",
+            [dispatchContext]: {
+              refresh,
+              read: () => ({
+                systemPrompt: current ? "active instructions" : "stale",
+                userMessage: "fresh question",
+              }),
+              guardStart: () => () => allowed,
+            },
+          }),
+        ),
+      );
+      const wire = records()[0]!.received;
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(JSON.stringify(wire)).toContain("active instructions");
+      expect(JSON.stringify(wire)).not.toMatch(/stale|dispatchContext|guardStart/);
+      expect(JSON.stringify(wire).includes("fresh question")).toBe(allowed);
+      expect(end(events).stopReason).toBe(allowed ? "end_turn" : "canceled");
+    },
+  );
   it("probes the version, the login and the model catalog", async () => {
     const { runtime } = setup();
     expect(await runtime.probeVersion()).toMatchObject({ version: "2.1.296", supported: true });
@@ -1592,6 +1627,9 @@ describe("Claude Code tool results within the CLI's output limits", () => {
             deliverRecallRead: (commit) => allowed.push(commit),
           },
         );
+        // The recall parent reserves the entire batch before releasing its
+        // callbacks. Without the reservation, no delivery is ever checked.
+        expect(reads.requireSurveyReads(ctx, ["original", "other"])).toBe(true);
         for (const commit of allowed.reverse()) commit();
         expect(reads.snapshot(context)).toEqual([]);
         return result;
@@ -1603,6 +1641,9 @@ describe("Claude Code tool results within the CLI's output limits", () => {
     expect(delivered).toContain("knowledge_recall");
     expect(delivered).toContain("alreadyRead");
     expect(delivered).not.toContain("documents from position");
+    expect(reads.snapshot(context)).toMatchObject([
+      { documentId: "original", full: false, spans: [{ offset: 0, length: 30_000 }] },
+    ]);
     expect(await cite("original", "Opening line.")).toMatchObject({ kind: "annotate.recorded" });
     expect(await cite("original", "Final line.")).toMatchObject({ code: "citation_read_required" });
     expect(await cite("other", "Opening")).toMatchObject({ code: "citation_read_required" });

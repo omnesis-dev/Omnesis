@@ -3,6 +3,7 @@
 
 import "./synth-env.js";
 import { expect, test } from "vitest";
+import { OPEN_LOOP_SOURCE_ID } from "@omnesis/gateway/src/brain/open-loop-source/source-meta.js";
 import { scheduleKnowledgeReview } from "../../../gateway/src/brain/knowledge/work-lifecycle.js";
 import { updateOpenLoop } from "../../../gateway/src/brain/storage/open-loops.js";
 import { KnowledgeReferenceReader } from "../../../gateway/src/brain/knowledge/reference-reader.js";
@@ -135,6 +136,16 @@ test("split outcome claims retain final interpretation context through real term
     ).toEqual([
       { description: "The display was approved Friday.\nEarlier, assembly was proposed." },
     ]);
+    const searchable = bench.sql
+      .prepare<[string, string], { content: string }>(
+        `SELECT d.content FROM documents d JOIN open_loops l ON l.id=d.external_id
+         WHERE d.source_id=? AND l.title=?`,
+      )
+      .get(OPEN_LOOP_SOURCE_ID, title);
+    expect(searchable?.content).toContain(
+      "The display was approved Friday.\nEarlier, assembly was proposed.",
+    );
+    expect(searchable?.content).not.toContain(description);
     const proofs = bench.sql
       .prepare(
         "SELECT c.verifier FROM knowledge_claims c JOIN knowledge_nodes n ON n.id=c.node_id WHERE n.kind='loop' AND n.title=?",

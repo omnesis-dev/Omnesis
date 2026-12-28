@@ -34,7 +34,7 @@ const field = z.object({
 // Distinguish an omitted argument from a deliberate clear. Give maps with
 // arbitrary document IDs a closed wire representation. Never ask the model
 // to escape a JSON document as the contents of another string.
-function strict(input: unknown, key?: string): object {
+function strict(input: unknown, key?: string): Record<string, unknown> {
   const {
     type,
     anyOf,

@@ -3,7 +3,13 @@
 
 import Database from "better-sqlite3";
 import { afterEach, expect, it, vi } from "vitest";
-import { AgentSession, type ChatBackend, type ToolCaller, type TurnInput } from "@omnesis/agent";
+import {
+  AgentSession,
+  dispatchContext,
+  type ChatBackend,
+  type ToolCaller,
+  type TurnInput,
+} from "@omnesis/agent";
 import {
   createDecisionPayloadTables,
   prepareDecisionPayloadErasureReader,
@@ -46,12 +52,14 @@ function fixture(
     ...reads,
     backendFactory: () => backend,
     systemPrompt: recallTools
-      ? (_, { ownerRecall }) =>
+      ? (_, { ownerRecall, refreshOwnerDate, timeZone }) =>
           buildSystemPrompt({
             brainEnabled: brain(),
             experimental: true,
             memoryWrites: true,
             ownerRecall,
+            refreshOwnerDate,
+            timeZone,
           })
       : "fixed",
     labEnabled: (id) => (id === "tasks" ? tasks() : id === "brain" && brain()),
@@ -66,8 +74,8 @@ function fixture(
     },
   });
   services.push(service);
-  const open = async (caller?: ToolCaller) =>
-    (await service.createSession(client, { caller })).sessionId;
+  const open = async (caller?: ToolCaller, timeZone?: string) =>
+    (await service.createSession(client, { caller, timeZone })).sessionId;
   const send = (sessionId: string, text: string) => {
     finished = Promise.withResolvers<void>();
     service.sendMessage(client, sessionId, text);
@@ -75,6 +83,314 @@ function fixture(
   };
   return { service, open, send, inputs, events, backend };
 }
+
+function orientationFixture() {
+  const state = {
+    clock: Date.parse("2031-03-09T07:59:00Z"),
+    brain: true,
+    tasks: false,
+    version: 3,
+    erasures: 0,
+    excludedSources: ["archive"],
+    rootMaxChars: 1234,
+  };
+  const read = vi.fn<NonNullable<TurnContextReads["ownerOrientation"]>["read"]>(
+    async (request) => "private orientation " + request.query,
+  );
+  const reads: TurnContextReads = {
+    ownerClock: () => state.clock,
+    contextErasureGeneration: () => state.erasures,
+    ownerOrientation: {
+      read,
+      dataVersion: () => state.version,
+      settings: () => ({
+        excludedSources: state.excludedSources,
+        rootMaxChars: state.rootMaxChars,
+      }),
+    },
+  };
+  return { state, reads, read };
+}
+
+it("rechecks private context after a queued backend gains its slot, without another worker read", async () => {
+  const { state, reads, read } = orientationFixture();
+  const waiting = Promise.withResolvers<TurnInput>();
+  const admitted = Promise.withResolvers<void>();
+  const dispatched: unknown[] = [];
+  const session = new AgentSession({
+    sessionId: "queue",
+    tools: [],
+    systemPrompt: "stable",
+    caller: owner,
+    backend: {
+      name: "queued",
+      model: "fixture",
+      async *runTurn(input) {
+        const queued = { ...input };
+        waiting.resolve(queued);
+        await admitted.promise;
+        dispatched.push(queued[dispatchContext]!.read());
+        yield {
+          type: "agent.message.end",
+          payload: {
+            sessionId: input.sessionId,
+            messageId: input.messageId,
+            stopReason: "end_turn",
+          },
+        };
+      },
+    },
+  });
+  const prepareContext = prepareTurnContext(
+    { ...reads, profileSection: async () => "personal fact", namedPagesNote: () => "page hint" },
+    owner,
+    "inventory",
+    () => true,
+    "America/Los_Angeles",
+  );
+  const turn = session.send("inventory", { prepareContext, modelNote: "separate note" });
+  const queued = await waiting.promise;
+  state.erasures++;
+  state.clock += 120_000;
+  admitted.resolve();
+  await turn.completion;
+  expect(queued.systemPrompt).toContain("private orientation");
+  expect(queued.userMessage).toContain("page hint");
+  expect(JSON.stringify(queued)).not.toContain("dispatchContext");
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(dispatched).toEqual([
+    {
+      systemPrompt: expect.stringContaining("March 9, 2031"),
+      userMessage: "inventory\n\nseparate note",
+      modelNote: "separate note",
+    },
+  ]);
+  expect(JSON.stringify(dispatched)).not.toMatch(/private orientation|page hint|personal fact/);
+  expect(session.historySnapshot()[0]?.parts).toEqual([{ kind: "text", text: "inventory" }]);
+  await session.dispose();
+});
+
+it.each(["erasure", "brain", "tasks", "exclusion", "day"] as const)(
+  "rejects a CLI start across a change to %s but tolerates unrelated writes",
+  async (change) => {
+    const { state, reads } = orientationFixture();
+    const prepare = prepareTurnContext(
+      reads,
+      owner,
+      "inventory",
+      (feature) => (feature === "brain" ? state.brain : state.tasks),
+      "America/Los_Angeles",
+    )!;
+    const context = await prepare(new AbortController().signal);
+    const allowed = context.guardStart!();
+    state.version++;
+    expect(allowed()).toBe(true);
+    if (change === "erasure") state.erasures++;
+    if (change === "brain") state.brain = false;
+    if (change === "tasks") state.tasks = true;
+    if (change === "exclusion") state.excludedSources.push("second");
+    if (change === "day") state.clock += 120_000;
+    expect(allowed()).toBe(false);
+  },
+);
+
+it("reads the retained owner directory alone on each disabled turn, sharing the active erasure and generation fences", async () => {
+  const { state, reads, read } = orientationFixture();
+  state.brain = false;
+  const retained = vi.fn<
+    NonNullable<NonNullable<TurnContextReads["ownerOrientation"]>["retained"]>
+  >(async () => "retained " + state.version);
+  reads.ownerOrientation!.retained = retained;
+  const prepare = prepareTurnContext(
+    reads,
+    owner,
+    "inventory",
+    (feature) => (feature === "brain" ? state.brain : state.tasks),
+    "UTC",
+  )!;
+  const controller = new AbortController();
+  const first = await prepare(controller.signal);
+  expect(first.systemPromptSection).toContain("retained 3");
+  expect(retained).toHaveBeenCalledWith(
+    expect.objectContaining({ rootMaxChars: 1234 }),
+    expect.any(AbortSignal),
+  );
+  state.version++;
+  expect(first.systemPromptSection).not.toContain("retained");
+  const next = await prepare(controller.signal);
+  expect(next.systemPromptSection).toContain("retained 4");
+  state.erasures++;
+  expect(next.systemPromptSection).not.toContain("retained");
+  const pending = await prepare(controller.signal);
+  state.brain = true;
+  expect(pending.systemPromptSection).not.toContain("retained");
+  expect(read).not.toHaveBeenCalled();
+  expect((await prepare(controller.signal)).systemPromptSection).toContain("private orientation");
+  expect(read).toHaveBeenCalledTimes(1);
+  state.brain = false;
+  const blocked = Promise.withResolvers<string>();
+  retained.mockImplementationOnce(() => blocked.promise);
+  const stale = prepare(controller.signal);
+  controller.abort();
+  await expect(stale).rejects.toMatchObject({ name: "AbortError" });
+  expect(retained.mock.calls.length).toBe(4);
+  blocked.resolve("late");
+});
+
+it("refreshes one owner date and one private overview on a live resume across local midnight", async () => {
+  const { state, reads, read } = orientationFixture();
+  const { open, send, service, inputs, events } = fixture(
+    { ...reads, profileSection: async () => "standing facts" },
+    true,
+    () => state.brain,
+    () => state.tasks,
+    true,
+  );
+  const id = await open(owner, "America/Los_Angeles");
+  await send(id, "first");
+  expect(read).toHaveBeenCalledWith(
+    {
+      now: state.clock,
+      timeZone: "America/Los_Angeles",
+      query: "first",
+      tasks: false,
+      excludedSources: ["archive"],
+      rootMaxChars: 1234,
+    },
+    expect.any(AbortSignal),
+  );
+  state.clock += 120_000;
+  state.tasks = true;
+  await service.createSession(client, { resumeFromId: id, caller: owner });
+  await send(id, "second");
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[1]![0]).toMatchObject({ tasks: true, now: state.clock });
+  for (const [index, turn] of inputs.entries()) {
+    expect(turn.systemPrompt.match(/# Where and when the user is/g)).toHaveLength(1);
+    expect(turn.systemPrompt).toContain(index ? "March 9, 2031" : "March 8, 2031");
+    expect(turn.systemPrompt).toContain("standing facts");
+    expect(turn.systemPrompt).toContain("private orientation " + turn.userMessage);
+    expect(JSON.stringify(turn.history)).not.toContain("private orientation");
+  }
+  expect(JSON.stringify(events)).not.toContain("private orientation");
+  expect(JSON.stringify(await service.listConversationMessages(id, { limit: 10 }))).not.toContain(
+    "private orientation",
+  );
+});
+
+it("reads no overview for other audiences, unattended openings, disabled knowledge or disabled Brain", async () => {
+  const { state, reads, read } = orientationFixture();
+  const { service, open, send } = fixture(reads, true, () => state.brain);
+  await send(await open(), "missing");
+  await send(await open({ kind: "integration", slug: "fixture" }), "integration");
+  const watch = await service.createSession(client, { caller: owner, unattended: true });
+  await send(watch.sessionId, "automatic opening");
+  const disabled = fixture(reads, false, () => true);
+  await disabled.send(await disabled.open(owner), "knowledge off");
+  state.brain = false;
+  const id = await open(owner);
+  await send(id, "Brain off");
+  expect(read).not.toHaveBeenCalled();
+  state.brain = true;
+  await service.refreshLabFeatures();
+  await send(id, "Brain on");
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+it.each(["erasure", "edit", "exclusion", "budget", "day", "brain", "tasks"] as const)(
+  "withdraws the overview after a late change to %s, keeping independent context",
+  async (change) => {
+    const { state, reads } = orientationFixture();
+    const prepare = prepareTurnContext(
+      { ...reads, profileSection: async () => "profile" },
+      owner,
+      "question",
+      (feature) => (feature === "brain" ? state.brain : state.tasks),
+      "America/Los_Angeles",
+    )!;
+    const context = await prepare(new AbortController().signal);
+    expect(context.systemPromptSection).toContain("private orientation");
+    if (change === "erasure") state.erasures++;
+    if (change === "edit") state.version++;
+    if (change === "exclusion") state.excludedSources.push("private");
+    if (change === "budget") state.rootMaxChars--;
+    if (change === "day") state.clock += 120_000;
+    if (change === "brain") state.brain = false;
+    if (change === "tasks") state.tasks = true;
+    const prompt = context.systemPromptSection!;
+    expect(prompt).not.toContain("private orientation");
+    expect(prompt.includes("profile")).toBe(change !== "erasure");
+    expect(prompt).toContain(change === "day" ? "March 9, 2031" : "March 8, 2031");
+  },
+);
+
+it("retries a short burst of concurrent edits within the original deadline, then omits a moving snapshot", async () => {
+  const { reads, read, state } = orientationFixture();
+  const { open, send, inputs } = fixture(reads, true, () => true);
+  const id = await open(owner);
+  const changed = async () => {
+    state.version++;
+    return "stale overview";
+  };
+  const schedule = vi.fn(async () => {
+    state.version++;
+    return [];
+  });
+  reads.ownerOrientation!.schedule = schedule;
+  read
+    .mockImplementationOnce(changed)
+    .mockImplementationOnce(changed)
+    .mockImplementationOnce(changed);
+  await send(id, "fresh");
+  expect(schedule).toHaveBeenCalledTimes(1);
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(inputs[0]!.systemPrompt).toContain("private orientation fresh");
+  read.mockImplementation(changed);
+  await send(id, "moving");
+  expect(read).toHaveBeenCalledTimes(8);
+  expect(schedule).toHaveBeenCalledTimes(2);
+  expect(inputs[1]!.systemPrompt).not.toContain("overview");
+  expect(inputs[1]!.systemPrompt).toContain("# Where and when");
+});
+
+it("uses the original context deadline on retry and cancels a late worker", async () => {
+  vi.useFakeTimers();
+  const { reads, read, state } = orientationFixture();
+  const { open, send, inputs } = fixture(
+    { ...reads, profileSection: async () => "timely facts" },
+    true,
+    () => true,
+  );
+  const gate = Promise.withResolvers<string>();
+  read
+    .mockImplementationOnce(() => gate.promise)
+    .mockImplementationOnce(() => new Promise(() => {}));
+  const pending = send(await open(owner), "today");
+  await vi.advanceTimersByTimeAsync(180);
+  state.version++;
+  gate.resolve("stale overview");
+  await vi.advanceTimersByTimeAsync(20);
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls[1]![1].aborted).toBe(true);
+  await pending;
+  expect(inputs[0]!.systemPrompt).toContain("timely facts");
+  expect(inputs[0]!.systemPrompt).not.toContain("stale overview");
+});
+
+it("injects the overview for spoken turns only, with the standing clock on opening", async () => {
+  const { reads, read } = orientationFixture();
+  const { service, backend, inputs } = fixture(reads, true, () => true);
+  const voice = await service.openRealtimeSession(client, { timeZone: "America/Los_Angeles" });
+  try {
+    expect(voice.context.systemPrompt).toContain("March 8, 2031");
+    expect(read).not.toHaveBeenCalled();
+    await voice.run("after lunch", backend, new AbortController().signal);
+    expect(inputs[0]!.systemPrompt).toContain("private orientation after lunch");
+    expect(read.mock.calls[0]![0].timeZone).toBe("America/Los_Angeles");
+  } finally {
+    await voice.close();
+  }
+});
 
 it("keeps the owner recall prompt and registry together across refresh, profile swap and voice attachment", async () => {
   let enabled = true;
@@ -408,6 +724,42 @@ it("completes the turn without optional context when its privacy state can no lo
   ]);
 });
 
+it("admits only the bare prompt when the erasure reader breaks during queueing", async () => {
+  const { reads } = orientationFixture();
+  let readable = true;
+  const prepare = prepareTurnContext(
+    {
+      ...reads,
+      namedPagesNote: () => "page note",
+      profileSection: async () => "personal fact",
+      contextErasureGeneration() {
+        if (!readable) throw Error("unavailable");
+        return 1;
+      },
+    },
+    owner,
+    "inventory",
+    () => true,
+    "UTC",
+  )!;
+  const context = await prepare(new AbortController().signal);
+  const previous = context.guardStart!();
+  expect(context.systemPromptSection).toContain("personal fact");
+  expect(context.modelNote).toBe("page note");
+  // A failed stamp after binding invalidates the original prompt. A new
+  // admission can still proceed with just the public date and user message.
+  readable = false;
+  expect(previous()).toBe(false);
+  const bare = context.guardStart!();
+  expect(context.systemPromptSection).not.toMatch(/personal fact|private orientation/);
+  expect(context.modelNote).toBe("");
+  expect(bare()).toBe(true);
+  readable = true;
+  expect(previous()).toBe(false);
+  expect(context.systemPromptSection).not.toMatch(/personal fact|private orientation/);
+  expect(context.modelNote).toBe("");
+});
+
 it("discards a page note prepared under different task visibility while retaining the independent profile", async () => {
   let tasks = true;
   const gate = Promise.withResolvers<string>();
@@ -430,3 +782,35 @@ it("discards a page note prepared under different task visibility while retainin
   });
   expect(inputs[0]?.modelNote).toBeUndefined();
 });
+
+it.each(["unchanged", "task edit", "new erasure", "concurrent", "exclusion", "error"] as const)(
+  "keeps identical orientation over tool rounds and permanently withdraws a changed section (%s)",
+  async (mutation) => {
+    const { state, reads, read } = orientationFixture();
+    const controller = new AbortController();
+    const context = await prepareTurnContext(reads, owner, "turn", () => true, "UTC")!(
+      controller.signal,
+    );
+    expect(context.systemPromptSection).toContain("private orientation turn");
+    await context.refresh?.();
+    expect(read).toHaveBeenCalledTimes(1);
+    state.version++;
+    expect(context.systemPromptSection).not.toContain("private orientation");
+    read.mockImplementationOnce(async () => {
+      if (mutation === "task edit") return "withdrawn text";
+      if (mutation === "new erasure") state.erasures++;
+      if (mutation === "concurrent") state.version++;
+      if (mutation === "exclusion") state.excludedSources.push("archive-2");
+      if (mutation === "error") throw Error("suppressed");
+      return "private orientation turn";
+    });
+    await context.refresh!();
+    const unchanged = mutation === "unchanged" || mutation === "concurrent";
+    expect(context.systemPromptSection?.includes("private orientation turn")).toBe(unchanged);
+    expect(context.systemPromptSection).not.toContain("withdrawn text");
+    state.version++;
+    await context.refresh!();
+    expect(context.systemPromptSection?.includes("private orientation turn")).toBe(unchanged);
+    expect(read).toHaveBeenCalledTimes(mutation === "concurrent" ? 4 : unchanged ? 3 : 2);
+  },
+);

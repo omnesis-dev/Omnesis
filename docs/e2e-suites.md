@@ -101,6 +101,8 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-noticing-limits.e2e.test.ts` (on the Brain Bench, repeated refusals narrow the next day's search allowance. The run finishes reading a long original in pages and cites the final passage).
 
+- `brain-owner-briefs.e2e.test.ts` (on the Brain Bench, a conversation refreshes short highlights before the first tool call across an edit, a local week boundary, time zone changes, task completion and Brain opt-out. Previous highlights stay out of the transcript.)
+
 - `brain-synthesis-journey.e2e.test.ts` (on the Brain Bench, a page combines two independent records. The owner asks for the conclusion and citations before and after a correction and withdrawal).
 
 - `brain-status-stream.e2e.test.ts` (on the Brain Bench: a page about a build service that already reads as a log gets exactly one immediate consolidation review the first time a maintenance pass touches it, recorded on the page so no later pass queues another; a stream of routine build-status notifications the discovery worth gate scores low is gated with no agent run, no discovery target and no page work or revision, and each judgement stays in the decision ledger under the current rubric).

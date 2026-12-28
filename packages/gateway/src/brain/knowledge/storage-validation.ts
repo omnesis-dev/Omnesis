@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { sourceRequiresEvidenceProjection } from "../../sources/evidence-authority.js";
 import { ANNOTATION_CONTEXT_VERIFIER } from "../annotation-verification.js";
+import { knowledgeLookup } from "./read-lookups.js";
 import { validClaimBounds } from "./evidence-chronology.js";
 import { readKnowledgeSourceEvidence } from "./source-evidence.js";
 import { readKnowledgeSourceRevision } from "./source-revision.js";
@@ -125,16 +126,16 @@ function locateKnowledgeReference(
   ref: ClaimReference,
 ): { target: KnowledgeReferenceTarget; node?: KnowledgeNodeRow } {
   if (ref.kind === "source") {
-    const deleted = db
-      .prepare<[string], { deleted: number }>(
-        "SELECT deleted FROM knowledge_source_revisions WHERE document_id=?",
-      )
-      .get(ref.id);
+    const deleted = knowledgeLookup<[string], { deleted: number }>(
+      db,
+      "SELECT deleted FROM knowledge_source_revisions WHERE document_id=?",
+    ).get(ref.id);
     if (deleted?.deleted || !isKnowledgeEvidenceReadable(db, ref.id))
       throw unavailableKnowledgeReference(ref);
-    const row = db
-      .prepare<[string], { content_hash: string }>("SELECT content_hash FROM documents WHERE id=?")
-      .get(ref.id);
+    const row = knowledgeLookup<[string], { content_hash: string }>(
+      db,
+      "SELECT content_hash FROM documents WHERE id=?",
+    ).get(ref.id);
     if (!row) throw unavailableKnowledgeReference(ref);
     if (
       ref.selector &&
@@ -157,9 +158,10 @@ function locateKnowledgeReference(
   if (JSON.parse(node.fields_json).withdrawn === true) throw unavailableKnowledgeReference(ref);
   if (
     ref.selector?.kind === "claim" &&
-    !db
-      .prepare("SELECT 1 FROM knowledge_claims WHERE node_id=? AND id=?")
-      .get(node.id, ref.selector.id)
+    !knowledgeLookup(db, "SELECT 1 FROM knowledge_claims WHERE node_id=? AND id=?").get(
+      node.id,
+      ref.selector.id,
+    )
   ) {
     throw unavailableKnowledgeReference(ref);
   }
@@ -176,11 +178,10 @@ function locateKnowledgeReference(
       targetKind: "node",
       revision:
         ref.selector?.kind === "claim"
-          ? db
-              .prepare<[string, string], { meaning_revision: number }>(
-                "SELECT meaning_revision FROM knowledge_claims WHERE node_id=? AND id=?",
-              )
-              .get(node.id, ref.selector.id)!.meaning_revision
+          ? knowledgeLookup<[string, string], { meaning_revision: number }>(
+              db,
+              "SELECT meaning_revision FROM knowledge_claims WHERE node_id=? AND id=?",
+            ).get(node.id, ref.selector.id)!.meaning_revision
           : node.meaning_revision,
     },
   };
@@ -303,13 +304,21 @@ function referenceBatches(refs: readonly string[]): string[][] {
  */
 export class KnowledgeDependencyVersions {
   private readonly missing = new Set<string>();
-  private readonly stale = new Set<string>();
+  private readonly stale = new Map<string, "quoted" | "different">();
 
   constructor(private readonly inputVersions: Record<string, KnowledgeRevision>) {}
 
   check(ref: string, revision: KnowledgeRevision): void {
-    if (this.inputVersions[ref] === revision) return;
-    (Object.hasOwn(this.inputVersions, ref) ? this.stale : this.missing).add(ref);
+    const supplied = this.inputVersions[ref];
+    if (supplied === revision) return;
+    if (!Object.hasOwn(this.inputVersions, ref)) {
+      this.missing.add(ref);
+      return;
+    }
+    // Diagnose an exact quoted meaning revision without converting it into
+    // authority. Source generations are opaque even if they look numeric.
+    const quoted = typeof revision === "number" && supplied === String(revision);
+    this.stale.set(ref, quoted ? "quoted" : "different");
   }
 
   /**
@@ -345,13 +354,16 @@ export class KnowledgeDependencyVersions {
   }
 
   private refusal(): KnowledgeStorageError {
-    const conflicts = [...this.missing, ...this.stale];
+    const conflicts = [...this.missing, ...this.stale.keys()];
     const listed = conflicts.slice(0, MAX_LISTED_DEPENDENCY_CONFLICTS);
     const names = (refs: string[]) => refs.map((ref) => JSON.stringify(ref)).join(", ");
     const listedMissing = listed.filter((ref) => this.missing.has(ref));
-    const listedStale = listed.filter((ref) => this.stale.has(ref));
+    const quoted = listed.filter((ref) => this.stale.get(ref) === "quoted");
+    const listedStale = listed.filter((ref) => this.stale.get(ref) === "different");
     const unlisted = conflicts.length - listed.length;
-    const calls = referenceBatches(listed).map(
+    const reads = [...listedMissing, ...listedStale];
+    const subjects = quoted.length ? "outstanding references" : reads.length === 1 ? "it" : "them";
+    const calls = referenceBatches(reads).map(
       (batch) =>
         `knowledge_reference ${JSON.stringify({ ref: batch.length === 1 ? batch[0] : batch })}`,
     );
@@ -365,11 +377,23 @@ export class KnowledgeDependencyVersions {
         listedStale.length
           ? `Stale dependency version for ${names(listedStale)} (the explicit inputVersions entry differs from the current revision).`
           : "",
+        quoted.length
+          ? `Use JSON numbers without quotes for ${names(quoted)}. If this run already received these references through a complete knowledge_fetch or knowledge_reference, omit their node.inputVersions overrides on knowledge_save or knowledge_edit and retry with those receipts. Otherwise read these refs with knowledge_reference first.`
+          : "",
+        listedStale.some(
+          (ref) => ref.startsWith("source:") && typeof this.inputVersions[ref] === "number",
+        )
+          ? "Source revisions are opaque strings. Copy them exactly as returned."
+          : "",
         unlisted > 0
           ? `${unlisted} more conflicting reference${unlisted === 1 ? " is" : "s are"} not listed; a retry after these reads names them.`
           : "",
-        `Read ${listed.length === 1 ? "it" : "them"} and review the returned evidence in ${calls.length === 1 ? "one call" : `${calls.length} calls`}: ${calls.join(" ; ")}. Retry deferredRefs from a batch result in another call.`,
-        "For knowledge_save, those reads record the exact versions in this run: omit their node.inputVersions entries (or the whole map) to use the read receipts. Explicit overrides are never refreshed silently; remove a stale override or copy the exact returned revision. Scoped owner synthesis tools still require explicit inputVersions. Reconcile affected claims if evidence changed; unchanged claims can retain their editing-read versions. Refreshing the frontier alone does not read these dependencies.",
+        calls.length
+          ? `Read ${subjects} and review the returned evidence in ${calls.length === 1 ? "one call" : `${calls.length} calls`}: ${calls.join(" ; ")}. Retry deferredRefs from a batch result in another call.`
+          : "",
+        calls.length
+          ? "For knowledge_save, those reads record the exact versions in this run: omit their node.inputVersions entries (or the whole map) to use the read receipts. Explicit overrides are never refreshed silently; remove a stale override or copy the exact returned revision. Scoped owner synthesis tools still require explicit inputVersions. Reconcile affected claims if evidence changed; unchanged claims can retain their editing-read versions. Refreshing the frontier alone does not read these dependencies."
+          : "Scoped owner synthesis tools still require explicit inputVersions.",
       ]
         .filter(Boolean)
         .join(" "),

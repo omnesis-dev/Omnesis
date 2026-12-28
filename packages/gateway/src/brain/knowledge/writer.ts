@@ -33,7 +33,7 @@ import { advanceKnowledgeOwnerSync } from "./owner-sync.js";
 import { setKnowledgeLink } from "./links.js";
 import { retireKnowledgeWikiPage } from "./wiki-retirement.js";
 import { exemptUnreadableClaims } from "./unreadable-support.js";
-import { saveOwnedKnowledgeNode } from "./owner-adapters.js";
+import { projectLoop, saveProjectedOwner } from "./loop-projection.js";
 import { attemptLegacyOwnerConversion } from "./owner-conversion.js";
 import {
   saveKnowledgeNode,
@@ -128,7 +128,8 @@ export const knowledgeWriterHandlers = {
   "knowledge.adoptWork": appendKnowledgeBatchWork,
   "knowledge.promoteBlockingBatches": promoteBlockingKnowledgeBatches,
   "knowledge.convertOwner": attemptLegacyOwnerConversion,
-  "knowledge.saveOwned": saveOwnedKnowledgeNode,
+  "knowledge.saveOwned": saveProjectedOwner,
+  "knowledge.projectLoop": projectLoop,
   "knowledge.checkpoint": setKnowledgeCheckpoint,
   "knowledge.scheduleReview": scheduleKnowledgeReview,
   "knowledge.abandonBatch": abandonOrganizationBatch,
@@ -200,6 +201,7 @@ export function knowledgeGateFromCall(call: WriterCallFn): KnowledgeWriteGate {
     "knowledge.promoteBlockingBatches": (...args) => call("knowledge.promoteBlockingBatches", args),
     "knowledge.convertOwner": (...args) => call("knowledge.convertOwner", args),
     "knowledge.saveOwned": (...args) => call("knowledge.saveOwned", args),
+    "knowledge.projectLoop": (...args) => call("knowledge.projectLoop", args),
     "knowledge.checkpoint": (...args) => call("knowledge.checkpoint", args),
     "knowledge.scheduleReview": (...args) => call("knowledge.scheduleReview", args),
     "knowledge.abandonBatch": (...args) => call("knowledge.abandonBatch", args),
@@ -256,7 +258,8 @@ export function directKnowledgeGate(db: Database.Database): KnowledgeWriteGate {
     "knowledge.promoteBlockingBatches": async (...args) =>
       promoteBlockingKnowledgeBatches(db, ...args),
     "knowledge.convertOwner": async (...args) => attemptLegacyOwnerConversion(db, ...args),
-    "knowledge.saveOwned": async (...args) => saveOwnedKnowledgeNode(db, ...args),
+    "knowledge.saveOwned": async (...args) => saveProjectedOwner(db, ...args),
+    "knowledge.projectLoop": async (...args) => projectLoop(db, ...args),
     "knowledge.checkpoint": async (...args) => setKnowledgeCheckpoint(db, ...args),
     "knowledge.scheduleReview": async (...args) => scheduleKnowledgeReview(db, ...args),
     "knowledge.abandonBatch": async (...args) => abandonOrganizationBatch(db, ...args),

@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, it, expect } from "vitest";
+import { runSchemaSetup } from "../../data/schema.js";
+import { createOpenLoop, updateOpenLoop, type CreateOpenLoopInput } from "../storage/open-loops.js";
+import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
+import { orientationWindow } from "./orientation-clock.js";
+import { createOrientationDeadlineIndex } from "./orientation-index.js";
+import { taskCandidates } from "./orientation-tasks.js";
+import { recordStatements, queryPlan } from "./test-utils.js";
+import type { OrientationWindow } from "./orientation-types.js";
+
+let db: Database.Database;
+const day = "2026-03-08";
+const now = Date.parse(day + "T12:00:00Z");
+beforeEach(() => {
+  db = new Database(":memory:");
+  db.pragma("foreign_keys=ON");
+  runSchemaSetup(db);
+  createOrientationDeadlineIndex(db);
+});
+afterEach(() => db.close());
+
+function createTask(id: string, patch: Partial<CreateOpenLoopInput> = {}) {
+  return createOpenLoop(
+    db,
+    {
+      id,
+      title: "Prepare sample " + id,
+      confidence: 1,
+      importance: 0.8,
+      createdByRun: "task_fixture",
+      origin: "user",
+      deadline: day,
+      ...patch,
+    },
+    now,
+  );
+}
+const window = orientationWindow({
+  now,
+  timeZone: "America/New_York",
+  excludedSources: [],
+  tasks: true,
+  query: "",
+  rootMaxChars: 0,
+});
+function read(options: Partial<OrientationWindow> = {}) {
+  return taskCandidates(db, { ...window, ...options }, () => {});
+}
+
+it("separates plans, deadlines and calendar precision, including a deadline on another civil date", () => {
+  createTask("sample", { deadline: { type: "by", date: "2026-03-09" }, scheduledFor: day });
+  createTask("tonight", { deadline: "2026-03-09T03:15:00Z" });
+  createTask("midnight", { deadline: "2026-03-09T04:00:00Z" });
+  createTask("vague", { deadline: { type: "approximate", date: day } });
+  createTask("if", { deadline: { type: "by", date: day, note: "If the permit arrives" } });
+  createTask("month", { deadline: null, scheduledFor: "2026-03" });
+  createTask("miss", { deadline: "2026-02-30" });
+  expect(read()).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        kind: "task",
+        at: window.todayStart,
+        allDay: true,
+        refs: ["loop:sample"],
+      }),
+      expect.objectContaining({
+        kind: "deadline",
+        at: window.weekEnd - 45 * 60000,
+        allDay: false,
+        refs: ["loop:tonight"],
+      }),
+    ]),
+  );
+  expect(read()).toHaveLength(2);
+});
+
+it("changes on acceptance, a new unresolved proposal, and closure, even with no knowledge mirror", () => {
+  createTask("seal", { origin: "brain" });
+  createTask("note", { origin: "note", state: "snoozed" });
+  expect(read()).toEqual([]);
+  updateOpenLoop(db, "seal", { accepted: true }, now);
+  expect(read()).toMatchObject([{ kind: "deadline", status: "open, due", refs: ["loop:seal"] }]);
+  expect(read({ tasks: false })).toEqual([]);
+  expect(read({ excludedSources: [OPEN_LOOP_SOURCE_ID] })).toEqual([]);
+  updateOpenLoop(
+    db,
+    "seal",
+    {
+      proposedChange: {
+        kind: "complete",
+        reason: "Check dispatch",
+        evidence: [],
+        runId: "task_fixture",
+        proposedAt: now,
+      },
+    },
+    now,
+  );
+  expect(read()).toEqual([]);
+  updateOpenLoop(db, "seal", { proposedChange: null }, now);
+  expect(read()).toHaveLength(1);
+  updateOpenLoop(db, "seal", { state: "done" }, now);
+  expect(read()).toEqual([]);
+});
+
+it("omits missing sources, tombstoned owners, malformed and unresolvable inputs", () => {
+  createTask("missing", { docs: ["no_record"] });
+  createTask("corrupt", { scheduledFor: day });
+  db.exec("UPDATE open_loops SET deadline_json='broken' WHERE id='corrupt'");
+  createTask("live");
+  createTask("removed");
+  db.exec("INSERT INTO knowledge_node_tombstones(id,deleted_at) VALUES ('removed',123)");
+  createOrientationDeadlineIndex(db);
+  expect(read()).toMatchObject([{ refs: ["loop:live"] }]);
+});
+
+it("seeks current work before filling the week even after a long closed or earlier backlog", () => {
+  for (let n = 0; n < 60; n++) {
+    createTask("earlier_" + n, { deadline: "2026-03-03", scheduledFor: "2026-03-03" });
+    createTask("complete_" + n, { state: "done", scheduledFor: day, importance: 1 });
+  }
+  createTask("now", { scheduledFor: day, deadline: null });
+  createTask("urgent", { deadline: { type: "on_day", date: day } });
+  createTask("late", { deadline: "2026-03-09T03:15:00Z" });
+  createTask("early", { deadline: { type: "by", date: "2026-03-07T23:30:00-06:00" } });
+  createTask("next", { deadline: "2026-03-09T04:00:00Z" });
+  const recording = recordStatements(db);
+  try {
+    const refs = read().map((entry) => entry.refs[0]);
+    expect(refs).toEqual(
+      expect.arrayContaining(["loop:now", "loop:urgent", "loop:early", "loop:late"]),
+    );
+    expect(refs).not.toContain("loop:next");
+    expect(new Set(refs).size).toBe(refs.length);
+  } finally {
+    recording.stop();
+  }
+  const plans = [...recording.statements]
+    .filter(([sql]) => sql.includes("INDEXED BY knowledge_active"))
+    .map(([sql, params]) => queryPlan(db, sql, params).join(" "));
+  expect(plans.join(" ")).toContain("knowledge_active_plans");
+  expect(plans.join(" ")).toContain("knowledge_active_deadlines");
+  for (const plan of plans) {
+    expect(plan).toContain("SEARCH open_loops");
+    expect(plan).not.toContain("TEMP B-TREE");
+  }
+});
+
+it("reserves today's instant even when the stored date is two labels behind across the date line", () => {
+  const local = orientationWindow({
+    ...window,
+    timeZone: "Pacific/Kiritimati",
+    now: Date.parse("2026-03-07T12:00:00Z"),
+  });
+  for (let i = 0; i < 20; i++) createTask("old_" + i, { deadline: "2026-03-03" });
+  createTask("dispatch", { deadline: "2026-03-06T23:10:00-12:00" });
+  expect(read(local)).toContainEqual(
+    expect.objectContaining({
+      at: local.todayStart + 70 * 60000,
+      refs: ["loop:dispatch"],
+    }),
+  );
+});

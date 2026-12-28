@@ -25,6 +25,7 @@ import { renderOpenLoopBody } from "@omnesis/gateway/src/brain/open-loop-source/
 import { getOpenLoop, listOpenLoopLedger } from "@omnesis/gateway/src/brain/storage/open-loops.js";
 import { dialogueRoster, type Projection } from "../dialogue-documents.mjs";
 import { hash, type Episode } from "./records.mjs";
+import { checkpointFailure } from "./transfer-phase.mjs";
 import type { Snapshot } from "./snapshot.mjs";
 import type { SyntheticE2EHarness } from "../../../packages/collector/src/e2e/synth-harness.js";
 
@@ -72,13 +73,13 @@ function checkWriterState(
     new Map([...views.values()].filter((v) => v.sourceId === source).map((v) => [v.nodeId, v]));
   const knowledge = mirrors(KNOWLEDGE_SOURCE_ID);
   const tasks = mirrors(OPEN_LOOP_SOURCE_ID);
-  if (knowledge.size + tasks.size !== views.size) throw Error("Duplicate checkpoint projection");
+  if (knowledge.size + tasks.size !== views.size) throw checkpointFailure("duplicate-projection");
   const expected = new Map([...step.pages, ...step.otherNodes].map((n) => [n.id, n]));
   const hidden = new Set(step.hidden);
   for (const { id } of db.prepare<[], { id: string }>("SELECT id FROM knowledge_nodes").all()) {
     const node = getKnowledgeNode(db, id);
     if (!node) {
-      if (!hidden.delete(id)) throw Error("Changed checkpoint visibility");
+      if (!hidden.delete(id)) throw checkpointFailure("visibility");
       continue;
     }
     const restored = {
@@ -87,7 +88,7 @@ function checkWriterState(
       dependencies: getKnowledgeDependencies(db, id),
     };
     if (!expected.has(id) || hash(expected.get(id)) !== hash(restored))
-      throw Error("Changed checkpoint node");
+      throw checkpointFailure("node");
     expected.delete(id);
     // Owner nodes need not have a knowledge mirror. An active page must
     // have one, including a newly stale body read through the normal fence.
@@ -99,9 +100,9 @@ function checkWriterState(
         mirror.title !== node.title ||
         mirror.content !== buildKnowledgeDocumentInput(node).content)
     )
-      throw Error("Missing or changed checkpoint page");
+      throw checkpointFailure("page-projection");
   }
-  if (expected.size || hidden.size) throw Error("Missing checkpoint node");
+  if (expected.size || hidden.size) throw checkpointFailure("missing-node");
 
   const loops = db
     .prepare<[], { id: string }>(
@@ -110,25 +111,24 @@ function checkWriterState(
     .all();
   // The writer stores the full rows, with no guaranteed SQL iteration order.
   const fingerprint = (rows: readonly unknown[]) => hash(rows.map(hash).sort());
+  if (tasks.size !== loops.length) throw checkpointFailure("loop-count");
+  if (fingerprint(loops) !== fingerprint(step.loops)) throw checkpointFailure("loop-state");
   if (
-    tasks.size !== loops.length ||
-    fingerprint(loops) !== fingerprint(step.loops) ||
-    fingerprint(db.prepare("SELECT * FROM open_loop_docs").all()) !==
-      fingerprint(step.loopEvidence) ||
-    fingerprint(db.prepare("SELECT * FROM open_loop_ledger").all()) !==
-      fingerprint(step.loopHistory)
+    fingerprint(db.prepare("SELECT * FROM open_loop_docs").all()) !== fingerprint(step.loopEvidence)
   )
-    throw Error("Changed checkpoint loop or history");
+    throw checkpointFailure("loop-evidence");
+  if (
+    fingerprint(db.prepare("SELECT * FROM open_loop_ledger").all()) !==
+    fingerprint(step.loopHistory)
+  )
+    throw checkpointFailure("loop-history");
   for (const { id } of loops) {
     const loop = getOpenLoop(db, id);
     const mirror = tasks.get(id);
-    if (
-      !loop ||
-      !mirror ||
-      mirror.title !== loop.title ||
-      mirror.content !== renderOpenLoopBody(loop, listOpenLoopLedger(db, id))
-    )
-      throw Error("Missing or changed checkpoint loop projection");
+    if (!loop || !mirror) throw checkpointFailure("loop-missing");
+    if (mirror.title !== loop.title) throw checkpointFailure("loop-title");
+    if (mirror.content !== renderOpenLoopBody(loop, listOpenLoopLedger(db, id)))
+      throw checkpointFailure("loop-content");
   }
 }
 
@@ -155,7 +155,7 @@ export function readerRoster(
       )
       .get()
   )
-    throw Error("Unexpected synthesis in the original-only arm");
+    throw checkpointFailure("synthesis");
   const rows = db
     .prepare<[], Row>(
       "SELECT id,source_id source,provider_id provider,external_id external,title,content,source_created_at created,source_updated_at updated,json_extract(metadata,'$.documentType') kind,content_hash checksum FROM documents ORDER BY id",
@@ -173,20 +173,20 @@ export function readerRoster(
         !version ||
         (arm === "maintained" && (id !== expected.id || version !== expected.version))
       )
-        throw Error("Unexpected transfer version");
+        throw checkpointFailure("version");
       if (
         sourceId !== "synthetic:" + channel ||
         provider !== sourceId ||
         doc.kind !== (channel === "mail" ? "email" : channel)
       )
-        throw Error("Unexpected transfer channel");
+        throw checkpointFailure("channel");
       if (
         doc.title !== original.title ||
         content !== original.body ||
         Date.parse(doc.created) !== Date.parse(original.created) ||
         Date.parse(doc.updated) !== Date.parse(original.at)
       )
-        throw Error("Mismatched transfer original");
+        throw checkpointFailure("original");
       originals.set(id, { id: original.id, content, sourceId });
       identity.push({ id, key: original.id, sourceId, version });
       byExternal.delete(external);
@@ -198,7 +198,7 @@ export function readerRoster(
           "SELECT kind,revision FROM knowledge_nodes WHERE id=?",
         )
         .get(external);
-      if (!node || (arm === "raw" && node.kind !== "root")) throw Error("Unknown projection");
+      if (!node || (arm === "raw" && node.kind !== "root")) throw checkpointFailure("projection");
       // Direct page fetch can supply a newly stale view before the index
       // mirror catches up. Its read-time fence still owns the decision.
       const body = isKnowledgeDocumentReadable(db, id, sourceId)
@@ -213,17 +213,15 @@ export function readerRoster(
     ) {
       if (isKnowledgeDocumentReadable(db, id, sourceId))
         views.set(id, { nodeId: external, sourceId, content, title: doc.title, kind: "loop" });
-    } else throw Error("Unexpected document in transfer reader");
+    } else throw checkpointFailure("document");
   }
-  if (byExternal.size || maintained.size !== originals.size)
-    throw Error("Incomplete transfer library");
+  if (byExternal.size || maintained.size !== originals.size) throw checkpointFailure("library");
   if (arm === "maintained") checkWriterState(db, step, views);
   // KnowledgeUpkeep creates a blank root on the first maintenance tick.
   // The parked control usually has no root at all. Never seed one to make
   // that control resemble the maintained library.
   const roots = [...views.values()].filter((v) => v.kind === "root");
-  if (roots.length > 1 || (arm === "maintained" && !roots.length))
-    throw Error("Missing transfer root");
+  if (roots.length > 1 || (arm === "maintained" && !roots.length)) throw checkpointFailure("root");
   return {
     documents: dialogueRoster(originals, views),
     inventory: {

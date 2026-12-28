@@ -2,17 +2,20 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import { cognitionAuthoredSqlExclusion } from "../cognition-authored.js";
 import { brainSourceInclusionSql, excludedDocumentIds } from "../source-exclusion.js";
-import { OPEN_LOOP_SOURCE_ID, OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-source/source-meta.js";
+import { OPEN_LOOP_DOCUMENT_TYPE } from "../open-loop-source/source-meta.js";
+import { routingReferences } from "./cue-index.js";
+import { titledEvidencePairs } from "./evidence-pairs.js";
 import { getKnowledgeNode, knowledgeNodeFence } from "./storage.js";
 import { assertCandidateGrounded } from "./discovery.js";
 import { KnowledgeStorageError } from "./types.js";
-import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
+import { KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
-import { knowledgeSourceRevisionSql } from "./source-revision.js";
+import { joinedKnowledgeSourceRevisionSql, knowledgeSourceRevisionSql } from "./source-revision.js";
 import { discoveryGateCurrent, type KnowledgeDiscoveryGate } from "./work.js";
-import { knowledgeWorkParkedSql } from "./work-retry.js";
+import { KNOWLEDGE_WORK_PARKED, knowledgeWorkParkedSql } from "./work-retry.js";
 import type Database from "better-sqlite3";
 
 export const ORGANIZATION_REASON_CODES = [
@@ -74,15 +77,17 @@ function fingerprint(versions: Record<string, string>): string {
     )
     .digest("hex");
 }
+const originals = cognitionAuthoredSqlExclusion("d.source_id");
 function current(db: Database.Database, id: string, revision: string): boolean {
   return (
     !!db
       .prepare(
         `SELECT 1 FROM knowledge_discovery_coverage c JOIN documents d ON d.id=c.subject_id
     AND ${knowledgeSourceRevisionSql()}=c.input_revision WHERE c.subject_id=? AND c.input_revision=?
-    AND c.phase='organization' AND c.policy_version=? AND c.status='considered'`,
+    AND c.phase='organization' AND c.policy_version=? AND c.status='considered' AND ${originals.sql || "1"}`,
       )
-      .get(id, revision, KNOWLEDGE_DISCOVERY_POLICY) && isKnowledgeEvidenceReadable(db, id)
+      .get(id, revision, KNOWLEDGE_DISCOVERY_POLICY, ...originals.params) &&
+    isKnowledgeEvidenceReadable(db, id)
   );
 }
 function due(db: Database.Database, id: string, revision: string, now: number): boolean {
@@ -400,7 +405,7 @@ function consideredSubjectEvidence(
       FROM open_loop_docs o JOIN documents d ON d.id=o.doc_id
       LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
       WHERE o.loop_id IN (SELECT value FROM json_each(?)) AND COALESCE(r.deleted,0)=0
-      AND d.source_id NOT IN (?,?) AND ${included.sql}
+      AND ${originals.sql || "1"} AND ${included.sql}
       ${removed ? "AND NOT EXISTS(SELECT 1 FROM removed_sources s WHERE s.id=d.source_id)" : ""}
       AND EXISTS(SELECT 1 FROM knowledge_discovery_coverage c WHERE c.subject_id=d.id
         AND c.input_revision=${knowledgeSourceRevisionSql()} AND c.phase='organization'
@@ -410,8 +415,7 @@ function consideredSubjectEvidence(
     )
     .all(
       JSON.stringify(loopIds),
-      KNOWLEDGE_SOURCE_ID,
-      OPEN_LOOP_SOURCE_ID,
+      ...originals.params,
       ...included.params,
       KNOWLEDGE_DISCOVERY_POLICY,
     );
@@ -520,6 +524,88 @@ function inActiveCohort(db: Database.Database, id: string, revision: string): bo
     .get(id, revision);
 }
 
+interface Member {
+  id: string;
+  revision: string;
+}
+interface Passage extends Member {
+  title: string;
+  content: string;
+}
+
+/** One fresh revision can make earlier inconclusive evidence worth reading
+ * together. Seek a fixed window before any filtering, never walk back
+ * through settled history looking for an eligible match. No writer search. */
+function recentPartners(
+  db: Database.Database,
+  options: OrganizationCohortOptions,
+  fresh: Member,
+  read: (member: Member) => Passage | undefined,
+): Member[] {
+  function unquoted(member: Member) {
+    const row = read(member);
+    if (!row) return;
+    const content = row.content
+      .split(/^(?:On .+ wrote:|-----Original Message-----)\s*$/imu, 1)[0]!
+      .replace(/^[ \t]*>.*$/gmu, "")
+      .trim();
+    return content ? { ...row, content } : undefined;
+  }
+  const anchor = unquoted(fresh);
+  if (!anchor) return [];
+  // A completed organized cohort always has a target. Erasing that
+  // target purges the entire cohort. This keeps outcome JSON off the path.
+  const recent = db.prepare<[string, number, number], { id: string; eligible: number }>(`
+    SELECT c.id,c.policy_version=? AND c.subject_loop_id IS NULL AND
+      c.status IN ('completed','deferred') AND c.outcome_json IS NOT NULL AND
+      c.retrieval_reconsider_at IS NULL AND NOT EXISTS(
+        SELECT 1 FROM knowledge_organization_targets t WHERE t.cohort_id=c.id) eligible
+    FROM knowledge_organization_cohorts c
+    WHERE c.created_at BETWEEN ? AND ?
+    ORDER BY c.created_at DESC,c.rowid DESC LIMIT 8`);
+  const members = db.prepare<[string], Member>(`SELECT source_id id,content_hash revision
+    FROM knowledge_organization_members WHERE cohort_id=? ORDER BY source_id LIMIT 8`);
+  const seen = new Set([fresh.id]);
+  const candidates: Passage[] = [];
+  // Cap even failed, excluded and duplicate reads, including the fresh
+  // record in the same sixteen-passage budget as the comparison helper.
+  let remaining = 15;
+  recentWindow: for (const cohort of recent.all(
+    KNOWLEDGE_DISCOVERY_POLICY,
+    options.now - Math.max(options.retryMs, options.intervalMs),
+    options.now,
+  )) {
+    for (const member of members.all(cohort.id)) {
+      if (seen.has(member.id)) continue;
+      seen.add(member.id);
+      if (!cohort.eligible) continue;
+      if (remaining-- === 0) break recentWindow;
+      const passage = unquoted(member);
+      if (!passage || passage.content === anchor.content) continue;
+      candidates.push(passage);
+    }
+  }
+  if (!candidates.length) return [];
+  const refs = (row: Passage) => routingReferences(row.title + "\n" + row.content);
+  const codes = refs(anchor);
+  if (codes.size > 1) return [];
+  const exact: Passage[] = [];
+  const other: Passage[] = [];
+  for (const candidate of candidates) {
+    const prior = refs(candidate);
+    if (prior.size > 1) continue;
+    if (codes.size && prior.size) {
+      if (codes.has([...prior.keys()][0]!)) exact.push(candidate);
+    } else other.push(candidate);
+  }
+  const paired = new Set<string>();
+  for (const [a, b] of titledEvidencePairs([anchor, ...other], { minimumBodies: 1 })) {
+    if (a === fresh.id) paired.add(b!);
+    if (b === fresh.id) paired.add(a!);
+  }
+  return [...exact, ...other.filter((row) => paired.has(row.id))];
+}
+
 /** Read-only selection over previously interpreted evidence, never fresh history. */
 export function selectOrganizationCohort(
   db: Database.Database,
@@ -550,46 +636,53 @@ export function selectOrganizationCohort(
   const removed = !!db
     .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='removed_sources'")
     .get();
-  const metadata = db
-    .prepare<[], { name: string }>("PRAGMA table_info(documents)")
-    .all()
-    .some((c) => c.name === "metadata");
+  const columns = new Set(
+    db
+      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
+      .all()
+      .map((row) => row.name),
+  );
+  const metadata = columns.has("metadata");
   const included = brainSourceInclusionSql(excluded, "d.source_id");
-  type Member = { id: string; revision: string };
+  const eligible = `FROM knowledge_discovery_coverage v
+    JOIN documents d ON d.id=v.subject_id
+    LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
+    WHERE v.phase='organization' AND v.policy_version=? AND v.status='considered'
+    AND ${joinedKnowledgeSourceRevisionSql()}=v.input_revision
+    AND NOT EXISTS(SELECT 1 FROM knowledge_work w WHERE w.subject_kind='source' AND w.subject_id=d.id AND w.status IN ('pending','batched'))
+    AND NOT ${knowledgeWorkParkedSql("'source'", "d.id", "v.input_revision")}
+    AND COALESCE(r.deleted,0)=0
+    AND ${originals.sql || "1"} AND ${included.sql}
+    ${metadata ? "AND COALESCE(json_extract(d.metadata,'$.documentType'),'') NOT IN (?,?)" : ""}
+    ${removed ? "AND NOT EXISTS(SELECT 1 FROM removed_sources s WHERE s.id=d.source_id)" : ""}
+    `;
+  const parameters = [
+    KNOWLEDGE_DISCOVERY_POLICY,
+    ...originals.params,
+    ...included.params,
+    ...(metadata ? [KNOWLEDGE_DOCUMENT_TYPE, OPEN_LOOP_DOCUMENT_TYPE] : []),
+  ];
   const rows = (onlyDue: boolean, count: number, initialOnly = false) =>
     db
       .prepare<unknown[], Member>(
         `
-    SELECT d.id,${knowledgeSourceRevisionSql()} AS revision FROM knowledge_discovery_coverage v
-    JOIN documents d ON d.id=v.subject_id AND ${knowledgeSourceRevisionSql()}=v.input_revision
-    LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-    WHERE v.phase='organization' AND v.policy_version=? AND v.status='considered'
-    AND NOT EXISTS(SELECT 1 FROM knowledge_work w WHERE w.subject_kind='source' AND w.subject_id=d.id AND w.status IN ('pending','batched'))
-    AND NOT ${knowledgeWorkParkedSql("'source'", "d.id", knowledgeSourceRevisionSql())}
-    AND COALESCE(r.deleted,0)=0
-    AND d.source_id NOT IN (?,?) AND ${included.sql}
-    ${metadata ? "AND COALESCE(json_extract(d.metadata,'$.documentType'),'') NOT IN (?,?)" : ""}
-    ${removed ? "AND NOT EXISTS(SELECT 1 FROM removed_sources s WHERE s.id=d.source_id)" : ""}
+    SELECT d.id,v.input_revision AS revision ${eligible}
     AND NOT EXISTS(SELECT 1 FROM knowledge_organization_members m
       JOIN knowledge_organization_cohorts c ON c.id=m.cohort_id
       JOIN knowledge_batches b ON b.id=c.batch_id
-      WHERE m.source_id=d.id AND m.content_hash=${knowledgeSourceRevisionSql()} AND c.policy_version=?
+      WHERE m.source_id=d.id AND m.content_hash=v.input_revision AND c.policy_version=?
       AND ((c.status='pending' AND b.status IN ('pending','running')) ${onlyDue ? "OR (c.status!='abandoned' AND c.retry_at>?)" : ""}))
     ${
       initialOnly
         ? `AND NOT EXISTS(SELECT 1 FROM knowledge_organization_members m
       JOIN knowledge_organization_cohorts c ON c.id=m.cohort_id
-      WHERE m.source_id=d.id AND m.content_hash=${knowledgeSourceRevisionSql()} AND c.policy_version=?)`
+      WHERE m.source_id=d.id AND m.content_hash=v.input_revision AND c.policy_version=?)`
         : ""
     }
     ORDER BY v.reviewed_at,v.subject_id LIMIT ?`,
       )
       .iterate(
-        KNOWLEDGE_DISCOVERY_POLICY,
-        KNOWLEDGE_SOURCE_ID,
-        OPEN_LOOP_SOURCE_ID,
-        ...included.params,
-        ...(metadata ? [KNOWLEDGE_DOCUMENT_TYPE, OPEN_LOOP_DOCUMENT_TYPE] : []),
+        ...parameters,
         KNOWLEDGE_DISCOVERY_POLICY,
         ...(onlyDue ? [options.now] : []),
         ...(initialOnly ? [KNOWLEDGE_DISCOVERY_POLICY] : []),
@@ -622,6 +715,27 @@ export function selectOrganizationCohort(
     // never a way to waive repeat cadence or change a publication retry.
     if (previous && members.length === 1) members.unshift(previous);
     if (members.length >= 2) return choose(members);
+    if (
+      initialOnly &&
+      cadenceElapsed &&
+      members.length === 1 &&
+      columns.has("title") &&
+      columns.has("content")
+    ) {
+      const fresh = members[0]!;
+      const lookup = db.prepare<unknown[], Passage>(`SELECT d.id,v.input_revision revision,
+        coalesce(substr(d.title,1,160),'') title,coalesce(substr(d.content,1,800),'') content
+        ${eligible} AND v.subject_id=? AND v.input_revision=?`);
+      const partners = db.transaction(() =>
+        recentPartners(db, options, fresh, (member) =>
+          lookup.get(...parameters, member.id, member.revision),
+        ),
+      )();
+      for (const partner of partners) {
+        const selected = choose([fresh, partner]);
+        if (selected) return selected;
+      }
+    }
     if (!initialOnly && members.length === 1) {
       for (const context of rows(false, windows + 1)) {
         if (context.id === members[0]!.id) continue;
@@ -690,9 +804,10 @@ export function createOrganizationCohort(
         db
           .prepare(
             `SELECT 1 FROM knowledge_work WHERE subject_kind='source' AND subject_id=?
-        AND status IN ('pending','batched') AND (batch_id IS NULL OR batch_id!=?) LIMIT 1`,
+        AND ((status IN ('pending','batched') AND (batch_id IS NULL OR batch_id!=?))
+          OR (status='deferred' AND last_error=? AND input_revision=?)) LIMIT 1`,
           )
-          .get(id, input.batchId)
+          .get(id, input.batchId, KNOWLEDGE_WORK_PARKED, revision)
       )
         return false;
       if (

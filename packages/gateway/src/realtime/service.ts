@@ -426,6 +426,10 @@ export class RealtimeService {
           return;
         }
         agentSession = opened;
+        // Opening can outlast the credential or assignment. Install the
+        // lease for close() before checking, then withhold the whole prompt
+        // and tool manifest if the socket no longer has authority.
+        if (!requireAuthority()) return;
         sessionId = opened.sessionId;
         // Compatibility for older iOS callers; canonical conversation state stays on ordinary SSE.
         unsubscribe = opened.subscribe((event) => {

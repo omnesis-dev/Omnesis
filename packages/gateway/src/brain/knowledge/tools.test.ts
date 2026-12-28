@@ -456,7 +456,16 @@ it("logs only a source judgement and count without changing discovery authority"
   const settle = vi.spyOn(engine, "completeSource").mockResolvedValue(undefined);
   for (const review of ["use", "unchanged", "wait", "unrelated", undefined]) {
     const response = await complete.invoke(review ? { ...args, review } : args, context);
-    expect(response.kind).toBe("structured");
+    expect(response).toEqual({
+      kind: "structured",
+      resultType: "knowledge_discovery_complete",
+      data: {
+        id: args.id,
+        settled: true,
+        reviewedPhases: ["interpretation", "organization"],
+        targetsRequested: 1,
+      },
+    });
     expect(settle).toHaveBeenLastCalledWith(
       "batch",
       "run",
@@ -471,6 +480,15 @@ it("logs only a source judgement and count without changing discovery authority"
   }
   expect(settle).toHaveBeenCalledTimes(5);
   expect(info).toHaveBeenCalledTimes(5);
+  settle.mockResolvedValueOnce("reroute");
+  expect(await complete.invoke(args, context)).toMatchObject({
+    kind: "error",
+    code: "revision_conflict",
+  });
+  expect(info).toHaveBeenCalledTimes(5);
+  expect(await complete.invoke({ ...args, phases: [] }, context)).toMatchObject({
+    data: { settled: true, reviewedPhases: [] },
+  });
 });
 
 it("bounds decorated frontier responses without acknowledging omitted temporal casualties", async () => {

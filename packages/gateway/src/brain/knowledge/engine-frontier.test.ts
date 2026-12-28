@@ -278,3 +278,27 @@ it("retains a matching lead when the complete claim list is cheaper than omissio
   expect(fitted.reconciliation).toEqual([lead]);
   expect(JSON.stringify(fitted).length).toBe(cap);
 });
+
+it("asks for shared context beyond independent actions only on the appropriate frontier", () => {
+  const joint = {
+    batchId: "b",
+    done: false,
+    items: [
+      { id: "source:a", inputFingerprint: "fg", inputVersions: {}, depth: 0, pendingClaimIds: [] },
+    ],
+    organization: {
+      id: "org",
+      inputFingerprint: "v",
+      sourceIds: ["a", "b"],
+      readyToComplete: false,
+    },
+  };
+  const disabled = guideFrontier(joint, 4096).nextAction;
+  expect(disabled).toContain("roles, timing, place and conditions");
+  expect(disabled).not.toMatch(/task|loop/iu);
+  const enabled = guideFrontier(joint, 4096, true).nextAction;
+  expect(enabled).toContain("Target a task only for an actual change or gap");
+  expect(enabled).toContain("Shared wording alone is insufficient");
+  expect(enabled).toContain("knowledge_discovery_complete");
+  expect(guideFrontier(joint, 120, true)).toBe(joint);
+});

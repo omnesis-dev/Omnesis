@@ -82,6 +82,7 @@ export class KnowledgeReferenceReader {
     /** Answer reads enforce event validity down the entire proof chain.
      * Maintenance can still verify a historical statement on its own terms. */
     private readonly at?: number,
+    private readonly allowSourceRead?: (id: string) => boolean,
   ) {}
   reference(value: string): VerificationReferenceView {
     return this.db.transaction(() => this.readReference(value, new Set(), 0, newEvaluation()))();
@@ -174,6 +175,10 @@ export class KnowledgeReferenceReader {
     const path = new Set(seen);
     path.add(value);
     const ref = parseClaimReference(value);
+    // Apply to every uncached source, including selected quotes and nested
+    // proof paths. Resolution itself may read metadata for permission checks.
+    if (ref.kind === "source" && this.allowSourceRead?.(ref.id) === false)
+      throw unavailableKnowledgeReference(ref);
     const target = resolveKnowledgeReference(this.db, ref);
     if (ref.kind === "source") {
       const evidence = ref.selector ? getKnowledgeEvidence(this.db, ref.selector.id) : null;

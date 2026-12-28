@@ -56,6 +56,7 @@ import { toCognitionRunUsage } from "../brain/run-driver.js";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
 import {
   KNOWLEDGE_CONTEXT_READS,
+  readOwnerOrientation,
   readOwnerProfile,
   readPageNote,
   readRelatedOriginals,
@@ -63,6 +64,7 @@ import {
 } from "../brain/knowledge/context-reads.js";
 import { directReadPort } from "../scheduler/read-port.js";
 import { resolveGatewayLocale } from "../i18n/index.js";
+import { readAnalyticsSchedule } from "../brain/knowledge/orientation-analytics.js";
 import {
   createExternalAnswerTools,
   resolveExternalAnswerContext,
@@ -176,6 +178,8 @@ export interface AgentServiceDeps {
   getOperatorInstructions?: () => string;
   getLocale?: () => import("@omnesis/core/i18n").SupportedLocale;
   getKnowledgeRootMaxChars?: () => number;
+  getExcludedSources?: () => readonly string[];
+  brainClock?: () => number;
   getProfileBudget?: () => { maxFacts: number; maxCharacters: number };
   /** Snapshot at service construction; restart after changing the config. */
   useBrainKnowledgeMode?: AgentKnowledgeMode;
@@ -427,6 +431,7 @@ export function createAgentService(
   const knowledgeReads = useBrainKnowledgeMode !== "off";
   const knowledgeContextReads =
     deps.knowledgeContextReads ?? directReadPort(KNOWLEDGE_CONTEXT_READS, db);
+  const dataVersion = db.prepare<[], { data_version: number }>("PRAGMA data_version");
   const allowVerifiedAnswers = useBrainKnowledgeMode === "check_stale_claims";
   /** The configured source types a run may reach; every type when unscoped. */
   const permittedSourceTypes = (authorization?: CorpusAuthorization): string[] => [
@@ -462,15 +467,19 @@ export function createAgentService(
     // what may actually leave the machine is still the privacy reviewer's call.
     const operatorInstructions = deps.getOperatorInstructions?.() ?? "";
     const [rootContext, pageDirectory] =
-      restricted || !knowledgeReads
+      restricted || !knowledgeReads || context.refreshOwnerOrientation
         ? ["", ""]
         : await Promise.all([
-            knowledgeContextReads.knowledgeRootContext(deps.getKnowledgeRootMaxChars?.()),
+            knowledgeContextReads.knowledgeRootContext(
+              deps.getKnowledgeRootMaxChars?.(),
+              deps.brainClock?.() ?? Date.now(),
+            ),
             knowledgeContextReads.knowledgePageDirectory(),
           ]);
     const prompt = buildSystemPrompt({
       audience: options.audience,
       now: new Date(),
+      refreshOwnerDate: context.refreshOwnerDate,
       timeZone: context.timeZone,
       locale: context.locale ?? deps.getLocale?.(),
       catalog,
@@ -498,6 +507,22 @@ export function createAgentService(
   return new AgentService({
     labEnabled: (id) => labFeatureEnabled(db, id),
     contextErasureGeneration: prepareDecisionPayloadErasureReader(db),
+    ownerClock: deps.brainClock ?? Date.now,
+    ownerOrientation: knowledgeReads
+      ? {
+          dataVersion: () => dataVersion.get()?.data_version ?? -1,
+          settings: () => ({
+            rootMaxChars:
+              deps.getKnowledgeRootMaxChars?.() ?? BRAIN_DEFAULTS.knowledge.rootMaxChars,
+            excludedSources: deps.getExcludedSources?.() ?? [],
+          }),
+          // Preserve readable knowledge without consulting calendars or task tables.
+          retained: (request, signal) =>
+            readOwnerOrientation(knowledgeContextReads, { ...request, retainedOnly: true }, signal),
+          schedule: (request, signal) => readAnalyticsSchedule(analyticsDb, request, signal),
+          read: (request, signal) => readOwnerOrientation(knowledgeContextReads, request, signal),
+        }
+      : undefined,
     backendFactory,
     useBrainKnowledgeMode,
     profileSection: async (query, signal) =>
@@ -522,9 +547,8 @@ export function createAgentService(
     // Source-specific knowledge (table schemas, available `source:`
     // filter values) is pulled from the registry here so nothing in the
     // prompt template knows about any individual provider.
-    // Stable built-in guidance precedes live catalog, memory, root and caller
-    // date context, preserving its prefix across session-context changes.
-    // A live session retains its prompt until a profile switch or disk resume.
+    // Attended owner prompts defer the date and, when Brain is enabled,
+    // orientation to the per-turn tail. Keep the shared prefix stable.
     systemPrompt: (profile, context) =>
       buildLiveSystemPrompt(context, {
         audience: "interactive",
@@ -683,6 +707,8 @@ export interface AgentLifecycleDeps {
   sourceBrowseReads?: SourceBrowseReads;
   /** Read worker for the maintained pages a system prompt opens with; absent, they read on `db`. */
   knowledgeContextReads?: KnowledgeContextReads;
+  /** Also drives the interactive owner's date in synthetic replays. */
+  brainClock?: () => number;
   /** Read worker for the Privacy page's exchange pages. */
   privacyExchangeReads?: PrivacyExchangeReads;
   /** Worker-coordinated bounded index cleanup for activity retention. */
@@ -1076,6 +1102,8 @@ export class AgentLifecycle {
     return createAgentService(
       {
         db: this.deps.db,
+        brainClock: this.deps.brainClock,
+        getExcludedSources: () => this.deps.configStore.get().brain?.excludedSources ?? [],
         useBrainKnowledgeMode:
           this.deps.configStore.get().agent?.useBrainKnowledgeMode ?? "check_stale_claims",
         getProfileBudget: () => {

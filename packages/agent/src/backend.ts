@@ -380,6 +380,10 @@ export function startLlmRequest(
 
 // ─── Backend interface ────────────────────────────────────────────────────
 
+/** Host-only. Spreading a TurnInput across a runtime queue keeps the symbol,
+ * but serializing, logging JSON or compacting a transcript cannot copy it. */
+export const dispatchContext = Symbol("dispatchContext");
+
 export interface TurnInput {
   sessionId: string;
   /** ID the session pre-allocates for the assistant message we're about to emit. */
@@ -412,6 +416,16 @@ export interface TurnInput {
   llmProbe?: LlmProbe;
   /** System prompt to send to the model. */
   systemPrompt: string;
+  /** Recheck private turn context at each outbound request, after admission,
+   * tool execution or a retry delay. Never pass these callbacks to a provider. */
+  [dispatchContext]?: {
+    read(): Pick<TurnInput, "systemPrompt" | "userMessage" | "modelNote">;
+    /** Bounded host revalidation of the original snapshot after a wait.
+     * Never call on a continuation that inherits model input. */
+    refresh?: () => Promise<void>;
+    /** Check a prompt bound before a CLI handshake or network admission. */
+    guardStart?: () => () => boolean;
+  };
   /**
    * A stable key naming the workflow this turn belongs to, so a provider that
    * routes requests by cache key sends turns sharing a prompt prefix to the
@@ -471,6 +485,17 @@ export interface TurnInput {
    * their client's own retry policy.
    */
   rateLimitPatience?: RateLimitPatience;
+}
+
+/** Only for use underneath fetchWithInferenceUrlPolicy. DNS, attestation
+ * and redirects can each delay an already serialized (possibly sealed)
+ * request. Never replace the policy's checked URL, headers or body. */
+export function guardedTransport(allowed?: () => boolean): typeof fetch | undefined {
+  if (!allowed) return undefined;
+  return (url, init) => {
+    if (!allowed()) throw new Error("Request context changed before dispatch.");
+    return fetch(url, init);
+  };
 }
 
 /** How much a turn may reason before it has to answer. */

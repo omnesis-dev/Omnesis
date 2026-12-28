@@ -14,7 +14,7 @@ import {
 import { AgentSession } from "./session.js";
 import { ReplayBackend, type ReplayFixture } from "./replay-backend.js";
 import { createAnnotateManyTool } from "./tools/annotate-many.js";
-import type { ChatBackend, TurnInput } from "./backend.js";
+import { dispatchContext, type ChatBackend, type TurnInput } from "./backend.js";
 
 function fx(events: AgentEvent[]): ReplayFixture {
   return { entries: events.map((event) => ({ afterMs: 0, event })) };
@@ -99,11 +99,15 @@ describe("AgentSession", () => {
 
   it("gives a turn's model note to the model only, never to history or listeners", async () => {
     const seen: string[] = [];
+    const instructions: string[] = [];
     const backend: ChatBackend = {
       name: "recording",
       model: "recording",
       async *runTurn(input: TurnInput): AsyncIterable<AgentEvent> {
         seen.push(input.userMessage);
+        const context = input[dispatchContext];
+        await context?.refresh?.();
+        instructions.push(context?.read().systemPrompt ?? input.systemPrompt);
         yield {
           type: "agent.message.end",
           payload: {
@@ -123,12 +127,22 @@ describe("AgentSession", () => {
     });
     const captured: AgentEvent[] = [];
     session.subscribe((event) => captured.push(event));
+    let overview = "";
     await session.send("what is the observatory?", {
       modelNote: Promise.resolve("Open wiki:observatory first."),
+      prepareContext: async () => ({
+        refresh: async () => {
+          overview = "wiki:observatory context";
+        },
+        get systemPromptSection() {
+          return overview;
+        },
+      }),
     }).completion;
     await session.send("thanks").completion;
 
     expect(seen).toEqual(["what is the observatory?\n\nOpen wiki:observatory first.", "thanks"]);
+    expect(instructions).toEqual(["test\n\nwiki:observatory context", "test"]);
     expect(JSON.stringify(session.historySnapshot())).not.toContain("wiki:observatory");
     expect(JSON.stringify(captured)).not.toContain("wiki:observatory");
   });

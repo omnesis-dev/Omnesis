@@ -88,6 +88,7 @@ const WRITE_OP_DEFS: readonly WriteOpDef[] = [
   { name: "knowledge.ackProjectionCleanup", priority: "background" },
 
   { name: "knowledge.saveOwned", priority: "background" },
+  { name: "knowledge.projectLoop", priority: "realtime", latencyBudgetMs: HEAVY_BUDGET_MS },
   { name: "knowledge.convertOwner", priority: "background" },
   { name: "knowledge.settleFrontier", priority: "background" },
   { name: "knowledge.coverage", priority: "background" },

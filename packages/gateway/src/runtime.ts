@@ -1670,7 +1670,16 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     resolveDateEnrichmentSettings(config.enrichment).numericDateOrder,
   );
 
+  // A synthetic replay moves the Brain and the owner's view of its calendar
+  // together. Quotas, timeouts and installation bookkeeping use wall time.
+  const briefsVirtualClock = resolveBriefsVirtualClock(process.env);
+  if (briefsVirtualClock) {
+    log.warn(
+      "briefs VIRTUAL CLOCK enabled (OMNESIS_BRIEFS_VIRTUAL_CLOCK=1) — this gateway's briefs engine tells replay time, not wall time; never run a live instance this way",
+    );
+  }
   const agentLifecycle = new AgentLifecycle({
+    brainClock: briefsVirtualClock ?? Date.now,
     inferenceRegistry,
     config,
     configStore,
@@ -2513,16 +2522,6 @@ export async function startGateway(boot: GatewayBootContext): Promise<void> {
     },
   });
 
-  // Replay-only: a settable decision clock for the briefs engine, wired
-  // ONLY under OMNESIS_BRIEFS_VIRTUAL_CLOCK=1 (the backtest mirror gateway).
-  // Unset — the production default — leaves the seam empty and every briefs
-  // consumer on the wall clock.
-  const briefsVirtualClock = resolveBriefsVirtualClock(process.env);
-  if (briefsVirtualClock) {
-    log.warn(
-      "briefs VIRTUAL CLOCK enabled (OMNESIS_BRIEFS_VIRTUAL_CLOCK=1) — this gateway's briefs engine tells replay time, not wall time; never run a live instance this way",
-    );
-  }
   // Live-run registry shared between the Brain drainer (marks runs
   // around execution) and the /admin/brain runs surface (reads it) —
   // constructed here because the server mounts before bootBriefs runs.

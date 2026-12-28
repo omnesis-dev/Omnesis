@@ -334,6 +334,31 @@ describe("direct realtime Omnesis runtime", () => {
     expect(f.service.capability()).not.toHaveProperty("live");
     expect(() => f.open()).toThrow(RealtimeAdmissionError);
   });
+  it.each(["revoke", "rotate-key", "disable"])(
+    "withholds the opening context and releases the session when authority changes during setup (%s)",
+    async (change) => {
+      const f = await fixture();
+      const lease = await f.agent.openRealtimeSession("token:fixture", {});
+      const close = vi.spyOn(lease, "close");
+      const setup = Promise.withResolvers<typeof lease>();
+      const opening = vi.spyOn(f.agent, "openRealtimeSession").mockReturnValueOnce(setup.promise);
+      f.open();
+      f.socket.emit("open");
+      expect(opening).toHaveBeenCalledOnce();
+      if (change === "revoke") f.authorized.mockReturnValue(false);
+      if (change === "rotate-key") f.setApiKey("replacement-key");
+      if (change === "disable") f.setEnabled(false);
+      setup.resolve(lease);
+      await setup.promise;
+      expect(f.socket.sent.map((frame) => frame.type)).toEqual([]);
+      expect(close).toHaveBeenCalledOnce();
+      expect(f.peer.close).toHaveBeenCalledOnce();
+      expect(f.events.at(-1)).toMatchObject({
+        type: "error",
+        error: { code: change === "revoke" ? "pairing_rejected" : "unavailable", fatal: true },
+      });
+    },
+  );
   it.each(["unassign", "reassign", "rotate-key"])(
     "ends an existing legacy call when its speech assignment authority changes: %s",
     async (change) => {

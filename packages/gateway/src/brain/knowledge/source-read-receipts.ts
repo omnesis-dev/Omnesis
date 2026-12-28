@@ -15,6 +15,7 @@ const observationSources = z.object({ citations: z.array(z.string().min(1)).min(
 const completion = z
   .object({ id: z.string(), inputFingerprint: z.string().optional() })
   .passthrough();
+const settlement = z.object({ id: z.string(), settled: z.literal(true) }).passthrough();
 const sourceView = z
   .object({
     id: z.string(),
@@ -142,7 +143,14 @@ export function createKnowledgeSourceReadGuard(
   // no longer identifies what the agent reviewed.
   const offered = new Map<
     string,
-    { fingerprint: string; revision: string; joint: boolean; generation: number; stable: boolean }
+    {
+      fingerprint: string;
+      revision: string;
+      joint: boolean;
+      generation: number;
+      stable: boolean;
+      settled?: true;
+    }
   >();
   const snapshot = (id: string) =>
     db
@@ -297,19 +305,15 @@ export function createKnowledgeSourceReadGuard(
         }
         if (tool.name === "knowledge_discovery_complete") {
           const parsed = completion.safeParse(args);
-          const item = parsed.success ? offered.get(parsed.data.id) : undefined;
+          if (!parsed.success || !parsed.data.id.startsWith("source:"))
+            return tool.invoke(args, context);
+          const { id, inputFingerprint } = parsed.data;
+          const item = offered.get(id);
           const inferred =
-            parsed.success &&
-            parsed.data.inputFingerprint === undefined &&
-            item?.stable &&
-            item.generation === generation;
+            inputFingerprint === undefined && item?.stable && item.generation === generation;
           // A read hint must name an actually offered source, not a guessed ID.
           // The engine still rechecks durable frontier authority at settlement.
-          if (
-            parsed.success &&
-            parsed.data.id.startsWith("source:") &&
-            (!item || (!inferred && item.fingerprint !== parsed.data.inputFingerprint))
-          )
+          if (!item || (!inferred && item.fingerprint !== inputFingerprint))
             return {
               kind: "error",
               code: "revision_conflict",
@@ -318,28 +322,54 @@ export function createKnowledgeSourceReadGuard(
                   ? "The explicit inputFingerprint does not match. Request knowledge_next_frontier. If the same source is still offered, retry with its exact id and omit inputFingerprint. Never guess or repair a stamp."
                   : "This source has no unambiguous current offer. Request knowledge_next_frontier and copy its exact offered id and inputFingerprint before retrying. Never substitute a search result or reconstruct an ID.",
             };
-          if (
-            parsed.success &&
-            parsed.data.id.startsWith("source:") &&
-            item &&
-            currentRead(parsed.data.id.slice(7)) !== item.revision
-          )
+          const documentId = id.slice(7);
+          if (currentRead(documentId) !== item.revision)
             return {
               kind: "error",
               code: "source_read_required",
-              message: `Read the complete source ${JSON.stringify(parsed.data.id.slice(7))} before completing discovery. The offered excerpt is not a full read. Use fetch_many with that documentId or knowledge_reference with ${JSON.stringify(parsed.data.id)}, then retry this exact frontier. If a result was cut, use fetch_many with smaller maxContentChars and page with contentOffset. If its generation changed, request knowledge_next_frontier again.`,
+              message: `Read the complete source ${JSON.stringify(documentId)} before completing discovery. The offered excerpt is not a full read. Use fetch_many with that documentId or knowledge_reference with ${JSON.stringify(id)}, then retry this exact frontier. If a result was cut, use fetch_many with smaller maxContentChars and page with contentOffset. If its generation changed, request knowledge_next_frontier again.`,
             };
-          if (
-            parsed.success &&
-            item &&
-            parsed.data.id.startsWith("source:") &&
-            !item.joint &&
-            needsRecordedAction(args) &&
-            !readVersions.get(parsed.data.id.slice(7))?.used
-          )
+          if (item.generation !== generation)
+            return {
+              kind: "error",
+              code: "revision_conflict",
+              message:
+                "Evidence access changed. Request knowledge_next_frontier for a current offer.",
+            };
+          if (item.settled)
+            return {
+              kind: "error",
+              code: "revision_conflict",
+              message:
+                "This source offer was already settled in this run. No changes were made. Do not resubmit it to change a label or target. Continue with knowledge_next_frontier.",
+            };
+          const recordedAction = readVersions.get(documentId)?.used === true;
+          if (!item.joint && needsRecordedAction(args) && !recordedAction)
             return missingSourceAction();
-          if (parsed.success && inferred && item && parsed.data.id.startsWith("source:"))
-            return tool.invoke({ ...parsed.data, inputFingerprint: item.fingerprint }, context);
+          const result = await tool.invoke(
+            inferred ? { ...parsed.data, inputFingerprint: item.fingerprint } : args,
+            context,
+          );
+          // Acknowledgement describes this commit only. It grants no authority
+          // for another offer, including one delivered while the writer ran.
+          if (result.kind !== "structured" || result.resultType !== tool.name) return result;
+          const receipt = settlement.safeParse(result.data);
+          if (
+            !receipt.success ||
+            receipt.data.id !== id ||
+            offered.get(id) !== item ||
+            refreshPrivacy() !== generation
+          )
+            return result;
+          item.settled = true;
+          return {
+            ...result,
+            data: {
+              ...receipt.data,
+              recordedAction,
+              ...(item.joint ? { jointDecisionPending: true } : {}),
+            },
+          };
         }
         // Fetch results lack a required content hash. Capture it BEFORE the read,
         // then require exact returned spans and unchanged generation on return.

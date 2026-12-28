@@ -6,6 +6,7 @@ import {
   attributedSourceStatements,
 } from "../../sources/evidence-authority.js";
 import { contextualEvidence } from "../verification-evidence.js";
+import { knowledgeLookup } from "./read-lookups.js";
 import type Database from "better-sqlite3";
 
 export interface KnowledgeSourceMetadata {
@@ -18,26 +19,23 @@ export interface KnowledgeSourceMetadata {
 /** Caller has already established reference readability in the same read snapshot. */
 export function readKnowledgeSourceEvidence(db: Database.Database, id: string, quote?: string) {
   const columns = new Set(
-    db
-      .prepare<[], { name: string }>("PRAGMA table_info(documents)")
+    knowledgeLookup<[], { name: string }>(db, "PRAGMA table_info(documents)")
       .all()
       .map((row) => row.name),
   );
   const optional = ["title", "source_created_at", "source_updated_at"].map((name) =>
     columns.has(name) ? name : `NULL AS ${name}`,
   );
-  const row = db
-    .prepare<
-      [string],
-      {
-        content: string;
-        content_hash: string;
-        title: string | null;
-        source_created_at: string | null;
-        source_updated_at: string | null;
-      }
-    >(`SELECT content,content_hash,${optional.join(",")} FROM documents WHERE id=?`)
-    .get(id);
+  const row = knowledgeLookup<
+    [string],
+    {
+      content: string;
+      content_hash: string;
+      title: string | null;
+      source_created_at: string | null;
+      source_updated_at: string | null;
+    }
+  >(db, `SELECT content,content_hash,${optional.join(",")} FROM documents WHERE id=?`).get(id);
   if (!row) return null;
   const sourceMetadata: KnowledgeSourceMetadata = {
     title: row.title?.slice(0, 500) ?? null,

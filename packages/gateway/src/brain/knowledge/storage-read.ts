@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { knowledgeLookup } from "./read-lookups.js";
 import {
   isKnowledgeNodeReadable,
   knowledgeNodeFence,
@@ -32,7 +33,10 @@ export interface KnowledgeNodeRow {
   updated_at: number;
 }
 export function readKnowledgeNodeRow(db: Db, id: string): KnowledgeNodeRow | undefined {
-  return db.prepare<[string], KnowledgeNodeRow>("SELECT * FROM knowledge_nodes WHERE id=?").get(id);
+  return knowledgeLookup<[string], KnowledgeNodeRow>(
+    db,
+    "SELECT * FROM knowledge_nodes WHERE id=?",
+  ).get(id);
 }
 function nodeFromRow(row: KnowledgeNodeRow): KnowledgeNode {
   return {
@@ -150,30 +154,28 @@ export function readStoredKnowledgeClaims(
     if (known) known.push(ref);
     else refs.set(claimId, [ref]);
   }
-  const rows = db
-    .prepare<
-      [string],
-      {
-        id: string;
-        node_id: string;
-        text: string;
-        parent_id: string | null;
-        span_start: number;
-        span_end: number;
-        support_logic: KnowledgeClaim["supportLogic"];
-        attribution: string | null;
-        modality: KnowledgeClaim["modality"];
-        epistemic_status: KnowledgeClaim["epistemicStatus"];
-        verification: KnowledgeClaim["verification"];
-        verifier: string | null;
-        fingerprint: string;
-        witness_refs_json: string;
-        meaning_revision: number;
-        valid_from: number | null;
-        valid_until: number | null;
-      }
-    >("SELECT * FROM knowledge_claims WHERE node_id=? ORDER BY span_start")
-    .all(nodeId);
+  const rows = knowledgeLookup<
+    [string],
+    {
+      id: string;
+      node_id: string;
+      text: string;
+      parent_id: string | null;
+      span_start: number;
+      span_end: number;
+      support_logic: KnowledgeClaim["supportLogic"];
+      attribution: string | null;
+      modality: KnowledgeClaim["modality"];
+      epistemic_status: KnowledgeClaim["epistemicStatus"];
+      verification: KnowledgeClaim["verification"];
+      verifier: string | null;
+      fingerprint: string;
+      witness_refs_json: string;
+      meaning_revision: number;
+      valid_from: number | null;
+      valid_until: number | null;
+    }
+  >(db, "SELECT * FROM knowledge_claims WHERE node_id=? ORDER BY span_start").all(nodeId);
   return rows.map((r) => ({
     id: r.id,
     meaningRevision: r.meaning_revision,
@@ -196,19 +198,18 @@ export function readStoredKnowledgeClaims(
   }));
 }
 export function getKnowledgeDependencies(db: Db, nodeId: string): KnowledgeDependency[] {
-  return db
-    .prepare<
-      [string],
-      {
-        node_id: string;
-        claim_id: string;
-        ref: string;
-        target_id: string;
-        target_kind: "source" | "node";
-        relation: KnowledgeDependency["relation"];
-        input_version_json: string;
-      }
-    >("SELECT * FROM knowledge_dependencies WHERE node_id=? ORDER BY claim_id,ref")
+  return knowledgeLookup<
+    [string],
+    {
+      node_id: string;
+      claim_id: string;
+      ref: string;
+      target_id: string;
+      target_kind: "source" | "node";
+      relation: KnowledgeDependency["relation"];
+      input_version_json: string;
+    }
+  >(db, "SELECT * FROM knowledge_dependencies WHERE node_id=? ORDER BY claim_id,ref")
     .all(nodeId)
     .map((r) => ({
       nodeId: r.node_id,

@@ -201,6 +201,101 @@ it("requires an action only for an explicit standalone use, after current delive
   }
   expect(settled).toHaveBeenCalledTimes(5);
 });
+const terminal = {
+  kind: "structured",
+  resultType: "knowledge_discovery_complete",
+  data: { id: "source:doc", settled: true, reviewedPhases: [], targetsRequested: 0 },
+} as const;
+
+it("distinguishes routing from a recorded action and refuses relabelling a settled offer", async () => {
+  const { invoke, settled } = fixture({ truncated: false });
+  await invoke("knowledge_next_frontier");
+  const routed = { ...terminal, data: { ...terminal.data, targetsRequested: 1 } };
+  settled.mockResolvedValue(routed);
+  expect(
+    await invoke("knowledge_discovery_complete", {
+      id: completion.id,
+      review: "unchanged",
+      targets: ["wiki"],
+    }),
+  ).toEqual({ ...routed, data: { ...routed.data, recordedAction: false } });
+  for (const args of [{ id: completion.id }, completion]) {
+    expect(await invoke("knowledge_discovery_complete", { ...args, review: "use" })).toMatchObject({
+      kind: "error",
+      code: "revision_conflict",
+      message: expect.stringContaining("already settled"),
+    });
+  }
+  expect(settled).toHaveBeenCalledOnce();
+  db.exec("UPDATE documents SET content_hash='v2'");
+  expect(await invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "source_read_required",
+  });
+});
+
+it("reports an accepted action only for its source and keeps a joint decision separate", async () => {
+  const { invoke, settled } = fixture({
+    truncated: false,
+    organization: { sourceIds: ["doc"], readyToComplete: false },
+    proposal: { kind: "structured", resultType: "knowledge_propose_page", data: {} },
+  });
+  settled.mockResolvedValue(terminal);
+  await invoke("knowledge_next_frontier");
+  await invoke("knowledge_propose_page");
+  expect(await invoke("knowledge_discovery_complete", { ...completion, review: "use" })).toEqual({
+    ...terminal,
+    data: { ...terminal.data, recordedAction: true, jointDecisionPending: true },
+  });
+});
+
+it("does not treat a refusal, a legacy result or a different offer as a terminal receipt", async () => {
+  let stamp = "first";
+  const { invoke, settled } = fixture({ truncated: false, stamp: () => stamp });
+  const complete = () =>
+    invoke("knowledge_discovery_complete", { id: completion.id, inputFingerprint: stamp });
+  await invoke("knowledge_next_frontier");
+  const refusal = { kind: "error", code: "claim_invalid", message: "missing phase" } as const;
+  settled.mockResolvedValueOnce(refusal);
+  expect(await complete()).toEqual(refusal);
+  const legacy = { kind: "structured", resultType: terminal.resultType, data: undefined } as const;
+  settled.mockResolvedValueOnce(legacy);
+  expect(await complete()).toEqual(legacy);
+  settled.mockResolvedValue(terminal);
+  expect(await complete()).toMatchObject({ data: { settled: true } });
+  stamp = "next";
+  await invoke("knowledge_next_frontier");
+  expect(await complete()).toMatchObject({ data: { settled: true } });
+  expect(settled).toHaveBeenCalledTimes(4);
+});
+
+it("cannot attach a late settlement to a replacement offer or reuse one across erasure", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const pending = Promise.withResolvers<ToolResult>();
+  const { invoke, settled } = fixture({ truncated: false });
+  settled.mockImplementationOnce(() => pending.promise).mockResolvedValue(terminal);
+  await invoke("knowledge_next_frontier");
+  const write = invoke("knowledge_discovery_complete", completion);
+  await invoke("knowledge_next_frontier");
+  pending.resolve(terminal);
+  expect(await write).toEqual(terminal);
+  expect(await invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    data: { settled: true, recordedAction: false },
+  });
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  await invoke("knowledge_reference");
+  expect(await invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "revision_conflict",
+    message: expect.stringContaining("access changed"),
+  });
+  expect(settled).toHaveBeenCalledTimes(2);
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    data: { settled: true, recordedAction: false },
+  });
+});
+
 it("accepts an action naming this source only after its read and invalidates that receipt on erasure", async () => {
   db.exec(
     "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",

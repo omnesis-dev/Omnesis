@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { knowledgeLookup } from "./read-lookups.js";
 import type Database from "better-sqlite3";
 
 const GENERATION_SUFFIX = ":knowledge:";
@@ -36,25 +37,22 @@ export function knowledgeSourceGeneration(revision: unknown): number | null {
 
 export function readKnowledgeSourceRevision(db: Database.Database, id: string): string | null {
   if (
-    !db
-      .prepare(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_source_revisions'",
-      )
-      .get()
+    !knowledgeLookup(
+      db,
+      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_source_revisions'",
+    ).get()
   )
     return (
-      db
-        .prepare<[string], { content_hash: string }>(
-          "SELECT content_hash FROM documents WHERE id=?",
-        )
-        .get(id)?.content_hash ?? null
+      knowledgeLookup<[string], { content_hash: string }>(
+        db,
+        "SELECT content_hash FROM documents WHERE id=?",
+      ).get(id)?.content_hash ?? null
     );
   return (
-    db
-      .prepare<[string], { revision: string }>(
-        `SELECT ${knowledgeSourceRevisionSql()} AS revision FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id WHERE d.id=? AND COALESCE(r.deleted,0)=0`,
-      )
-      .get(id)?.revision ?? null
+    knowledgeLookup<[string], { revision: string }>(
+      db,
+      `SELECT ${knowledgeSourceRevisionSql()} AS revision FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id WHERE d.id=? AND COALESCE(r.deleted,0)=0`,
+    ).get(id)?.revision ?? null
   );
 }
 

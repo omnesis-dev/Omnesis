@@ -34,6 +34,7 @@ import {
 } from "./storage-validation.js";
 import { assertKnowledgeSavePreflight } from "./save-preflight.js";
 import { readKnowledgeOwner } from "./owner-adapters.js";
+import { prepareOwnerTaskProjection } from "./loop-projection.js";
 import { parseClaimMarkup } from "./claims.js";
 import { assertKnowledgeClaimPreservation } from "./claim-preservation.js";
 import { listKnowledgeDirectory } from "./storage-read.js";
@@ -247,8 +248,11 @@ export class KnowledgeService {
     // A verifier can yield between any two claims or alternative witnesses.
     // Do not send another record, reuse its verdict or echo its diagnostic
     // after a revocation. This is an access conflict, not a verifier outage.
+    const projectsTask = input.kind === "loop" && !!this.deps.mirror;
+    if (projectsTask && !this.tasksEnabled())
+      throw new KnowledgeStorageError("reference_invalid", "Task unavailable");
     const readGeneration =
-      input.sourceFence || input.maintenance || runFence
+      input.sourceFence || input.maintenance || runFence || projectsTask
         ? prepareDecisionPayloadErasureReader(this.deps.db)
         : undefined;
     const liveScope = () =>
@@ -678,20 +682,25 @@ export class KnowledgeService {
         "revision_conflict",
         "Factual repair policy changed or is unavailable. Leave the page pending for a fresh review.",
       );
+    const now = this.deps.clock();
+    const loopProjection =
+      owner && projectsTask
+        ? prepareOwnerTaskProjection(this.deps.db, owner, node.title, parsed.text, now)
+        : undefined;
     const result = owner
       ? await this.deps.writeGate["knowledge.saveOwned"](
-          { node, ownerVersion: owner.versionFingerprint },
-          this.deps.clock(),
+          { node, ownerVersion: owner.versionFingerprint, loopProjection },
+          now,
         )
       : publication
         ? await this.deps.writeGate["knowledge.publishCandidate"](
             { ...publication, node },
-            this.deps.clock(),
+            now,
             // Verification can yield across a settings change. The candidate
             // may also cite originals absent from the final page.
             input.sourceFence?.entries(),
           )
-        : await this.deps.writeGate["knowledge.save"](node, this.deps.clock());
+        : await this.deps.writeGate["knowledge.save"](node, now);
     await this.deps.mirror?.refresh(result.node.id);
     checkAccess();
     // Projection writes can yield to a purge or another synthesis. Never return

@@ -57,6 +57,8 @@ export interface SystemPromptInput {
   audience?: "interactive" | "subagent";
   /** Instant used to ground date-relative queries. */
   now?: Date;
+  /** An attended owner session supplies the caller's local date at turn dispatch. */
+  refreshOwnerDate?: boolean;
   /**
    * IANA zone of the person on the other end of this session, sent by their
    * client. The gateway's own zone is not a stand-in: the machine indexing the
@@ -401,7 +403,7 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
   // Ground the agent in the CALLER's zone, not the host's: "today" is the
   // reader's day, and a date rendered in the gateway's zone is off by one for
   // anyone far enough east or west of it.
-  const callerZoneBlock = renderCallerZoneBlock(input.timeZone, now);
+  const callerZoneBlock = input.refreshOwnerDate ? "" : renderCallerZoneBlock(input.timeZone, now);
 
   const canRecall =
     input.ownerRecall === true &&
