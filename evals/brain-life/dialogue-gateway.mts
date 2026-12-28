@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import { agentMessageSendResponse, agentSessionCreateResponse } from "@omnesis/core";
+import { waitForPeople } from "./reader-ready.mjs";
 import { SOURCE, isolate, pushRows, type selectPool } from "./gateway.mjs";
 import { MODEL, type dialogue, type FinalAnnotation } from "./dialogue-protocol.mjs";
 import { openBridge } from "./dialogue-bridge.mjs";
@@ -57,6 +58,7 @@ async function ingest(
   phase("read-index");
   const db = new Database(h.getDbPath(), { readonly: true, fileMustExist: true });
   try {
+    await waitForPeople(db, signal);
     return db.transaction(() => {
       const byId = new Map(rows.map((row) => [row.id, row]));
       const originals = new Map<string, Pool[number]>();

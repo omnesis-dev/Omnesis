@@ -93,67 +93,87 @@ async function prepareOrientation(
     brain
       ? source.read({ ...request, now: at, ...(schedule ? { schedule } : {}) }, stop)
       : source.retained?.({ ...request, now: at }, stop);
-  // A task edit can publish the task and its projections in separate
-  // commits. Retry only within the original shared deadline.
-  for (let attempt = 0; attempt < 4; attempt++) {
-    if (signal.aborted || !permitted()) return;
-    let version = source.dataVersion();
-    if (!Number.isSafeInteger(version) || version < 0) return;
-    const snapshot = await capture(request.now, signal);
-    const section = typeof snapshot === "string" ? snapshot : snapshot?.text;
-    if (signal.aborted) return;
-    if (version !== source.dataVersion()) continue;
-    if (!section) return;
-    let withdrawn = false;
-    return {
-      excerpts: typeof snapshot === "object" ? snapshot : undefined,
-      read(now: number) {
-        try {
-          return !withdrawn &&
-            calendar.format(now) === day &&
-            permitted() &&
-            version === source.dataVersion()
-            ? section
-            : "";
-        } catch {
-          return "";
+  // Usage, history and task projections can commit in a short burst.
+  // The first retry is immediate. After two collisions, sample the cheap
+  // version counter for a quiet interval before reloading the entire view.
+  // Both paths keep the same deadline and require a stable version across
+  // the full worker read, even if the returned text is byte-identical.
+  const stable = async (at: number, stop: AbortSignal, expected?: string) => {
+    if (stop.aborted) return;
+    const expired = new Promise<undefined>((resolve) =>
+      stop.addEventListener("abort", () => resolve(undefined), { once: true }),
+    );
+    // At most 128 ms of settling across both remaining reads. The outer
+    // deadline also counts worker time and cancellation wins every race.
+    let samplesLeft = 16;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (stop.aborted || !permitted()) return;
+      let version = source.dataVersion();
+      if (!Number.isSafeInteger(version) || version < 0) return;
+      if (attempt >= 2) {
+        for (;;) {
+          if (samplesLeft === 0) return;
+          samplesLeft--;
+          await Promise.race([new Promise<void>((resolve) => setTimeout(resolve, 8)), expired]);
+          if (stop.aborted || !permitted()) return;
+          const current = source.dataVersion();
+          if (!Number.isSafeInteger(current) || current < 0) return;
+          if (current === version) break;
+          version = current;
         }
-      },
-      async refresh(now: number) {
-        // PRAGMA data_version moves even for an unrelated token-usage
-        // write after every model response. Each new dispatch may confirm
-        // the *same* snapshot. Once it changes or the recheck fails, never
-        // reintroduce that private section during the rest of this turn.
-        try {
-          if (withdrawn || lifetime.aborted || !permitted() || calendar.format(now) !== day) return;
-          if (version === source.dataVersion()) return;
+      }
+      const snapshot = await Promise.race([capture(at, stop), expired]);
+      const section = typeof snapshot === "string" ? snapshot : snapshot?.text;
+      if (stop.aborted || !permitted() || (expected !== undefined && section !== expected)) return;
+      if (version !== source.dataVersion()) continue;
+      if (section)
+        return { version, section, excerpts: typeof snapshot === "object" ? snapshot : undefined };
+      return;
+    }
+    return;
+  };
+  const initial = await stable(request.now, signal);
+  if (!initial) return;
+  const { section, excerpts } = initial;
+  let version = initial.version;
+  let withdrawn = false;
+  return {
+    excerpts,
+    read(now: number) {
+      try {
+        return !withdrawn &&
+          !lifetime.aborted &&
+          calendar.format(now) === day &&
+          permitted() &&
+          version === source.dataVersion()
+          ? section
+          : "";
+      } catch {
+        return "";
+      }
+    },
+    async refresh(now: number) {
+      // Only the originally admitted text may return. Once a recheck
+      // fails, keep this private section out of every later dispatch.
+      try {
+        if (withdrawn || lifetime.aborted) return;
+        if (!permitted() || calendar.format(now) !== day) {
           withdrawn = true;
-          const stop = AbortSignal.any([lifetime, AbortSignal.timeout(TURN_CONTEXT_MS)]);
-          const expired = new Promise<undefined>((resolve) =>
-            stop.addEventListener("abort", () => resolve(undefined), { once: true }),
-          );
-          for (let retry = 0; retry < 3; retry++) {
-            const changed = source.dataVersion();
-            if (!Number.isSafeInteger(changed) || changed < 0) return;
-            const fresh = await Promise.race([capture(now, stop), expired]);
-            if (
-              stop.aborted ||
-              (typeof fresh === "string" ? fresh : fresh?.text) !== section ||
-              !permitted()
-            )
-              return;
-            if (changed !== source.dataVersion()) continue;
-            version = changed;
-            withdrawn = false;
-            return;
-          }
-        } catch {
-          withdrawn = true;
+          return;
         }
-      },
-    };
-  }
-  return undefined;
+        if (version === source.dataVersion()) return;
+        withdrawn = true;
+        const stop = AbortSignal.any([lifetime, AbortSignal.timeout(TURN_CONTEXT_MS)]);
+        const verified = await stable(now, stop, section);
+        if (verified) {
+          version = verified.version;
+          withdrawn = false;
+        }
+      } catch {
+        withdrawn = true;
+      }
+    },
+  };
 }
 
 /**

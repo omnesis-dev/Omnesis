@@ -356,6 +356,111 @@ it("retries a short burst of concurrent edits within the original deadline, then
   expect(inputs[1]!.systemPrompt).toContain("# Where and when");
 });
 
+it("lets a burst of usage writes settle before spending another dispatch read", async () => {
+  vi.useFakeTimers();
+  const { state, reads, read } = orientationFixture();
+  const context = await prepareTurnContext(reads, owner, "turn", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  state.version++;
+  const start = Date.now();
+  read.mockImplementation(async () => {
+    if (Date.now() - start < 20) state.version++;
+    return "private orientation turn";
+  });
+  // Several short writes land while the first two worker results are in flight.
+  for (const ms of [4, 10, 16])
+    setTimeout(() => {
+      state.version++;
+    }, ms);
+  const pending = context.refresh!();
+  await vi.advanceTimersByTimeAsync(60);
+  await pending;
+  expect(context.systemPromptSection).toContain("private orientation turn");
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
+it.each(["edit", "opt-out", "cancel", "moving", "invalid"] as const)(
+  "never reintroduces private orientation if the retry window closes through %s",
+  async (change) => {
+    vi.useFakeTimers();
+    const { state, reads, read } = orientationFixture();
+    const turn = new AbortController();
+    const context = await prepareTurnContext(reads, owner, "turn", () => state.brain, "UTC")!(
+      turn.signal,
+    );
+    state.version++;
+    const start = Date.now();
+    read.mockImplementation(async () => {
+      if (change === "moving" || Date.now() === start) state.version++;
+      return change === "edit" && Date.now() > start
+        ? "new private text"
+        : "private orientation turn";
+    });
+    const pending = context.refresh!();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(context.systemPromptSection).not.toContain("private");
+    if (change === "cancel") turn.abort();
+    if (change === "opt-out") state.brain = false;
+    if (change === "invalid") state.version = -2;
+    await vi.advanceTimersByTimeAsync(120);
+    await pending;
+    state.brain = true;
+    state.version++;
+    const count = read.mock.calls.length;
+    await context.refresh!();
+    expect(context.systemPromptSection).not.toContain("private");
+    expect(read).toHaveBeenCalledTimes(count);
+    expect(count).toBe(change === "moving" ? 5 : change === "edit" ? 4 : 3);
+  },
+);
+
+it("saves the last full reads while the background writer keeps committing", async () => {
+  vi.useFakeTimers();
+  const { state, reads, read } = orientationFixture();
+  const context = await prepareTurnContext(reads, owner, "turn", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  state.version++;
+  const start = Date.now();
+  read.mockImplementation(async () => {
+    if (Date.now() - start < 104) state.version++;
+    return "private orientation turn";
+  });
+  const pending = context.refresh!();
+  for (let i = 0; i < 14; i++) {
+    await vi.advanceTimersByTimeAsync(7);
+    state.version++;
+  }
+  await vi.advanceTimersByTimeAsync(32);
+  await pending;
+  expect(context.systemPromptSection).toContain("private orientation turn");
+  expect(read).toHaveBeenCalledTimes(4);
+});
+
+it("gives up without a third worker read when no two stamps agree", async () => {
+  vi.useFakeTimers();
+  const { state, reads, read } = orientationFixture();
+  const context = await prepareTurnContext(reads, owner, "turn", () => true, "UTC")!(
+    new AbortController().signal,
+  );
+  state.version++;
+  read.mockImplementation(async () => {
+    state.version++;
+    return "private orientation turn";
+  });
+  const pending = context.refresh!();
+  const writer = setInterval(() => {
+    state.version++;
+  }, 4);
+  await vi.advanceTimersByTimeAsync(140);
+  clearInterval(writer);
+  await pending;
+  await context.refresh!();
+  expect(context.systemPromptSection).not.toContain("private orientation turn");
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
 it("uses the original context deadline on retry and cancels a late worker", async () => {
   vi.useFakeTimers();
   const { reads, read, state } = orientationFixture();

@@ -24,6 +24,7 @@ import {
 } from "@omnesis/gateway/src/brain/open-loop-source/source-meta.js";
 import { renderOpenLoopBody } from "@omnesis/gateway/src/brain/open-loop-source/document-projection.js";
 import { getOpenLoop, listOpenLoopLedger } from "@omnesis/gateway/src/brain/storage/open-loops.js";
+import { waitForPeople } from "../reader-ready.mjs";
 import {
   highlightMarker,
   inspectHighlights,
@@ -371,6 +372,7 @@ export async function readyIndex(h: SyntheticE2EHarness, db: Database.Database, 
       if (hash(originals.all()) === hash(indexed.all())) break;
       await delay(200, undefined, { signal });
     }
+    await waitForPeople(db, signal);
     await h.refreshSearchSnapshot(signal);
   } finally {
     index.close();

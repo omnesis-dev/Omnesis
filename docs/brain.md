@@ -1307,6 +1307,13 @@ an opening before the next model request, even if the answer can continue
 on the same authorized conversation. A slow optional profile read cannot
 extend the deadline for choosing a highlight.
 
+An unrelated write can change the database version while the agent checks
+a highlight. After two interrupted reads the gateway briefly samples that
+version before spending another full read. Each check still has 200 ms and
+at most four reads. The version must stay stable for a full read. Later
+requests in the same turn must also reproduce the original text exactly.
+If that fails, the agent continues without the optional context.
+
 Opening uses the same transport, permission and quote checks as repeat
 questions below. A matching repeat group takes precedence. Neither path
 grants a read of a neighbor, an attachment or a linked wiki page.

@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
+import { waitForPeople } from "../../../brain-life/reader-ready.mts";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { createKnowledgeDecisionTable } from "@omnesis/gateway/src/brain/knowledge/decision-storage.js";
 import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledge/mirror.js";
@@ -717,4 +718,26 @@ it("counts complete verified oversized packets as misses without fabricating ver
   expect(existsSync(path)).toBe(false);
   writeFileSync(path, "{}", { mode: 0o600 });
   expect(() => transferReport(pair, episodes)).toThrow("Stale transfer judgment");
+});
+
+it("holds a restored reader until every document leaves the people queue, and honors cancellation", async () => {
+  const db = new Database(":memory:");
+  onTestFinished(() => db.close());
+  db.exec(
+    "CREATE TABLE documents (people_resolved_at TEXT); INSERT INTO documents VALUES ('done'), (NULL)",
+  );
+  const stop = new AbortController();
+  const pending = waitForPeople(db, stop.signal);
+  stop.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  const running = new AbortController();
+  const finished = vi.fn();
+  const ready = waitForPeople(db, running.signal).then(finished);
+  await Promise.resolve();
+  expect(finished).not.toHaveBeenCalled();
+  db.exec("UPDATE documents SET people_resolved_at='done'");
+  await ready;
+  expect(finished).toHaveBeenCalledOnce();
+  running.abort();
+  await expect(waitForPeople(db, running.signal)).rejects.toMatchObject({ name: "AbortError" });
 });
