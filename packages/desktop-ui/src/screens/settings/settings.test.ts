@@ -54,6 +54,16 @@ describe("the general section", () => {
     });
   });
 
+  it("says so when no browser can open a page", async () => {
+    tests.library.on("GET", "/admin/cloud-relay", relay);
+    const { ui, app } = await tests.open("general", joined);
+    ui.results.set("openUrl", new Error("No application is registered as handling this file"));
+    await ui.act("settings-manage-account");
+    expect(app.session.failure).toBe(
+      "Omnesis couldn’t open the page. Check that this computer has a web browser.",
+    );
+  });
+
   it("offers no account link without an account, or with an address that isn’t secure", async () => {
     tests.library.on("GET", "/admin/cloud-relay", { ...relay, account: { linked: false } });
     const first = await tests.open();

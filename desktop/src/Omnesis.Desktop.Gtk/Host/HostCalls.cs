@@ -136,7 +136,7 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
 
     public Task<ComputerState> ReadComputer() => Task.FromResult(new ComputerState
     {
-        OpenAtLogin = File.Exists(AutostartFile),
+        OpenAtLogin = OpensAtLogin(),
         Portable = Power.HasBattery(),
         Sleeps = Power.SleepsPluggedIn(),
         Notifications = Notices.Shown(),
@@ -212,6 +212,11 @@ internal sealed class HostCalls(DesktopApplication application, Kit kit, Recorde
         application.Leave(startAgain: false);
         return Task.CompletedTask;
     }
+
+    /// <summary>Tools such as GNOME Tweaks keep the file and mark it, in the ways a session passes over.</summary>
+    private static bool OpensAtLogin() =>
+        File.Exists(AutostartFile) &&
+        !File.ReadLines(AutostartFile).Any(line => line.Replace(" ", "") is "Hidden=true" or "X-GNOME-Autostart-enabled=false");
 
     private static string AutostartFile => Path.Combine(Folders.Config, "autostart", $"{Program.AppId}.desktop");
 

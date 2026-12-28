@@ -207,6 +207,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.picture("stopped");
       await find(stage, note);
       // An owner who changes their mind again signs in for it once more.
+      await stage.click("sidebar-place-sources");
       await stage.click("sources-start-collecting");
       await stage.click("collecting-start");
       await elsewhere.signIn();
@@ -364,8 +365,7 @@ export const rolesJourneys: readonly AccountJourney[] = [
       await stage.picture("refused");
       await elsewhere.assistant("breaks off");
       await stage.click("chat-ask-again");
-      await stage.gone("chat-failure-remedy", WORK_MS);
-      await stage.see("chat-ask-again", WORK_MS);
+      await stage.read(/was cut off/u, WORK_MS);
       await stage.picture("broken-off");
       await elsewhere.assistant("answers");
       await stage.click("chat-ask-again");

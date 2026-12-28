@@ -190,8 +190,16 @@ export class App {
     return this.#sendsHeld;
   }
 
-  call<N extends HostCallName>(method: N, params: HostParams<N>): Promise<HostResult<N>> {
-    return this.runtime.call(method, params);
+  async call<N extends HostCallName>(method: N, params: HostParams<N>): Promise<HostResult<N>> {
+    try {
+      return await this.runtime.call(method, params);
+    } catch (error) {
+      if (method !== "openUrl" || error instanceof ApplicationClosedError) throw error;
+      throw new Error(
+        `Omnesis couldn’t open the page. Check that ${this.words.thisComputer} has a web browser.`,
+        { cause: error },
+      );
+    }
   }
 
   /** Follows work started by the owner, showing a failure in the window. */

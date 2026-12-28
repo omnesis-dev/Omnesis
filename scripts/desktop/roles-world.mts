@@ -340,17 +340,23 @@ export async function openElsewhere(directory: string): Promise<Elsewhere> {
         );
       },
       async remove(what) {
-        const { items } = await kept().json<{
-          items: { id: string; kind: string; name: string; revokedAt: number | null }[];
-        }>("/admin/devices");
-        // The library's own programs have devices of other names.
-        const mine = items.filter(
-          ({ kind, name, revokedAt }) =>
-            revokedAt === null &&
-            name.includes(hostname()) &&
-            (kind === "collector" || (what === "access" && kind === "cli")),
-        );
-        if (mine.length === 0) throw new Error(`The library has no ${what} of this computer.`);
+        let seen = "none";
+        const mine = await waitFor(async () => {
+          const { items } = await kept().json<{
+            items: { id: string; kind: string; name: string; revokedAt: number | null }[];
+          }>("/admin/devices");
+          seen = items.map(({ kind, name }) => `${kind} ${name}`).join(", ");
+          // The library's own programs have devices of other names.
+          const found = items.filter(
+            ({ kind, name, revokedAt }) =>
+              !revokedAt &&
+              name.includes(hostname()) &&
+              (kind === "collector" || (what === "access" && kind === "cli")),
+          );
+          return found.length > 0 && found;
+        }, `the library to list the ${what} of this computer`).catch((error: unknown) => {
+          throw new Error(`Its devices are: ${seen}.`, { cause: error });
+        });
         for (const { id } of mine) await kept().json(`/admin/devices/${id}`, { method: "DELETE" });
       },
       assistant(how) {
