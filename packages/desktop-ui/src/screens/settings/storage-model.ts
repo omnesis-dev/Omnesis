@@ -62,7 +62,8 @@ export const storageSnapshot = z.looseObject({
 });
 export type StorageSnapshot = z.infer<typeof storageSnapshot>;
 
-const GB = 1_000_000_000;
+/** The unit a limit is set in by every client of the library. */
+const GIB = 1024 ** 3;
 const DAY_MS = 86_400_000;
 const DATED = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -71,16 +72,20 @@ const positive = (value: number | null | undefined): number => Math.max(0, value
 export const isActive = (job: { readonly state: string }): boolean =>
   job.state === "queued" || job.state === "running";
 
-/** A size limit the owner typed, in GB, as bytes. */
+/** A size limit the owner typed, in GiB, as bytes. */
 export function quotaBytes(text: string): number | undefined {
   const amount = Number(text.trim().replace(",", "."));
   if (text.trim() === "" || !Number.isFinite(amount) || amount <= 0 || amount > 9_000_000) {
     return undefined;
   }
-  return Math.max(1, Math.floor(amount * GB));
+  return Math.max(1, Math.floor(amount * GIB));
 }
 
-export const gigabytes = (bytes: number): string => String(Math.round((bytes / GB) * 100) / 100);
+/** A size as the owner would type it, never rounded to nothing. */
+export function gibibytes(bytes: number): string {
+  const amount = bytes / GIB;
+  return String(amount < 0.01 ? Number(amount.toPrecision(2)) : Math.round(amount * 100) / 100);
+}
 
 /** The keyword index is shared, so each source takes a part of it as large as its part of the text. */
 function indexShare(snapshot: StorageSnapshot): (textBytes: number) => number {

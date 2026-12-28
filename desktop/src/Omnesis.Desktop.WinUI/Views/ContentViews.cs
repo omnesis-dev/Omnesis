@@ -163,7 +163,7 @@ internal sealed class ImageView : WinView<ImageProps>
 
 internal sealed class IconView(Kit kit) : WinView<IconProps>
 {
-    private readonly IconImage icon = new(kit.Assets, 32, 32);
+    private readonly IconImage icon = new(kit.Assets, 32, 32, bare: true);
 
     public override FrameworkElement Element => icon.Element;
 
@@ -232,13 +232,14 @@ internal sealed class ButtonContent
         AutomationProperties.SetName(button, selected ? $"{title}, selected" : title);
         string resource = (style ?? ButtonStyle.Normal) switch
         {
-            ButtonStyle.Normal or ButtonStyle.Pill => "DefaultButtonStyle",
+            ButtonStyle.Normal or ButtonStyle.Removal or ButtonStyle.Pill => "DefaultButtonStyle",
             ButtonStyle.Suggested => "AccentButtonStyle",
             ButtonStyle.Destructive => "OmnesisDestructiveButtonStyle",
             ButtonStyle.Flat => "SubtleButtonStyle",
             ButtonStyle.Link => "OmnesisLinkButtonStyle",
         };
         if (selected) button.Wear(resource, ("Background", "OmnesisSelectedBrush"), ("Foreground", "AccentTextFillColorPrimaryBrush"));
+        else if (style == ButtonStyle.Removal) button.Wear(resource, ("Foreground", "OmnesisDangerWordsBrush"));
         else button.Wear(resource);
         bool link = style == ButtonStyle.Link;
         bool pill = style == ButtonStyle.Pill;
@@ -344,6 +345,9 @@ internal sealed class MenuButtonView : WinView<MenuButtonProps>
 
 internal sealed class SearchFieldView : WinView<SearchFieldProps>
 {
+    private const double CompactWidth = 420;
+    /// <summary>Its one column ends at the width of a short field, which then stands where the line begins.</summary>
+    private readonly Grid place = new() { ColumnDefinitions = { new ColumnDefinition() } };
     private readonly StackingPanel panel = new() { Horizontal = true, Gap = 8 };
     private readonly AutoSuggestBox box = new() { QueryIcon = Symbols.NewIcon(SymbolName.Search, 12), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly BusyMark busy = new();
@@ -357,6 +361,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         panel.Children.Add(box);
         panel.Children.Add(busy.Element);
         panel.Children.Add(trailing.Panel);
+        place.Children.Add(panel);
         box.TextChanged += OnTextChanged;
         // The field reports a change a little later than it happens, which can be after its page has closed.
         AtEnd(() => box.TextChanged -= OnTextChanged);
@@ -385,7 +390,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         }
     }
 
-    public override FrameworkElement Element => panel;
+    public override FrameworkElement Element => place;
 
     public override bool Grows => true;
 
@@ -395,6 +400,7 @@ internal sealed class SearchFieldView : WinView<SearchFieldProps>
         box.PlaceholderText = props.Placeholder;
         AutomationProperties.SetName(box, props.Placeholder);
         busy.Show(props.Busy == true);
+        place.ColumnDefinitions[0].MaxWidth = props.Compact == true ? CompactWidth : double.PositiveInfinity;
         if (changes.Has(nameof(SearchFieldProps.Focus)) && props.Focus == true) box.FocusWhenShown();
     }
 
@@ -544,8 +550,11 @@ internal sealed class EmptyView : WinView<EmptyProps>
 
     public override FrameworkElement Element => panel;
 
-    /// <summary>In the middle when it is all that is there; below something else it follows that.</summary>
-    public override bool FillsPage => panel.Parent is Panel { Children.Count: 1 };
+    /// <summary>In the middle when it is all that is there; below a title or anything else it follows that.</summary>
+    public override bool FillsPage => !FollowsTitle && panel.Parent is Panel { Children.Count: 1 };
+
+    /// <summary>The page above it has a title.</summary>
+    public bool FollowsTitle { get; set; }
 
     public override void Update(EmptyProps props, PropertyChanges changes)
     {
@@ -564,7 +573,7 @@ internal sealed class LandingView : WinView<LandingProps>
     private const int Width = 640;
     private readonly ScrollViewer scroller = new() { HorizontalScrollMode = ScrollMode.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly Grid grid = new() { Padding = PageView.SideMargin };
-    private readonly TextBlock title = Look.NewText("TitleTextBlockStyle");
+    private readonly TextBlock title = Look.NewText("SubtitleTextBlockStyle");
     private readonly TextBlock message = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
 
     // The composer takes the width; a button does not.
@@ -578,21 +587,25 @@ internal sealed class LandingView : WinView<LandingProps>
     };
 
     private readonly PanelSlot caption = PanelSlot.Line(8);
-    private readonly Viewbox mark = Look.NewMark(112);
+    private readonly Viewbox mark = Look.NewMark(128);
+    private readonly Viewbox quietMark = Look.NewMark(72, "TextFillColorPrimaryBrush");
 
     public LandingView()
     {
         // The drawing keeps an eighth of its side free all around, which would indent it from the title.
-        mark.Margin = new Thickness(-14, -14, -14, 0);
+        mark.Margin = new Thickness(-14, -14, -14, 8);
+        quietMark.Margin = new Thickness(-9, -9, -9, 0);
         AutomationProperties.SetAccessibilityView(mark, AccessibilityView.Raw);
+        AutomationProperties.SetAccessibilityView(quietMark, AccessibilityView.Raw);
         children.Changed += PartComposer;
         caption.Panel.Margin = new Thickness(0, 4, 0, 0);
         StackPanel column = new() { Spacing = 8, MaxWidth = Width, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 24, 0, 48) };
+        column.Children.Add(caption.Panel);
         column.Children.Add(mark);
+        column.Children.Add(quietMark);
         column.Children.Add(title);
         column.Children.Add(message);
         column.Children.Add(children.Panel);
-        column.Children.Add(caption.Panel);
         grid.Children.Add(column);
         scroller.Content = grid;
         // In the middle of the page while it fits, from the top once it does not.
@@ -607,8 +620,12 @@ internal sealed class LandingView : WinView<LandingProps>
     {
         bool starts = props.Align == Alignment.Start;
         title.TextAlignment = message.TextAlignment = starts ? TextAlignment.Left : TextAlignment.Center;
-        mark.HorizontalAlignment = caption.Panel.HorizontalAlignment = starts ? HorizontalAlignment.Left : HorizontalAlignment.Center;
+        mark.Visibility = props.Quiet == true ? Visibility.Collapsed : Visibility.Visible;
+        quietMark.Visibility = props.Quiet == true ? Visibility.Visible : Visibility.Collapsed;
+        mark.HorizontalAlignment = quietMark.HorizontalAlignment = caption.Panel.HorizontalAlignment = starts ? HorizontalAlignment.Left : HorizontalAlignment.Center;
         title.Text = props.Title;
+        // Under the large mark the title is the second thing to see; on a page of setup it is the first.
+        title.FontSize = props.Quiet == true ? 24 : 21;
         message.Show(props.Message);
     }
 
@@ -712,6 +729,7 @@ internal sealed class CodeView : WinView<CodeProps>
     {
         title.Show(props.Label);
         card.Show(props.Text, name: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
+        card.Copy.Name(props.CopyTitle);
         card.Compare(props.Compare == true);
     }
 

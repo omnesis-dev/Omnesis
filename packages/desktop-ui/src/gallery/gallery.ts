@@ -99,6 +99,7 @@ export class Gallery {
       {
         title: "Omnesis Gallery",
         layout: setup ? "setup" : "library",
+        keepsWorking: setup,
         sidebar: !setup && this.#sidebar(),
         overlays: [this.#tray(), this.#dialog()],
       },
@@ -350,6 +351,12 @@ export class Gallery {
           onChange: this.#edit("switch"),
         }),
         ui.checkRow({
+          title: "Agree without a row",
+          value: false,
+          plain: true,
+          onChange: this.#log("plain check"),
+        }),
+        ui.checkRow({
           name: "gallery-check",
           title: "Include archived items",
           subtitle: "Older than a year",
@@ -386,6 +393,7 @@ export class Gallery {
         }),
       ),
       ui.radioGroup({
+        style: "cards",
         name: "gallery-radio",
         label: "What to share",
         value: this.#value("radio", "a"),
@@ -439,8 +447,8 @@ export class Gallery {
       ),
       ui.stack(
         { direction: "horizontal", gap: "tight", align: "center", justify: "start", wrap: true },
-        (["normal", "suggested", "destructive", "flat", "link", "pill"] as const).map((style) =>
-          ui.button({ key: style, title: style, style, onActivate: this.#log(style) }),
+        (["normal", "suggested", "destructive", "removal", "flat", "link", "pill"] as const).map(
+          (style) => ui.button({ key: style, title: style, style, onActivate: this.#log(style) }),
         ),
         ui.button({
           title: "Working",
@@ -469,6 +477,7 @@ export class Gallery {
         }),
       ),
       ui.searchField({
+        compact: true,
         name: "gallery-search",
         value: this.#value("search", ""),
         placeholder: "Search your library",
@@ -525,6 +534,15 @@ export class Gallery {
         style: "tabs",
         onSelect: this.#edit("tabs"),
       }),
+      ui.tabs({
+        items: [
+          { id: "general", title: "General", icon: { symbol: "settings" } },
+          { id: "storage", title: "Storage", icon: { symbol: "storage" } },
+        ],
+        selected: this.#value("places", "general"),
+        style: "places",
+        onSelect: this.#edit("places"),
+      }),
     ];
   }
 
@@ -574,7 +592,15 @@ export class Gallery {
         wrap: true,
         onCopy: this.#log("copy"),
       }),
-      ui.code({ text: "0417 92", compare: true }),
+      ui.code({ text: "0417 92", compare: true, copyTitle: "Copy Code" }),
+      ui.card({}, [
+        ui.facts({
+          items: [
+            { label: "Runs on", value: "Studio desktop", status: "ready" },
+            { label: "Last seen", value: "5 minutes ago" },
+          ],
+        }),
+      ]),
       ui.qr({
         description: "A code to scan",
         modules: Array.from({ length: 21 }, (_, y) =>
@@ -612,6 +638,22 @@ export class Gallery {
           }),
       ),
       ui.statusCard({ kind: "info", title: "A card with a sign of its own", symbol: "sparkle" }),
+      ui.statusCard({
+        kind: "attention",
+        title: "A card about something",
+        icon: { asset: this.#logo, symbol: "source" },
+      }),
+      ui.card(
+        {},
+        ui.textRow({
+          label: "A note",
+          value: "",
+          placeholder: "Write something",
+          input: "multiline",
+          bare: true,
+          onChange: this.#log("note"),
+        }),
+      ),
       ui.statusCard(
         {
           name: "gallery-details",
@@ -657,6 +699,7 @@ export class Gallery {
           message: "Answers name the items they come from.",
           caption: ui.text({ text: "Automatic", style: "caption" }),
           align: "start",
+          quiet: true,
         },
         ui.button({ title: "Start", onActivate: this.#log("landing") }),
       ),
@@ -756,7 +799,7 @@ export class Gallery {
             ui.text({ text: "A card that opens something" }),
           ),
         },
-        ui.card({}, ui.text({ text: "2.4 TB", style: "figure" })),
+        ui.card({ selected: true }, ui.text({ text: "2.4 TB", style: "figure" })),
       ),
       ui.meter({
         name: "gallery-meter",

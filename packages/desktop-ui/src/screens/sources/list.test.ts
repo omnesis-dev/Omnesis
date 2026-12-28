@@ -94,15 +94,17 @@ describe("the list of sources", () => {
       "mail:team@example.com",
       "notes:local",
     ]);
-    expect(rows().map(({ id }) => state(id))).toEqual(["Collecting 25%", "Paused", "Up to date"]);
+    expect(rows().map(({ id }) => state(id))).toEqual(["Collecting", "Paused", "Up to date"]);
     const mail = row("mail:maya@example.com").cells;
-    expect(mail[0]).toMatchObject({ text: "Mail", detail: "maya@example.com" });
-    expect(mail[1]!.detail).toBe("Reading messages · 100 of 400");
+    expect(mail[0]).toMatchObject({
+      text: "Mail",
+      detail: "maya@example.com\nReading messages · 100 of 400",
+    });
     expect(mail[2]).toMatchObject({ text: "1 email" });
     expect(row("mail:team@example.com").cells[6]!.text).toBe("Studio");
     expect(ui.get("sources-summary").props.text).toBe("3 sources · 1,305 documents");
     expect(ui.get("sources-status").props).toMatchObject({
-      text: "Collecting 25%",
+      text: "Collecting",
       status: "working",
     });
   });
@@ -222,12 +224,18 @@ describe("the list of sources", () => {
       mime: "image/svg+xml",
       data: Buffer.from("<svg/>"),
     });
+    library.on("GET", "/model-logos/openai.svg", () => {
+      throw refusal(404);
+    });
     await open();
     await ui.settle();
-    const logos = ui.all().filter(({ kind: type }) => type === "icon");
-    expect(logos.map(({ props }) => props.icon)).toMatchObject([
-      { asset: "/portal/img/agents/claude.svg" },
-    ]);
+    const logos = ui
+      .all()
+      .filter(({ kind: type }) => type === "icon")
+      .map(({ props }) => (props.icon as { asset?: string }).asset);
+    expect(logos).toContain("/portal/img/agents/claude.svg");
+    expect(logos).not.toContain("/model-logos/openai.svg");
+    expect(logos).not.toContain(undefined);
   });
 
   it("offers no assistant without an address for one, and no phone after one collected", async () => {

@@ -47,7 +47,6 @@ describe("the general section", () => {
   it("links to the owner’s account pages, also from a computer that joined", async () => {
     tests.library.on("GET", "/admin/cloud-relay", relay);
     const { ui } = await tests.open("general", joined);
-    expect(ui.get("settings-manage-account").props.subtitle).toContain("in your browser");
     await ui.act("settings-manage-account");
     expect(ui.calls).toContainEqual({
       method: "openUrl",
@@ -95,7 +94,7 @@ describe("the general section", () => {
       storageAdmission: { state: "blocked", validUntil: Date.now() + 60_000 },
     });
     expect(ui.get("settings-room").props.status).toMatchObject({ label: "Full" });
-    await ui.act("settings-open-storage");
+    await ui.act("settings-room");
     expect(ui.get("settings-tabs").props.selected).toBe("storage");
   });
 
@@ -148,7 +147,7 @@ describe("the general section", () => {
 
   it("agrees with the connection’s own page that the library is out of reach", async () => {
     tests.library.on("GET", "/admin/cloud-relay", { ...relay, tunnel: { state: "offline" } });
-    const { ui } = await tests.open("general", { ...home, remoteRoute: { state: "ready" } });
+    const { ui } = await tests.open("general", home);
     expect(ui.get("settings-connection").props.status).toMatchObject({ label: "Offline" });
     await ui.act("settings-connection");
     expect(ui.get("connection-status").props.kind).toBe("attention");
@@ -170,12 +169,10 @@ describe("the general section", () => {
       expect(ui.find("settings-connection")).toBeUndefined();
       await ui.act("settings-tabs", "select", "backups");
       expect(ui.find("backup-restore")).toBeUndefined();
-      expect(ui.find("backup-recovery-key")).toBeUndefined();
     }
   });
 
   it.each([
-    ["settings-updates", "update"],
     ["settings-recovery-key", "recovery"],
     ["settings-remove", "Remove"],
   ])("opens the page behind %s", async (name) => {
@@ -185,12 +182,32 @@ describe("the general section", () => {
     expect(ui.page.id).not.toBe(before);
   });
 
-  it("opens updates over the settings when they are asked for by name", async () => {
-    const { ui, app } = await tests.open("updates");
-    expect(ui.page.props.title).toBe("Updates");
-    app.nav.back();
+  it("opens updates among the settings, and looks at the version there is", async () => {
+    const { ui, commands } = await tests.open("updates");
+    expect(ui.page.props.title).toBe("Settings");
+    expect(ui.get("settings-tabs").props.selected).toBe("updates");
+    expect(ui.get("update-status")).toBeDefined();
+    expect(commands()).toContain("updateStatus");
+  });
+
+  it("names the library of another computer beside the title", async () => {
+    const { ui } = await tests.open("general", joined);
+    expect(ui.get("settings-remote-library").props.text).toBe("Remote library · Studio");
+    const here = await tests.open();
+    expect(here.ui.find("settings-remote-library")).toBeUndefined();
+  });
+
+  it("keeps its sections while the library starts", async () => {
+    const { ui, app, commands } = await tests.open();
+    app.session.accept({ phase: "waiting", mode: "home" });
+    app.show("settings");
     await ui.settle();
     expect(ui.get("settings-tabs").props.selected).toBe("general");
+    await ui.act("settings-tabs", "select", "storage");
+    expect(ui.get("settings-library-status").props.message).toContain("opens with your library");
+    expect(ui.find("settings-startup")).toBeUndefined();
+    await ui.act("settings-tabs", "select", "updates");
+    expect(commands()).toContain("updateStatus");
   });
 });
 
@@ -319,6 +336,8 @@ describe("access away from home", () => {
     await ui.act("library-connection-reconnect");
     expect(tests.library.to("POST", "/admin/cloud-relay/reconnect")).toHaveLength(1);
     expect(ui.get("connection-status").props.title).toBe("Reconnecting…");
+    expect(ui.text()).toContain("Connecting…");
+    expect(ui.text()).not.toContain("Not online");
   });
 
   it("does not call a connection good before its address was checked", async () => {
@@ -326,9 +345,11 @@ describe("access away from home", () => {
     const waiting = await tests.open("general", { ...home, remoteRoute: undefined });
     await waiting.ui.act("settings-connection");
     expect(waiting.ui.get("connection-status").props.kind).toBe("working");
-    const ready = await tests.open("general", { ...home, remoteRoute: { state: "ready" } });
+    expect(waiting.ui.get("sidebar-status").props.title).toBe("Checking…");
+    const ready = await tests.open("general", home);
     await ready.ui.act("settings-connection");
     expect(ready.ui.get("connection-status").props.kind).toBe("ready");
+    expect(ready.ui.find("sidebar-status")).toBeUndefined();
   });
 });
 
@@ -395,7 +416,7 @@ describe("collecting on a computer that joined", () => {
     expect(ui.get("settings-collecting").props).toMatchObject({
       title: "Collects from this computer",
       subtitle: "This computer only uses your library.",
-      value: "Off",
+      status: { kind: "off", label: "Off" },
     });
     await ui.act("settings-collecting");
     expect(ui.get("collecting-off")).toBeDefined();
@@ -419,9 +440,10 @@ describe("performance", () => {
   it("saves a limit, then restarts when the owner agrees", async () => {
     withMemory();
     const { ui, commands } = await tests.open("memory");
-    expect(ui.get("memory-usage").props.value).toBe("2 GB");
-    expect(ui.get("memory-library").props.title).toBe("Library");
+    expect(ui.get("memory-usage").props.title).toBe("Your library is using 2 GB");
     expect(ui.text()).toContain("Omnesis sets what suits this computer");
+    expect(ui.get("memory-library").props.selected).toBe("custom");
+    expect(ui.get("memory-save").props.disabled).toBe(true);
     await ui.act("memory-library-size", "change", "100");
     expect(ui.get("memory-save").props.disabled).toBe(true);
     await ui.act("memory-library-size", "change", "1024");
@@ -438,7 +460,7 @@ describe("performance", () => {
   it("names the computer to restart when it is another one", async () => {
     withMemory();
     const { ui } = await tests.open("memory", joined);
-    await ui.act("memory-charts", "change", true);
+    await ui.act("memory-charts", "select", "custom");
     await ui.act("memory-save");
     expect(ui.get("memory-restart-elsewhere").props.title).toContain("Studio");
     expect(ui.find("memory-restart")).toBeUndefined();

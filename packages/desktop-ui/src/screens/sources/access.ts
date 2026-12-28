@@ -4,7 +4,7 @@
 import { z } from "zod";
 import { isAbort } from "../../library/api.js";
 import { Model } from "../../runtime/model.js";
-import { ui, type UiNode } from "../../runtime/element.js";
+import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { deviceInSentence, sourceName, thisCollector } from "./identity.js";
 import type { App } from "../../app/app.js";
 
@@ -133,7 +133,7 @@ export class AccessCheck extends Model {
   }
 
   /** What the owner can do about it, or nothing once there is access. */
-  render(actions: { readonly chooseFolder?: () => void } = {}): UiNode | undefined {
+  render(actions: { readonly chooseFolder?: () => void } = {}): Children {
     const app = this.#app;
     const { deviceId, descriptorId, accountId } = this.target;
     const name = sourceName(app, { type: descriptorId, accountId: accountId ?? "" });
@@ -167,27 +167,24 @@ export class AccessCheck extends Model {
               }),
           });
         }
-        return ui.statusCard(
-          {
+        return [
+          ui.statusCard({
             name: this.#local ? "collection-access-denied" : "collection-access-remote",
             kind: "attention",
             title: `Allow Omnesis to read ${name} on ${where}`,
-            message: this.#local
-              ? "This page moves on by itself once Omnesis can read it."
-              : "Give access on that computer. This page moves on by itself.",
-          },
-          needs.length > 0 &&
-            ui.stack(
-              { key: "needs", gap: "tight" },
-              ui.text({ text: "What Omnesis needs", style: "caption", tone: "secondary" }),
-              needs.map((summary) => ui.text({ key: summary, text: `${summary}.` })),
-            ),
+            message: [
+              ...needs.map((summary) => `${summary}.`),
+              this.#local
+                ? "This page moves on by itself once Omnesis can read it."
+                : "Give access on that computer. This page moves on by itself.",
+            ].join(" "),
+          }),
           ui.progress({ name: "collection-access-waiting", label: "Waiting for access…" }),
-        );
+        ];
       case "unavailable":
         return ui.statusCard({
           name: "collection-access-unavailable",
-          kind: "info",
+          kind: "off",
           title: `Can’t check access to ${name}`,
           message: this.#local
             ? `Omnesis keeps checking access on ${where}.`
@@ -206,7 +203,7 @@ export class AccessCheck extends Model {
       case "unsupported":
         return ui.statusCard({
           name: "collection-access-unsupported",
-          kind: "info",
+          kind: "off",
           title: "Omnesis can’t check this access in advance",
           message: this.#mayTry()
             ? "Continue, and Omnesis tells you if it can’t read something."

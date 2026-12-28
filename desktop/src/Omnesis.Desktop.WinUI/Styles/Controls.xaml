@@ -181,7 +181,7 @@
         <Setter Property="FocusVisualMargin" Value="-3" />
         <Setter Property="BorderThickness" Value="1" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
+        <Setter Property="CornerRadius" Value="12" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -253,6 +253,11 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+    </Style>
+
+    <!-- A card to choose, beside cards that only tell something. -->
+    <Style x:Key="OmnesisTileButtonStyle" BasedOn="{StaticResource OmnesisSurfaceButtonStyle}" TargetType="Button">
+        <Setter Property="Background" Value="{ThemeResource OmnesisChoiceBrush}" />
     </Style>
 
     <Style x:Key="OmnesisLineButtonStyle" TargetType="Button">
@@ -340,6 +345,14 @@
 
     <Style x:Key="OmnesisRowStyle" BasedOn="{StaticResource DefaultSettingsCardStyle}" TargetType="controls:RowCard">
         <Setter Property="Background" Value="{ThemeResource OmnesisRowBrush}" />
+    </Style>
+
+    <!-- A row on a card. -->
+    <Style x:Key="OmnesisCardRowStyle" BasedOn="{StaticResource DefaultSettingsCardStyle}" TargetType="controls:RowCard">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="CornerRadius" Value="0" />
+        <Setter Property="Padding" Value="0,12,0,12" />
     </Style>
 
     <!-- A row inside an expander. -->

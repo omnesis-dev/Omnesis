@@ -63,37 +63,40 @@ export class InstallationReports extends Panel {
 
   #group(status: Telemetry): UiNode {
     const off = !status.runtimeAllowed || status.forcedDisabled;
-    const asks = this.#asks(status);
+    const title = "Installation reports";
+    const explanation =
+      "Omnesis counts active installations using the software version, computer type, installation method and an ID that changes monthly. Daily reports never include your library contents or questions.";
+    if (this.#asks(status)) {
+      return ui.group(
+        { title },
+        ui.card(
+          { name: "reports-question", padded: true },
+          ui.text({ text: explanation }),
+          ui.stack(
+            { direction: "horizontal", gap: "normal" },
+            ui.button({
+              name: "reports-allow",
+              title: "Keep Reports On",
+              onActivate: () => void this.#report(undefined),
+            }),
+            ui.button({
+              name: "reports-disable",
+              title: "Turn Off Reports",
+              onActivate: () => void this.#report(false),
+            }),
+          ),
+        ),
+      );
+    }
     return ui.group(
-      {
-        title: "Installation reports",
-        description:
-          "Omnesis counts active installations using the software version, computer type, installation method and an ID that changes monthly. Daily reports never include your library contents or questions.",
-      },
+      { title, description: explanation },
       off &&
         ui.row({
           name: "reports-off",
           title: "Reports are turned off on your library’s computer",
           icon: { symbol: "off" },
         }),
-      asks &&
-        ui.row({
-          title: "Share installation reports",
-          trailing: [
-            ui.button({
-              name: "reports-disable",
-              title: "Turn Off",
-              onActivate: () => void this.#report(false),
-            }),
-            ui.button({
-              name: "reports-allow",
-              title: "Keep On",
-              onActivate: () => void this.#report(undefined),
-            }),
-          ],
-        }),
       !off &&
-        !asks &&
         ui.switchRow({
           name: "reports-toggle",
           title: "Share installation reports",

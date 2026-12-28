@@ -101,7 +101,7 @@ export function historyChoice(
     sources.every(stays)
       ? ui.statusCard({
           name: `${name}-stays`,
-          kind: "info",
+          kind: "off",
           title: "What it collected stays in your library",
           message:
             "Other computers collected it too, or it was kept from before. To delete it, remove the source in Sources.",

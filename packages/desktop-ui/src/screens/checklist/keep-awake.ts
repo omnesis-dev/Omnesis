@@ -8,14 +8,28 @@ import type { App } from "../../app/app.js";
 import type { Platform } from "../../protocol/host.js";
 
 /** The words of each system’s own settings for sleep while plugged in. */
-const settings: { readonly [P in Platform]: { readonly open: string; readonly change: string } } = {
+const settings: {
+  readonly [P in Platform]: {
+    readonly open: string;
+    readonly change: string;
+    readonly guide: { readonly title: string; readonly url: string };
+  };
+} = {
   linux: {
     open: "Open Settings, then Power.",
     change: "Turn off Automatic Suspend while plugged in.",
+    guide: {
+      title: "GNOME’s Guide to Automatic Suspend",
+      url: "https://help.gnome.org/gnome-help/power-autosuspend.html",
+    },
   },
   windows: {
     open: "Open Settings, then System, then Power.",
     change: "Under the sleep timeouts, set sleep while plugged in to Never.",
+    guide: {
+      title: "Microsoft’s Guide to Power Settings",
+      url: "https://support.microsoft.com/windows/power-settings-in-windows-11-0d6a2b6b-2e87-4611-9980-ac9ea2175734",
+    },
   },
 };
 
@@ -35,7 +49,8 @@ export class KeepAwakeScreen extends Screen {
 
   render(): UiNode {
     const app = this.#app;
-    const { words, readiness } = app;
+    const { words, readiness, hello } = app;
+    const { guide } = settings[hello.platform];
     const awake = readiness.sleep === "awake";
     return ui.page(
       {
@@ -43,6 +58,12 @@ export class KeepAwakeScreen extends Screen {
         title: `Keep ${words.thisComputer} awake`,
         subtitle: `Your library is available to your other devices only while ${words.thisComputer} is on. The screen can turn off and stay locked.`,
         width: "reading",
+        actions: ui.button({
+          name: "keep-awake-settings",
+          title: "Open Power Settings",
+          style: awake ? "normal" : "suggested",
+          onActivate: () => app.run(app.call("openSystemSettings", { page: "power" })),
+        }),
       },
       awake &&
         ui.statusCard({
@@ -51,18 +72,15 @@ export class KeepAwakeScreen extends Screen {
           title: `${words.ThisComputer} stays awake while plugged in`,
         }),
       numberedCard(this.#steps(awake), "keep-awake-steps"),
-      ui.stack(
-        { direction: "horizontal" },
-        ui.button({
-          name: "keep-awake-settings",
-          title: "Open Power Settings",
-          style: awake ? "normal" : "suggested",
-          onActivate: () => app.run(app.call("openSystemSettings", { page: "power" })),
-        }),
-      ),
       ui.text({
         tone: "secondary",
         text: "After a restart, your library starts again when you sign in.",
+      }),
+      ui.button({
+        name: "keep-awake-guide",
+        title: guide.title,
+        style: "link",
+        onActivate: () => app.run(app.call("openUrl", { url: guide.url })),
       }),
     );
   }
@@ -77,12 +95,7 @@ export class KeepAwakeScreen extends Screen {
       { text: open, done: awake },
       { text: change, done: awake },
       ...(portable
-        ? [
-            {
-              text: "Keep the lid open.",
-              detail: `Closing it usually puts ${words.thisComputer} to sleep.`,
-            },
-          ]
+        ? [{ text: `Keep the lid open. Closing it usually puts ${words.thisComputer} to sleep.` }]
         : []),
     ];
   }

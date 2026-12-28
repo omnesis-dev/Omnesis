@@ -77,13 +77,13 @@ const MAX_LOGO_BYTES = 256 * 1024;
 const asked = new WeakMap<Library, Set<string>>();
 
 export function kindIcon(app: App, kind: AgentKind): Icon {
-  if (kind === "other") return { symbol: "assistants" };
+  if (kind === "other") return { symbol: "sparkle" };
   const path = logos[kind];
   const template = path.startsWith("/model-logos/");
   const drawn = app.runtime.hasAsset(path);
   if (!drawn) load(app, path);
   return {
-    symbol: "assistants",
+    symbol: "sparkle",
     ...(drawn ? { asset: path } : {}),
     ...(template ? { template } : {}),
   };

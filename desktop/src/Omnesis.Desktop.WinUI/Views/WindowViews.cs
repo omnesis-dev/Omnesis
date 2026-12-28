@@ -51,6 +51,7 @@ internal sealed class WindowView : WinView<WindowProps>
     public override void Update(WindowProps props, PropertyChanges changes)
     {
         if (changes.Has(nameof(WindowProps.Title))) kit.Window.Title = props.Title;
+        kit.KeepsWorking = props.KeepsWorking == true;
         if (!changes.Has(nameof(WindowProps.Layout))) return;
         kit.Layout = props.Layout;
         kit.AfterPatch(Arrange);
@@ -544,7 +545,7 @@ internal sealed class SidebarStatusView : WinView<SidebarStatusProps>
     private readonly SidebarStatusEvents events;
     private readonly Button button = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12, 8, 12, 8) };
     private readonly Border dot = new() { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock title = Look.NewText("BodyTextBlockStyle", TextTone.Secondary, wrap: false);
+    private readonly TextBlock title = Look.NewText("BodyTextBlockStyle", wrap: false);
     private readonly FontIcon arrow = Symbols.NewIcon(SymbolName.ChevronRight, 10);
     private SidebarView? sidebar;
     private string? detail;
@@ -553,6 +554,7 @@ internal sealed class SidebarStatusView : WinView<SidebarStatusProps>
     {
         this.events = events;
         title.VerticalAlignment = VerticalAlignment.Center;
+        title.FontWeight = Microsoft.UI.Text.FontWeights.Medium;
         arrow.Wear(null, ("Foreground", "TextFillColorTertiaryBrush"));
         Grid content = new() { ColumnSpacing = 10 };
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

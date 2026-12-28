@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { setTimeout as delay } from "node:timers/promises";
-import { readScenes, type Scene } from "../../scenes/scene.js";
+import { partOf, readScenes, type Scene } from "../../scenes/scene.js";
 import type { Journey } from "../journey.js";
 
 /** The title of the page in front, unless something lies over it. */
@@ -17,7 +17,7 @@ function chosen(folder: string): Scene[] {
   if (all.length === 0) throw new Error(`No scenes were recorded in ${folder}.`);
   const [, part, parts] = /^(\d+)\/(\d+)$/u.exec(process.env.OMNESIS_SCENES_PART ?? "") ?? [];
   if (!part) return all;
-  return all.filter((_, index) => index % Number(parts) === Number(part) - 1);
+  return all.filter((scene) => partOf(scene, Number(parts)) === Number(part));
 }
 
 export const scenesJourneys: readonly Journey[] = [
