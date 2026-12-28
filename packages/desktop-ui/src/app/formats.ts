@@ -6,8 +6,11 @@ export class Formats {
   readonly #locale: string;
   readonly #timeZone: string;
   readonly #relative: Intl.RelativeTimeFormat;
+  /** What the owner chose for the system's clock, which can differ from what the locale does. */
+  readonly #hours: Intl.DateTimeFormatOptions;
 
-  constructor(locale: string, timeZone: string) {
+  constructor(locale: string, timeZone: string, clock24?: boolean) {
+    this.#hours = clock24 === undefined ? {} : { hourCycle: clock24 ? "h23" : "h12" };
     this.#locale = locale;
     this.#timeZone = timeZone;
     this.#relative = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
@@ -36,6 +39,7 @@ export class Formats {
   date(value: Date | number | string, options?: Intl.DateTimeFormatOptions): string {
     return new Intl.DateTimeFormat(this.#locale, {
       timeZone: this.#timeZone,
+      ...this.#hours,
       ...(options ?? { dateStyle: "medium" }),
     }).format(new Date(value));
   }

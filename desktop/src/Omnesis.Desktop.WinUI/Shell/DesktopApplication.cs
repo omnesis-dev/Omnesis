@@ -223,6 +223,8 @@ internal sealed class DesktopApplication(Notifications notifications, bool start
             AppVersion = Version,
             Locale = locale.Length > 0 ? locale : "en-US",
             TimeZone = TimeZoneInfo.TryConvertWindowsIdToIanaId(zone, out string? known) ? known : zone,
+            // The format the owner chose in the Windows settings, which can differ from the region's own.
+            Clock24 = CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern.Contains('H'),
             Hidden = hidden,
             HasTray = true,
         };

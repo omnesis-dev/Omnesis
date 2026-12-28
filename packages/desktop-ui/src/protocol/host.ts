@@ -194,6 +194,10 @@ export const hello = shape("Hello", {
   appVersion: required(string),
   locale: required(string, "A BCP 47 tag."),
   timeZone: required(string, "An IANA name."),
+  clock24: optional(
+    boolean,
+    "Whether the system's clock counts to 24. The locale decides if absent.",
+  ),
   hidden: optional(boolean, "Started in the background, without a window."),
   hasTray: optional(boolean, "The desktop shows tray icons."),
 });

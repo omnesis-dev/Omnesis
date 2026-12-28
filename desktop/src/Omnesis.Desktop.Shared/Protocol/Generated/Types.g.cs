@@ -31,6 +31,8 @@ public sealed record Hello
     public required string Locale { get; init; }
     /// <summary>An IANA name.</summary>
     public required string TimeZone { get; init; }
+    /// <summary>Whether the system's clock counts to 24. The locale decides if absent.</summary>
+    public bool? Clock24 { get; init; }
     /// <summary>Started in the background, without a window.</summary>
     public bool? Hidden { get; init; }
     /// <summary>The desktop shows tray icons.</summary>

@@ -103,7 +103,7 @@ export class App {
     this.runtime = runtime;
     this.hello = hello;
     this.words = wordsFor(hello.platform);
-    this.formats = new Formats(hello.locale, hello.timeZone);
+    this.formats = new Formats(hello.locale, hello.timeZone, hello.clock24);
     this.session = new Session(lifecycle, {
       openUrl: (url) => this.run(this.call("openUrl", { url })),
       presentWindow: () => this.present(),
