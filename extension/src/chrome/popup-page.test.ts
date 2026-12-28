@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CAPTURE_POLICY_KEY, PAUSE_ONE_DAY_MS, PAUSE_ONE_HOUR_MS } from "../capture/policy.js";
 import { PAIRING_KEY } from "./storage.js";
+import { GATEWAY_ROUTE_KEY } from "./gateway-route.js";
 import { initPopup } from "./popup-page.js";
 import {
   FakePageChrome,
@@ -73,6 +74,26 @@ afterEach(() => {
 });
 
 describe("popup — summary states", () => {
+  it("says when requests go through the Omnesis relay", async () => {
+    const relay = "https://g-example.relay.example.com";
+    const popup = openPopup({
+      ...pairedStorage(),
+      [GATEWAY_ROUTE_KEY]: JSON.stringify({
+        pairing: `${TEST_PAIRING.gatewayUrl}\0${TEST_PAIRING.deviceId}`,
+        addresses: [{ origin: relay, via: "relay" }],
+        hosts: [new URL(relay).hostname],
+        active: relay,
+        misses: 0,
+        retryAt: 0,
+      }),
+    });
+    await vi.waitFor(() =>
+      expect(popup.text("gateway")).toMatch(
+        /^https:\/\/gateway\.example\.com.* · through the Omnesis relay$/,
+      ),
+    );
+  });
+
   it("renders an unpaired browser with every control hidden", async () => {
     const popup = openPopup({});
     await waitForState(popup, "unpaired");

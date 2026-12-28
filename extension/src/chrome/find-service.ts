@@ -104,7 +104,7 @@ interface FindDeps {
   config(): Promise<ExtensionConfig | null>;
   read(): Promise<unknown>;
   write(state: unknown): Promise<void>;
-  fetch: typeof fetch;
+  fetch(input: string, init?: RequestInit): Promise<Response>;
 }
 function eraseRetrievedCache(state: FindState): void {
   state.results = [];

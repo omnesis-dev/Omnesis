@@ -169,6 +169,7 @@ export const zh: ExtensionCatalog = {
   "chrome.popup.hostExcluded": "{host} 已排除。",
   "chrome.popup.excludeHost": "排除 {host}",
   "chrome.popup.excludeFailed": "无法排除 {host}：{error}",
+  "chrome.popup.viaRelay": "通过 Omnesis 中继",
   "chrome.popup.stateUnpaired": "未配对",
   "chrome.popup.statePaused": "已暂停",
   "chrome.popup.stateNotSyncing": "未同步",

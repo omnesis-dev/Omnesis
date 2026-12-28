@@ -2077,6 +2077,8 @@
     <string name="source_detail_remove_footer">Supprime tout ce qu’Omnesis a indexé depuis cette source, sur tous les appareils. Les originaux restent où ils sont.</string>
     <string name="source_detail_about">À propos de cette source</string>
     <string name="source_detail_gone">Cette source n’existe plus</string>
+    <string name="source_detail_removed">La source %1$s a été retirée</string>
+    <string name="source_detail_removed_body">Omnesis supprime en arrière-plan ce qui a été indexé depuis cette source. Les originaux restent où ils sont.</string>
     <string name="source_detail_searchable">%1$d %% prêt pour la recherche</string>
     <string name="source_detail_synced">Synchronisé %1$s</string>
     <string name="source_detail_last_synced">dernière synchronisation %1$s</string>

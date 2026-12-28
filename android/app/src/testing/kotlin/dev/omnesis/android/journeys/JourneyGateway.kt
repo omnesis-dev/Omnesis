@@ -153,6 +153,11 @@ class JourneyGateway private constructor(
         request(Request.Builder().url("$url/documents/search?q=$term").get()).getValue("results").jsonArray
             .firstOrNull { it.jsonObject.string("source_id") == "omnesis-notes" }?.jsonObject?.string("title")
 
+    /** Whether the gateway lists a source, which one being removed no longer is. */
+    fun hasSource(id: String): Boolean =
+        request(Request.Builder().url("$url/admin/sources").get())["items"]?.jsonArray.orEmpty()
+            .any { it.jsonObject["id"]?.jsonPrimitive?.content == id }
+
     data class Pairing(val code: String, val payload: String)
 
     private fun post(path: String, body: JsonObject): JsonObject =

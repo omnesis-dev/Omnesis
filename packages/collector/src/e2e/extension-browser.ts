@@ -36,7 +36,9 @@ export interface ExtensionBrowser {
 }
 
 /** Build the extension with the test manifest and load it into a headless Chromium. */
-export async function launchExtension(): Promise<ExtensionBrowser> {
+export async function launchExtension(
+  options: { args?: string[] } = {},
+): Promise<ExtensionBrowser> {
   const dist = await mkdtemp(join(tmpdir(), "omnesis-extension-e2e-dist-"));
   const profile = await mkdtemp(join(tmpdir(), "omnesis-extension-e2e-profile-"));
   const removeFiles = async () => {
@@ -61,6 +63,7 @@ export async function launchExtension(): Promise<ExtensionBrowser> {
         `--disable-extensions-except=${dist}`,
         `--load-extension=${dist}`,
         "--ignore-certificate-errors",
+        ...(options.args ?? []),
       ],
     });
     return {

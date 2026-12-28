@@ -53,7 +53,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.LoadingView
@@ -73,6 +76,7 @@ import dev.omnesis.android.ui.common.PushHealthBanner
 import dev.omnesis.android.ui.common.StatusLine
 import dev.omnesis.android.ui.common.inlineRefreshErrorText
 import dev.omnesis.android.ui.common.isReloading
+import kotlinx.coroutines.delay
 import dev.omnesis.android.ui.sources.add.AttentionNames
 import dev.omnesis.android.ui.sources.add.SignInAgainViewModel
 import dev.omnesis.android.ui.sources.add.SourceAttentionHost
@@ -97,6 +101,17 @@ fun SourcesScreen(
         }
     }
     val state by vm.state.collectAsStateWithLifecycle()
+    val removing = (state as? Loadable.Content)?.value?.removals?.isNotEmpty() == true
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(removing, lifecycleOwner) {
+        if (!removing) return@LaunchedEffect
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(REMOVAL_POLL_MS)
+                vm.followRemovals()
+            }
+        }
+    }
     val pushHealth by vm.pushHealth.collectAsStateWithLifecycle()
     SourcesContent(
         state = state,
@@ -243,6 +258,9 @@ private fun RowHairline() = HorizontalDivider(
 )
 
 private val ROW_ICON = 32.dp
+
+/** How often the list asks whether a removed source's data is gone. */
+private const val REMOVAL_POLL_MS = 5_000L
 
 /** One source in the list: its icon, its name, and under them whatever [content] says about it. */
 @Composable

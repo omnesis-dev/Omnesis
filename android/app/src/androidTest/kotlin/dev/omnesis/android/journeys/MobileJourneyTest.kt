@@ -6,11 +6,13 @@ package dev.omnesis.android.journeys
 import android.content.Intent
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -310,6 +312,35 @@ class MobileJourneyTest : JourneyTest() {
         waitFor(hasText("Language") and hasText("Auto"), "Settings did not return to the phone's language")
     }
 
+    /**
+     * Menu → Sources → a source another device hosts → Remove whole source → the page confirms it →
+     * back, and the list no longer has it, first as a source and then as one being removed.
+     */
+    @Test
+    fun removingASourceConfirmsItAndTakesItOffTheList() {
+        assertTrue("the gateway has no $REMOVED_SOURCE to remove", gateway.hasSource(REMOVED_SOURCE))
+        launchPaired()
+        tap("menu.toggle")
+        tap("menu.sources")
+        val account = hasText(REMOVED_ACCOUNT, substring = true)
+        waitFor(hasScrollToNodeAction(), "the list of sources never appeared")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(account)
+        compose.onAllNodes(account).onFirst().performClick()
+        scrollToAndTap("Remove whole source")
+        waitFor(hasText("Remove whole source?"), "removing a source did not ask first")
+        // The page's own row, under the sheet, has the same words.
+        compose.onAllNodes(hasText("Remove whole source") and hasClickAction()).onLast().performClick()
+        waitFor(hasText("was removed", substring = true), "nothing confirmed that the source was removed")
+        assertFalse("the gateway still lists $REMOVED_SOURCE", gateway.hasSource(REMOVED_SOURCE))
+        compose.onNodeWithText("Back to sources").performClick()
+        waitFor(hasScrollToNodeAction(), "the list of sources did not come back")
+        val list = compose.onNode(hasScrollToNodeAction())
+        assertTrue("the removed source is still listed", runCatching { list.performScrollToNode(account) }.isFailure)
+        compose.waitUntil(REMOVAL_TIMEOUT_MS) {
+            runCatching { list.performScrollToNode(hasText("Removing")) }.isFailure
+        }
+    }
+
     // --- steps ---
 
     private fun scrollToAndTap(text: String) {
@@ -337,6 +368,9 @@ class MobileJourneyTest : JourneyTest() {
         const val DOCUMENT_LINE = "Draft the migration plan by Friday"
         const val AGENT_QUESTION = "Where was I on September 2?"
         const val AGENT_ANSWER = "Studio Northstar"
+        const val REMOVED_ACCOUNT = "7000000"
+        const val REMOVED_SOURCE = "strava-activities:$REMOVED_ACCOUNT"
+        const val REMOVAL_TIMEOUT_MS = 90_000L
         const val OFFLINE_SOAK_MS = 40_000L
 
         // Well under the 30s backoff the soak earned, on top of the radios coming back.

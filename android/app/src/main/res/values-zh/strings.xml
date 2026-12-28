@@ -2045,6 +2045,8 @@
     <string name="source_detail_remove_footer">删除 Omnesis 从此数据源索引的所有内容，涵盖所有设备。原始数据保持不变。</string>
     <string name="source_detail_about">关于此数据源</string>
     <string name="source_detail_gone">此数据源已不存在</string>
+    <string name="source_detail_removed">已移除 %1$s</string>
+    <string name="source_detail_removed_body">Omnesis 正在后台删除从此数据源索引的内容。原始数据保持不变。</string>
     <string name="source_detail_searchable">%1$d%% 可搜索</string>
     <string name="source_detail_synced">%1$s同步</string>
     <string name="source_detail_last_synced">上次同步 %1$s</string>

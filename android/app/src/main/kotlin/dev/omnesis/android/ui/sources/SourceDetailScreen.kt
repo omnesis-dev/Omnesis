@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
@@ -203,7 +204,7 @@ fun SourceDetailContent(
         when (state) {
             Loadable.Loading -> LoadingView(modifier, style = LoadingStyle.Detail)
             is Loadable.Error -> if (state.throwable is SourceNoLongerAvailable) {
-                SourceGone(onBack, modifier)
+                SourceGone(state.throwable.removedLabel, onBack, modifier)
             } else {
                 GatewayErrorView(
                     context = "load this source",
@@ -281,18 +282,30 @@ internal fun SourcePageColumn(modifier: Modifier, content: @Composable ColumnSco
     content = content,
 )
 
+/** Stands in for a source that is gone: confirms its removal when [removedLabel] names what was removed here. */
 @Composable
-private fun SourceGone(onBack: () -> Unit, modifier: Modifier) = Column(
+private fun SourceGone(removedLabel: String?, onBack: () -> Unit, modifier: Modifier) = Column(
     modifier.fillMaxSize().padding(OmSpacing.lg),
     verticalArrangement = Arrangement.spacedBy(OmSpacing.md, Alignment.CenterVertically),
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
+    if (removedLabel != null) {
+        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = OmTheme.colors.success, modifier = Modifier.size(48.dp))
+    }
     Text(
-        stringResource(R.string.source_detail_gone),
+        removedLabel?.let { stringResource(R.string.source_detail_removed, it) } ?: stringResource(R.string.source_detail_gone),
         color = OmTheme.colors.textPrimary,
         style = MaterialTheme.typography.titleMedium,
         textAlign = TextAlign.Center,
     )
+    if (removedLabel != null) {
+        Text(
+            stringResource(R.string.source_detail_removed_body),
+            color = OmTheme.colors.textSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+    }
     TextButton(onClick = onBack) { Text(stringResource(R.string.source_detail_back_to_sources), color = OmTheme.colors.accent) }
 }
 

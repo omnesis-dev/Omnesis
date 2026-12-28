@@ -17,6 +17,11 @@ import SwiftUI
 ///   - Pull-to-refresh re-fetches everything.
 @available(iOS 17.0, *)
 struct SourcesView: View {
+    /// A row opens its page by value: the stack then keeps the page when removing the source takes its row away.
+    private struct SourcePage: Hashable {
+        let sourceId: String
+    }
+
     @Environment(AppStore.self) private var store
     @Binding var menuOpen: Bool
     @State private var isAdding = false
@@ -45,6 +50,7 @@ struct SourcesView: View {
                             .accessibilityIdentifier("sources.add")
                     }
                 }
+                .navigationDestination(for: SourcePage.self) { SourceDetailView(sourceId: $0.sourceId) }
                 .navigationDestination(isPresented: $isAdding) {
                     AddSourceCatalogueView { isAdding = false }
                 }
@@ -58,8 +64,20 @@ struct SourcesView: View {
                     guard !Task.isCancelled else { return }
                     await store.refreshGatewayStats()
                 }
+                .task(id: store.pendingSourceRemovals.isEmpty) { await followRemovals() }
         }
         .omnesisColorScheme()
+    }
+
+    /// Reads the sources again until a removed one's data is gone, which the gateway announces to nobody.
+    private func followRemovals() async {
+        guard !store.pendingSourceRemovals.isEmpty else { return }
+        while !store.pendingSourceRemovals.isEmpty {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            await store.refreshSources()
+        }
+        await store.refreshGatewayStats()
     }
 
     @ViewBuilder
@@ -191,9 +209,7 @@ struct SourcesView: View {
         }
         return VStack(spacing: 0) {
             ForEach(sorted) { source in
-                NavigationLink {
-                    SourceDetailView(sourceId: source.id)
-                } label: {
+                NavigationLink(value: SourcePage(sourceId: source.id)) {
                     SourceRowView(source: source, store: store)
                 }
                 .buttonStyle(.plain)

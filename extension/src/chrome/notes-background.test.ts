@@ -91,7 +91,7 @@ describe("notes worker adapter", () => {
         ),
       );
     });
-    const background = installNotesBackground();
+    const background = installNotesBackground((input, init) => fetch(input, init));
     command?.("tell-omnesis", {
       id: 1,
       url: "https://example.org/article",
