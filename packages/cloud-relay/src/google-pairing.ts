@@ -631,9 +631,9 @@ export class GooglePairingRequests {
             : {}),
         });
       const result = await create(row.kind, row.name, row.devicePublicKey);
-      const companion =
-        row.companion &&
-        (await create("collector", row.companion.name, row.companion.devicePublicKey));
+      const companion = row.companion
+        ? await create("collector", row.companion.name, row.companion.devicePublicKey)
+        : undefined;
       if (row.expiresAt <= Date.now() || this.requests.get(row.requestId) !== row)
         throw new RelayError(404, "Pairing request expired");
       row.pairingCode = result.pairingCode;
