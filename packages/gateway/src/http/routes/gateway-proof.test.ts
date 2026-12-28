@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, onTestFinished, test } from "vitest";
 import { SCOPE_READ, SourceType, writeScope, type DeviceId, type Scope } from "@omnesis/types";
+import { GATEWAY_PROOF_PATH } from "@omnesis/provider-web/gateway-proof";
 import { createDevice, revokeDevice } from "../../data/repositories/DeviceRepository.js";
 import { createToken } from "../../data/repositories/TokenRepository.js";
 import { createServer } from "../../server.js";
@@ -38,7 +39,7 @@ function pair(
 }
 
 const ask = (body: unknown) =>
-  app.request("/devices/gateway-proof", {
+  app.request(GATEWAY_PROOF_PATH, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),

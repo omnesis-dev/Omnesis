@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { bodyLimit } from "hono/body-limit";
-import { GATEWAY_PROOF_PATH } from "@omnesis/provider-web/gateway-proof";
 import { DeviceId } from "@omnesis/types";
 import { gatewayProofRateLimiter } from "../../rate-limit.js";
 import { gatewayProofBody } from "../schemas/index.js";
@@ -23,7 +22,7 @@ export function mountGatewayProofRoute(
 ): void {
   const limiter = gatewayProofRateLimiter();
   app.post(
-    GATEWAY_PROOF_PATH,
+    "/devices/gateway-proof",
     scope.public(),
     bodyLimit({ maxSize: 1_024 }),
     validateJson(gatewayProofBody),
