@@ -12,6 +12,7 @@ const projectionSchema = z.object({
   bodyHash: z.string().regex(/^[a-f0-9]{64}$/),
   policy: z.literal(CONVERSATION_AUTHORITY_POLICY),
   lastRetrieval: z.enum(["empty", "mixed", "found", "proof_gap"]).optional(),
+  ownerTurnAt: z.number().int().nonnegative().optional(),
   utterances: z
     .array(
       z.object({
@@ -29,7 +30,9 @@ export function conversationEvidenceProjection(
 ): ConversationEvidenceProjection {
   return {
     policy: CONVERSATION_AUTHORITY_POLICY,
-    ...(rendered.lastRetrieval ? { lastRetrieval: rendered.lastRetrieval } : {}),
+    ...(rendered.lastRetrieval && rendered.ownerTurnAt !== undefined
+      ? { lastRetrieval: rendered.lastRetrieval, ownerTurnAt: rendered.ownerTurnAt }
+      : {}),
     bodyHash: createHash("sha256").update(rendered.body).digest("hex"),
     // Exceeding the bound loses authority, never exposes an unqualified body.
     utterances: rendered.utterances.length <= 2048 ? rendered.utterances : [],

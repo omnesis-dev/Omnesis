@@ -132,9 +132,15 @@ it("matches the real isolated points prompt and schema byte-for-byte without pub
   const text = JSON.stringify({ split: "stream-transfer-dev", packets: [c.packet] });
   writeFileSync(file, text);
   // A separate private fixture exists only to exercise the ordinary dry CLI.
-  recordReadings(root, createHash("sha256").update(text).digest("hex"), "answer", [c.reading]);
+  recordReadings(
+    root,
+    createHash("sha256").update(text).digest("hex"),
+    "answer",
+    [c.packet],
+    [c.reading],
+  );
   const regular = join(root, "regular");
-  const meta = dryCli(
+  const { reader, ...meta } = dryCli(
     "cold-model",
     "points",
     regular,
@@ -142,6 +148,7 @@ it("matches the real isolated points prompt and schema byte-for-byte without pub
     join(root, "answer.json"),
     c.reading.id,
   );
+  expect(reader).toMatchObject({ stage: "answer" });
   expect(meta).toEqual(c.attempt);
   expect(json(join(regular, "response-schema.json"))).toEqual(c.schema);
   expect(json(join(controlsDir, c.key, "dry.json"))).toEqual(meta);

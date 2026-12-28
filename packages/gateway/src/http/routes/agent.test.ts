@@ -1428,6 +1428,7 @@ describe("GET /agent/conversations", () => {
       await store.save({
         id: "stored-conversation",
         callerId: "token:tokenA",
+        lastOwnerTurn: { at: Date.parse("2026-01-01T00:01:00Z"), digest: "a".repeat(64) },
         model: "fictional-model",
         backend: "http",
         createdAt: "2026-01-01T00:00:00.000Z",
@@ -1454,7 +1455,9 @@ describe("GET /agent/conversations", () => {
 
       const detail = await disabledApp.request("/agent/conversations/stored-conversation");
       expect(detail.status).toBe(200);
-      await expect(detail.json()).resolves.toMatchObject({
+      const transcript = await detail.json();
+      expect(transcript).not.toHaveProperty("lastOwnerTurn");
+      expect(transcript).toMatchObject({
         id: "stored-conversation",
         messages: [{ role: "user" }, { role: "assistant" }],
       });

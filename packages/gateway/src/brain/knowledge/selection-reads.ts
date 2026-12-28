@@ -55,12 +55,12 @@ export const KNOWLEDGE_ENGINE_READS = {
   knowledgePrepareCues: prepareKnowledgeCues,
   knowledgeSupersededRoutes: selectSupersededRoutes,
   knowledgeRoutePage: readRoutePage,
-  // A reply promoted between two snapshots must not validate a negative
-  // decision from the old graph against a ticket from the new graph.
+  // Graph promotions and message profile changes are independent of source
+  // revisions. Match and capture both kinds of parent in one snapshot.
   knowledgeMatchChanges: (db: Database.Database, input: RoutingInput) =>
     db.transaction(() => ({
       matches: matchWorldChanges(db, input),
-      replyTicket: replyTicket(db, input.id),
+      replyTicket: replyTicket(db, input.id, input.excluded),
     }))(),
   /** Open batches whose run is over; see `listRecoverableKnowledgeBatches`. */
   knowledgeRecoverableBatches: listRecoverableKnowledgeBatches,

@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { describe, test, expect } from "vitest";
+import { ownerTurnReceipt } from "../../agent/conversation-owner-turn.js";
+import { parseConversationRecord } from "../../agent/conversation-store.js";
 
 import { conversationEvidenceStart, renderConversation, stripDialogueMarkup } from "./render.js";
 import type { ToolResult } from "@omnesis/core";
@@ -428,6 +430,18 @@ describe("stripDialogueMarkup", () => {
 });
 
 describe("owner retrieval outcomes", () => {
+  function completed(record: ConversationRecord) {
+    return {
+      ...record,
+      lastOwnerTurn: ownerTurnReceipt(
+        record.id,
+        record.createdAt,
+        record.messages,
+        Date.parse(record.updatedAt),
+      ),
+    };
+  }
+  const renderOwner = (record: ConversationRecord) => renderConversation(completed(record));
   const document = {
     kind: "document",
     ref: { documentId: "record", sourceId: "fixture", sourceType: "fixture" },
@@ -475,31 +489,84 @@ describe("owner retrieval outcomes", () => {
   };
   const unreadable: ToolResult = { kind: "document.batch", items: [rejected("not_found")] };
 
+  test("binds retrieval feedback to the exact owner history and completion time", () => {
+    const legacy = recall();
+    const record = completed(legacy);
+    const at = Date.parse(record.updatedAt);
+    const resumed = {
+      ...record,
+      pinned: true,
+      callerId: "device:other",
+      updatedAt: new Date(at + 60000).toISOString(),
+    };
+    expect(renderConversation(resumed)).toMatchObject({ lastRetrieval: "empty", ownerTurnAt: at });
+    expect(
+      parseConversationRecord("other-slot", JSON.stringify(record))?.lastOwnerTurn,
+    ).toBeUndefined();
+    const cleared = structuredClone(record);
+    cleared.messages[0] = { role: "user", parts: [{ kind: "text", text: "Where are the files?" }] };
+    const edited = structuredClone(record);
+    edited.messages[2] = recall(read).messages[2]!;
+    for (const changed of [
+      legacy,
+      { ...record, id: "fork" },
+      cleared,
+      edited,
+      { ...record, createdAt: record.updatedAt },
+      { ...record, lastOwnerTurn: { ...record.lastOwnerTurn!, at: at - 1 } },
+      { ...record, lastOwnerTurn: { ...record.lastOwnerTurn!, digest: "" } },
+    ]) {
+      expect(renderConversation(changed)).not.toHaveProperty("lastRetrieval");
+      expect(renderConversation(changed)).not.toHaveProperty("ownerTurnAt");
+    }
+  });
+
+  test("a blank final request cannot adopt an earlier caller's miss", () => {
+    const record = recall();
+    record.messages.push(
+      { role: "user", parts: [{ kind: "text", text: "  " }] },
+      { role: "assistant", parts: [{ kind: "text", text: "Please try again." }] },
+    );
+    expect(completed(record).lastOwnerTurn).toBeUndefined();
+  });
+
+  test("skips oversized histories without issuing a receipt over a prefix", () => {
+    const record = recall();
+    const large = structuredClone(record);
+    large.messages[0] = {
+      role: "user",
+      parts: [{ kind: "text", text: "q".repeat(2 * 1024 * 1024) }],
+    };
+    expect(completed(large).lastOwnerTurn).toBeUndefined();
+    const many = { ...record, messages: Array.from({ length: 257 }, () => record.messages).flat() };
+    expect(completed(many).lastOwnerTurn).toBeUndefined();
+  });
+
   test("pairs a survey with its search hits and follows a refused read through recovery", () => {
     const survey = (result: ToolResult) => recall(result, "knowledge_recall", true);
     const search = { kind: "search.results", query: "Private query", durationMs: 1 } as const;
-    expect(renderConversation(survey({ ...search, results: [] })).lastRetrieval).toBe("empty");
-    expect(renderConversation(survey(read)).lastRetrieval).toBeUndefined();
+    expect(renderOwner(survey({ ...search, results: [] })).lastRetrieval).toBe("empty");
+    expect(renderOwner(survey(read)).lastRetrieval).toBeUndefined();
     const record = survey({ ...search, results: [document.ref] });
-    expect(renderConversation(record).lastRetrieval).toBe("found");
+    expect(renderOwner(record).lastRetrieval).toBe("found");
     follow(record, "fetch_many", fetch, unreadable);
-    const refused = renderConversation(record);
+    const refused = renderOwner(record);
     expect(refused.lastRetrieval).toBe("proof_gap");
     expect(JSON.stringify(refused)).not.toContain("Private");
     follow(record, "fetch_many", fetch, read);
-    expect(renderConversation(record).lastRetrieval).toBe("found");
+    expect(renderOwner(record).lastRetrieval).toBe("found");
   });
 
   test("distinguishes a refused proof of a real hit from an ordinary answer and a later accepted citation", () => {
     const record = recall(read);
-    expect(renderConversation(record).lastRetrieval).toBe("found");
+    expect(renderOwner(record).lastRetrieval).toBe("found");
     follow(record, "annotate_many", annotate, badQuote);
-    const refused = renderConversation(record);
+    const refused = renderOwner(record);
     expect(refused.lastRetrieval).toBe("proof_gap");
     expect(refused.citations).toEqual([]);
     expect(JSON.stringify(refused)).not.toContain("Private");
     follow(record, "annotate_many", annotate, { kind: "annotate.batch", items: [citation] });
-    expect(renderConversation(record)).toMatchObject({
+    expect(renderOwner(record)).toMatchObject({
       lastRetrieval: "found",
       citations: [{ kind: "document", documentId: "record" }],
     });
@@ -508,45 +575,45 @@ describe("owner retrieval outcomes", () => {
   test("only flags hits that could not be opened, and clears the hint on a later useful read", () => {
     const record = recall(positiveSearch, "search_many");
     follow(record, "fetch_many", fetch, unreadable);
-    expect(renderConversation(record).lastRetrieval).toBe("proof_gap");
+    expect(renderOwner(record).lastRetrieval).toBe("proof_gap");
     follow(record, "fetch_many", fetch, read);
-    expect(renderConversation(record).lastRetrieval).toBe("found");
+    expect(renderOwner(record).lastRetrieval).toBe("found");
     follow(record, "annotate_many", annotate, {
       kind: "annotate.batch",
       items: [rejected("document_not_found")],
     });
-    expect(renderConversation(record).lastRetrieval).toBe("proof_gap");
+    expect(renderOwner(record).lastRetrieval).toBe("proof_gap");
     follow(record, "search_many", {}, positiveSearch);
-    expect(renderConversation(record).lastRetrieval).toBe("found");
+    expect(renderOwner(record).lastRetrieval).toBe("found");
   });
 
   test("does not carry a refusal over to an incomplete, seeded or unrelated later turn", () => {
     const record = recall(read);
     follow(record, "annotate_many", annotate, badQuote);
-    expect(renderConversation(record).lastRetrieval).toBe("proof_gap");
+    expect(renderOwner(record).lastRetrieval).toBe("proof_gap");
     expect(
-      renderConversation({ ...record, messages: record.messages.slice(0, -1) }).lastRetrieval,
+      renderOwner({ ...record, messages: record.messages.slice(0, -1) }).lastRetrieval,
     ).toBeUndefined();
     expect(
-      renderConversation({ ...record, origin: { kind: "daily_brief", runId: "run", briefs: [] } })
+      renderOwner({ ...record, origin: { kind: "daily_brief", runId: "run", briefs: [] } })
         .lastRetrieval,
     ).toBeUndefined();
     record.messages.push(
       { role: "user", parts: [{ kind: "text", text: "citation_read_required" }] },
       { role: "assistant", parts: [{ kind: "text", text: "No document could be found." }] },
     );
-    expect(renderConversation(record).lastRetrieval).toBeUndefined();
+    expect(renderOwner(record).lastRetrieval).toBeUndefined();
     follow(record, "annotate_many", annotate, badQuote);
-    expect(renderConversation(record).lastRetrieval).toBeUndefined();
+    expect(renderOwner(record).lastRetrieval).toBeUndefined();
   });
 
   test("declines an oversized transcript instead of truncating a recovery", () => {
     const record = recall(read);
     for (let i = 0; i < 126; i++) follow(record, "fetch_many", fetch, read);
     follow(record, "annotate_many", annotate, badQuote);
-    expect(renderConversation(record).lastRetrieval).toBe("proof_gap");
+    expect(renderOwner(record).lastRetrieval).toBe("proof_gap");
     follow(record, "annotate_many", annotate, { kind: "annotate.batch", items: [citation] });
-    expect(renderConversation(record).lastRetrieval).toBeUndefined();
+    expect(renderOwner(record).lastRetrieval).toBeUndefined();
   });
 
   test("partial success in a batch or parallel retry suppresses a proof-gap hint", () => {
@@ -560,7 +627,7 @@ describe("owner retrieval outcomes", () => {
         items: [rejected("citation_read_required"), citation],
       },
     );
-    expect(renderConversation(record).lastRetrieval).toBe("found");
+    expect(renderOwner(record).lastRetrieval).toBe("found");
     const batch = recall(positiveSearch, "search_many");
     follow(
       batch,
@@ -571,7 +638,7 @@ describe("owner retrieval outcomes", () => {
         items: [document, rejected("not_found")],
       },
     );
-    expect(renderConversation(batch).lastRetrieval).toBe("found");
+    expect(renderOwner(batch).lastRetrieval).toBe("found");
     for (const reverse of [true, false]) {
       const parallel = recall(read);
       parallel.messages.splice(
@@ -593,7 +660,7 @@ describe("owner retrieval outcomes", () => {
           })),
         },
       );
-      expect(renderConversation(parallel).lastRetrieval).toBe("found");
+      expect(renderOwner(parallel).lastRetrieval).toBe("found");
     }
   });
 
@@ -621,7 +688,7 @@ describe("owner retrieval outcomes", () => {
     ] as const) {
       const record = recall(read);
       follow(record, tool, args, result as ToolResult);
-      expect(renderConversation(record).lastRetrieval).toBeUndefined();
+      expect(renderOwner(record).lastRetrieval).toBeUndefined();
     }
     const parallel = recall(read);
     parallel.messages[1] = {
@@ -638,16 +705,16 @@ describe("owner retrieval outcomes", () => {
         { kind: "tool_result", toolCallId: "f", result: unreadable },
       ],
     };
-    expect(renderConversation(parallel).lastRetrieval).toBeUndefined();
+    expect(renderOwner(parallel).lastRetrieval).toBeUndefined();
   });
 
   test("matches owner recall by call id, including parallel reads, without copying text", () => {
     const read = recall({ kind: "document.batch", items: [document] });
-    const rendered = renderConversation(read);
+    const rendered = renderOwner(read);
     expect(rendered.lastRetrieval).toBe("found");
     expect(JSON.stringify(rendered)).not.toContain("Private");
-    expect(renderConversation(recall()).lastRetrieval).toBe("empty");
-    expect(renderConversation(recall(empty, "fetch_many")).lastRetrieval).toBeUndefined();
+    expect(renderOwner(recall()).lastRetrieval).toBe("empty");
+    expect(renderOwner(recall(empty, "fetch_many")).lastRetrieval).toBeUndefined();
     read.messages[1] = {
       role: "assistant",
       parts: [
@@ -666,7 +733,7 @@ describe("owner retrieval outcomes", () => {
         { kind: "tool_result", toolCallId: "r", result: empty },
       ],
     };
-    expect(renderConversation(read).lastRetrieval).toBe("empty");
+    expect(renderOwner(read).lastRetrieval).toBe("empty");
   });
 
   test("ignores incomplete, malformed, orphaned and duplicate recall batches", () => {
@@ -678,7 +745,7 @@ describe("owner retrieval outcomes", () => {
       { kind: "search.results", results: [] },
       failed,
     ])
-      expect(renderConversation(recall(result as ToolResult)).lastRetrieval).toBeUndefined();
+      expect(renderOwner(recall(result as ToolResult)).lastRetrieval).toBeUndefined();
     const [question, call, result, answer] = recall().messages;
     for (const messages of [
       [question!, call!, answer!],
@@ -688,7 +755,7 @@ describe("owner retrieval outcomes", () => {
       [question!, call!, result!, answer!, question!, result!, answer!],
       [question!, call!, result!, answer!, question!, answer!],
     ])
-      expect(renderConversation(makeRecord({ messages })).lastRetrieval).toBeUndefined();
+      expect(renderOwner(makeRecord({ messages })).lastRetrieval).toBeUndefined();
   });
 
   test("does not treat seeded, unsupported or interrupted conversations as owner misses", () => {
@@ -728,12 +795,12 @@ describe("owner retrieval outcomes", () => {
       },
     ];
     for (const extra of overrides)
-      expect(renderConversation({ ...record, ...extra }).lastRetrieval).toBeUndefined();
+      expect(renderOwner({ ...record, ...extra }).lastRetrieval).toBeUndefined();
     record.messages[3] = {
       role: "assistant",
       parts: [{ kind: "text", text: "Checking.\n\nModel request failed: interrupted" }],
     };
-    expect(renderConversation(record).lastRetrieval).toBeUndefined();
+    expect(renderOwner(record).lastRetrieval).toBeUndefined();
   });
 
   test.each([
@@ -769,12 +836,10 @@ describe("owner retrieval outcomes", () => {
           { role: "assistant", parts: [{ kind: "text", text: "Checking the charts." }] },
         ],
       });
-      expect(renderConversation(record).lastRetrieval).toBe(outcome);
+      expect(renderOwner(record).lastRetrieval).toBe(outcome);
+      expect(renderOwner({ ...record, originUnrecognized: true }).lastRetrieval).toBeUndefined();
       expect(
-        renderConversation({ ...record, originUnrecognized: true }).lastRetrieval,
-      ).toBeUndefined();
-      expect(
-        renderConversation({ ...record, messages: record.messages.slice(0, -1) }).lastRetrieval,
+        renderOwner({ ...record, messages: record.messages.slice(0, -1) }).lastRetrieval,
       ).toBeUndefined();
     },
   );

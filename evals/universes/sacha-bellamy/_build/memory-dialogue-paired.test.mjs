@@ -3,9 +3,11 @@
 
 import { chmodSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
-import { pairedDialogue } from "../../../brain-life/dialogue-paired.mts";
+import { pairedDialogue, verifiedDialogue } from "../../../brain-life/dialogue-paired.mts";
+import { originalEvidence } from "../../../brain-life/dialogue-evidence.mts";
+import { prepareRegrade } from "../../../brain-life/dialogue-grade.mts";
 import { assignment, dryGrade, gradeOnce } from "../../../brain-life/dialogue-judge.mts";
 import { digest, journal, readPrivate, write } from "../../../brain-life/dialogue-run.mts";
 import { score } from "../../../brain-life/dialogue-trace.mts";
@@ -19,7 +21,14 @@ function fixture(size = 1, absent = []) {
     question: "Private question " + i,
     gold: absent.includes(i + 1) ? [] : [{ id: "private-source", anchor: "Private anchor" }],
   }));
-  const rows = [{ id: "private-source", content: "Private anchor and another passage" }];
+  const rows = [
+    {
+      id: "private-source",
+      content: "Private anchor and another passage",
+      title: "Receipt from a workshop",
+      updated: "2026-04-12T09:00:00Z",
+    },
+  ];
   const references = new Map(probes.map(({ id }) => [id, "Private reference " + id]));
   const data = { probes, rows, references };
   function open(name, format = 5, mode = "live") {
@@ -43,6 +52,62 @@ function fixture(size = 1, absent = []) {
   const compare = (a, b) => pairedDialogue([a.root, b.root], data);
   return { open, compare };
 }
+
+it.each([2, 3, 5])(
+  "regrades a completed v%s chat separately with no legacy judgment or invented source date",
+  async (format) => {
+    const { open, compare } = fixture();
+    const prior = open("prior", format);
+    const other = open("independent", format);
+    await capture(prior);
+    await capture(other);
+    const original = compare(prior, other);
+    expect(original.before.judge.version).toBe("quotes-v1");
+    const { data } = prior;
+    const root = join(dirname(prior.root), "fresh");
+    expect(prepareRegrade(prior.root, root, data)).toEqual({ split: "dev", chats: 1, failures: 0 });
+    const clone = journal(root, "existing", data.rows, data.probes);
+    expect(clone.identity).toBe(prior.log.identity);
+    expect(clone.captured("q001")).toEqual(prior.log.captured("q001"));
+    expect(readdirSync(root).every((name) => !name.includes("grade"))).toBe(true);
+    const evidence = originalEvidence(clone, data);
+    const item = assignment(clone, data.probes[0], data.references.get("q001"), evidence);
+    expect(item.key.judge).toBe("originals-v2");
+    expect(JSON.parse(item.input).citations).toEqual([
+      { source: "S1", quote: "Private anchor", title: "Receipt from a workshop" },
+    ]);
+    expect(item.input).not.toMatch(/another passage|2026-04-12|private-source/);
+    dryGrade(clone, item);
+    expect(verifiedDialogue(root, clone, data).summary.judge.version).toBe("originals-v2");
+    expect(() => compare(other, { root })).toThrow(/judge versions/);
+    expect(() => prepareRegrade(prior.root, root, data)).toThrow();
+    expect(() => prepareRegrade(root, root + "-next", data)).toThrow(/old judge/);
+    expect(compare(prior, other)).toEqual(original);
+  },
+);
+
+it("declines incomplete copies, different populations and citations outside the original receipt", async () => {
+  const { open } = fixture(2);
+  const { root, log, data } = open("pending");
+  await capture({ log, data });
+  expect(() => prepareRegrade(root, root + "-copy", data)).toThrow(/completed/);
+  expect(() =>
+    originalEvidence(log, {
+      ...data,
+      rows: [{ ...data.rows[0], title: "Later edition" }],
+    }),
+  ).toThrow(/population/);
+  const quote = originalEvidence(log, data)("q001", {
+    steps: [{ reads: [{ id: "private-source", body: "Private anchor" }] }],
+  });
+  expect(() => quote("private-source", "another passage")).toThrow(/original/);
+  expect(() => quote("unread", "Private anchor")).toThrow(/original/);
+  expect(() => quote("private-source", " ")).toThrow(/original/);
+  const changed = originalEvidence(log, data)("q001", {
+    steps: [{ reads: [{ id: "private-source", body: "Claimed text" }] }],
+  });
+  expect(() => changed("private-source", "Claimed")).toThrow(/original/);
+});
 
 const usage = { inputTokens: 10, cachedTokens: 4, outputTokens: 1 };
 async function capture({ log, data }, n = 1, options = {}) {

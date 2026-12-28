@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
 import { runWriter } from "../../../brain-life/wiki-checkpoint.mts";
-import { runProof } from "../../../brain-life/wiki-proof.mts";
+import { runProof, compareAdditions } from "../../../brain-life/wiki-proof.mts";
 
 function turn(dir, answer) {
   const text = JSON.stringify(answer);
@@ -202,4 +202,88 @@ it("keeps published legacy judgments readable and rejects a removed completion o
   expect(run(check, "rescore")).toMatchObject({ checked: 1, supported: 1 });
   rmSync(join(dir, "result.json"));
   expect(() => run(check, "rescore")).toThrow();
+});
+
+it("holds support fixed on unchanged claims, still checks new claims and refuses altered evidence", () => {
+  const { root, reviews, review, run, capture } = setup();
+  run(review(1, "grade"));
+  const original = review(1, "grade")[3],
+    expanded = join(root, "expanded"),
+    second = join(root, "second-pass");
+  for (const mode of ["dry", "live"]) {
+    runWriter([mode, expanded, "1", "full"], (dir, prompt) => {
+      const { arrivals } = JSON.parse(prompt.split("\n").at(-1));
+      turn(dir, {
+        remove: [],
+        write: ["A blue swatch.", "A white swatch."].map((text) => ({
+          text,
+          page: "Fabric",
+          sources: [arrivals[0]],
+        })),
+      });
+    });
+  }
+  for (const kind of ["check", "grade"])
+    for (const mode of ["dry", "live"])
+      runProof(
+        "review",
+        [mode, second, "1", kind, expanded],
+        kind === "grade" ? capture : (dir) => turn(dir, { c1: "overstated", c2: "supported" }),
+      );
+  const compare = () => compareAdditions(original, reviews, expanded, second, 1);
+  expect(compare()).toMatchObject({
+    common: 1,
+    changed: 1,
+    gained: 0,
+    lost: 1,
+    additions: 1,
+    supported: 1,
+    steps: [
+      {
+        original: { checked: 1 },
+        expanded: { checked: 0 },
+        frozen: { checked: 1 },
+        noNewSupport: { checked: 1 },
+      },
+    ],
+  });
+  expect(() => compareAdditions(expanded, second, original, reviews, 1)).toThrow(/additive/);
+  expect(() => compareAdditions(original, reviews, original, reviews, 1)).toThrow(/separate/);
+  writeFileSync(join(second, "1/check/answer.json"), "{}");
+  expect(compare).toThrow(/Mismatched/);
+});
+
+it("refuses to count one surviving review for two identically worded baseline revisions", () => {
+  const { root, reviews, review, run, writer, capture } = setup();
+  const original = review(1, "grade")[3];
+  const expanded = join(root, "expanded");
+  const second = join(root, "second-pass");
+  let source;
+  for (const mode of ["dry", "live"]) {
+    runWriter([mode, expanded, "1", "full"], (dir, prompt) => {
+      source = JSON.parse(prompt.split("\n").at(-1)).arrivals[0];
+      turn(dir, {
+        remove: [],
+        write: [{ page: "Fabric", text: "A blue swatch.", sources: [source] }],
+      });
+    });
+  }
+  run(review(1, "grade"));
+  for (const stage of ["check", "grade"])
+    for (const mode of ["dry", "live"])
+      runProof("review", [mode, second, "1", stage, expanded], capture);
+  expect(compareAdditions(original, reviews, expanded, second, 1).common).toBe(1);
+  writer(2, expanded);
+  for (const mode of ["dry", "live"]) {
+    runWriter([mode, original, "2", "full"], (dir) => {
+      turn(dir, {
+        remove: ["c1"],
+        write: [{ page: "Fabric", text: "A blue swatch.", sources: [source] }],
+      });
+    });
+  }
+  expect(run(review(2, "check")).checked).toBe(1);
+  for (const mode of ["dry", "live"])
+    runProof("review", [mode, second, "2", "check", expanded], capture);
+  expect(() => compareAdditions(original, reviews, expanded, second, 2)).toThrow(/lineage/);
 });

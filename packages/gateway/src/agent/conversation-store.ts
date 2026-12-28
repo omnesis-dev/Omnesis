@@ -67,12 +67,15 @@ import type {
 import type { Dir } from "node:fs";
 
 import type { ConversationControlState } from "./conversation-controls.js";
+import type { OwnerTurnReceipt } from "./conversation-owner-turn.js";
 import type { ChatMessage } from "@omnesis/agent";
 
 const log = createLogger("gateway:agent").child("store");
 
 export interface ConversationRecord {
   controls?: ConversationControlState;
+  /** Private receipt for feedback from the latest completed owner exchange. */
+  lastOwnerTurn?: OwnerTurnReceipt;
   id: string;
   callerId: string;
   model: string;
@@ -1136,6 +1139,8 @@ export function parseConversationRecord(id: string, body: string): ConversationR
   // Records written before `pinned` existed omit the field; normalize
   // so every loaded record carries a defined boolean.
   parsed.pinned = parsed.pinned === true;
+  // A copied transcript in another conversation's slot has no owner receipt.
+  if (parsed.id !== id) delete parsed.lastOwnerTurn;
   // Same for `origin` — anything malformed reads as a plain chat,
   // EXCEPT an anchor-shaped origin of an unsupported kind (retired or
   // written by another gateway version): that must refuse to resume rather

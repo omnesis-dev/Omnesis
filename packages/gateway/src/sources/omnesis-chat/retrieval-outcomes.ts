@@ -29,9 +29,11 @@ export function recentRetrievalOutcomes(
     .all(OMNESIS_CHAT_SOURCE_ID, new Date(since).toISOString());
   return rows.flatMap((row) => {
     if (row.providerId !== OMNESIS_CHAT_PROVIDER_ID) return [];
-    const at = Date.parse(row.at);
-    if (!Number.isFinite(at) || at < since || at > now) return [];
     const sealed = readConversationEvidence(db, row.id, row.content);
+    // Unattributed historical outcomes cannot steer owner feedback. A
+    // metadata-only save cannot move an older miss ahead of a recovery.
+    const at = sealed?.ownerTurnAt;
+    if (at === undefined || at < since || at > now || !(at <= Date.parse(row.at))) return [];
     const last = sealed?.utterances.findLast((u) => u.role === "user");
     if (!sealed?.lastRetrieval || !last || last.end - last.start > 1600) return [];
     // No failure details or distinction between an empty search and a

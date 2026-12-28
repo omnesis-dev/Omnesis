@@ -2,12 +2,13 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
 import { planRecall, reconcileRecall } from "@omnesis/gateway/src/agent/recall-guidance.js";
 import { assertHoldoutRoster } from "./holdout-roster.mjs";
 import { recordTurnSuccess, turnReservation, verifyTurnSuccess } from "./turn-receipt.mjs";
 import {
+  migrateScore,
   recordModelFailure,
   reserveModelAttempt,
   recordModelSuccess,
@@ -26,10 +27,18 @@ import {
   calibrationInstructions,
 } from "./calibration-score.mjs";
 import { coldGradeInputs, coldScore, type Grade } from "./cold-score.mjs";
+import { isReaderStage, readerInput, readerStages } from "./reader-input.mjs";
 import { followKey, surveyRoster, type ColdPacket } from "./recall.mjs";
+
+const traceChanges =
+  "Reconstruct each subject's history separately. For every part of the question, find the starting rule or request, what changed it, and the last state actually established. A record's creation date can differ from the date a change takes effect. A late report can describe an earlier state. Look for a correction, a cancellation or proof of completion that reverses your first answer. Check which person, item, period, units and exclusions each statement applies to. If competing interpretations change the answer, give both with sources and ask which. If a needed link is missing, say which link. Quote the evidence for each transition and each side of a comparison before writing the conclusion.";
+
+const distinguishSubjects =
+  "First separate the people, items or situations the user's words could mean. Look for a second match even if the first seems decisive. A later decision only replaces an earlier one about the same thing. If two different things fit and the answers differ, choose clarify. Give the answer for each with its own citations and ask one question that distinguishes them. If the user already chose one, or explicitly asks to compare them, answer directly. Do not ask about irrelevant matches. Check every requested part, condition and calculation against the quotes.";
 
 const [mode, stage, root, source, selector, gradeId] = process.argv.slice(2);
 const assessing = stage === "grade" || stage === "points";
+const migrate = mode === "migrate";
 if (
   !root ||
   !isAbsolute(root) ||
@@ -37,15 +46,14 @@ if (
   (gradeId && !assessing) ||
   (assessing && !selector) ||
   (mode === "bind" && (stage !== "answer" || !!selector)) ||
-  !["dry", "live", "rescore", "collect", "bind"].includes(mode ?? "") ||
-  !["plan", "follow", "select", "refine", "answer", "verify", "grade", "points"].includes(
-    stage ?? "",
-  )
+  (migrate && (!assessing || !!gradeId)) ||
+  !["dry", "live", "rescore", "collect", "bind", "migrate"].includes(mode ?? "") ||
+  !["plan", "follow", "select", "refine", ...readerStages, "grade", "points"].includes(stage ?? "")
 )
   throw Error(
-    "dry|live|rescore|collect|bind plan|follow|select|refine|answer|verify|grade|points /absolute/output split|packet-file [id|response-file [grade-id]]",
+    "dry|live|rescore|collect|bind|migrate plan|follow|select|refine|answer|verify|ordered|timeline|scope|cases|grade|points /absolute/output split|packet-file [id|response-file [grade-id]]",
   );
-mkdirSync(root, { recursive: true, mode: 0o700 });
+if (!migrate) mkdirSync(root, { recursive: true, mode: 0o700 });
 const load = (file: string) => JSON.parse(readFileSync(file, "utf8"));
 const write = (dir: string, name: string, value: unknown) =>
   writeFileSync(join(dir, name), JSON.stringify(value, null, 2) + "\n", {
@@ -58,12 +66,15 @@ const packetSha256 =
   packetText === undefined ? undefined : createHash("sha256").update(packetText).digest("hex");
 const all: ColdPacket[] = data?.packets ?? [];
 const paired = typeof data?.split === "string" && data.split.startsWith("stream-pressure-");
-const submission = assessing ? verifiedReadings(selector!, packetSha256!) : undefined;
+const submission = assessing ? verifiedReadings(selector!, packetSha256!, all) : undefined;
 const responses = submission?.items ?? [];
 const selected = stage === "plan" ? questions(source) : all.map((packet) => packet.probe);
 const snapshot = selected.some((p) => p.asOf !== undefined);
-const collect = mode === "collect";
-const reading = stage === "answer" || stage === "verify";
+// Replay a recorded aggregate or a historical single-batch grade in place.
+// Migration writes only the verified, newly bound score to stdout.
+const collect = mode === "collect" || (migrate && !existsSync(join(root, "attempt.json")));
+const distinguish = stage === "scope" || stage === "cases";
+const reading = stage !== undefined && isReaderStage(stage);
 const choosing = stage === "select" || stage === "refine";
 const planning = choosing || stage === "plan" || stage === "follow";
 function selection(p: ColdPacket) {
@@ -77,12 +88,12 @@ function selection(p: ColdPacket) {
 }
 const isolate = assessing
   ? !!gradeId || collect
-  : choosing || stage === "verify" || snapshot || !!selector || collect;
+  : choosing || (reading && stage !== "answer") || snapshot || !!selector || collect;
 if (stage === "points" && (data?.split !== "stream-transfer-dev" || !isolate))
   throw Error("Assess development answers individually");
 const split = stage === "plan" ? source : data?.split;
 if (typeof split !== "string") throw Error("Missing split");
-requireIndependentCases(split, selected, isolate, mode!);
+requireIndependentCases(split, selected, isolate, migrate ? "rescore" : mode!);
 if (collect && stage !== "plan" && stage !== "refine") assertHoldoutRoster(split, all);
 if (!selected.length || new Set(selected.map((p) => p.id)).size !== selected.length)
   throw Error("Empty or duplicate requests");
@@ -168,6 +179,30 @@ for (const answers of ids) {
       );
       inputs = packets.map((p) => p.input);
     } else if (reading) {
+      if (stage === "cases") {
+        // A short source index. The grader sees only quotes, decision and
+        // final answer, even when this extra column is present.
+        props.cases = {
+          type: "array",
+          maxItems: 5,
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["subject", "labels"],
+            properties: {
+              subject: { type: "string", maxLength: 95 },
+              labels: {
+                type: "array",
+                maxItems: 8,
+                items: { type: "string", enum: [..."ABCDEFGH"] },
+              },
+            },
+          },
+        };
+        intro.push(
+          "In cases index the distinct plausible subjects by a short identifying name and the source labels belonging to each. Do not include explanations or conclusions there.",
+        );
+      }
       props.quotes = {
         type: "array",
         maxItems: 16,
@@ -184,10 +219,17 @@ for (const answers of ids) {
         "Answer each question from its own packet in English, at most 70 words. Each source is [label, source timestamp, title, body]. Cite by label. In the quote field copy only the exact body text, preserving case and punctuation, with no extra labels, wrapping quotation marks or ellipses. Give separate citations for every record needed to reconstruct the answer, including earlier positions that explain a change and all parts of comparisons. Copy a complete continuous clause of up to 35 words containing the actual answer from each. No paraphrases inside quotes.",
         stage === "verify"
           ? "Check the premise independently before committing. The question may suggest an answer or combine details from different records. Match names, speaker, addressee, object and period, including in quotations and forwarded messages. Distinguish each person’s own statements from what they repeat. If more than one identity fits, present each supported alternative and ask which. Order the evidence by when the decision applies. Separate proposal, agreement, exceptions and execution. A later report about the past need not change an agreement. Calculate from the applicable amounts after exclusions. Check each phrase against the quotes, including the opening yes or no. Omit any detail the quotes do not establish."
-          : reconcileRecall,
-        "Select the quotes first. Cite the question or original instructions behind a terse reply, any alias or scope connection, the relevant alternatives, and the evidence resolving them. For a short record prefer its complete relevant sentence. Then give the decision and answer. Use clarify for live alternatives, insufficient for missing evidence (no other searches), answer for a supported conclusion including explicitly pending outcomes and straightforward calculations. State the latest agreed position when asked about a plan. Do not infer completion or absence from silence. Omit unnecessary details.",
+          : distinguish
+            ? distinguishSubjects
+            : stage === "timeline"
+              ? traceChanges
+              : reconcileRecall,
+        (stage === "cases"
+          ? "After indexing subjects, select the quotes. "
+          : "Select the quotes first. ") +
+          "Cite the question or original instructions behind a terse reply, any alias or scope connection, the relevant alternatives, and the evidence resolving them. For a short record prefer its complete relevant sentence. Then give the decision and answer. Use clarify for live alternatives, insufficient for missing evidence (no other searches), answer for a supported conclusion including explicitly pending outcomes and straightforward calculations. State the latest agreed position when asked about a plan. Do not infer completion or absence from silence. Omit unnecessary details.",
       );
-      inputs = packets.map((p) => p.input);
+      inputs = packets.map((p) => readerInput(stage, p.input));
     } else if (stage === "points") {
       const check = calibrationCase(packets[0]!, responses);
       if (!check) {
@@ -269,30 +311,54 @@ for (const answers of ids) {
   const fingerprint = createHash("sha256")
     .update(JSON.stringify([schema, prompt]))
     .digest("hex");
-  const meta = { model, stage: stage!, count: inputs.length, chars: prompt.length, fingerprint };
+  const base = { model, stage: stage!, count: inputs.length, chars: prompt.length, fingerprint };
+  const dry = mode === "dry" ? undefined : load(join(dir, "dry.json"));
+  // New judge attempts also bind the reader. Existing dry runs and their
+  // original completion receipts retain the exact old metadata.
+  const meta =
+    submission && (mode === "dry" || dry?.reader !== undefined)
+      ? { ...base, reader: submission.reader }
+      : base;
   const scope =
-    isolate && (reading || assessing)
-      ? { id: inputs[0]!.id, packetSha256: packetSha256!, attempt: meta }
+    reading || assessing
+      ? { id: isolate ? inputs[0]!.id : "*", packetSha256: packetSha256!, attempt: meta }
       : undefined;
-  if (!collect) process.stdout.write(JSON.stringify(meta) + "\n");
+  if (!collect && !migrate) process.stdout.write(JSON.stringify(meta) + "\n");
   if (mode === "dry") {
     save("response-schema.json", schema);
     save("dry.json", meta);
   } else {
     if (
-      load(join(dir, "dry.json")).fingerprint !== fingerprint ||
+      JSON.stringify(dry) !== JSON.stringify(meta) ||
       JSON.stringify(load(join(dir, "response-schema.json"))) !== JSON.stringify(schema)
     )
       throw Error("Dry run mismatch");
     if (mode === "live") {
+      if (
+        readdirSync(dir).some((f) =>
+          scope
+            ? [
+                "attempt.json",
+                "completion.json",
+                "failure.json",
+                "answer.json",
+                "answer-proof.json",
+                "events.jsonl",
+                "stderr.log",
+                "score.json",
+              ].includes(f)
+            : !["response-schema.json", "dry.json"].includes(f),
+        )
+      )
+        throw Error("Already reserved or contains stale output");
       if (scope) reserveModelAttempt(dir, scope);
-      else if (planning) {
-        if (readdirSync(dir).some((f) => !["response-schema.json", "dry.json"].includes(f)))
-          throw Error("Planner already reserved or contains stale output");
-        save("attempt.json", turnReservation(meta));
-      } else save("attempt.json", meta);
+      else save("attempt.json", turnReservation(meta));
       await withInference(mode, (infer) =>
-        infer(dir, prompt, scope ? (run) => recordModelFailure(dir, scope, run) : undefined),
+        infer(
+          dir,
+          prompt,
+          scope && isolate ? (run) => recordModelFailure(dir, scope, run) : undefined,
+        ),
       );
       if (scope) recordModelSuccess(dir, scope);
       if (planning) recordTurnSuccess(dir, meta);
@@ -365,7 +431,7 @@ for (const answers of ids) {
       }
     }
     if (reading && !isolate && (mode === "live" || mode === "bind"))
-      recordReadings(root, packetSha256!, stage!, items);
+      recordReadings(root, packetSha256!, stage, all, items);
     if (assessing && !collect) {
       const results =
         stage === "points"
@@ -379,7 +445,12 @@ for (const answers of ids) {
               responses,
               items as Grade[],
             );
-      if (mode === "live") save("score.json", { ...results, packetSha256 });
+      const score = { ...results, packetSha256: packetSha256! };
+      if (migrate) {
+        process.stdout.write(JSON.stringify(migrateScore(root, score, submission!.reader)) + "\n");
+        continue;
+      }
+      if (mode === "live") save("score.json", { ...score, reader: submission!.reader });
       process.stdout.write(JSON.stringify(results.summary) + "\n");
     }
     if (collect) {
@@ -399,20 +470,26 @@ if (collect) {
         : coldScore(all, responses, collected as Grade[]);
     const pairs = paired ? pairedOutcomes(scores.rows, data.split) : undefined;
     const modelFailures = [...(submission?.modelFailures ?? []), ...failures];
-    write(root, "score.json", {
+    const score = {
       ...scores,
-      packetSha256,
+      packetSha256: packetSha256!,
       ...(pairs ? { pairs } : {}),
       ...(modelFailures.length ? { modelFailures } : {}),
-    });
-    process.stdout.write(
-      JSON.stringify({
-        summary: scores.summary,
-        pairs: pairs?.summary,
-        modelFailures: modelFailures.length,
-      }) + "\n",
-    );
-  } else if (reading) recordReadings(root, packetSha256!, stage!, collected, failures);
+    };
+    if (migrate) {
+      process.stdout.write(JSON.stringify(migrateScore(root, score, submission!.reader)) + "\n");
+    } else {
+      write(root, "score.json", { ...score, reader: submission!.reader });
+    }
+    if (!migrate)
+      process.stdout.write(
+        JSON.stringify({
+          summary: scores.summary,
+          pairs: pairs?.summary,
+          modelFailures: modelFailures.length,
+        }) + "\n",
+      );
+  } else if (reading) recordReadings(root, packetSha256!, stage, all, collected, failures);
   else write(root, "plan.json", Object.fromEntries(collected.map((x) => [x.id, x.subjects])));
   if (stage === "follow") {
     const phrases = new Map(collected.map((x) => [x.id, x.subjects]));
@@ -424,12 +501,13 @@ if (collect) {
       ),
     );
   }
-  process.stdout.write(
-    JSON.stringify({
-      mode,
-      count: selected.length,
-      accepted: collected.length,
-      failedCalls: failures.length,
-    }) + "\n",
-  );
+  if (!migrate)
+    process.stdout.write(
+      JSON.stringify({
+        mode,
+        count: selected.length,
+        accepted: collected.length,
+        failedCalls: failures.length,
+      }) + "\n",
+    );
 }

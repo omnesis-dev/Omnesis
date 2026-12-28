@@ -4,12 +4,48 @@
 import { sourceTypeOf } from "@omnesis/types";
 import { getSourceDocumentProfile } from "../../data/repositories/SourceDocumentProfileRepository.js";
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
+import { isBrainExcludedSource } from "../source-exclusion.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
 type Peer = { documentId: string; direction: "inbound" | "outbound"; edgeType: "replies-to" };
 const MAX_MEMBERS = 32;
-const indexed = new WeakSet<Db>();
+const RECHECK_MEMBERS = 8;
+// Room for two full threads or eight small threads and all eight seed probes.
+const MAX_GATE_HEADERS = 72;
+type SourceRead = Database.Statement<[string], { source_id: string }>;
+const sourceReads = new WeakMap<Db, SourceRead>();
+type Profile = ReturnType<typeof getSourceDocumentProfile>;
+type GateBudget = { remaining: number; profiles: Map<string, Profile> };
+type Recheck = { candidate?: (ids: string[]) => boolean };
+
+function messageSource(db: Db): SourceRead | undefined {
+  const cached = sourceReads.get(db);
+  if (cached) return cached;
+  // Minimal replay databases may have only the evidence tables. An
+  // unindexed fallback here would scan the corpus on every arrival.
+  if (
+    db
+      .prepare(
+        `SELECT COUNT(*) FROM sqlite_schema WHERE
+         (type='index' AND name='idx_documents_thread_id') OR
+         (type='table' AND name IN (
+          'source_document_profiles','knowledge_source_revisions','document_continuations'
+         ))`,
+      )
+      .pluck()
+      .get() !== 4
+  )
+    return;
+  const removals = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='removed_sources'").get();
+  const source = db.prepare<[string], { source_id: string }>(`
+    SELECT d.source_id FROM documents d
+    LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
+    WHERE d.id=? AND COALESCE(r.deleted,0)=0
+    ${removals ? "AND NOT EXISTS(SELECT 1 FROM removed_sources x WHERE x.id=d.source_id)" : ""}`);
+  sourceReads.set(db, source);
+  return source;
+}
 
 function value(field: unknown, path: string): unknown {
   if (typeof path !== "string" || !path || path.length > 256) return;
@@ -28,22 +64,67 @@ function identifier(v: unknown) {
  * stored. Do not resync a source or persist a second copy of its headers.
  * Thread membership narrows an indexed seek and never establishes a reply.
  * Call inside the caller's snapshot after authorizing the seed. */
-export function messageReplies(db: Db, source: string, from: string, check?: () => void): Peer[] {
+export function messageReplies(
+  db: Db,
+  source: string,
+  from: string,
+  check?: () => void,
+  recheck?: Recheck,
+): Peer[] {
   check?.();
-  // Minimal replay databases may have only the evidence tables. An
-  // unindexed fallback here would scan the corpus on every arrival.
-  if (!indexed.has(db)) {
-    if (
-      !db
-        .prepare(
-          "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_documents_thread_id'",
-        )
-        .get()
-    )
-      return [];
-    indexed.add(db);
+  if (!messageSource(db)) return [];
+  const parents = threadParents(db, source, from, { check, recheck });
+  if (!parents) return [];
+  const peers: Peer[] = [];
+  const target = parents.get(from);
+  for (const [documentId, parent] of parents) {
+    const outbound = documentId === target;
+    if (outbound || parent === from)
+      peers.push({
+        documentId,
+        direction: outbound ? "outbound" : "inbound",
+        edgeType: "replies-to",
+      });
   }
-  const spec = getSourceDocumentProfile(db, sourceTypeOf(source))?.messageReply;
+  return peers;
+}
+
+/** One snapshot only. Share the resolved identifiers within a cohort and
+ * cap the total number of headers on the writer, including seed probes.
+ * Undefined means the caller must keep the sources eligible. */
+export function prepareMessageParents(
+  db: Db,
+  excluded: readonly string[] = [],
+): (id: string) => string | null | undefined {
+  const source = messageSource(db);
+  if (!source) return () => null;
+  const budget: GateBudget = { remaining: MAX_GATE_HEADERS, profiles: new Map() };
+  const resolved = new Map<string, string | null>();
+  return (id) => {
+    if (resolved.has(id)) return resolved.get(id);
+    const row = source.get(id);
+    if (!row || isBrainExcludedSource(excluded, row.source_id)) return null;
+    const parents = threadParents(db, row.source_id, id, { budget });
+    if (budget.remaining < 0) return undefined;
+    if (parents) for (const [key, parent] of parents) resolved.set(key, parent);
+    return resolved.get(id) ?? null;
+  };
+}
+
+function threadParents(
+  db: Db,
+  source: string,
+  from: string,
+  { check, recheck, budget }: { check?: () => void; recheck?: Recheck; budget?: GateBudget },
+): Map<string, string | null> | undefined {
+  const limit = recheck ? RECHECK_MEMBERS : MAX_MEMBERS;
+  const type = sourceTypeOf(source);
+  let profile = budget?.profiles.get(type);
+  if (profile === undefined) {
+    profile = getSourceDocumentProfile(db, type);
+    budget?.profiles.set(type, profile);
+  }
+  const spec = profile?.messageReply;
   if (
     !spec ||
     typeof spec.documentType !== "string" ||
@@ -51,8 +132,12 @@ export function messageReplies(db: Db, source: string, from: string, check?: () 
     spec.messageIdPath === spec.inReplyToPath ||
     isCognitionAuthoredDocument(source, spec.documentType)
   )
-    return [];
+    return;
   check?.();
+  if (budget) {
+    budget.remaining--;
+    if (budget.remaining < 0) return;
+  }
   const seed = db
     .prepare<[string, string], { thread: unknown; provider: string; stream: string }>(
       `
@@ -61,8 +146,37 @@ export function messageReplies(db: Db, source: string, from: string, check?: () 
     )
     .get(from, source);
   const thread = identifier(seed?.thread);
-  if (!seed || !thread) return [];
+  if (!seed || !thread) return;
   check?.();
+  // Most cue publications have no gated message in this thread. Avoid
+  // loading and parsing the entire set of envelopes to prove that absence.
+  if (recheck?.candidate) {
+    const ids = db
+      .prepare<[string, string, number], { id: string }>(
+        `SELECT d.id
+      FROM documents d INDEXED BY idx_documents_thread_id
+      WHERE d.source_id=? AND json_extract(d.metadata,'$.extra.threadId')=? LIMIT ?`,
+      )
+      .all(source, thread, limit + 1);
+    const { candidate } = recheck;
+    if (ids.length > limit || !candidate(ids.map((row) => row.id).filter((id) => id !== from)))
+      return;
+  }
+  // A long thread has no admissible parent. Prove that from the expression
+  // index alone before spending a shared writer budget on its envelopes.
+  const available = Math.min(limit, budget?.remaining ?? limit);
+  if (
+    budget &&
+    db
+      .prepare<[string, string, number]>(
+        `SELECT 1 FROM documents d INDEXED BY idx_documents_thread_id
+       WHERE d.source_id=? AND json_extract(d.metadata,'$.extra.threadId')=? LIMIT 1 OFFSET ?`,
+      )
+      .get(source, thread, available)
+  ) {
+    if (available < limit) budget.remaining = -1;
+    return;
+  }
   const rows = db
     .prepare<
       [string, string, number],
@@ -84,8 +198,9 @@ export function messageReplies(db: Db, source: string, from: string, check?: () 
     LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
     WHERE d.source_id=? AND json_extract(d.metadata,'$.extra.threadId')=? LIMIT ?`,
     )
-    .all(source, thread, MAX_MEMBERS + 1);
-  if (rows.length > MAX_MEMBERS) return [];
+    .all(source, thread, budget ? available : limit + 1);
+  if (budget) budget.remaining -= rows.length;
+  if (rows.length > limit) return;
   const messages = new Map<string, { key: string; parent?: string }>();
   const owners = new Map<string, string | null>();
   for (const row of rows) {
@@ -98,7 +213,7 @@ export function messageReplies(db: Db, source: string, from: string, check?: () 
     )
       continue;
     // An oversized envelope could contain an indistinguishable duplicate.
-    if (!row.metadata) return [];
+    if (!row.metadata) return;
     const meta: unknown = JSON.parse(row.metadata);
     if (value(meta, "documentType") !== spec.documentType) continue;
     const draft = spec.draftPath ? value(meta, spec.draftPath) : undefined;
@@ -108,19 +223,16 @@ export function messageReplies(db: Db, source: string, from: string, check?: () 
     messages.set(row.id, { key, parent: identifier(value(meta, spec.inReplyToPath)) });
     owners.set(key, owners.has(key) ? null : row.id);
   }
-  const self = messages.get(from);
-  if (!self || owners.get(self.key) !== from) return [];
-  const peers: Peer[] = [];
-  for (const [documentId, other] of messages) {
-    if (documentId === from || owners.get(other.key) !== documentId) continue;
-    const parent = self.parent === other.key,
-      child = other.parent === self.key;
-    if (parent !== child)
-      peers.push({
-        documentId,
-        direction: parent ? "outbound" : "inbound",
-        edgeType: "replies-to",
-      });
+  const parents = new Map<string, string | null>();
+  for (const [id, self] of messages) {
+    const parent = self.parent && owners.get(self.parent);
+    // Neither a duplicated key nor a reciprocal pair establishes direction.
+    parents.set(
+      id,
+      parent && owners.get(self.key) === id && messages.get(parent)?.parent !== self.key
+        ? parent
+        : null,
+    );
   }
-  return peers;
+  return parents;
 }

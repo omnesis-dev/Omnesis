@@ -9,6 +9,7 @@ import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { buildBuiltinTools, type SearchPort, type ToolHandle } from "@omnesis/agent";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { createGatewayDocumentPort } from "../../agent/ports.js";
+import { ownerTurnReceipt } from "../../agent/conversation-owner-turn.js";
 import { recallTool } from "../../agent/knowledge-recall.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { upsertDocuments } from "../../db.js";
@@ -273,9 +274,16 @@ function request(mode: "search" | "recall" | "mixed", topic = "Quartz telescope?
       },
     );
   }
+  record.lastOwnerTurn = ownerTurnReceipt(
+    record.id,
+    record.createdAt,
+    record.messages,
+    Date.parse(at),
+  );
   const projection = conversationEvidenceProjection(renderConversation(record));
   expect(projection.lastRetrieval).toBe(mode === "mixed" ? "mixed" : "empty");
   upsertConversationDocument(db, buildDocumentInput(record), projection, []);
+  return { record, projection };
 }
 test.each(["search", "recall", "mixed"] as const)(
   "only a sealed owner request with empty retrieval enables a revisit, never the assistant or tool query (%s)",
@@ -291,6 +299,22 @@ test.each(["search", "recall", "mixed"] as const)(
     expect(plan().leads).toEqual([]);
   },
 );
+test("ignores a legacy miss and keeps a queue-only save behind a newer owner recovery", () => {
+  const { record, projection } = request("search", "Quartz telescope?", 3);
+  const id = doc("Quartz telescope dispatch", 1, "studio");
+  expect(plan().leads).toEqual([{ mode: "revisit", ids: [id] }]);
+  const legacy = { ...projection };
+  delete legacy.ownerTurnAt;
+  upsertConversationDocument(db, buildDocumentInput(record), legacy, []);
+  expect(plan().leads).toEqual([]);
+  request("mixed", "Quartz telescope?", 2);
+  record.updatedAt = new Date(now - day).toISOString();
+  const saved = conversationEvidenceProjection(renderConversation(record));
+  expect(saved.ownerTurnAt).toBe(now - 3 * day);
+  upsertConversationDocument(db, buildDocumentInput(record), saved, []);
+  expect(plan().leads).toEqual([]);
+});
+
 test("an older event arriving after a miss is a private lead, never new chronological evidence", () => {
   request("recall");
   const id = doc("Quartz telescope maintenance", 90, "workshop:one");
@@ -374,6 +398,12 @@ test("a live tool refusal can nominate only a later independent record, and a re
       role: "assistant",
       parts: [{ kind: "text", text: "Resolution: glacier tickets." }],
     });
+    record.lastOwnerTurn = ownerTurnReceipt(
+      record.id,
+      record.createdAt,
+      record.messages,
+      Date.parse(at),
+    );
     const rendered = renderConversation(record);
     const projection = conversationEvidenceProjection(rendered);
     expect(projection.lastRetrieval).toBe(retry ? "found" : "proof_gap");

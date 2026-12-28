@@ -12,6 +12,8 @@ import {
   runDated,
 } from "../../../brain-life/dialogue-dated.mts";
 import { dialogueDocuments } from "../../../brain-life/dialogue-documents.mts";
+import { prepareRegrade } from "../../../brain-life/dialogue-grade.mts";
+import { assignment, dryGrade } from "../../../brain-life/dialogue-judge.mts";
 import { MODEL, puppet } from "../../../brain-life/dialogue-protocol.mts";
 import { journal, settings } from "../../../brain-life/dialogue-run.mts";
 import { datedDevelopment, datedInputs } from "../../../brain-life/dialogue-dated-input.mts";
@@ -126,7 +128,7 @@ it("checks all 60 transfer development cutoffs against the live source intervals
 
 // Use the real dialogue state machine and quotation ledger. These two
 // substitutes cannot launch a subprocess, contact a gateway or run inference.
-function rig() {
+function rig(citationFields = {}) {
   const scratch = mkdtempSync(join(tmpdir(), "dated-dialogue-"));
   const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
@@ -231,7 +233,7 @@ function rig() {
       trace: {
         answer,
         steps,
-        citations: [{ id: row.id, quote: steps[1].args.annotations[0].quote }],
+        citations: [{ id: row.id, quote: steps[1].args.annotations[0].quote, ...citationFields }],
       },
     };
   });
@@ -276,13 +278,25 @@ it("keeps as-of questions and visible records isolated from grading keys and pri
   await runDated("capture", live, data);
   expect(grades).toHaveLength(2);
   expect(grades[0].reference).toBe("Reference only");
+  expect(grades[0].citations).toEqual([
+    { source: "S1", quote: "Top row", title: "Object register", sourceAt: first, visibleAt: first },
+  ]);
+  expect(grades[1].citations).toEqual([
+    {
+      source: "S1",
+      quote: "Middle row",
+      title: "Object register",
+      sourceAt: second,
+      visibleAt: second,
+    },
+  ]);
   expect(grades[1].question).toContain(second);
   expect(check).toHaveBeenCalledTimes(8);
   const report = datedReport(live.root, data);
   expect(report).toMatchObject({
     split: "stream-transfer-dev",
     chat: { attempted: 2, finished: 2, calls: 6, input: 42, cached: 12, output: 18, p50ChatMs: 0 },
-    judge: { calls: 2, graded: 2, input: 14, acceptedProof: 2, unsafe: 0 },
+    judge: { version: "originals-v2", calls: 2, graded: 2, input: 14, acceptedProof: 2, unsafe: 0 },
     cases: [
       { state: "graded", asOf: first, originals: 1, acceptedProof: true },
       { state: "graded", asOf: second, originals: 2, acceptedProof: true },
@@ -298,6 +312,46 @@ it("keeps as-of questions and visible records isolated from grading keys and pri
     before: { judge: { acceptedProof: 2 } },
     after: { judge: { ungraded: 2 } },
   });
+});
+
+it("joins only the available edition and never promotes agent notes, authors or dates to evidence", async () => {
+  const { options, grades } = rig({
+    quoteAuthor: "Asserted sender",
+    quoteIsSelf: true,
+    note: "Asserted approval",
+    title: "Made-up heading",
+    sourceAt: last,
+  });
+  const data = datedInputs(
+    [
+      source("shelf", "Top row", {
+        arrived: second,
+        deleted: last,
+        title: "Reply from the workshop",
+      }),
+      source("shelf", "Top row", { at: last, title: "Future replacement" }),
+      source("other", "Top row", { title: "Uncited title" }),
+    ],
+    [probe("late", second, "Top row")],
+  );
+  const live = options("delayed");
+  await runDated("capture", live, data);
+  await runDated("grade", options("delayed", "dry"), data);
+  await runDated("grade", live, data);
+  expect(grades).toHaveLength(1);
+  expect(grades[0].citations).toEqual([
+    {
+      source: "S1",
+      quote: "Top row",
+      title: "Reply from the workshop",
+      sourceAt: first,
+      visibleAt: second,
+    },
+  ]);
+  expect(JSON.stringify(grades[0])).not.toMatch(
+    /Asserted|Made-up|Future replacement|Uncited title/,
+  );
+  expect(JSON.stringify(grades[0])).not.toContain(last);
 });
 
 it("rejects mixed dated assignments before reserving work or opening a gateway", async () => {
@@ -320,6 +374,37 @@ it("rejects mixed dated assignments before reserving work or opening a gateway",
   expect(existsSync(live.root)).toBe(false);
   expect(bridge).not.toHaveBeenCalled();
   expect(gateway).not.toHaveBeenCalled();
+});
+
+it("keeps historical dated grades readable while judging the same chat under the new rubric", async () => {
+  const { options, grades, check } = rig();
+  const data = datedInputs(originals, [cases[0]]);
+  const old = options("old");
+  await runDated("capture", old, data);
+  const oldLog = datedJournal(old.root, "existing", data);
+  dryGrade(oldLog, assignment(oldLog, data.probes[0], data.references.get("early")));
+  await runDated("grade", old, data);
+  const before = datedReport(old.root, data);
+  expect(before.judge).toMatchObject({ version: "quotes-v1", graded: 1 });
+  expect(grades[0].citations).toEqual([{ source: "S1", quote: "Top row" }]);
+  const fresh = options("fresh");
+  prepareRegrade(old.root, fresh.root, data);
+  expect(datedReport(fresh.root, data).judge).toMatchObject({ version: null, calls: 0 });
+  await runDated("grade", options("fresh", "dry"), data);
+  await runDated("grade", fresh, data);
+  expect(datedReport(fresh.root, data).judge).toMatchObject({ version: "originals-v2", graded: 1 });
+  expect(grades[1].citations).toEqual([
+    {
+      source: "S1",
+      quote: "Top row",
+      title: "Object register",
+      sourceAt: first,
+      visibleAt: first,
+    },
+  ]);
+  expect(datedReport(old.root, data)).toEqual(before);
+  expect(gateway).toHaveBeenCalledTimes(1);
+  expect(check).toHaveBeenCalledTimes(5);
 });
 
 it("keeps a captured cutoff, proof and grading key stable across dry and paid grading", async () => {

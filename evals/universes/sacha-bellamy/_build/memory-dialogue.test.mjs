@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
-import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi, onTestFinished } from "vitest";
@@ -878,6 +878,27 @@ it("refuses paid judgment of a puppet run or a modified result", async () => {
   expect(() => log.captured("case")).toThrow();
   expect(run).not.toHaveBeenCalled();
 });
+
+it.each(["guard", "judgment"])(
+  "rejects a changed input during the %s before publishing a judgment",
+  async (when) => {
+    const { log, packet } = await sealed();
+    dryGrade(log, packet);
+    const change = () => writeFileSync(log.file("case", "grade-dry"), "{}");
+    const guard = async () => {
+      if (when === "guard") change();
+      return 0;
+    };
+    const run = vi.fn(async () => {
+      change();
+      return reply(verdict);
+    });
+    await expect(gradeOnce(log, packet, run, guard, signal)).rejects.toThrow(/Changed judgment/);
+    expect(run).toHaveBeenCalledTimes(when === "guard" ? 0 : 1);
+    expect(existsSync(log.file("case", "grade-result"))).toBe(false);
+    expect(existsSync(log.file("case", "grade-attempt"))).toBe(when === "judgment");
+  },
+);
 
 it("keeps an interrupted judgment visible and never retries its reservation", async () => {
   const { log, packet } = await sealed();

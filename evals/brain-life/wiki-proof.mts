@@ -2,7 +2,14 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  lstatSync,
+  realpathSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { model, parseTurn } from "./luna.mjs";
@@ -262,4 +269,87 @@ export function runProof(
   if (mode === "report") return report(record);
   if (!readdirSync(dir).includes("result.json")) save(dir, "result", record);
   report(result.summary);
+}
+
+/** Freeze support for unchanged sentences so the effect of a second
+ * support check is visible separately from changes in page coverage.
+ * The page reader remains independent in each arm. This analysis never
+ * supplies a verdict to a writer or alters either published score. */
+export function compareAdditions(
+  original: string,
+  reviews: string,
+  expanded: string,
+  second: string,
+  through = dates.length,
+) {
+  const paths = [original, reviews, expanded, second];
+  if (
+    !paths.every(isAbsolute) ||
+    new Set(paths.map((p) => realpathSync(p))).size !== 4 ||
+    !Number.isInteger(through) ||
+    through < 1 ||
+    through > dates.length
+  )
+    throw Error("Expected separate writer and review paths and a valid checkpoint");
+  const left = verifiedHistory(original, through);
+  const right = verifiedHistory(expanded, through);
+  const baseline: EvidenceCheck = {},
+    candidate: EvidenceCheck = {};
+  const same = new Map<string, string>();
+  const originals = new Map<string, string>();
+  const added = new Set<string>();
+  const steps = left.map((_, index) => {
+    const a = checkpoint(left, index),
+      b = checkpoint(right, index);
+    const answer = (root: string, day: typeof a, stage: "check" | "grade") =>
+      captured(directory(root, day.step, stage), day.review(stage)).answer;
+    a.support(answer(reviews, a, "check"), baseline);
+    b.support(answer(second, b, "check"), candidate);
+    const signature = (c: Library["claims"][number]) => JSON.stringify([c.page, c.text, c.sources]);
+    function unique(day: typeof a) {
+      const claims = new Map(day.library.claims.map((c) => [signature(c), c.id]));
+      if (claims.size !== day.library.claims.length) throw Error("Ambiguous claim alignment");
+      return claims;
+    }
+    const before = unique(a),
+      after = unique(b);
+    const fixed: EvidenceCheck = {},
+      without: EvidenceCheck = {};
+    for (const [key, id] of before) {
+      const copy = after.get(key);
+      if (!copy || added.has(copy) || (same.has(id) && same.get(id) !== copy))
+        throw Error("Expected a purely additive comparison");
+      // A writer can retire a statement and later publish the same words
+      // under a new ID. A surviving copy cannot represent both reviews.
+      if (originals.has(copy) && originals.get(copy) !== id) throw Error("Changed claim lineage");
+      same.set(id, copy);
+      originals.set(copy, id);
+      fixed[copy] = without[copy] = baseline[id]!;
+    }
+    for (const [key, id] of after) {
+      if (before.has(key)) continue;
+      if (originals.has(id)) throw Error("Changed claim lineage");
+      added.add(id);
+      fixed[id] = candidate[id]!;
+      without[id] = "unclear";
+    }
+    const grade = answer(second, b, "grade");
+    return {
+      asOf: a.library.asOf,
+      original: a.grade(answer(reviews, a, "grade"), baseline).summary,
+      expanded: b.grade(grade, candidate).summary,
+      frozen: b.grade(grade, fixed).summary,
+      noNewSupport: b.grade(grade, without).summary,
+    };
+  });
+  const pairs = [...same].map(([id, copy]) => [baseline[id], candidate[copy]]);
+  return {
+    common: pairs.length,
+    changed: pairs.filter(([a, b]) => a !== b).length,
+    gained: pairs.filter(([a, b]) => a !== "supported" && b === "supported").length,
+    lost: pairs.filter(([a, b]) => a === "supported" && b !== "supported").length,
+    additions: added.size,
+    supported: [...added].filter((id) => candidate[id] === "supported").length,
+    steps,
+  };
 }

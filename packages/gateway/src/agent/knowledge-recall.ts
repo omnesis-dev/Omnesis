@@ -678,6 +678,8 @@ export function recallTool(
   return {
     name: "knowledge_recall",
     schema: args,
+    // Session progress can reach the structured logs before validation.
+    summarize: () => "Find original records",
     description:
       "Find and read a small set of original documents in one step. Use for a focused factual question, change of plan or comparison when you do not have a document id. Returns a document.batch by default. For ambiguous or conditional questions survey=true returns search.results only. Neither guarantees completeness. Long reads may start near a search hit. Cite partial reads with an exact quote from the returned passage. Check both omitted ends, identity, reversals and conflicting dates before answering. Use search_many for filters, follow-up or gaps.",
     async invoke(raw, ctx) {

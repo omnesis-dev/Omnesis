@@ -42,23 +42,18 @@ export function datedReport(root: string, data: Dataset) {
 
 export function compareDated(roots: string[], data: Dataset) {
   assertDatedAssignment(data);
-  return pairedDialogue(roots, {
-    split: DATED_SPLIT,
-    rows: data.pool,
-    probes: data.probes,
-    references: data.references,
-  });
+  return pairedDialogue(roots, data);
 }
 
 export async function runDated(stage: "capture" | "grade", options: Options, data: Dataset) {
   const log = datedJournal(options.root, stage === "capture" ? options.mode : "existing", data);
-  // Reconcile reservations, transcripts and past grades before any new spend.
-  verifiedDialogue(options.root, log, data);
   if (stage === "grade") {
     const { gradeDialogues } = await import("./dialogue-grade.mjs");
-    await gradeDialogues(options, log, data.probes, data.references);
+    await gradeDialogues(options, log, data);
     return;
   }
+  // Reconcile reservations, transcripts and past grades before any new spend.
+  verifiedDialogue(options.root, log, data);
   const { captureDialogues } = await import("./dialogue.mjs");
   await captureDialogues(options, log, data.probes, data.rowsFor);
   process.stdout.write(JSON.stringify({ split: DATED_SPLIT, ...log.report() }, null, 2) + "\n");

@@ -4,8 +4,17 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { parseTurn } from "./luna.mjs";
+import {
+  isReaderStage,
+  readerBinding,
+  type ReaderBinding,
+  type ReaderStage,
+} from "./reader-input.mjs";
 import type { SpawnSyncReturns } from "node:child_process";
 import type { Reading } from "./cold-score.mjs";
+
+type Packets = Parameters<typeof readerBinding>[3];
 
 function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
@@ -73,7 +82,8 @@ function failureReceipt(dir: string, scope: Scope, status: number) {
     !Number.isInteger(status) ||
     status < 1 ||
     status > 255 ||
-    !["answer", "verify", "grade", "points"].includes(attempt.stage) ||
+    (!isReaderStage(attempt.stage) && !["grade", "points"].includes(attempt.stage)) ||
+    id === "*" ||
     attempt.count !== 1 ||
     digest(load(join(dir, "dry.json"))) !== digest(attempt) ||
     digest(load(join(dir, "attempt.json"))) !== digest(reservation(scope)) ||
@@ -115,7 +125,20 @@ export function verifiedModelFailure(dir: string, scope: Scope) {
     completed = join(dir, "completion.json");
   const failed = existsSync(path),
     succeeded = existsSync(completed);
-  if (attempt.outcome === undefined && !failed && !succeeded) return;
+  if (attempt.outcome === undefined && !failed && !succeeded) {
+    // Only these stages existed before isolated attempts recorded exits.
+    // Later presentation variants have never had an unmarked format.
+    if (
+      !["answer", "verify", "grade", "points"].includes(scope.attempt.stage) ||
+      Object.keys(scope.attempt).some(
+        (k) => !["model", "stage", "count", "chars", "fingerprint"].includes(k),
+      ) ||
+      digest(attempt) !== digest(scope.attempt) ||
+      digest(load(join(dir, "dry.json"))) !== digest(scope.attempt)
+    )
+      throw Error("Changed or unmarked model attempt");
+    return;
+  }
   if (digest(attempt) !== digest(reservation(scope))) throw Error("Changed model attempt");
   if (failed === succeeded) throw Error("Missing or ambiguous model exit");
   if (succeeded) {
@@ -135,11 +158,12 @@ export function verifiedModelFailure(dir: string, scope: Scope) {
 export function recordReadings(
   root: string,
   packetSha256: string,
-  stage: string,
+  stage: ReaderStage,
+  packets: Packets,
   items: unknown[],
   modelFailures: ModelFailure[] = [],
 ) {
-  if (!["answer", "verify"].includes(stage) || !/^[0-9a-f]{64}$/.test(packetSha256))
+  if (!isReaderStage(stage) || !/^[0-9a-f]{64}$/.test(packetSha256))
     throw Error("Invalid reader receipt");
   const file = join(root, "answer.json");
   const receipt = join(root, "answer-proof.json");
@@ -147,7 +171,49 @@ export function recordReadings(
   if (existsSync(file)) {
     if (digest(load(file)) !== digest(value)) throw Error("Mismatched aggregate answers");
   } else write(file, value);
-  write(receipt, { packetSha256, stage, answerSha256: digest(value) });
+  write(receipt, { packetSha256, ...readerBinding(stage, packetSha256, digest(value), packets) });
+}
+
+/** Historical aggregates have no digest over the presentation. Confirm
+ * their recorded reader stage against the original attempts, including
+ * failures. Never infer it from a directory name or the wording of an answer. */
+function verifyLegacyReader(
+  root: string,
+  stage: ReaderStage,
+  packetSha256: string,
+  packets: Packets,
+  value: { items: Reading[]; modelFailures?: ModelFailure[] },
+) {
+  const batch = existsSync(join(root, "attempt.json"));
+  if (batch && stage !== "answer") throw Error("Invalid batch reader");
+  const items: Reading[] = [];
+  const failures: ModelFailure[] = [];
+  for (const id of batch ? ["*"] : packets.map((p) => p.input.id)) {
+    if (!batch && !/^[a-zA-Z0-9_-]+$/.test(id)) throw Error("Invalid reader id");
+    const dir = batch ? root : join(root, id);
+    const attempt = load(join(dir, "dry.json"));
+    if (
+      attempt.stage !== stage ||
+      attempt.count !== (batch ? packets.length : 1) ||
+      !/^[0-9a-f]{64}$/.test(attempt.fingerprint)
+    )
+      throw Error("Legacy reader stage mismatch");
+    const failure = verifiedModelFailure(dir, { id, packetSha256, attempt });
+    if (failure) failures.push(failure);
+    else {
+      const answer = load(join(dir, "answer.json"));
+      const turn = parseTurn(readFileSync(join(dir, "events.jsonl"), "utf8").trim());
+      if (digest(JSON.parse(turn.text)) !== digest(answer))
+        throw Error("Mismatched legacy reader turn");
+      const answers = answer.items;
+      if (batch || (answers.length === 1 && answers[0].id === id)) items.push(...answers);
+    }
+  }
+  if (
+    digest(items) !== digest(value.items) ||
+    digest(failures) !== digest(value.modelFailures ?? [])
+  )
+    throw Error("Changed legacy reader aggregate");
 }
 
 /** Bind answers before forming a judge request, including when the same
@@ -155,13 +221,14 @@ export function recordReadings(
 export function verifiedReadings(
   file: string,
   packetSha256: string,
-): { items: Reading[]; modelFailures: ModelFailure[] } {
+  packets: Packets,
+): { items: Reading[]; modelFailures: ModelFailure[]; reader: ReaderBinding } {
   if (basename(file) !== "answer.json") throw Error("Use the reader's answer.json");
   const receipt = load(join(dirname(file), "answer-proof.json"));
   const value = load(file);
   if (
     !Array.isArray(value.items) ||
-    !["answer", "verify"].includes(receipt.stage) ||
+    !isReaderStage(receipt.stage) ||
     !/^[0-9a-f]{64}$/.test(packetSha256) ||
     receipt.packetSha256 !== packetSha256 ||
     receipt.answerSha256 !== digest(value)
@@ -176,7 +243,30 @@ export function verifiedReadings(
     )
   )
     throw Error("Conflicting reader outcomes");
-  return { items: value.items, modelFailures: failures };
+  const reader = readerBinding(receipt.stage, packetSha256, receipt.answerSha256, packets);
+  if (receipt.bindingSha256 === undefined) {
+    if (
+      digest(receipt) !==
+      digest({ packetSha256, stage: reader.stage, answerSha256: reader.answerSha256 })
+    )
+      throw Error("Unknown legacy reader receipt");
+    verifyLegacyReader(dirname(file), reader.stage, packetSha256, packets, value);
+  } else if (digest(receipt) !== digest({ packetSha256, ...reader })) {
+    throw Error("Changed reader presentation");
+  }
+  return { items: value.items, modelFailures: failures, reader };
+}
+
+/** Upgrade only a matching replay of the entire score. A score without a packet
+ * digest, a different rubric or a partial set of attempts is not migratable. */
+export function migrateScore<T extends { packetSha256: string }>(
+  dir: string,
+  replay: T,
+  reader: ReaderBinding,
+) {
+  if (digest(load(join(dir, "score.json"))) !== digest(replay))
+    throw Error("Legacy score does not match the full replay");
+  return { ...replay, reader };
 }
 
 /** Older development grades can be replayed as recorded. A shared prompt

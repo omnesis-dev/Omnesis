@@ -37,6 +37,7 @@ function record() {
   return {
     id: "s_fixture",
     callerId: "foreign-administrative-identity",
+    lastOwnerTurn: { at: Date.parse("2026-01-02T00:00:00Z"), digest: "a".repeat(64) },
     model: "old-model",
     backend: "old-backend",
     title: "Invented restored discussion",
@@ -76,7 +77,7 @@ test("validates and rekeys history without importing queued actions, provider st
   );
   expect(restored.messages).toEqual(record().messages);
   expect(restored.callerId).toBe("restored-history");
-  for (const key of ["controls", "token", "providerState", "terminalFailure"])
+  for (const key of ["controls", "token", "providerState", "terminalFailure", "lastOwnerTurn"])
     expect(restored[key]).toBeUndefined();
   if (process.platform === "win32")
     expect(inspectWindowsPrivatePathSync(f.targetPath, "file")).toEqual({

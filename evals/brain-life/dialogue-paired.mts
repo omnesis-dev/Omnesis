@@ -4,18 +4,13 @@
 /** Read-only development comparison. No bridge, gateway, writer or model. */
 import { lstatSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { assignment, evaluate, gradeReport } from "./dialogue-judge.mjs";
+import { assignment, evaluate, gradeReport, judgeVersion } from "./dialogue-judge.mjs";
+import { originalEvidence, population, type Survey } from "./dialogue-evidence.mjs";
 import { MAX_ROUNDS, MODEL } from "./dialogue-protocol.mjs";
 import { deliveredCitedAnswer, digest, journal, readPrivate, snapshot } from "./dialogue-run.mjs";
 import { questions } from "./stream-replay.mjs";
 
 type Log = ReturnType<typeof journal>;
-type Survey = {
-  split?: Log["split"];
-  rows: unknown;
-  probes: ReturnType<typeof snapshot>["probes"];
-  references: ReadonlyMap<string, string>;
-};
 type Item = ReturnType<typeof assignment>;
 
 function development(): Survey {
@@ -35,7 +30,7 @@ function count(value: number) {
 
 // A running batch can add a receipt between the chat and judgment passes.
 // Refuse an inconsistent view. Never retry, amend or complete the journal.
-function inventory(root: string) {
+export function inventory(root: string) {
   return digest(
     readdirSync(root)
       .sort()
@@ -74,11 +69,10 @@ function judgment(log: Log, id: string, item: Item | undefined, has: (suffix: st
   return report;
 }
 
-function arm(
-  root: string,
-  log: Log,
-  { probes, references }: Pick<Survey, "probes" | "references">,
-) {
+function arm(root: string, log: Log, data: Survey) {
+  const { probes, references } = data;
+  const version = judgeVersion(log, probes);
+  const evidence = version === "originals-v2" ? originalEvidence(log, data) : undefined;
   const unused = new Set(readdirSync(root));
   unused.delete("dialogue.json");
   const items: Item[] = [];
@@ -120,7 +114,7 @@ function arm(
       }
     }
     const item =
-      result && !result.failure ? assignment(log, probe, references.get(id)!) : undefined;
+      result && !result.failure ? assignment(log, probe, references.get(id)!, evidence) : undefined;
     if (item) items.push(item);
     const g = judgment(log, id, item, has);
     check(log.mode === "live" || !g.calls, "Unexpected judgment of a puppet chat");
@@ -198,7 +192,7 @@ function arm(
         fused: cases.filter((r) => r.fused).length,
         navigationObserved: cases.filter((r) => r.navigation).length,
       },
-      judge,
+      judge: { version, ...judge },
     },
   };
 }
@@ -206,11 +200,7 @@ function arm(
 type Row = ReturnType<typeof arm>["cases"][number];
 type Pair = { before: Row; after: Row };
 
-export function verifiedDialogue(
-  root: string,
-  log: Log,
-  data: Pick<Survey, "probes" | "references">,
-) {
+export function verifiedDialogue(root: string, log: Log, data: Survey) {
   const before = inventory(root);
   const report = arm(root, log, data);
   check(inventory(root) === before, "Dialogue changed during report");
@@ -347,7 +337,7 @@ export function pairedDialogue(args: readonly string[], survey?: Survey) {
   try {
     check(args.length === 2, "Expected two private development dialogue directories");
     const data = survey ?? development();
-    const split = data.split ?? "dev";
+    const { split, rows } = population(data);
     const id = split === "dev" ? /^q\d{3}$/ : /^[a-f0-9]{14}$/;
     check(
       data.probes.every(
@@ -359,7 +349,7 @@ export function pairedDialogue(args: readonly string[], survey?: Survey) {
       "Invalid development survey",
     );
     const roots = args.map((root) => resolve(root));
-    const logs = roots.map((root) => journal(root, "existing", data.rows, data.probes, split));
+    const logs = roots.map((root) => journal(root, "existing", rows, data.probes, split));
     check(
       logs.every((log) => log.mode === "live"),
       "Expected live development captures",
@@ -371,6 +361,12 @@ export function pairedDialogue(args: readonly string[], survey?: Survey) {
     const first = roots.map(inventory);
     const left = arm(roots[0]!, logs[0]!, data),
       right = arm(roots[1]!, logs[1]!, data);
+    check(
+      !left.summary.judge.version ||
+        !right.summary.judge.version ||
+        left.summary.judge.version === right.summary.judge.version,
+      "Incompatible dialogue judge versions",
+    );
     check(
       roots.every((root, i) => inventory(root) === first[i]),
       "Dialogue changed during comparison",

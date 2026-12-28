@@ -2,6 +2,12 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import {
+  earlierReplyReader,
+  earlierReplyWriter,
+  MAX_EARLIER_REPLIES,
+  type EarlierReply,
+} from "./earlier-replies.js";
 import type Database from "better-sqlite3";
 
 type Db = Database.Database;
@@ -306,7 +312,8 @@ export function knowledgeCueLookup(db: Db) {
   };
 }
 
-interface CueUpdate {
+export interface CueUpdate {
+  replies?: EarlierReply[];
   ticket: number;
   id: string;
   keys: string[];
@@ -328,31 +335,44 @@ export function knowledgeCueTicket(db: Db): string | null {
 }
 
 /** Read worker. Prioritize the page subject and open questions on long pages. */
-export function prepareKnowledgeCues(db: Db): CueUpdate[] {
+export function prepareKnowledgeCues(db: Db, excluded: readonly string[] = []): CueUpdate[] {
   return db.transaction(() => {
     const pending = db
-      .prepare<[number], { ticket: number; id: string; title: string; withdrawn: number }>(
-        `SELECT q.ticket,q.node_id AS id,n.title,COALESCE(json_extract(n.fields_json,'$.withdrawn'),0) AS withdrawn
+      .prepare<
+        [number],
+        {
+          ticket: number;
+          id: string;
+          title: string;
+          withdrawn: number;
+          wiki: number;
+          changedAt: number;
+          revision: number;
+        }
+      >(
+        `SELECT q.ticket,q.node_id AS id,n.title,n.revision,(n.kind='wiki' AND n.validity='current') AS wiki,n.updated_at AS changedAt,COALESCE(json_extract(n.fields_json,'$.withdrawn'),0) AS withdrawn
       FROM knowledge_cue_pending q CROSS JOIN knowledge_nodes n ON n.id=q.node_id
       ORDER BY q.ticket LIMIT ?`,
       )
       .all(PER_BATCH);
+    if (!pending.length) return [];
+    const revisit = earlierReplyReader(db, excluded);
     const claims = db.prepare<
       [string],
-      { text: string }
-    >(`SELECT substr(text,1,768) AS text FROM knowledge_claims WHERE node_id=?
+      { text: string; id: string; question: number }
+    >(`SELECT id,(modality='question' AND epistemic_status='unsupported') AS question,substr(text,1,768) AS text FROM knowledge_claims WHERE node_id=?
       ORDER BY (modality='question' OR epistemic_status!='asserted') DESC,span_start LIMIT 48`);
-    return pending.map(({ ticket, id, title, withdrawn }) => {
+    return pending.map(({ ticket, id, title, withdrawn, wiki, changedAt, revision }) => {
       if (withdrawn) return { ticket, id, keys: [] };
       const keys = new Set(routingTerms(title).slice(0, 12));
-      const rows = claims
-        .all(id)
-        .map((row) =>
-          routingTerms(row.text).sort(
-            (a, b) =>
-              Number(isRoutingReference(b)) - Number(isRoutingReference(a)) || b.length - a.length,
-          ),
-        );
+      const current = claims.all(id);
+      const replies = wiki ? revisit?.(id, revision, changedAt, current) : undefined;
+      const rows = current.map((row) =>
+        routingTerms(row.text).sort(
+          (a, b) =>
+            Number(isRoutingReference(b)) - Number(isRoutingReference(a)) || b.length - a.length,
+        ),
+      );
       for (let i = 0; i < 64 && keys.size < PER_NODE; i++) {
         let found = false;
         for (const terms of rows) {
@@ -364,13 +384,16 @@ export function prepareKnowledgeCues(db: Db): CueUpdate[] {
         }
         if (!found) break;
       }
-      return { ticket, id, keys: [...keys].map(cueKey) };
+      return { ticket, id, keys: [...keys].map(cueKey), ...(replies?.length ? { replies } : {}) };
     });
   })();
 }
 
 export function publishKnowledgeCues(db: Db, updates: CueUpdate[]): number {
-  if (updates.length > PER_BATCH || updates.some((u) => u.keys.length > PER_NODE))
+  if (
+    updates.length > PER_BATCH ||
+    updates.some((u) => u.keys.length > PER_NODE || (u.replies?.length ?? 0) > MAX_EARLIER_REPLIES)
+  )
     throw new Error("Oversized knowledge cue batch");
   return db.transaction(() => {
     const accept = db.prepare("DELETE FROM knowledge_cue_pending WHERE ticket=? AND node_id=?");
@@ -388,8 +411,10 @@ export function publishKnowledgeCues(db: Db, updates: CueUpdate[]): number {
        ON CONFLICT(term,owner_key) DO NOTHING`,
     );
     let published = 0;
-    for (const { ticket, id, keys } of updates) {
+    let apply: ReturnType<typeof earlierReplyWriter> | undefined;
+    for (const { ticket, id, keys, replies } of updates) {
       if (!accept.run(ticket, id).changes) continue;
+      for (const reply of replies ?? []) (apply ??= earlierReplyWriter(db))(id, reply);
       const prior = owner.get(id);
       const encoded = JSON.stringify(keys);
       if (prior) clear.run(prior.key, encoded);

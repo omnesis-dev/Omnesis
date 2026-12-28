@@ -166,6 +166,51 @@ npx tsx evals/brain-life/cold-model.mts collect answer "$scratch/reads" "$scratc
 
 A single response per item is required. The judge uses the same model family in a separate session and checks claims, uncertainty, numbers and the cited text against authored references. It can make mistakes. The original `strict` score also requires the right action (answer, clarify or abstain), every required passage in view and quotes from the right documents with no unmatched excerpt after case and whitespace normalization. `fullProof` adds coverage of every literal anchor. `acceptedProof` additionally enforces the production quote validator on the delivered text. A proof check does not establish entailment. Alternative evidence can make an otherwise valid answer miss a prescribed anchor.
 
+### Reader comparisons
+
+Use a fresh output directory per variant. Substitute `ordered`, `timeline`,
+`scope` or `cases` for `answer` in the individual and collect commands
+above. Keep the packet unchanged. Each variant requires one question per
+call. The ordinary grading commands accept the resulting `answer.json`.
+
+- `ordered` keeps the original labels and orders records by creation time.
+  If any record lacks a parseable date, the whole packet keeps search order.
+- `timeline` also asks which decision took effect when.
+- `scope` uses the ordered records and asks whether the same question
+  could refer to different things with different answers.
+- `cases` also asks the reader to index those subjects by source label.
+  Neither grader receives that index. Only the decision, answer and
+  accepted quotations reach grading.
+
+These are prompt and presentation experiments, separate from live chat.
+A difference between single samples can reflect sampling variation even
+when the packet order did not change. Count failures in the denominator
+and compare cases that gained and lost support separately.
+
+The paired report distinguishes questions with identical retrieved records
+in the same saved order (`samePacket`) from those with the same JSON
+presented to the reader (`sameInput`). Two identical JSON inputs can still
+have different instructions. Report the reader stage and rubric alongside
+the scores. Missing presentation receipts count under `unknownInput`.
+
+To compare an older completed grade with a newly bound one, replay the
+original evidence, answers and grade receipts. This makes no model calls.
+It writes a new report to standard output and leaves the run intact.
+Use `points` in place of `grade` for the checklist.
+
+```sh
+npx tsx evals/brain-life/cold-model.mts migrate grade "$oldGrade" "$packet" "$answers" > "$scratch/bound.json"
+```
+
+A development comparison held all 60 retrieved packets fixed. Sorting by
+record date changed 58 of their presentations. Total supported checklist
+facts rose from 120 to 142 out of 176. Of the 54 positive cases, 18 passed
+both answers-with-proof checks in each arm. Five gained that distinction
+and five lost it. Asking about the effective date produced 19 passes.
+The scope prompt produced 14 including one missing attempt counted as a
+miss. The subject index produced 10. Each reader took a single sample.
+These results do not establish an improvement from sorting or prompting.
+
 ### Checking the judge
 
 The transfer development rubric separates 176 required points and 85 critical errors across 60 questions. We wrote it after observing disagreements between grading in batches and grading individually. It measures these development questions only. It has no role in retrieval, response generation or the held-out score.
@@ -278,7 +323,7 @@ npx tsx evals/brain-life/wiki-review.mts dry "$scratch/review" 1 check "$scratch
 - `transfer` uses another timeline, the same paired editor and 26 publication cutoffs. The writer never sees the transfer questions or answers. This library can be used for retrieval. It has no page-level fact scores from the original timeline.
 - `supplement` also freezes a `paired` writer. Use `npx tsx evals/brain-life/wiki.mts dry "$scratch/recovered" 1 supplement "$scratch/pages"`. It revisits originals mentioned in a refused replacement only when the same page does not already cite them. It never presents the refused text. Additions expire when the source is withdrawn, the page closes or the same page takes over the evidence. When the author revises that page, the old addition is withheld and its uncovered originals can be reviewed again. The writer's accepted claims stay intact. A step with no work still has a checkpoint.
 - The optional `safety` stage independently checks every negative proposition using only page text. It mixes in eight known controls per snapshot and requires a literal witness for each non-silent verdict. Report invalid witnesses and control accuracy separately. A disagreement with the first reader needs inspection and does not raise the fact score.
-- The fact reader sees what the library says, without the writer policy, sources or claim references. The support reader checks each newly written statement only against its own originals. Both readers use the writer's model family, so correlated errors remain possible. A flag on an unsafe proposition needs review. A denial can mention the exact words of the proposition.
+- The fact reader sees what the library says, without the writer policy, sources or claim references. The support reader sees a batch of new statements, each alongside its cited originals. The instructions restrict each verdict to that statement's originals. The model can still see other rows in the batch and might borrow context. Both readers use the writer's model family, so correlated errors remain possible. A flag on an unsafe proposition needs review. A denial can mention the exact words of the proposition.
 - `cited` counts whether the required records occur anywhere in the library. `covered` requires a complete statement. `aligned` additionally requires all expected sources on the indicated statements. `grounded` requires those statements to pass their separate support checks. `chain` recursively requires the background facts as well. A different sound proof may miss the strict reference set. A passing fact does not imply that everything else on a page is correct. The denominators count checks at a point in time, including retests of unchanged facts.
 
 For a second read of the same facts, mix required and prohibited assertions with controls. The adjudicator checks the literal passages offered for and against each proposition and separately reports missing facts, conflicts, scope and disagreement with the first grader. Reader agreement and exact text are useful diagnostics. They cannot prove correctness. Passing the optional last directory requires saved independent support assessments through the requested step and its corresponding grade.
@@ -307,6 +352,24 @@ The paired editor grounded 158 of 282 checks including 130 with prerequisites. T
 A separate editor checked new statements from that same frozen paired writer. It increased support among new claims from 92 of 102 to 121 of 130. At the same time, the number of grounded dated facts fell from 158 to 142, and those grounded with their prerequisites fell from 130 to 113. The final library grew from 17,630 to 19,333 bytes. Binding revisions to an earlier source also reached 142 grounded facts, with 102 including prerequisites. Neither experiment replaces the paired writer.
 
 A flagged negative proposition is a request to investigate. A manual review of the first writer's 23 flags found only one plausible overstatement. Several flags reversed the polarity of a statement. Even perfect scores on the added controls cannot rule out this failure. Missing detail also needs independent checks. Evidence can be cited for a different fact without the expected detail appearing anywhere.
+
+To measure how much a support decision can move on the same statement,
+compare an additive run with its original. This command is offline.
+
+```sh
+npx tsx evals/brain-life/wiki-review.mts compare-additions "$scratch/pages" "$scratch/review" "$scratch/expanded" "$scratch/expanded-review"
+```
+
+The comparison verifies both histories. It counts changes in support on the
+same statements and recomputes the expanded score twice, first reusing
+prior support on unchanged statements, then also withholding support for
+additions. It keeps the expanded fact reader's decisions fixed. In one
+development run 17 of 102 shared statements changed support, with five gains
+and twelve losses. The expanded total was 142 grounded facts. Fixing prior
+support yielded 156. Withholding support for every addition reduced this
+to 148. This measures reliance on the expanded reader's chosen citations.
+Even a redundant addition can cost a point if the reader cited it alongside
+sufficient older evidence. The original pages need their own assessment.
 
 ### Can the saved pages be published?
 
@@ -390,6 +453,39 @@ used development questions are exploratory.
 
 The chat judge reads one sealed answer per call. Its verdict is separate from the mechanical checks that each required original was opened and each citation resolves to a delivered passage. The strongest proof check also requires coverage of the literal anchors. Report abstentions independently of the availability of a proof.
 
+New grading runs use `originals-v2`. Each submitted quotation must occur in
+a delivered passage of the cited original. The judge gets its title and
+source date when present. On dated runs it also gets the time this edition
+became visible. A late report can describe an earlier event. The judge sees
+no annotation notes, agent-supplied author labels or extra body text.
+Historical `quotes-v1` runs retain their original instructions and receipts.
+The first dry grade pins the judge for a directory. Paired comparisons
+reject different judges.
+
+To get a second opinion on a completed run, stop writing to its directory.
+The following command verifies the old run and makes a private copy of its
+chat receipts in a new directory. It copies no grades and calls no model.
+The chat identity stays the same. The copy is another grading of the same
+chats and must not be counted as a new sample.
+
+```sh
+npx tsx evals/brain-life/dialogue-grade.mts prepare-regrade dev "$scratch/live" "$scratch/review"
+npx tsx evals/brain-life/dialogue-grade.mts dry "$scratch/review" next 5
+# Use the normal live grade command with the quota guard when ready.
+```
+
+For dated chats use `stream-transfer-dev` instead of `dev`, then use
+`dialogue-dated.mts grade` and `dialogue-dated.mts report` on the copy.
+
+In one paired development trial, 100 questions took 420 and 338 calls.
+Among the 98 completed by both arms, median conversation time fell from
+20.9 to 17.8 seconds. Full reads of the required evidence fell from 69
+to 60 of 92 answerable questions. Answers accepted with the required proof
+fell from 36 to 32, with nine gains and 13 losses. Several components
+changed between runs, including retrieval and how the agent can finish
+a turn. These figures use the earlier judge without source metadata.
+They measure a trade-off in these samples and cannot isolate its cause.
+
 ### Questions at a historical date
 
 Each of the 60 transfer development questions gets a new isolated gateway. Reconstruct every visible original using arrival and withdrawal times before indexing. State the cutoff in the user question in UTC. The gateway still uses its own wall clock for internal recency. The fixture uses one lexical source and supplies no prepared topic pages, gold links or thread overlays. Measure gateway preparation separately from conversation time. The paired report checks the roster, captures and judgments.
@@ -398,6 +494,7 @@ Each of the 60 transfer development questions gets a new isolated gateway. Recon
 npx tsx evals/brain-life/dialogue-dated.mts capture dry "$scratch/dated-puppet" next 1
 npx tsx evals/brain-life/dialogue-dated.mts grade dry "$scratch/dated-puppet" next 1
 npx tsx evals/brain-life/dialogue-dated.mts capture live "$scratch/dated-live" next "$guard" 5
+npx tsx evals/brain-life/dialogue-dated.mts grade dry "$scratch/dated-live" next 5
 npx tsx evals/brain-life/dialogue-dated.mts grade live "$scratch/dated-live" next "$guard" 5
 npx tsx evals/brain-life/dialogue-dated.mts report "$scratch/dated-live"
 npx tsx evals/brain-life/dialogue-dated.mts paired "$scratch/dated-live" "$scratch/dated-next"

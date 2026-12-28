@@ -3,7 +3,7 @@
 
 import { CitationReads } from "@omnesis/agent";
 import { expect, it, vi } from "vitest";
-import { coldGradeInputs, coldScore } from "../../../brain-life/cold-score.mts";
+import { coldGradeInputs, coldScore, orderByRecord } from "../../../brain-life/cold-score.mts";
 import {
   counts,
   retrieve,
@@ -478,4 +478,15 @@ it("distinguishes a visible title from its literal anchor on first and later sur
   expect(counts([p])).toMatchObject({ offered: 1, previewAnchors: 0, allPreviewAnchors: 0 });
   p.refinement.hits[0].documentId = "programme";
   expect(counts([p])).toMatchObject({ offered: 1, previewAnchors: 1, allPreviewAnchors: 1 });
+});
+
+it("orders the same originals by source instant with stable labels and preserves a mixed-date batch", () => {
+  const a = ["A", "2026-01-05T15:00:00Z", "Late account", "Yesterday I saw a kite."];
+  const b = ["B", "2026-01-06T00:30:00+10:00", "Early", "New kite."];
+  const c = ["C", "2026-01-05T14:30:00Z", "Same instant", "Green."];
+  const input = { id: "kite", question: "Which kite?", asOf: at, packet: [a, b, c] };
+  expect(orderByRecord(input)).toEqual({ ...input, packet: [b, c, a] });
+  expect(input.packet).toEqual([a, b, c]);
+  const unknown = { ...input, packet: [a, b, ["C", "", "Unknown", "Green."]] };
+  expect(orderByRecord(unknown)).toEqual(unknown);
 });

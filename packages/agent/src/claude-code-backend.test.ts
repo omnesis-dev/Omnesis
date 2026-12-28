@@ -1379,14 +1379,78 @@ describe("Claude Code tool results within the CLI's output limits", () => {
       },
     };
     const fetch = createFetchManyTool({ port, citationReads: reads });
-    const annotate = createAnnotateManyTool({ port, citationReads: reads });
+    const annotate = createAnnotateManyTool({
+      port,
+      citationReads: reads,
+      checkOwnerQuotes: () => true,
+    });
     const cite = async (documentId: string, quote?: string) => {
       const output = await annotate.invoke({ annotations: [{ documentId, quote }] }, context);
       if (output.kind !== "annotate.batch") throw new Error("expected citations");
       return output.items[0];
     };
-    return { reads, fetch, context, cite };
+    return { reads, fetch, annotate, context, cite };
   }
+
+  it.each([
+    "complete",
+    "text",
+    "missing",
+    "truncated",
+    "error",
+    "compacted",
+    "unlinked",
+    "retry",
+    "same-request",
+    "no-request-id",
+  ])(
+    "requires an acknowledged read from a prior model request to cite a survey result (%s)",
+    async (mode) => {
+      const { reads, fetch, annotate, context } = documents();
+      expect(reads.requireSurveyReads(context, ["candidate"])).toBe(true);
+      const { runtime } = setup({
+        OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+        OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({
+          documents: [{ documentId: "candidate", maxContentChars: 24 }],
+        }),
+        OMNESIS_FAKE_CLAUDE_TOOL_ECHO: mode,
+        OMNESIS_FAKE_CLAUDE_CITATIONS: JSON.stringify({
+          annotations: [
+            { documentId: "candidate", quote: "Opening line." },
+            { documentId: "ordinary", quote: "Opening line." },
+            { documentId: "ordinary", quote: "Never written." },
+          ],
+        }),
+        ...(mode === "same-request" ? { OMNESIS_FAKE_CLAUDE_MESSAGE_ID: "msg_shared" } : {}),
+        ...(mode === "no-request-id" ? { OMNESIS_FAKE_CLAUDE_MESSAGE_ID: "" } : {}),
+      });
+      const events = await collect(
+        new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
+          input({ tools: [fetch, annotate], caller: { kind: "operator" } }),
+        ),
+      );
+      expect(end(events).stopReason).toBe("end_turn");
+      const batches = events.flatMap((event) =>
+        event.type === "agent.tool.result" && event.payload.result.kind === "annotate.batch"
+          ? [event.payload.result.items]
+          : [],
+      );
+      const denied = { kind: "error", code: "citation_read_required" };
+      const ordinary = { kind: "annotate.recorded", documentId: "ordinary" };
+      const delivered = mode === "complete" || mode === "text";
+      // The CLI can finish a fetch and echo it before dispatching another
+      // block of the same model response. The second attempt is a new request.
+      expect(batches).toMatchObject([
+        [denied, ordinary, denied],
+        [
+          delivered ? { kind: "annotate.recorded", documentId: "candidate" } : denied,
+          ordinary,
+          denied,
+        ],
+      ]);
+      expect(reads.snapshot(context)).toHaveLength(delivered ? 1 : 0);
+    },
+  );
 
   it.each(["complete", "cut", "replaced", "timeout"])(
     "commits structured reads only for the exact packet delivered intact (%s)",

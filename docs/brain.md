@@ -583,6 +583,19 @@ connects the gated reply to a supporting original or a current question,
 the gateway moves its next review forward. An ordinary organization pass
 still checks eligibility, exclusions and the current revision.
 
+A reply can also arrive before its page. On a current wiki publication the
+reader samples the first 12 priority claims, up to six references per claim
+and 12 distinct originals. It checks up to 12 reply links per original in
+reverse insertion order. Where a source describes exact message identifiers
+it can also check threads with up to eight entries, including ineligible
+ones. A match needs the same account and stream. Ordinary navigation keeps
+its larger limit.
+
+At most two previously gated replies per page can become due. The writer
+rechecks the ticket, page revision, both originals, connection, prior review
+and deadline. The only change is to the deadline. These limits mean older
+and crowded conversations can still be missed.
+
 An open question with a reference code can also match a code-free reply
 by its subject and language suggesting a response. In that case the model can
 see a `possibleReplies` hint on an admitted source. This weaker match does
@@ -2201,7 +2214,13 @@ topic after a matching document arrives. A failed attempt to open or cite a
 previously returned record can also signal a gap (`proof_gap`). A successful
 citation, parallel success or later recovery suppresses this signal. Guessed
 document IDs alone never count. Only the latest retrieval outcome (`empty`,
-`mixed`, `found` or `proof_gap`) accompanies the evidence projection. Topic matching
+`mixed`, `found` or `proof_gap`) and its original completion time accompany the
+evidence projection. While Brain is enabled, the gateway binds that outcome
+to the exact saved transcript at the end of a successful owner turn. Opening
+the thread on another device or saving a queue cannot change who asked or
+when. Integrations, restored or edited histories and older transcripts without
+this receipt contribute no hint. Large histories above 1,024 messages or
+2,097,152 serialized characters also skip this optional check. Topic matching
 uses the owner's words locally. Search text, tool arguments and assistant prose
 are absent from the lead list. An empty search creates no interest vote and
 says nothing about whether the agent answered the question.

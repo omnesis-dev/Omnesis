@@ -309,6 +309,8 @@ export function saveKnowledgeNode(
       .sort();
     // A version-only repair can make a reply eligible without changing
     // any words. Invalidate in-flight negative matches in this same commit.
+    // Replace any pending ticket so an in-flight reader cannot publish
+    // its stale matches and consume the repaired page's only review.
     // The ordinary node trigger already handles changes of meaning.
     if (
       !meaningChanged &&
@@ -316,7 +318,7 @@ export function saveKnowledgeNode(
       input.kind !== "observation" &&
       changedRefs.some((ref) => ref.startsWith("source:"))
     )
-      db.prepare("INSERT OR IGNORE INTO knowledge_cue_pending(node_id) VALUES(?)").run(input.id);
+      db.prepare("INSERT OR REPLACE INTO knowledge_cue_pending(node_id) VALUES(?)").run(input.id);
     const oldFields = existing ? (JSON.parse(existing.fields_json) as Record<string, unknown>) : {};
     snapshotKnowledgeRevision(
       db,

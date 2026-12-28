@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished } from "vitest";
+import { readerBinding } from "../../../brain-life/reader-input.mts";
 import { pairedReport } from "../../../brain-life/paired-report.mts";
 
 const hash = (s) => createHash("sha256").update(s).digest("hex");
@@ -83,7 +84,7 @@ function files() {
     writeFileSync(path, raw);
     return path;
   };
-  return (packets, rows, options = {}, scores = {}) => {
+  return (packets, rows, options = {}, scores = {}, stage) => {
     const raw = JSON.stringify({
       corpus,
       split: "stream-dev",
@@ -92,9 +93,12 @@ function files() {
       packets,
       ...options,
     });
+    const reader = stage
+      ? readerBinding(stage, hash(raw), hash("private answers"), packets)
+      : undefined;
     return [
       write(raw),
-      rows ? write(JSON.stringify({ rows, packetSha256: hash(raw), ...scores })) : "-",
+      rows ? write(JSON.stringify({ rows, packetSha256: hash(raw), reader, ...scores })) : "-",
     ];
   };
 }
@@ -416,5 +420,79 @@ it("fails closed on invalid files, rankings, score rosters and mismatched grades
     expect(() => pairedReport([...left, ...other])).toThrow();
   expect(() => pairedReport([...left, left[0] + ".private", "-"])).toThrow(
     /^Unreadable or invalid comparison artifact$/,
+  );
+});
+
+function reversedPacket() {
+  const p = packet(1);
+  p.input.packet.push(["B", "2026-12-17T11:00:00.000Z", "Earlier", "Old note"]);
+  p.ids.push("older");
+  p.hits[0].push("older");
+  return p;
+}
+
+it.each(["ordered", "timeline", "scope", "cases"])(
+  "compares the actual %s reader order without changing evidence labels or excluding ties",
+  (stage) => {
+    const file = files();
+    const tie = packet(2);
+    tie.input.packet.push(["B", clock, "Other", "Same instant"]);
+    tie.ids.push("other");
+    tie.hits[0].push("other");
+    const packets = [reversedPacket(), tie];
+    const rows = packets.map((p) => grade(p));
+    const arm = (variant) => file(packets, rows, {}, {}, variant);
+    const ordered = arm(stage);
+    for (const variant of ["answer", "verify"]) {
+      const result = pairedReport([...arm(variant), ...ordered]);
+      expect(result.before.provenance.readerStage).toBe(variant);
+      expect(result.after.provenance).toMatchObject({ readerStage: stage, knownReaderInputs: 2 });
+      expect(result.samePacket).toEqual(result.paired);
+      expect(result.sameInput).toMatchObject({ questions: 1, correct: { both: 1 } });
+      expect(result.unknownInput).toBe(0);
+      expect(result.before.readerInputBytes).toBe(result.after.readerInputBytes);
+      expect(JSON.stringify(result)).not.toMatch(/private|ribbon|case-|older|Earlier|Old note/);
+    }
+    const same = pairedReport([...ordered, ...arm("timeline")]);
+    expect(same.sameInput).toEqual(same.paired);
+  },
+);
+
+it("separates unprovable legacy reader order from known packet identity", () => {
+  const file = files();
+  const packets = [reversedPacket(), packet(2)];
+  const rows = packets.map((p) => grade(p));
+  const bound = file(packets, rows, {}, {}, "answer");
+  const legacy = file(packets, rows);
+  const result = pairedReport([...legacy, ...bound]);
+  expect(result.before.provenance).toMatchObject({ readerStage: "legacy", knownReaderInputs: 1 });
+  expect(result.samePacket).toEqual(result.paired);
+  expect(result.unknownInput).toBe(1);
+  expect(result.sameInput.questions).toBe(1);
+  for (const other of [file(packets), file(packets, rows, {}, { packetSha256: undefined })]) {
+    const unknown = pairedReport([...other, ...bound]);
+    expect(unknown.unknownInput).toBe(2);
+    expect(unknown.sameInput.questions).toBe(0);
+  }
+});
+
+it("refuses a stale presentation, swapped stage or a reader binding detached from the packet", () => {
+  const file = files();
+  const packets = [reversedPacket()];
+  const rows = [grade(packets[0])];
+  const good = file(packets, rows, {}, {}, "ordered");
+  const packetHash = pairedReport([...good, ...good]).before.provenance.packetsSha256;
+  const reader = readerBinding("ordered", packetHash, hash("private answers"), packets);
+  for (const change of [
+    { reader: { ...reader, stage: "answer" } },
+    { reader: { ...reader, stage: "unknown" } },
+    { reader: { ...reader, bindingSha256: hash("other") } },
+    { reader: { ...reader, answerSha256: hash("other") } },
+    { reader, packetSha256: undefined },
+  ])
+    expect(() => pairedReport([...good, ...file(packets, rows, {}, change)])).toThrow();
+  packets[0].input.packet[1][2] = "Updated";
+  expect(() => pairedReport([...good, ...file(packets, rows, {}, { reader })])).toThrow(
+    /presentation/,
   );
 });

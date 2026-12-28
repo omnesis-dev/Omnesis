@@ -2,7 +2,9 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
+import { isBrainExcludedSource } from "../source-exclusion.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
+import { prepareMessageParents } from "./message-replies.js";
 import { joinedKnowledgeSourceRevisionSql, knowledgeSourceRevisionSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
 
@@ -32,14 +34,36 @@ export function replyRead(db: Database.Database): ReplyRead | undefined {
   return read;
 }
 
-/** Pending declarations can resolve independently of either endpoint's
- * revision. Fence just the outbound reply window that routing reads, without
- * opening content on the writer. Unresolved edges still consume a slot. */
-export function replyTicket(db: Database.Database, id: string): string | null {
-  const targets = replyRead(db)
+/** Both a resolved link and a newly published message profile can expose a
+ * parent without changing either document's revision. Only identifiers
+ * cross the reader boundary. Unresolved graph edges still consume a slot. */
+function ticket(read: ReplyRead | undefined, id: string, parent: string | null): string | null {
+  const targets = read
     ?.all(id, LINK_WINDOW)
     .flatMap((row) => (row.target_doc_id === null ? [] : [row.target_doc_id]));
-  return targets?.length ? JSON.stringify(targets) : null;
+  return parent || targets?.length ? JSON.stringify([parent, targets ?? []]) : null;
+}
+
+export function replyTicket(
+  db: Database.Database,
+  id: string,
+  excluded: readonly string[] = [],
+): string | null {
+  // One seed and its entire thread always fit within the shared budget.
+  return ticket(replyRead(db), id, prepareMessageParents(db, excluded)(id) ?? null);
+}
+
+export function replyTicketsCurrent(
+  db: Database.Database,
+  ids: readonly string[],
+  expected?: ReadonlyMap<string, string>,
+): boolean {
+  const read = replyRead(db);
+  const resolve = prepareMessageParents(db);
+  return ids.every((id) => {
+    const parent = resolve(id);
+    return parent !== undefined && ticket(read, id, parent) === (expected?.get(id) ?? null);
+  });
 }
 
 type Reference = { node_id: string; claim_id: string };
@@ -63,14 +87,7 @@ export function replyQuestions(db: Database.Database): Database.Statement<[strin
       AND k.input_version_json=json_quote(${knowledgeSourceRevisionSql()})`);
 }
 
-function prepareReconsideration(db: Database.Database) {
-  // Even with the Brain off, a sync page can declare many replies. Probe
-  // one key before opening either endpoint or looking up dependencies.
-  const tracked = db.prepare<[string]>(
-    "SELECT 1 FROM knowledge_discovery_coverage WHERE subject_id=? LIMIT 1",
-  );
-  const supports = replySupports(db);
-  const questions = replyQuestions(db);
+export function originalHeader(db: Database.Database, excluded: readonly string[] = []) {
   const removals = db.prepare("SELECT 1 FROM sqlite_schema WHERE name='removed_sources'").get();
   const endpoint = db.prepare<
     [string],
@@ -80,10 +97,25 @@ function prepareReconsideration(db: Database.Database) {
     FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
     WHERE d.id=? AND COALESCE(r.deleted,0)=0 AND ${boundedOriginalHeaderSql}
     ${removals ? "AND NOT EXISTS(SELECT 1 FROM removed_sources x WHERE x.id=d.source_id)" : ""}`);
-  const revision = (id: string) => {
+  return (id: string) => {
     const row = endpoint.get(id);
-    return row && !isCognitionAuthoredDocument(row.source, row.kind) ? row.revision : null;
+    return row &&
+      !isBrainExcludedSource(excluded, row.source) &&
+      !isCognitionAuthoredDocument(row.source, row.kind)
+      ? row
+      : null;
   };
+}
+
+function prepareReconsideration(db: Database.Database) {
+  // Even with the Brain off, a sync page can declare many replies. Probe
+  // one key before opening either endpoint or looking up dependencies.
+  const tracked = db.prepare<[string]>(
+    "SELECT 1 FROM knowledge_discovery_coverage WHERE subject_id=? LIMIT 1",
+  );
+  const supports = replySupports(db);
+  const questions = replyQuestions(db);
+  const header = originalHeader(db);
   const due = db.prepare(
     `UPDATE knowledge_discovery_coverage SET reconsider_at=0
       WHERE subject_id=? AND input_revision=? AND phase='organization' AND policy_version=?
@@ -95,8 +127,8 @@ function prepareReconsideration(db: Database.Database) {
     if (!read) return;
     const linked = () => read.all(id, LINK_WINDOW).some((row) => row.target_doc_id === target);
     if (linked() || (!supports.get(target) && !questions.get(target))) return;
-    const current = revision(id);
-    if (!current || !revision(target)) return;
+    const current = header(id)?.revision;
+    if (!current || !header(target)) return;
     return () => {
       if (linked()) due.run(id, current, KNOWLEDGE_DISCOVERY_POLICY);
     };

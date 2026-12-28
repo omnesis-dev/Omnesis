@@ -37,6 +37,7 @@ import {
   type ConversationStore,
   type ConversationSummary,
 } from "./conversation-store.js";
+import { ownerTurnReceipt, type OwnerTurnReceipt } from "./conversation-owner-turn.js";
 import {
   createVoiceSession,
   voiceTranscriptModelNote,
@@ -872,6 +873,7 @@ interface LiveSessionEntry {
     terminalFailure?: AgentConversationTerminalFailure;
     /** Durable marker for a partial latest answer, outside model-visible history. */
     lastTurnFailure?: AgentTerminalFailure;
+    lastOwnerTurn?: OwnerTurnReceipt;
     /** Present on agent-opened threads; mirrored into every save. */
     origin?: ConversationOrigin;
     /** Fixed title (agent-opened threads); absent = derive from messages. */
@@ -1428,6 +1430,7 @@ export class AgentService {
     let resumedTerminalFailure: AgentConversationTerminalFailure | undefined;
     let resumedLastTurnFailure: AgentTerminalFailure | undefined;
     let resumedControls: ConversationControlState | undefined;
+    let lastOwnerTurn: OwnerTurnReceipt | undefined;
 
     if (opts.resumeFromId) {
       // Resume from disk — any admin caller can pick up any prior
@@ -1454,6 +1457,7 @@ export class AgentService {
       resumedOrigin = normalized.origin;
       resumedTerminalFailure = normalized.terminalFailure;
       resumedLastTurnFailure = normalized.lastTurnFailure;
+      lastOwnerTurn = normalized.lastOwnerTurn;
       resumedControls = restoreConversationControls(normalized.controls);
       if (resumedControls.submissions.some((item) => item.status === "queued")) {
         if (resumedControls.queuedFor) {
@@ -1540,6 +1544,7 @@ export class AgentService {
       pinned: resumedPinned,
       ...(resumedTerminalFailure ? { terminalFailure: resumedTerminalFailure } : {}),
       ...(resumedLastTurnFailure ? { lastTurnFailure: resumedLastTurnFailure } : {}),
+      ...(lastOwnerTurn ? { lastOwnerTurn } : {}),
       ...(resumedControls ? { controls: resumedControls } : {}),
       ...(resumedOrigin ? { origin: resumedOrigin, fixedTitle: resumedTitle } : {}),
     };
@@ -1925,7 +1930,31 @@ export class AgentService {
       }
       if (event.type === "agent.message.end") {
         const live = this.sessions.get(sessionId);
-        if (live) {
+        if (live?.session === session) {
+          // The terminal observer sees committed history before another send
+          // can begin. Never infer authorship from a later save or resumer.
+          delete live.meta.lastOwnerTurn;
+          if (
+            this.store &&
+            session.caller?.kind === "operator" &&
+            !live.unattended &&
+            !live.meta.origin &&
+            event.payload.stopReason === "end_turn" &&
+            !event.payload.failure
+          ) {
+            try {
+              if (this.labEnabled("brain"))
+                live.meta.lastOwnerTurn = ownerTurnReceipt(
+                  sessionId,
+                  live.meta.createdAt,
+                  slimPersistedHistory(session.historySnapshot()),
+                  Date.now(),
+                );
+            } catch {
+              // This optional hint must never disrupt terminal delivery.
+              log.warn("Owner retrieval feedback unavailable");
+            }
+          }
           if (
             event.payload.failure?.code === "context_window_exceeded" &&
             !live.meta.terminalFailure
@@ -4568,6 +4597,7 @@ export class AgentService {
       controls?: ConversationControlState;
       terminalFailure?: AgentConversationTerminalFailure;
       lastTurnFailure?: AgentTerminalFailure;
+      lastOwnerTurn?: OwnerTurnReceipt;
       origin?: ConversationOrigin;
       fixedTitle?: string;
       notificationSatisfied?: boolean;
@@ -4602,6 +4632,7 @@ export class AgentService {
       ...(meta.controls ? { controls: structuredClone(meta.controls) } : {}),
       ...(meta.terminalFailure ? { terminalFailure: meta.terminalFailure } : {}),
       ...(meta.lastTurnFailure ? { lastTurnFailure: meta.lastTurnFailure } : {}),
+      ...(meta.lastOwnerTurn ? { lastOwnerTurn: meta.lastOwnerTurn } : {}),
       ...(meta.origin ? { origin: meta.origin } : {}),
       messages,
     };

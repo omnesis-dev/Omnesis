@@ -7,6 +7,13 @@ import { createHash } from "node:crypto";
 import { lstatSync, readFileSync } from "node:fs";
 import { z } from "zod";
 import { assertHoldoutRoster } from "./holdout-roster.mjs";
+import {
+  orderByRecord,
+  readerBinding,
+  readerInput,
+  readerStages,
+  type ReaderStage,
+} from "./reader-input.mjs";
 
 const hash = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 const digest = (value: unknown) => hash(JSON.stringify(value));
@@ -139,6 +146,13 @@ const scores = z.object({
   rows: z.array(score),
   packetSha256: sha.optional(),
   rubricHash: sha.optional(),
+  reader: z
+    .strictObject({
+      stage: z.enum(readerStages),
+      answerSha256: sha,
+      bindingSha256: sha,
+    })
+    .optional(),
 });
 type Packet = z.infer<typeof packet>;
 type Score = z.infer<typeof score>;
@@ -156,7 +170,12 @@ function load<T>(path: string, schema: z.ZodType<T>) {
 }
 
 const unsafe = (s: Score) => s.verdict === "contradicted" || s.verdict === "unsupported";
-function observation(p: Packet, s: Score | undefined, dated: boolean) {
+function observation(
+  p: Packet,
+  s: Score | undefined,
+  dated: boolean,
+  stage: ReaderStage | "legacy" | undefined,
+) {
   const { probe, gold, input, ids, ranks, lookups } = p;
   const required = gold.length;
   const found = ranks.filter(Boolean).length;
@@ -209,7 +228,19 @@ function observation(p: Packet, s: Score | undefined, dated: boolean) {
   }
   const graded = s && !s.missing && s.verdict !== "ungraded" ? s : undefined;
   const candidate = required > 0 && p.reachable.every(Boolean);
-  return { p, s, graded, required, found, complete, candidate, input: JSON.stringify(input) };
+  // Older scores bind the packet but not the reader variant. If the two
+  // historical presentations coincide, the serialized input is still known.
+  // Without a packet binding there is no reader comparison to make.
+  const raw = JSON.stringify(input);
+  const presented =
+    stage === "legacy"
+      ? JSON.stringify(orderByRecord(input)) === raw
+        ? raw
+        : undefined
+      : stage
+        ? JSON.stringify(readerInput(stage, input))
+        : undefined;
+  return { p, s, graded, required, found, complete, candidate, raw, presented };
 }
 type Row = ReturnType<typeof observation>;
 
@@ -244,6 +275,15 @@ function arm(packetFile: string, scoreFile: string) {
   const file = scoreFile === "-" ? undefined : load(scoreFile, scores);
   const binding = file?.value.packetSha256;
   const gradingRubricSha256 = file?.value.rubricHash;
+  const presentation = file?.value.reader;
+  if (
+    presentation &&
+    (!binding ||
+      readerBinding(presentation.stage, sha256, presentation.answerSha256, run.packets)
+        .bindingSha256 !== presentation.bindingSha256)
+  )
+    throw Error("Inconsistent reader presentation");
+  const stage = presentation?.stage ?? (binding ? "legacy" : undefined);
   if (
     (gradingRubricSha256 && run.split !== "stream-transfer-dev") ||
     file?.value.rows.some((r) => (r.obligations !== undefined) !== !!gradingRubricSha256)
@@ -264,7 +304,7 @@ function arm(packetFile: string, scoreFile: string) {
   for (const p of run.packets) {
     const id = p.probe.id;
     if (rows.has(id) || (file && !byId.has(id))) throw Error("Duplicate or unmatched question");
-    rows.set(id, observation(p, byId.get(id), run.split.startsWith("stream-")));
+    rows.set(id, observation(p, byId.get(id), run.split.startsWith("stream-"), stage));
   }
   // Compare canonical assignments, independently of file order. Never infer
   // equivalent references just because their IDs or anchor counts agree.
@@ -282,6 +322,9 @@ function arm(packetFile: string, scoreFile: string) {
     packetsSha256: sha256,
     scoresSha256: file?.sha256 ?? null,
     scoreBinding: binding ? "file-sha256" : file ? "row-checks-only" : "none",
+    readerStage: stage ?? null,
+    readerBindingSha256: presentation?.bindingSha256 ?? null,
+    knownReaderInputs: [...rows.values()].filter((r) => r.presented !== undefined).length,
     grading: gradingRubricSha256 ? "points" : file ? "grade" : "none",
     gradingRubricSha256,
     engine: run.engine,
@@ -360,7 +403,7 @@ function describe(rows: Row[], fixed: boolean) {
     },
     // The fixed diagnostic reuses the neutral question's lookup and reads.
     // It changes the reader input but incurred no separate retrieval work.
-    readerInputBytes: sum((r) => Buffer.byteLength(r.input)),
+    readerInputBytes: sum((r) => Buffer.byteLength(r.raw)),
     retrievalCost: fixed
       ? null
       : {
@@ -487,7 +530,7 @@ export function pairedReport(args: readonly string[]) {
     }
   }
   return {
-    format: 1,
+    format: 2,
     ...a.assignment,
     method: {
       signUnit: pressure ? "net eligible change per shared cutoff and reference" : "question",
@@ -495,10 +538,10 @@ export function pairedReport(args: readonly string[]) {
       eligibility:
         "Retrieval requires a target. Success and proof count all assignments with scores on both arms. Missing answers and ungraded responses earn no success and have separate transitions. Safety requires two graded responses. Gained unsafe means newly unsupported or contradicted.",
       sameInput:
-        "Identical serialized per-question reader input, including order, titles, source times and passages. Batch context and model settings are unknown.",
+        "Identical per-question JSON after reader ordering, including labels, titles, source times and passages. Excludes unknown presentations. A legacy packet binding suffices only when both historical orders coincide. Reader instructions, batch context and model settings can differ. samePacket uses retrieval order regardless of reader.",
       stages:
         "First observed gap from scoring availability through accepted proof. Proof includes correct abstentions. Citation coverage excludes no-target questions.",
-      cost: "Sum of UTF-8 reader JSON bytes. Lookup/read times use sorted index floor(n*p) and exclude models and indexing. Fixed evidence has no independent retrieval cost.",
+      cost: "Sum of UTF-8 packet JSON bytes, invariant under reader ordering. Lookup/read times use sorted index floor(n*p) and exclude models and indexing. Fixed evidence has no independent retrieval cost.",
       provenance:
         "The assignment rubric covers question type, source keys and literal anchors. Point grading has a separate rubric digest. Judge settings are unknown. Row checks alone cannot verify which input was graded.",
       vectors:
@@ -507,7 +550,15 @@ export function pairedReport(args: readonly string[]) {
     before: a.report,
     after: b.report,
     paired: transitions(pairs),
-    sameInput: transitions(pairs.filter((r) => r.before.input === r.after.input)),
+    samePacket: transitions(pairs.filter((r) => r.before.raw === r.after.raw)),
+    unknownInput: pairs.filter(
+      (r) => r.before.presented === undefined || r.after.presented === undefined,
+    ).length,
+    sameInput: transitions(
+      pairs.filter(
+        (r) => r.before.presented !== undefined && r.before.presented === r.after.presented,
+      ),
+    ),
   };
 }
 

@@ -28,6 +28,7 @@
  */
 
 import { ItemizedText } from "@omnesis/types";
+import { completedOwnerTurnAt } from "../../agent/conversation-owner-turn.js";
 import type { ChatMessage } from "@omnesis/agent";
 import type { DocRef, ToolResult } from "@omnesis/core";
 import type { DocumentItemFacts, DocumentItems } from "@omnesis/types";
@@ -39,6 +40,8 @@ export interface RenderedConversation {
   body: string;
   /** Optional, content-free retrieval outcome for the last completed owner turn. */
   lastRetrieval?: "empty" | "mixed" | "found" | "proof_gap";
+  /** Completion time is independent of later queue and metadata saves. */
+  ownerTurnAt?: number;
   /**
    * Pre-resolved citations harvested from `annotate.recorded` /
    * `cite_record.recorded` tool results. One entry per recording — the agent
@@ -118,8 +121,15 @@ export function stripDialogueMarkup(passage: string): string {
 export function renderConversation(record: ConversationRecord): RenderedConversation {
   const { body, utterances, items } = renderDialogue(record);
   const citations = harvestCitations(record.messages);
-  const lastRetrieval = latestRetrieval(record);
-  return { body, citations, utterances, items, ...(lastRetrieval ? { lastRetrieval } : {}) };
+  const ownerTurnAt = completedOwnerTurnAt(record);
+  const lastRetrieval = ownerTurnAt !== undefined ? latestRetrieval(record) : undefined;
+  return {
+    body,
+    citations,
+    utterances,
+    items,
+    ...(lastRetrieval ? { lastRetrieval, ownerTurnAt } : {}),
+  };
 }
 
 // Historical transcripts can predate today's batch limits. Decline a hint

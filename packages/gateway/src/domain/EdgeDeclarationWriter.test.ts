@@ -12,6 +12,8 @@ import {
   admitKnowledgeOrganization,
   listOrganizationAdmissions,
 } from "../brain/knowledge/organization.js";
+import { INBOUND_REPLY_SQL } from "../brain/knowledge/earlier-replies.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { labOptIns, setLabFlag } from "../lab/store.js";
@@ -324,15 +326,15 @@ describe("declared replies after discovery", () => {
       now,
     );
   }
-  function request() {
-    seedDoc("request", { sourceId });
+  function request(create = true, expectedRevision = 0) {
+    if (create) seedDoc("request", { sourceId });
     saveKnowledgeNode(
       db,
       {
         id: "gallery",
         kind: "wiki",
         title: "Gallery renewal",
-        expectedRevision: 0,
+        expectedRevision,
         markdown: '<claim id="ask" refs="source:request">Has the renewal been approved?</claim>',
         inputVersions: { "source:request": readKnowledgeSourceRevision(db, "request")! },
         claims: [
@@ -347,6 +349,93 @@ describe("declared replies after discovery", () => {
       now,
     );
   }
+
+  function olderReplies(ids = ["answer"]) {
+    seedDoc("request", { sourceId });
+    for (const id of ids) {
+      seedDoc(id, { sourceId });
+      gate(id);
+      applyDeclaredEdges(db, sourceId, [internalEdge(id, "request", "replies-to")], NOW);
+    }
+    expect(listOrganizationAdmissions(db, options)).toEqual([]);
+    request(false);
+    return prepareKnowledgeCues(db);
+  }
+
+  test("publishing the parent's first page brings forward an already gated reply once", () => {
+    const prepared = olderReplies();
+    expect(prepared.flatMap((u) => u.replies ?? [])).toMatchObject([
+      { id: "answer", parent: "request" },
+    ]);
+    expect(prepareKnowledgeCues(db, ["material"]).some((u) => u.replies)).toBe(false);
+    expect(listOrganizationAdmissions(db, options)).toEqual([]);
+    expect(publishKnowledgeCues(db, prepared)).toBe(1);
+    expect(listOrganizationAdmissions(db, options)).toMatchObject([
+      { kind: "coverage", id: "answer" },
+    ]);
+    expect(listOrganizationAdmissions(db, { ...options, excludedSources: ["material"] })).toEqual(
+      [],
+    );
+    gate("answer");
+    expect(publishKnowledgeCues(db, prepared)).toBe(0);
+    expect(listOrganizationAdmissions(db, options)).toEqual([]);
+  });
+
+  test.each([
+    ["page", "UPDATE knowledge_nodes SET title='A new title' WHERE id='gallery'"],
+    ["stale page", "UPDATE knowledge_nodes SET validity='stale' WHERE id='gallery'"],
+    ["repair", "UPDATE knowledge_nodes SET revision=revision+1 WHERE id='gallery'"],
+    ["link", "DELETE FROM document_links WHERE source_doc_id='answer'"],
+    ["reply", "UPDATE documents SET content_hash='new' WHERE id='answer'"],
+    ["parent", "UPDATE documents SET content_hash='new' WHERE id='request'"],
+    ["deadline", "UPDATE knowledge_discovery_coverage SET reconsider_at=reconsider_at+1"],
+    ["review", "UPDATE knowledge_discovery_coverage SET reviewed_at=reviewed_at+1"],
+    ["status", "UPDATE knowledge_discovery_coverage SET status='considered'"],
+  ])("a concurrent %s change cancels the old reply suggestion", (_, sql) => {
+    const prepared = olderReplies();
+    expect(prepared.some((u) => u.replies)).toBe(true);
+    db.exec(sql);
+    publishKnowledgeCues(db, prepared);
+    expect(
+      db.prepare("SELECT 1 FROM knowledge_discovery_coverage WHERE reconsider_at=0").get(),
+    ).toBeUndefined();
+  });
+
+  test("a reference-only repair cannot be consumed by an older cue reader", () => {
+    olderReplies();
+    db.exec("UPDATE documents SET content_hash='h-approved' WHERE id='request'");
+    const beforeRepair = prepareKnowledgeCues(db);
+    expect(beforeRepair.flatMap((u) => u.replies ?? [])).toEqual([]);
+    request(false, 1);
+    expect(publishKnowledgeCues(db, beforeRepair)).toBe(0);
+    const current = prepareKnowledgeCues(db);
+    expect(current.flatMap((u) => u.replies ?? [])).toMatchObject([
+      { id: "answer", parent: "request" },
+    ]);
+    expect(publishKnowledgeCues(db, current)).toBe(1);
+    expect(listOrganizationAdmissions(db, options)).toMatchObject([
+      { kind: "coverage", id: "answer" },
+    ]);
+  });
+
+  test("a popular original gets a bounded sample of early replies", () => {
+    const plan = db
+      .prepare<[string, number], { detail: string }>("EXPLAIN QUERY PLAN " + INBOUND_REPLY_SQL)
+      .all("request", 12)
+      .map((row) => row.detail)
+      .join(" ");
+    expect(plan).toContain("idx_document_links_target_type");
+    expect(plan).not.toMatch(/TEMP B-TREE|SCAN /);
+    // Source ids sort in the opposite order to declaration time.
+    const prepared = olderReplies(["z", "y", "b", "a"]);
+    expect(prepared.flatMap((u) => u.replies ?? []).map((r) => r.id)).toEqual(["a", "b"]);
+    publishKnowledgeCues(db, prepared);
+    expect(
+      listOrganizationAdmissions(db, options)
+        .map((r) => r.id)
+        .sort(),
+    ).toEqual(["a", "b"]);
+  });
 
   test.each(["pending", "resolved"])(
     "a new %s reply advances one gated review without loading work while the Brain is off",

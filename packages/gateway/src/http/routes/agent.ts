@@ -649,7 +649,9 @@ export function mountAgentRoutes(app: RouteApp, deps: AgentRoutesDeps): void {
     if (!id) throw new BadRequestError("conversation id required");
     const rec = await service.loadConversation(id);
     if (!rec) throw new NotFoundError(`no conversation ${id}`);
-    return c.json(rec);
+    // The internal receipt belongs only to the source projection.
+    const { lastOwnerTurn: _lastOwnerTurn, ...transcript } = rec;
+    return c.json(transcript);
   });
 
   app.get("/agent/conversations/:id/messages", scope.admin(), async (c) => {

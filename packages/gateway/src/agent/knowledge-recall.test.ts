@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, it, vi } from "vitest";
-import { CitationReads } from "@omnesis/agent";
+import { CitationReads, summarizeToolArgs } from "@omnesis/agent";
 import { recallDocuments, recallTool, surveyPassage } from "./knowledge-recall.js";
 import type { SearchPort, ToolContext, ToolHandle } from "@omnesis/agent";
 
@@ -29,6 +29,22 @@ const batch = () =>
     description: "",
     invoke: vi.fn(async () => ({ kind: "document.batch" as const, items: [] })),
   }) satisfies ToolHandle;
+
+it("keeps owner questions, source ids and search phrases out of tool progress logs", () => {
+  const tool = recallTool(
+    fixture(() => []),
+    batch(),
+    () => true,
+  );
+  const input = {
+    question: "private-question",
+    subjects: ["private-subject"],
+    alreadyRead: ["private-id"],
+  };
+  for (const args of [input, { ...input, survey: true }, { ...input, limit: -1 }, null]) {
+    expect(summarizeToolArgs(tool, args)).toBe("Find original records");
+  }
+});
 
 it("bridges to a short corrective reply while excluding generated memories and other conversations", async () => {
   const port = fixture((q) =>

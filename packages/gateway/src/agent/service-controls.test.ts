@@ -5,9 +5,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { renderConversation } from "../sources/omnesis-chat/render.js";
 import { AgentService } from "./service.js";
 import { FsConversationStore } from "./conversation-store.js";
-import type { ChatBackend } from "@omnesis/agent";
+import type { ChatBackend, ToolCaller } from "@omnesis/agent";
 import type { WsEvent } from "@omnesis/core";
 
 const services: AgentService[] = [];
@@ -19,7 +20,7 @@ function gate() {
   });
   return { promise, resolve };
 }
-async function setup(maxSessionsPerCaller?: number) {
+async function setup(maxSessionsPerCaller?: number, brain?: boolean) {
   const dir = await mkdtemp(join(tmpdir(), "omnesis-controls-"));
   dirs.push(dir);
   const store = new FsConversationStore(dir);
@@ -40,6 +41,28 @@ async function setup(maxSessionsPerCaller?: number) {
       const abort = () => wait.resolve();
       signal?.addEventListener("abort", abort, { once: true });
       try {
+        if (input.userMessage.startsWith("Find the swatch")) {
+          const ids = {
+            sessionId: input.sessionId,
+            messageId: input.messageId,
+            toolCallId: input.messageId,
+          };
+          yield {
+            type: "agent.tool.start",
+            payload: { ...ids, tool: "search_many", args: { searches: [{ query: "swatch" }] } },
+          };
+          yield {
+            type: "agent.tool.result",
+            payload: {
+              ...ids,
+              result: {
+                kind: "search.batch",
+                items: [{ kind: "search.results", query: "swatch", durationMs: 1, results: [] }],
+              },
+              durationMs: 1,
+            },
+          };
+        }
         if (input.userMessage === "Ask a question") {
           const tool = input.tools.find((t) => t.name === "ask_clarification")!;
           await tool.invoke(
@@ -78,6 +101,7 @@ async function setup(maxSessionsPerCaller?: number) {
         document: { fetch: async () => null },
       },
       systemPrompt: "test",
+      ...(brain === undefined ? {} : { labEnabled: () => brain }),
       store,
       sessionIdGen: () => "controls-session",
       idleTimeoutMs: 60_000,
@@ -169,6 +193,58 @@ it("retains a question across restart and accepts text from an old client", asyn
   resumed.sendMessage("device:B", sessionId, "Prose");
   expect(resumed.conversationControls(sessionId).pendingClarification).toBeUndefined();
   h.turns[1]!.finish();
+});
+
+it("attributes the completed search to its author across mixed-audience restarts and queue saves", async () => {
+  const h = await setup(undefined, true);
+  const owner = { kind: "operator" } as const;
+  const integration = { kind: "integration", slug: "fixture" } as const;
+  const device = "device:A";
+  let resumeFromId: string | undefined;
+  async function search(service: AgentService, caller: ToolCaller | undefined) {
+    const { sessionId } = await service.createSession(device, { caller, resumeFromId });
+    resumeFromId = sessionId;
+    const n = h.turns.length + 1;
+    await service.submitMessage(
+      device,
+      sessionId,
+      request("swatch-" + n, "Find the swatch"),
+      caller,
+    );
+    await h.turnStarted(n);
+    h.turns[n - 1]!.finish();
+    await service["controls"].settle();
+    await service.dispose();
+    const record = (await h.store.load(sessionId))!;
+    expect(record.messages.at(-1)).toMatchObject({ role: "assistant" });
+    expect(record.controls?.submissions.at(-1)?.status).toBe("completed");
+    return record;
+  }
+  const first = await search(h.service, owner);
+  expect(renderConversation(first).lastRetrieval).toBe("empty");
+  const second = await search(h.create(), integration);
+  expect(second.messages.length).toBeGreaterThan(first.messages.length);
+  expect(second.lastOwnerTurn).toBeUndefined();
+  expect(renderConversation(second).lastRetrieval).toBeUndefined();
+  // An owner resume alone does not upgrade an integration's question.
+  const resumed = h.create();
+  await resumed.createSession("device:B", { caller: owner, resumeFromId });
+  expect(renderConversation((await h.store.load(first.id))!).lastRetrieval).toBeUndefined();
+  expect(renderConversation(await search(resumed, owner)).lastRetrieval).toBe("empty");
+  expect(renderConversation(await search(h.create(), undefined)).lastRetrieval).toBeUndefined();
+});
+
+it("omits owner retrieval feedback with Brain disabled", async () => {
+  const h = await setup(undefined, false);
+  const caller = { kind: "operator" } as const;
+  const { sessionId } = await h.service.createSession("device:A", { caller });
+  h.service.sendMessage("device:A", sessionId, "Find the swatch", { caller });
+  await h.turnStarted(1);
+  h.turns[0]!.finish();
+  await vi.waitFor(() => expect(h.service.conversationControls(sessionId).busy).toBe(false));
+  const record = (await h.store.load(sessionId))!;
+  expect(record.messages.at(-1)).toMatchObject({ role: "assistant" });
+  expect(record.lastOwnerTurn).toBeUndefined();
 });
 
 it("preserves the queued audience on disk while letting another device of that audience resume", async () => {

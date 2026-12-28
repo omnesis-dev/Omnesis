@@ -289,7 +289,9 @@ export class KnowledgeEngine {
   ) {
     let ticket = knowledgeCueTicket(this.deps.db);
     if (ticket === null) {
-      const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues();
+      const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues(
+        this.deps.getSettings().excludedSources,
+      );
       if (cues.length) await this.deps.writeGate["knowledge.publishCues"](cues);
       ticket = knowledgeCueTicket(this.deps.db);
     }
@@ -564,7 +566,9 @@ export class KnowledgeEngine {
       // Backfill existing libraries before a cold worth gate can consume their
       // answers. Each writer call admits other work between small publications.
       for (let remaining = 8; remaining > 0; remaining--) {
-        const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues();
+        const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues(
+          this.deps.getSettings().excludedSources,
+        );
         if (!cues.length) break;
         await this.deps.writeGate["knowledge.publishCues"](cues);
         if (

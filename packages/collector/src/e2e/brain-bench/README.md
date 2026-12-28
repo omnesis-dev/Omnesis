@@ -164,6 +164,8 @@ For a reply that carries almost no text, see `brain-wiki-reassessment.e2e.test.t
 Inspect both interpretation and organization coverage. A reply can reopen an
 existing claim during interpretation and still be screened out of later
 organization. The two decisions have different evidence and clocks.
+The second journey reverses delivery. An isolated reply is screened before its
+parent arrives. Only the later review reads the pair and updates the claim.
 `brain-discovery-race.e2e.test.ts` holds a verdict across publication to check
 that an outdated negative result cannot settle new work.
 

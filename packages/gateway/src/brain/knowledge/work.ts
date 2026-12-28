@@ -21,7 +21,7 @@ import {
 } from "./discovery.js";
 import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
 import { knowledgeCueTicket } from "./cue-index.js";
-import { replyTicket } from "./reply-links.js";
+import { replyTicketsCurrent } from "./reply-links.js";
 import { assertKnowledgeDiscoveryComplete } from "./discovery-completion.js";
 import { KnowledgeStorageError } from "./types.js";
 import { KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
@@ -792,7 +792,7 @@ export function discoveryGateCurrent(
   return (
     gate.tasksEnabled === labFeatureEnabled(db, "tasks") &&
     gate.cueTicket === knowledgeCueTicket(db) &&
-    sourceIds.every((id) => replyTicket(db, id) === (gate.replyTickets?.get(id) ?? null))
+    replyTicketsCurrent(db, sourceIds, gate.replyTickets)
   );
 }
 
