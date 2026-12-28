@@ -6,6 +6,7 @@ import { Agent, request, type IncomingMessage } from "node:http";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
+import { createLogger } from "@omnesis/core";
 import {
   gatewayBindingNonce,
   validateCertificateDates,
@@ -37,6 +38,7 @@ import {
 import { DeviceSignInEnded, signInLifetime } from "./sign-in-ended.js";
 import type { DeviceKey } from "./device-key-file.js";
 
+const log = createLogger("cloud-relay:pairing");
 const statusSchema = z.object({
   status: z.enum(["pending", "approved", "denied"]),
   verificationCode: pairingCodeSchema,
@@ -247,7 +249,11 @@ export async function pairCloudDevice(
           status.companionPairingCode,
           options.companion.name,
           randomUUID(),
-        ).catch(() => undefined)
+        ).catch((error: unknown) => {
+          const cause = String(error).slice(0, 200);
+          log.warn(`This computer's collector could not join with its app: ${cause}`);
+          return undefined;
+        })
       : undefined;
   const directCandidates = await discoverDirectCandidates(candidate, paired.token, signal, json);
   const gateway = {

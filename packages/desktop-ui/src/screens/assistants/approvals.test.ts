@@ -230,7 +230,9 @@ describe("a new device", () => {
       "Approving also lets it collect sources from that computer.",
     );
     await ui.act("device-request-approve");
-    expect(decisions()).toHaveLength(1);
+    expect(decisions().map(({ body }) => body)).toEqual([
+      { requestId: "r1", approve: true, companion: true },
+    ]);
   });
 
   it("does not approve a device that signed in differently than it was shown", async () => {

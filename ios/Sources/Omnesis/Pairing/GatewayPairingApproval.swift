@@ -48,6 +48,9 @@ public protocol GatewayPairingApproving: Sendable {
     func pairingApprovals() async throws -> GatewayPairingApprovals
     func decidePairingApproval(requestId: String, approve: Bool) async throws
     func decidePairingApproval(requestId: String, approve: Bool, trustSignIn: Bool) async throws
+    /// `companion`: the owner was told that the request's collector joins as well. Without it the
+    /// gateway lets in the app alone.
+    func decidePairingApproval(requestId: String, approve: Bool, trustSignIn: Bool, companion: Bool) async throws
     /// The gateway's own page that approves `requestId` with the owner's passkey, for a phone the
     /// gateway asks to confirm it's the owner first.
     func approvalPage(requestId: String) -> URL?
@@ -56,6 +59,24 @@ public protocol GatewayPairingApproving: Sendable {
 extension GatewayPairingApproving {
     public func decidePairingApproval(requestId: String, approve: Bool, trustSignIn: Bool) async throws {
         try await decidePairingApproval(requestId: requestId, approve: approve)
+    }
+
+    public func decidePairingApproval(requestId: String, approve: Bool, trustSignIn: Bool, companion _: Bool) async throws {
+        if trustSignIn {
+            try await decidePairingApproval(requestId: requestId, approve: approve, trustSignIn: true)
+        } else {
+            try await decidePairingApproval(requestId: requestId, approve: approve)
+        }
+    }
+
+    /// Answers a request as it was shown to the owner, its collector included.
+    public func answerPairingRequest(_ request: GatewayPairingApprovalRequest, approve: Bool, trustSignIn: Bool = false) async throws {
+        try await decidePairingApproval(
+            requestId: request.requestId,
+            approve: approve,
+            trustSignIn: trustSignIn,
+            companion: approve && request.companion != nil
+        )
     }
 
     public func approvalPage(requestId _: String) -> URL? {
@@ -169,11 +190,7 @@ public final class GatewayPairingApprovalModel {
         denied = nil
         let operation = generation
         do {
-            if approve, trustsSignIn(request) {
-                try await client.decidePairingApproval(requestId: request.id, approve: true, trustSignIn: true)
-            } else {
-                try await client.decidePairingApproval(requestId: request.id, approve: approve)
-            }
+            try await client.answerPairingRequest(request, approve: approve, trustSignIn: approve && trustsSignIn(request))
             try Task.checkCancellation()
             guard operation == generation else { return }
             requests.removeAll { $0.id == request.id }

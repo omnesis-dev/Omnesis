@@ -102,15 +102,17 @@ sign-in: a sign-in commits to one device key, so only the approval covers the se
 The request lists `companion: { kind, name }`, and every approval screen says that
 approving also lets the computer collect. The comparison code covers the challenge
 and the app's key as always; the endorsement ties the collector to that key.
-Once approved, the poll response carries `pairingCode` for the app and
-`companionPairingCode` for the collector, and each device pairs, is listed and is
+The approver answers with `companion: true` in `/admin/cloud-pairing/decision` (or in
+the passkey approval) when it showed that. Once approved, the poll response carries
+`pairingCode` for the app and `companionPairingCode` for the collector, and each device pairs, is listed and is
 revoked on its own.
 
 A gateway that does not say `companion: true` refuses unknown fields, so the app
 never sends it one: it joins alone, and the collector signs in and is approved by
-itself. An approver app from before companions shows the request as the app's alone.
-That approval already admits an administrator device, which could add the collector
-by itself.
+itself. An approver from before companions shows the request as the app's alone and
+does not send `companion: true`, so its approval lets in the app alone, and the
+collector signs in and is approved by itself as well. A gateway refuses fields it does
+not know, so an approver sends the field only for a request that lists a companion.
 
 A desktop app also signs in once to find the owner's gateways. That sign-in already
 commits to the app's request, so the app uses it to join the gateway the owner

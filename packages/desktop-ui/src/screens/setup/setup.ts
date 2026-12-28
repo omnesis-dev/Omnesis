@@ -832,7 +832,7 @@ class SetupScreen extends Screen {
       return `This lets you use your library here, and lets ${words.thisComputer} collect for it.`;
     }
     if (progress.role === "collector") {
-      return `You can already use your library here. It runs an older version of Omnesis, which asks for a second sign-in to collect from ${words.thisComputer}.`;
+      return `You can already use your library here. Sign in once more to collect from ${words.thisComputer}.`;
     }
     return undefined;
   }

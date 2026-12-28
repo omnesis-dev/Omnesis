@@ -60,7 +60,11 @@ export function ApproveView({
         if (!key)
           throw new GatewayPasskeyError(t("content.approve.browserMismatch"));
       }
-      await approve({ requestId, ...(key ? { deviceKey: key } : {}) });
+      await approve({
+        requestId,
+        ...(request.companion ? { companion: true } : {}),
+        ...(key ? { deviceKey: key } : {}),
+      });
       setState("approved");
     } catch (failure) {
       setError(

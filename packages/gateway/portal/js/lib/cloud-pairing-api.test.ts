@@ -55,6 +55,12 @@ test("a decision can trust the sign-in, and a refusal never shows the gateway's 
     method: "POST",
     body: JSON.stringify({ requestId: "fictional-request", approve: true, trustSignIn: true }),
   });
+  apiFetch.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true })));
+  await decideCloudPairing("fictional-request", true, undefined, { companion: true });
+  expect(apiFetch).toHaveBeenLastCalledWith("/admin/cloud-pairing/decision", {
+    method: "POST",
+    body: JSON.stringify({ requestId: "fictional-request", approve: true, companion: true }),
+  });
   for (const body of [
     JSON.stringify({ code: "FORBIDDEN", error: "private backend detail" }),
     "not json",

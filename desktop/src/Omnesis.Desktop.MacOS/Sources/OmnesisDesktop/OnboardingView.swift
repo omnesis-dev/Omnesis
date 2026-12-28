@@ -143,7 +143,7 @@ struct DesktopOnboardingView: View {
         guard let progress = store.accountProgress, !progress.finished, collect == true else { return nil }
         switch progress.role {
         case "interactive": return "This lets you use your library here, and lets this Mac collect for it."
-        case "collector": return "You can already use your library here. It runs an older version of Omnesis, which asks for a second sign-in to collect from this Mac."
+        case "collector": return "You can already use your library here. Sign in once more to collect from this Mac."
         default: return nil
         }
     }

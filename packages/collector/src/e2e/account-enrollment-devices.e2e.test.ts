@@ -657,6 +657,8 @@ describe.skipIf(!browserReady)("devices join a gateway by signing in", () => {
   async function joinAsCollectingComputer(
     name: string,
     gatewayJson: typeof devicePinnedJson = devicePinnedJson,
+    /** Whether the owner approves in an app that shows the request's collector. */
+    showsCollector = true,
   ) {
     await gateway.pace(2);
     await waitForPublicTlsHealth(gateway);
@@ -701,7 +703,12 @@ describe.skipIf(!browserReady)("devices join a gateway by signing in", () => {
             );
             requests.push(held.requestId);
             companions.push(held.companion);
-            await gateway.decide(held.requestId, true);
+            await gateway.decide(
+              held.requestId,
+              true,
+              undefined,
+              showsCollector && !!held.companion,
+            );
             return true;
           },
           ...more,
@@ -742,6 +749,12 @@ describe.skipIf(!browserReady)("devices join a gateway by signing in", () => {
     await gateway.json(`/admin/devices/${joined.collector.deviceId}`, { method: "DELETE" });
     expect((await asDevice(joined.collector.token, "/config")).status).toBe(401);
     expect((await asDevice(joined.app.token, "/admin/devices")).status).toBe(200);
+  }, 240_000);
+
+  test("a computer that collects signs in a second time when an app that shows no collector approved it", async () => {
+    const joined = await joinAsCollectingComputer("Fictional porch", undefined, false);
+    expect(joined).toMatchObject({ signIns: 2, approvals: 2 });
+    await expectBothRoles(joined);
   }, 240_000);
 
   test("a computer that collects joins a library that takes one device at a time with a second sign-in", async () => {
