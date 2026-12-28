@@ -4,7 +4,7 @@
 import { basename } from "node:path";
 import { z } from "zod";
 import { failureText } from "../../app/failures.js";
-import { readRecoveryFile, selectFile } from "../../app/files.js";
+import { readRecoveryFile, recoveryFileProblem, selectFile } from "../../app/files.js";
 import { canOpenLibrary, LifecycleError } from "../../app/lifecycle.js";
 import { Model } from "../../runtime/model.js";
 import type { App } from "../../app/app.js";
@@ -268,8 +268,8 @@ export class RestoreFlow extends Model {
     try {
       this.#envelope = { name: basename(path), content: await readRecoveryFile(path) };
       this.#failure = undefined;
-    } catch {
-      this.#failure = "That isn’t an Omnesis recovery file. Choose the file you saved.";
+    } catch (error) {
+      this.#failure = recoveryFileProblem(error);
     }
     this.changed();
   }

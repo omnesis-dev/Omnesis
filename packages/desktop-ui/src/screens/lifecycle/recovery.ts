@@ -4,7 +4,7 @@
 import { basename } from "node:path";
 import { z } from "zod";
 import { failureText } from "../../app/failures.js";
-import { readRecoveryFile, savePrivateFile } from "../../app/files.js";
+import { readRecoveryFile, recoveryFileProblem, savePrivateFile } from "../../app/files.js";
 import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import type { App } from "../../app/app.js";
@@ -419,9 +419,9 @@ export class RecoveryScreen extends Screen {
     try {
       this.#file = { name: basename(path), content: await readRecoveryFile(path) };
       this.#failure = undefined;
-    } catch {
+    } catch (error) {
       this.#file = undefined;
-      this.#failure = "That isn’t an Omnesis recovery file. Choose the file you saved.";
+      this.#failure = recoveryFileProblem(error);
     }
     this.changed();
   }

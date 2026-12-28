@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { failureText } from "./failures.js";
-import { readRecoveryFile, selectFile } from "./files.js";
+import { readRecoveryFile, recoveryFileProblem, selectFile, writeProblem } from "./files.js";
 import { Preferences } from "./preferences.js";
 
 let folder: string;
@@ -60,6 +60,25 @@ describe("failure wording", () => {
 });
 
 describe("chosen files", () => {
+  it("says why a recovery file was not taken", async () => {
+    const missing = await readRecoveryFile("/fictional/recovery.json").catch(recoveryFileProblem);
+    expect(missing).toContain("can’t be read any more");
+    const denied = Object.assign(new Error("fictional"), { code: "EACCES" });
+    expect(recoveryFileProblem(denied)).toContain("isn’t allowed to open");
+    expect(recoveryFileProblem(new Error("fictional"))).toContain("isn’t an Omnesis recovery file");
+  });
+
+  it.each([
+    ["ENOSPC", "enough free space there"],
+    ["EACCES", "isn’t allowed to write"],
+    ["EIO", "may have been disconnected"],
+    ["ECONNREFUSED", undefined],
+  ])("says why a file could not be written: %s", (code, words) => {
+    const problem = writeProblem(Object.assign(new Error("fictional"), { code }));
+    if (words) expect(problem).toContain(words);
+    else expect(problem).toBeUndefined();
+  });
+
   it("accepts one ordinary file of a fitting size", async () => {
     const path = join(folder, "a.tar");
     writeFileSync(path, "abc");
