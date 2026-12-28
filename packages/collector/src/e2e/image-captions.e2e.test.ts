@@ -278,6 +278,40 @@ describe("image descriptions", () => {
     });
   });
 
+  test("a search for pictures only finds one by its description or the text in it, without an image model", async () => {
+    const content = "Parking at the pebble shore, total 48.00";
+    const file = (externalId: string, title: string, mimeType: string) => ({
+      providerId: "mail",
+      sourceId: "mail:local",
+      externalId,
+      title,
+      content,
+      contentHash: `sha256:${createHash("sha256").update(externalId).digest("hex")}`,
+      metadata: { documentType: "attachment", extra: { mimeType, ocr: true } },
+      sourceCreatedAt: "2026-05-02T12:00:00.000Z",
+      sourceUpdatedAt: "2026-05-02T12:00:00.000Z",
+    });
+    // The receipt's text was read from the picture; the gateway holds no copy of it.
+    await post("/documents", {
+      documents: [
+        file("receipt", "receipt.png", "image/png"),
+        file("terms", "terms.pdf", "application/pdf"),
+      ],
+    });
+    expect((await json<{ imageSearch: { state: string } }>("/status")).imageSearch.state).toBe(
+      "off",
+    );
+    const titles = async (imagesOnly: boolean) =>
+      (await post<{ results: Hit[] }>("/search", { text: "pebble shore", imagesOnly })).results
+        .map((hit) => hit.title)
+        .sort();
+    await vi.waitFor(
+      async () => expect(await titles(false)).toEqual(["IMG_1001", "receipt.png", "terms.pdf"]),
+      WAIT,
+    );
+    expect(await titles(true)).toEqual(["IMG_1001", "receipt.png"]);
+  });
+
   test("an external agent finds the picture and reads its description", async () => {
     const { client } = await authorizeMcpClient(
       { gatewayUrl: harness.gatewayUrl, apiKey: harness.bootstrapToken },
