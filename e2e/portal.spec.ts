@@ -1129,6 +1129,7 @@ test.describe("Assistant value copying", () => {
 
   test("restores completed marked Ask answers through route navigation and reload", async ({
     page,
+    context,
   }) => {
     await page.addInitScript(() => {
       class QuietEventSource {
@@ -1160,7 +1161,7 @@ test.describe("Assistant value copying", () => {
               parts: [
                 {
                   kind: "text",
-                  text: "Reference: `00123`\n\n```text\n42 Example Street\nExampleville\n```",
+                  text: "Reference: `00123`\n\n```text\n42 Example Street\nExampleville\n```\n\n[The video](https://example.org/video) and [a search](/portal/search)",
                 },
               ],
             },
@@ -1174,6 +1175,22 @@ test.describe("Assistant value copying", () => {
     await page.reload();
     await expect(page.locator(".agent-msg-assistant .agent-value-copy-btn")).toHaveCount(2);
     await expect(page.locator(".agent-msg-user .agent-value-copy-btn")).toHaveCount(0);
+
+    // Following a link leaves the conversation where it is.
+    await context.route("https://example.org/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "<h1>Example video</h1>" }),
+    );
+    for (const [name, url] of [
+      ["The video", "https://example.org/video"],
+      ["a search", /\/portal\/search$/],
+    ] as const) {
+      const opened = context.waitForEvent("page");
+      await page.locator(".agent-msg-assistant").getByRole("link", { name }).click();
+      const tab = await opened;
+      await expect(tab).toHaveURL(url);
+      await tab.close();
+      await expect(page).toHaveURL(/\/portal\/agent\/s-copy-history/);
+    }
   });
 
   test("reopens marked conversation answers with plain multiline trailing controls", async ({
