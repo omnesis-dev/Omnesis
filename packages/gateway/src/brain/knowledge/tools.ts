@@ -10,6 +10,7 @@ import {
   listTemporalAnnotationsAwaitingRefile,
   listUngroundedTemporalAnnotationsForDoc,
 } from "../../enrichment/temporal-annotations/storage.js";
+import { recordSourceUse, usedPageSources, type RecordSourceUse } from "./source-use.js";
 import { echoKeyError, knowledgeNodeView } from "./node-view.js";
 import { KnowledgeNodePages } from "./node-read-pages.js";
 import { FrontierEditingReceipts, FrontierReceiptMissing } from "./frontier-editing-receipts.js";
@@ -342,6 +343,7 @@ function tool<S extends z.ZodType>(
     input: z.output<S>,
     signal?: AbortSignal,
     delivery?: ToolContext["structuredReadDelivery"],
+    record?: RecordSourceUse,
   ) => unknown | Promise<unknown>,
   summarize?: (input: z.output<S>) => string,
 ): ToolHandle {
@@ -366,7 +368,12 @@ function tool<S extends z.ZodType>(
         return {
           kind: "structured",
           resultType: name,
-          data: await run(parsed.data, invocation.abortSignal, invocation.structuredReadDelivery),
+          data: await run(
+            parsed.data,
+            invocation.abortSignal,
+            invocation.structuredReadDelivery,
+            recordSourceUse(invocation),
+          ),
         };
       } catch (error) {
         if (error instanceof KnowledgeOutcomeRejected)
@@ -770,12 +777,18 @@ export function buildKnowledgeTools(
   // One content-free line per wiki/root write, so the share of targeted edits
   // against full replacements can be measured from the logs.
   const wikiWrites = service.deps.log.child("wiki-write");
-  const saveAndLog = async (input: KnowledgeSaveArgs, signal?: AbortSignal) => {
+  const saveAndLog = async (
+    input: KnowledgeSaveArgs,
+    signal?: AbortSignal,
+    _delivery?: ToolContext["structuredReadDelivery"],
+    record?: RecordSourceUse,
+  ) => {
     const page = input.node.kind === "wiki" || input.node.kind === "root";
     const before = page
       ? (getKnowledgeNode(service.deps.db, input.node.id)?.markdown.length ?? 0)
       : 0;
     const result = await saveNode(input, signal);
+    record?.(usedPageSources(result.node.markdown));
     if (page)
       wikiWrites.info(
         `Wiki write via knowledge_save on ${result.node.id}: r${input.node.expectedRevision}→r${result.node.revision}, ${before}→${input.node.markdown.length} chars`,
@@ -783,7 +796,12 @@ export function buildKnowledgeTools(
     return result;
   };
   /** Splice targeted edits into this run's editing read, then save it exactly as knowledge_save would. */
-  const editWiki = async (input: z.output<typeof knowledgeEditArgs>, signal?: AbortSignal) => {
+  const editWiki = async (
+    input: z.output<typeof knowledgeEditArgs>,
+    signal?: AbortSignal,
+    _delivery?: ToolContext["structuredReadDelivery"],
+    record?: RecordSourceUse,
+  ) => {
     const { edits, ...fields } = input.node;
     const ops = edits.map((edit) => edit.op).join(",") || "unchanged";
     const base = dependencyReceipts.editingRead(fields.id);
@@ -815,6 +833,7 @@ export function buildKnowledgeTools(
         },
         signal,
       );
+      record?.(usedPageSources(saved.node.markdown));
       const { markdown: _markdown, plainText: _plainText, ...node } = saved.node;
       wikiWrites.info(
         `Wiki write via knowledge_edit[${ops}] on ${node.id}: r${base.revision}→r${node.revision}, ${base.markdown.length}→${applied.markdown.length} chars`,
@@ -1179,7 +1198,7 @@ export function buildKnowledgeTools(
         })
         .strict(),
       true,
-      async (input) => {
+      async (input, _signal, _delivery, record) => {
         assertKnowledgeCandidateEvidenceIds(Object.keys(input.evidenceVersions));
         const expectedInventoryRevision = publicationReads.assertInspected();
         const fence = runFence;
@@ -1191,6 +1210,7 @@ export function buildKnowledgeTools(
         );
         checkCandidateResult(result.id);
         publicationReads.acceptProposal(result.id, result.creationInventoryRevision);
+        if (result.status !== "dismissed") record?.(result.evidenceIds);
         return reconciliation && fence
           ? reconciliation.accept(result, fence, [`candidate:${result.id}`])
           : result;
@@ -1288,7 +1308,7 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_next_frontier",
-        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs and fingerprints verbatim into save/completion calls; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
+        "Call with {} only: this tool is already bound to the current run and batch. Read the next bounded maintenance frontier. Copy offered IDs verbatim. Omit inputFingerprint on ordinary source completions. Copy any required fingerprints verbatim; request a fresh frontier after revision conflicts. Follow fetchRequired to retrieve complete nodes or sources; inputVersionsOmitted requires paging knowledge_maintenance_inputs for the offered id, then fetching the actual references. If source.contentTruncated is true, fetch the complete source before synthesizing claims. If temporal.contextOmitted is true, call knowledge_temporal_context before completing the source. Process the offers before asking for more work. Only done=true signals completion.",
         z.object({}).strict(),
         true,
         async (_input, _signal, delivery) => {
@@ -1424,17 +1444,23 @@ export function buildKnowledgeTools(
     tools.push(
       tool(
         "knowledge_discovery_complete",
-        `Source frontier items only: sourceRead reports this run’s current-generation read progress. complete needs no reread; partial.nextOffset identifies the first unread UTF-16 offset for fetch_many; required needs a full read; unavailable requires refreshing the frontier. Deferred batch references are unread. Finish the presented source chunk before requesting more work. Read the complete source before recording considered coverage in any phase. Untruncated source offers count; truncated offers require a complete fetch_many read, whose pages combine, or a whole-source knowledge_reference at the same generation. A source_read_required refusal names the needed read; perform it and retry, rather than dropping the source. After interpreting an offered source, reconcile existing ${service.tasksEnabled() ? "loops, annotations" : "annotations"} and pages; optionally propose a reusable page. A synthesis node is settled by knowledge_save, then knowledge_next_frontier; never complete a node or pair its fingerprint with a cited source ID. Copy the offered id including source: and the entire inputFingerprint verbatim. Include canonical owners needing grounded prose as targets; fresh owners are materialized before repair. Resolve unavailable target errors rather than dropping intended repairs. On revision conflict, fetch the frontier again. Known dependents are then inspected by the engine.`,
+        `Source frontier items only: sourceRead reports this run’s current-generation read progress. complete needs no reread; partial.nextOffset identifies the first unread UTF-16 offset for fetch_many; required needs a full read; unavailable requires refreshing the frontier. Deferred batch references are unread. Finish the presented source chunk before requesting more work. Read the complete source before recording considered coverage in any phase. Untruncated source offers count; truncated offers require a complete fetch_many read, whose pages combine, or a whole-source knowledge_reference at the same generation. A source_read_required refusal names the needed read; perform it and retry, rather than dropping the source. After interpreting an offered source, reconcile existing ${service.tasksEnabled() ? "loops, annotations" : "annotations"} and pages; optionally propose a reusable page. A synthesis node is settled by knowledge_save, then knowledge_next_frontier; never complete a node or pair its fingerprint with a cited source ID. Copy the offered id including source: exactly. Omit inputFingerprint unless the same source was offered with different inputs in this run. Include canonical owners needing grounded prose as targets; fresh owners are materialized before repair. Resolve unavailable target errors rather than dropping intended repairs. On revision conflict, fetch the frontier again. Known dependents are then inspected by the engine.`,
         z
           .object({
             review: z
               .enum(["use", "unchanged", "wait", "unrelated"])
               .optional()
               .describe(
-                "Your judgement of this source after a complete read. It grants no support, changes no targets and schedules no retry.",
+                "After a complete read, use means you already recorded an action citing this source in this run, are naming an existing review target, or still owe its joint organization decision. It cannot save anything by itself. Other choices grant no support and schedule no retry.",
               ),
             id,
-            inputFingerprint: z.string().min(1),
+            inputFingerprint: z
+              .string()
+              .min(1)
+              .optional()
+              .describe(
+                "Omit for a single stable offer. Required after a change. An explicit value must match exactly.",
+              ),
             targets: z.array(id).max(32).optional(),
             phases: z
               .array(z.enum(["interpretation", "organization", "conversion"]))
@@ -1446,6 +1472,11 @@ export function buildKnowledgeTools(
           .strict(),
         true,
         async (input) => {
+          if (!input.inputFingerprint)
+            throw new KnowledgeStorageError(
+              "revision_conflict",
+              "Read the current frontier and provide the exact offered id and inputFingerprint.",
+            );
           if (
             context.markTemporalPresented &&
             listTemporalAnnotationsAwaitingRefile(

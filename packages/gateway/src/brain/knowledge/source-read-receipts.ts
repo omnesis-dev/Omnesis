@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { knowledgeSourceRevisionSql, readKnowledgeSourceRevision } from "./source-revision.js";
+import { missingSourceAction, needsRecordedAction, trackSourceUse } from "./source-use.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
 import type { ToolContext, ToolHandle } from "@omnesis/agent";
@@ -11,7 +12,9 @@ import type { ToolResult } from "@omnesis/core";
 import type Database from "better-sqlite3";
 
 const observationSources = z.object({ citations: z.array(z.string().min(1)).min(1).max(100) });
-const completion = z.object({ id: z.string(), inputFingerprint: z.string() });
+const completion = z
+  .object({ id: z.string(), inputFingerprint: z.string().optional() })
+  .passthrough();
 const sourceView = z
   .object({
     id: z.string(),
@@ -21,6 +24,10 @@ const sourceView = z
     contentTruncated: z.boolean().optional(),
   })
   .passthrough();
+const organization = z.object({
+  sourceIds: z.array(z.string()),
+  readyToComplete: z.literal(false),
+});
 const frontierView = z
   .object({
     items: z.array(
@@ -89,7 +96,17 @@ export function createKnowledgeSourceReadGuard(
   db: Database.Database,
   options: ReadOptions = {},
 ): SourceReadGuard {
-  const readVersions = new Map<string, { revision: string; explicit: boolean }>();
+  type Read = { revision: string; explicit: boolean; sequence: number; used: boolean };
+  const readVersions = new Map<string, Read>();
+  let sequence = 0;
+  const acceptRead = (id: string, revision: string, explicit: boolean) => {
+    const prior = readVersions.get(id);
+    if (prior?.revision === revision) {
+      prior.explicit ||= explicit;
+    } else {
+      readVersions.set(id, { revision, explicit, sequence: ++sequence, used: false });
+    }
+  };
   const partialReads = new Map<string, { revision: string; intervals: Array<[number, number]> }>();
   let privacyGeneration = decisionPayloadErasureGeneration(db);
   const refreshPrivacy = () => {
@@ -121,7 +138,12 @@ export function createKnowledgeSourceReadGuard(
     refreshPrivacy();
     return currentRead(id, true);
   });
-  const offered = new Map<string, { fingerprint: string; revision: string }>();
+  // Once different inputs have been offered for a source, its id alone
+  // no longer identifies what the agent reviewed.
+  const offered = new Map<
+    string,
+    { fingerprint: string; revision: string; joint: boolean; generation: number; stable: boolean }
+  >();
   const snapshot = (id: string) =>
     db
       .prepare<[string], { content: string; revision: string }>(
@@ -147,11 +169,7 @@ export function createKnowledgeSourceReadGuard(
     ) {
       deliver(() => {
         if (privacyGeneration !== generation) return;
-        const prior = readVersions.get(id);
-        readVersions.set(id, {
-          revision,
-          explicit: explicit || (prior?.revision === revision && prior.explicit),
-        });
+        acceptRead(id, revision, explicit);
         if (explicit || partialReads.get(id)?.revision !== revision) partialReads.delete(id);
         boundReads();
       });
@@ -212,7 +230,7 @@ export function createKnowledgeSourceReadGuard(
       else merged.push([...interval]);
     }
     if (merged.length === 1 && merged[0]![0] === 0 && merged[0]![1] === total) {
-      readVersions.set(id, { revision, explicit: true });
+      acceptRead(id, revision, true);
       partialReads.delete(id);
     } else if (merged.length <= MAX_READ_INTERVALS) {
       partialReads.set(id, { revision, intervals: merged });
@@ -220,7 +238,13 @@ export function createKnowledgeSourceReadGuard(
     boundReads();
   };
   function wrapTool(tool: ToolHandle): ToolHandle {
+    const track =
+      tool.mutates === true &&
+      !options.requireObservationReads &&
+      tool.name !== "knowledge_next_frontier" &&
+      tool.name !== "knowledge_discovery_complete";
     if (
+      !track &&
       ![
         "knowledge_next_frontier",
         "knowledge_reference",
@@ -234,6 +258,27 @@ export function createKnowledgeSourceReadGuard(
       ...tool,
       async invoke(args, context): Promise<ToolResult> {
         const generation = refreshPrivacy();
+        if (track) {
+          // A sibling read finishing during a write cannot retroactively
+          // qualify it. Bind the advice to this attempt and source revision.
+          const before = sequence;
+          if (!before) return tool.invoke(args, context);
+          const accepted = new Set<Read>();
+          const result = await tool.invoke(
+            args,
+            trackSourceUse(context, (ids) => {
+              for (const id of ids) {
+                const read = readVersions.get(id);
+                if (read && read.sequence <= before) accepted.add(read);
+              }
+            }),
+          );
+          if (result.kind === "structured" && accepted.size && refreshPrivacy() === generation) {
+            // A replaced or evicted receipt is unreachable from a later offer.
+            for (const read of accepted) read.used = true;
+          }
+          return result;
+        }
         if (tool.name === "observation_note") {
           const parsed = observationSources.safeParse(args);
           if (parsed.success) {
@@ -253,18 +298,25 @@ export function createKnowledgeSourceReadGuard(
         if (tool.name === "knowledge_discovery_complete") {
           const parsed = completion.safeParse(args);
           const item = parsed.success ? offered.get(parsed.data.id) : undefined;
+          const inferred =
+            parsed.success &&
+            parsed.data.inputFingerprint === undefined &&
+            item?.stable &&
+            item.generation === generation;
           // A read hint must name an actually offered source, not a guessed ID.
           // The engine still rechecks durable frontier authority at settlement.
           if (
             parsed.success &&
             parsed.data.id.startsWith("source:") &&
-            (!item || item.fingerprint !== parsed.data.inputFingerprint)
+            (!item || (!inferred && item.fingerprint !== parsed.data.inputFingerprint))
           )
             return {
               kind: "error",
               code: "revision_conflict",
               message:
-                "This source ID and inputFingerprint do not match a source offered in this run. Request knowledge_next_frontier and copy its exact offered id and inputFingerprint before retrying; do not substitute a search result or reconstruct an ID.",
+                item?.stable && item.generation === generation
+                  ? "The explicit inputFingerprint does not match. Request knowledge_next_frontier. If the same source is still offered, retry with its exact id and omit inputFingerprint. Never guess or repair a stamp."
+                  : "This source has no unambiguous current offer. Request knowledge_next_frontier and copy its exact offered id and inputFingerprint before retrying. Never substitute a search result or reconstruct an ID.",
             };
           if (
             parsed.success &&
@@ -277,6 +329,17 @@ export function createKnowledgeSourceReadGuard(
               code: "source_read_required",
               message: `Read the complete source ${JSON.stringify(parsed.data.id.slice(7))} before completing discovery. The offered excerpt is not a full read. Use fetch_many with that documentId or knowledge_reference with ${JSON.stringify(parsed.data.id)}, then retry this exact frontier. If a result was cut, use fetch_many with smaller maxContentChars and page with contentOffset. If its generation changed, request knowledge_next_frontier again.`,
             };
+          if (
+            parsed.success &&
+            item &&
+            parsed.data.id.startsWith("source:") &&
+            !item.joint &&
+            needsRecordedAction(args) &&
+            !readVersions.get(parsed.data.id.slice(7))?.used
+          )
+            return missingSourceAction();
+          if (parsed.success && inferred && item && parsed.data.id.startsWith("source:"))
+            return tool.invoke({ ...parsed.data, inputFingerprint: item.fingerprint }, context);
         }
         // Fetch results lack a required content hash. Capture it BEFORE the read,
         // then require exact returned spans and unchanged generation on return.
@@ -316,14 +379,29 @@ export function createKnowledgeSourceReadGuard(
             refreshPrivacy();
             for (const { data, commit } of pending)
               if (data === result.data && generation === privacyGeneration) deliver(commit);
+            // A joint pass settles its sources before it can record the
+            // separate organization decision. Keep that path reachable.
+            const joint = new Set(organization.safeParse(parsed.data.organization).data?.sourceIds);
             for (const item of parsed.data.items) {
               if (!item.source || item.id !== `source:${item.source.id}`) continue;
               const { id, inputFingerprint } = item;
               const source = item.source;
               const revision = source.sourceRevision ?? source.contentHash;
               deliver(() => {
-                if (privacyGeneration === generation)
-                  offered.set(id, { fingerprint: inputFingerprint, revision });
+                if (privacyGeneration !== generation) return;
+                const prior = offered.get(id);
+                offered.set(id, {
+                  fingerprint: inputFingerprint,
+                  revision,
+                  joint: joint.has(source.id),
+                  generation,
+                  stable:
+                    !prior ||
+                    (prior.stable &&
+                      prior.generation === generation &&
+                      prior.fingerprint === inputFingerprint &&
+                      prior.revision === revision),
+                });
               });
               const current = snapshot(source.id);
               // The status describes this response if delivered. Other calls

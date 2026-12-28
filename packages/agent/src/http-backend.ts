@@ -364,8 +364,13 @@ export class HttpChatBackend implements ChatBackend {
 
     const reply = citedReply(input, signal);
     const reads = new PendingDocumentReads();
-    const tools = convertToolsToOpenAI(reply?.tools ?? input.tools);
+    const allTools = convertToolsToOpenAI(reply?.tools ?? input.tools);
     const handles = new Map<string, ToolHandle>(input.tools.map((h) => [h.name, h]));
+    const select = (previous: readonly { name: string; result: ToolResult }[]) => {
+      const names = input.httpToolSelection?.(previous);
+      return names ? allTools.filter((tool) => names.has(tool.function.name)) : allTools;
+    };
+    let tools = select([]);
 
     const replayReasoningContent =
       this.modelControls?.interleavedReasoningField === "reasoning_content";
@@ -970,7 +975,12 @@ export class HttpChatBackend implements ChatBackend {
       const parsed = completedToolCalls.map((tc) => ({
         tc,
         argsResult: parseModelCall(tc.function.name, tc.function.arguments, !!reply),
-        handle: handles.get(tc.function.name),
+        // Freeze the offer for all sibling calls. A result cannot unlock
+        // another call in the same response, even if it resolves first.
+        handle:
+          tools === allTools || tools.some((tool) => tool.function.name === tc.function.name)
+            ? handles.get(tc.function.name)
+            : undefined,
       }));
 
       // `length` with arguments that fail to parse means the output budget
@@ -1024,7 +1034,9 @@ export class HttpChatBackend implements ChatBackend {
             toolCallId: tc.id,
             tool: tc.function.name,
             args,
-            argsSummary: summarizeToolArgs(handle, args),
+            // Unavailable tools have no trusted summarizer. Avoid the
+            // general fallback, which would log their raw arguments.
+            argsSummary: handle ? summarizeToolArgs(handle, args) : "Unavailable tool",
             // Carry any opaque provider signature (e.g. Gemini thought_signature)
             // so the session can persist it on the tool_use history part and
             // replay it on later turns.
@@ -1095,6 +1107,8 @@ export class HttpChatBackend implements ChatBackend {
           });
         }
         reads.select(toolResults);
+        if (tools !== allTools)
+          tools = select(toolResults.map(({ tc, result }) => ({ name: tc.function.name, result })));
         const only = parsed[0];
         if (
           reply &&

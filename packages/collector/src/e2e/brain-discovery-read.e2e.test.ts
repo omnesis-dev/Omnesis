@@ -85,7 +85,7 @@ it("accepts complete paginated reads and requires both phases before durably com
           return {
             kind: "tool",
             name: "knowledge_discovery_complete",
-            args: { id: item.id, inputFingerprint: item.inputFingerprint, phases: [] },
+            args: { id: item.id, phases: [] },
           };
         }
         if (item?.source) {
@@ -100,7 +100,7 @@ it("accepts complete paginated reads and requires both phases before durably com
             return {
               kind: "tool",
               name: "knowledge_discovery_complete",
-              args: { id: item.id, inputFingerprint: item.inputFingerprint },
+              args: { id: item.id },
             };
           const fetched = steps.filter(
             (step) =>
@@ -206,6 +206,7 @@ it("accepts complete paginated reads and requires both phases before durably com
     "interpretation",
     "organization",
   ]);
+  expect(completions[0]!.args).not.toHaveProperty("inputFingerprint");
   expect(completions[0]!.result).toMatchObject({ kind: "error", code: "source_read_required" });
   expect(completions[1]!.result).toMatchObject({
     kind: "error",

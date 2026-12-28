@@ -14,6 +14,7 @@ import { KnowledgeEngine } from "./engine.js";
 import { SOURCE_READ_PROGRESS_CHARS } from "./engine-frontier.js";
 import { FrontierEditingReceipts } from "./frontier-editing-receipts.js";
 import { createKnowledgeTables } from "./schema.js";
+import { recordSourceUse, usedPageSources } from "./source-use.js";
 import { KnowledgeService } from "./service.js";
 import { buildKnowledgeTools } from "./tools.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
@@ -26,6 +27,7 @@ import type { ToolContext, ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 
 let db: Database.Database;
+
 const body = "A complete source body with a final sentence.";
 const context = { sessionId: "test", messageId: "test" };
 const completion = { id: "source:doc", inputFingerprint: "fp", phases: [] };
@@ -42,9 +44,14 @@ function fixture(
     excluded?: string[];
     truncated?: boolean;
     sourceRevision?: () => string;
+    stamp?: () => string;
     fetch?: () => Promise<ToolResult>;
     reference?: string;
     referenceResult?: ToolResult;
+    proposal?: ToolResult | Promise<ToolResult>;
+    recorded?: string[];
+    extraTools?: ToolHandle[];
+    organization?: { sourceIds: string[]; readyToComplete: boolean };
   } = {},
 ) {
   const settled = vi.fn(async (): Promise<ToolResult> => ({
@@ -59,9 +66,11 @@ function fixture(
         kind: "structured",
         resultType: "frontier",
         data: {
+          ...(options.organization ? { organization: options.organization } : {}),
           items: [
             {
               ...completion,
+              inputFingerprint: options.stamp?.() ?? completion.inputFingerprint,
               source: {
                 id: "doc",
                 contentHash: "v1",
@@ -88,6 +97,14 @@ function fixture(
           },
         },
     ],
+    [
+      "knowledge_propose_page",
+      async (_args, ctx) => {
+        const result = await options.proposal;
+        recordSourceUse(ctx)?.(options.recorded ?? ["doc"]);
+        return result ?? { kind: "error" as const, code: "conflict", message: "declined" };
+      },
+    ],
     ["knowledge_discovery_complete", settled],
     ["observation_note", settled],
   ];
@@ -95,9 +112,16 @@ function fixture(
     requireObservationReads: options.requireObservationReads === true,
     sourceFence: createBrainSourceFence(db, () => options.excluded ?? []),
   });
-  const tools = guard.wrap(
-    definitions.map(([name, invoke]) => ({ name, description: name, schema: z.unknown(), invoke })),
-  );
+  const tools = guard.wrap([
+    ...definitions.map(([name, invoke]) => ({
+      name,
+      mutates: name === "knowledge_propose_page",
+      description: name,
+      schema: z.unknown(),
+      invoke,
+    })),
+    ...(options.extraTools ?? []),
+  ]);
   return {
     settled,
     routeRevision: guard.routeRevision,
@@ -105,6 +129,188 @@ function fixture(
       tools.find((t) => t.name === name)!.invoke(args, { ...context, ...delivery }),
   };
 }
+it("accepts the sources of a saved wiki edit even though the tool omits its markdown", async () => {
+  createBriefsStorageTables(db);
+  createKnowledgeWorkTables(db);
+  const service = new KnowledgeService({
+    db,
+    log: createLogger("knowledge-edit-test"),
+    clock: () => 10,
+    getSettings: () => resolveBrainSettings(),
+    writeGate: directKnowledgeGate(db),
+    tasksEnabled: () => true,
+  });
+  await service.save({
+    id: "workshop",
+    title: "Workshop requirements",
+    kind: "wiki",
+    expectedRevision: 0,
+    markdown: '<claim id="c" refs="source:doc">A complete source body.</claim>',
+    inputVersions: { "source:doc": "v1" },
+  });
+  const { invoke, settled } = fixture({
+    truncated: false,
+    extraTools: buildKnowledgeTools(service, { runId: "run" }).filter((t) =>
+      ["knowledge_fetch", "knowledge_edit"].includes(t.name),
+    ),
+  });
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_fetch", { id: "workshop", editing: true })).toMatchObject({
+    kind: "structured",
+  });
+  const complete = () => invoke("knowledge_discovery_complete", { ...completion, review: "use" });
+  expect(await complete()).toMatchObject({ code: "source_use_required" });
+  const edit = (old: string) =>
+    invoke("knowledge_edit", {
+      node: {
+        id: "workshop",
+        inputVersions: { "source:doc": "v1" },
+        edits: [{ op: "replace_text", old, new: body }],
+      },
+    });
+  expect(await edit("Missing passage")).toMatchObject({ kind: "error" });
+  expect(await complete()).toMatchObject({ code: "source_use_required" });
+  const result = await edit("A complete source body.");
+  expect(result, JSON.stringify(result)).toMatchObject({
+    kind: "structured",
+    data: { node: { revision: 2 } },
+  });
+  expect(result).not.toHaveProperty("data.node.markdown");
+  expect(await complete()).toMatchObject({ kind: "structured" });
+  expect(settled).toHaveBeenCalledTimes(1);
+});
+it("requires an action only for an explicit standalone use, after current delivery", async () => {
+  const { invoke, settled } = fixture({ truncated: false });
+  const intent = { ...completion, review: "use" };
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+  expect(settled).not.toHaveBeenCalled();
+  await invoke("knowledge_propose_page", {});
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+  expect(
+    await invoke("knowledge_discovery_complete", { ...intent, targets: ["wiki"] }),
+  ).toMatchObject({ kind: "structured" });
+  for (const review of [undefined, "unchanged", "wait", "unrelated"]) {
+    expect(await invoke("knowledge_discovery_complete", { ...completion, review })).toMatchObject({
+      kind: "structured",
+    });
+  }
+  expect(settled).toHaveBeenCalledTimes(5);
+});
+it("accepts an action naming this source only after its read and invalidates that receipt on erasure", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const { invoke } = fixture({
+    truncated: false,
+    proposal: {
+      kind: "structured",
+      resultType: "knowledge_propose_page",
+      data: { status: "proposed", evidenceIds: ["doc"] },
+    },
+  });
+  const intent = { ...completion, review: "use" };
+  await invoke("knowledge_propose_page");
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+  await invoke("knowledge_propose_page");
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    kind: "structured",
+  });
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+});
+it.each([
+  { ids: ["doc"], ready: false, ok: true },
+  { ids: ["doc"], ready: true, ok: false },
+  { ids: ["other"], ready: false, ok: false },
+])(
+  "defers to an outstanding joint decision only for its own sources ($ids, ready $ready)",
+  async ({ ids, ready, ok }) => {
+    const { invoke } = fixture({
+      truncated: false,
+      organization: { sourceIds: ids, readyToComplete: ready },
+    });
+    await invoke("knowledge_next_frontier");
+    const result = await invoke("knowledge_discovery_complete", { ...completion, review: "use" });
+    expect(result.kind).toBe(ok ? "structured" : "error");
+  },
+);
+it("does not accept an unrelated action or transfer a prior generation to an edited source", async () => {
+  let revision = "v1";
+  const { invoke } = fixture({
+    truncated: false,
+    sourceRevision: () => revision,
+    proposal: {
+      kind: "structured",
+      resultType: "knowledge_propose_page",
+      data: { status: "proposed", evidenceIds: ["doc"] },
+    },
+  });
+  const intent = { ...completion, review: "use" };
+  await invoke("knowledge_next_frontier");
+  await invoke("knowledge_propose_page");
+  revision = "v2";
+  db.prepare("UPDATE documents SET content_hash='v2'").run();
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_read_required",
+  });
+  await invoke("knowledge_next_frontier");
+  expect(await invoke("knowledge_discovery_complete", intent)).toMatchObject({
+    code: "source_use_required",
+  });
+});
+it("does not backdate a concurrent first read to an in-flight proposal", async () => {
+  const proposal = Promise.withResolvers<ToolResult>();
+  const { invoke, settled } = fixture({ truncated: false, proposal: proposal.promise });
+  const write = invoke("knowledge_propose_page");
+  await invoke("knowledge_next_frontier");
+  proposal.resolve({
+    kind: "structured",
+    resultType: "knowledge_propose_page",
+    data: { status: "proposed", evidenceIds: ["doc"] },
+  });
+  await write;
+  expect(
+    await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+  ).toMatchObject({ code: "source_use_required" });
+  expect(settled).not.toHaveBeenCalled();
+});
+it("ignores unrelated writes, including plausible evidence in a tool response", async () => {
+  const { invoke, settled } = fixture({
+    truncated: false,
+    recorded: ["unrelated"],
+    proposal: {
+      kind: "structured",
+      resultType: "knowledge_propose_page",
+      data: { evidenceIds: ["doc"] },
+    },
+  });
+  await invoke("knowledge_next_frontier");
+  await invoke("knowledge_propose_page");
+  expect(
+    await invoke("knowledge_discovery_complete", { ...completion, review: "use" }),
+  ).toMatchObject({ code: "source_use_required" });
+  expect(settled).not.toHaveBeenCalled();
+});
+it("counts only source references in actual claims", () => {
+  expect(
+    usedPageSources('<claim id="c" refs="source:x source:y#evidence:part">source:spurious</claim>'),
+  ).toEqual(["x", "y"]);
+  expect(usedPageSources('<claim id="c" refs="source:x">broken')).toEqual([]);
+  expect(usedPageSources("source:mention")).toEqual([]);
+});
+
 function fetched(content: string): ToolResult {
   return {
     kind: "document.batch",
@@ -209,6 +415,73 @@ it("does not count a selected evidence passage as reading the whole source", asy
     code: "source_read_required",
   });
 });
+it("fills an omitted stamp from one delivered offer only after a complete read", async () => {
+  const f = fixture();
+  const input = {
+    id: "source:doc",
+    phases: ["interpretation"],
+    review: "wait",
+    targets: ["board"],
+  };
+  const complete = () => f.invoke("knowledge_discovery_complete", input);
+  const pending: Array<() => void> = [];
+  await f.invoke(
+    "knowledge_next_frontier",
+    {},
+    {
+      structuredReadDelivery: {
+        maxCharacters: 40_000,
+        stage: (_data, commit) => pending.push(commit),
+      },
+    },
+  );
+  expect(await complete()).toMatchObject({ code: "revision_conflict" });
+  for (const commit of pending) commit();
+  expect(await complete()).toMatchObject({ code: "source_read_required" });
+  await f.invoke("knowledge_reference");
+  expect(await complete()).toMatchObject({ kind: "structured" });
+  expect(f.settled).toHaveBeenCalledWith({ ...input, inputFingerprint: "fp" }, expect.anything());
+  expect(input).not.toHaveProperty("inputFingerprint");
+  for (const inputFingerprint of ["", "mistyped"]) {
+    expect(
+      await f.invoke("knowledge_discovery_complete", { ...input, inputFingerprint }),
+    ).toMatchObject({ code: "revision_conflict" });
+  }
+  expect(
+    await f.invoke("knowledge_discovery_complete", { id: input.id, review: "use" }),
+  ).toMatchObject({ code: "source_use_required" });
+  expect(f.settled).toHaveBeenCalledTimes(1);
+  db.exec("UPDATE documents SET content_hash='v2'");
+  expect(await complete()).toMatchObject({ code: "source_read_required" });
+});
+it("requires an explicit stamp after differing offers, even when the first comes back", async () => {
+  let stamp = "first";
+  const f = fixture({ truncated: false, stamp: () => stamp });
+  const complete = () => f.invoke("knowledge_discovery_complete", { id: "source:doc" });
+  for (const value of ["first", "first", "second", "second", "first"]) {
+    stamp = value;
+    await f.invoke("knowledge_next_frontier");
+    await complete();
+  }
+  expect(f.settled).toHaveBeenCalledTimes(2);
+  expect(await complete()).toMatchObject({ code: "revision_conflict" });
+  expect(
+    await f.invoke("knowledge_discovery_complete", { id: "source:doc", inputFingerprint: "first" }),
+  ).toMatchObject({ kind: "structured" });
+});
+it("does not infer a stamp across an erasure even with another complete same-version read", async () => {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  const f = fixture({ truncated: false });
+  await f.invoke("knowledge_next_frontier");
+  db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  await f.invoke("knowledge_reference");
+  expect(await f.invoke("knowledge_discovery_complete", { id: "source:doc" })).toMatchObject({
+    code: "revision_conflict",
+  });
+  expect(f.settled).not.toHaveBeenCalled();
+});
 it("requires its own offered snapshot and does not inherit predecessor read receipts", async () => {
   const predecessor = fixture({ truncated: false });
   await predecessor.invoke("knowledge_next_frontier");
@@ -236,7 +509,11 @@ it.each([
     expect(result).toMatchObject({
       kind: "error",
       code: "revision_conflict",
-      message: expect.stringContaining("copy its exact offered id and inputFingerprint"),
+      message: expect.stringContaining(
+        input.id === "source:doc"
+          ? "omit inputFingerprint"
+          : "copy its exact offered id and inputFingerprint",
+      ),
     });
     expect(result).not.toMatchObject({ code: "source_read_required" });
     expect(f.settled).not.toHaveBeenCalled();

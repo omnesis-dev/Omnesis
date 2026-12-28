@@ -278,6 +278,17 @@ export class KnowledgeEngine {
           isKnowledgeEvidenceReadable(this.deps.db, h.sourceId),
       );
   }
+  /** A settings change during reader selection invalidates the reply
+   * candidates, including negative results. Preserve the original tickets. */
+  private async publishCueSlice(): Promise<boolean> {
+    const excluded = [...this.deps.getSettings().excludedSources];
+    const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues(excluded);
+    if (!cues.length) return false;
+    const current = this.deps.getSettings().excludedSources;
+    if (current.length === excluded.length && excluded.every((s, i) => current[i] === s))
+      await this.deps.writeGate["knowledge.publishCues"](cues, excluded);
+    return true;
+  }
   /** A page may be new or edited since the scheduler planned this batch.
    * Help publish one bounded slice. Never spin waiting for other writes. */
   private async routeSource(
@@ -289,10 +300,7 @@ export class KnowledgeEngine {
   ) {
     let ticket = knowledgeCueTicket(this.deps.db);
     if (ticket === null) {
-      const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues(
-        this.deps.getSettings().excludedSources,
-      );
-      if (cues.length) await this.deps.writeGate["knowledge.publishCues"](cues);
+      await this.publishCueSlice();
       ticket = knowledgeCueTicket(this.deps.db);
     }
     if (!scope.current()) return null;
@@ -566,11 +574,7 @@ export class KnowledgeEngine {
       // Backfill existing libraries before a cold worth gate can consume their
       // answers. Each writer call admits other work between small publications.
       for (let remaining = 8; remaining > 0; remaining--) {
-        const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues(
-          this.deps.getSettings().excludedSources,
-        );
-        if (!cues.length) break;
-        await this.deps.writeGate["knowledge.publishCues"](cues);
+        if (!(await this.publishCueSlice())) break;
         if (
           remaining === 1 &&
           this.deps.db.prepare("SELECT 1 FROM knowledge_cue_pending LIMIT 1").get()

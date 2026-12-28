@@ -315,6 +315,7 @@ export function knowledgeCueLookup(db: Db) {
 export interface CueUpdate {
   replies?: EarlierReply[];
   ticket: number;
+  revision: number;
   id: string;
   keys: string[];
 }
@@ -363,7 +364,7 @@ export function prepareKnowledgeCues(db: Db, excluded: readonly string[] = []): 
     >(`SELECT id,(modality='question' AND epistemic_status='unsupported') AS question,substr(text,1,768) AS text FROM knowledge_claims WHERE node_id=?
       ORDER BY (modality='question' OR epistemic_status!='asserted') DESC,span_start LIMIT 48`);
     return pending.map(({ ticket, id, title, withdrawn, wiki, changedAt, revision }) => {
-      if (withdrawn) return { ticket, id, keys: [] };
+      if (withdrawn) return { ticket, revision, id, keys: [] };
       const keys = new Set(routingTerms(title).slice(0, 12));
       const current = claims.all(id);
       const replies = wiki ? revisit?.(id, revision, changedAt, current) : undefined;
@@ -384,19 +385,34 @@ export function prepareKnowledgeCues(db: Db, excluded: readonly string[] = []): 
         }
         if (!found) break;
       }
-      return { ticket, id, keys: [...keys].map(cueKey), ...(replies?.length ? { replies } : {}) };
+      return {
+        ticket,
+        revision,
+        id,
+        keys: [...keys].map(cueKey),
+        ...(replies?.length ? { replies } : {}),
+      };
     });
   })();
 }
 
-export function publishKnowledgeCues(db: Db, updates: CueUpdate[]): number {
+export function publishKnowledgeCues(
+  db: Db,
+  updates: CueUpdate[],
+  excluded: readonly string[] = [],
+): number {
   if (
     updates.length > PER_BATCH ||
     updates.some((u) => u.keys.length > PER_NODE || (u.replies?.length ?? 0) > MAX_EARLIER_REPLIES)
   )
     throw new Error("Oversized knowledge cue batch");
   return db.transaction(() => {
-    const accept = db.prepare("DELETE FROM knowledge_cue_pending WHERE ticket=? AND node_id=?");
+    // A no-change review can advance the revision under the same ticket.
+    // Reply selection depends on that revision and its review time. Leave
+    // the ticket for the next read instead of discarding the only wake-up.
+    const accept = db.prepare(`DELETE FROM knowledge_cue_pending WHERE ticket=? AND node_id=?
+      AND EXISTS (SELECT 1 FROM knowledge_nodes n
+        WHERE n.id=knowledge_cue_pending.node_id AND n.revision=?)`);
     const owner = db.prepare<[string], { key: number }>(
       "SELECT owner_key AS key FROM knowledge_cue_owners WHERE node_id=?",
     );
@@ -412,9 +428,9 @@ export function publishKnowledgeCues(db: Db, updates: CueUpdate[]): number {
     );
     let published = 0;
     let apply: ReturnType<typeof earlierReplyWriter> | undefined;
-    for (const { ticket, id, keys, replies } of updates) {
-      if (!accept.run(ticket, id).changes) continue;
-      for (const reply of replies ?? []) (apply ??= earlierReplyWriter(db))(id, reply);
+    for (const { ticket, revision, id, keys, replies } of updates) {
+      if (!accept.run(ticket, id, revision).changes) continue;
+      for (const reply of replies ?? []) (apply ??= earlierReplyWriter(db, excluded))(id, reply);
       const prior = owner.get(id);
       const encoded = JSON.stringify(keys);
       if (prior) clear.run(prior.key, encoded);

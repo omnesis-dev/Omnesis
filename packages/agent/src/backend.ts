@@ -391,6 +391,15 @@ export interface TurnInput {
   images?: ReadonlyArray<{ url: string }>;
   /** Tool handles the model may invoke. */
   tools: ReadonlyArray<ToolHandle>;
+  /**
+   * Optional Chat Completions projection of this turn's granted handles.
+   * Called with [] before the first request and then with each complete tool
+   * batch in call order. Return undefined to keep the full set for the rest
+   * of the turn. Retries reuse the same offer. Never a source of authority.
+   */
+  httpToolSelection?: (
+    previous: readonly { name: string; result: ToolResult }[],
+  ) => ReadonlySet<string> | undefined;
   /** Single-shot callers need the completed answer, excluding progress commentary. */
   finalAnswerOnly?: boolean;
   /**

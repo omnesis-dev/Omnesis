@@ -19,13 +19,18 @@ import { questions } from "./stream-replay.mjs";
 import { expected } from "./recall.mjs";
 import { MAX_ROUNDS, MODEL, type Round } from "./dialogue-protocol.mjs";
 import type { Trace, score } from "./dialogue-trace.mjs";
+import type { Split } from "./qualification-plan.mjs";
 
 export function snapshot() {
+  return staticSnapshot(questions("dev"));
+}
+
+export function staticSnapshot(assigned: ReturnType<typeof questions>) {
   const db = database();
   try {
     const replay = populate(db, episodes, true);
     const rows = selectPool(db);
-    const probes = questions("dev").map((p) => ({
+    const probes = assigned.map((p) => ({
       id: p.id,
       question: p.question,
       kind: p.kind,
@@ -127,7 +132,7 @@ export function readPrivate(path: string): unknown {
   }
 }
 
-type DialogueSplit = "dev" | "stream-transfer-dev" | "choices-dev";
+type DialogueSplit = "dev" | "stream-transfer-dev" | "choices-dev" | Split;
 
 // Keep changes to the chat instructions, bridge, survey and citation tools
 // from being silently pooled across batches. This is a compatibility check,
@@ -183,7 +188,14 @@ export function journal(
   rows: unknown,
   questions: Array<{ id: string; question: string }>,
   split: DialogueSplit = "dev",
+  qualification?: string,
 ) {
+  if (
+    split.endsWith("holdout")
+      ? requested === "dry" || !qualification || !/^[0-9a-f]{64}$/.test(qualification)
+      : qualification !== undefined
+  )
+    throw Error("Invalid qualification identity");
   root = resolve(root);
   const repo = resolve(import.meta.dirname, "../..");
   if (root === repo || root.startsWith(repo + sep))
@@ -240,6 +252,7 @@ export function journal(
     throw Error("Incompatible dialogue run");
   const manifest = {
     format,
+    ...(qualification ? { qualification } : {}),
     ...(format === 2 ? {} : { protocol }),
     ...(format >= 4 ? { capture } : {}),
     ...(format === 5 ? { runId } : {}),

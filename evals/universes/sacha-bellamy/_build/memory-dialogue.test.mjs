@@ -14,6 +14,7 @@ import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { createSearchManyTool } from "@omnesis/agent/src/tools/search-many.js";
 import { recallTool } from "@omnesis/gateway/src/agent/knowledge-recall.js";
 import { openBridge, quotaGuard, withModel } from "../../../brain-life/dialogue-bridge.mts";
+import { captureQueue } from "../../../brain-life/qualification-plan.mts";
 import {
   dialogue,
   MAX_ROUNDS,
@@ -694,6 +695,10 @@ it("strips omitted options recursively on the strict bridge and rechecks the ori
 });
 
 it("runs the absolute guard without shell, arguments, output or ambient credentials", async () => {
+  vi.stubEnv("CODEX_HOME", undefined);
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   expect(spawn).toBe(launch);
   const child = new EventEmitter();
   launch.mockReturnValueOnce(child);
@@ -708,6 +713,52 @@ it("runs the absolute guard without shell, arguments, output or ambient credenti
   expect(opts.timeout).toBeGreaterThan(0);
   child.emit("exit", 80);
   expect(await checking).toBe(80);
+});
+
+it("checks the same explicit Codex home as the model and refuses profile drift", async () => {
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  vi.stubEnv("HOME", "/fictional/home");
+  vi.stubEnv("CODEX_HOME", "relative");
+  expect(() => quotaGuard("/guard", "/sandbox")).toThrow(/home/);
+  vi.stubEnv("CODEX_HOME", "/fictional/profile");
+  vi.stubEnv("UNRELATED_SETTING", "never pass");
+  const check = quotaGuard("/guard", "/sandbox");
+  const child = new EventEmitter();
+  launch.mockReturnValueOnce(child);
+  const checking = check(signal);
+  expect(launch.mock.calls.at(-1)[2].env).toStrictEqual({
+    HOME: "/fictional/home",
+    CODEX_HOME: "/fictional/profile",
+    PATH: process.env.PATH,
+  });
+  child.emit("exit", 0);
+  await expect(checking).resolves.toBe(0);
+  const count = launch.mock.calls.length;
+  vi.stubEnv("CODEX_HOME", "/fictional/other");
+  await expect(check(signal)).resolves.toBeNull();
+  expect(launch).toHaveBeenCalledTimes(count);
+});
+
+it("stops after a recorded gateway failure if cancelled between paid rounds", async () => {
+  const before = process.listeners("SIGTERM");
+  let batches = 0;
+  const queue = captureQueue(["first", "second"], async (reserve, finish) => {
+    if (++batches !== 1) throw Error("Unexpected new batch");
+    await withModel(process.execPath, async (_run, _check, stop) => {
+      reserve("first", 1);
+      // Invoke only this batch's listener. Never send a process signal.
+      const added = process.listeners("SIGTERM").filter((fn) => !before.includes(fn));
+      expect(added).toHaveLength(1);
+      added[0]("SIGTERM");
+      expect(stop.aborted).toBe(true);
+      finish({ id: "first", failure: "transcript", rounds: [{ started: true, guardExit: 0 }] });
+    });
+  });
+  await expect(queue).rejects.toMatchObject({ name: "AbortError" });
+  expect(batches).toBe(1);
+  expect(process.listeners("SIGTERM")).toEqual(before);
 });
 
 it("admits a single authenticated conversation, keeping discovery, probes and retries free", async () => {

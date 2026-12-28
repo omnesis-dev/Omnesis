@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 import { withModel } from "../dialogue-bridge.mjs";
 import { MODEL } from "../dialogue-protocol.mjs";
 import { isolate } from "../gateway.mjs";
@@ -36,6 +37,13 @@ const digest = () =>
       "../luna.mts",
       "../../watch/codex.ts",
       "../../../packages/collector/src/e2e/brain-bench/bench.ts",
+      "../../../packages/agent/src/http-backend.ts",
+      "../../../packages/agent/src/session.ts",
+      "../../../packages/gateway/src/brain/run-driver.ts",
+      "../../../packages/gateway/src/brain/knowledge/http-tools.ts",
+      "../../../packages/gateway/src/brain/knowledge/cue-index.ts",
+      "../../../packages/gateway/src/brain/knowledge/source-read-receipts.ts",
+      "../../../packages/gateway/src/brain/knowledge/source-use.ts",
       "../../../packages/gateway/src/brain/knowledge/wiki-authoring.ts",
       "../../../packages/gateway/src/brain/knowledge/engine-frontier.ts",
       "../../../packages/gateway/src/brain/knowledge/tools.ts",
@@ -123,6 +131,11 @@ export async function runOpen(request: Options, raw: readonly Episode[]) {
                 const row = bench.runRow(ctx.runId);
                 return (
                   row?.kind === ctx.kind &&
+                  (ctx.kind !== "time_based" ||
+                    z
+                      .object({ decayCheckLoopId: z.string() })
+                      .safeParse(bench.runPayload(ctx.runId)).data?.decayCheckLoopId ===
+                      ctx.subject) &&
                   row.status === "pending" &&
                   row.attempts === 1 &&
                   row.last_attempt_at != null &&

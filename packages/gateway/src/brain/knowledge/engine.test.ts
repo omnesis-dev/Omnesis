@@ -414,6 +414,29 @@ describe("knowledge coordinator", () => {
     },
   );
 
+  it("reselects cues after an exclusion changes while the read is in flight", async () => {
+    const title = "Halcyon workshop HAL482.";
+    source("request", "r1", title);
+    await wiki("halcyon-workshop", "source:request", title);
+    const reads = directKnowledgeSelectionReads(db);
+    engine.deps.selectionReads = reads;
+    const prepare = reads.knowledgePrepareCues;
+    const write = vi.spyOn(writeGate, "knowledge.publishCues");
+    const selection = vi
+      .spyOn(reads, "knowledgePrepareCues")
+      .mockImplementationOnce(async (excluded) => {
+        const first = await prepare(excluded);
+        expect(first.length).toBeGreaterThan(0);
+        settings = { ...settings, excludedSources: ["archive"] };
+        return first;
+      });
+    await engine.tick();
+    expect(selection).toHaveBeenNthCalledWith(1, []);
+    expect(selection).toHaveBeenNthCalledWith(2, ["archive"]);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(expect.any(Array), ["archive"]);
+  });
+
   it.each(["offer", "resume"])(
     "withholds a weak lead when its supporting source is excluded during %s",
     async (phase) => {

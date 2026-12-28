@@ -652,12 +652,12 @@ type Usage = { inputTokens?: number; outputTokens?: number; cacheReadTokens?: nu
  * Match each intact echo to the declared tool and wait for a new API message
  * id. Several assistant frames can belong to one API message.
  */
-class ClaudeCodeDocumentReads {
+class ClaudeCodeReadDeliveries {
   private request: string | undefined;
   private readonly calls = new Map<string, string>();
   private readonly deliveries = new Map<
     string,
-    { tool: string; reads: PendingDocumentReads; echo: string | true }
+    { tool: string; commits: readonly (() => void)[]; echo: string | true }
   >();
 
   discard(): void {
@@ -677,7 +677,7 @@ class ClaudeCodeDocumentReads {
       for (const [id, tool] of this.calls) {
         const delivery = this.deliveries.get(id);
         if (!toolsInFlight && delivery?.tool === tool && delivery.echo === true) {
-          delivery.reads.confirm(true);
+          for (const commit of delivery.commits) commit();
         }
         this.deliveries.delete(id);
       }
@@ -693,14 +693,8 @@ class ClaudeCodeDocumentReads {
     }
   }
 
-  stage(
-    id: string,
-    tool: string,
-    reads: PendingDocumentReads,
-    delivered: BudgetedToolResult,
-  ): void {
-    reads.select([delivered]);
-    this.deliveries.set(id, { tool, reads, echo: delivered.text });
+  stage(id: string, tool: string, text: string, commits: readonly (() => void)[]): void {
+    this.deliveries.set(id, { tool, commits, echo: text });
   }
 
   acknowledge(id: string, block: Record<string, unknown>): void {
@@ -754,7 +748,7 @@ class ClaudeCodeTurn {
    * once the CLI has answered it with its refusal.
    */
   private readonly refusedToolUses = new Map<string, boolean>();
-  private readonly documentReads = new ClaudeCodeDocumentReads();
+  private readonly readDeliveries = new ClaudeCodeReadDeliveries();
   private toolsInFlight = 0;
 
   constructor(
@@ -819,7 +813,7 @@ class ClaudeCodeTurn {
           clearTimeout(this.startupTimer);
           this.verifySession(message);
         } else if (subtype === "compact_boundary") {
-          this.documentReads.discard();
+          this.readDeliveries.discard();
         } else if (subtype.startsWith("hook_") || subtype.startsWith("task_")) {
           // Hooks and background tasks run commands outside any tool call.
           this.violation(`Claude Code ran work Omnesis did not ask for (${subtype}).`);
@@ -962,9 +956,17 @@ class ClaudeCodeTurn {
       !this.canceled &&
       !this.opts.signal?.aborted
     ) {
-      this.documentReads.assistant(requestId, content, this.toolsInFlight);
+      // Receipts settle in the stdout listener, outside the MCP call's
+      // error boundary. A host failure cannot escape the listener or expose
+      // the contents of the read to diagnostics.
+      try {
+        this.readDeliveries.assistant(requestId, content, this.toolsInFlight);
+      } catch {
+        this.fail("claude_code_runtime_error", "Could not confirm tool result delivery.");
+        return;
+      }
     } else {
-      this.documentReads.discard();
+      this.readDeliveries.discard();
     }
     const usage = asRecord(body?.usage);
     if (usage && model !== "<synthetic>") {
@@ -1088,7 +1090,7 @@ class ClaudeCodeTurn {
       const id = stringField(block, "tool_use_id");
       if (id && block && this.omnesisToolUseIds.has(id)) {
         if (body?.role === "user" && !message.parent_tool_use_id) {
-          this.documentReads.acknowledge(id, block);
+          this.readDeliveries.acknowledge(id, block);
         }
         continue;
       }
@@ -1264,18 +1266,25 @@ class ClaudeCodeTurn {
     // A text cut retains the full structured result for the timeline. Its
     // contents are not proof of what the model saw. For whole-item omissions
     // the delivered batch is position-preserving, including error entries.
-    if (!delivered.shrink?.cut && !abortSignal?.aborted && !this.completed && !this.canceled) {
-      if (
-        toolUseId &&
-        (delivered.result.kind === "document.batch" || delivered.result.kind === "document")
-      ) {
-        this.documentReads.stage(toolUseId, tool, reads, delivered);
-      }
-      if (!delivered.shrink && delivered.result.kind === "structured") {
+    if (
+      toolUseId &&
+      !delivered.shrink?.cut &&
+      !abortSignal?.aborted &&
+      !this.completed &&
+      !this.canceled
+    ) {
+      const commits: Array<() => void> = [];
+      if (delivered.result.kind === "document.batch" || delivered.result.kind === "document") {
+        reads.select([delivered]);
+        commits.push(() => reads.confirm(true));
+      } else if (!delivered.shrink && delivered.result.kind === "structured") {
+        // A structured packet can carry several receipts. Keep only callbacks
+        // for the returned object, without retaining the tool's data here.
         for (const { data, commit } of structured) {
-          if (data === delivered.result.data) commit();
+          if (data === delivered.result.data) commits.push(commit);
         }
       }
+      if (commits.length) this.readDeliveries.stage(toolUseId, tool, delivered.text, commits);
     }
     if (delivered.shrink) {
       const { originalCharacters, deliveredCharacters, omittedItems, cut } = delivered.shrink;
@@ -1308,6 +1317,7 @@ class ClaudeCodeTurn {
   cancel(): void {
     if (this.completed || this.canceled) return;
     this.canceled = true;
+    this.readDeliveries.discard();
     this.session?.interrupt();
   }
 
@@ -1344,7 +1354,7 @@ class ClaudeCodeTurn {
   ): void {
     if (this.completed) return;
     this.completed = true;
-    this.documentReads.discard();
+    this.readDeliveries.discard();
     clearTimeout(this.startupTimer);
     clearTimeout(this.idleTimer);
     this.queue.push(

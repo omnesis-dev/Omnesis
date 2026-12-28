@@ -8,7 +8,11 @@ import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { earlierReplyWriter, MAX_EARLIER_REPLIES, type EarlierReply } from "./earlier-replies.js";
 import { messageReplies } from "./message-replies.js";
 import { originalHeader } from "./reply-links.js";
-import { consumeReplyProfile, type ReplyProfileChange } from "./reply-profile-change.js";
+import {
+  consumeReplyProfile,
+  refreshReplyProfile,
+  type ReplyProfileChange,
+} from "./reply-profile-change.js";
 import { matchWorldChanges } from "./world-routing.js";
 import type Database from "better-sqlite3";
 
@@ -34,14 +38,15 @@ const GATES = `
 // A thread may lead to several claims. Only a current citation of the
 // particular parent can authorize accelerating the ordinary review.
 function linkedClaim(db: Db) {
-  return db.prepare<[string, string, string, string, string, string]>(
-    `SELECT 1 FROM knowledge_dependencies k
+  return db.prepare<[string, string, string, string, string, string], { revision: number }>(
+    `SELECT n.revision FROM knowledge_dependencies k
      CROSS JOIN knowledge_claims c ON c.node_id=k.node_id AND c.id=k.claim_id
      CROSS JOIN knowledge_nodes n ON n.id=k.node_id
      WHERE k.node_id=? AND k.claim_id=? AND k.ref=? AND k.input_version_json=json_quote(?)
        AND (k.relation='supports' OR
          (k.relation='context' AND c.modality='question' AND c.epistemic_status='unsupported'))
        AND n.kind='wiki' AND n.validity='current'
+       AND json_extract(n.fields_json, '$.withdrawn') IS NOT 1
        AND NOT EXISTS (SELECT 1 FROM knowledge_discovery_targets t
          WHERE t.source_id=? AND t.source_revision=? AND t.node_id=k.node_id)`,
   );
@@ -120,21 +125,33 @@ export function reconsiderReplyProfile(
   const { change, replies, generation } = proposal;
   if (replies.length > MAX_EARLIER_REPLIES) throw new Error("Oversized reply profile review");
   db.transaction(() => {
-    if (
-      !consumeReplyProfile(db, change.id, change.token) ||
-      !replies.length ||
-      generation !== decisionPayloadErasureGeneration(db)
-    )
+    if (!replies.length || generation !== decisionPayloadErasureGeneration(db)) {
+      consumeReplyProfile(db, change.id, change.token);
       return;
-    const apply = earlierReplyWriter(db, excluded);
+    }
     const linked = linkedClaim(db);
+    const current = [];
     for (const r of replies) {
       if (
-        r.via === "profile" &&
-        sourceTypeOf(r.source) === change.sourceType &&
-        linked.get(r.node, r.claim, "source:" + r.parent, r.parentRevision, r.id, r.revision)
+        r.via !== "profile" ||
+        sourceTypeOf(r.source) !== change.sourceType ||
+        isBrainExcludedSource(excluded, r.source)
       )
-        apply(r.node, r, r.source);
+        continue;
+      const page = linked.get(
+        r.node,
+        r.claim,
+        "source:" + r.parent,
+        r.parentRevision,
+        r.id,
+        r.revision,
+      );
+      if (!page) continue;
+      if (page.revision === r.pageRevision) current.push(r);
+      else if (refreshReplyProfile(db, change.id, change.token)) return;
     }
+    if (!consumeReplyProfile(db, change.id, change.token) || !current.length) return;
+    const apply = earlierReplyWriter(db, excluded);
+    for (const r of current) apply(r.node, r, r.source);
   })();
 }

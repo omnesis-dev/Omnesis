@@ -1423,6 +1423,85 @@ describe("HttpChatBackend", () => {
     expect(JSON.parse(toolMsg.content as string)).toEqual(toolResult);
   });
 
+  it("keeps one advertised set through a retry and every sibling, then restores only granted tools", async () => {
+    const called: string[] = [];
+    const tools = ["read", "write"].map((name) =>
+      fakeToolHandle(name, () => {
+        called.push(name);
+        return { kind: "structured", resultType: name, data: {} };
+      }),
+    );
+    const select = vi.fn((previous: readonly { name: string; result: ToolResult }[]) =>
+      previous.length ? undefined : new Set(["read", "not_granted"]),
+    );
+    const fetchSpy = vi
+      .fn()
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody([{ choices: [{ delta: {}, finish_reason: "length" }] }, "[DONE]"]),
+        ),
+      )
+      .mockResolvedValueOnce(
+        mockFetchResponse(
+          sseBody([
+            {
+              choices: [
+                {
+                  delta: {
+                    tool_calls: ["read", "write"].map((name, index) => ({
+                      index,
+                      id: "sibling_" + index,
+                      function: {
+                        name,
+                        arguments: index ? JSON.stringify({ text: "private-sentinel" }) : "{}",
+                      },
+                    })),
+                  },
+                  finish_reason: "tool_calls",
+                },
+              ],
+            },
+            "[DONE]",
+          ]),
+        ),
+      )
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(toolUseSSE("retry", "write", {}))))
+      .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["ok"]))));
+    globalThis.fetch = fetchSpy;
+    const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+    const events: AgentEvent[] = [];
+    for await (const event of backend.runTurn(baseInput({ tools, httpToolSelection: select })))
+      events.push(event);
+    const offers = fetchSpy.mock.calls.map((call) => {
+      const body = JSON.parse((call[1] as RequestInit).body as string);
+      return body.tools.map((t: { function: { name: string } }) => t.function.name);
+    });
+    expect(offers).toEqual([["read"], ["read"], ["read", "write"], ["read", "write"]]);
+    expect(select.mock.calls).toEqual([
+      [[]],
+      [
+        [
+          { name: "read", result: expect.objectContaining({ kind: "structured" }) },
+          { name: "write", result: expect.objectContaining({ code: "unknown_tool" }) },
+        ],
+      ],
+    ]);
+    expect(called).toEqual(["read", "write"]);
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "agent.tool.start",
+        payload: expect.objectContaining({
+          toolCallId: "sibling_1",
+          argsSummary: "Unavailable tool",
+        }),
+      }),
+    );
+    expect(events.at(-1)).toMatchObject({
+      type: "agent.message.end",
+      payload: { stopReason: "end_turn" },
+    });
+  });
+
   it("emits an error tool-result when the model calls an unknown tool", async () => {
     let callCount = 0;
     globalThis.fetch = vi.fn().mockImplementation(() => {

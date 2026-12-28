@@ -21,6 +21,7 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { describe, test, expect, beforeEach, afterEach } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
+import { trackSourceUse } from "../knowledge/source-use.js";
 import { withPersonProfileRead } from "../person-profile-test-tools.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
@@ -488,10 +489,12 @@ describe("grounding teeth (output dependencies + temporal annotation evidence)",
 
     // An evidence-only update is a real mutation (re-grounding) — no other
     // field is required alongside it.
+    const used: string[] = [];
     const res = await tool(tools, "temporal_annotation_update").invoke(
       { annotationId: id, evidence: { docId: evB, quote: TIX_QUOTE } },
-      CTX,
+      trackSourceUse(CTX, (ids) => used.push(...ids)),
     );
+    expect(used).toEqual([evB]);
     expect(structured(res).resultType).toBe("temporal_annotation.updated");
     // The atom set is REPLACED by the new grounding…
     expect(listTemporalAnnotationEvidence(db, id)).toEqual([
@@ -831,13 +834,18 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
         .get(id)!;
     expect(stamps()).toEqual({ s: "verified", t: NOW });
     // A stamps-only revise (standing confidence re-supplied) at a later time.
+    const used: string[] = [];
     const revised = await tool(
       buildTools({
         getEntailmentVerifier: () => Promise.resolve(verifier),
         clock: () => NOW + 5_000,
       }),
       "annotation_revise",
-    ).invoke({ id, confidence: 0.5 }, CTX);
+    ).invoke(
+      { id, confidence: 0.5 },
+      trackSourceUse(CTX, (ids) => used.push(...ids)),
+    );
+    expect(used).toEqual([subject, ev2]);
     expect(structured(revised).resultType).toBe("annotation.revised");
     // The revise gate judged the same joint text the create gate did.
     expect(calls).toHaveLength(2);
@@ -890,13 +898,18 @@ describe("multi-evidence annotate teeth + consumption provenance", () => {
         )
         .get(id)!;
     expect(stamps()).toEqual({ s: "verified", t: NOW });
+    const used: string[] = [];
     const revised = await tool(
       buildTools({
         getEntailmentVerifier: () => Promise.resolve(verifier),
         clock: () => NOW + 5_000,
       }),
       "person_annotation_revise",
-    ).invoke({ id, confidence: 0.5 }, CTX);
+    ).invoke(
+      { id, confidence: 0.5 },
+      trackSourceUse(CTX, (ids) => used.push(...ids)),
+    );
+    expect(used).toEqual([ev1, ev2]);
     expect(structured(revised).resultType).toBe("person_annotation.revised");
     expect(calls).toHaveLength(2);
     expect(calls[1]!.evidence).toBe(joint);

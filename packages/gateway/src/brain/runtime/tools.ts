@@ -39,6 +39,7 @@ import {
   observationReadRevisions,
 } from "../knowledge/source-read-receipts.js";
 import { readKnowledgeSourceRevision } from "../knowledge/source-revision.js";
+import { recordSourceUse } from "../knowledge/source-use.js";
 import { annotationEntailmentFailures } from "../../inference/annotation-entailment.js";
 import {
   VERIFIER_CALL_LIMIT_MS,
@@ -1643,6 +1644,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       await mirror.refresh(id);
       mutatedLoopIds.add(id);
       log.info(`Brain run ${runId} created open loop ${id}: ${a.title}`);
+      recordSourceUse(ctx)?.(loop.docs);
       return ok("open_loop.created", {
         loop: loopToModelJson(db, loop, { ledger: false }),
         // Only an enforced verdict is the model's business: it says whether
@@ -1964,8 +1966,10 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             },
             clock(),
           );
+        recordSourceUse(ctx)?.(evidence?.quotes.map((q) => q.docId) ?? []);
         updated = getOpenLoop(db, id) ?? updated;
       }
+      recordSourceUse(ctx)?.(updated.docs);
       await mirror.refresh(id);
       mutatedLoopIds.add(id);
       // Resolve cascade: a loop moving to a resolved state (done/dismissed)
@@ -2388,6 +2392,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           { state: "dropped", reason: "superseded" },
           now,
         );
+      recordSourceUse(context)?.(citations);
       return ok("observation.noted", {
         id,
         userAuthored,
@@ -3222,6 +3227,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         clock(),
       );
       log.info(`Brain run ${runId} added temporal annotation ${id} (${interval.canonical})`);
+      recordSourceUse(ctx)?.(annotation.documentIds);
       return ok("temporal_annotation.added", {
         id: annotation.id,
         when: interval.canonical,
@@ -3418,6 +3424,10 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       const existed = await writeGate.updateTemporalAnnotation(a.annotationId, patch, clock());
       if (!existed) return notFound("temporal annotation", a.annotationId);
       log.info(`Brain run ${runId} updated temporal annotation ${a.annotationId}`);
+      recordSourceUse(ctx)?.([
+        ...(patch.documentIds ?? []),
+        ...(patch.evidence ?? []).map((atom) => atom.docId),
+      ]);
       return ok("temporal_annotation.updated", { annotationId: a.annotationId });
     },
   };
@@ -3885,6 +3895,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         `Brain run ${runId} annotated doc ${a.docId} (${a.claimType})` +
           (a.supersedes !== undefined && !supersedeLost ? ` superseding ${a.supersedes}` : ""),
       );
+      recordSourceUse(ctx)?.(atoms.map((atom) => atom.docId));
       return ok("annotation.created", {
         id: annotation.id,
         docId: annotation.docId,
@@ -3935,7 +3946,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
     mutates: true,
     summarize: (args) =>
       summaryExcerpt(summaryField(args, "claimText") ?? docAnnotationSummary(db, args)),
-    async invoke(rawArgs): Promise<ToolResult> {
+    async invoke(rawArgs, ctx): Promise<ToolResult> {
       const parsed = annotationReviseSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const a = parsed.data;
@@ -4042,6 +4053,9 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       const revised = await writeGate.updateDocAnnotation(a.id, patch, clock());
       if (revised === null) return notFound("annotation", a.id);
       log.info(`Brain run ${runId} revised annotation ${a.id}`);
+      recordSourceUse(ctx)?.(
+        atoms.length ? atoms.map((atom) => atom.evidenceDocId) : [existing.evidenceDocId],
+      );
       return ok("annotation.revised", {
         id: revised.id,
         claimType: revised.claimType,
@@ -4587,6 +4601,7 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
         `Brain run ${runId} annotated person ${personId} (${a.claimType})` +
           (a.supersedes !== undefined && !supersedeLost ? ` superseding ${a.supersedes}` : ""),
       );
+      recordSourceUse(ctx)?.([a.evidenceDocId, ...additional.map((atom) => atom.docId)]);
       return ok("person_annotation.created", {
         id: annotation.id,
         personId: annotation.personId,
@@ -4848,6 +4863,9 @@ export function buildAnnotationTools(deps: AnnotationToolDeps): ToolHandle[] {
       // annotation.revised — after a basis downgrade the agent must see the
       // re-clamped confidence even when nothing was capped.
       const after = getPersonAnnotation(db, id);
+      recordSourceUse(ctx)?.(
+        atoms.length ? atoms.map((atom) => atom.evidenceDocId) : [existing.evidenceDocId],
+      );
       return ok("person_annotation.revised", {
         id,
         ...(after !== null

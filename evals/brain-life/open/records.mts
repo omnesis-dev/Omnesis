@@ -127,6 +127,7 @@ export function reserveCapture(options: Options, episodes: Episode[], implementa
     implementation,
   });
   mkdirSync(root, { mode: 0o700 });
+  const refusals: Array<{ number: number; tool: string; code: string }> = [];
   const ledger = new Map<string, string>();
   const put = (name: string, data: unknown) => {
     const encoded = JSON.stringify(data);
@@ -141,8 +142,11 @@ export function reserveCapture(options: Options, episodes: Episode[], implementa
       return hash(record);
     },
     finish: (n: number, value: Completion) => put("finish-" + n, completion.parse(value)),
+    rejected: (n: number, reservationHash: string, tokens: z.infer<typeof usage>, ms: number) =>
+      put("rejected-" + n, { reservationHash, usage: usage.parse(tokens), ms }),
     step: (n: number, value: Snapshot) => put("step-" + n, value),
-    fail: (stage: string) => put("failed", { stage }),
+    refusal: (number: number, tool: string, code: string) => refusals.push({ number, tool, code }),
+    fail: (stage: string) => put("failed", { stage, refusals }),
     seal: () => put("complete", Object.fromEntries(ledger)),
   };
 }

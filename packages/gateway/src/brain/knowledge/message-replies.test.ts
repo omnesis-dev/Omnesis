@@ -164,7 +164,7 @@ it("treats reciprocal and self references as ambiguous in both navigation and se
   expect(replyTicketsCurrent(db, ids)).toBe(true);
 });
 
-function ask(db: Database.Database) {
+function ask(db: Database.Database, expectedRevision = 0) {
   const revision = readKnowledgeSourceRevision(db, "seed")!;
   saveKnowledgeNode(
     db,
@@ -172,7 +172,7 @@ function ask(db: Database.Database) {
       id: "plot",
       kind: "wiki",
       title: "Orchard permit",
-      expectedRevision: 0,
+      expectedRevision,
       markdown: '<claim id="ask" refs="source:seed">Was the orchard approved?</claim>',
       inputVersions: { "source:seed": revision },
       claims: [
@@ -285,6 +285,40 @@ it("fences a profile replacement and restoration at the same version and timesta
   expect(pendingReplyProfile(db)).toBeUndefined();
 });
 
+it.each([false, true])(
+  "refreshes a stale profile review once when the linked page is resaved (gate first %s)",
+  (gateFirst) => {
+    const { db, publish, due } = gatedAndIndexed(gateFirst);
+    publish();
+    const first = selectReplyProfileReview(db, pendingReplyProfile(db)!, []);
+    expect(first.replies).toHaveLength(1);
+    ask(db, 1);
+    reconsiderReplyProfile(db, first, []);
+    expect(due()).toBe(9000);
+    const refresh = pendingReplyProfile(db);
+    expect(refresh?.through).toBe(first.change.through);
+    expect(refresh?.token).not.toBe(first.change.token);
+    // A stale submit cannot consume the replacement marker.
+    reconsiderReplyProfile(db, first, []);
+    expect(pendingReplyProfile(db)).toEqual(refresh);
+    reconsiderReplyProfile(db, selectReplyProfileReview(db, refresh!, []), []);
+    expect(due()).toBe(0);
+    expect(pendingReplyProfile(db)).toBeUndefined();
+  },
+);
+
+it("does not let a page being resaved on every tick block later profile changes", () => {
+  const { db, publish, due } = gatedAndIndexed();
+  publish();
+  for (const revision of [1, 2]) {
+    const before = selectReplyProfileReview(db, pendingReplyProfile(db)!, []);
+    ask(db, revision);
+    reconsiderReplyProfile(db, before, []);
+  }
+  expect(pendingReplyProfile(db)).toBeUndefined();
+  expect(due()).toBe(9000);
+});
+
 it.each(["excluded", "removed", "deleted", "duplicate", "admitted", "retired"])(
   "drops a stale reply activation on the writer after %s",
   (mode) => {
@@ -303,7 +337,9 @@ it.each(["excluded", "removed", "deleted", "duplicate", "admitted", "retired"])(
     if (mode === "admitted")
       db.exec("UPDATE knowledge_discovery_coverage SET reconsider_at=5000 WHERE subject_id='ack'");
     if (mode === "retired")
-      db.exec("UPDATE knowledge_nodes SET revision=revision+1 WHERE id='plot'");
+      db.exec(
+        "UPDATE knowledge_nodes SET revision=revision+1,validity='stale',fields_json=json_set(fields_json,'$.withdrawn',1) WHERE id='plot'",
+      );
     reconsiderReplyProfile(db, snapshot, mode === "excluded" ? ["postbox:first"] : []);
     expect(due()).toBe(mode === "admitted" ? 5000 : 9000);
     expect(pendingReplyProfile(db)).toBeUndefined();
@@ -465,7 +501,47 @@ it("shares one bounded header budget across a cohort and never treats exhaustion
   }
 });
 
-it.each(["open", "duplicate", "draft", "large", "ambiguous", "profile"])(
+it("keeps a reply review pending across an identical save between cue selection and publication", () => {
+  const { db, publish } = fixture();
+  publish();
+  recordKnowledgeCoverage(
+    db,
+    {
+      subjectId: "ack",
+      inputRevision: readKnowledgeSourceRevision(db, "ack")!,
+      phase: "organization",
+      policyVersion: KNOWLEDGE_DISCOVERY_POLICY,
+      status: "gated",
+      reconsiderAt: 123,
+    },
+    0,
+  );
+  const deadline = db
+    .prepare("SELECT reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='ack'")
+    .pluck();
+  ask(db);
+  const prepared = prepareKnowledgeCues(db);
+  expect(prepared.flatMap((update) => update.replies ?? [])).toMatchObject([
+    { id: "ack", pageRevision: 1 },
+  ]);
+  ask(db, 1);
+  // The title, claim, supporting revision and meaning stayed the same.
+  // The ticket is unchanged, but its prepared reply is revision-specific.
+  expect(prepareKnowledgeCues(db)[0]?.ticket).toBe(prepared[0]?.ticket);
+  expect(publishKnowledgeCues(db, prepared)).toBe(0);
+  expect(deadline.get()).toBe(123);
+  expect(knowledgeCueTicket(db)).toBeNull();
+  const current = prepareKnowledgeCues(db);
+  expect(current.flatMap((update) => update.replies ?? [])).toMatchObject([
+    { id: "ack", pageRevision: 2 },
+  ]);
+  expect(publishKnowledgeCues(db, current)).toBe(1);
+  expect(deadline.get()).toBe(0);
+  expect(publishKnowledgeCues(db, current)).toBe(0);
+  expect(prepareKnowledgeCues(db)).toEqual([]);
+});
+
+it.each(["open", "duplicate", "draft", "large", "ambiguous", "profile", "excluded"])(
   "only advances a screened exact reply under a current, small profile match (%s)",
   (mode) => {
     const { db, publish, add, near } = fixture();
@@ -508,8 +584,9 @@ it.each(["open", "duplicate", "draft", "large", "ambiguous", "profile"])(
         db.exec("DELETE FROM source_document_profiles");
         break;
     }
-    expect(prepareKnowledgeCues(db).some((u) => u.replies)).toBe(mode === "open");
-    publishKnowledgeCues(db, updates);
+    const excluded = mode === "excluded" ? ["postbox:first"] : [];
+    expect(prepareKnowledgeCues(db, excluded).some((u) => u.replies)).toBe(mode === "open");
+    publishKnowledgeCues(db, updates, excluded);
     expect(
       db
         .prepare("SELECT reconsider_at FROM knowledge_discovery_coverage WHERE subject_id='ack'")

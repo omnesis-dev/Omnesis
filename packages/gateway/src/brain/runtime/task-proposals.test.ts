@@ -17,6 +17,7 @@ import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createLogger } from "@omnesis/core";
 import { ProviderId, SourceId } from "@omnesis/types";
+import { trackSourceUse } from "../knowledge/source-use.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
@@ -412,10 +413,10 @@ describe("open_loop_update applies a verified change to the user's own task", ()
     });
   }
 
-  const update = (args: Record<string, unknown>) =>
+  const update = (args: Record<string, unknown>, context = CTX) =>
     tools
       .find((t) => t.name === "open_loop_update")!
-      .invoke({ annotationDependencies: [], ...args }, CTX);
+      .invoke({ annotationDependencies: [], ...args }, context);
   const evidence = (basis = "explicit", quote = RECEIPT) => ({
     fact: FACT,
     basis,
@@ -497,6 +498,17 @@ describe("open_loop_update applies a verified change to the user's own task", ()
       note: "The receipt says the invoice was paid.",
     });
     expect(getObservation(db, "obs_t")!.state).toBe("dropped");
+  });
+
+  test("a proposed change reports its evidence even without a new doc link", async () => {
+    verdict = "neutral";
+    const used: string[] = [];
+    const result = await update(
+      { id: "loop_t", state: "done", reason: "The receipt records payment.", evidence: evidence() },
+      trackSourceUse(CTX, (ids) => used.push(...ids)),
+    );
+    expect(structured(result).resultType).toBe("open_loop.change_proposed");
+    expect(used).toContain(docId);
   });
 
   test.each([["neutral" as const], ["contradiction" as const], ["outage" as const]])(

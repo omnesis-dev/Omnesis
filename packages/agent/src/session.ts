@@ -44,6 +44,7 @@ import type {
   ToolCaller,
   ReasoningBound,
   ToolHandle,
+  TurnInput,
   UserPart,
 } from "./backend.js";
 
@@ -172,6 +173,8 @@ export interface SessionOptions {
 export interface SendOptions {
   /** A transport-owned backend for this turn; the canonical session still owns its lifecycle. */
   backend?: ChatBackend;
+  /** A host-selected tool projection for this turn only. */
+  httpToolSelection?: TurnInput["httpToolSelection"];
 
   /** Queue receipt identities for presentation handoff, never model instructions. */
   submissionIds?: string[];
@@ -373,10 +376,7 @@ export class AgentSession {
   /** The same model-facing context and wrapped tools used by ordinary turns. */
   modelContextSnapshot(
     section?: string,
-  ): Pick<
-    import("./backend.js").TurnInput,
-    "systemPrompt" | "history" | "tools" | "timeZone" | "caller"
-  > {
+  ): Pick<TurnInput, "systemPrompt" | "history" | "tools" | "timeZone" | "caller"> {
     return {
       systemPrompt: this.turnPrompt("", section),
       history: this.historyView ? this.historyView(this.history) : [...this.history],
@@ -597,6 +597,7 @@ export class AgentSession {
             userMessage: modelNote ? `${text}\n\n${modelNote}` : text,
             ...(modelNote ? { modelNote } : {}),
             tools: this.tools,
+            ...(opts.httpToolSelection ? { httpToolSelection: opts.httpToolSelection } : {}),
             timeZone: this.zone,
             caller: this.speaksFor,
             systemPrompt,

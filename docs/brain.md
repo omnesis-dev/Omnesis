@@ -422,6 +422,25 @@ frontier offers sources in bounded chunks, a context handoff continues it, and
 it completes only when every source in it settles. A failed pack charges only
 the sources its run was offered, and each is then retried alone.
 
+The maintenance role receives the policy for reconciling an evidence
+batch. It keeps the owner's instructions, language, privacy, time and
+evidence rules. Directions for unrelated jobs such as producing scheduled
+briefs stay out of this prompt.
+
+A maintenance run on the Chat Completions backend starts with only
+`knowledge_next_frontier` available. For a fresh batch of completely read
+sources, three tools wait for the context they need. A wiki edit or retirement
+requires an editing read, and joint completion requires an organization offer.
+Record searches and creation stay available. The first lookup, write other
+than a single source completion, mixed offer or conflict restores the full
+authorized list. The offer applies to the entire response, even if one tool
+finishes before a sibling starts. Other backends keep their existing tools.
+
+In Claude Code, the gateway holds each structured read until the CLI
+returns the exact result for the same call and another model request
+starts. A sibling call in the same response cannot use that read.
+Truncation, interrupted delivery or a changed echo can require another read.
+
 A synthesis run asks `knowledge_next_frontier` for work. The engine checks input
 versions, runs relevance gates, and offers the next breadth-first frontier.
 A complete source read still needs a review decision. When space remains
@@ -609,7 +628,10 @@ records across sources as of the change, probes at most eight matching
 threads, and can advance at most two reviews. The writer checks the
 declaration, current source revisions and page claim again. Earlier records
 outside that window keep their usual review dates. Unchanged declarations
-on reconnect do not repeat the check.
+on reconnect do not repeat the check. If a matching claim still links to
+the same parent but the page revision changed during selection, the
+writer requests one new read at the same cutoff. Further page changes
+do not block later checkpoints.
 
 An open question with a reference code can also match a code-free reply
 by its subject and language suggesting a response. In that case the model can
@@ -675,8 +697,22 @@ bodies again. A change of support or context requires fresh checks.
 The optional `review` field on `knowledge_discovery_complete` records the
 agent's intent for the admitted source. It can use the new information,
 recognize a duplicate, wait for context or mark the item unrelated. The
-adoption log includes only the choice and target count. It grants no write
-authority, removes no existing target and creates no future reminder.
+adoption log includes only the choice and target count. A report of `use`
+must name a record needing review in `targets` or follow a successful action
+that cites the read version in this run, such as a task, a fact, a page
+proposal or a saved claim. A source assigned to an outstanding joint
+organization decision can settle before the joint action. In other cases
+the worker asks the agent to act on the source or reconsider the label
+before settlement. A matching action
+only checks that the agent acted. The separate support and relevance
+checks still apply. Other choices and older clients omitting the field
+keep their usual behavior. No label grants write authority, removes an
+existing target or creates a future reminder.
+
+A page can change between selecting an earlier reply for review and
+publishing that selection. Even saving identical wording advances the page
+revision. The writer leaves a stale selection pending so the next reader
+can check the reply against the current revision.
 
 The writer records the outcome of each routed source and claim separately.
 A new dependency, dispute or removal is visible from the committed change.
@@ -1217,6 +1253,14 @@ inspection, verification, privacy checks or explicit claim-review coverage.
 A complete editing read can also supply an omitted canonical `ownerId` when the
 proposed node's ID, kind and expected revision exactly match that read. Explicit
 null or different owner values remain errors; no database refresh repairs them.
+
+For source discovery the agent normally sends the exact offered `source:` ID
+without copying a version stamp. After a complete read the gateway supplies
+the original `inputFingerprint` from the delivered offer. If the same ID has
+had several input versions or there has been a privacy reset, the agent must
+supply the current stamp. A stale or mistyped stamp is always rejected.
+The writer still checks the batch, source revision and coverage requirements.
+A joint organization decision still needs its own explicit stamp.
 
 A maintenance save may omit `inputFingerprint` only after this run received that
 node’s frontier offer and then a complete `knowledge_fetch(editing:true)` at the

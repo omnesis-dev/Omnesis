@@ -1,18 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { readFileSync, mkdtempSync, rmSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, mkdtempSync, rmSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { it, expect, vi, onTestFinished } from "vitest";
 import {
   checkpoints,
+  currentRubric,
+  legacyRubric,
   passages,
   reviewPackets,
   markCheckpoint,
 } from "../../../brain-life/open/rubric.mts";
 import { auditPlan, report, submitReview, transitions } from "../../../brain-life/open/review.mts";
-import { reserveCapture } from "../../../brain-life/open/records.mts";
+import { hash, reserveCapture } from "../../../brain-life/open/records.mts";
+import { MODEL } from "../../../brain-life/dialogue-protocol.mts";
 const load = (name) =>
   JSON.parse(
     readFileSync(new URL("../../../brain-life/open/" + name + ".json", import.meta.url), "utf8"),
@@ -122,6 +125,8 @@ function sample() {
 it("keeps coverage and support independent and refuses invented or repeated evidence", () => {
   const entries = passages(sample(), cut);
   const { coverage, support } = reviewPackets(cut, entries);
+  expect(support.jobs).toHaveLength(1);
+  expect(() => support.parse({ ...verified, S1: "supported" })).toThrow();
   expect(coverage.input).not.toContain("Gate key in locker");
   expect(support.jobs[0].input).not.toContain("An independent reference");
   expect(support.jobs[0].input).not.toContain("rev-0");
@@ -203,16 +208,83 @@ it("separates withdrawn, superseded, unsupported and conflicting evidence", () =
   expired.pages[0].claims[0].validUntil = Date.parse(at);
   expect(reviewPackets(cut, passages(expired, cut)).coverage.skip).toBe(true);
   const weak = sample();
+  const both = { ...verified, S1: "supported" };
   weak.pages[0].dependencies[1].relation = "contradicts";
-  expect(markCheckpoint(cut, passages(weak, cut), found, verified).facts[0]).toMatchObject({
+  expect(markCheckpoint(cut, passages(weak, cut), found, both).facts[0]).toMatchObject({
     referenced: true,
     proof: false,
   });
   weak.pages[0].dependencies[1].relation = "context";
-  expect(markCheckpoint(cut, passages(weak, cut), found, verified).facts[0].proof).toBe(false);
+  expect(markCheckpoint(cut, passages(weak, cut), found, both).facts[0].proof).toBe(false);
   weak.pages[0].dependencies[1].relation = "supports";
   weak.pages[0].claims[0].epistemicStatus = "unsupported";
   expect(markCheckpoint(cut, passages(weak, cut), found, verified).facts[0].proof).toBe(false);
+});
+
+function mixedEvidence() {
+  const step = sample();
+  const page = step.pages[0];
+  const second = page.dependencies[1];
+  second.relation = "context";
+  second.ref += "#evidence:detail";
+  page.claims[0].refs[1] = second.ref;
+  step.excerpts.push({ documentId: "a1", id: "detail", quote: "locker code is at reception" });
+  return step;
+}
+
+const oneKey = [[{ ...facts[0][0], keys: ["one"] }]];
+it("checks positive records separately when context alone supplies part of the statement", () => {
+  const target = checkpoints(stream, oneKey)[0];
+  const items = passages(mixedEvidence(), target);
+  const { coverage, support } = reviewPackets(target, items);
+  expect(support.jobs.map((j) => j.checks)).toEqual([["P1"], ["S1"]]);
+  expect(support.jobs[0].input).toContain("locker code is at reception");
+  const positive = JSON.parse(support.jobs[1].input);
+  expect(positive.records).toHaveLength(1);
+  expect(positive.records[0]).toMatchObject({ role: "supports", body: "Gate key in locker 32." });
+  expect(support.jobs[1].input).not.toContain("locker code is at reception");
+  expect(() => support.jobs[1].parse(verified)).toThrow();
+  expect(() => coverage.parse({ F1: { ...found.F1, via: ["S1"] } })).toThrow();
+  expect(() => markCheckpoint(target, items, found, verified)).toThrow(/Incomplete/);
+
+  const decision = (full, direct) => markCheckpoint(target, items, found, { P1: full, S1: direct });
+  const weak = decision("supported", "overstated");
+  expect(weak).toMatchObject({
+    passages: 1,
+    currentPassages: 1,
+    withoutEvidence: 0,
+    withoutPositiveLinks: 0,
+    attachmentSupported: 1,
+    supported: 0,
+    overstated: 1,
+  });
+  expect(weak.facts[0]).toMatchObject({
+    completeSources: true,
+    referenced: true,
+    grounded: false,
+    proof: false,
+  });
+  expect(decision("contradicted", "supported")).toMatchObject({ supported: 0, contradicted: 1 });
+  expect(decision("supported", "supported").facts[0].proof).toBe(true);
+  expect(markCheckpoint(target, items, found, verified, legacyRubric).facts[0].proof).toBe(true);
+});
+
+it("never awards a context-only passage support, including for an unresolved target", () => {
+  const step = mixedEvidence();
+  step.pages[0].dependencies[0].relation = "context";
+  const target = checkpoints(stream, [[{ ...facts[0][0], facet: "uncertain" }]])[0];
+  const items = passages(step, target);
+  expect(reviewPackets(target, items).support.jobs).toHaveLength(1);
+  expect(() => reviewPackets(target, items, "unknown")).toThrow(/rubric/);
+  const result = markCheckpoint(target, items, found, verified);
+  expect(result).toMatchObject({ supported: 0, unclear: 1, withoutPositiveLinks: 1 });
+  expect(result.facts[0]).toMatchObject({
+    completeSources: false,
+    referenced: true,
+    grounded: false,
+    proof: false,
+  });
+  expect(markCheckpoint(target, items, found, verified, legacyRubric).facts[0].proof).toBe(true);
 });
 
 it("passes heading scope and isolates evidence sets even in the same library", () => {
@@ -260,14 +332,13 @@ it("keeps first acquisitions, recovery and revised targets distinct", () => {
   });
 });
 
-function fixture(mode = "live", step = sample()) {
+function fixture(mode = "live", step = sample(), answers = [found, verified]) {
   const parent = mkdtempSync(join(realpathSync(tmpdir()), "open-rubric-"));
   onTestFinished(() => rmSync(parent, { force: true, recursive: true }));
   const root = join(parent, "capture");
   const record = reserveCapture({ root, mode, maxCalls: 10 }, stream, "fixture");
   record.step(0, step);
   record.seal();
-  const answers = [found, verified];
   const run = vi.fn(async () => ({
     text: JSON.stringify(answers.shift()),
     inputTokens: 12,
@@ -288,12 +359,73 @@ it("reserves each assessment once and detects changed reports", async () => {
   const result = report(plan());
   expect(result.total).toMatchObject({ targets: 1, proof: 1 });
   expect(result.judge).toMatchObject({ calls: 2, input: 24, output: 14 });
-  const path = join(root + "-review", "meaning-0.result");
+  const path = join(root + "-review-v2", "meaning-0.result");
   const row = JSON.parse(readFileSync(path, "utf8"));
   row.answer.F1.status = "partial";
   writeFileSync(path, JSON.stringify(row));
   expect(() => report(plan())).toThrow("Invalid review");
 });
+
+it("replays the original receipts read-only and keeps a new paid review separate", async () => {
+  const { root, guard, run } = fixture("live", mixedEvidence(), [
+    found,
+    verified,
+    { S1: "overstated" },
+  ]);
+  const load = (rubric) => auditPlan(root, stream, oneKey, rubric);
+  const submit = (rubric) =>
+    submitReview(() => load(rubric), run, guard, new AbortController().signal);
+  const old = load(legacyRubric);
+  expect(old.tasks.map((t) => t.id)).toEqual(["meaning-0", "support-0-0"]);
+  const directory = root + "-review";
+  mkdirSync(directory, { mode: 0o700 });
+  const write = (name, value) =>
+    writeFileSync(join(directory, name), JSON.stringify(value), { flag: "wx", mode: 0o600 });
+  // Rebuild the original v1 receipt format independently of the new writer.
+  const binding = hash([old.result, oneKey, MODEL]);
+  const keys = old.tasks.map(({ id, job }) =>
+    hash([binding, id, job.prompt, job.input, job.schema]),
+  );
+  write("manifest", hash([binding, keys]));
+  for (const [i, { id }] of old.tasks.entries()) {
+    const row = {
+      key: keys[i],
+      answer: [found, verified][i],
+      usage: { inputTokens: 3, cachedTokens: 1, outputTokens: 2 },
+      ms: 15,
+    };
+    write(id + ".start", row.key);
+    write(id + ".result", { ...row, hash: hash(row) });
+  }
+  const historical = report(load());
+  expect(historical).toMatchObject({
+    format: 1,
+    rubric: "attachments-v1",
+    total: { proof: 1 },
+    judge: { calls: 2 },
+  });
+  await expect(submit()).rejects.toThrow(/read-only/);
+  expect(run).not.toHaveBeenCalled();
+  expect(guard).not.toHaveBeenCalled();
+
+  await submit(currentRubric);
+  await submit();
+  expect(run).toHaveBeenCalledTimes(3);
+  expect(guard).toHaveBeenCalledTimes(3);
+  const current = load();
+  expect(report(current)).toMatchObject({
+    format: 2,
+    rubric: "positive-v2",
+    capture: historical.capture,
+    total: { proof: 0, referenced: 1, grounded: 0 },
+    judge: { calls: 3, input: 36 },
+    writer: { reviewsPlanned: 3 },
+  });
+  expect(report(load(legacyRubric))).toEqual(historical);
+  expect(() => report({ ...current, root: directory })).toThrow(/Changed review inputs/);
+  expect(() => report({ ...old, root: current.root })).toThrow(/Changed review inputs/);
+});
+
 it("keeps a skipped start recoverable but cannot repeat an interrupted call", async () => {
   const { submit, guard, run } = fixture();
   guard.mockResolvedValueOnce(80);

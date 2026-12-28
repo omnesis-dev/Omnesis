@@ -30,8 +30,8 @@ const source = {
 const episodes = [{ at, upsert: [source], maxRuns: 1 }];
 const next = "knowledge_next_frontier";
 const signal = new AbortController().signal;
-const finish = { tool: "finish", arguments: "{}", final: "All offered work is resolved." };
-const invoke = { tool: next, arguments: "{}", final: "" };
+const finish = { answer: "All offered work is resolved." };
+const invoke = { tool: next, arguments: "{}" };
 function packet(runId = "run_1", attempt = 1) {
   const prompt =
     formatCognitionRunEnvelope({ runId, attempt, kind: "synthesis" }) +
@@ -73,7 +73,12 @@ function fixture({ actions = [invoke, finish], guard = 0, maxCalls = 5 } = {}) {
       expect(rendered).not.toContain(hidden);
     const action = actions[index++];
     if (action instanceof Error) throw action;
-    return { text: JSON.stringify(action), inputTokens: 20, cachedTokens: 5, outputTokens: 4 };
+    return {
+      text: JSON.stringify({ next: action }),
+      inputTokens: 20,
+      cachedTokens: 5,
+      outputTokens: 4,
+    };
   });
   const gate = session(log, { run, check }, maxCalls);
   gate.arm(0, 1, () => true);
@@ -96,6 +101,14 @@ it("replays ordered guards, spend and tool receipts without evaluator fields", a
   expect(result.usage.prompt_tokens).toBe(25);
   expect(check).toHaveBeenCalledTimes(2);
   expect(run).toHaveBeenCalledTimes(2);
+  for (const [instructions, input] of run.mock.calls) {
+    expect(instructions).toContain("An external gateway executes the function you select");
+    expect(instructions).toContain("Tool directions");
+    expect(instructions).toContain(next);
+    expect(JSON.parse(input).availableFunctions).toEqual([next]);
+    expect(JSON.parse(input).messages[0]).toEqual(packet().messages[1]);
+  }
+  expect(JSON.parse(run.mock.calls[1][1]).messages.at(-1)).toEqual(follow(first).messages.at(-1));
   gate.disarm();
   record();
   const read = readOpen(root, episodes);
@@ -106,7 +119,7 @@ it("replays ordered guards, spend and tool receipts without evaluator fields", a
   expect(read.turns[0].menu).toContain(next);
   expect(read.turns[0].menu).not.toContain("run_sql");
   expect(read.turns[0].toolBytes).toBeGreaterThan(0);
-  expect(read.turns[1].closing).toBe(finish.final);
+  expect(read.turns[1].closing).toBe(finish.answer);
   expect(read.steps[0].documents[0]).toMatchObject({ key: source.id, id: "app-1" });
   expect(() => reserveCapture(config, episodes, "fixture")).toThrow();
   expect(() =>
@@ -131,6 +144,9 @@ it.each([1, null])("stops before a reservation on quota result %s", async (guard
 
 it.each([
   new Error("cancelled"),
+  { ...invoke, answer: "Ambiguous" },
+  { answer: " " },
+  { ...invoke, arguments: "{bad}" },
   { ...invoke, tool: "external_message" },
   { ...invoke, arguments: "[]" },
 ])("seals off an unknown or invalid launch", async (action) => {
@@ -140,6 +156,12 @@ it.each([
   expect(run).toHaveBeenCalledTimes(1);
   expect(existsSync(join(root, "start-1"))).toBe(true);
   expect(existsSync(join(root, "finish-1"))).toBe(false);
+  const rejected = join(root, "rejected-1");
+  if (action instanceof Error) expect(existsSync(rejected)).toBe(false);
+  else
+    expect(JSON.parse(readFileSync(rejected, "utf8"))).toMatchObject({
+      usage: { inputTokens: 20, cachedTokens: 5, outputTokens: 4 },
+    });
   expect(() => readOpen(root, episodes)).toThrow();
   expect(() => reserveCapture(config, episodes, "fixture")).toThrow();
 });
@@ -168,6 +190,43 @@ it("rejects concurrent requests, replay, stale tool IDs and reattempts before an
   }
 });
 
+it("records failed tool codes on a rejected capture without exposing a message or making another call", async () => {
+  const { gate, root, log, run } = fixture({ maxCalls: 1 });
+  const first = await gate.complete(packet(), signal);
+  const reply = follow(first);
+  reply.messages.at(-1).content = JSON.stringify({
+    kind: "error",
+    code: "revision_conflict",
+    message: "should stay private",
+  });
+  await expect(gate.complete(reply, signal)).rejects.toThrow(/budget/);
+  log.fail(gate.failure);
+  expect(JSON.parse(readFileSync(join(root, "failed"), "utf8"))).toEqual({
+    stage: "budget",
+    refusals: [{ number: 1, tool: next, code: "revision_conflict" }],
+  });
+  expect(run).toHaveBeenCalledTimes(1);
+});
+it("accepts a task age check, never a scheduled instruction", async () => {
+  for (const allowed of [true, false]) {
+    const { gate, run, check } = fixture({ actions: [finish] });
+    const body = packet();
+    body.messages[1].content =
+      formatCognitionRunEnvelope({ runId: "run_1", attempt: 1, kind: "time_based" }) +
+      "\n" +
+      (allowed
+        ? "This is a decay status-check: no new data has touched open loop loop_1 for a while"
+        : "<scheduled-instruction>\nCheck this later.\n</scheduled-instruction>");
+    body.tools[0].function.name = "open_loop_search";
+    if (allowed) {
+      await gate.complete(body, signal);
+      expect(run).toHaveBeenCalledTimes(1);
+    } else {
+      await expect(gate.complete(body, signal)).rejects.toThrow(/invalid-workflow/);
+      expect(check).not.toHaveBeenCalled();
+    }
+  }
+});
 it("checks both caps before invoking a guard", async () => {
   const single = fixture({ maxCalls: 1 });
   const original = await single.gate.complete(packet(), signal);

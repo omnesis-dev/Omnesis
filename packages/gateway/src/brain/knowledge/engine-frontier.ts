@@ -39,7 +39,7 @@ export function guideFrontier<T extends KnowledgeFrontierView>(
   let nextAction: string;
   if (first?.source || first?.id.startsWith("source:")) {
     nextAction =
-      "Review is pending even when sourceRead is complete. Finish incomplete reads, check related records and handle any changes. Call knowledge_discovery_complete with each reviewed source id and inputFingerprint, even when nothing changed. Refresh after progress or a conflict.";
+      "Review is pending even when sourceRead is complete. Finish incomplete reads, check related records and handle any changes. Call knowledge_discovery_complete with each reviewed source id, even when nothing changed. Omit inputFingerprint unless the same offer changed. Refresh after progress or a conflict.";
   } else if (first?.node || first?.fetchRequired) {
     nextAction =
       "Inspect the offered record and its evidence. Resolve any required changes before saving the review. Refresh after progress or a conflict.";

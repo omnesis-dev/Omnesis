@@ -68,6 +68,22 @@ export function pendingReplyProfile(db: Database.Database): ReplyProfileChange |
   return row && { ...row, sourceType: row.id.slice(PREFIX.length) };
 }
 
+/** One more read at the same coverage watermark. The modified value
+ * fences other workers holding the previous copy, including same-tick
+ * submissions. A busy page must not monopolize the checkpoint queue. */
+export function refreshReplyProfile(db: Database.Database, id: string, token: string) {
+  return (
+    id.startsWith(PREFIX) &&
+    db
+      .prepare(
+        `UPDATE main.knowledge_checkpoints
+     SET value_json=json_set(value_json, '$.retried', 1), revision=revision+1
+     WHERE id=? AND value_json=? AND json_extract(value_json, '$.retried') IS NULL`,
+      )
+      .run(id, token).changes === 1
+  );
+}
+
 export function consumeReplyProfile(db: Database.Database, id: string, token: string) {
   return (
     id.startsWith(PREFIX) &&

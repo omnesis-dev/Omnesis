@@ -10,13 +10,13 @@ import type { Trace } from "./dialogue-trace.mjs";
 type Static = ReturnType<typeof snapshot>;
 type Original = Static["rows"][number];
 export type Survey =
-  | (Static & { split?: "choices-dev"; references: ReadonlyMap<string, string> })
+  | (Static & { split?: "choices-dev" | "holdout"; references: ReadonlyMap<string, string> })
   | ReturnType<typeof datedInputs>;
 
 export function population(data: Survey) {
   if ("pool" in data) {
     assertDatedAssignment(data);
-    return { split: DATED_SPLIT, rows: data.pool } as const;
+    return { split: data.split ?? DATED_SPLIT, rows: data.pool } as const;
   }
   return { split: data.split ?? "dev", rows: data.rows } as const;
 }
@@ -69,7 +69,7 @@ export function originalEvidence(log: ReturnType<typeof journal>, data: Survey) 
         ...(created.success ? { sourceAt: created.data } : {}),
         // Dated inputs explicitly define updated as visibility time.
         // In a static population it may instead be an edit timestamp.
-        ...(split === DATED_SPLIT ? { visibleAt: row.updated } : {}),
+        ...("pool" in data ? { visibleAt: row.updated } : {}),
       };
     };
   };

@@ -13,6 +13,7 @@ import {
   note,
   preserveCurrentOwner,
   ref,
+  structuredData,
   waitFor,
 } from "./brain-bench/index.js";
 import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
@@ -260,7 +261,16 @@ function startCanoeBench() {
         if (turn?.kind !== "tool" || turn.name !== "knowledge_discovery_complete") return turn;
         // A mistaken judgement cannot suppress a routed correction.
         const reply = originals.get("Notice FRT629");
-        const review = reply && turn.args.id === "source:" + reply.id ? "unchanged" : "use";
+        const latest = steps.findLast((s) => s.name === "knowledge_next_frontier");
+        const joint = z
+          .object({ organization: z.object({ sourceIds: z.array(z.string()) }) })
+          .safeParse(structuredData(latest?.result)).data?.organization.sourceIds;
+        const review =
+          reply && turn.args.id === "source:" + reply.id
+            ? "unchanged"
+            : joint?.some((id) => turn.args.id === "source:" + id)
+              ? "use"
+              : "wait";
         return { ...turn, args: { ...turn.args, review } };
       },
     },

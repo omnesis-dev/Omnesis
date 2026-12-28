@@ -6,6 +6,7 @@ import { inventory } from "./history.js";
 import { streamDocuments, type StreamDocument } from "./stream/index.js";
 import { questions, timelineExtension } from "./stream-replay.mjs";
 import type { Probe } from "./queries/index.js";
+import type { DatedSplit } from "./qualification-plan.mjs";
 
 export const DATED_SPLIT = "stream-transfer-dev";
 
@@ -27,7 +28,7 @@ function instant(stamp: string | undefined) {
  * taking the same identity at that instant. Preserve source and receipt time
  * separately. Neither the withdrawal date nor the evaluation key is a field
  * in a gateway record. */
-export function datedInputs(documents: StreamDocument[], questions: Probe[]) {
+export function datedInputs(documents: StreamDocument[], questions: Probe[], split?: DatedSplit) {
   const windows = documents
     .map(({ id, title, body, at, arrived, deleted }) => {
       const row = {
@@ -88,6 +89,7 @@ export function datedInputs(documents: StreamDocument[], questions: Probe[]) {
   });
   Object.freeze(probes);
   const data = Object.freeze({
+    ...(split ? { split } : {}),
     pool: Object.freeze({ timeline: digest(windows), references: digest([...references]) }),
     probes,
     // Freezing a Map leaves set/delete usable. Keep the grading keys private.
@@ -105,12 +107,17 @@ export function datedInputs(documents: StreamDocument[], questions: Probe[]) {
 }
 
 export function datedDevelopment() {
+  return datedSnapshot(DATED_SPLIT, questions(DATED_SPLIT));
+}
+
+export function datedSnapshot(split: typeof DATED_SPLIT | DatedSplit, probes: Probe[]) {
   // Keep the same dated native inventory and stream layers as replayTimeline.
   const native = [...inventory()].filter(
     (d) => /^\d{4}-\d{2}-\d{2}/.test(d.at) && Number.isFinite(Date.parse(d.at)),
   );
   return datedInputs(
-    [...native, ...streamDocuments, ...timelineExtension(DATED_SPLIT)],
-    questions(DATED_SPLIT),
+    [...native, ...streamDocuments, ...timelineExtension(split)],
+    probes,
+    split === DATED_SPLIT ? undefined : split,
   );
 }

@@ -15,11 +15,17 @@ import type { DialogueDocuments } from "./dialogue-documents.mjs";
  * or inherited gateway settings. Only an actual zero exit admits a turn. */
 export function quotaGuard(executable: string, cwd: string): Guard {
   if (!isAbsolute(executable)) throw Error("Absolute quota guard required");
+  // The guard and Codex must resolve the same profile in their shared
+  // temporary working directory. Keep all other settings out of the guard.
+  const { PATH, HOME, CODEX_HOME } = process.env;
+  if (!HOME || !isAbsolute(HOME) || (CODEX_HOME !== undefined && !isAbsolute(CODEX_HOME)))
+    throw Error("Absolute home directories required for quota checks");
   return (signal) =>
     new Promise((resolve) => {
+      if (HOME !== process.env.HOME || CODEX_HOME !== process.env.CODEX_HOME) return resolve(null);
       const child = spawn(executable, [], {
         cwd,
-        env: { PATH: process.env.PATH, HOME: process.env.HOME },
+        env: { PATH, HOME, ...(CODEX_HOME ? { CODEX_HOME } : {}) },
         stdio: "ignore",
         signal,
         timeout: 10_000,
@@ -146,6 +152,10 @@ export async function withModel(
       }
     };
     await work(run, quotaGuard(guard, cwd), stop.signal);
+    // A gateway failure between model rounds may be caught and recorded by
+    // work(). Never let a cancelled batch return as an ordinary paid failure
+    // that a caller can follow with another batch and a fresh controller.
+    stop.signal.throwIfAborted();
   } finally {
     process.off("SIGINT", abort);
     process.off("SIGTERM", abort);

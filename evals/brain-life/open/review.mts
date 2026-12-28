@@ -8,7 +8,13 @@ import { withModel } from "../dialogue-bridge.mjs";
 import { jsonReply, MODEL, type RunModel, type Guard } from "../dialogue-protocol.mjs";
 import { readPrivate, write } from "../dialogue-run.mjs";
 import { hash, readOpen, usage, type Episode } from "./records.mjs";
-import { markCheckpoint, reviewPackets } from "./rubric.mjs";
+import {
+  currentRubric,
+  legacyRubric,
+  markCheckpoint,
+  reviewPackets,
+  type Rubric,
+} from "./rubric.mjs";
 import { activePages, activeTasks, checkpoints, passages } from "./projection.mjs";
 
 const receipt = z.strictObject({
@@ -20,14 +26,26 @@ const receipt = z.strictObject({
 });
 type Plan = ReturnType<typeof auditPlan>;
 
-export function auditPlan(root: string, episodes: readonly Episode[], facts: unknown) {
+export function auditPlan(
+  root: string,
+  episodes: readonly Episode[],
+  facts: unknown,
+  requested?: Rubric,
+) {
   const result = readOpen(root, episodes);
   const tests = checkpoints(episodes, facts);
-  const binding = hash([result, facts, MODEL]);
+  const legacy = root + "-review";
+  const latest = root + "-review-v2";
+  // A legacy review remains readable by its original command. Starting a
+  // second paid review beside it requires an explicit choice of rubric.
+  const rubric =
+    requested ?? (existsSync(legacy) && !existsSync(latest) ? legacyRubric : currentRubric);
+  const capture = hash([result, facts, MODEL]);
+  const binding = rubric === legacyRubric ? capture : hash([rubric, capture]);
   const items = result.steps.map((step, i) => {
     const cut = tests[i]!;
     const entries = passages(step, cut);
-    const { coverage, support } = reviewPackets(cut, entries);
+    const { coverage, support } = reviewPackets(cut, entries, rubric);
     return { cut, entries, coverage, support };
   });
   const tasks = items
@@ -43,7 +61,8 @@ export function auditPlan(root: string, episodes: readonly Episode[], facts: unk
     }));
   if (tasks.some((t) => Buffer.byteLength(t.job.input) > 180_000))
     throw Error("Review would exceed packet limit");
-  return { root: root + "-review", binding, items, tasks, result };
+  const directory = rubric === legacyRubric ? legacy : latest;
+  return { root: directory, rubric, capture, binding, items, tasks, result };
 }
 
 function verifyDirectory(root: string) {
@@ -57,6 +76,11 @@ function verifyDirectory(root: string) {
     throw Error("Expected a private review directory");
 }
 
+function manifest(plan: Plan) {
+  const seal = hash([plan.binding, plan.tasks.map((t) => t.key)]);
+  return plan.rubric === legacyRubric ? seal : { rubric: plan.rubric, seal };
+}
+
 function existing(plan: Plan) {
   verifyDirectory(plan.root);
   const names = new Set(readdirSync(plan.root));
@@ -64,8 +88,7 @@ function existing(plan: Plan) {
     if (!names.delete(id)) throw Error("Missing review receipt");
     return readPrivate(join(plan.root, id));
   };
-  if (consume("manifest") !== hash([plan.binding, plan.tasks.map((t) => t.key)]))
-    throw Error("Changed review inputs");
+  if (hash(consume("manifest")) !== hash(manifest(plan))) throw Error("Changed review inputs");
   const answers = new Map<string, z.infer<typeof receipt>>();
   for (const t of plan.tasks) {
     if (!names.has(t.id + ".start")) continue;
@@ -90,9 +113,10 @@ export async function submitReview(
 ) {
   const plan = load();
   if (plan.result.mode !== "live") throw Error("The pilot is never graded with a live model");
+  if (plan.rubric !== currentRubric) throw Error("Legacy review is read-only. Use review-v2.");
   if (!existsSync(plan.root)) {
     mkdirSync(plan.root, { mode: 0o700 });
-    write(join(plan.root, "manifest"), hash([plan.binding, plan.tasks.map((t) => t.key)]));
+    write(join(plan.root, "manifest"), manifest(plan));
   }
   const pending = existing(plan);
   const check = () => {
@@ -139,7 +163,13 @@ export function report(plan: Plan) {
         job.parse(rows.get("support-" + i + "-" + j)?.answer).map((r) => [r.passage, r.status]),
       ),
     );
-    return markCheckpoint(cut, entries, rows.get("meaning-" + i)?.answer ?? null, answers);
+    return markCheckpoint(
+      cut,
+      entries,
+      rows.get("meaning-" + i)?.answer ?? null,
+      answers,
+      plan.rubric,
+    );
   });
   const all = steps.flatMap((s) => s.facts);
   const evaluate = (facts: typeof all) => ({
@@ -168,9 +198,10 @@ export function report(plan: Plan) {
     ),
   );
   return {
-    format: 1,
+    format: plan.rubric === legacyRubric ? 1 : 2,
+    rubric: plan.rubric,
     mode: plan.result.mode,
-    capture: plan.binding,
+    capture: plan.capture,
     implementation: plan.result.implementation,
     total: evaluate(all),
     changes,
@@ -234,9 +265,10 @@ function spend(rows: { usage: z.infer<typeof usage>; ms: number }[]) {
   };
 }
 
-export function work({ result, tasks }: Pick<Plan, "result" | "tasks">) {
+export function work({ result, tasks, rubric }: Pick<Plan, "result" | "tasks" | "rubric">) {
   return {
     ...spend(result.turns),
+    rubric,
     reviewsPlanned: tasks.length,
     steps: result.steps.map((s, i) => {
       const pages = activePages(s);
@@ -288,6 +320,7 @@ export async function liveReview(load: () => Plan, guard: string) {
     process.env.NODE_ENV === "test"
   )
     throw Error("Manual review requires a quota guard");
+  if (load().rubric !== currentRubric) throw Error("Legacy review is read-only. Use review-v2.");
   await withModel(guard, async (run, check, signal) => {
     if (!check) throw Error("Missing review guard");
     await submitReview(load, run, check, signal);

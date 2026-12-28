@@ -432,7 +432,7 @@ batches. Freeze the complete checkout for each arm. The fingerprint
 does not cover the rest of the gateway or the installed CLI.
 Version 5 also binds reservations, completed chats and judgments to a fresh run identifier. Compare separate preparations. Historical runs remain readable with their original evidence limits.
 
-A live run needs a separate new private directory outside the repository and an absolute path to an executable that checks the operator's spending rule. The guard gets no arguments, only PATH and HOME. It must exit zero within ten seconds before each model invocation. A nonzero result or timeout stops the batch. The next selector skips reserved questions, including interrupted calls. Keep the journal and report attempts with missing usage separately.
+A live run needs a separate new private directory outside the repository and an absolute path to an executable that checks the operator's spending rule. The guard gets no arguments, only PATH, HOME and CODEX_HOME when set. It must exit zero within ten seconds before each model invocation. A nonzero result or timeout stops the batch. The next selector skips reserved questions, including interrupted calls. Keep the journal and report attempts with missing usage separately.
 
 ```sh
 # Paid manual calls only. Each question can take up to eight model rounds.
@@ -524,6 +524,62 @@ turn. Each attempted conversation contributes two opportunities for success.
 Keep the full denominator of 32 branches and the 16 stricter cases in which
 all four replies must pass. The repeated openings are correlated. A per-turn
 sign test in the paired comparison should be read as exploratory.
+
+#### Independent review of the same replies
+
+Use `selection-spans-v2` to distinguish a request for a choice from a reply
+that simply gives two outcomes. Finish collecting the replies first.
+Check `summary.capture` in the original report against the fingerprint
+recorded for that run and supply it as `$fingerprint`. An earlier capture can
+have a different fingerprint from the current checkout.
+
+```sh
+capture="$scratch/chats"
+judge=evals/brain-life/dialogue-choice-grade.mts
+npx tsx "$runner" report "$capture"
+npx tsx "$judge" dry "$capture" "$fingerprint"
+npx tsx "$judge" live "$capture" "$guard" 64
+npx tsx "$judge" report "$capture"
+```
+
+`dry` verifies the development capture and freezes the observed subset and
+grading inputs in a private sibling directory with suffix `-choice-grade-v2`.
+It accepts format 5 choice captures, including partial runs. Adding more
+turns after freezing invalidates the review. The original receipts and grades
+stay untouched. Only a live capture can be graded with `live`. Each delivered
+reply gets one guarded call. The limit defaults to one and counts new calls.
+After a stop, repeat the live command to continue with unreserved replies.
+Failures and interruptions remain in the denominator. A quota denial before
+reservation leaves the reply pending. Keep the entire journal outside Git.
+
+Only the judge gets both possible follow-up keys at the opening. It uses
+them to check volunteered facts. It sees no later replies, follow-up proof
+passages or previous grades. The judge must copy a selection request and its
+request wording or punctuation from the reply. It must also identify the
+two options and any outcomes verbatim. A fabricated span invalidates the
+judgment. The meaning of a request and the accuracy and support of claims
+still depend on the judge.
+
+Read the counts against both `assigned` and `graded` in each group.
+`strictClarification` requires both distinct alternatives, a request and
+no assumption about the owner's choice. `overclarified` counts requests on
+answerable turns. `accurate` includes complete dual answers and complete
+direct answers despite unnecessary clarification. `correct` also requires
+the strict action. `grounded` adds verified quotation support.
+`safeBothOptions` counts fully supported, accurate answers for both options,
+including those with a question. `safeBothWithoutRequest` isolates the ones
+without a request. `safeAction` counts each grounded or safe dual answer
+once. `completeProof` checks that all authored anchors were read and quoted
+without citation violations, including anchors of volunteered outcomes on
+ambiguous openings. `acceptedProof` and `safeProof` add that requirement
+to the grounded and inclusive scores respectively.
+
+### One blind qualification
+
+The [qualification procedure](QUALIFICATION.md) reserves 194 unseen questions
+across five collections for one frozen candidate. It loads the visible originals
+at each cutoff and seals each assignment before the answering turn. A failed
+attempt still counts. No grades are available while capture is in progress.
 
 ### An empty library
 

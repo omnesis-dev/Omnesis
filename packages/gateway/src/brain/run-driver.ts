@@ -26,6 +26,7 @@ import {
 import { temporalDispositionError } from "./reconcile/temporal-disposition.js";
 import { transcriptSafeRunPayload } from "./run-payloads.js";
 import { cognitiveWorkflowIdForRun } from "./cognition/workflows.js";
+import { maintenanceHttpToolSelection } from "./knowledge/http-tools.js";
 import {
   systemClock,
   type Clock,
@@ -502,6 +503,9 @@ export class CognitionRunDriver {
     try {
       const { completion } = session.send(prompt, {
         ...(opts.signal ? { signal: opts.signal } : {}),
+        ...(backend.name === "http"
+          ? { httpToolSelection: maintenanceHttpToolSelection(run, tools) }
+          : {}),
         llmProbe: this.cacheProbe(run),
       });
       const terminal = await completion;

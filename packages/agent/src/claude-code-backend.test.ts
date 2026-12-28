@@ -1392,7 +1392,7 @@ describe("Claude Code tool results within the CLI's output limits", () => {
     return { reads, fetch, annotate, context, cite };
   }
 
-  it.each([
+  const echoModes = [
     "complete",
     "text",
     "missing",
@@ -1403,17 +1403,26 @@ describe("Claude Code tool results within the CLI's output limits", () => {
     "retry",
     "same-request",
     "no-request-id",
-  ])(
+  ];
+  function echoOptions(mode: string) {
+    return {
+      OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+      OMNESIS_FAKE_CLAUDE_TOOL_ECHO: mode,
+      ...(mode === "same-request" ? { OMNESIS_FAKE_CLAUDE_MESSAGE_ID: "msg_shared" } : {}),
+      ...(mode === "no-request-id" ? { OMNESIS_FAKE_CLAUDE_MESSAGE_ID: "" } : {}),
+    };
+  }
+
+  it.each(echoModes)(
     "requires an acknowledged read from a prior model request to cite a survey result (%s)",
     async (mode) => {
       const { reads, fetch, annotate, context } = documents();
       expect(reads.requireSurveyReads(context, ["candidate"])).toBe(true);
       const { runtime } = setup({
-        OMNESIS_FAKE_CLAUDE_SCENARIO: "tool",
+        ...echoOptions(mode),
         OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({
           documents: [{ documentId: "candidate", maxContentChars: 24 }],
         }),
-        OMNESIS_FAKE_CLAUDE_TOOL_ECHO: mode,
         OMNESIS_FAKE_CLAUDE_CITATIONS: JSON.stringify({
           annotations: [
             { documentId: "candidate", quote: "Opening line." },
@@ -1421,8 +1430,6 @@ describe("Claude Code tool results within the CLI's output limits", () => {
             { documentId: "ordinary", quote: "Never written." },
           ],
         }),
-        ...(mode === "same-request" ? { OMNESIS_FAKE_CLAUDE_MESSAGE_ID: "msg_shared" } : {}),
-        ...(mode === "no-request-id" ? { OMNESIS_FAKE_CLAUDE_MESSAGE_ID: "" } : {}),
       });
       const events = await collect(
         new ClaudeCodeBackend({ model: "sonnet", runtime }).runTurn(
@@ -1451,6 +1458,67 @@ describe("Claude Code tool results within the CLI's output limits", () => {
       expect(reads.snapshot(context)).toHaveLength(delivered ? 1 : 0);
     },
   );
+
+  it.each([...echoModes, "cancel"])(
+    "withholds structured receipts until a new request after an intact echo (%s)",
+    async (mode) => {
+      const controller = new AbortController();
+      const committed: string[] = [];
+      const observed: string[][] = [];
+      const read = asyncTool("knowledge_reference", async (_, ctx) => {
+        const data = { text: "Fictional rigging report" };
+        const delivery = ctx.structuredReadDelivery!;
+        delivery.stage(data, () => committed.push("first"));
+        delivery.stage({ ...data }, () => committed.push("other packet"));
+        delivery.stage(data, () => committed.push("second"));
+        return { kind: "structured", resultType: "knowledge_reference", data };
+      });
+      // The fake CLI calls this handle once as a sibling of the read, then
+      // again on its next response. Inspect the actual authority at dispatch.
+      const observe = tool("annotate_many", () => {
+        observed.push([...committed]);
+        if (mode === "cancel") controller.abort();
+        return { kind: "annotate.batch", items: [] };
+      });
+      const { runtime } = setup({
+        ...echoOptions(mode),
+        OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "rigging" }),
+        OMNESIS_FAKE_CLAUDE_CITATIONS: JSON.stringify({ query: "verify" }),
+      });
+      const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
+      const events = await collect(
+        backend.runTurn(input({ tools: [read, observe] }), controller.signal),
+      );
+      const accepted = mode === "complete" || mode === "text" ? ["first", "second"] : [];
+      expect(end(events).stopReason).toBe(mode === "cancel" ? "canceled" : "end_turn");
+      expect(observed).toEqual(mode === "cancel" ? [[]] : [[], accepted]);
+      expect(committed).toEqual(accepted);
+    },
+  );
+
+  it("stops the turn without forwarding a failed receipt callback's private details", async () => {
+    const { runtime } = setup({
+      ...echoOptions("complete"),
+      OMNESIS_FAKE_CLAUDE_TOOL_ARGS: JSON.stringify({ query: "rigging" }),
+    });
+    const remaining = vi.fn();
+    const read = asyncTool("knowledge_reference", async (_, ctx) => {
+      const data = { text: "Rigging report" };
+      ctx.structuredReadDelivery!.stage(data, () => {
+        throw new Error("private receipt detail");
+      });
+      ctx.structuredReadDelivery!.stage(data, remaining);
+      return { kind: "structured", resultType: "knowledge_reference", data };
+    });
+    const backend = new ClaudeCodeBackend({ model: "sonnet", runtime });
+    const events = await collect(backend.runTurn(input({ tools: [read] })));
+    expect(end(events)).toMatchObject({
+      stopReason: "error",
+      failure: { code: "claude_code_runtime_error" },
+    });
+    expect(JSON.stringify(events)).not.toContain("private receipt detail");
+    expect(remaining).not.toHaveBeenCalled();
+  });
 
   it.each(["complete", "cut", "replaced", "timeout"])(
     "commits structured reads only for the exact packet delivered intact (%s)",

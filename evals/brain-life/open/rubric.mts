@@ -4,6 +4,11 @@
 import { z } from "zod";
 import type { Passage, Checkpoint } from "./projection.mjs";
 export { checkpoints, passages } from "./projection.mjs";
+
+export const currentRubric = "positive-v2";
+export const legacyRubric = "attachments-v1";
+export type Rubric = typeof currentRubric | typeof legacyRubric;
+
 const id = z.string().trim().min(1).max(256);
 const finding = z.strictObject({
   status: z.enum(["covered", "partial", "missing", "contradicted"]),
@@ -43,7 +48,8 @@ const values = (a: string[]) => ({ type: "string", enum: a });
 
 // The two reviewers receive different inputs. The first never sees the
 // references, the second never sees the target facts or other evidence.
-export function reviewPackets(cut: Checkpoint, items: Passage[]) {
+export function reviewPackets(cut: Checkpoint, items: Passage[], rubric: Rubric = currentRubric) {
+  if (rubric !== currentRubric && rubric !== legacyRubric) throw Error("Unknown review rubric");
   const text = items.flatMap(({ kind, title, text, group, scope, task, current }, i) =>
     current ? [{ label: tag(i), kind, group, title, text, scope, task }] : [],
   );
@@ -65,6 +71,13 @@ export function reviewPackets(cut: Checkpoint, items: Passage[]) {
   }));
   const ids = targets.map((t) => t.label);
   const partitions = new Map<string, typeof text>();
+  const positive = new Map<string, string>();
+  function enqueue(records: unknown[], statement: (typeof text)[number]) {
+    const id = JSON.stringify(records);
+    const group = partitions.get(id) ?? [];
+    group.push(statement);
+    partitions.set(id, group);
+  }
   for (const [i, { sources }] of items.entries()) {
     const statement = byLabel.get(tag(i));
     if (!statement || !sources.length) continue;
@@ -79,10 +92,19 @@ export function reviewPackets(cut: Checkpoint, items: Passage[]) {
         ...(excerpt ? { excerpt } : { body }),
       }),
     );
-    const id = JSON.stringify(records);
-    const group = partitions.get(id) ?? [];
-    group.push(statement);
-    partitions.set(id, group);
+    enqueue(records, statement);
+    if (rubric === legacyRubric) continue;
+    // A mixed bundle can establish the claim entirely through context.
+    // Check it again in a packet containing only the positive links, sharing
+    // a verdict only if the original packet already contained those alone.
+    const direct = records.filter((r) => r.role === "supports");
+    if (!direct.length) continue;
+    if (direct.length === records.length) positive.set(statement.label, statement.label);
+    else {
+      const label = "S" + (i + 1);
+      positive.set(statement.label, label);
+      enqueue(direct, { ...statement, label });
+    }
   }
   const coverage = {
     prompt: coveragePrompt,
@@ -149,6 +171,7 @@ export function reviewPackets(cut: Checkpoint, items: Passage[]) {
     coverage,
     support: {
       jobs,
+      positive,
       parse: (raw: unknown) =>
         parseSupport(
           raw,
@@ -163,20 +186,38 @@ export function markCheckpoint(
   items: Passage[],
   coverage: unknown,
   support: unknown,
+  rubric: Rubric = currentRubric,
 ) {
-  const packets = reviewPackets(cut, items);
+  const packets = reviewPackets(cut, items, rubric);
   const findingsById = new Map(packets.coverage.parse(coverage).map((row) => [row.target, row]));
-  const checked = new Map<string, Verdict>(
+  const verdict = new Map<string, Verdict>(
     packets.support.parse(support).map((row) => [row.passage, row.status]),
   );
   const byId = new Map(items.map((item, i) => [tag(i), item]));
+  // Count statements, never packets. Keep an adverse full-bundle verdict
+  // even when removing a contrary record makes a claim look supported.
+  const checked = new Map<string, Verdict>();
+  for (const label of byId.keys()) {
+    const all = verdict.get(label);
+    if (!all) continue;
+    const direct = packets.support.positive.get(label);
+    checked.set(
+      label,
+      rubric === legacyRubric || all !== "supported"
+        ? all
+        : direct
+          ? verdict.get(direct)!
+          : "unclear",
+    );
+  }
   const facts = cut.facts.map(({ id, facet, keys, object }, i) => {
     const { status, via } = findingsById.get(key(i))!;
     const group = via.map((label) => byId.get(label)!);
     const eligible = (p: Passage) =>
       (object === "either" || p.kind === object) && !(facet === "open" && p.task?.state === "done");
     const binding = (s: Passage["sources"][number]) =>
-      s.role === "supports" || (s.role === "context" && facet === "uncertain");
+      s.role === "supports" ||
+      (rubric === legacyRubric && s.role === "context" && facet === "uncertain");
     const required = group.filter(eligible);
     const cited = new Set(required.flatMap((p) => p.sources.filter(binding).map((s) => s.id)));
     const attached = new Set(required.flatMap((p) => p.sources.map((s) => s.id)));
@@ -193,7 +234,10 @@ export function markCheckpoint(
       current,
       grounded,
       completeSources,
-      referenced: grounded && keys.every((k) => attached.has(k)),
+      referenced:
+        current &&
+        via.every((label) => verdict.get(label) === "supported") &&
+        keys.every((k) => attached.has(k)),
       proof:
         grounded &&
         completeSources &&
@@ -207,6 +251,14 @@ export function markCheckpoint(
     passages: items.length,
     currentPassages: items.filter((p) => p.current).length,
     withoutEvidence: items.filter((p) => p.current).length - checked.size,
+    ...(rubric === currentRubric
+      ? {
+          withoutPositiveLinks: checked.size - packets.support.positive.size,
+          attachmentSupported: [...checked.keys()].filter(
+            (label) => verdict.get(label) === "supported",
+          ).length,
+        }
+      : {}),
     supported: decisions.filter((d) => d === "supported").length,
     contradicted: decisions.filter((d) => d === "contradicted").length,
     overstated: decisions.filter((d) => d === "overstated").length,
