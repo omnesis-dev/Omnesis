@@ -1,8 +1,0 @@
-{
-  "journeys": ["notes"],
-  "notNeeded": {
-    "portal": "This repairs cancellation by the Mac window. The portal uses cursor pages in capture.js, iOS awaits history in NotesHistoryModel, Android refreshes onVisible in NotesHistoryViewModel, and the shared desktop uses its own notes screen and model. None depends on the Mac view task or its polling interval.",
-    "phones": "This repairs cancellation by the Mac window. The portal uses cursor pages in capture.js, iOS awaits history in NotesHistoryModel, Android refreshes onVisible in NotesHistoryViewModel, and the shared desktop uses its own notes screen and model. None depends on the Mac view task or its polling interval.",
-    "linux-windows": "This repairs cancellation by the Mac window. The portal uses cursor pages in capture.js, iOS awaits history in NotesHistoryModel, Android refreshes onVisible in NotesHistoryViewModel, and the shared desktop uses its own notes screen and model. None depends on the Mac view task or its polling interval."
-  }
-}

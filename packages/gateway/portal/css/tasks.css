@@ -539,6 +539,30 @@ button.tasks-bullet-struck:hover {
   padding: 5px 14px;
 }
 
+.tasks-automatic {
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.tasks-automatic summary {
+  cursor: pointer;
+}
+
+.tasks-automatic summary:hover,
+.tasks-history-entry a {
+  color: var(--accent);
+}
+
+.tasks-automatic .tasks-history {
+  margin-top: 10px;
+  gap: 14px;
+}
+
+.tasks-history-task {
+  flex-basis: 100%;
+  font-weight: 500;
+}
+
 .tasks-history {
   list-style: none;
   margin: 0;
@@ -551,6 +575,8 @@ button.tasks-bullet-struck:hover {
 }
 
 .tasks-history-entry {
+  align-items: center;
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;

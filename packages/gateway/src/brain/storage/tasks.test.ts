@@ -640,6 +640,11 @@ describe("Brain changes Omnesis applies on its own", () => {
       proposedAt: NOW + 100,
     };
     proposeTaskChange(db, id, proposal, NOW + 100);
+    const stale = change(id, { basedOnProposal: { ...proposal, runId: "run_earlier" } });
+    expect(autoApplyTaskChange(db, id, stale, NOW + 101)).toEqual({
+      applied: false,
+      reason: "stale",
+    });
     expect(withdrawTaskProposal(db, id, NOW + 99)).toBe(false);
     expect(getOpenLoop(db, id)!.proposedChange).not.toBeNull();
     expect(withdrawTaskProposal(db, id, NOW + 100)).toBe(true);

@@ -257,7 +257,8 @@ struct AgentThinkingBlock: View {
                                 .foregroundStyle(Theme.textMuted)
                                 .rotationEffect(.degrees(expanded ? 90 : 0))
                             AgentThinkingShimmerLabel(text: "Thinking")
-                            AgentThinkingDots()
+                            AgentSwing(size: 18, color: Theme.brandLogo)
+                                .accessibilityHidden(true)
                         }
                     }
                     .buttonStyle(.plain)
@@ -292,33 +293,6 @@ struct AgentThinkingBlock: View {
         try? await Task.sleep(nanoseconds: agentThinkingFadeNs)
         if Task.isCancelled { return }
         phase = .gone
-    }
-}
-
-/// Three accent dots that bounce in a staggered wave — the "the agent is
-/// reasoning" indicator next to the word. Mirrors the portal's
-/// `.agent-thinking-dots` and Android's `ThinkingDots`.
-@available(iOS 17.0, *)
-private struct AgentThinkingDots: View {
-    @State private var animating = false
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(0 ..< 3, id: \.self) { index in
-                Circle()
-                    .fill(Theme.accent)
-                    .frame(width: 3, height: 3)
-                    .opacity(animating ? 1.0 : 0.25)
-                    .offset(y: animating ? -2 : 0)
-                    .animation(
-                        .easeInOut(duration: 0.65)
-                            .repeatForever(autoreverses: true)
-                            .delay(Double(index) * 0.18),
-                        value: animating
-                    )
-            }
-        }
-        .padding(.bottom, 1)
-        .onAppear { animating = true }
     }
 }
 
@@ -367,8 +341,7 @@ private struct AgentThinkingShimmerLabel: View {
 /// the dots effectively never appeared.
 let agentWorkingRevealDelayNs: UInt64 = 350_000_000
 
-/// The conversation's three working dots, also used for answers being drafted
-/// or checked in the audit feed and exchange detail.
+/// Compact dots for answers being drafted or checked in the audit feed and exchange detail.
 @available(iOS 17.0, *)
 struct AgentWorkingDots: View {
     @Environment(\.accessibilityReduceMotion) private var environmentReduceMotion
@@ -402,7 +375,7 @@ struct AgentWorkingDots: View {
     }
 }
 
-/// A small row of bouncing dots pinned below the in-flight assistant turn — the
+/// The Swing indicator below the in-flight assistant turn — the
 /// transcript's answer to "is anything still happening?" during the beats where
 /// no sub-item carries its own affordance: after a text block finishes but
 /// before the next tool call opens, between `message.start` and the first
@@ -456,7 +429,7 @@ struct AgentWorkingIndicator: View {
                 .frame(width: 0, height: 0)
                 .task(id: SettleKey(active: active, version: version)) { await settle() }
             if revealed {
-                AgentWorkingDots()
+                AgentSwing(size: 24, color: Theme.brandLogo)
                     .transition(.opacity)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Working")
@@ -946,10 +919,37 @@ private func toolSymbol(_ tool: String) -> String {
 }
 
 @available(iOS 17.0, *)
-#Preview("AgentWorkingIndicator — revealed") {
+#Preview("Swing — light") {
+    AgentSwing(size: 24, color: Theme.brandLogo)
+        .padding()
+        .background(Theme.bgPrimary)
+        .preferredColorScheme(.light)
+}
+
+@available(iOS 17.0, *)
+#Preview("Swing — dark, static") {
+    AgentSwing(size: 24, color: Theme.brandLogo)
+        .sprite(96)
+        .padding()
+        .background(Theme.bgPrimary)
+        .preferredColorScheme(.dark)
+}
+
+@available(iOS 17.0, *)
+#Preview("Swing — dots, curl and full mark") {
+    HStack(spacing: 12) {
+        AgentSwing(size: 18, color: Theme.brandLogo).sprite(0)
+        AgentSwing(size: 24, color: Theme.brandLogo).sprite(80)
+        AgentSwing(size: 24, color: Theme.brandLogo).sprite(96)
+    }
+    .padding()
+    .background(Theme.bgPrimary)
+}
+
+@available(iOS 17.0, *)
+#Preview("AgentWorkingIndicator — Swing revealed") {
     ScrollView {
-        // `initiallyRevealed` shows the dots without waiting out the debounce
-        // (the reveal is otherwise driven by a `.task`).
+        // Skip the reveal delay so Swing is visible on the first preview frame.
         AgentWorkingIndicator(active: true, version: 0, initiallyRevealed: true)
             .padding()
     }

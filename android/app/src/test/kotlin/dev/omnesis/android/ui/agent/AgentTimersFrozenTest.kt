@@ -79,7 +79,7 @@ class AgentTimersFrozenTest {
                             onOpenDocument = {},
                         )
                         if (rememberWorkingDotsRevealed(active = true, revision = 0)) {
-                            WorkingDots(Modifier.testTag(DOTS))
+                            AgentSwing(Modifier.testTag(DOTS))
                         }
                     }
                 }

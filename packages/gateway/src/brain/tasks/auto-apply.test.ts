@@ -75,7 +75,6 @@ describe("the auto-apply policy", () => {
       { kind: "edit", fields: { title: "Pay the window cleaner by card" } },
       { kind: "edit", fields: { description: "Paid by card." } },
       { kind: "edit", fields: { description: `${LOOP.description} Paid by card.` } },
-      { kind: "edit", fields: { deadline: null } },
     ];
     for (const proposal of context) {
       const planned = plan(proposal, { evidence: undefined });
@@ -121,7 +120,19 @@ describe("the auto-apply policy", () => {
       expect(check(deadline).eligible).toBe(false);
   });
 
-  test("the user's title and deadline are theirs to change", () => {
+  test("a cleared deadline still needs verification for the named task and its proposed title", () => {
+    const edit = plan({ kind: "edit", fields: { deadline: null, title: "Pay for the windows" } });
+    expect(edit).toMatchObject({
+      eligible: true,
+      claim: expect.stringContaining(
+        'The task "Pay the window cleaner" (retitled "Pay for the windows") has no deadline.',
+      ),
+    });
+    expect(decideTaskAutoApply(edit, null).apply).toBe(false);
+    expect(decideTaskAutoApply(edit, "neutral").apply).toBe(false);
+  });
+
+  test("a recent user title or deadline is protected", () => {
     expect(
       plan(
         { kind: "edit", fields: { title: "Pay the window cleaner by card" } },
@@ -142,12 +153,21 @@ describe("the auto-apply policy", () => {
       });
   });
 
-  test("a fact on an inference, on no evidence, or with auto-apply turned off is a proposal", () => {
+  test("inferred completion needs proof and deadlines need an explicit source", () => {
+    const evidence = { ...EXPLICIT, basis: "inferred" as const };
+    const completion = plan({ kind: "complete" }, { evidence });
+    expect(decideTaskAutoApply(completion, "entailment").apply).toBe(true);
+    expect(decideTaskAutoApply(completion, "neutral").apply).toBe(false);
+    for (const deadline of [DEADLINE, null]) {
+      const edit: Proposal = { kind: "edit", fields: { deadline } };
+      expect(plan(edit, { evidence }).eligible).toBe(false);
+      expect(plan(edit, { evidence: undefined }).eligible).toBe(false);
+      expect(decideTaskAutoApply(plan(edit), "entailment").apply).toBe(true);
+    }
+  });
+
+  test("no evidence or auto-apply turned off leaves a proposal", () => {
     for (const fact of FACTS) {
-      expect(plan(fact.proposal, { evidence: { ...EXPLICIT, basis: "inferred" } })).toEqual({
-        eligible: false,
-        why: "the change rests on an inference",
-      });
       expect(plan(fact.proposal, { evidence: undefined })).toEqual({
         eligible: false,
         why: "no evidence was stated",
@@ -182,7 +202,7 @@ describe("the auto-apply policy", () => {
       eligible: true,
       change: { kind: "complete" },
       claim:
-        "The window cleaner invoice was paid in full today. So this is done: Pay the window cleaner.",
+        "The window cleaner invoice was paid in full today. So this is done: Pay the window cleaner. Task details: Invoice for the spring clean.",
     });
     const mixed: Proposal = {
       kind: "edit",

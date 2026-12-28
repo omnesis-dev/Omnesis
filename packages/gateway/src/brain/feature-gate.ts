@@ -599,6 +599,7 @@ export async function bootBriefs(deps: {
         db: rq.db,
         writeGate: deps.writeGate,
         autoApply: rq.getSettings().tasks.autoApply,
+        learningEnabled: () => rq.interest?.enabled?.() === true,
         isEnabled: () => labFeatureEnabled(rq.db, "tasks"),
         ...(taskChecks ? { taskChecks } : {}),
         clock: rq.clock ?? Date.now,

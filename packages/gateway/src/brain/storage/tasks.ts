@@ -551,20 +551,21 @@ export function proposeTaskChange(
  * The fields of a task the user wrote themselves, read from its events. The
  * title, description and deadline the user gave a task they created, every
  * field they edited, the state of a task they reopened, and whatever Omnesis
- * changed on its own that the user then undid. A Brain change to one of
- * these is always a proposal: the user's own word wins.
+ * changed on its own that the user then undid. The change policy reads a
+ * recent window of manual decisions, while history retains all authorship.
  *
  * Events recorded before the fields were tracked count as setting every
  * field. `entries` may be in any order.
  */
 export function userAuthoredTaskFields(
-  entries: readonly { seq: number; event: TaskEvent | null }[],
+  entries: readonly { seq: number; event: TaskEvent | null; at?: number }[],
+  since = -Infinity,
 ): Set<TaskAuthoredField> {
   const authored = new Set<TaskAuthoredField>();
   const bySeq = new Map(entries.map((entry) => [entry.seq, entry.event]));
   const all: TaskAuthoredField[] = ["title", "description", "deadline"];
-  for (const { event } of entries) {
-    if (!event) continue;
+  for (const { event, at } of entries) {
+    if (!event || (at !== undefined && at < since)) continue;
     switch (event.kind) {
       case "created":
       case "edited":
@@ -596,19 +597,21 @@ export function userAuthoredTaskFields(
 export function readTaskAuthorship(
   db: Db,
   loopId: string,
+  since = -Infinity,
 ): { authored: Set<TaskAuthoredField>; latestEventSeq: number | null } {
   const rows = db
-    .prepare<[string], { seq: number; event_json: string }>(
-      `SELECT seq, event_json FROM open_loop_ledger
+    .prepare<[string], { seq: number; at: number; event_json: string }>(
+      `SELECT seq, at, event_json FROM open_loop_ledger
         WHERE loop_id = ? AND event_json IS NOT NULL ORDER BY seq`,
     )
     .all(loopId);
   const entries = rows.map((row) => ({
     seq: row.seq,
+    at: row.at,
     event: JSON.parse(row.event_json) as TaskEvent,
   }));
   return {
-    authored: userAuthoredTaskFields(entries),
+    authored: userAuthoredTaskFields(entries, since),
     latestEventSeq: entries.at(-1)?.seq ?? null,
   };
 }
@@ -625,6 +628,8 @@ export interface AutoAppliedTaskChange {
   runId: string;
   /** The task's newest event when the change was judged; null when it had none. */
   basedOnSeq: number | null;
+  /** Proposals can change without a structured task event while a check runs. */
+  basedOnProposal?: ProposedTaskChange | null;
 }
 
 export type AutoApplyTaskResult =
@@ -637,7 +642,7 @@ export type AutoApplyTaskResult =
  * still waiting on the task. The change was judged
  * against the task as it stood at `basedOnSeq`: when the task has changed
  * since (the user edited, reopened or undid something meanwhile), nothing is
- * applied and the caller proposes the change instead.
+ * applied and the caller leaves the current decision alone.
  */
 export function autoApplyTaskChange(
   db: Db,
@@ -649,6 +654,11 @@ export function autoApplyTaskChange(
     const loop = getOpenLoop(db, loopId);
     if (!loop) return { applied: false, reason: "not_found" };
     if (!isOwnedTask(loop)) return { applied: false, reason: "not_owned" };
+    if (
+      change.basedOnProposal !== undefined &&
+      JSON.stringify(loop.proposedChange) !== JSON.stringify(change.basedOnProposal)
+    )
+      return { applied: false, reason: "stale" };
     if (readTaskAuthorship(db, loopId).latestEventSeq !== change.basedOnSeq)
       return { applied: false, reason: "stale" };
     const before = taskSnapshot(loop);

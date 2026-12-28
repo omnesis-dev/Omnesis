@@ -1594,41 +1594,41 @@ chronologically coherent synthesis.
 A loop the user owns — one they wrote, one from a note, or an accepted
 suggestion — is their task. Accepting a suggestion is where the user decides
 whether something is worth tracking; after that, keeping the task current is
-the Brain's job, so most changes apply on their own and only those that take
-that decision back or override the user's own words are proposals they
-confirm or keep. `open_loop_update` carries `reason` and, for a fact,
-`evidence`: the fact behind the change, whether a source states it
-(`explicit`) or the run concluded it (`inferred`), and verbatim quotes from
-the documents that establish it.
+the Brain's job. Before suggesting a new task the Brain identifies the
+responsible person, outstanding action and completion condition. The record
+check also evaluates whether the sources establish an obligation.
 
-The policy is deterministic (`brain/tasks/auto-apply.ts`). Striking a task
-is always a proposal. Context applies freely: a new title or description
-where the user did not write that field, an addition to a description they
-did write, and clearing a deadline Omnesis set. Facts need proof: a
-completion, or a deadline the user did not set, needs explicit evidence, and
-the verifier must establish the fact against the specific task. An automatic
-deadline assignment needs a valid `YYYY-MM-DD` local calendar day and a type
+The policy in `brain/tasks/auto-apply.ts` protects recent user edits and
+reopenings for 24 hours. The Brain can revise older wording while preserving
+intent. Striking a task always requires confirmation. Completion can be
+inferred when verbatim evidence establishes the entire outcome. Deadline
+changes, including removal, need explicit evidence. The entailment verifier
+must confirm the claim or the change stays a proposal. An automatic
+deadline assignment needs a valid `YYYY-MM-DD` calendar day and a type
 of `by` or `on_day`. Verification includes the task title, any proposed
-retitle, the exact day, its meaning and the gateway's time zone. An
-approximate or unrecognized deadline can still be proposed. A failed
-verification, a quote missing from its document, or an unavailable verifier
-leaves the change as a proposal. The tool result says why. What the user wrote stays theirs:
-the title, description and deadline they gave a task they created, any field
-they edited, the state of a task they reopened, and any change Omnesis
-applied that they undid; a change to one of those (other than an addition to
-their description) is a proposal.
+retitle, the exact day, its meaning and the gateway's time zone. A removal
+also names the task and any retitle. An approximate or unrecognized deadline
+can still be proposed.
+
+Undoing an automatic change or keeping the original makes the Brain ask
+about similar changes to that field. Two later confirmations restore the
+normal checks. The reader examines the latest 256 ledger entries, matching
+titles by first substantive word and word overlap. With interest learning
+disabled it uses only the task's own history. Silence carries no weight.
 
 An applied change is an `auto_applied` task event carrying its reason,
 evidence documents and the values it replaced, so `/tasks/undo` reverts it.
 It is judged against the task's newest event; a user change that lands while
-the verifier answers turns it back into a proposal. The next morning brief
+the verifier answers prevents a stale write. Today shows the day's count
+and latest 100 automatic changes, including changes later undone. Only
+the latest eligible event on each task can be undone. The next morning brief
 names the changes applied since the last one in a single line.
 `brain.tasks.autoApply: false` makes every change a proposal.
 
 When a decision model is assigned, two typed checks (`brain/tasks/task-checks.ts`)
-weigh what a run already chose to write. A new title that would apply on its
-own must first be scored as naming the same task; a lower score or a model
-outage leaves it a proposal. A note a run appends to one of the user's own
+weigh what a run already chose to write. Revised wording must describe the same task. A different
+intent needs confirmation. Uncertain wording alone is skipped. Without a
+decision model, an addition can still apply with verified source evidence. A note a run appends to one of the user's own
 tasks is scored against the task and its eight latest notes, and a note that
 only repeats them is not recorded, so the task's history stays readable; an
 outage keeps the note. Every verdict, an outage included, is a `task-check`
@@ -1683,7 +1683,9 @@ something like the suggestion, and its verdict is bounded by what it was
 shown: adopt needs a positive example or a `more` statement and no negative;
 withhold needs a negative example or a `less` statement; anything else is a
 suggestion as today. `brain.tasks.proposeGate` sets what the verdict does.
-`shadow`, the default, records it and offers the suggestion as before.
+The default `filter` can withhold a model-confirmed match to an explicit
+preference for less or at least two similar ignored suggestions without
+positive precedent. It never adopts. `shadow` only records the verdict.
 `enforce` withholds (the loop is created ignored: tracked, out of the Tasks
 views, offered again by undoing the `withheld` event in its history) or adopts
 (created accepted, with an `auto_accepted` event the user can undo; undoing

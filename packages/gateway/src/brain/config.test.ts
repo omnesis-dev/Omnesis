@@ -78,7 +78,7 @@ describe("resolveBrainSettings", () => {
       reverification: { enabled: true, intervalDays: 14, maxPerSweep: 12, batchSize: 6 },
       provenanceRecheck: { enabled: true },
       mergeAdjudication: { enabled: true },
-      tasks: { autoApply: true, proposeGate: "shadow" },
+      tasks: { autoApply: true, proposeGate: "filter" },
       thresholds: {
         worthGate: 1.08,
         discovery: 0.25,
@@ -492,8 +492,10 @@ describe("task auto-apply knob", () => {
 });
 
 describe("interest knobs", () => {
-  it("the propose gate observes by default and takes the three modes", () => {
-    expect(resolveBrainSettings(undefined).tasks.proposeGate).toBe("shadow");
+  it("the propose gate filters by default and accepts explicit modes", () => {
+    expect(resolveBrainSettings(undefined).tasks.proposeGate).toBe("filter");
+    for (const proposeGate of ["filter", "shadow"])
+      expect(validateConfig({ brain: { tasks: { proposeGate } } }).ok).toBe(true);
     expect(resolveBrainSettings({ tasks: { proposeGate: "enforce" } }).tasks.proposeGate).toBe(
       "enforce",
     );

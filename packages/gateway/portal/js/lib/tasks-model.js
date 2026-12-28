@@ -12,6 +12,8 @@
  * `Date.UTC` so a day never shifts across a daylight-saving change.
  */
 
+import { t } from "./i18n.js";
+
 /**
  * The journal views, in tab order. Suggested holds the Brain's suggestions,
  * which only exist where the Brain runs, so it is an experimental view.
@@ -288,7 +290,7 @@ const SURFACE_LABELS = {
 export function historyEventLabel(event) {
   // A change Omnesis applied on its own names Omnesis in its own label.
   if (event.kind === "auto_applied") {
-    return event.change === "complete" ? "Marked done by Omnesis" : EVENT_LABELS.auto_applied;
+    return t(event.change === "complete" ? "agent.tasks.automaticDone" : "agent.tasks.automaticEdit");
   }
   if (OMNESIS_OWN_EVENTS.has(event.kind)) return EVENT_LABELS[event.kind];
   const kind = EVENT_LABELS[event.kind] ?? event.kind;

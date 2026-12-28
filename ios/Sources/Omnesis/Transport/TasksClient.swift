@@ -230,30 +230,6 @@ public struct TaskCountsPage: Decodable, Equatable, Sendable {
     }
 }
 
-public struct TaskViewPage: Decodable, Equatable, Sendable {
-    public let view: String
-    public let day: String
-    public let tasks: [TaskRecord]
-    public let counts: TaskCounts
-
-    public init(view: TaskViewKind, day: String, tasks: [TaskRecord], counts: TaskCounts = .init()) {
-        self.view = view.rawValue
-        self.day = day
-        self.tasks = tasks
-        self.counts = counts
-    }
-
-    private enum CodingKeys: String, CodingKey { case view, day, tasks, counts }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        view = try values.decodeIfPresent(String.self, forKey: .view) ?? ""
-        day = try values.decodeIfPresent(String.self, forKey: .day) ?? ""
-        tasks = try values.decodeIfPresent([TaskRecord].self, forKey: .tasks) ?? []
-        counts = try values.decodeIfPresent(TaskCounts.self, forKey: .counts) ?? .init()
-    }
-}
-
 // MARK: - Task
 
 /// One task. Named `TaskRecord` because `Task` is Swift concurrency's.

@@ -22,9 +22,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The "still working" dots must read as a WAVE — one dot cresting at a time, the crest
- * travelling rightwards — the way the portal `@keyframes agent-thinking-dot` and the iOS
- * indicator do. Three dots pulsing in near-unison look static at a glance, which is what
+ * The privacy feed dots must read as a wave, one dot cresting at a time as the crest
+ * travels rightwards. Three dots pulsing in near-unison look static at a glance, which is what
  * a seeded golden (rendered under inspection, with the animation frozen) can never catch.
  *
  * Two halves: the pure shape ([waveCrest]) and the live wiring (the animation actually
@@ -38,7 +37,7 @@ class AgentWaveDotsTest {
     @get:Rule val compose = createComposeRule()
 
 
-    @Test fun crest_follows_the_portal_keyframes() {
+    @Test fun crest_follows_the_wave_keyframes() {
         assertEquals("at rest as the cycle opens", 0f, waveCrest(0f), 0.001f)
         assertEquals("crests at 35% of the cycle", 1f, waveCrest(0.35f), 0.001f)
         assertEquals("back at rest by 70%", 0f, waveCrest(0.70f), 0.001f)

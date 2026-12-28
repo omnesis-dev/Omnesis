@@ -131,8 +131,9 @@ import {
   type TemporalAnnotation,
 } from "../../enrichment/temporal-annotations/storage.js";
 import { isOwnedTask } from "../storage/types.js";
-import { readTaskAuthorship } from "../storage/tasks.js";
+import { readChangeFeedback } from "../tasks/change-feedback.js";
 import {
+  checkTaskIntent,
   decideTaskAutoApply,
   planTaskAutoApply,
   taskProposalFor,
@@ -346,7 +347,7 @@ export interface CognitionToolDeps {
   taskAutoApply?: boolean;
   /**
    * Decision-model checks on writes to the user's own tasks: whether a new
-   * title still names the same task before it applies on its own, and whether
+   * title or description keeps the same intent before it applies, and whether
    * a note adds anything to the task's history. Absent, neither runs.
    */
   taskChecks?: TaskChecks;
@@ -1124,8 +1125,7 @@ function loopToModelJson(
     title: loop.title,
     description: loop.description,
     deadline: loop.deadline,
-    // The user's own task: its state, title, description and deadline change
-    // only by proposal (open_loop_update records one for the user to confirm).
+    // Owned tasks use the automatic change policy.
     userTask: isOwnedTask(loop),
     // Out of the user's Tasks views, either because they chose not to keep
     // the suggestion or because the suggestion gate withheld it before they
@@ -1567,7 +1567,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
   const openLoopCreate: ToolHandle = {
     name: "open_loop_create",
     description:
-      "Create a new tracked open loop. Reconcile FIRST (open_loop_search): " +
+      "Create a new tracked open loop. Identify the responsible actor, outstanding action and completion condition. Omit passive updates and invented follow-ups. Reconcile FIRST (open_loop_search): " +
       "prefer updating or resolving an existing loop over creating a " +
       "duplicate — but keep one loop per distinct obligation: two different " +
       "asks are two loops, even from the same person for the same trip, " +
@@ -1740,7 +1740,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         .strict()
         .optional()
         .describe(
-          "For a change to the user's own task (userTask: true): the fact behind it and the verbatim quotes that establish it. A new title or description applies directly unless the user wrote that field (an addition to their description also applies). A completion or a new deadline applies directly once the quotes are verified to establish it. Striking a task, and anything else that overrides what the user wrote, is proposed for the user to confirm.",
+          "For a change to the user's own task (userTask: true): the fact behind it and the verbatim quotes that establish it. Completion can be explicit or strongly inferred if the quotes prove the whole task is done. Changing or clearing a deadline needs explicit evidence for that exact change.",
         ),
     })
     .strict();
@@ -1761,11 +1761,12 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       "fulfil it. Track a distinct supported action in a separate loop, " +
       "preserving relevant context links. On the user's own task (userTask: " +
       "true) a change to state, title, description or deadline needs `reason`. " +
-      "With `evidence` stating the fact explicitly in a source, a completion, an " +
-      "addition to the description or a stated deadline is verified and applied " +
-      "directly (the user can undo it); anything else — striking, a new title, " +
-      "rewriting what the user wrote, an inference, evidence that does not verify " +
-      "— is recorded as a proposal the user confirms or refuses. Links, people, " +
+      "Use `evidence` for completion (including strong inference) and deadline changes. " +
+      "Never infer completion from silence, elapsed time, a plan or partial progress. " +
+      "Update the title or description, including the user's wording, when the same " +
+      "outcome becomes clearer. Skip speculative or cosmetic edits. Recent decisions, " +
+      "corrections, material intent changes, uncertain facts and striking need review. " +
+      "An inconclusive wording check leaves the task alone. Links, people, " +
       "importance and decay checks always apply directly.",
     schema: openLoopUpdateSchema,
     mutates: true,
@@ -1821,6 +1822,14 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           message:
             "This loop is one of the user's own tasks: a change to it needs `reason`. Retry with `reason`, one sentence citing what changed, and `evidence` when a source states the fact behind it.",
         };
+      const feedback = proposal
+        ? readChangeFeedback(
+            db,
+            existing,
+            clock(),
+            deps.taskAutoApply === true && deps.interest?.enabled?.() === true,
+          )
+        : null;
       const previous = outcomeProposal(existing);
       const proposed = outcomeProposal({
         ...existing,
@@ -1893,7 +1902,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       if (!updated) return notFound("open loop", id);
       let applied: { resolved: boolean } | null = null;
       let notApplied: string | null = null;
-      if (proposal && rest.reason) {
+      let skipped = false;
+      if (proposal && rest.reason && feedback) {
         const evidenceDocs = [
           ...new Set([
             ...(docsPart?.known ?? []).filter((docId) => !existing.docs.includes(docId)),
@@ -1901,42 +1911,35 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             ...(evidence?.quotes.map((q) => q.docId) ?? []),
           ]),
         ];
-        const { authored, latestEventSeq } = readTaskAuthorship(db, id);
+        const { authored, latestEventSeq, cautious } = feedback;
         const plan = planTaskAutoApply({
           enabled: deps.taskAutoApply === true,
           loop: existing,
           proposal,
           authored,
+          cautious,
           evidence,
         });
         const verdict =
           plan.eligible && plan.claim !== undefined && evidence
             ? await verifyTaskEvidence(deps, evidence.quotes, plan.claim, ctx.abortSignal)
             : null;
-        let decision = decideTaskAutoApply(plan, verdict?.verdict ?? null);
-        const newTitle = decision.apply ? decision.change.fields?.title : undefined;
-        if (decision.apply && newTitle !== undefined && deps.taskChecks) {
-          const same = await deps.taskChecks.sameTask(
-            {
-              runId,
-              loopId: id,
-              documentId: existing.docs[0] ?? evidenceDocs[0] ?? null,
-              before: { title: existing.title, description: existing.description },
-              after: {
-                title: newTitle,
-                description: decision.change.fields?.description ?? existing.description,
-              },
-            },
-            ctx.abortSignal,
-          );
-          if (same === "different")
-            decision = { apply: false, why: "the new title may describe a different task" };
-          else if (same === "unavailable")
-            decision = {
-              apply: false,
-              why: "whether the new title still names the same task could not be checked",
-            };
-        }
+        const decision = await checkTaskIntent(
+          decideTaskAutoApply(plan, verdict?.verdict ?? null),
+          deps.taskChecks,
+          {
+            runId,
+            loopId: id,
+            documentId: existing.docs[0] ?? evidenceDocs[0] ?? null,
+            before: { title: existing.title, description: existing.description },
+          },
+          ctx.abortSignal,
+          evidence?.basis === "explicit"
+            ? async (claim) =>
+                (await verifyTaskEvidence(deps, evidence.quotes, claim, ctx.abortSignal))
+                  .verdict === "entailment"
+            : undefined,
+        );
         if (decision.apply) {
           const result = await writeGate.autoApplyTaskChange(
             id,
@@ -1946,15 +1949,20 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
               evidence: evidenceDocs,
               runId,
               basedOnSeq: latestEventSeq,
+              basedOnProposal: existing.proposedChange,
             },
             clock(),
           );
           if (result.applied) applied = { resolved: result.resolved };
-          else notApplied = "the task changed while the evidence was checked";
+          else {
+            skipped = true;
+            notApplied = "the task changed while the evidence was checked";
+          }
         } else {
+          skipped = "skip" in decision;
           notApplied = verdict?.why ?? decision.why;
         }
-        if (!applied)
+        if (!applied && !skipped)
           await writeGate.proposeTaskChange(
             id,
             {
@@ -1995,9 +2003,11 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
       return ok(
         applied
           ? "open_loop.change_applied"
-          : proposal
-            ? "open_loop.change_proposed"
-            : "open_loop.updated",
+          : skipped
+            ? "open_loop.change_skipped"
+            : proposal
+              ? "open_loop.change_proposed"
+              : "open_loop.updated",
         {
           loop: loopToModelJson(db, updated, { ledger: false }),
           ...(applied
@@ -2005,13 +2015,18 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
                 applied:
                   "Your change was applied to the user's task and shown in its history, where the user can undo it.",
               }
-            : proposal
+            : skipped
               ? {
-                  proposed:
-                    "The user's task keeps its current values; your change is shown to them to confirm or refuse.",
+                  skipped: "No task change or proposal was made. Wait for new evidence.",
                   notAppliedBecause: notApplied,
                 }
-              : {}),
+              : proposal
+                ? {
+                    proposed:
+                      "The user's task keeps its current values; your change is shown to them to confirm or refuse.",
+                    notAppliedBecause: notApplied,
+                  }
+                : {}),
           ...(droppedDocs.length > 0 ? { droppedDocIds: droppedDocs } : {}),
           ...(omittedDocs.length > 0
             ? {
