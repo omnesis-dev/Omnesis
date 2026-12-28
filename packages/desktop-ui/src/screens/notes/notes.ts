@@ -199,7 +199,7 @@ export class NotesScreen extends Screen {
           { direction: "horizontal", gap: "normal", align: "center", justify: "fill" },
           ui.button({
             name: "notes-dictate",
-            title: "Speak",
+            title: "Dictate",
             symbol: "microphone",
             tooltip: "Speak your note",
             disabled: !model.canRecord,

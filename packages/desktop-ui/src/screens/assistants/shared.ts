@@ -155,6 +155,10 @@ export const plural = (app: App, count: number, one: string, many = `${one}s`): 
 
 /** Another party's own words, set apart from ours and never read as formatting. */
 export const quoted = (name: string, text: string): UiNode =>
+  ui.card({ padded: true }, ui.text({ name, text, selectable: true }));
+
+/** The same inside a card, whose surface it has to differ from. */
+export const quotedInside = (name: string, text: string): UiNode =>
   ui.card({ padded: true, tone: "secondary" }, ui.text({ name, text, selectable: true }));
 
 /** "expires in 12 min" */

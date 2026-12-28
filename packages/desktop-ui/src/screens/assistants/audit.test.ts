@@ -633,7 +633,7 @@ describe("a direct session", () => {
       subtitle: "tides",
       status: { kind: "off", label: "Refused" },
     });
-    expect(ui.get("direct-delete").props.style).toBe("destructive");
+    expect(ui.get("direct-delete").props.style).toBe("removal");
   });
 
   it("says when a record was too large to keep", async () => {

@@ -46,7 +46,7 @@ import {
 } from "./audit-wording.js";
 import { revealLinks } from "./held-answer.js";
 import { openPolicy } from "./policy-page.js";
-import { Loaded, OwnerMessage, quoted, Trouble } from "./shared.js";
+import { Loaded, OwnerMessage, quotedInside, Trouble } from "./shared.js";
 import { openWatch } from "./watches-page.js";
 import type { App } from "../../app/app.js";
 import type { Citation } from "../../library/approvals.js";
@@ -204,7 +204,7 @@ export class ExchangeScreen extends Screen {
           time: at(story.askedAt),
           icon: iconOf(app, exchange.externalAgent),
         },
-        quoted("audit-question", exchange.question),
+        quotedInside("audit-question", exchange.question),
         ui.facts({
           name: "audit-caller",
           items: [
@@ -356,7 +356,7 @@ export class ExchangeScreen extends Screen {
     return [
       ui.text({ name: "audit-decision", text: decisionText(exchange) }),
       failed && this.#failure("check", exchange),
-      why && quoted("audit-reason", why),
+      why && quotedInside("audit-reason", why),
       findings.length > 0 &&
         ui.stack(
           { key: "findings", direction: "horizontal", gap: "tight", wrap: true },

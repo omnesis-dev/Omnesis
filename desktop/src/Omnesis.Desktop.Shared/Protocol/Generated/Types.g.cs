@@ -581,6 +581,8 @@ public enum ButtonStyle
     Suggested,
     [JsonStringEnumMemberName("destructive")]
     Destructive,
+    [JsonStringEnumMemberName("removal")]
+    Removal,
     [JsonStringEnumMemberName("flat")]
     Flat,
     [JsonStringEnumMemberName("link")]

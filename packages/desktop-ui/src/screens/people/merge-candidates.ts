@@ -388,7 +388,6 @@ export class MergeCandidates extends Screen {
     const sources = oneOfEachType(person.sourceIds ?? []).map((id) => sourceIdentity(app, id).name);
     return ui.checkRow({
       name: `merge-candidate-include-${cluster.id}-${person.id}`,
-      plain: true,
       title,
       subtitle: [aliases, sources.join(", ")].filter(Boolean).join(" · "),
       icon,

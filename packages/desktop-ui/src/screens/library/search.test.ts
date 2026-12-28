@@ -193,7 +193,7 @@ describe("search", () => {
     });
     const { ui } = await open();
     await ui.act("library-search-input", "submit", "budget");
-    expect(ui.get("library-search-error").props.text).toContain("Wait a little");
+    expect(ui.get("library-search-error").props.title).toContain("Wait a little");
     library.on("POST", "/search", answer([result("a")]));
     await ui.act("search-retry");
     expect(ui.find("library-search-error")).toBeUndefined();

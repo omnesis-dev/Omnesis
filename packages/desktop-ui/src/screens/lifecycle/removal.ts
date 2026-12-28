@@ -95,7 +95,7 @@ export class RemovalScreen extends Screen {
       }),
       ...this.#problem(),
       ui.stack(
-        { direction: "horizontal", justify: "fill", gap: "normal" },
+        { direction: "horizontal", justify: "end" },
         ui.button({
           name: "removal-cancel",
           title: "Cancel",
@@ -136,7 +136,7 @@ export class RemovalScreen extends Screen {
       }),
       ...this.#problem(),
       ui.stack(
-        { direction: "horizontal", justify: "fill", gap: "normal" },
+        { direction: "horizontal", justify: "end" },
         ui.button({
           name: "removal-keep",
           title: "Keep the App",

@@ -393,11 +393,11 @@ internal sealed class PageView : GtkView<PageProps>
         // Another start is another page to the reader, which begins at its top.
         if (start != landed) scroller.GetVadjustment()!.SetValue(0);
         landed = start;
-        // A message in the middle of a page is all that it shows; below something else it follows that.
+        // A message in the middle of a page is all that it shows; below a title or anything else it follows that.
         bool alone = children.Children.Count() == 1;
         foreach (GtkView child in children.Children)
         {
-            child.Widget.SetVexpand(scrolls == false || (child.FillsPage && (alone || child is not EmptyView)));
+            child.Widget.SetVexpand(scrolls == false || (child.FillsPage && ((alone && !titled) || child is not EmptyView)));
             if (child is LandingView landing) landing.ScrollsByItself(scrolls == false);
         }
     }

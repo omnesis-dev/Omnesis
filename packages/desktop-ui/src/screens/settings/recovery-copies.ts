@@ -140,18 +140,16 @@ class RemoveCopyScreen extends Screen {
         ),
       },
       ui.card({ padded: true }, ui.facts({ items: this.#facts })),
-      ui.group(
-        {},
-        ui.checkRow({
-          name: "recovery-copy-understood",
-          title: "I understand that this copy is removed for good",
-          value: this.#understood,
-          onChange: (understood) => {
-            this.#understood = understood;
-            this.changed();
-          },
-        }),
-      ),
+      ui.checkRow({
+        name: "recovery-copy-understood",
+        plain: true,
+        title: "I understand that this copy is removed for good",
+        value: this.#understood,
+        onChange: (understood) => {
+          this.#understood = understood;
+          this.changed();
+        },
+      }),
     );
   }
 }

@@ -490,7 +490,7 @@ describe("a document", () => {
       throw refusal(404);
     });
     const { ui } = await open();
-    expect(ui.get("chat-document-error").props.text).toContain("may have been removed");
+    expect(ui.get("chat-document-error").props.title).toContain("may have been removed");
     library.on("GET", "/documents/doc-1", plain({ content: "" }));
     await ui.act("document-retry");
     expect(ui.text()).toContain("This document has no text.");

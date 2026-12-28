@@ -501,11 +501,8 @@ export class RestoreScreen extends Screen {
     );
   }
 
-  #buttons(children: Children): UiNode {
-    return ui.stack(
-      { direction: "horizontal", justify: "fill", gap: "normal", wrap: true },
-      children,
-    );
+  #buttons(children: Children, justify: "fill" | "end" = "fill"): UiNode {
+    return ui.stack({ direction: "horizontal", justify, gap: "normal", wrap: true }, children);
   }
 
   #button(
@@ -535,17 +532,20 @@ export class RestoreScreen extends Screen {
     before?: UiNode,
   ): UiNode {
     const busy = this.#flow.busy;
-    return this.#buttons([
-      before,
-      ui.button({
-        name,
-        title,
-        style: "suggested",
-        isDefault: true,
-        disabled: disabled || busy,
-        onActivate: () => void action(),
-      }),
-    ]);
+    return this.#buttons(
+      [
+        before,
+        ui.button({
+          name,
+          title,
+          style: "suggested",
+          isDefault: true,
+          disabled: disabled || busy,
+          onActivate: () => void action(),
+        }),
+      ],
+      before ? "fill" : "end",
+    );
   }
 
   #cancel(): UiNode {

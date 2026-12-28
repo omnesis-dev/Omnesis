@@ -205,7 +205,6 @@ internal sealed class RowView : GtkView<RowProps>
         ShowProgress(props.Progress);
         row.SetSensitive(props.Disabled != true);
         row.SetClass("omn-destructive", props.Destructive == true);
-        row.SetClass("omn-chosen-row", props.Selected == true);
         row.SetAccessibleSelected(props.Selected == true);
         ShowEnd();
         suffix.More!.Describe(props.Title);

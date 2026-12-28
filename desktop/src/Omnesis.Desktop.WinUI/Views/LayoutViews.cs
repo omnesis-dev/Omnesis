@@ -80,6 +80,8 @@ internal sealed class StackView : WinView<StackProps>
         children.Changed += Align;
     }
 
+    public bool HoldsButtons => children.Children.Any(child => child is ButtonView or StackView { HoldsButtons: true });
+
     public override FrameworkElement Element => panel;
 
     public override bool Grows => children.Children.Any(child => child.Grows);

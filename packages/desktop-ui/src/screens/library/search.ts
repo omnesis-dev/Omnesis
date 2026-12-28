@@ -252,9 +252,15 @@ export class SearchScreen extends Screen {
     const selected = [...this.#sources]
       .map((type) => ({ type, ...sourceIdentity(this.#app, type) }))
       .sort((left, right) => left.name.localeCompare(right.name));
+    const choosable = selected.length > 0 || (sourceTypes(this.#app)?.length ?? 0) > 0;
     return ui.stack(
-      { key: "filters", direction: "horizontal", justify: "fill", align: "center" },
-      (selected.length > 0 || (sourceTypes(this.#app)?.length ?? 0) > 0) &&
+      {
+        key: "filters",
+        direction: "horizontal",
+        justify: choosable ? "fill" : "end",
+        align: "center",
+      },
+      choosable &&
         ui.stack(
           { key: "sources", direction: "horizontal", gap: "tight", align: "center", wrap: true },
           ui.button({
@@ -353,9 +359,15 @@ export class SearchScreen extends Screen {
 
   #content(): Children {
     if (this.#failure) {
-      return failureLine("library-search-error", this.#failure, {
-        name: "search-retry",
-        again: () => void this.#search(),
+      return ui.statusCard({
+        name: "library-search-error",
+        kind: "failed",
+        title: this.#failure,
+        actions: ui.button({
+          name: "search-retry",
+          title: "Try Again",
+          onActivate: () => void this.#search(),
+        }),
       });
     }
     // The results of the search before stay while the next one runs.

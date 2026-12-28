@@ -141,6 +141,7 @@ internal sealed class PageView : WinView<PageProps>
     private readonly Border lowerActions = new() { Padding = new Thickness(16, 8, 16, 8), Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0, 1, 0, 0) };
     private readonly PanelSlot children;
     private readonly PanelSlot actions;
+    private bool titled = true;
     private readonly PanelSlot banner;
     private readonly PanelSlot corner;
     private readonly PanelSlot footer;
@@ -282,6 +283,8 @@ internal sealed class PageView : WinView<PageProps>
         ShowGround(props.Glow == true);
         bool scrolling = props.Scrolls ?? true;
         title.Show(props.HidesTitle == true ? null : props.Title);
+        titled = props.HidesTitle != true;
+        foreach (EmptyView empty in children.Children.OfType<EmptyView>()) empty.FollowsTitle = titled;
         title.Type("SubtitleTextBlockStyle");
         title.FontSize = scrolling ? 24 : 18;
         title.MaxLines = scrolling ? 2 : 1;
@@ -371,6 +374,7 @@ internal sealed class PageView : WinView<PageProps>
     {
         bool bare = scrolls == false && !child.FillsPage && child is not SplitView;
         child.Element.Margin = bare ? SideMargin : new Thickness(0);
+        if (child is EmptyView empty) empty.FollowsTitle = titled;
     }
 
     /// <summary>Gives the content at least the height of the page when something in it wants to be in its middle.</summary>

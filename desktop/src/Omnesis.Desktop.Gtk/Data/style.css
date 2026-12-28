@@ -67,6 +67,7 @@ button.link {
 }
 
 .omn-tone-danger,
+button.omn-removal:not(:disabled),
 row.omn-destructive .title,
 modelbutton.omn-destructive-item {
   color: @palette_danger;
@@ -326,6 +327,19 @@ radio:not(:checked) {
   box-shadow: none;
 }
 
+/* The words of a row line up with what else the card says, and its surface under the pointer reaches past them. */
+.omn-card-padding list.boxed-list > row:not(.entry) {
+  border-radius: 9px;
+  margin-left: -12px;
+  margin-right: -12px;
+}
+
+/* A field needs a frame of its own to be seen as one. */
+.omn-card-padding list.boxed-list > row.entry {
+  border-radius: 9px;
+  box-shadow: inset 0 0 0 1px @palette_strong_border;
+}
+
 .omn-card-padding .omn-paragraph-row {
   padding: 0;
 }
@@ -443,6 +457,7 @@ row.omn-destructive .omn-icon-badge {
 
 .omn-number .omn-monogram {
   color: inherit;
+  font-size: 0.86em;
 }
 
 .omn-monogram-large {
@@ -1243,6 +1258,7 @@ textview.omn-composer-text > text {
 /* The first line of a row names it. */
 
 list.boxed-list > row > box.header > box.title > .title,
+list.boxed-list > row.expander > box > list > row.header > box.header > box.title > .title,
 list.nested > row > box.header > box.title > .title {
   font-weight: 600;
 }

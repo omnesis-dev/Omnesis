@@ -33,7 +33,7 @@ export function libraryName(app: App): UiNode | undefined {
   const text = remoteLibrary(app);
   return text === undefined
     ? undefined
-    : ui.text({ name: "settings-remote-library", text, tone: "secondary" });
+    : ui.text({ name: "settings-remote-library", text, tone: "secondary", maxLines: 1 });
 }
 
 /** The page about new versions, as a section of Settings. */

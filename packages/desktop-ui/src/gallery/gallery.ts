@@ -446,8 +446,8 @@ export class Gallery {
       ),
       ui.stack(
         { direction: "horizontal", gap: "tight", align: "center", justify: "start", wrap: true },
-        (["normal", "suggested", "destructive", "flat", "link", "pill"] as const).map((style) =>
-          ui.button({ key: style, title: style, style, onActivate: this.#log(style) }),
+        (["normal", "suggested", "destructive", "removal", "flat", "link", "pill"] as const).map(
+          (style) => ui.button({ key: style, title: style, style, onActivate: this.#log(style) }),
         ),
         ui.button({
           title: "Working",

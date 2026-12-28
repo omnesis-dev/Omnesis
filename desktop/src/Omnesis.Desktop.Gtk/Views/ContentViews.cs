@@ -205,7 +205,7 @@ internal interface ITitledButton
 internal sealed class ButtonContent : IDisposable
 {
     private static readonly string[] StyleClasses =
-        ["omn-standard", "suggested-action", "destructive-action", "flat", "omn-link", "omn-pill"];
+        ["omn-standard", "suggested-action", "destructive-action", "omn-removal", "flat", "omn-link", "omn-pill"];
 
     private readonly IconImage icon;
     private readonly BusyMark busy = new();
@@ -243,6 +243,7 @@ internal sealed class ButtonContent : IDisposable
             ButtonStyle.Normal => "omn-standard",
             ButtonStyle.Suggested => "suggested-action",
             ButtonStyle.Destructive => "destructive-action",
+            ButtonStyle.Removal => "omn-removal",
             ButtonStyle.Flat => "flat",
             ButtonStyle.Link => "omn-link",
             ButtonStyle.Pill => "omn-pill",

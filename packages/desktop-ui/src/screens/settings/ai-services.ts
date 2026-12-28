@@ -49,7 +49,7 @@ export function openService(
  */
 export function chatGptInvitation(app: App, ai: AiSettings, other?: () => void): UiNode {
   return ui.card(
-    { name: "chatgpt-invitation", padded: true, tone: "accent" },
+    { name: "chatgpt-invitation", padded: true },
     ui.stack(
       {},
       ui.stack(

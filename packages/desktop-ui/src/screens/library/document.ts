@@ -37,7 +37,6 @@ import {
   type DocumentFacts,
   type DocumentFile,
 } from "./document-facts.js";
-import { failureLine } from "./failure-line.js";
 import {
   documentInspector,
   type DocumentSurroundings,
@@ -394,9 +393,15 @@ export class DocumentScreen extends Screen {
           width: "wide",
         },
         this.#failure
-          ? failureLine("chat-document-error", this.#failure, {
-              name: "document-retry",
-              again: () => void this.#load(),
+          ? ui.statusCard({
+              name: "chat-document-error",
+              kind: "attention",
+              title: this.#failure,
+              actions: ui.button({
+                name: "document-retry",
+                title: "Try Again",
+                onActivate: () => void this.#load(),
+              }),
             })
           : [
               ui.skeleton({

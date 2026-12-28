@@ -52,11 +52,16 @@ export interface NodeDefinition {
 
 const node = <const D extends NodeDefinition>(definition: D): D => definition;
 
+/**
+ * Destructive is for the step that removes something for good. Removal is for the way there from an ordinary page: a
+ * normal button whose words are in the danger colour.
+ */
 const buttonStyle = oneOf(
   "ButtonStyle",
   "normal",
   "suggested",
   "destructive",
+  "removal",
   "flat",
   "link",
   "pill",

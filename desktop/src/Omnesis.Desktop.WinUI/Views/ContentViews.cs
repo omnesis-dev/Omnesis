@@ -232,13 +232,14 @@ internal sealed class ButtonContent
         AutomationProperties.SetName(button, selected ? $"{title}, selected" : title);
         string resource = (style ?? ButtonStyle.Normal) switch
         {
-            ButtonStyle.Normal or ButtonStyle.Pill => "DefaultButtonStyle",
+            ButtonStyle.Normal or ButtonStyle.Removal or ButtonStyle.Pill => "DefaultButtonStyle",
             ButtonStyle.Suggested => "AccentButtonStyle",
             ButtonStyle.Destructive => "OmnesisDestructiveButtonStyle",
             ButtonStyle.Flat => "SubtleButtonStyle",
             ButtonStyle.Link => "OmnesisLinkButtonStyle",
         };
         if (selected) button.Wear(resource, ("Background", "OmnesisSelectedBrush"), ("Foreground", "AccentTextFillColorPrimaryBrush"));
+        else if (style == ButtonStyle.Removal) button.Wear(resource, ("Foreground", "OmnesisDangerWordsBrush"));
         else button.Wear(resource);
         bool link = style == ButtonStyle.Link;
         bool pill = style == ButtonStyle.Pill;
@@ -546,8 +547,11 @@ internal sealed class EmptyView : WinView<EmptyProps>
 
     public override FrameworkElement Element => panel;
 
-    /// <summary>In the middle when it is all that is there; below something else it follows that.</summary>
-    public override bool FillsPage => panel.Parent is Panel { Children.Count: 1 };
+    /// <summary>In the middle when it is all that is there; below a title or anything else it follows that.</summary>
+    public override bool FillsPage => !FollowsTitle && panel.Parent is Panel { Children.Count: 1 };
+
+    /// <summary>The page above it has a title.</summary>
+    public bool FollowsTitle { get; set; }
 
     public override void Update(EmptyProps props, PropertyChanges changes)
     {

@@ -134,7 +134,7 @@ export class DirectSessionScreen extends Screen {
           name: "direct-delete",
           title: "Delete Transcript…",
           symbol: "delete",
-          style: "destructive",
+          style: "removal",
           busy: this.#deleting,
           onActivate: () => void this.#delete(),
         }),
