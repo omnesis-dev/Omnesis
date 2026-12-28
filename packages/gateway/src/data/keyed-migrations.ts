@@ -454,17 +454,13 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     key: "2026-12-28-knowledge-answer-witnesses",
     description: "Keep cited corrections subject to the current proof",
     invalidatesSourceCursors: false,
-    up(db) {
-      if (
-        db
-          .prepare(
-            "SELECT 1 FROM sqlite_schema WHERE name='knowledge_answer_routes' AND type='index' AND instr(sql,'source_cited')=0",
-          )
-          .get()
-      )
-        db.exec("DROP INDEX knowledge_answer_routes");
-      migrateKnowledgeAnswerRoutes(db);
-    },
+    up: migrateKnowledgeAnswerRoutes,
+  },
+  {
+    key: "2026-12-28-knowledge-answer-source-seeks",
+    description: "Seek the current generation of each source challenging a claim",
+    invalidatesSourceCursors: false,
+    up: migrateKnowledgeAnswerRoutes,
   },
 ];
 

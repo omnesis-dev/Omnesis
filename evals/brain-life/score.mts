@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import {
   getKnowledgeClaims,
   saveKnowledgeNode,
-} from "../../packages/gateway/src/brain/knowledge/storage.js";
+} from "@omnesis/gateway/src/brain/knowledge/storage.js";
 import type { database, populate } from "./replay.mjs";
 import type { Episode } from "./types.js";
 

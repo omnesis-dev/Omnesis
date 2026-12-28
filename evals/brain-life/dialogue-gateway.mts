@@ -10,10 +10,11 @@ import { agentMessageSendResponse, agentSessionCreateResponse } from "@omnesis/c
 import {
   KNOWLEDGE_PROVIDER_ID,
   KNOWLEDGE_SOURCE_ID,
-} from "../../packages/gateway/src/brain/knowledge/source-meta.js";
-import { isolate, pushRows, type selectPool } from "./gateway.mjs";
+} from "@omnesis/gateway/src/brain/knowledge/source-meta.js";
+import { SOURCE, isolate, pushRows, type selectPool } from "./gateway.mjs";
 import { MODEL, type dialogue } from "./dialogue-protocol.mjs";
 import { openBridge } from "./dialogue-bridge.mjs";
+import { dialogueDocuments, type DialogueDocuments } from "./dialogue-documents.mjs";
 import { traceDialogue } from "./dialogue-trace.mjs";
 import type { SyntheticE2EHarness } from "../../packages/collector/src/e2e/synth-harness.js";
 
@@ -58,32 +59,42 @@ async function ingest(
   phase("read-index");
   const db = new Database(h.getDbPath(), { readonly: true, fileMustExist: true });
   try {
-    const byId = new Map(rows.map((row) => [row.id, row]));
-    const originals = new Map<string, Pool[number]>();
-    const root = db
-      .prepare<[string, string], { id: string }>(
-        `SELECT d.id FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.provider_id=? AND d.source_id=? AND n.kind='root'`,
-      )
-      .all(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID);
-    if (root.length !== 1) throw Error("Expected isolated root");
-    const docs = db
-      .prepare<[], { id: string; key: string; body: string; source: string }>(
-        "SELECT id,json_extract(metadata,'$.sourceUrl') AS key,content AS body,source_id AS source FROM documents",
-      )
-      .all();
-    for (const doc of docs) {
-      if (doc.id === root[0]!.id) continue;
-      phase("identity");
-      const row = byId.get(byUrl.get(doc.key) ?? "");
-      if (!row || doc.source !== "synthetic:brain-life") throw Error("Unknown document");
-      phase("content");
-      if (row.content !== doc.body) throw Error("Modified document");
-      byId.delete(row.id);
-      originals.set(doc.id, row);
-    }
-    phase("coverage");
-    if (byId.size || originals.size !== rows.length) throw Error("Missing document");
-    return originals;
+    return db.transaction(() => {
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      const originals = new Map<string, Pool[number]>();
+      const root = db
+        .prepare<[string, string], { id: string; nodeId: string }>(
+          `SELECT d.id,n.id AS nodeId FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.provider_id=? AND d.source_id=? AND n.kind='root'`,
+        )
+        .all(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID);
+      if (root.length !== 1) throw Error("Expected isolated root");
+      const docs = db
+        .prepare<[], { id: string; key: string; body: string; source: string }>(
+          "SELECT id,json_extract(metadata,'$.sourceUrl') AS key,content AS body,source_id AS source FROM documents",
+        )
+        .all();
+      const projection = docs.find((doc) => doc.id === root[0]!.id);
+      if (!projection || projection.source !== KNOWLEDGE_SOURCE_ID)
+        throw Error("Missing root projection");
+      for (const doc of docs) {
+        if (doc === projection) continue;
+        phase("identity");
+        const row = byId.get(byUrl.get(doc.key) ?? "");
+        if (!row || doc.source !== SOURCE) throw Error("Unknown document");
+        phase("content");
+        if (row.content !== doc.body) throw Error("Modified document");
+        byId.delete(row.id);
+        originals.set(doc.id, row);
+      }
+      phase("coverage");
+      if (byId.size || originals.size !== rows.length) throw Error("Missing document");
+      return dialogueDocuments(originals, SOURCE, {
+        documentId: projection.id,
+        nodeId: root[0]!.nodeId,
+        sourceId: projection.source,
+        content: projection.body,
+      });
+    })();
   } finally {
     db.close();
   }
@@ -91,9 +102,9 @@ async function ingest(
 
 async function ask(
   h: SyntheticE2EHarness,
-  originals: Awaited<ReturnType<typeof ingest>>,
+  documents: DialogueDocuments,
   question: string,
-  arm: (signal: AbortSignal) => void,
+  arm: (signal: AbortSignal, documents: DialogueDocuments) => void,
   stop: AbortSignal,
   phase: (name: string) => void,
 ) {
@@ -118,7 +129,7 @@ async function ask(
       throw Error("Expected fresh session");
     const start = performance.now();
     phase("send");
-    arm(signal);
+    arm(signal, documents);
     const { messageId } = agentMessageSendResponse.parse(
       await h.gatewayJson("/agent/sessions/" + session.sessionId + "/messages", {
         method: "POST",
@@ -127,7 +138,7 @@ async function ask(
       }),
     );
     phase("transcript");
-    const trace = await traceDialogue(reader, session.sessionId, messageId, originals, phase);
+    const trace = await traceDialogue(reader, session.sessionId, messageId, documents, phase);
     return { trace, chatMs: Math.round(performance.now() - start) };
   } finally {
     turn.abort();
@@ -173,7 +184,7 @@ export async function runConversation(
       phase("startup");
       await h.start();
       phase("lab");
-      const originals = await ingest(
+      const documents = await ingest(
         h,
         rows,
         AbortSignal.any([signal, AbortSignal.timeout(5 * 60_000)]),
@@ -184,7 +195,7 @@ export async function runConversation(
       if (env.HOME) process.env.HOME = env.HOME;
       if (env.CODEX_HOME) process.env.CODEX_HOME = env.CODEX_HOME;
       phase("subscribe");
-      const result = await ask(h, originals, question, bridge.arm, signal, phase);
+      const result = await ask(h, documents, question, bridge.arm, signal, phase);
       phase("teardown");
       return result;
     } finally {

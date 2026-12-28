@@ -2,13 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { runWriter } from "./wiki-checkpoint.mjs";
-import { infer } from "./luna.mjs";
+import { withInference } from "./luna.mjs";
 
 if (
   process.argv[2] === "live" &&
   (process.env.CI || process.env.VITEST || process.env.NODE_ENV === "test")
 )
   throw Error("Live wiki writes require a manual run");
-runWriter(process.argv.slice(2), infer, (info) =>
-  process.stdout.write(JSON.stringify(info) + "\n"),
+await withInference(process.argv[2], (infer) =>
+  runWriter(process.argv.slice(2), infer, (info) =>
+    process.stdout.write(JSON.stringify(info) + "\n"),
+  ),
 );

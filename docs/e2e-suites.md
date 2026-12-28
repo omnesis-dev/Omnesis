@@ -90,6 +90,10 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-wiki-not-a-log.e2e.test.ts` (on the Brain Bench with a stream of automated build-status notifications: publishing a page titled with a cited notification's subject line is refused and the page is saved under a name for its subject; when a later batch reaches the page, an edit appending another date-named section to a page whose sections are mostly date-named is refused, the page is queued for whole-page review, and the run updates the current-state passage in place, so no revision grows the log).
 
+- `brain-noticing-limits.e2e.test.ts` (on the Brain Bench, repeated refusals narrow the next day's search allowance. The run finishes reading a long original in pages and cites the final passage).
+
+- `brain-synthesis-journey.e2e.test.ts` (on the Brain Bench, a page combines two independent records. The owner asks for the conclusion and citations before and after a correction and withdrawal).
+
 - `brain-status-stream.e2e.test.ts` (on the Brain Bench: a page about a build service that already reads as a log gets exactly one immediate consolidation review the first time a maintenance pass touches it, recorded on the page so no later pass queues another; a stream of routine build-status notifications the discovery worth gate scores low is gated with no agent run, no discovery target and no page work or revision, and each judgement stays in the decision ledger under the current rubric).
 
 - `brain-organization-worth.e2e.test.ts` (on the Brain Bench with evidence interpreted under the previous discovery rubric: before a chronological cohort starts, members without a current-rubric verdict are judged once through the discovery gate; routine build-status notifications judged low have their organization coverage gated, join no cohort and leave the page about their service without a new revision, members still worth organizing start the cohort, and every judgement is in the decision ledger under the current rubric).

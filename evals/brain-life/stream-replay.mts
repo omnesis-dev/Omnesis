@@ -7,7 +7,8 @@ import { inventory } from "./history.js";
 import { database, populate } from "./replay.mjs";
 import { retrieve, lexical, type ColdPacket, type Plan } from "./recall.mjs";
 import { streamDocuments, streamQuestions, type StreamDocument } from "./stream/index.js";
-import { transferQuestions } from "./transfer/index.js";
+import { transferPool, transferQuestions } from "./transfer/index.js";
+import { pressurePool, pressureQuestions } from "./pressure/index.js";
 import { probes, type Probe } from "./queries/index.js";
 import type { Library } from "./wiki-state.mjs";
 
@@ -20,18 +21,31 @@ export function questions(split: string): Probe[] {
       "stream-holdout",
       "stream-transfer-dev",
       "stream-transfer-holdout",
+      "stream-pressure-dev",
+      "stream-pressure-holdout",
     ].includes(split)
   )
     throw Error("Unknown question set");
   const hidden = split.endsWith("holdout");
   if (!split.startsWith("stream-")) return probes.filter((p) => !!p.holdout === hidden);
-  const questions = split.startsWith("stream-transfer-") ? transferQuestions : streamQuestions;
+  const questions = split.startsWith("stream-pressure-")
+    ? pressureQuestions
+    : split.startsWith("stream-transfer-")
+      ? transferQuestions
+      : streamQuestions;
   return questions
     .filter((q) => !!q.holdout === hidden)
     .map(({ evidence, ...probe }) => ({
       ...probe,
       evidence: evidence.map(({ id, anchor }) => ({ key: id, part: "native", anchor })),
     }));
+}
+
+/** Add a chapter only to its designated timeline. Entire withheld subjects
+ * stay outside both retrieval and the semantic cache during development. */
+export function timelineExtension(split: string) {
+  if (!split.startsWith("stream-pressure-")) return transferPool(split);
+  return [...transferPool("stream-transfer-dev"), ...pressurePool(split)];
 }
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");

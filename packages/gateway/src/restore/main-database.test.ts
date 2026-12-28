@@ -502,6 +502,19 @@ const removeCueTables = `
   DROP TABLE knowledge_routing_hints;
 `;
 
+const cueMigrations = [
+  "2026-12-27-knowledge-reconciliation-cues",
+  "2026-12-27-knowledge-claim-routes",
+  "2026-12-27-knowledge-answer-routes",
+  "2026-12-28-knowledge-answer-witnesses",
+  "2026-12-28-knowledge-answer-source-seeks",
+];
+
+function removeCueMigrationStamps(except?: string) {
+  const remove = source.prepare("DELETE FROM applied_migrations WHERE key=?");
+  for (const key of cueMigrations) if (key !== except) remove.run(key);
+}
+
 test.each(["current", "single-pair"])(
   "losing %s routing hints cannot reauthorize a challenged claim or a dependent answer",
   (schema) => {
@@ -562,9 +575,9 @@ test.each(["current", "single-pair"])(
       UPDATE knowledge_claims SET witness_refs_json='["source:doc-invented"]' WHERE id='plan';
     `);
     if (schema === "single-pair") {
+      removeCueMigrationStamps("2026-12-27-knowledge-reconciliation-cues");
       source.exec(`
         DELETE FROM knowledge_discovery_coverage WHERE subject_id='new-note';
-        DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses');
         ALTER TABLE knowledge_routing_hints RENAME TO current_hints;
         CREATE TABLE knowledge_routing_hints AS SELECT source_id,source_revision,node_id,node_revision,claim_id,reason FROM current_hints WHERE claim_id='plan';
         DROP TABLE current_hints;
@@ -719,9 +732,7 @@ test.each(["current", "pre-cue"])(
   `);
     if (schema === "pre-cue") {
       source.exec(removeCueTables);
-      source.exec(
-        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses')",
-      );
+      removeCueMigrationStamps();
     }
     const options = closeFixtureInputs();
     expect(inspectRestoredMainDatabase(options)).toMatchObject({ documents: 2 });
@@ -749,24 +760,15 @@ test.each(["current", "pre-cue"])(
   },
 );
 
-test.each(["partial", "marked complete", "pair upgrade only", "answer upgrade only"])(
+test.each(["partial", "marked complete", ...cueMigrations])(
   "refuses a damaged cue schema (%s)",
   (condition) => {
     if (condition === "partial") {
       source.exec("DROP TABLE knowledge_routing_hints");
-      source.exec(
-        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses')",
-      );
+      removeCueMigrationStamps();
     } else {
       source.exec(removeCueTables);
-      if (condition === "pair upgrade only")
-        source.exec(
-          "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses')",
-        );
-      if (condition === "answer upgrade only")
-        source.exec(
-          "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-28-knowledge-answer-witnesses')",
-        );
+      if (condition !== "marked complete") removeCueMigrationStamps(condition);
     }
     const options = closeFixtureInputs();
     expect(() => inspectRestoredMainDatabase(options)).toThrow("schema is incomplete");

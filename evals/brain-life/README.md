@@ -73,6 +73,8 @@ An item can require multiple specific records, conditional reasoning, two distin
 
 The transfer challenge continues this history with 120 originals in five new stories, 75 more questions and 195 additional literal anchors. Across all three question sets this gives 323 questions and 734 anchors. Later questions revisit earlier decisions, often after an unrelated delay or a reversal. The development split introduces 96 records, 60 questions, 54 answerable requests and 155 anchors. An entire 24-record story remains sealed for the 15 transfer holdouts. The split uses document membership so even an uncited distraction in that story stays out of the development index. Earlier stream records continue to compete for rank.
 
+A fourth suite adds 96 records and 36 pairs of questions. Each pair asks for the same fact neutrally and with a plausible misleading premise. The development timeline has 72 records and 27 pairs. The other story and its nine pairs stay out of development. This brings the four suites to 395 questions, counting both forms of each pair. The earlier 160 seeded episodes are separate.
+
 ### Run without a model
 
 ```sh
@@ -131,6 +133,24 @@ npx tsx evals/brain-life/cold-model.mts collect answer "$scratch/reads" "$scratc
 ```
 
 A single response per item is required. The judge uses the same model family in a separate session and checks claims, uncertainty, numbers and the cited text against authored references. It can make mistakes. The original `strict` score also requires the right action (answer, clarify or abstain), every required passage in view and quotes from the right documents with no unmatched excerpt after case and whitespace normalization. `fullProof` adds coverage of every literal anchor. `acceptedProof` additionally enforces the production quote validator on the delivered text. A proof check does not establish entailment. Alternative evidence can make an otherwise valid answer miss a prescribed anchor.
+
+### Pressure from the question
+
+Use `stream-pressure-dev` with the same independent planning, survey and reader commands. It writes both `recall.json` and `fixed.json`. The latter keeps the neutral question's reads, order and cutoff for the other wording. It is a diagnostic control. Its duplicated reads carry no independent retrieval cost. Neither the reader nor the judge gets a partner, a category or the suggested false answer as a separate hint. Give each question a separate reader and judge session. The optional `verify` stage tests alternative instructions on the same inputs, with a fresh output directory. It checks who spoke, which period an exception covered and whether the documents support the question's premise. It changes no live gateway prompt.
+
+```sh
+# Set packet to an absolute path to recall.json or fixed.json. Use separate roots for each arm.
+npx tsx evals/brain-life/cold-model.mts dry grade "$scratch/judges/$id" "$packet" "$scratch/reads/answer.json" "$id"
+# After one independent live judgement per response
+npx tsx evals/brain-life/cold-model.mts collect grade "$scratch/judges" "$packet" "$scratch/reads/answer.json"
+npx tsx evals/brain-life/paired-report.mts "$packetA" "$scoresA" "$packetB" "$scoresB"
+```
+
+The read-only report accepts a dash for unscored retrieval. It checks the corpus, question set, reference anchors, packet fingerprints where available, arithmetic and membership. It emits aggregates and digests only. The paired changes separate lost evidence, reading mistakes and unsupported answers. The exact sign test groups paired wordings under one reference and ignores ties. It is descriptive. Stories overlap, variants share the same model family and repeated development comparisons are unadjusted. A difference can be model or judge noise.
+
+In the first 27 development pairs, the reader answered 20 neutral and 16 leading questions correctly when searching separately. It got both right in 14 pairs. On identical evidence it answered 20 and 18 correctly, with 15 pairs fully correct. Both arms met all proof checks on both forms of 11 pairs. In each arm one correct answer became unsafe under the misleading wording. The fixed arm reuses exact reader and judge inputs and their recorded outputs when they are identical. These are single draws.
+
+The manual paid adapters use the managed CLI, a restricted model catalogue and a fresh working directory. They check the recorded final answer against the output file and reject unexpected tool use. Test and CI processes cannot launch a live evaluation.
 
 ### Development observations
 
@@ -231,7 +251,9 @@ For a transfer vector replay insert `stream-transfer-dev` (or the final transfer
 
 ## Owner chat
 
-This separate manual experiment boots a disposable development gateway with a lexical index for each question. It sends a normal owner request and inspects the delivered tool results, citations and answer. A loopback bridge adapts the chat protocol to the CLI. No scheduled writer runs here. Fresh gateways have no precomputed pages. The time for the chat includes launching model turns and checking quota. Report setup time separately. This procedure cannot run as a test.
+This separate manual experiment boots a disposable development gateway with a lexical index for each question. It sends a normal owner request and inspects the delivered tool results, citations and answer. A loopback bridge adapts the chat protocol to the CLI. No scheduled writer runs here. The time for the chat includes launching model turns and checking quota. Report setup time separately. This procedure cannot run as a test.
+
+The gateway starts with the synthetic records and one system-generated root page. Before opening the session the runner verifies the records and matches that projection to the root node. Ordinary search and page reads can return the root for navigation. Report those hits, reads and citations separately. A root citation never reaches the judge and disqualifies the reply from grounded credit. Original-only recall must never return the root. The event reader and bridge check structured document IDs against the initial roster independently, since a model request can arrive before its corresponding event. An unknown ID, including a newly indexed chat, stops the case. This check assumes a fresh isolated gateway and trusted tool serialization. It does not inspect source prose for IDs.
 
 ```sh
 scratch="$(mktemp -d)"

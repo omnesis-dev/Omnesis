@@ -8,6 +8,7 @@ import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { UnsupportedSearchFilterError } from "@omnesis/agent";
 import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { relatedOriginals } from "../brain/knowledge/related-originals.js";
+import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { setLabFlag } from "../lab/store.js";
 import { LEDGER_PROFILE, publishProfile } from "../access/filter-test-utils.js";
 import { createCorpusAuthorization } from "../access/corpus-authorization.js";
@@ -242,6 +243,30 @@ describe("structural pointers for owner recall", () => {
     },
   );
 
+  test("uses a current claim to find its originals without exposing the wiki or its other claims", () => {
+    citedTogether();
+    const query = { question: "Synthesized clause", at: Date.parse("2026-04-01") };
+    const related = () => relatedOriginals(db, [], query);
+    expect(related()).toEqual([]);
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    const hits = related();
+    expect(hits.map((x) => x.ref.documentId).sort()).toEqual([
+      "condition",
+      "confirmation",
+      "request",
+    ]);
+    expect(hits.every((x) => x.edge === "claim")).toBe(true);
+    expect(JSON.stringify(hits)).not.toMatch(/Synthesized|Private summary|some original|elsewhere/);
+    expect(relatedOriginals(db, [])).toEqual([]);
+    expect(relatedOriginals(db, [], { ...query, question: "Synthesized" })).toEqual([]);
+    db.exec("UPDATE knowledge_nodes SET title='A replacement heading' WHERE id='plan'");
+    expect(related()).toEqual([]);
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    expect(related()).toHaveLength(3);
+    db.exec("UPDATE documents SET content_hash='changed' WHERE id='condition'");
+    expect(related()).toEqual([]);
+  });
+
   test("reserves the fifth neighbor only for completing an entire current claim", () => {
     const peers = ["peer1", "peer2", "peer3", "peer4", "peer5"];
     const ids = ["seed", ...peers];
@@ -421,6 +446,118 @@ describe("maintained knowledge read boundary", () => {
     ).run();
     expect(await docs.fetch("peer", { originalsOnly: true })).toBeNull();
   });
+  test("repeated 16-hit original checks reject oversized fields before parsing metadata or slicing titles", () => {
+    const large = "é".repeat(128 * 1024);
+    const padding = JSON.stringify({ padding: large, documentType: "file" });
+    const hit = (documentId: string) => ({
+      documentId,
+      sourceId: "files:test",
+      sourceType: "files",
+      snippet: "Draft",
+    });
+    const update = db.prepare("UPDATE documents SET metadata=? WHERE id=?");
+    const hits = Array.from({ length: 16 }, (_, i) => {
+      const id = "large-" + i;
+      insertDocument({
+        id,
+        sourceId: "files:test",
+        title: i % 2 ? large : "Draft",
+        content: "Draft",
+      });
+      if (i % 2 === 0) update.run(padding, id);
+      return hit(id);
+    });
+    insertDocument({ id: "small", sourceId: "files:test", title: "Draft", content: "Draft" });
+    const port = createGatewaySearchPort({} as SearchPipeline, undefined, db);
+    // Count expensive operations on this test connection. Leave octet_length
+    // native so SQLite can use record headers even for overflow values.
+    const calls = { validate: 0, extract: 0, slice: 0 };
+    db.function("json_valid", { deterministic: true }, (_value: unknown) => {
+      calls.validate++;
+      return 1;
+    });
+    db.function("json_extract", { deterministic: true }, (_value: unknown, _path: unknown) => {
+      calls.extract++;
+      return "file";
+    });
+    db.function(
+      "substr",
+      { deterministic: true },
+      (_value: unknown, _start: unknown, _length: unknown) => {
+        calls.slice++;
+        return "Draft";
+      },
+    );
+    const ids = hits.map((h) => h.documentId);
+    for (let i = 0; i < 10; i++) {
+      expect(port.originalSnapshot?.(ids)).toBeNull();
+      expect(port.originalPreviews?.(hits)).toBeNull();
+    }
+    expect(calls).toEqual({ validate: 0, extract: 0, slice: 0 });
+    // A repeated ID keeps its place in the fingerprint. The next delivery
+    // fence must read it anew, once for the entire preview.
+    const snapshot = port.originalSnapshot?.(ids.map(() => "small"));
+    expect(JSON.parse(snapshot!)).toHaveLength(16);
+    expect(calls).toEqual({ validate: 1, extract: 1, slice: 1 });
+    expect(port.originalPreviews?.([hit("small")])?.[0]?.snippet).toBe("Draft");
+    expect(calls).toEqual({ validate: 2, extract: 2, slice: 2 });
+  });
+
+  test("original filters use UTF-8 byte limits and recheck edits while ordinary reads remain available", async () => {
+    const title = "🟡".repeat(1024);
+    const sourceId = "files:test";
+    const id = "record";
+    insertDocument({ id, sourceId, title, content: "Draft" });
+    insertDocument({ id: "peer", sourceId, title: "Peer", content: "Reply" });
+    seedLink("peer", "replies-to", id);
+    const hit = { documentId: id, sourceId, sourceType: "files", title: "Old title", score: 1 };
+    const search = async () => ({ timing: { totalMs: 1 }, results: [hit] });
+    const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+    const docs = createGatewayDocumentPort(db);
+    const edit = db.prepare("UPDATE documents SET title=?,metadata=? WHERE id=?");
+    const metadata = (suffix: string) => JSON.stringify({ padding: suffix, documentType: "file" });
+    const padding = "x".repeat(16 * 1024 - Buffer.byteLength(metadata("")));
+    edit.run(title, metadata(padding), id);
+    expect(port.originalPreviews?.([hit])?.[0]?.title).toBe("🟡".repeat(128));
+    expect(relatedOriginals(db, ["peer"])).toHaveLength(1);
+    for (const [name, extra] of [
+      [title + "!", ""],
+      ["Draft", padding.slice(1) + "é"],
+    ] as const) {
+      edit.run(name, metadata(extra), id);
+      expect(port.originalSnapshot?.([id])).toBeNull();
+      expect(port.originalPreviews?.([hit])).toBeNull();
+      expect((await port.search({ query: "Draft", originalsOnly: true })).results).toEqual([]);
+      expect(relatedOriginals(db, ["peer"])).toEqual([]);
+      expect(await docs.fetch(id, { originalsOnly: true })).toBeNull();
+      expect((await docs.fetch(id))?.ref.title).toBe(name);
+    }
+    edit.run("Updated", metadata(""), id);
+    expect(port.originalPreviews?.([hit])?.[0]?.title).toBe("Updated");
+  });
+
+  test("a stale search hit cannot carry an original across a source boundary", async () => {
+    insertDocument({ id: "old", sourceId: "files:old", title: "Old", content: "Draft" });
+    insertDocument({ id: "moved", sourceId: "files:new", title: "Moved", content: "Draft" });
+    const search = async () => ({
+      timing: { totalMs: 1 },
+      results: ["old", "moved"].map((documentId) => ({
+        documentId,
+        sourceId: "files:old",
+        title: "Draft",
+        score: 1,
+      })),
+    });
+    const port = createGatewaySearchPort(
+      { search } as unknown as SearchPipeline,
+      undefined,
+      db,
+      restrictedAuthorization("allowlist", ["files:old"]),
+    );
+    const found = await port.search({ query: "Draft", originalsOnly: true });
+    expect(found.results.map((hit) => hit.documentId)).toEqual(["old"]);
+  });
+
   test("original search cannot widen a source grant even when no sources remain", async () => {
     seed();
     const search = vi.fn(async () => ({ timing: { totalMs: 1 }, results: [] }));
@@ -446,6 +583,7 @@ describe("maintained knowledge read boundary", () => {
       ["match", "Earlier unrelated text. " + passage],
       ["large", "x".repeat(18000) + passage],
       ["linked", "A structural link carries no excerpt."],
+      ["condition", "A reply requires a separate approval."],
     ] as const)
       insertDocument({ id, sourceId: "files:test", title: "Current " + id, content });
     const search = vi.fn(async () => ({
@@ -468,6 +606,15 @@ describe("maintained knowledge read boundary", () => {
       () => true,
       async () => [
         {
+          edge: "claim",
+          ref: {
+            documentId: "condition",
+            sourceId: "sample:previous",
+            sourceType: "sample",
+            title: "Outdated",
+          },
+        },
+        {
           from: "changed",
           edge: "replies-to",
           ref: {
@@ -484,7 +631,7 @@ describe("maintained knowledge read boundary", () => {
       { sessionId: "session", messageId: "turn", caller: { kind: "operator" } },
     );
     if (result.kind !== "search.results") throw Error("missing survey");
-    expect(result.results).toHaveLength(4);
+    expect(result.results).toHaveLength(5);
     const hits = new Map(result.results.map((hit) => [hit.documentId, hit]));
     for (const [id, hit] of hits) {
       expect(hit).toMatchObject({
@@ -499,6 +646,7 @@ describe("maintained knowledge read boundary", () => {
     expect(hits.get("match")?.snippet).toBe(passage);
     expect(hits.get("large")?.snippet).toBeUndefined();
     expect(hits.get("linked")?.snippet).toBeUndefined();
+    expect(hits.get("condition")?.snippet).toBe("A reply requires a separate approval.");
     expect(JSON.stringify(result)).not.toContain("Outdated");
     expect(JSON.stringify(result)).not.toContain("sample:previous");
     expect(fetch).not.toHaveBeenCalled();

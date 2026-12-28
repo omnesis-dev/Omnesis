@@ -9,6 +9,7 @@ import { createServer } from "node:http";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { MODEL, puppet, type Guard, type RunModel, type dialogue } from "./dialogue-protocol.mjs";
+import type { DialogueDocuments } from "./dialogue-documents.mjs";
 
 /** The operator supplies a local policy check. No shell, arguments, transcript
  * or inherited gateway settings. Only an actual zero exit admits a turn. */
@@ -42,7 +43,7 @@ export async function openBridge(session: ReturnType<typeof dialogue>) {
   const apiKey = randomUUID();
   const shutdown = new AbortController();
   const jobs = new Set<Promise<void>>();
-  let armed: AbortSignal | undefined;
+  let armed: { signal: AbortSignal; documents: DialogueDocuments } | undefined;
   const server = createServer((req, res) => {
     const send = (status: number, value: unknown) => {
       res.writeHead(status, { "content-type": "application/json" });
@@ -75,12 +76,12 @@ export async function openBridge(session: ReturnType<typeof dialogue>) {
       const closed = new AbortController();
       res.once("close", () => closed.abort());
       const signal = AbortSignal.any([
-        armed,
+        armed.signal,
         shutdown.signal,
         closed.signal,
         AbortSignal.timeout(100_000),
       ]);
-      send(200, await session.complete(raw, signal));
+      send(200, await session.complete(raw, signal, armed.documents));
     };
     const job = handle().catch(() => send(409, { error: { message: "Dialogue unavailable" } }));
     jobs.add(job);
@@ -102,9 +103,10 @@ export async function openBridge(session: ReturnType<typeof dialogue>) {
     if (!address || typeof address === "string") throw Error("Cannot bind dialogue bridge");
     return {
       backend: { type: "http" as const, url: "http://127.0.0.1:" + address.port, apiKey },
-      arm(signal: AbortSignal) {
+      arm(signal: AbortSignal, documents: DialogueDocuments) {
         if (armed) throw Error("Dialogue already armed");
-        armed = signal;
+        if (!documents) throw Error("Missing dialogue roster");
+        armed = { signal, documents };
       },
       close,
     };

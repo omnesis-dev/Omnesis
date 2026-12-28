@@ -32,6 +32,7 @@ export function focusClaimGroups(
   at: number,
   limit: number,
   historical = question === undefined,
+  minimumOverlap = 1,
 ) {
   const dateOnly = question === undefined;
   const maxClaims = dateOnly ? limit : 8;
@@ -84,7 +85,7 @@ export function focusClaimGroups(
       if (refs?.size && !exact.length) return [];
       const text = ` ${fold(claim.excerpt).replace(/[^\p{L}\p{N}]+/gu, " ")} `;
       const shared = words.filter((term) => text.includes(term));
-      if (!exact.length && !shared.length) return [];
+      if (!exact.length && shared.length < minimumOverlap) return [];
       for (const word of shared) frequency.set(word, (frequency.get(word) ?? 0) + 1);
       return [{ claim, exact, shared, scope: scopeAt(claim) }];
     })

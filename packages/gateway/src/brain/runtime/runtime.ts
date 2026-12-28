@@ -53,6 +53,9 @@ import { isParallelKnowledgeRun } from "../storage/run-queue.js";
 import { buildMaintenanceCanonicalTools } from "../knowledge/canonical-tool-fence.js";
 import { isGrantedMutation } from "../cognition/authority.js";
 import { cognitiveWorkflowIdForRun } from "../cognition/workflows.js";
+import { RecentComparisons } from "../reflection/recent.js";
+import { planReflection } from "../reflection/plan.js";
+import { reflectionTools } from "../reflection/tools.js";
 
 import { runWithPriority } from "../../priority.js";
 import { createGatewayTemporalPort } from "../../enrichment/temporal/interactive-temporal-port.js";
@@ -97,6 +100,7 @@ import { loadDigestHorizon, localTimeZone } from "./digest-horizon.js";
 import {
   buildCognitionRunPrompt,
   buildCognitionSystemPrompt,
+  buildNoticingSystemPrompt,
   buildCognitionWorkflowInstructions,
 } from "./prompts.js";
 import { RunConsumptionTracker } from "./consumption.js";
@@ -130,7 +134,10 @@ export interface CognitionRuntime {
     run: ClaimedCognitionRun,
   ) => Promise<"complete" | "continue" | "defer" | { deferUntil: number }>;
   /** A completed run that left required work undone fails with this reason and retries. */
-  validateRun?: (run: ClaimedCognitionRun) => Promise<string | null>;
+  validateRun?: (
+    run: ClaimedCognitionRun,
+    context?: CognitionRunExecutionContext,
+  ) => Promise<string | null>;
   promptBuilder: (run: ClaimedCognitionRun) => string | Promise<string>;
   systemPrompt: (run?: ClaimedCognitionRun) => Promise<string>;
   /**
@@ -700,6 +707,28 @@ export async function createCognitionRuntime(
   // tracker across the two seams without any lifecycle bookkeeping (a settled
   // run's tracker is garbage-collected with its row object).
   const consumptionByRun = new WeakMap<ClaimedCognitionRun, RunConsumptionTracker>();
+  // Planning samples change as other runs settle. The prompt and the tool
+  // limits must describe one attempt, even across asynchronous context reads.
+  const recentComparisons = new RecentComparisons();
+  const reflectionPlans = new WeakMap<ClaimedCognitionRun, ReturnType<typeof planReflection>>();
+  function reflectionFor(run: ClaimedCognitionRun) {
+    if (run.kind !== "synthesis" || cognitiveWorkflowIdForRun(run.kind, run.payload) !== "noticing")
+      return undefined;
+    let plan = reflectionPlans.get(run);
+    if (!plan) {
+      // The planner filters task-linked reactions separately and never selects
+      // authored mirrors. Only operator exclusions make all feedback unsafe.
+      plan = planReflection(
+        deps.db,
+        clock(),
+        deps.getSettings(),
+        labFeatureEnabled(deps.db, "tasks"),
+        recentComparisons,
+      );
+      reflectionPlans.set(run, plan);
+    }
+    return plan;
+  }
   // Background runs never read a document of a source the operator excluded
   // from the Brain, in their prompts' temporal context or through any tool.
   const excludedSources = () => [
@@ -810,7 +839,10 @@ export async function createCognitionRuntime(
         ? "continue"
         : "complete";
     },
-    validateRun: async (run) => {
+    validateRun: async (run, context) => {
+      const plan = reflectionPlans.get(run);
+      if (plan && context?.wholeReads)
+        recentComparisons.complete(plan.leads, context.wholeReads, clock());
       const digest = run.kind === "daily" ? parseCognitionDigestRunPayload(run.payload) : null;
       if (!digest || !deps.observations || morningBriefSent(deps.db, digest.date)) return null;
       const horizon = await loadDigestHorizon(temporalQuery, clock(), localTimeZone());
@@ -826,6 +858,7 @@ export async function createCognitionRuntime(
         : null;
     },
     buildTools: (run, executionContext) => {
+      const reflection = reflectionFor(run);
       let incompleteRetrievalBoundary: string | undefined;
       const personProfileReads = new PersonProfileReads(deps.db);
       const runToolsetDeps = {
@@ -838,9 +871,22 @@ export async function createCognitionRuntime(
         basePorts: fenceReadPorts(
           {
             ...basePorts,
+            // Spend scarce compact slots on citable originals. Apply this
+            // before ranking and keep the live source fence around both reads.
+            document: reflection?.compact
+              ? {
+                  ...basePorts.document,
+                  supportsKnowledgeAliases: false,
+                  fetch: (id, options) =>
+                    basePorts.document.fetch(id, { ...options, originalsOnly: true }),
+                }
+              : basePorts.document,
             search: {
-              async search(...args: Parameters<NonNullable<ToolPorts["search"]>["search"]>) {
-                const result = await basePorts.search!.search(...args);
+              async search(input, signal) {
+                const result = await basePorts.search.search(
+                  reflection?.compact ? { ...input, originalsOnly: true } : input,
+                  signal,
+                );
                 const coverage = result.coverage;
                 if (
                   coverage?.status !== "scanned" &&
@@ -928,13 +974,13 @@ export async function createCognitionRuntime(
       const dependencyReceipts = new KnowledgeDependencyReceipts();
       const maintenance = payload?.focus === "knowledge-maintenance" && !!payload.batchId;
       const sourceReads =
-        maintenance || payload?.focus === "noticing"
+        maintenance || reflection
           ? createKnowledgeSourceReadGuard(deps.db, {
               sourceFence,
-              requireObservationReads: payload?.focus === "noticing",
+              requireObservationReads: !!reflection,
             })
           : undefined;
-      if (deps.knowledge) {
+      if (deps.knowledge && !reflection) {
         tools.push(
           ...withGrantedMutationsOnly(
             buildKnowledgeTools(deps.knowledge.service, {
@@ -1001,25 +1047,29 @@ export async function createCognitionRuntime(
           },
         };
       }
-      const hinted = deps.knowledge
-        ? withRelatedPageHints(
-            deps.db,
-            {
-              search: relatedKnowledge,
-              queueReview: pageReviewQueue(deps.knowledge.service, "related_knowledge_changed"),
-              discoveryTargets: maintenance,
-              log: deps.log.child("related-knowledge"),
-            },
-            tools,
-          )
-        : tools;
-      return fenceExcludedDocumentArguments(
+      const hinted =
+        deps.knowledge && !reflection
+          ? withRelatedPageHints(
+              deps.db,
+              {
+                search: relatedKnowledge,
+                queueReview: pageReviewQueue(deps.knowledge.service, "related_knowledge_changed"),
+                discoveryTargets: maintenance,
+                log: deps.log.child("related-knowledge"),
+              },
+              tools,
+            )
+          : tools;
+      const fenced = fenceExcludedDocumentArguments(
         isolateTaskTools(sourceReads?.wrap(hinted) ?? hinted, () =>
           labFeatureEnabled(deps.db, "tasks"),
         ),
         sourceFence,
         existingPageCitations(deps.db, dependencyReceipts),
       );
+      return reflection
+        ? reflectionTools(fenced, reflection.compact, runToolsetDeps.documentReadChars)
+        : fenced;
     },
     buildOwnTools: (runId) => [
       ...buildCognitionInteractiveOwnTools(toolsetDeps, runId),
@@ -1087,6 +1137,7 @@ export async function createCognitionRuntime(
       }
       const presentedRefileIds: string[] = [];
       const cfg = { ...deps.getSettings(), excludedSources: excludedSources() };
+      const reflection = reflectionFor(run);
       // The self person's live annotations, gated on the annotation feature
       // (person annotations are part of it). The rendered facts count as
       // consumed on every run, seeded from this same read so the seed matches
@@ -1103,6 +1154,7 @@ export async function createCognitionRuntime(
       });
       consumptionFor(run).note("person", [...self.annotationIds]);
       const basePrompt = buildCognitionRunPrompt(run, {
+        ...(reflection ? { reflectionPlan: reflection } : {}),
         tasksEnabled: labFeatureEnabled(deps.db, "tasks"),
         maintenanceRulesInSystem: true,
         db: deps.db,
@@ -1135,6 +1187,11 @@ export async function createCognitionRuntime(
       return basePrompt;
     },
     systemPrompt: async (run) => {
+      // The interactive root permits some verified statements without opening
+      // originals. Noticing always needs complete originals and verbatim quotes.
+      if (run && reflectionFor(run)) {
+        return buildNoticingSystemPrompt(deps.getOperatorInstructions?.(), deps.getLocale?.());
+      }
       // Trusted rules stay ahead of the changing root reference context.
       // Operator instructions retain their own authority section; derived
       // root prose stays explicitly untrusted even in the system tail.

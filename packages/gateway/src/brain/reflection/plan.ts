@@ -3,12 +3,15 @@
 
 import { OMNESIS_CHAT_SOURCE_ID } from "../../sources/omnesis-chat/ids.js";
 import { recentRetrievalOutcomes } from "../../sources/omnesis-chat/retrieval-outcomes.js";
-import { isCognitionAuthoredDocument } from "../cognition-authored.js";
+import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isRoutingReference, routingTerms } from "../knowledge/cue-index.js";
 import { wordOverlap } from "../interest/lookup.js";
 import { knowledgeOwnerReadPredicate } from "../knowledge/storage-fence.js";
 import { brainSourceInclusionSql, isBrainExcludedSource } from "../source-exclusion.js";
+import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
+import { repeatedSubject } from "./changes.js";
 import { reflectionBudget } from "./budget.js";
+import type { RecentComparisons } from "./recent.js";
 import type { ResolvedBrainSettings } from "../config.js";
 import type Database from "better-sqlite3";
 
@@ -19,6 +22,7 @@ interface Sample {
   at: string;
   arrived: string | null;
   hash: string;
+  revision: string;
   title: string;
   kind: string | null;
   harness: string | null;
@@ -41,12 +45,12 @@ function documents(db: Db, now: number, cfg: ResolvedBrainSettings, missedAt?: n
   const sample = (selection: string) =>
     db.prepare<string[], Sample>(
       `WITH sample AS MATERIALIZED (${selection})
-     SELECT d.id,d.source_id AS source,d.source_created_at AS at,d.content_hash AS hash,
+     SELECT d.id,d.source_id AS source,d.source_created_at AS at,d.content_hash AS hash, ${knowledgeSourceRevisionSql()} AS revision,
        ${arrival} AS arrived,
        substr(d.title,1,240) AS title,json_extract(d.metadata,'$.documentType') AS kind,
        json_extract(d.metadata,'$.extra.harness') AS harness
      FROM sample s CROSS JOIN documents d ON d.rowid=s.rid
-     WHERE ${included.sql} AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)
+     WHERE ${included.sql} AND ${boundedOriginalHeaderSql} AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)
        AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions WHERE document_id=d.id AND deleted=1)`,
     );
   const read = sample(
@@ -90,7 +94,9 @@ function documents(db: Db, now: number, cfg: ResolvedBrainSettings, missedAt?: n
       if (subject.terms.size < 2 && (missedAt === undefined || !subject.references.length))
         return [];
       seen.add(row.hash);
-      return [{ id: row.id, source: row.source, ...subject, at, arrived, extra }];
+      return [
+        { id: row.id, source: row.source, revision: row.revision, ...subject, at, arrived, extra },
+      ];
     })
     .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
 }
@@ -111,7 +117,7 @@ function topic(terms: Set<string>): Topic {
 /** Current explicit votes only. Delivered, held, ignored and silently dropped
  * items are never approvals. Do not learn from an owner whose supporting
  * documents might be out of scope. No model judges its own work here. */
-function history(db: Db, now: number, cfg: ResolvedBrainSettings) {
+function history(db: Db, now: number, cfg: ResolvedBrainSettings, tasksEnabled: boolean) {
   const rows = db
     .prepare<
       [number, number],
@@ -124,7 +130,8 @@ function history(db: Db, now: number, cfg: ResolvedBrainSettings) {
     SELECT s.id,s.user_action AS action,a.workflow_id AS creator,
         (SELECT json_group_array(doc_id) FROM observation_citations WHERE observation_id=s.id) AS cited
     FROM sample s LEFT JOIN cognition_run_attribution a ON a.run_id=s.created_by_run
-    WHERE ${knowledgeOwnerReadPredicate(db, "s.id")}`,
+    WHERE ${knowledgeOwnerReadPredicate(db, "s.id")}
+    ${tasksEnabled ? "" : "AND NOT EXISTS (SELECT 1 FROM observation_related_loops WHERE observation_id=s.id)"}`,
     )
     .all(now - 4 * cfg.synthesisLookbackMs, now);
   const used = new Set<string>();
@@ -147,14 +154,19 @@ function feedback(db: Db, now: number, cfg: ResolvedBrainSettings, tasksEnabled:
   // Bound the indexed sample before hiding task reactions. A history made
   // entirely of disabled reactions must not turn this into a full scan.
   const rows = db
-    .prepare<[number, number], { polarity: number; subject: string }>(
-      `SELECT polarity, subject_text AS subject FROM (
-        SELECT kind,loop_id,polarity,subject_text FROM interest_signals INDEXED BY idx_interest_signals_live
+    .prepare<[number, number], { polarity: number; subject: string; at: number }>(
+      `SELECT polarity, subject_text AS subject,created_at AS at FROM (
+        SELECT kind,loop_id,observation_id,polarity,subject_text,created_at FROM interest_signals INDEXED BY idx_interest_signals_live
         WHERE superseded_at IS NULL AND created_at BETWEEN ? AND ? ORDER BY created_at DESC LIMIT 32
-      ) ${tasksEnabled ? "" : "WHERE kind IN ('statement','observation') AND loop_id IS NULL"}`,
+      ) s ${
+        tasksEnabled
+          ? ""
+          : `WHERE kind IN ('statement','observation') AND loop_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM observation_related_loops WHERE observation_id=s.observation_id)`
+      }`,
     )
     .all(now - 4 * cfg.synthesisLookbackMs, now);
-  return rows.map((r) => ({ ...topic(words(r.subject)), sign: r.polarity }));
+  return rows.map((r) => ({ ...topic(words(r.subject)), sign: r.polarity, at: r.at }));
 }
 
 interface Lead {
@@ -162,6 +174,7 @@ interface Lead {
   mode: "compare" | "change" | "revisit";
   score: number;
   subject: Topic;
+  repeated?: boolean;
 }
 
 /** Match only independently sampled documents. A mixed or successful
@@ -172,10 +185,11 @@ export function planReflection(
   now: number,
   cfg: ResolvedBrainSettings,
   tasksEnabled = false,
+  recent?: RecentComparisons,
 ) {
   return db.transaction(() => {
     const budget = reflectionBudget(db, now, cfg.budget);
-    const past = history(db, now, cfg);
+    const past = history(db, now, cfg, tasksEnabled);
     const compact =
       budget.low ||
       budget.repeatFailure ||
@@ -205,10 +219,28 @@ export function planReflection(
     };
     const missedAt = attempts.findLast((v) => v.missed)?.at;
     const leads: Lead[] = [];
+    const identities = new Map<string, string>();
+    const changed = repeatedSubject(db);
     const docs = documents(db, now, cfg, missedAt).flatMap((d) => {
-      const vote = votes.find((v) => matches(d, v))?.sign;
+      const interest = votes.find((v) => matches(d, v));
+      const vote = interest?.sign;
       if (vote === -1) return [];
       const retrieval = attempts.find((v) => matches(d, v));
+      if (recent)
+        identities.set(
+          d.id,
+          JSON.stringify([
+            d.id,
+            d.source,
+            d.at,
+            d.revision,
+            vote,
+            interest?.at,
+            retrieval?.at,
+            retrieval?.missed,
+            tasksEnabled,
+          ]),
+        );
       const revisit = retrieval?.missed === true && d.arrived > retrieval.at && d.arrived <= now;
       const boost = Number(revisit) + Number(vote === 1);
       if (revisit && !past.used.has(d.id))
@@ -224,36 +256,53 @@ export function planReflection(
         const cross = a.source !== b.source;
         if (!cross && a.at - b.at < cfg.synthesisLookbackMs / 4) continue;
         const shared = [...a.terms].filter((w) => b.terms.has(w));
-        if (shared.length < 2 || (shared.length === a.terms.size && shared.length === b.terms.size))
-          continue;
+        if (shared.length < 2) continue;
+        const repeated = shared.length === a.terms.size && shared.length === b.terms.size;
+        if (repeated && !changed(a.id, b.id)) continue;
         const specificity =
           shared.reduce((sum, w) => sum + Math.log(docs.length / frequency.get(w)!), 0) /
           Math.sqrt(a.terms.size * b.terms.size);
         leads.push({
           ids: [a.id, b.id],
-          mode: cross ? "compare" : "change",
+          mode: cross && !repeated ? "compare" : "change",
+          repeated,
           subject: a,
-          score: a.boost + Number(cross) + specificity,
+          score: a.boost + Number(cross && !repeated) + specificity,
         });
       }
     }
     // Diverse shortlist, with a separate unconstrained search left to the model.
     const selected: Lead[] = [];
+    const exposed: Pick<Lead, "ids" | "mode">[] = [];
     for (const lead of leads.sort((a, b) => b.score - a.score)) {
       if (
         selected.some(
-          (p) => p.ids.some((id) => lead.ids.includes(id)) || matches(p.subject, lead.subject),
+          (p) =>
+            (p.repeated && lead.repeated) ||
+            p.ids.some((id) => lead.ids.includes(id)) ||
+            matches(p.subject, lead.subject),
+        )
+      )
+        continue;
+      const pair = { ids: lead.ids, mode: lead.mode };
+      if (
+        recent &&
+        !recent.offer(
+          pair,
+          lead.ids.map((id) => identities.get(id)!),
+          now,
         )
       )
         continue;
       selected.push(lead);
+      exposed.push(pair);
       if (selected.length >= (compact ? 1 : 3)) break;
     }
     return {
       compact,
       repeatedErrors: budget.repeatedErrors || budget.repeatFailure,
       disputed: past.disputed > 0,
-      leads: selected.map(({ ids, mode }) => ({ ids, mode })),
+      leads: exposed,
     };
   })();
 }

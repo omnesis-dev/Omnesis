@@ -1141,6 +1141,7 @@ export class AgentService {
     this.useBrainKnowledgeMode = deps.useBrainKnowledgeMode ?? "check_stale_claims";
     this.knowledgeReads = this.useBrainKnowledgeMode !== "off";
     this.turnReads = {
+      contextErasureGeneration: deps.contextErasureGeneration,
       profileSection: deps.profileSection,
       namedPagesNote: this.knowledgeReads ? deps.namedPagesNote : undefined,
     };
@@ -3430,8 +3431,11 @@ export class AgentService {
         ...(opts.backend ? { backend: opts.backend } : {}),
         submissionIds: opts.submissionIds,
         modelNote: opts.modelNote,
-        prepareContext: prepareTurnContext(this.turnReads, entry.session.caller, text, () =>
-          this.labEnabled("brain"),
+        prepareContext: prepareTurnContext(
+          this.turnReads,
+          entry.session.caller,
+          text,
+          this.labEnabled,
         ),
       });
     } catch (err) {
@@ -3850,7 +3854,7 @@ export class AgentService {
         signal: input.signal,
         // Focus on the owner's question, never on the private research packet.
         prepareContext: prepareTurnContext(
-          { profileSection: this.turnReads.profileSection },
+          { ...this.turnReads, namedPagesNote: undefined },
           finalizer.caller,
           input.query,
         ),
@@ -4134,7 +4138,7 @@ export class AgentService {
       // The transport opens before there is a transcript. Only standing
       // facts belong in that snapshot. Spoken turns use their own query.
       const prepare = prepareTurnContext(
-        { profileSection: this.turnReads.profileSection },
+        { ...this.turnReads, namedPagesNote: undefined },
         entry.session.caller,
         "",
       );

@@ -34,6 +34,10 @@ import { z } from "zod";
 import { TEMPORAL_KINDS } from "@omnesis/core";
 import { summaryExcerpt } from "@omnesis/agent";
 import { raceAbort } from "../decision-call.js";
+import {
+  observationReadRequired,
+  observationReadRevisions,
+} from "../knowledge/source-read-receipts.js";
 import { readKnowledgeSourceRevision } from "../knowledge/source-revision.js";
 import { annotationEntailmentFailures } from "../../inference/annotation-entailment.js";
 import {
@@ -2136,10 +2140,11 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
   const observationListSchema = z.object({}).strict();
   const observationList: ToolHandle = {
     name: "observation_list",
-    description:
-      "List the observations still waiting for a morning brief, plus those shipped in the " +
-      "last three days. Read this before noting an observation so you never note the same " +
-      "thing twice; supersede an outdated one instead.",
+    description: deps.noticing
+      ? "Read waiting and recently shipped observations first. Skip subjects already covered."
+      : "List the observations still waiting for a morning brief, plus those shipped in the " +
+        "last three days. Read this before noting an observation so you never note the same " +
+        "thing twice; supersede an outdated one instead.",
     schema: observationListSchema,
 
     summarize: () => "",
@@ -2184,6 +2189,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         .describe("A VERBATIM quote from docId that establishes the observation."),
     })
     .strict();
+  const observationClaims = z.array(observationClaimSchema).max(8);
   const observationNoteSchema = z
     .object({
       summary: z
@@ -2197,9 +2203,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         .default("")
         .describe("Why it might matter to the user, in one sentence. Empty when obvious."),
       citations: idList.min(1).describe("Original source documents the observation rests on."),
-      claims: z
-        .array(observationClaimSchema)
-        .max(8)
+      claims: observationClaims
         .default([])
         .describe("Verbatim quotes that establish the observation, checked before it ships."),
       relatedLoopIds: idList.optional().describe("Loops this observation concerns."),
@@ -2218,16 +2222,21 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
   let reflectionWriting = false;
   const observationNote: ToolHandle = {
     name: "observation_note",
-    description:
-      "Note something the user may want to hear in tomorrow's morning brief. Nothing you " +
-      "note reaches the user directly: the morning run rechecks every observation, ranks " +
-      "them, and decides what to say. Note only what the user probably does not already " +
-      "know and would act on. Read observation_list first and supersede rather than " +
-      "duplicate. Cite original sources; quote what establishes the observation.",
-    schema: observationNoteSchema,
+    description: deps.noticing
+      ? "Note one new observation for the morning brief to recheck. Read observation_list and each complete original first. Include a verbatim quote from every citation."
+      : "Note something the user may want to hear in tomorrow's morning brief. Nothing you " +
+        "note reaches the user directly: the morning run rechecks every observation, ranks " +
+        "them, and decides what to say. Note only what the user probably does not already " +
+        "know and would act on. Read observation_list first and supersede rather than " +
+        "duplicate. Cite original sources; quote what establishes the observation.",
+    schema: deps.noticing
+      ? observationNoteSchema.omit({ supersedes: true }).extend({
+          claims: observationClaims.min(1),
+        })
+      : observationNoteSchema,
     mutates: true,
     summarize: (args) => (args as { summary?: string })?.summary,
-    async invoke(rawArgs): Promise<ToolResult> {
+    async invoke(rawArgs, context): Promise<ToolResult> {
       const parsed = observationNoteSchema.safeParse(rawArgs);
       if (!parsed.success) return invalidArgs(parsed.error);
       const a = parsed.data;
@@ -2243,7 +2252,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
         };
       if (
         deps.noticing &&
-        (a.supersedes?.length ||
+        (a.supersedes !== undefined ||
           a.citations.some((id) => !a.claims.some((claim) => claim.docId === id)))
       ) {
         return {
@@ -2252,6 +2261,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           message: "Noticing requires one quote per citation and cannot replace observations.",
         };
       }
+      const reads = deps.noticing ? observationReadRevisions(context) : undefined;
+      if (deps.noticing && !reads) return observationReadRequired();
       const observationSources: Array<{ id: string; sourceId: string; revision: string }> = [];
       const citations: string[] = [];
       for (const docId of new Set(a.citations)) {
@@ -2263,9 +2274,12 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
               "SELECT source_id, json_extract(metadata,'$.extra.harness') AS harness FROM documents WHERE id=?",
             )
             .get(docId);
-          const revision = readKnowledgeSourceRevision(db, docId);
+          // Fence the complete read through the writer, even if a correction
+          // between the guard and this tool left the quoted sentence intact.
+          const revision = reads?.get(docId);
+          if (!revision || revision !== readKnowledgeSourceRevision(db, docId))
+            return observationReadRequired();
           if (
-            !revision ||
             !source ||
             source.harness ||
             deps.sourceFence?.excludesSource(source.source_id) ||
@@ -2288,7 +2302,8 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
             code: "invalid_args",
             message: `claim quotes ${claim.docId}, which is not among citations`,
           };
-        const doc = fetchEvidenceDoc(db, claim.docId)!;
+        const doc = fetchEvidenceDoc(db, claim.docId);
+        if (!doc) return notFound("document", claim.docId);
         if (!quoteInEvidence(doc, claim.quote))
           return {
             kind: "error",
@@ -2317,6 +2332,7 @@ export function buildCognitionOwnTools(deps: CognitionToolDeps): ToolHandle[] {
           })
         : { scores: null, wouldPushAt: null };
       if (deps.noticing) {
+        if (!observationReadRevisions(context)) return observationReadRequired();
         if (deps.sourceFence?.excludedDocuments(citations).size)
           return {
             kind: "error",

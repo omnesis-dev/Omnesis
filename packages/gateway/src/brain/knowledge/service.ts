@@ -7,6 +7,7 @@ import { labFeatureEnabled } from "../../lab/store.js";
 import { prepareDecisionPayloadErasureReader } from "../decision-payload.js";
 import { excludedDocumentIds } from "../source-exclusion.js";
 import { taskDocumentHidden } from "../../lab/document-policy.js";
+import { sourceRequiresEvidenceProjection } from "../../sources/evidence-authority.js";
 import {
   annotationEntailmentFailures,
   annotationAssessmentFailure,
@@ -176,7 +177,9 @@ export class KnowledgeService {
 
   reference(value: string): KnowledgeReferenceView {
     this.assertReferenceVisible(parseClaimReference(value));
-    const { verifierEvidence: _framing, ...view } = this.verificationReference(value);
+    const { verifierEvidence: _framing, ...view } = new KnowledgeReferenceReader(
+      this.deps.db,
+    ).reference(value);
     return view;
   }
 
@@ -200,10 +203,6 @@ export class KnowledgeService {
           : this.taskNodeHidden(ref.id)))
     )
       throw new KnowledgeStorageError("reference_invalid", "Knowledge reference unavailable");
-  }
-
-  private verificationReference(value: string): VerificationReferenceView {
-    return new KnowledgeReferenceReader(this.deps.db).reference(value);
   }
 
   async evidence(
@@ -365,6 +364,19 @@ export class KnowledgeService {
         ),
       ) ?? new Set<string>();
     const currentRevision = (ref: string) => this.currentRevision(parseClaimReference(ref));
+    const reader = new KnowledgeReferenceReader(this.deps.db);
+    // Only an already proved whole-source claim can avoid framing the same
+    // body again. Resolve access, generation and source policy together for
+    // this claim. No decision or source text survives into the next read.
+    const retainedOriginals = this.deps.db.transaction(
+      (refs: ClaimReference[], versions: KnowledgeDependencyVersions) => {
+        for (const ref of refs) {
+          versions.check(ref.raw, readKnowledgeReferenceRevision(this.deps.db, ref));
+          if (sourceRequiresEvidenceProjection(this.deps.db, ref.id)) return false;
+        }
+        return true;
+      },
+    );
     for (const [index, claim] of parsed.claims.entries()) {
       // A page's retained claims are re-proved without a model call, so nothing
       // else in this loop is sure to give the event loop a turn.
@@ -373,19 +385,47 @@ export class KnowledgeService {
       if (index > 0) await yieldToEventLoop();
       const previous = previousClaims.get(claim.id);
       const state = effectiveStates.get(claim.id)!;
+      const fingerprint = knowledgeClaimFingerprint(
+        claim,
+        input.inputVersions,
+        state,
+        contexts.get(claim.id),
+      );
+      const unchanged =
+        previous?.verification === "verified" &&
+        previous.fingerprint === fingerprint &&
+        (annotationContext !== undefined
+          ? previous.verifier === ANNOTATION_CONTEXT_VERIFIER
+          : !contexts.has(claim.id) || previous.verifier === CONTEXTUAL_VERIFIER);
       const support: VerificationReferenceView[] = [];
       let unreadableSupport = false;
+      let retained: boolean;
       const versions = new KnowledgeDependencyVersions(input.inputVersions);
       try {
-        versions.run(
+        retained = versions.run(
           () => {
+            if (
+              unchanged &&
+              input.kind === "wiki" &&
+              (state.supportLogic ?? "all") === "all" &&
+              claim.refs.length > 0 &&
+              claim.refs.every(
+                (ref) =>
+                  ref.kind === "source" &&
+                  !ref.selector &&
+                  (state.relations?.[ref.raw] ?? "supports") === "supports",
+              ) &&
+              retainedOriginals(claim.refs, versions)
+            )
+              return true;
             for (const ref of claim.refs) {
-              const view = this.verificationReference(ref.raw);
+              const view = reader.reference(ref.raw);
               versions.check(ref.raw, view.revision);
               if ((state.relations?.[ref.raw] ?? "supports") !== "supports") continue;
               support.push(view);
               if (ref.kind === "source" && excludedDocuments.has(ref.id)) unreadableSupport = true;
             }
+            return false;
           },
           allRefs,
           currentRevision,
@@ -402,19 +442,9 @@ export class KnowledgeService {
       const sufficientSupport =
         verifiedSupport.length > 0 &&
         (state.supportLogic === "any" || verifiedSupport.length === support.length);
-      const fingerprint = knowledgeClaimFingerprint(
-        claim,
-        input.inputVersions,
-        state,
-        contexts.get(claim.id),
-      );
       if (
-        previous?.verification === "verified" &&
-        previous.fingerprint === fingerprint &&
-        (annotationContext !== undefined
-          ? previous.verifier === ANNOTATION_CONTEXT_VERIFIER
-          : !contexts.has(claim.id) || previous.verifier === CONTEXTUAL_VERIFIER) &&
-        sufficientSupport &&
+        unchanged &&
+        (retained || sufficientSupport) &&
         (state.supportLogic !== "any" ||
           (previous.witnessRefs.length > 0 &&
             previous.witnessRefs.every((ref) => verifiedSupport.some((view) => view.ref === ref))))
@@ -544,7 +574,7 @@ export class KnowledgeService {
               versions.run(
                 () => {
                   for (const view of support) {
-                    const current = this.verificationReference(view.ref);
+                    const current = reader.reference(view.ref);
                     versions.check(view.ref, current.revision);
                     if (current.stale || !current.verified)
                       throw new KnowledgeStorageError(

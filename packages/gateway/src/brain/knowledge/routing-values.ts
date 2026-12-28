@@ -117,3 +117,16 @@ export function compareRoutedValues(body: string): Comparison | undefined {
     return matched === proposed.fields.size ? "same" : undefined;
   };
 }
+
+/** Compare literal values on two independently sampled accounts of the
+ * same subject. A new date alone often just dates another copy. Ignore it
+ * here. Ambiguous amounts or times cannot establish a changed field. */
+export function comparisonFields(text: string) {
+  const { fields } = values(normalize(text));
+  fields.delete("date");
+  fields.delete("weekday");
+  return fields;
+}
+
+export const routingTransition =
+  /(?<!\p{L})(?:approved|confirmed|accepted|declined|rejected|completed|cancelled|canceled|postponed|rescheduled|moved|corrected|replaced|reversed|submitted|resolved|closed|paid|refunded|shipped|delivered|agreed|signed|renewed|returned|updated|revised|published|(?:annul|confirm|termin|report|valid|approuv|refus)ée?s?|(?:aprobad|confirmad|cancelad|rechazad)[oa]s?|(?:confermat|annullat|approvat)[oaie]|bestätigt|genehmigt|abgesagt|storniert|verschoben)(?!\p{L})|キャンセル|確認済|確定|取消|确认|確認|批准|已完成/iu;

@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { isCognitionAuthoredDocument } from "../cognition-authored.js";
+import { boundedOriginalHeaderSql, isCognitionAuthoredDocument } from "../cognition-authored.js";
+import { focusClaimGroups, MAX_KNOWLEDGE_FOCUS_CHARS } from "./document-context-focus.js";
+import { rankPageCues } from "./page-directory.js";
 import { knowledgeNodeFences } from "./storage-fence.js";
 import type { DocRef } from "@omnesis/core";
 import type Database from "better-sqlite3";
@@ -19,14 +21,19 @@ const EDGE_WINDOW = 4;
 // A six-source claim has five peers after the seed. A popular thread
 // cannot take this last slot, reserved for completing a group.
 export const MAX_RELATED = 5;
-export interface LinkedOriginal {
-  from: string;
-  edge: (typeof edges)[number] | "co-support";
+export const MAX_CLAIM_LEADS = 6;
+export interface RecallFocus {
+  question: string;
+  at: number;
+}
+export type LinkedOriginal = (
+  { from: string; edge: (typeof edges)[number] | "co-support" } | { edge: "claim"; from?: never }
+) & {
   ref: DocRef;
   /** Complete all-of groups. Each member is this seed or one of its returned links. */
   joint?: string[][];
-}
-export type RelatedOriginals = (ids: string[]) => Promise<LinkedOriginal[]>;
+};
+export type RelatedOriginals = (ids: string[], focus?: RecallFocus) => Promise<LinkedOriginal[]>;
 
 /** A constant number of indexed seeks per id. Catch removals even while
  * their document rows await cleanup, and include the source identity so
@@ -47,6 +54,7 @@ function originalLookup(db: Database.Database) {
        d.source_created_at created,d.content_hash hash,COALESCE(r.generation,0) generation
       FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
      WHERE d.id=? AND COALESCE(r.deleted,0)=0
+       AND ${boundedOriginalHeaderSql}
        AND NOT EXISTS(SELECT 1 FROM removed_sources WHERE id=d.source_id)`,
   );
   return (id: string) => {
@@ -56,17 +64,25 @@ function originalLookup(db: Database.Database) {
   };
 }
 
-export function originalSnapshot(db: Database.Database, ids: readonly string[]): string | null {
+/** Deduplicate only within this synchronous snapshot. Delivery must perform
+ * a fresh lookup after every asynchronous search or document read. */
+export function liveOriginals(db: Database.Database, ids: readonly string[]) {
   const read = originalLookup(db);
-  return db.transaction(() => {
-    const rows = ids.map(read);
-    return rows.every(Boolean) ? JSON.stringify(rows) : null;
-  })();
+  const collect = () => {
+    const rows = new Map<string, NonNullable<ReturnType<typeof read>>>();
+    for (const id of new Set(ids)) {
+      const row = read(id);
+      if (row) rows.set(id, row);
+    }
+    return rows;
+  };
+  return db.inTransaction ? collect() : db.transaction(collect)();
 }
 
-export function liveOriginalIds(db: Database.Database, ids: string[]) {
-  const read = originalLookup(db);
-  return new Set(ids.filter((id) => read(id)));
+export function originalSnapshot(db: Database.Database, ids: readonly string[]): string | null {
+  const live = liveOriginals(db, ids);
+  const rows = ids.map((id) => live.get(id));
+  return rows.every(Boolean) ? JSON.stringify(rows) : null;
 }
 
 /** An original can be named together with another original by a wiki
@@ -86,13 +102,13 @@ function sharedEvidence(db: Database.Database, read: ReturnType<typeof originalL
   const support = db.prepare<[string, string], { id: string; kind: string; relation: string }>(
     "SELECT target_id id,target_kind kind,relation FROM knowledge_dependencies WHERE node_id=? AND claim_id=? LIMIT 7",
   );
-  return (from: string) => {
-    const groups = anchors.all(from, EDGE_WINDOW).flatMap(({ node_id, claim_id }) => {
+  function current(candidates: { node_id: string; claim_id: string }[], min: number) {
+    const groups = candidates.flatMap(({ node_id, claim_id }) => {
       const claim = eligible.get(node_id, claim_id);
       if (!claim) return [];
       const rows = support.all(node_id, claim_id);
       if (
-        rows.length < 2 ||
+        rows.length < min ||
         rows.length > 6 ||
         rows.some((r) => r.kind !== "source" || r.relation !== "supports" || !read(r.id))
       )
@@ -108,6 +124,32 @@ function sharedEvidence(db: Database.Database, read: ReturnType<typeof originalL
     });
     const fences = knowledgeNodeFences(db, groups);
     return groups.filter((_, i) => !fences[i]!.hidden && !fences[i]!.stale);
+  }
+  return {
+    together: (from: string) => current(anchors.all(from, EDGE_WINDOW), 2),
+    // A question can name a fact using the page's vocabulary even if
+    // none of the first search hits was cited by that fact. Recover the
+    // underlying records only, with the same proof and visibility fences.
+    focused({ question, at }: RecallFocus) {
+      const query = question.slice(0, MAX_KNOWLEDGE_FOCUS_CHARS);
+      const candidates = rankPageCues(db, query);
+      if (!candidates.length) return [];
+      const nodes = db
+        .prepare<[string], { id: string }>(
+          `
+        SELECT n.id FROM json_each(?) wanted CROSS JOIN knowledge_nodes n ON n.id=wanted.value
+        WHERE n.kind='wiki' AND n.validity='current' AND json_extract(n.fields_json,'$.withdrawn') IS NOT 1
+          AND NOT EXISTS(SELECT 1 FROM knowledge_cue_pending p WHERE p.node_id=n.id)
+        ORDER BY wanted.key LIMIT 2`,
+        )
+        .all(JSON.stringify(candidates));
+      const selected = nodes.flatMap(({ id: node_id }) =>
+        focusClaimGroups(db, node_id, query, at, 12, false, 2)
+          .ids.slice(0, 4)
+          .map((claim_id) => ({ node_id, claim_id })),
+      );
+      return current(selected, 1).flatMap((g) => g.ids);
+    },
   };
 }
 
@@ -117,12 +159,16 @@ function sharedEvidence(db: Database.Database, read: ReturnType<typeof originalL
  * a very popular thread needs only two small reverse seeks per edge kind.
  * Within those windows prefer the most recent source date. These pointers
  * still require an authorized document fetch to deliver or cite anything. */
-export function relatedOriginals(db: Database.Database, ids: string[]): LinkedOriginal[] {
+export function relatedOriginals(
+  db: Database.Database,
+  ids: string[],
+  focus?: RecallFocus,
+): LinkedOriginal[] {
   // Read the grouping, every source version and the returned metadata in
   // the same snapshot. The caller separately rechecks the delivered reads.
-  return db.transaction(() => readRelated(db, ids))();
+  return db.transaction(() => readRelated(db, ids, focus))();
 }
-function readRelated(db: Database.Database, ids: string[]) {
+function readRelated(db: Database.Database, ids: string[], focus?: RecallFocus) {
   const lookup = originalLookup(db);
   const cache = new Map<string, ReturnType<typeof lookup>>();
   function source(id: string) {
@@ -135,7 +181,7 @@ function readRelated(db: Database.Database, ids: string[]) {
   const outbound = db.prepare<[string, string, number], { id: string | null }>(
     "SELECT target_doc_id id FROM document_links WHERE source_doc_id=? AND link_type=? ORDER BY document_links.id DESC LIMIT ?",
   );
-  const together = sharedEvidence(db, source);
+  const evidence = sharedEvidence(db, source);
   const links: LinkedOriginal[] = [];
   function ref(id: string): DocRef | undefined {
     const doc = source(id);
@@ -153,7 +199,10 @@ function readRelated(db: Database.Database, ids: string[]) {
   for (const from of new Set(ids.slice(0, MAX_ORIGINAL_SEEDS))) {
     if (!source(from)) continue;
     const selected = new Map<string, LinkedOriginal>();
-    function link(id: string | null, edge: LinkedOriginal["edge"]): LinkedOriginal | undefined {
+    function link(
+      id: string | null,
+      edge: Exclude<LinkedOriginal["edge"], "claim">,
+    ): LinkedOriginal | undefined {
       if (!id || id === from || selected.has(id)) return;
       const target = ref(id);
       return target && { from, edge, ref: target };
@@ -181,7 +230,7 @@ function readRelated(db: Database.Database, ids: string[]) {
     // Never label the visible half of a joint claim a complete group.
     // Alternative witnesses do not compete with a joint claim for space.
     const alternatives: LinkedOriginal[] = [];
-    for (const group of together(from)) {
+    for (const group of evidence.together(from)) {
       const peers = group.ids.flatMap((id) => link(id, "co-support") ?? []);
       if (!group.joint) {
         alternatives.push(...peers);
@@ -200,6 +249,13 @@ function readRelated(db: Database.Database, ids: string[]) {
       EDGE_WINDOW,
     );
     links.push(...selected.values());
+  }
+  if (focus) {
+    const leads = [...new Set(evidence.focused(focus))].slice(0, MAX_CLAIM_LEADS);
+    for (const id of leads) {
+      const original = ref(id);
+      if (original) links.push({ edge: "claim", ref: original });
+    }
   }
   return links;
 }

@@ -55,6 +55,23 @@ export function createKnowledgeCueIndex(db: Db): void {
 export const unresolvedAnswerRoute = `(disposition IS NULL OR disposition='defer' OR basis='source_cited')
   AND reason IN ('linked_evidence','open_question','subject_update')`;
 
+/** Seek one source ID at a time, skipping all older generations of that
+ * source in the index. The caller probes only its current generation.
+ * An answer can fall back to evidence reads on overflow. Maintenance must
+ * still account for every source that might need a review. */
+export function routedSourcesSql(scope: "answer" | "maintenance"): string {
+  const answer = scope === "answer";
+  const seek = answer
+    ? `SELECT source_id FROM knowledge_routing_hints WHERE node_id=page AND claim_id=@claim AND ${unresolvedAnswerRoute}`
+    : "SELECT source_id FROM knowledge_discovery_targets WHERE node_id=page";
+  return `WITH RECURSIVE sources(page,id) AS (
+    SELECT page,(${seek} ORDER BY source_id LIMIT 1) FROM (SELECT ${answer ? "@node" : "?"} AS page)
+    UNION ALL
+    SELECT page,(${seek} AND source_id>sources.id ORDER BY source_id LIMIT 1)
+    FROM sources WHERE id IS NOT NULL ${answer ? "LIMIT @limit" : ""}
+  )`;
+}
+
 export function migrateKnowledgeAnswerRoutes(db: Db): void {
   // A trial store may still have the single-route table. Its replacement
   // above installs this index when the claim-pair migration runs.
@@ -66,8 +83,17 @@ export function migrateKnowledgeAnswerRoutes(db: Db): void {
       .get()
   )
     return;
+  const columns = "node_id,claim_id,source_id,source_revision";
+  if (
+    db
+      .prepare(
+        "SELECT 1 FROM sqlite_schema WHERE name='knowledge_answer_routes' AND type='index' AND (instr(sql,?)=0 OR instr(sql,'source_cited')=0)",
+      )
+      .get(columns)
+  )
+    db.exec("DROP INDEX knowledge_answer_routes");
   db.exec(`CREATE INDEX IF NOT EXISTS knowledge_answer_routes
-    ON knowledge_routing_hints(node_id,claim_id,coalesce(result_revision,node_revision))
+    ON knowledge_routing_hints(${columns})
     WHERE ${unresolvedAnswerRoute}`);
 }
 

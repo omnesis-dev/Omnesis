@@ -6,21 +6,21 @@ import { z } from "zod";
 import {
   evidencePairs,
   COMPARE_EVIDENCE,
-} from "../../packages/gateway/src/brain/knowledge/evidence-pairs.js";
+} from "@omnesis/gateway/src/brain/knowledge/evidence-pairs.js";
 import {
   prepareKnowledgeCues,
   publishKnowledgeCues,
-} from "../../packages/gateway/src/brain/knowledge/cue-index.js";
+} from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
 import {
   saveKnowledgeNode,
   getKnowledgeClaims,
-} from "../../packages/gateway/src/brain/knowledge/storage.js";
-import { matchWorldChanges } from "../../packages/gateway/src/brain/knowledge/world-routing.js";
+} from "@omnesis/gateway/src/brain/knowledge/storage.js";
+import { matchWorldChanges } from "@omnesis/gateway/src/brain/knowledge/world-routing.js";
 import {
   WIKI_AUTHORING_GUIDANCE,
   WIKI_SYNTHESIS,
   WIKI_COVERAGE,
-} from "../../packages/gateway/src/brain/knowledge/wiki-authoring.js";
+} from "@omnesis/gateway/src/brain/knowledge/wiki-authoring.js";
 import { database } from "./replay.mjs";
 import { streamDocuments, streamQuestions, type StreamDocument } from "./stream/index.js";
 

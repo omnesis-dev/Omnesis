@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import Database from "better-sqlite3";
 import { afterEach, expect, it, vi } from "vitest";
+import { AgentSession, type ChatBackend, type ToolCaller, type TurnInput } from "@omnesis/agent";
+import {
+  createDecisionPayloadTables,
+  prepareDecisionPayloadErasureReader,
+} from "../brain/decision-payload.js";
 import { AgentService } from "./service.js";
-import type { ChatBackend, ToolCaller, TurnInput } from "@omnesis/agent";
-import type { TurnContextReads } from "./turn-context.js";
+import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
 
 const owner = { kind: "operator" } as const;
 const client = "token:fixture";
@@ -15,7 +20,12 @@ afterEach(async () => {
   for (const service of services.splice(0)) await service.dispose();
 });
 
-function fixture(reads: TurnContextReads, knowledge = true, brain = () => false) {
+function fixture(
+  reads: TurnContextReads,
+  knowledge = true,
+  brain = () => false,
+  tasks = () => false,
+) {
   const inputs: TurnInput[] = [];
   const events: unknown[] = [];
   let finished = Promise.withResolvers<void>();
@@ -34,7 +44,7 @@ function fixture(reads: TurnContextReads, knowledge = true, brain = () => false)
     ...reads,
     backendFactory: () => backend,
     systemPrompt: "fixed",
-    labEnabled: (id) => id === "brain" && brain(),
+    labEnabled: (id) => (id === "tasks" ? tasks() : id === "brain" && brain()),
     useBrainKnowledgeMode: knowledge ? "check_stale_claims" : "off",
     ports: {
       search: { search: async (q) => ({ query: q.query, durationMs: 1, results: [] }) },
@@ -214,4 +224,152 @@ it("withdraws an optional page suggestion when Brain goes off while the standing
   });
   await send(id, "by name");
   expect(inputs[1]?.userMessage).toBe("by name\n\nexplicit name");
+});
+
+it.each(["profile", "pages"] as const)(
+  "drops both optional sections when a source is removed while %s is still loading",
+  async (waiting) => {
+    const db = new Database(":memory:");
+    try {
+      db.exec(`CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT);
+        CREATE TABLE removed_sources(id TEXT PRIMARY KEY);
+        INSERT INTO documents VALUES('original','archive');`);
+      createDecisionPayloadTables(db);
+      const gate = Promise.withResolvers<void>();
+      const { open, send, inputs } = fixture(
+        {
+          contextErasureGeneration: prepareDecisionPayloadErasureReader(db),
+          profileSection: async () => {
+            if (waiting === "profile") await gate.promise;
+            return "withdrawn profile";
+          },
+          namedPagesNote: async () => {
+            if (waiting === "pages") await gate.promise;
+            return "withdrawn title";
+          },
+        },
+        true,
+        () => true,
+      );
+      const id = await open(owner);
+      const pending = send(id, "opening date");
+      expect(inputs).toHaveLength(0);
+      db.exec("INSERT INTO removed_sources VALUES('archive')");
+      // Restoring access does not make the earlier snapshot current again.
+      if (waiting === "profile") db.exec("DELETE FROM removed_sources WHERE id='archive'");
+      gate.resolve();
+      await pending;
+      expect(inputs[0]).toMatchObject({ systemPrompt: "fixed", userMessage: "opening date" });
+      expect(inputs[0]?.modelNote).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  },
+);
+
+it("checks the privacy generation when the model consumes context after a separate pending note", async () => {
+  let generation = 1;
+  const ready = Promise.withResolvers<void>();
+  const note = Promise.withResolvers<string>();
+  const { backend, inputs } = fixture({});
+  const session = new AgentSession({
+    sessionId: "screen",
+    backend,
+    tools: [],
+    systemPrompt: "fixed",
+  });
+  const prepare = prepareTurnContext(
+    {
+      contextErasureGeneration: () => generation,
+      profileSection: async () => "withdrawn profile",
+      namedPagesNote: () => "withdrawn title",
+    },
+    owner,
+    "question",
+  )!;
+  const turn = session.send("question", {
+    modelNote: note.promise,
+    prepareContext: async (signal) => {
+      const context = await prepare(signal);
+      ready.resolve();
+      return context;
+    },
+  });
+  await ready.promise;
+  generation++;
+  note.resolve("separate note");
+  await turn.completion;
+  expect(inputs[0]).toMatchObject({
+    systemPrompt: "fixed",
+    userMessage: "question\n\nseparate note",
+    modelNote: "separate note",
+  });
+});
+
+it("opens voice without the standing profile if the underlying evidence is erased during setup", async () => {
+  let generation = 1;
+  const started = Promise.withResolvers<void>();
+  const profile = Promise.withResolvers<string>();
+  const { service } = fixture({
+    contextErasureGeneration: () => generation,
+    profileSection: () => {
+      started.resolve();
+      return profile.promise;
+    },
+  });
+  const opening = service.openRealtimeSession(client, {});
+  await started.promise;
+  generation++;
+  profile.resolve("withdrawn profile");
+  const lease = await opening;
+  try {
+    expect(lease.context.systemPrompt).toBe("fixed");
+  } finally {
+    await lease.close();
+  }
+});
+
+it("completes the turn without optional context when its privacy state can no longer be read", async () => {
+  let readable = true;
+  const { open, send, inputs } = fixture({
+    contextErasureGeneration: () => {
+      if (!readable) throw Error("private reason");
+      return 1;
+    },
+    profileSection: async () => "private profile",
+    namedPagesNote: () => {
+      readable = false;
+      return "private title";
+    },
+  });
+  const id = await open(owner);
+  await send(id, "first");
+  await send(id, "second");
+  expect(inputs.map(({ systemPrompt, userMessage }) => [systemPrompt, userMessage])).toEqual([
+    ["fixed", "first"],
+    ["fixed", "second"],
+  ]);
+});
+
+it("discards a page note prepared under different task visibility while retaining the independent profile", async () => {
+  let tasks = true;
+  const gate = Promise.withResolvers<string>();
+  const { open, send, inputs } = fixture(
+    {
+      namedPagesNote: () => "old task context",
+      profileSection: () => gate.promise,
+    },
+    true,
+    () => true,
+    () => tasks,
+  );
+  const pending = send(await open(owner), "question");
+  tasks = false;
+  gate.resolve("standing profile");
+  await pending;
+  expect(inputs[0]).toMatchObject({
+    systemPrompt: "fixed\n\nstanding profile",
+    userMessage: "question",
+  });
+  expect(inputs[0]?.modelNote).toBeUndefined();
 });

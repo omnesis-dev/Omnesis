@@ -399,11 +399,11 @@ it("ignores unavailable leads and rechecks them on return, without resurrecting 
   expect(fast()).toHaveLength(1);
 });
 
-it("bounds obsolete generations and fails closed only for the overflowing claim", () => {
+it("seeks current challenges past repeated generations without losing a live or restored lead", () => {
   save(detail);
   challenge();
   db.exec("UPDATE documents SET content_hash='replacement' WHERE id='incoming'");
-  for (let n = 0; n < 16; n++) {
+  for (let n = 0; n < 256; n++) {
     db.prepare("INSERT INTO knowledge_discovery_targets VALUES('incoming',?,'detail',1)").run(
       String(n),
     );
@@ -412,16 +412,97 @@ it("bounds obsolete generations and fails closed only for the overflowing claim"
     ).run(String(n));
   }
   const { statements, stop } = recordStatements(db);
-  expect(fast()).toEqual([]);
+  expect(fast()).toEqual(["wiki:detail#claim:shape"]);
   stop();
   const plans = [...statements]
     .filter(([sql]) => sql.includes("FROM knowledge_routing_hints"))
     .flatMap(([sql, params]) => queryPlan(db, sql, params));
-  expect(plans).toEqual([
-    expect.stringMatching(/SEARCH .*knowledge_answer_routes.*node_id=.*claim_id=/),
-  ]);
+  expect(plans).toContainEqual(
+    expect.stringMatching(/SEARCH .*knowledge_answer_routes.*node_id=.*claim_id=.*source_id>/),
+  );
+  expect(plans).toContainEqual(
+    expect.stringMatching(/SEARCH .*source_id=.*source_revision=.*LEFT-JOIN/),
+  );
+  expect(plans.some((step) => /TEMP B-TREE/.test(step))).toBe(false);
+  db.exec("UPDATE documents SET content_hash='fresh' WHERE id='incoming'");
+  expect(fast()).toEqual([]);
+  db.exec("UPDATE documents SET content_hash='replacement' WHERE id='incoming'");
+  expect(fast()).toHaveLength(1);
+  db.exec("INSERT INTO documents(id,content,content_hash) VALUES('later','Another note','v1')");
+  recordKnowledgeDiscoveryTargets(
+    db,
+    {
+      sourceId: "later",
+      sourceRevision: "v1",
+      nodeIds: ["detail"],
+      routes: [
+        { nodeId: "detail", claimId: "shape", kind: "wiki", revision: 1, reason: "subject_update" },
+      ],
+    },
+    20,
+  );
+  expect(fast()).toEqual([]);
+  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve' WHERE source_id='later'");
+  expect(fast()).toHaveLength(1);
+});
+
+it("never grants proof on a distinct-source overflow, even if the only live lead sorts last", () => {
+  save(detail);
+  challenge();
+  for (let n = 0; n < 70; n++) {
+    const id = "archived-" + n;
+    db.prepare("INSERT INTO documents(id,content,content_hash) VALUES(?,'A record','other')").run(
+      id,
+    );
+    db.prepare("INSERT INTO knowledge_discovery_targets VALUES(?,'old','detail',1)").run(id);
+    db.prepare(
+      "INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason) VALUES(?,'old','detail',1,'shape','subject_update')",
+    ).run(id);
+  }
+  expect(fast()).toEqual([]);
   expect(captureKnowledgeRootContext(db).support).toHaveLength(1);
-  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve' WHERE source_revision='0'");
+  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve' WHERE source_id='incoming'");
+  expect(fast()).toEqual([]);
+  db.exec(
+    "UPDATE knowledge_routing_hints SET disposition='preserve' WHERE source_id LIKE 'archived-1%'",
+  );
+  expect(fast()).toHaveLength(1);
+});
+
+it("still bounds current matches when all seventeen sources are witnesses", () => {
+  const ids = Array.from({ length: 17 }, (_, n) => "witness-" + n);
+  for (const id of ids)
+    db.prepare("INSERT INTO documents(id,content,content_hash) VALUES(?,'A record','current')").run(
+      id,
+    );
+  const refs = ids.map((id) => "source:" + id);
+  save({
+    ...detail,
+    markdown: `<claim id="shape" refs="${refs.join(" ")}">Six sides.</claim>`,
+    inputVersions: Object.fromEntries(refs.map((ref) => [ref, "current"])),
+  });
+  createKnowledgeWorkTables(db);
+  for (const id of ids)
+    recordKnowledgeDiscoveryTargets(
+      db,
+      {
+        sourceId: id,
+        sourceRevision: "current",
+        nodeIds: ["detail"],
+        routes: [
+          {
+            nodeId: "detail",
+            claimId: "shape",
+            kind: "wiki",
+            revision: 1,
+            reason: "subject_update",
+          },
+        ],
+      },
+      20,
+    );
+  expect(fast()).toEqual([]);
+  db.exec("UPDATE knowledge_routing_hints SET disposition='preserve' WHERE source_id='witness-0'");
   expect(fast()).toHaveLength(1);
 });
 

@@ -2,48 +2,87 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { managedCodexProcessArgs } from "@omnesis/agent/src/codex-managed-process.js";
+import { parseTurn, prepareCodex } from "../watch/codex.js";
+
 export const model = "gpt-6-luna";
-export function infer(dir: string, input: string) {
-  const answerPath = join(dir, "answer.json");
-  const schemaPath = join(dir, "response-schema.json");
-  const run = spawnSync(
-    "codex",
-    [
-      "exec",
-      "--ignore-user-config",
-      "--disable",
-      "shell_tool",
-      "--disable",
-      "unified_exec",
-      "--disable",
-      "plugins",
-      "--disable",
-      "hooks",
-      "--disable",
-      "apps",
-      "--ephemeral",
-      "--skip-git-repo-check",
-      "--sandbox",
-      "read-only",
-      "-c",
-      'web_search="disabled"',
-      "-c",
-      'model_reasoning_effort="medium"',
-      "-m",
-      model,
-      "--json",
-      "--output-schema",
-      schemaPath,
-      "-o",
-      answerPath,
-      "-",
-    ],
-    { cwd: dir, input, encoding: "utf8", timeout: 3600000, maxBuffer: 32 * 1024 * 1024 },
-  );
-  writeFileSync(join(dir, "events.jsonl"), run.stdout ?? "", { mode: 0o600 });
-  writeFileSync(join(dir, "stderr.log"), run.stderr ?? "", { mode: 0o600 });
-  if (run.status !== 0)
-    throw Error("Model attempt failed. Inspect private log. Automatic retries disabled.");
+type Invoke = (dir: string, input: string) => void;
+
+/** Keep the synchronous replay adapters free of inference. Only a manual
+ * live invocation can prepare the pinned runtime and a tool-free catalog.
+ * The work directory is empty except for that catalog, separate from
+ * any reports, references or earlier turns. */
+export async function withInference(mode: string | undefined, work: (invoke: Invoke) => void) {
+  if (mode !== "live") {
+    work(() => {
+      throw Error("Model access requires a live run");
+    });
+    return;
+  }
+  if (process.env.CI || process.env.VITEST || process.env.NODE_ENV === "test")
+    throw Error("Live evaluation requires a manual run");
+  const temp = mkdtempDisposableSync(join(tmpdir(), "life-cli-"));
+  try {
+    const { command, path, cwd } = await prepareCodex(temp.path, [model]);
+    work((dir, input) => {
+      const answerPath = join(dir, "answer.json");
+      const run = spawnSync(
+        command,
+        [
+          ...managedCodexProcessArgs([
+            "exec",
+            "--ignore-user-config",
+            "--ephemeral",
+            "--skip-git-repo-check",
+            "--sandbox",
+            "read-only",
+            "-c",
+            'approval_policy="never"',
+            "-c",
+            "suppress_unstable_features_warning=true",
+            "-c",
+            'model_reasoning_effort="medium"',
+            "-c",
+            "model_catalog_json=" + JSON.stringify(path),
+          ]),
+          "-m",
+          model,
+          "--json",
+          "--output-schema",
+          join(dir, "response-schema.json"),
+          "-o",
+          answerPath,
+          "-",
+        ],
+        {
+          cwd,
+          input,
+          encoding: "utf8",
+          timeout: 3600000,
+          maxBuffer: 32 * 1024 * 1024,
+          env: {
+            PATH: process.env.PATH,
+            HOME: process.env.HOME,
+            CODEX_HOME: process.env.CODEX_HOME,
+            LANG: process.env.LANG,
+          },
+        },
+      );
+      writeFileSync(join(dir, "events.jsonl"), run.stdout ?? "", { flag: "wx", mode: 0o600 });
+      writeFileSync(join(dir, "stderr.log"), run.stderr ?? "", { flag: "wx", mode: 0o600 });
+      if (run.status !== 0)
+        throw Error("Model attempt failed. Inspect private log. Automatic retries disabled.");
+      const turn = parseTurn(run.stdout);
+      if (
+        JSON.stringify(JSON.parse(turn.text)) !==
+        JSON.stringify(JSON.parse(readFileSync(answerPath, "utf8")))
+      )
+        throw Error("Unmatched inference output");
+    });
+  } finally {
+    temp.remove();
+  }
 }

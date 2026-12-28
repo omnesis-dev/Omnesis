@@ -6,7 +6,7 @@ import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { knowledgeSourceRevisionSql, readKnowledgeSourceRevision } from "./source-revision.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
-import type { ToolHandle } from "@omnesis/agent";
+import type { ToolContext, ToolHandle } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 import type Database from "better-sqlite3";
 
@@ -44,6 +44,26 @@ const contentRange = z.object({
 const MAX_READ_SOURCES = 512;
 const MAX_READ_INTERVALS = 128;
 const fetchArgs = z.object({ documents: z.array(z.object({ documentId: z.string() })) });
+
+// Give each invocation its own snapshot. A later fetch (even in the same run)
+// must never upgrade the versions this observation is allowed to cite.
+const observationReads = Symbol("observationReads");
+type ObservationContext = ToolContext & {
+  [observationReads]?: () => ReadonlyMap<string, string> | undefined;
+};
+
+export function observationReadRevisions(context: ObservationContext) {
+  return context[observationReads]?.();
+}
+
+export function observationReadRequired(): ToolResult {
+  return {
+    kind: "error",
+    code: "source_read_required",
+    message:
+      "Read each complete original source with fetch_many before noting an observation. If a result was cut, retry with smaller maxContentChars and page with contentOffset. Read changed sources again.",
+  };
+}
 
 interface ReadOptions {
   requireObservationReads?: boolean;
@@ -216,13 +236,18 @@ export function createKnowledgeSourceReadGuard(
         const generation = refreshPrivacy();
         if (tool.name === "observation_note") {
           const parsed = observationSources.safeParse(args);
-          if (parsed.success && parsed.data.citations.some((id) => !currentRead(id))) {
-            return {
-              kind: "error",
-              code: "source_read_required",
-              message:
-                "Read each complete original source with fetch_many before noting an observation. If a result was cut, retry with smaller maxContentChars and page with contentOffset. Read changed sources again.",
+          if (parsed.success) {
+            const reads = new Map<string, string>();
+            for (const id of new Set(parsed.data.citations)) {
+              const revision = currentRead(id);
+              if (!revision) return observationReadRequired();
+              reads.set(id, revision);
+            }
+            const checked: ObservationContext = {
+              ...context,
+              [observationReads]: () => (refreshPrivacy() === generation ? reads : undefined),
             };
+            return tool.invoke(args, checked);
           }
         }
         if (tool.name === "knowledge_discovery_complete") {

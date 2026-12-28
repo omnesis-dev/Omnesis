@@ -28,6 +28,7 @@ import { ledgerScans, recordStatements } from "../knowledge/test-utils.js";
 import { createObservation } from "../storage/observations.js";
 import { insertInterestSignal } from "../storage/interest.js";
 import { planReflection } from "./plan.js";
+import { RecentComparisons } from "./recent.js";
 import type { ConversationRecord } from "../../agent/conversation-store.js";
 import type Database from "better-sqlite3";
 
@@ -151,6 +152,44 @@ test("a disabled task's vote cannot suppress a lead, but independent owner feedb
   expect(planReflection(db, now, cfg, false).leads).toEqual([{ mode: "compare", ids: [a, b] }]);
   insertInterestSignal(db, { ...signal, id: "statement", source: "statement", kind: "statement" });
   expect(planReflection(db, now, cfg, false).leads).toEqual([]);
+});
+test("a task-linked observation and its reaction stay hidden with Tasks off", () => {
+  const a = doc("Ceramic glider showcase", 1, "studio");
+  const b = doc("Ceramic glider shipping", 2, "freight");
+  createObservation(
+    db,
+    {
+      id: "prior",
+      createdByRun: "run",
+      summary: "Ceramic glider",
+      citations: [a],
+      relatedLoopIds: ["old"],
+    },
+    now,
+  );
+  db.prepare("INSERT INTO cognition_run_attribution VALUES ('run','noticing',2,'scripted',?)").run(
+    now,
+  );
+  db.prepare("UPDATE observations SET user_action='disputed'").run();
+  insertInterestSignal(db, {
+    id: "vote",
+    source: "brief_not_interested",
+    kind: "observation",
+    observationId: "prior",
+    createdAt: now - 1,
+    subjectText: "Ceramic glider",
+    polarity: -1,
+  });
+  expect(planReflection(db, now, cfg, true)).toMatchObject({ compact: true, leads: [] });
+  expect(planReflection(db, now, cfg, false)).toMatchObject({
+    compact: false,
+    leads: [{ mode: "compare", ids: [a, b] }],
+  });
+  db.prepare("DELETE FROM observation_related_loops").run();
+  expect(planReflection(db, now, cfg, false)).toMatchObject({ compact: true, leads: [] });
+  expect(planReflection(db, now, { ...cfg, excludedSources: ["unrelated"] }, false).compact).toBe(
+    false,
+  );
 });
 function request(mode: "search" | "recall" | "mixed", topic = "Quartz telescope?", age = 2) {
   const at = new Date(now - age * day).toISOString();
@@ -429,4 +468,94 @@ test("a dense or excluded insert tail never extends the bound, and no usable mis
   expect(plan().leads).toHaveLength(1);
   for (let i = 0; i < 48; i++) doc("Other archive", 90, "bulk", String(i));
   expect(planReflection(db, now, { ...cfg, excludedSources: ["bulk"] }).leads).toEqual([]);
+});
+
+function recurring(title: string, age: number, body: string, source = "workshop") {
+  const id = doc(title, age, source, body + age);
+  db.prepare("UPDATE documents SET content=? WHERE id=?").run(body, id);
+  return id;
+}
+test("reads a bounded comparison when a decision changes under an unchanged subject", () => {
+  const t = "Cerulean project allocation";
+  const previous = recurring(t, 9, "The proposal for the mezzanine rental is pending.");
+  const current = recurring(t, 1, "The mezzanine rental is now confirmed for twelve tables.");
+  expect(plan().leads).toEqual([{ mode: "change", ids: [current, previous] }]);
+  expect(planReflection(db, now, { ...cfg, excludedSources: ["workshop"] }).leads).toEqual([]);
+});
+test("keeps a material time change but skips another copy, routine date noise and a generic repeated title", () => {
+  const title = "Lichen shuttle agreement";
+  const scheduled = recurring(title, 8, "Departure from harbour gate at 15:20.");
+  const moved = recurring(title, 1, "Departure from harbour gate at 16:35.");
+  recurring("Canvas studio digest", 8, "2026-01-12 regular studio import completed.");
+  recurring("Canvas studio digest", 1, "2026-01-19 regular studio import completed.");
+  recurring("Visiting lecturer roster", 8, "Room upstairs. Doors are closed.");
+  recurring("Visiting lecturer roster", 1, "room upstairs.  Doors are closed.");
+  recurring("Statement", 8, "Disputed.");
+  recurring("Statement", 1, "Resolved.");
+  expect(plan().leads).toEqual([{ mode: "change", ids: [moved, scheduled] }]);
+});
+test("sampled leads skip oversized titles and metadata before reading the envelope", () => {
+  const id = doc("Cornflower awning balance", 1, "studio");
+  doc("Cornflower awning quote", 5, "pricing");
+  expect(plan().leads).toHaveLength(1);
+  db.prepare("UPDATE documents SET metadata=json_object('extra',?) WHERE id=?").run(
+    "M".repeat(16384),
+    id,
+  );
+  expect(plan().leads).toHaveLength(0);
+  db.prepare("UPDATE documents SET title=title||?,metadata='{}' WHERE id=?").run(
+    " ".repeat(4096),
+    id,
+  );
+  expect(plan().leads).toHaveLength(0);
+});
+test("a repeated subject never loads an unbounded body or promotes harness text", () => {
+  const title = "Copper tile restoration";
+  recurring(title, 8, "The entire restoration grant is pending.");
+  const id = recurring(title, 1, "Restoration approved. " + " ".repeat(32000));
+  expect(plan().leads).toEqual([]);
+  db.prepare(
+    "UPDATE documents SET content='Restoration grant approved.',metadata=json_set(metadata,'$.extra.harness','mock') WHERE id=?",
+  ).run(id);
+  expect(plan().leads).toEqual([]);
+});
+
+test("an error-free whole-pair delivery retires the suggestion briefly, without hiding a new revision or owner preference", () => {
+  const a = doc("Olive kite proposal", 1, "project", "first", "meeting");
+  const b = doc("Olive kite packing", 6, "club", "second");
+  const recent = new RecentComparisons();
+  const read = (at = now) => planReflection(db, at, cfg, false, recent);
+  const initial = read();
+  expect(initial.leads).toEqual([{ mode: "compare", ids: [a, b] }]);
+  recent.complete(initial.leads, new Set([a]), now);
+  expect(read().leads).toEqual(initial.leads);
+  recent.complete(read().leads, new Set([a, b]), now);
+  expect(read(now + day).leads).toEqual([]);
+  expect(read(now + 2 * day).leads).toEqual(initial.leads);
+  expect(read().leads).toEqual([]);
+  insertInterestSignal(db, {
+    id: "fresh",
+    source: "statement",
+    kind: "statement",
+    createdAt: now,
+    subjectText: "Olive kite",
+    polarity: 1,
+  });
+  expect(read().leads).toEqual(initial.leads);
+  recent.complete(read().leads, new Set([a, b]), now);
+  expect(read().leads).toEqual([]);
+  expect(doc("Olive kite proposal", 1, "project", "third", "meeting")).toBe(a);
+  expect(read().leads).toEqual(initial.leads);
+});
+test("checking the first suggestion leaves room for another subject on a subsequent pass", () => {
+  const a = doc("Copper lantern project", 1, "maker");
+  const b = doc("Copper lantern supplies", 8, "supplier");
+  const c = doc("Velvet balloon project", 2, "studio");
+  const d = doc("Velvet balloon supplies", 8, "courier");
+  const recent = new RecentComparisons();
+  const read = () => planReflection(db, now, cfg, false, recent);
+  const before = read().leads;
+  expect(before).toHaveLength(2);
+  recent.complete(before.slice(0, 1), new Set([a, b, c, d]), now);
+  expect(read().leads).toEqual(before.slice(1));
 });

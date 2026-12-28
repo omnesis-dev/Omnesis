@@ -44,6 +44,7 @@ import {
   buildCognitionWorkflowInstructions,
   fenceSafe,
   buildCognitionSystemPrompt,
+  buildNoticingSystemPrompt,
   cognitionRunCarriesObservationRules,
 } from "./prompts.js";
 import type Database from "better-sqlite3";
@@ -138,6 +139,16 @@ function annotationItem(o: {
 }
 
 describe("Brain system prompt", () => {
+  test("Noticing preserves evidence attribution, uncertainty and the user's language", () => {
+    const prompt = buildNoticingSystemPrompt("Use short sentences.", "it");
+    expect(prompt).toContain("second-person language to its evidenced addressee");
+    expect(prompt).toContain("coverage is catching_up");
+    expect(prompt).toContain("Use short sentences.");
+    expect(prompt).toContain("Write the observation in Italian");
+    expect(prompt).toContain("in their original language");
+    expect(prompt).not.toMatch(/\b(?:tasks?|loops?)\b/i);
+  });
+
   test("ordinary source-run instructions allow only independently closable decomposition", () => {
     const prompt = buildCognitionSystemPrompt({ notesMaxBytes: 4096 });
     expect(prompt).toContain(

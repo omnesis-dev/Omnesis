@@ -691,6 +691,7 @@ describe("seeded-state artifacts", () => {
       "2026-12-27-knowledge-claim-routes",
       "2026-12-27-knowledge-answer-routes",
       "2026-12-28-knowledge-answer-witnesses",
+      "2026-12-28-knowledge-answer-source-seeks",
     ];
     const excluded = ["knowledge_cues", "knowledge_cue_pending"];
     try {
@@ -777,7 +778,7 @@ describe("seeded-state artifacts", () => {
       expect(
         installed
           .prepare(
-            "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='knowledge_answer_routes'",
+            "SELECT 1 FROM sqlite_schema WHERE type='index' AND name='knowledge_answer_routes' AND instr(sql,'node_id,claim_id,source_id,source_revision')>0",
           )
           .get(),
       ).toBeDefined();

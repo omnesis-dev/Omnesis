@@ -31,7 +31,7 @@ import {
   parseSourceKey,
   recordReference,
 } from "@omnesis/core";
-import { originalSnapshot, liveOriginalIds } from "../brain/knowledge/related-originals.js";
+import { originalSnapshot, liveOriginals } from "../brain/knowledge/related-originals.js";
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
 import { listDocumentSourceIds } from "../indexer/indexable-documents.js";
 import { taskDocumentHidden } from "../lab/document-policy.js";
@@ -141,41 +141,37 @@ function unitNameFor(
 
 // ─── SearchPort ────────────────────────────────────────────────────────────
 
-// SQLite can read octet_length from the record header. Exclude large
-// bodies before materializing any text, bounding even a whole survey to
-// 384 KiB. Structural leads and large documents keep their current titles.
-function originalPreviews(db: Db, hits: readonly DocRef[]): DocRef[] | null {
+// Reuse eligible titles and metadata within this read transaction. SQLite
+// reads body sizes from record headers, so at most 384 KiB of body text
+// enters a survey. Large bodies can still contribute a current title.
+function originalPreviews(
+  db: Db,
+  hits: readonly DocRef[],
+  includeOpening?: ReadonlySet<string>,
+): DocRef[] | null {
   if (hits.length > MAX_SURVEY_HITS) return null;
   return db.transaction(() => {
     const ids = hits.map((hit) => hit.documentId);
-    if (liveOriginalIds(db, ids).size !== ids.length) return null;
-    const read = db.prepare<
-      [number, number, string],
-      {
-        sourceId: string;
-        documentType: unknown;
-        title: string | null;
-        created: string;
-        body: string | null;
-      }
-    >(
-      `SELECT source_id AS sourceId, json_extract(metadata,'$.documentType') AS documentType,
-              substr(title,1,128) AS title, source_created_at AS created,
-              CASE WHEN ? AND octet_length(content) <= ? THEN content END AS body
+    const live = liveOriginals(db, ids);
+    if (live.size !== ids.length) return null;
+    const read = db.prepare<[number, string], { body: string | null }>(
+      `SELECT CASE WHEN octet_length(content) <= ? THEN content END AS body
          FROM documents WHERE id=?`,
     );
     const result: DocRef[] = [];
     for (const { documentId, snippet } of hits) {
-      const row = read.get(snippet ? 1 : 0, MAX_PREVIEW_BODY_BYTES, documentId);
-      if (!row) return null;
+      const lead = includeOpening?.has(documentId);
+      const row = live.get(documentId)!;
+      const body = snippet || lead ? read.get(MAX_PREVIEW_BODY_BYTES, documentId)?.body : null;
+      if (body === undefined) return null;
       result.push({
         documentId,
-        sourceId: row.sourceId,
-        sourceType: row.sourceId.split(":", 1)[0]!,
-        documentType: typeof row.documentType === "string" ? row.documentType : undefined,
-        title: row.title ?? undefined,
-        ts: parseEpochMillis(row.created),
-        snippet: surveyPassage(row.body, snippet),
+        sourceId: row.source,
+        sourceType: row.source.split(":", 1)[0]!,
+        documentType: typeof row.kind === "string" ? row.kind : undefined,
+        title: row.title === null ? undefined : Array.from(row.title).slice(0, 128).join(""),
+        ts: parseEpochMillis(row.created ?? undefined),
+        snippet: surveyPassage(body, snippet, lead),
       });
     }
     return result;
@@ -208,7 +204,8 @@ export function createGatewaySearchPort(
     ...(db && !authorization
       ? {
           originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
-          originalPreviews: (hits: readonly DocRef[]) => originalPreviews(db, hits),
+          originalPreviews: (hits: readonly DocRef[], includeOpening?: ReadonlySet<string>) =>
+            originalPreviews(db, hits, includeOpening),
         }
       : {}),
     async search(input: SearchPortInput, signal?: AbortSignal): Promise<SearchPortResult> {
@@ -303,7 +300,7 @@ export function createGatewaySearchPort(
       // context off, the auto-attached top-hit breadcrumb.
       const live =
         originals && db
-          ? liveOriginalIds(
+          ? liveOriginals(
               db,
               response.results.map((item) => item.documentId),
             )
@@ -313,7 +310,7 @@ export function createGatewaySearchPort(
           (item) =>
             (!permitted || permitted.has(item.sourceId)) &&
             (!originals ||
-              (live?.has(item.documentId) &&
+              (live?.get(item.documentId)?.source === item.sourceId &&
                 !isCognitionAuthoredDocument(item.sourceId, item.documentType))) &&
             (!db || !taskDocumentHidden(db, item.documentId)),
         )

@@ -13,7 +13,7 @@ import { CHRONOLOGICAL_LOG_REVIEW, isChronologicalLog } from "./wiki-page-shape.
 import { oneTimePageReview } from "./related-knowledge.js";
 import { knowledgeOrganizationVersion } from "./organization-context.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
-import { pendingMaintenanceClaimIds } from "./claim-maintenance.js";
+import { pendingMaintenanceClaimIds, routedClaimScope } from "./claim-maintenance.js";
 import { getKnowledgeDependencies, getKnowledgeNode, getKnowledgeNodeContent } from "./storage.js";
 import { knowledgeHash } from "./storage-validation.js";
 import {
@@ -29,7 +29,8 @@ import {
 } from "./work.js";
 import { planMaintenanceGroups } from "./planner.js";
 import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
-import { knowledgeCueTicket } from "./cue-index.js";
+import { knowledgeCueTicket, routedSourcesSql } from "./cue-index.js";
+import { reviewableRouteSql } from "./route-outcomes.js";
 import {
   discoveryDecisionState,
   judgeKnowledgeVerdict,
@@ -58,7 +59,7 @@ import {
 } from "./navigation-recovery.js";
 import { KnowledgeUpkeep } from "./engine-upkeep.js";
 import { isolatedKnowledgeRetry } from "./work-retry.js";
-import { KnowledgeStorageError } from "./types.js";
+import { KnowledgeStorageError, type KnowledgeDependency } from "./types.js";
 import { knowledgeSelectionReads, type KnowledgeSelectionReads } from "./selection-reads.js";
 import type { ReconciliationMatch } from "./world-routing.js";
 import type { KnowledgeService } from "./service.js";
@@ -237,6 +238,7 @@ export class KnowledgeEngine {
   /** The batch is the driver. Stale generations and unrelated sources
    * must neither exhaust the hint limit nor fetch a whole source body. */
   private reconciliationHints(
+    batchId: string,
     id: string,
     versions: Record<string, string | number>,
     pending: string[],
@@ -255,16 +257,17 @@ export class KnowledgeEngine {
         AND h.source_revision=v.value AND h.node_id=?
       CROSS JOIN documents d ON d.id=h.source_id
       CROSS JOIN knowledge_claims c ON c.node_id=h.node_id AND c.id=h.claim_id
-      WHERE substr(v.key,1,7)='source:' AND h.node_revision BETWEEN c.meaning_revision AND ? AND h.disposition IS NULL
+      WHERE substr(v.key,1,7)='source:' AND ${reviewableRouteSql("offer")}
         AND h.claim_id IN (SELECT value FROM json_each(?))
         AND ${knowledgeSourceRevisionSql()}=h.source_revision AND ${inclusion.sql}
         AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions r WHERE r.document_id=d.id AND r.deleted=1)
-      ORDER BY h.ordinal,h.source_id,h.claim_id LIMIT 16`,
+      ORDER BY h.disposition IS NOT NULL,h.ordinal,h.source_id,h.claim_id LIMIT 16`,
       )
       .all(
         JSON.stringify(versions),
         id,
         Number(versions["node:" + id]),
+        batchId,
         JSON.stringify(pending),
         ...inclusion.params,
       )
@@ -345,8 +348,13 @@ export class KnowledgeEngine {
   private frontier(id: string, depth: number, batchId?: string): KnowledgeFrontierInput | null {
     return this.readFrontier(id, depth, batchId)?.input ?? null;
   }
-  private readFrontier(id: string, depth: number, batchId?: string) {
-    let isDiscoveryTarget = false;
+  private readFrontier(
+    id: string,
+    depth: number,
+    batchId?: string,
+    dependencies?: readonly KnowledgeDependency[],
+  ) {
+    const arrivals: string[] = [];
     const versions: Record<string, string | number> = {};
     if (id.startsWith("source:")) {
       const source = this.source(id.slice(7));
@@ -379,11 +387,14 @@ export class KnowledgeEngine {
         const tasks = this.deps.service.tasksEnabled();
         const discovered = this.deps.db
           .prepare<unknown[], { id: string; revision: string }>(
-            `SELECT DISTINCT t.source_id AS id,t.source_revision AS revision
-          FROM knowledge_discovery_targets t
-          JOIN knowledge_nodes n ON n.id=t.node_id
-          JOIN documents d ON d.id=t.source_id AND ${knowledgeSourceRevisionSql()}=t.source_revision
-          WHERE t.node_id=? AND ${inclusion.sql} AND (
+            `${routedSourcesSql("maintenance")}
+          SELECT t.source_id AS id,t.source_revision AS revision
+          FROM sources s
+          CROSS JOIN documents d ON d.id=s.id
+          CROSS JOIN knowledge_discovery_targets t ON t.source_id=s.id AND t.node_id=s.page
+            AND t.source_revision=${knowledgeSourceRevisionSql()}
+          CROSS JOIN knowledge_nodes n ON n.id=t.node_id
+          WHERE s.id IS NOT NULL AND ${inclusion.sql} AND (
             EXISTS(SELECT 1 FROM knowledge_frontier f
               JOIN json_each(f.input_versions_json) v ON v.key='source:'||t.source_id
                 AND v.value=t.source_revision
@@ -393,20 +404,20 @@ export class KnowledgeEngine {
                   JOIN knowledge_claims c ON c.node_id=h.node_id AND c.id=h.claim_id
                   WHERE h.source_id=t.source_id
                   AND h.source_revision=t.source_revision AND h.node_id=t.node_id
-                  AND h.node_revision BETWEEN c.meaning_revision AND n.revision AND h.disposition IS NULL))
+                  AND ${reviewableRouteSql("discovery")}))
               AND EXISTS(SELECT 1 FROM knowledge_discovery_coverage c
                 WHERE c.subject_id=t.source_id AND c.input_revision=t.source_revision
                   AND c.phase='interpretation' AND c.status='considered')))
           ORDER BY t.source_id`,
           )
-          .all(id, ...inclusion.params, batchId);
+          .all(id, ...inclusion.params, batchId, batchId);
         for (const source of discovered)
           if (
             isKnowledgeEvidenceReadable(this.deps.db, source.id) &&
             (tasks || !taskDocumentHidden(this.deps.db, source.id))
           ) {
             versions[sourceKey(source.id)] = source.revision;
-            isDiscoveryTarget = true;
+            arrivals.push(source.id);
           }
       }
 
@@ -422,7 +433,13 @@ export class KnowledgeEngine {
           versions[`blocked_by:${blocker}`] =
             getKnowledgeNodeContent(this.deps.db, blocker)?.meaningRevision ?? "missing";
         }
-      for (const dep of getKnowledgeDependencies(this.deps.db, id)) {
+      // A ref has one version per snapshot, even on a page with hundreds
+      // of claims pointing back to the same source. Never reuse this lookup
+      // across a yield or a new request for a frontier.
+      const seen = new Set<string>();
+      for (const dep of dependencies ?? getKnowledgeDependencies(this.deps.db, id)) {
+        if (seen.has(dep.ref)) continue;
+        seen.add(dep.ref);
         try {
           versions[dep.ref] = this.deps.service.referenceRevision(dep.ref);
         } catch {
@@ -431,7 +448,8 @@ export class KnowledgeEngine {
       }
     }
     return {
-      isDiscoveryTarget,
+      isDiscoveryTarget: arrivals.length > 0,
+      arrivals,
       input: {
         nodeId: id,
         inputFingerprint: knowledgeHash(versions),
@@ -1011,7 +1029,7 @@ export class KnowledgeEngine {
         const hints =
           excerpt || !pendingClaimIds.length
             ? []
-            : this.reconciliationHints(item.nodeId, item.inputVersions, pendingClaimIds);
+            : this.reconciliationHints(batchId, item.nodeId, item.inputVersions, pendingClaimIds);
         const candidate: KnowledgeFrontierView["items"][number] = {
           id: item.nodeId,
           pendingClaimIds,
@@ -1195,7 +1213,11 @@ export class KnowledgeEngine {
       );
     return item;
   }
-  private children(nodeId: string, depth: number): KnowledgeFrontierInput[] {
+  private children(
+    nodeId: string,
+    depth: number,
+    source?: { batchId: string; proposedTargets: readonly string[] },
+  ): KnowledgeFrontierInput[] {
     const roots = this.roots();
     return this.graph
       .arcs(nodeId)
@@ -1206,7 +1228,8 @@ export class KnowledgeEngine {
         // its own isolated retry, or is parked; repeating it here would hold
         // this batch open on the same input.
         if (node && isolatedKnowledgeRetry(this.deps.db, node.id, node.revision)) return [];
-        const refs = getKnowledgeDependencies(this.deps.db, arc.dependent).filter(
+        const dependencies = getKnowledgeDependencies(this.deps.db, arc.dependent);
+        const refs = dependencies.filter(
           (dep) =>
             dep.relation !== "context" &&
             (dep.targetKind === "source" ? sourceKey(dep.targetId) : dep.targetId) === nodeId,
@@ -1231,8 +1254,30 @@ export class KnowledgeEngine {
           })
         )
           return [];
-        const item = this.frontier(arc.dependent, depth + 1);
-        return item ? [item] : [];
+        // Bind the original discovery inputs on the first append. Otherwise
+        // intake snapshots every claim once without them and again with them.
+        const fresh = this.readFrontier(arc.dependent, depth + 1, source?.batchId, dependencies);
+        if (!fresh) return [];
+        const item: KnowledgeFrontierInput = fresh.input;
+        if (
+          source &&
+          node?.kind === "wiki" &&
+          node.validity === "current" &&
+          fresh.arrivals.includes(nodeId.slice(7)) &&
+          !source.proposedTargets.includes(node.id)
+        ) {
+          const eligible = routedClaimScope(
+            this.deps.db,
+            source.batchId,
+            node.id,
+            node.revision,
+            fresh.arrivals,
+            item.inputVersions,
+            dependencies,
+          );
+          if (eligible) item.eligibleClaimIds = eligible;
+        }
+        return [item];
       });
   }
 
@@ -1276,7 +1321,7 @@ export class KnowledgeEngine {
         },
         this.deps.clock(),
       );
-    const children = gated ? [] : this.children(nodeId, item.depth);
+    const children = gated ? [] : this.children(nodeId, item.depth, { batchId, proposedTargets });
     const cfg = this.deps.getSettings().knowledge;
     const region = children.length
       ? planMaintenanceGroups(

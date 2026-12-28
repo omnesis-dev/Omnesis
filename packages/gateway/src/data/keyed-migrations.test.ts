@@ -161,6 +161,28 @@ describe("the keyed migration list", () => {
     }
   });
 
+  test("upgrades the revision-ordered challenge index on an already stamped gateway", () => {
+    const db = new Database(":memory:") as unknown as Db;
+    try {
+      runSchemaSetup(db);
+      runMigrations(db);
+      const fresh = schemaObjects(db as unknown as Database.Database);
+      db.exec(`
+        DELETE FROM applied_migrations WHERE key='2026-12-28-knowledge-answer-source-seeks';
+        DROP INDEX knowledge_answer_routes;
+        CREATE INDEX knowledge_answer_routes
+          ON knowledge_routing_hints(node_id,claim_id,coalesce(result_revision,node_revision))
+          WHERE (disposition IS NULL OR disposition='defer' OR basis='source_cited')
+            AND reason IN ('linked_evidence','open_question','subject_update');
+      `);
+      runMigrations(db);
+      expect(schemaObjects(db as unknown as Database.Database)).toEqual(fresh);
+      expect(appliedKeys(db)).toContain("2026-12-28-knowledge-answer-source-seeks");
+    } finally {
+      db.close();
+    }
+  });
+
   test("the key pattern accepts dated names and refuses anything else", () => {
     expect("2026-12-01-sync-cursor-compat-keys").toMatch(MIGRATION_KEY_PATTERN);
     for (const bad of ["226", "v226", "2026-12-01", "2026-12-01-Upper", "2026-12-01-a--b", "x"])

@@ -55,7 +55,10 @@ and privacy cleanup continue when autonomous synthesis is stopped.
 
 For an owner conversation the gateway runs page matching and profile selection
 on a reader worker with one shared 200 ms deadline. An unavailable hint stays
-out of the turn. A direct name match keeps priority. With the Brain
+out of the turn. If an erasure races the lookup, optional context is discarded
+before model dispatch, even after an immediate restore. Disabling Tasks also
+drops the affected page hint. Existing conversation history is outside this
+per-turn check. A direct name match keeps priority. With the Brain
 enabled, remaining distinctive claim terms can also surface up to two possible
 pages, including pages beyond the newest 500. This allows a comparison to find
 a second subject even when only one is named exactly.
@@ -104,7 +107,12 @@ up to 24 short search hits within 12,000 serialized characters. The order
 starts with the default picks and fills from the separate rankings. This
 mode grants no citation receipts. The gateway renews the metadata and
 takes the passage from the current original after checking its visibility.
-Structural leads and bodies over 16 KiB can return only metadata. The agent chooses which originals to open together
+Automatic original lookups skip invalid metadata, metadata above 16 KiB or
+titles above 4 KiB. Ordinary authorized search and document reads remain
+available for those records. A survey can also take pointers from at most two matching current pages,
+including original records that keyword search missed. The page itself and
+the reason for a match are never part of the preview. A record over 16 KiB
+can return only metadata. The agent chooses which originals to open together
 with `fetch_many`. The extra round can save full reads and adds latency.
 
 The batch omits generated memory overlays. If a selected record changes version
@@ -528,6 +536,17 @@ answers a question or completes a task. Use `modality: "question"` and
 `epistemicStatus: "unsupported"` for an unresolved point, with references that
 only frame the question marked `context`.
 
+A current page can start a smaller review when every incoming selection points
+to specific open questions or linked evidence. The initial list also includes
+stale claims and changed dependency versions. Nested conditions, a full list of
+four matches for one source, more than 16 arrivals, an explicit request to
+review the page or unfinished work on the same frontier keep the wider review.
+The source can still affect other claims through an edit. Each reference gets
+one version lookup per snapshot even if many passages share it. On an unchanged,
+previously verified passage supported entirely by ordinary originals, the
+writer can check the versions and visibility without loading the original
+bodies again. A change of support or context requires fresh checks.
+
 The optional `review` field on `knowledge_discovery_complete` records the
 agent's intent for the admitted source. It can use the new information,
 recognize a duplicate, wait for context or mark the item unrelated. The
@@ -548,11 +567,23 @@ so the next review can still consider its original lead. These notes remain
 separate from factual evidence.
 
 A live, unresolved challenge to a claim can block the agent from using it
-directly as verified support, including through another claim. A deferral
-does not resolve the challenge. The gateway checks the source generation
-and visibility and whether a later edit actually changed the statement.
-If that bounded check cannot establish safety, the agent needs to read
-the sources. An unrelated sibling can still qualify.
+directly as verified support, including through another claim. Deferring
+keeps the challenge open without scheduling a retry. A later page review can
+offer the same pair again if its source version is still current and readable.
+The agent needs a fresh read in that run to explain a decision to keep the
+claim. A partial edit or a review that skips the pair leaves it deferred.
+Replacing a citation can change the claim revision without changing the
+statement. A later explicit review can still consider the challenge when
+the original witness is gone. The agent checks the source again before
+explaining why the statement stands.
+
+The gateway checks the source generation, visibility and whether a later edit
+changed the statement. The lookup seeks directly to each source's current
+version. Older versions of that source cost no extra slots, and restoring a
+challenged version restores its check. The answer check examines up to 64
+distinct source IDs and 16 current matches for one claim, with 128 source
+lookups across the proof. On overflow the agent needs to read the sources.
+An unrelated sibling can still qualify.
 
 ### Screening routine updates
 
@@ -2024,10 +2055,24 @@ does not advance a claim's meaning revision.
 Noticing looks for a useful connection or change across the recent window.
 It samples up to 12 records from each quarter of the window and another 12
 from the preceding window. The planner removes duplicate bodies and skips
-excluded or generated material. Shared distinctive title terms suggest
+excluded or generated material. It uses the same metadata and title size limits
+as automatic original lookups. Shared distinctive title terms suggest
 cross-source comparisons or a change over time. The run receives document IDs
 and a reason to compare, change or revisit, with up to three distinct leads.
-It can also explore outside the shortlist. The shortlist covers only a sample.
+It can also explore outside the shortlist on an ordinary pass.
+
+When two titles have the same terms, the planner can compare changed times,
+amounts or decisions in up to 16 openings of 1,024 characters from documents
+no larger than 8 KiB. A new date alone does not qualify. It offers at most
+one such pair. A comparison is a suggestion to investigate. Neither the
+text of the openings nor a conclusion about them enters the prompt.
+
+After a clean pass delivers both complete originals, a process-local cache
+of up to 128 fingerprints keeps that pair out of the shortlist for 48 hours.
+A changed version, matching feedback, retrieval event or Tasks setting can
+reopen it sooner. Partial reads, unsuccessful tool calls and suggestions
+the agent ignored earn no suppression. Restarting clears the cache.
+This does not affect discovery, owner searches or eligibility for other work.
 
 With interest enabled, recent explicit feedback can promote or suppress
 similar subjects. If any source is excluded the planner skips the aggregate
@@ -2046,7 +2091,12 @@ When the remaining daily allowance falls below a typical recent pass or only
 one run remains after earlier spend, the scheduler can leave room for repairs.
 Two consecutive failed passes add a cadence of backoff. A compact pass limits
 the shortlist to one after repeated errors, a dispute, more negative than
-positive reactions or low headroom. It uses smaller lists of recent context.
+positive reactions or low headroom. With Tasks disabled the planner ignores
+task-linked feedback. A compact pass offers only search, fetch, observation
+listing and a note. Two search calls can each issue two queries with up to
+five hits apiece. Four fetch calls can each request three originals in pages
+of up to 8,192 characters. Listing and proposing a note each have two calls.
+Exhausting search leaves fetches available to finish a read.
 Noticing can add at most one observation per run, including retries. It must
 read each original document completely at its current revision and quote
 each citation. The writer rechecks the source IDs and revisions in the

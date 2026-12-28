@@ -501,7 +501,7 @@ export function listPendingKnowledgeWork(db: Database.Database, limit: number): 
 }
 
 export interface KnowledgeFrontierInput {
-  /** Carry only unfinished claims when a partial page save creates a successor input. */
+  /** Limit an unambiguous arrival to affected claims, or carry the unfinished part of a prior offer. */
   eligibleClaimIds?: readonly string[];
   nodeId: string;
   inputFingerprint: string;

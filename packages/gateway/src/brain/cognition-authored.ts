@@ -157,3 +157,13 @@ export function cognitionAuthoredSqlExclusion(column = "source_id"): {
   if (ids.length === 0) return { sql: "", params: [] };
   return { sql: `${column} NOT IN (${ids.map(() => "?").join(", ")})`, params: ids };
 }
+
+// SQLite can read both sizes from the record header. A title prefix still
+// materializes the whole value, and we must inspect the actual document type
+// before accepting an original. Leave oversized rows to ordinary search/fetch.
+const MAX_ORIGINAL_METADATA_BYTES = 16 * 1024;
+const MAX_ORIGINAL_TITLE_BYTES = 4 * 1024;
+// Use with the documents table aliased to d.
+export const boundedOriginalHeaderSql = `CASE WHEN octet_length(d.metadata) <= ${MAX_ORIGINAL_METADATA_BYTES}
+                 AND octet_length(d.title) <= ${MAX_ORIGINAL_TITLE_BYTES}
+                THEN json_valid(d.metadata) ELSE 0 END`;

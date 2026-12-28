@@ -625,3 +625,27 @@ it("never falls back to cached previews when the live batch is missing, partial 
     expect(JSON.stringify(result)).not.toContain("Cached");
   }
 });
+
+it("puts optional wiki leads in a survey even on a keyword miss, without granting a document read", async () => {
+  const port = fixture(() => []);
+  const fetch = batch();
+  const link = vi.fn(async () => [
+    { edge: "claim" as const, ref: ref("order", "Stage delivery") },
+    { edge: "claim" as const, ref: ref("copy", "Generated", "brain-knowledge") },
+  ]);
+  const tool = recallTool(
+    port,
+    fetch,
+    () => true,
+    link,
+    () => 123,
+  );
+  const question = "quiet rehearsal";
+  const result = await tool.invoke({ question, survey: true }, ctx);
+  expect(link).toHaveBeenCalledWith([], { question, at: 123 });
+  expect(result).toMatchObject({ kind: "search.results", results: [{ documentId: "order" }] });
+  expect(fetch.invoke).not.toHaveBeenCalled();
+  await tool.invoke({ question }, ctx);
+  expect(link).toHaveBeenCalledTimes(1);
+  expect(fetch.invoke).not.toHaveBeenCalled();
+});

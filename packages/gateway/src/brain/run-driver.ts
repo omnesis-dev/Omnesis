@@ -50,6 +50,8 @@ export type CognitionPromptBuilder = (run: ClaimedCognitionRun) => string | Prom
 /** Backend identity supplied to per-run tools after resolution. */
 export interface CognitionRunExecutionContext {
   modelId: string;
+  /** Complete original reads on a clean turn. Only supplied to completion validation. */
+  wholeReads?: ReadonlySet<string>;
 }
 
 /**
@@ -356,6 +358,8 @@ export class CognitionRunDriver {
     let liveUsage: AgentUsage | undefined;
     let toolCalls = 0;
     let toolErrors = 0;
+    let batchError = false;
+    const wholeReads = new Set<string>();
     let toolLimitReached = false;
     let handedOff = false;
     const contextBudget = this.deps.contextBudget?.(run) ?? null;
@@ -407,6 +411,11 @@ export class CognitionRunDriver {
           const requested = requestedDocs.get(event.payload.toolCallId);
           requestedDocs.delete(event.payload.toolCallId);
           const result = event.payload.result;
+          if (
+            (result.kind === "document.batch" || result.kind === "search.batch") &&
+            result.items.some((item) => item.kind === "error")
+          )
+            batchError = true;
           if (requested && result.kind === "document.batch")
             result.items.forEach((item, index) => {
               const id = (requested[index] as { documentId?: unknown } | null)?.documentId;
@@ -414,9 +423,14 @@ export class CognitionRunDriver {
               if (
                 typeof id === "string" &&
                 whole &&
-                (!deliveredWhole || (whole.ref.documentId === id && deliveredWhole.has(id)))
-              )
+                whole.ref.documentId === id &&
+                whole.document.id === id &&
+                (!deliveredWhole || deliveredWhole.has(id))
+              ) {
                 openedDocIds.add(id);
+                if (typeof whole.document.content === "string" && whole.document.content.length)
+                  wholeReads.add(id);
+              }
             });
           if (
             event.payload.result.kind === "error" &&
@@ -564,7 +578,12 @@ export class CognitionRunDriver {
     }
     if (ok && this.deps.validateRun) {
       try {
-        const validationError = await this.deps.validateRun(run, { modelId: backend.model });
+        const validationError = await this.deps.validateRun(run, {
+          modelId: backend.model,
+          ...(toolErrors === 0 && !batchError && !handedOff && outstandingTools.size === 0
+            ? { wholeReads }
+            : {}),
+        });
         if (validationError !== null) {
           ok = false;
           errorMessage = validationError;

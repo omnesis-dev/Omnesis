@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { evidencePairs } from "../../packages/gateway/src/brain/knowledge/evidence-pairs.js";
+import { evidencePairs } from "@omnesis/gateway/src/brain/knowledge/evidence-pairs.js";
 import { applyPaired, deltaContext, type Snapshot, type Library } from "./wiki-state.mjs";
 
 /** Do not carry withdrawn prose into a new prompt. The remaining originals

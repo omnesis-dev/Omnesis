@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
-import { infer, model } from "./luna.mjs";
+import { withInference, model } from "./luna.mjs";
 import { longitudinal } from "./longitudinal.mjs";
 import { episodes } from "./cases.js";
 import { database, populate } from "./replay.mjs";
@@ -67,7 +67,7 @@ if (mode === "live") {
   });
   // Exclusive creation precedes spawn. On interruption use rescore, never retry.
   save(record, { model, corpus, fingerprint }, true);
-  infer(dir, input);
+  await withInference(mode, (infer) => infer(dir, input));
 }
 if (mode !== "dry" && load(record).fingerprint !== fingerprint)
   throw Error("Inputs changed since this attempt");

@@ -11,6 +11,7 @@ import {
   agentToolResultEvent,
   agentToolStartEvent,
 } from "@omnesis/core";
+import type { DialogueDocuments } from "./dialogue-documents.mjs";
 
 interface Read {
   id: string;
@@ -36,8 +37,8 @@ export interface Trace {
   answer: string;
   steps: Step[];
   citations: Citation[];
+  navigation?: { hits: number; reads: number; citations: number };
 }
-type Original = { id: string; content: string };
 const frame = z.object({
   type: z.string(),
   payload: z.looseObject({ sessionId: z.string(), messageId: z.string().optional() }),
@@ -49,7 +50,7 @@ export async function traceDialogue(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   sessionId: string,
   messageId: string,
-  originals: ReadonlyMap<string, Original>,
+  documents: DialogueDocuments,
   phase?: (name: string) => void,
 ): Promise<Trace> {
   // Record a content-free stage before cancellation can race the next turn.
@@ -57,11 +58,9 @@ export async function traceDialogue(
     phase?.("transcript-" + code);
     throw Error("Invalid dialogue: " + code);
   }
-  const lookup = (id: string) => {
-    const row = originals.get(id);
-    if (!row) fail("unknown-document");
-    return row;
-  };
+  // Compare the three citation surfaces by gateway ID, including root
+  // navigation. Only after agreement translate originals to synthetic IDs.
+  const navigation = { hits: 0, reads: 0, citations: 0 };
   const opened = new Map<string, Step>();
   const steps: Step[] = [];
   const citations: Citation[] = [];
@@ -90,8 +89,14 @@ export async function traceDialogue(
       if (payload.sessionId !== sessionId) continue;
       if (type === "agent.citations.update") {
         const diff = agentCitationsUpdateEvent.parse(payload);
-        for (const { documentId } of diff.added) panel.add(lookup(documentId).id);
-        for (const id of diff.removed) panel.delete(lookup(id).id);
+        for (const ref of diff.added) {
+          documents.checkRef(ref, fail);
+          panel.add(ref.documentId);
+        }
+        for (const id of diff.removed) {
+          documents.lookup(id, fail);
+          panel.delete(id);
+        }
       }
       if (payload.messageId !== messageId) continue;
       if (type === "agent.text.delta") answer += agentTextDeltaEvent.parse(payload).delta;
@@ -100,12 +105,20 @@ export async function traceDialogue(
         if (opened.has(toolCallId)) fail("duplicate-tool");
         opened.set(toolCallId, { tool, args, ms: 0, hits: [], reads: [], errors: [] });
       }
+      // Check progress frames too, but grant a receipt only on the final batch.
+      if (type === "agent.tool.child.result") {
+        const step =
+          typeof payload.toolCallId === "string" ? opened.get(payload.toolCallId) : undefined;
+        if (!step) fail("orphan-result");
+        documents.checkResult(step.tool, payload.result, fail);
+      }
       if (type === "agent.tool.result") {
         const { toolCallId, result, durationMs } = agentToolResultEvent.parse(payload);
         const step = opened.get(toolCallId);
         if (!step) fail("orphan-result");
         opened.delete(toolCallId);
         step.ms = durationMs;
+        documents.checkResult(step.tool, result, fail);
         const items =
           result.kind === "search.batch" ||
           result.kind === "document.batch" ||
@@ -115,22 +128,28 @@ export async function traceDialogue(
         for (const item of items) {
           if (item.kind === "error") step.errors.push(item.code);
           if (item.kind === "search.results")
-            for (const hit of item.results) step.hits.push(lookup(hit.documentId).id);
+            for (const hit of item.results) {
+              const row = documents.lookup(hit.documentId, fail);
+              if (row) step.hits.push(row.id);
+              else {
+                step.args = null;
+                navigation.hits++;
+              }
+            }
           if (item.kind === "document") {
-            const { id, content } = lookup(item.ref.documentId);
             const body = item.document.content;
-            if (
-              item.document.id !== item.ref.documentId ||
-              body === undefined ||
-              !content.includes(body)
-            )
-              fail("read-body");
-            step.reads.push({ id, body });
+            if (body === undefined) fail("read-body");
+            const row = documents.checkBody(item.ref.documentId, body, fail);
+            if (row) step.reads.push({ id: row.id, body });
+            else {
+              step.args = null;
+              navigation.reads++;
+            }
           }
           if (item.kind === "annotate.recorded") {
-            if (item.documentId !== item.ref.documentId) fail("annotation-reference");
+            if (!documents.lookup(item.documentId, fail)) step.args = null;
             accepted.push({
-              id: lookup(item.documentId).id,
+              id: item.documentId,
               quote: item.quote,
               note: item.note,
               quoteAuthor: item.quoteAuthor,
@@ -144,7 +163,13 @@ export async function traceDialogue(
         const { documentId, ref, quote, note, quoteAuthor, quoteIsSelf } =
           agentCitationEvent.parse(payload);
         if (documentId !== ref.documentId) fail("citation-reference");
-        const { id, content } = lookup(documentId);
+        const row = documents.checkRef(ref, fail);
+        const index = citations.push({ id: documentId, quote, note, quoteAuthor, quoteIsSelf }) - 1;
+        if (!row) {
+          navigation.citations++;
+          continue;
+        }
+        const { id, content } = row;
         // Owner search hits can be cited directly. Record that behavior now,
         // never upgrading a citation on the strength of a later read.
         const prior = steps.filter((s) => s.reads.some((r) => r.id === id));
@@ -167,9 +192,8 @@ export async function traceDialogue(
             : steps.some((s) => s.hits.includes(id))
               ? "search-only"
               : "unread";
-          issues.set(citations.length, issue);
+          issues.set(index, issue);
         }
-        citations.push({ id, quote, note, quoteAuthor, quoteIsSelf });
       }
       if (type === "agent.message.end") {
         const { stopReason } = agentMessageEndEvent.parse(payload);
@@ -181,9 +205,20 @@ export async function traceDialogue(
           citations.some((c) => !panel.has(c.id))
         )
           fail("panel-mismatch");
-        // Compare the exact tool and display payloads before attaching diagnostics.
-        for (const [index, issue] of issues) citations[index].issue = issue;
-        return { answer, steps, citations };
+        const originals = citations.flatMap((entry, i) => {
+          const row = documents.lookup(entry.id, fail);
+          if (!row) return [];
+          const original = { ...entry, id: row.id };
+          const issue = issues.get(i);
+          if (issue) original.issue = issue;
+          return [original];
+        });
+        return {
+          answer,
+          steps,
+          citations: originals,
+          ...(navigation.hits || navigation.reads || navigation.citations ? { navigation } : {}),
+        };
       }
     }
   }
@@ -192,6 +227,7 @@ export async function traceDialogue(
 export function score(trace: Trace, gold: { id: string; anchor: string }[]) {
   const reads = trace.steps.flatMap((s) => s.reads);
   const eligible = trace.citations.filter((c) => !c.issue);
+  const unproven = trace.citations.length - eligible.length + (trace.navigation?.citations ?? 0);
   const cited = new Set(eligible.map((c) => c.id));
   const needed = new Set(gold.map((g) => g.id));
   const found = gold.filter((g) =>
@@ -217,9 +253,10 @@ export function score(trace: Trace, gold: { id: string; anchor: string }[]) {
     // Literal coverage alone cannot judge correctness, intent or abstention.
     answerGrade: null,
     // Clean captures keep the exact field order and digest of earlier runs.
-    ...(eligible.length < trace.citations.length
+    ...(trace.navigation ? { navigation: trace.navigation } : {}),
+    ...(unproven
       ? {
-          unprovenCitations: trace.citations.length - eligible.length,
+          unprovenCitations: unproven,
           searchOnlyCitations: trace.citations.filter((c) => c.issue === "search-only").length,
           unreadCitations: trace.citations.filter((c) => c.issue === "unread").length,
           unmatchedQuotes: trace.citations.filter((c) => c.issue === "unmatched-quote").length,

@@ -34,6 +34,7 @@ import {
   gradeOnce,
   gradeReport,
 } from "../../../brain-life/dialogue-judge.mts";
+import { dialogueDocuments } from "../../../brain-life/dialogue-documents.mts";
 import { traceDialogue, score } from "../../../brain-life/dialogue-trace.mts";
 
 // Contract tests only. No CLI, gateway, subprocess, network, or real guard.
@@ -52,6 +53,21 @@ const recall = { tool: "knowledge_recall", arguments: { question } };
 const ref = { documentId: "opaque", sourceType: "synthetic", sourceId: "stage" };
 const passage = "Félix kept the costumes.";
 const doc = { kind: "document", ref, document: { id: "opaque", content: passage } };
+const navigationRef = {
+  documentId: "root-opaque",
+  sourceId: "brain-knowledge",
+  sourceType: "brain-knowledge",
+};
+const navigationText = "Orientation. Root navigation only.";
+const originals = new Map([
+  ["opaque", { id: "doc", content: passage + " Later message." }],
+  ["sibling", { id: "other", content: passage }],
+]);
+const documents = dialogueDocuments(originals, "stage", {
+  ...navigationRef,
+  nodeId: "root-node",
+  content: navigationText,
+});
 const annotation = { documentId: "opaque", quote: passage };
 const read = { kind: "document.batch", items: [doc] };
 const annotated = {
@@ -108,11 +124,11 @@ it("replays a read and an annotation without passing evaluation metadata, unrela
   const start = { ...initial(), gold: hidden, headers: { Authorization: hidden } };
   const first = await session.complete(start, signal);
   const afterRead = follow(start, first);
-  const second = await session.complete(afterRead, signal);
+  const second = await session.complete(afterRead, signal, documents);
   expect(JSON.parse(second.choices[0].message.tool_calls[0].function.arguments)).toEqual({
     annotations: [annotation],
   });
-  const end = await session.complete(follow(afterRead, second, annotated), signal);
+  const end = await session.complete(follow(afterRead, second, annotated), signal, documents);
   expect(end.choices[0].finish_reason).toBe("stop");
   expect(session.rounds.map((r) => r.outcome)).toEqual([
     "knowledge_recall",
@@ -177,7 +193,9 @@ it("rechecks the guard before every call and preserves its status without disclo
     prompt_tokens_details: { cached_tokens: 4 },
     completion_tokens: 2,
   });
-  await expect(session.complete(follow(initial(), first), signal)).rejects.toThrow("guard");
+  await expect(session.complete(follow(initial(), first), signal, documents)).rejects.toThrow(
+    "guard",
+  );
   expect(session.rounds[1]).toMatchObject({ number: 2, started: false, guardExit: 80 });
   expect(guard).toHaveBeenCalledTimes(2);
   expect(reserve).toHaveBeenCalledOnce();
@@ -215,8 +233,9 @@ it("caps an endless function loop", async () => {
   const model = vi.fn(async () => reply(recall));
   const session = dialogue(question, model);
   let req = initial();
-  for (let n = 0; n < MAX_ROUNDS; n++) req = follow(req, await session.complete(req, signal));
-  await expect(session.complete(req, signal)).rejects.toThrow("round-limit");
+  for (let n = 0; n < MAX_ROUNDS; n++)
+    req = follow(req, await session.complete(req, signal, documents));
+  await expect(session.complete(req, signal, documents)).rejects.toThrow("round-limit");
   expect(model).toHaveBeenCalledTimes(MAX_ROUNDS);
 });
 
@@ -321,16 +340,7 @@ function transcript(events, phase) {
       controller.close();
     },
   });
-  return traceDialogue(
-    stream.getReader(),
-    "s",
-    "m",
-    new Map([
-      ["opaque", { id: "doc", content: passage + " Later message." }],
-      ["sibling", { id: "other", content: passage }],
-    ]),
-    phase,
-  );
+  return traceDialogue(stream.getReader(), "s", "m", documents, phase);
 }
 
 it("separates search hits from delivered reads, accepted citations and literal coverage", async () => {
@@ -523,7 +533,7 @@ it("translates the host's search and paging schemas only when offered", async ()
     { tool: "fetch_many", arguments: { documents: [{ documentId: "opaque", contentOffset: 8 }] } },
   ]) {
     const session = dialogue(question, async () => reply(call));
-    const response = await session.complete(req, signal);
+    const response = await session.complete(req, signal, documents);
     const fn = response.choices[0].message.tool_calls[0].function;
     expect(fn.name).toBe(call.tool);
     expect(JSON.parse(fn.arguments)).toEqual(call.arguments);
@@ -571,7 +581,7 @@ it("strips omitted options recursively on the strict bridge and rechecks the ori
     { tool: "knowledge_recall", arguments: { limit: 42, question } },
   ]) {
     const session = dialogue(question, async () => reply({ next }));
-    await expect(session.complete(req, signal)).rejects.toThrow();
+    await expect(session.complete(req, signal, documents)).rejects.toThrow();
   }
 });
 
@@ -630,7 +640,7 @@ it("admits a single authenticated conversation, keeping discovery, probes and re
       });
     expect(await post()).toBe(200);
     expect(await post(initial())).toBe(409);
-    bridge.arm(signal);
+    bridge.arm(signal, documents);
     expect(await post(initial(), {})).toBe(403);
     expect(await post(initial(), { ...auth, origin: "https://example.org" })).toBe(403);
     expect(await post({ ...initial(), stream: true })).toBe(400);
@@ -842,4 +852,239 @@ it.each(["model", "invalid-grade"])("accounts for %s failures without retry", as
   expect(JSON.stringify(readPrivate(log.file("case", "grade-result")))).not.toMatch(
     /private diagnostic|wrong/,
   );
+});
+
+const navigationDocument = {
+  kind: "document",
+  ref: navigationRef,
+  document: {
+    id: navigationRef.documentId,
+    sourceId: navigationRef.sourceId,
+    content: navigationText.slice(0, 12),
+    knowledgeContext: {
+      nodeId: "root-node",
+      kind: "root",
+      provenance: { items: [] },
+      navigation: { items: [] },
+    },
+  },
+};
+const navSearch = (...results) => ({
+  kind: "search.batch",
+  items: [
+    {
+      kind: "search.results",
+      query: "directions",
+      durationMs: 1,
+      results,
+    },
+  ],
+});
+function navigationCitation() {
+  const entry = {
+    ref: navigationRef,
+    documentId: navigationRef.documentId,
+    quote: navigationText,
+    note: "navigation note",
+  };
+  const events = cite(entry);
+  events[0].payload.args = { annotations: [entry] };
+  events.at(-1).payload.added = [navigationRef];
+  return events;
+}
+
+it("separates the checked root from originals without weakening annotation or panel agreement", async () => {
+  const events = [
+    ...toolEvents("search_many", navSearch(navigationRef, ref)),
+    ...toolEvents("fetch_many", { kind: "document.batch", items: [navigationDocument, doc] }),
+    ...navigationCitation(),
+    ...citations,
+    ...end,
+  ];
+  const trace = await transcript(events);
+  expect(trace.navigation).toEqual({ hits: 1, reads: 1, citations: 1 });
+  expect(trace.steps[0].hits).toEqual(["doc"]);
+  expect(trace.steps[1].reads).toEqual([{ id: "doc", body: passage }]);
+  expect(trace.citations).toHaveLength(1);
+  expect(JSON.stringify(trace)).not.toMatch(/root-opaque|Orientation|navigation note/);
+  const { log, packet } = await sealed("live", events);
+  expect(log.report()).toMatchObject({
+    citations: 1,
+    navigationHits: 1,
+    navigationReads: 1,
+    navigationCitations: 1,
+  });
+  expect(JSON.parse(packet.input).citations).toEqual([{ source: "S1", quote: passage }]);
+  expect(packet.input).not.toMatch(/root-opaque|Orientation|navigation note/);
+  expect(packet.evidence).toMatchObject({ unprovenCitations: 1, cited: 1, completeQuotes: true });
+  expect(evaluate(packet, verdict)).toMatchObject({
+    correct: true,
+    grounded: false,
+    acceptedProof: false,
+  });
+  const mismatch = navigationCitation();
+  mismatch[1].payload.quote = "different";
+  await expect(transcript([...mismatch, ...end])).rejects.toThrow("annotation-mismatch");
+  await expect(transcript([...navigationCitation().slice(0, -1), ...end])).rejects.toThrow(
+    "panel-mismatch",
+  );
+});
+
+it("gives a root page no original read, hit or quote credit even with identical words", async () => {
+  const trace = await transcript([
+    ...toolEvents("search_many", navSearch(navigationRef)),
+    ...toolEvents("knowledge_fetch", { kind: "document.batch", items: [navigationDocument] }),
+    ...navigationCitation(),
+    ...end,
+  ]);
+  expect(trace.steps.flatMap((step) => step.hits)).toEqual([]);
+  expect(trace.citations).toEqual([]);
+  expect(score(trace, [{ id: navigationRef.documentId, anchor: "Orientation" }])).toMatchObject({
+    reads: 0,
+    documents: 0,
+    found: 0,
+    quoted: 0,
+    cited: 0,
+    unprovenCitations: 1,
+    completeRead: false,
+    completeQuotes: false,
+  });
+  await expect(
+    transcript([...toolEvents("knowledge_recall", navigationDocument), ...end]),
+  ).rejects.toThrow("recall-navigation");
+  await expect(
+    transcript([
+      ...toolEvents("fetch_many", {
+        ...navigationDocument,
+        document: { ...navigationDocument.document, content: "Not the original" },
+      }),
+      ...end,
+    ]),
+  ).rejects.toThrow("read-body");
+});
+
+it("refuses a late or relabeled document, even with a trusted source name, alias or panel removal", async () => {
+  const late = { ...navigationRef, documentId: "another-root" };
+  const forged = { ...navigationRef, sourceId: "stage" };
+  for (const [events, reason] of [
+    [toolEvents("search_many", navSearch(late)), "unknown-document"],
+    [toolEvents("search_many", navSearch(forged)), "source-mismatch"],
+    [
+      toolEvents("search_many", navSearch({ ...ref, documentId: "wiki:root-node" })),
+      "unknown-document",
+    ],
+    [toolEvents("fetch_many", { ...doc, neighbors: [late] }), "unknown-document"],
+    [
+      toolEvents("fetch_many", {
+        ...doc,
+        document: { ...doc.document, sourceId: navigationRef.sourceId },
+      }),
+      "source-mismatch",
+    ],
+    [[event("citations.update", { added: [], removed: [late.documentId] })], "unknown-document"],
+    [
+      [event("citation", { toolCallId: "fake", documentId: late.documentId, ref: late })],
+      "unknown-document",
+    ],
+  ]) {
+    let phase;
+    await expect(
+      transcript([...events, ...end], (stage) => {
+        phase = stage;
+      }),
+    ).rejects.toThrow(reason);
+    expect(phase).toBe("transcript-" + reason);
+  }
+  expect(() =>
+    dialogueDocuments(originals, "stage", {
+      ...navigationRef,
+      documentId: "opaque",
+      nodeId: "root-node",
+      content: navigationText,
+    }),
+  ).toThrow("Ambiguous");
+});
+
+it("blocks an unexpected result before the next guard, reservation or model turn", async () => {
+  const current = { ...ref, sourceId: "omnesis-chat", documentId: "in-progress" };
+  const mixed = { ...doc, neighbors: [current] };
+  for (const result of [
+    { ...read, items: [mixed] },
+    {
+      ...read,
+      items: [
+        { ...doc, ref: { ...ref, breadcrumb: [{ documentId: current.documentId, edge: "link" }] } },
+      ],
+    },
+    { ...read, items: [{ ...doc, ref: { ...ref, provenance: { documents: [current] } } }] },
+    {
+      ...read,
+      items: [
+        {
+          ...doc,
+          ref: { ...ref, provenance: { paths: [{ documentIds: ["opaque", current.documentId] }] } },
+        },
+      ],
+    },
+    {
+      ...read,
+      items: [{ ...doc, ref: current, document: { ...doc.document, id: current.documentId } }],
+    },
+  ]) {
+    const model = vi.fn(puppet);
+    const guard = vi.fn(async () => 0),
+      reserve = vi.fn();
+    const session = dialogue(question, model, guard, reserve);
+    const next = follow(initial(), await session.complete(initial(), signal, documents), result);
+    await expect(session.complete(next, signal, documents)).rejects.toThrow(
+      "tool-result-unknown-document",
+    );
+    expect(model).toHaveBeenCalledTimes(1);
+    expect(guard).toHaveBeenCalledTimes(1);
+    expect(reserve).toHaveBeenCalledTimes(1);
+    expect(session.rounds).toHaveLength(1);
+  }
+});
+
+it("accepts truncated model text and opaque IDs, with no scan of untrusted prose", async () => {
+  const opaque = "a".repeat(64);
+  const known = { ...ref, documentId: opaque };
+  const roster = dialogueDocuments(
+    new Map([[opaque, { id: "synthetic", content: passage }]]),
+    "stage",
+    { ...navigationRef, nodeId: "root-node", content: navigationText },
+  );
+  const model = vi.fn(puppet);
+  const session = dialogue(question, model);
+  const result = {
+    kind: "document.batch",
+    items: [
+      {
+        kind: "document",
+        ref: { ...known, ts: "2026-10-02 10:00 UTC" },
+        document: {
+          id: opaque,
+          content: '{"documentId":"not a reference"}',
+          metadata: { documentId: "untrusted" },
+          contentRange: { truncated: true },
+        },
+      },
+      { kind: "error", code: "result_too_large", message: "narrow the selection" },
+    ],
+  };
+  const next = follow(initial(), await session.complete(initial(), signal, roster), result);
+  await session.complete(next, signal, roster);
+  expect(model).toHaveBeenCalledTimes(2);
+  expect(() => roster.checkResult("search_many", navSearch(navigationRef, known))).not.toThrow();
+});
+
+it("checks child progress identities without counting the same read twice", async () => {
+  const [start, finish] = toolEvents("fetch_many", read);
+  const child = (result) =>
+    event("tool.child.result", { toolCallId: "fetch_many", childIndex: 0, result });
+  const trace = await transcript([start, child(doc), finish, ...end]);
+  expect(trace.steps[0].reads).toHaveLength(1);
+  await expect(
+    transcript([start, child({ ...doc, ref: { ...ref, documentId: "later" } }), finish, ...end]),
+  ).rejects.toThrow("unknown-document");
 });

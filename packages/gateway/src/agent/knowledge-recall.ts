@@ -13,6 +13,8 @@ import {
 import {
   MAX_ORIGINAL_SEEDS,
   MAX_RELATED,
+  MAX_CLAIM_LEADS,
+  type RecallFocus,
   type RelatedOriginals,
   type LinkedOriginal,
 } from "../brain/knowledge/related-originals.js";
@@ -266,8 +268,9 @@ function excerpt(text: string | undefined, size: number) {
 }
 
 /** A stale index passage can only locate text on the current original. */
-export function surveyPassage(body: string | null, hint?: string) {
-  if (!body || !hint) return undefined;
+export function surveyPassage(body: string | null, hint?: string, includeOpening = false) {
+  if (!body) return undefined;
+  if (!hint) return includeOpening ? excerpt(body, SURVEY_SNIPPET_CHARS) : undefined;
   const start = Math.max(0, body.indexOf(hint.slice(0, SURVEY_SNIPPET_CHARS)));
   return excerpt(body.slice(start), SURVEY_SNIPPET_CHARS);
 }
@@ -282,8 +285,9 @@ function survey(
   seen: Map<string, Candidate>,
   groups: DocRef[][],
   skip: string[] = [],
+  focused: string[] = [],
 ) {
-  const proposed = new Set(initial);
+  const proposed = new Set([...initial, ...focused]);
   const votes = fuseRanks(groups);
   for (const [id] of [...votes].sort((a, b) => b[1].weight - a[1].weight)) proposed.add(id);
   for (const hit of pool) proposed.add(hit.ref.documentId);
@@ -294,7 +298,7 @@ function survey(
   if (!shortlist.length) return [];
   // The index and graph reader can lag an edit even before we capture
   // the first revision. Rebuild the exposed fields from one live snapshot.
-  const rows = port.originalPreviews?.(shortlist);
+  const rows = port.originalPreviews?.(shortlist, new Set(focused));
   if (
     !rows ||
     rows.length !== shortlist.length ||
@@ -477,17 +481,34 @@ export async function recallDocuments(
   const ranked = [...seen.values()].sort(bestFirst);
   const protectedIds = new Set<string>();
   const joint: string[][] = [];
-  if (related && enabled() && ranked.length && limit > 1) {
+  const focused: string[] = [];
+  if (related && enabled() && (ranked.length || request.survey) && limit > 1) {
     const seeds = ranked.slice(0, MAX_ORIGINAL_SEEDS);
     const weights = new Map(seeds.map((hit) => [hit.ref.documentId, hit.score]));
     const ids = Array.from(weights.keys());
-    const suggestions = await linked(related, ids);
+    const suggestions = await linked(
+      related,
+      ids,
+      request.survey ? { question: queries.join(" "), at: now } : undefined,
+    );
     ctx.abortSignal?.throwIfAborted();
-    const bounded = suggestions.slice(0, MAX_ORIGINAL_SEEDS * MAX_RELATED);
+    const bounded = suggestions.slice(
+      0,
+      MAX_ORIGINAL_SEEDS * MAX_RELATED + (request.survey ? MAX_CLAIM_LEADS : 0),
+    );
     remember(originals(bounded.map((p) => p.ref)));
     for (const pointer of bounded) {
       const { from, edge, ref } = pointer;
       if (isCognitionAuthoredDocument(ref.sourceId, ref.documentType)) continue;
+      // A page match never changes the automatic reads. Surface only
+      // original pointers among the optional choices for a survey.
+      if (edge === "claim") {
+        if (request.survey && focused.length < MAX_CLAIM_LEADS) {
+          focused.push(ref.documentId);
+          if (!seen.has(ref.documentId)) add(ref, 0);
+        }
+        continue;
+      }
       const origin = weights.get(from);
       if (!origin) continue;
       if (edge !== "co-support") protectedIds.add(ref.documentId);
@@ -516,7 +537,7 @@ export async function recallDocuments(
   ctx.abortSignal?.throwIfAborted();
   const previews = request.survey
     ? enabled()
-      ? survey(port, selected, pool, seen, groups, request.alreadyRead)
+      ? survey(port, selected, pool, seen, groups, request.alreadyRead, focused)
       : null
     : undefined;
   const snippets = new Map<string, string>();
@@ -528,11 +549,15 @@ export async function recallDocuments(
 }
 
 // A missing or backlogged graph cannot hold up the original result.
-async function linked(related: RelatedOriginals, ids: string[]): Promise<LinkedOriginal[]> {
+async function linked(
+  related: RelatedOriginals,
+  ids: string[],
+  focus?: RecallFocus,
+): Promise<LinkedOriginal[]> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      related(ids),
+      focus ? related(ids, focus) : related(ids),
       new Promise<LinkedOriginal[]>((resolve) => {
         timeout = setTimeout(() => resolve([]), 150);
       }),

@@ -5,7 +5,7 @@ import { expandOneHop } from "../../domain/DocumentGraphService.js";
 import { isCognitionAuthoredDocument } from "../cognition-authored.js";
 import { isBrainExcludedSource } from "../source-exclusion.js";
 import { corroboratedReply } from "./reply-counterpart.js";
-import { compareRoutedValues } from "./routing-values.js";
+import { compareRoutedValues, routingTransition as transition } from "./routing-values.js";
 import { isHistoricalKnowledgeOwner } from "./owner-maintenance.js";
 import { cueKey, isRoutingReference, routingReferences, routingTerms } from "./cue-index.js";
 import { isKnowledgeNodeReadable } from "./storage-fence.js";
@@ -58,9 +58,6 @@ interface ClaimRow {
 // character and admit fragments inside words in other scripts.
 const signals =
   /(?<!\p{L})(?:await(?:ing|s)?|pending|expected|unconfirmed|scheduled|proposed|planned|unknown|unresolved|unclear|not yet|no evidence|does not establish|remains? open|en attente|à confirmer|pendientes?|ausstehend|in attesa)(?!\p{L})|待确认|待確認|保留中/iu;
-const transition =
-  /(?<!\p{L})(?:approved|confirmed|accepted|declined|rejected|completed|cancelled|canceled|postponed|rescheduled|moved|corrected|replaced|reversed|submitted|resolved|closed|paid|refunded|shipped|delivered|agreed|signed|renewed|returned|updated|revised|published|(?:annul|confirm|termin|report|valid|approuv|refus)ée?s?|(?:aprobad|confirmad|cancelad|rechazad)[oa]s?|(?:confermat|annullat|approvat)[oaie]|bestätigt|genehmigt|abgesagt|storniert|verschoben)(?!\p{L})|キャンセル|確認済|確定|取消|确认|確認|批准|已完成/iu;
-
 // A reply with no identifier can suggest a read. Require a concise outcome
 // or corroboration across independent signals. A pronoun, "still", or the
 // same two words in the subject cannot by itself schedule any work.

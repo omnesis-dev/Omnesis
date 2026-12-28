@@ -6,7 +6,7 @@ import { join } from "node:path";
 import {
   listKnowledgeNodes,
   listKnowledgeDirectory,
-} from "../../packages/gateway/src/brain/knowledge/storage-read.js";
+} from "@omnesis/gateway/src/brain/knowledge/storage-read.js";
 import { episodes } from "./cases.js";
 import { database, populate } from "./replay.mjs";
 import type { score } from "./score.mjs";

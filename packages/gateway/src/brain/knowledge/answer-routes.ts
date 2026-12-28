@@ -1,35 +1,47 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { unresolvedAnswerRoute } from "./cue-index.js";
-import { readKnowledgeSourceRevision } from "./source-revision.js";
+import { routedSourcesSql, unresolvedAnswerRoute } from "./cue-index.js";
+import { routedStatementReplacedSql } from "./route-outcomes.js";
+import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import type { KnowledgeClaim, KnowledgeDependency } from "./types.js";
 import type Database from "better-sqlite3";
 
 interface Lead {
   source_id: string;
-  source_revision: string;
-  revision: number;
+  source_revision: string | null;
+  revision: number | null;
 }
 
 /** One answer snapshot. Leads can require a source check but never confer authority.
- * Limit before checking liveness so a long run of obsolete generations can't
- * turn a single proof into a scan. On overflow, fall back to source checks. */
+ * Probing the exact live revision makes a reverted challenge visible again
+ * without needing a mutable liveness flag or deleting any history. */
 export function answerRouteGuard(db: Database.Database) {
-  const leads = db.prepare<[string, string, number], Lead>(`
-    SELECT source_id,source_revision,coalesce(result_revision,node_revision) revision
-    FROM knowledge_routing_hints
-    WHERE node_id=? AND claim_id=? AND coalesce(result_revision,node_revision)<=?
-      AND ${unresolvedAnswerRoute}
-    ORDER BY coalesce(result_revision,node_revision) DESC LIMIT 17`);
+  const leads = db.prepare<{ node: string; claim: string; revision: number; limit: number }, Lead>(`
+    ${routedSourcesSql("answer")}
+    SELECT s.id AS source_id,h.source_revision,coalesce(h.result_revision,h.node_revision) revision
+    FROM sources s
+    LEFT JOIN documents d ON d.id=s.id
+    LEFT JOIN knowledge_source_revisions r ON r.document_id=s.id
+    LEFT JOIN (SELECT * FROM knowledge_routing_hints WHERE ${unresolvedAnswerRoute}) h
+      ON h.source_id=s.id AND h.source_revision=${joinedKnowledgeSourceRevisionSql()}
+      AND h.node_id=@node AND h.claim_id=@claim AND coalesce(r.deleted,0)=0
+      AND coalesce(h.result_revision,h.node_revision)<=@revision
+    WHERE s.id IS NOT NULL`);
   // Bound aggregate work across nested proofs as well as each lookup.
+  let sourcesRemaining = 128;
   let checksRemaining = 64;
   let historyRemaining = 8;
   return (claim: KnowledgeClaim, revision: number, supports: KnowledgeDependency[]): boolean => {
-    const rows = leads.all(claim.nodeId, claim.id, revision);
-    if (rows.length > 16) return false;
+    const limit = Math.min(sourcesRemaining, 64);
+    const rows = leads.all({ node: claim.nodeId, claim: claim.id, revision, limit: limit + 1 });
+    sourcesRemaining = Math.max(0, sourcesRemaining - rows.length);
+    if (rows.length > limit) return false;
+    let live = 0;
     for (const row of rows) {
+      if (row.source_revision === null || row.revision === null) continue;
+      if (++live > 16) return false;
       if (
         supports.some(
           (dep) =>
@@ -40,11 +52,7 @@ export function answerRouteGuard(db: Database.Database) {
       )
         continue;
       if (--checksRemaining < 0) return false;
-      if (
-        readKnowledgeSourceRevision(db, row.source_id) !== row.source_revision ||
-        !isKnowledgeEvidenceReadable(db, row.source_id)
-      )
-        continue;
+      if (!isKnowledgeEvidenceReadable(db, row.source_id)) continue;
       if (claim.meaningRevision <= row.revision || --historyRemaining < 0) return false;
 
       // A manual rewrite can replace an assertion under the same id. A
@@ -52,12 +60,8 @@ export function answerRouteGuard(db: Database.Database) {
       // Compare only the routed statement, at the reviewed result for a
       // deferral. Never return history or the lead to the caller.
       const prior = db
-        .prepare<[string, string, string, number], { changed: number }>(
-          `
-        SELECT CASE WHEN length(CAST(claims_json AS BLOB)) <= 262144 THEN
-          (SELECT json_extract(value,'$.text')<>? FROM json_each(claims_json)
-            WHERE json_extract(value,'$.id')=? LIMIT 1)
-          END changed FROM knowledge_revisions WHERE node_id=? AND revision=?`,
+        .prepare<[string, string, string, number], { changed: number | null }>(
+          `SELECT ${routedStatementReplacedSql("bound")} AS changed`,
         )
         .get(claim.text, claim.id, claim.nodeId, row.revision);
       if (!prior?.changed) return false;

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { CitationReads } from "@omnesis/agent";
-import { annotateArgsSchema } from "../../packages/agent/src/tools/annotate.js";
+import { annotateArgsSchema } from "@omnesis/agent/src/tools/annotate.js";
 import type { ColdPacket } from "./recall.mjs";
 
 export interface Reading {

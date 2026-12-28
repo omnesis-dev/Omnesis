@@ -14,11 +14,16 @@ import { createHash, randomUUID } from "node:crypto";
 import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { buildBuiltinTools } from "@omnesis/agent";
 import { createLogger } from "@omnesis/core";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
+import { createGatewayDocumentPort } from "../../agent/ports.js";
 import { upsertDocuments } from "../../db.js";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
 import { directWriteGate } from "../../write-gate.js";
+import { withKnowledgeSourceReadReceipts } from "../knowledge/source-read-receipts.js";
+import { readKnowledgeSourceRevision } from "../knowledge/source-revision.js";
+import { advanceKnowledgeCascade } from "../knowledge/storage-invalidation.js";
 import { createOpenLoop } from "../storage/open-loops.js";
 import {
   createObservation,
@@ -112,6 +117,40 @@ describe("observation tools", () => {
     return tool("observation_note").invoke({ annotationDependencies: [], ...args }, CTX);
   }
 
+  async function readOriginals(ids: string[]) {
+    const documents = ids.map((documentId) => ({ documentId }));
+    const read = await tool("fetch_many").invoke({ documents }, CTX);
+    expect(read).toMatchObject({ items: ids.map(() => ({ kind: "document" })) });
+  }
+
+  async function startNoticing(
+    ids: string[],
+    overrides: Partial<CognitionToolDeps> = {},
+    beforeNote?: () => Promise<void>,
+  ) {
+    const write = build({ ...overrides, noticing: true }).find(
+      (t) => t.name === "observation_note",
+    )!;
+    const readers = buildBuiltinTools({
+      ports: { search: emptySearch, document: createGatewayDocumentPort(db) },
+    });
+    tools = withKnowledgeSourceReadReceipts(
+      db,
+      [
+        ...readers,
+        {
+          ...write,
+          async invoke(args, context) {
+            await beforeNote?.();
+            return write.invoke(args, context);
+          },
+        },
+      ],
+      { requireObservationReads: true },
+    );
+    await readOriginals(ids);
+  }
+
   function docId(externalId: string): string {
     return db
       .prepare<[string], { id: string }>("SELECT id FROM documents WHERE external_id = ?")
@@ -158,19 +197,22 @@ describe("observation tools", () => {
   });
 
   test("reflection refuses uncovered or generated evidence and cannot replace or post twice across retries", async () => {
-    tools = build({ noticing: true });
     const id = docId("lease");
     const args = {
       summary: "A renewal is due.",
       citations: [id],
       claims: [{ docId: id, quote: "studio lease renewal form" }],
     };
+    tools = build({ noticing: true });
+    expect(errorCode(await note(args))).toBe("source_read_required");
+    await startNoticing([id]);
     expect(errorCode(await note({ ...args, claims: [] }))).toBe("invalid_args");
     expect(errorCode(await note({ ...args, supersedes: ["old"] }))).toBe("invalid_args");
     upsertDocuments(db, [
       doc("agent", "The assistant invented this.", "conversation", "omnesis-chat"),
     ]);
     const agent = docId("agent");
+    await readOriginals([agent]);
     expect(
       errorCode(
         await note({
@@ -182,17 +224,58 @@ describe("observation tools", () => {
     ).toBe("evidence_not_found");
     const results = await Promise.all([note(args), note(args)]);
     expect(results.map((r) => r.kind).sort()).toEqual(["error", "structured"]);
-    tools = build({ noticing: true });
+    await startNoticing([id]);
     expect(errorCode(await note(args))).toBe("already_noted");
     expect(db.prepare("SELECT count(*) AS count FROM observations").get()).toEqual({ count: 1 });
   });
 
-  test("does not publish an observation after the source changes during scoring", async () => {
+  test.each(["correction", "reverted edit", "competing fetch", "privacy reset"])(
+    "requires a fresh read after a %s between the receipt check and observation validation",
+    async (change) => {
+      const first = docId("lease");
+      const second = docId("dentist");
+      const scoreObservation = vi.fn(() => Promise.resolve({ scores: null, wouldPushAt: null }));
+      const changeOnce = vi.fn<() => Promise<void>>().mockImplementationOnce(async () => {
+        if (change === "privacy reset") {
+          db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+          return;
+        }
+        // Keep the quoted words intact. The complete document now reverses them.
+        const original = "Your dental check-up is confirmed for Tuesday at 9am.";
+        upsertDocuments(db, [doc("dentist", original + " Correction: Thursday at 9am.")]);
+        if (change === "reverted edit") upsertDocuments(db, [doc("dentist", original)]);
+        if (change === "competing fetch") await readOriginals([second]);
+      });
+      await startNoticing([first, second], { scoreObservation }, changeOnce);
+      const args = {
+        summary: "Two preparations in the same week.",
+        citations: [first, second],
+        claims: [
+          { docId: first, quote: "studio lease renewal form" },
+          { docId: second, quote: "Your dental check-up is confirmed" },
+        ],
+      };
+      expect(await note(args)).toMatchObject({ kind: "error", code: "source_read_required" });
+      expect(changeOnce).toHaveBeenCalledOnce();
+      expect(scoreObservation).not.toHaveBeenCalled();
+      expect(db.prepare("SELECT count(*) AS count FROM observations").get()).toEqual({ count: 0 });
+      if (change !== "competing fetch")
+        await readOriginals(change === "privacy reset" ? [first, second] : [second]);
+      expect(await note(args)).toMatchObject({ kind: "structured" });
+      expect(scoreObservation).toHaveBeenCalledOnce();
+    },
+  );
+
+  test.each([
+    ["source change", "revision_conflict"],
+    ["privacy reset", "source_read_required"],
+  ])("rejects a %s during scoring", async (change, code) => {
     const id = docId("lease");
-    tools = build({
-      noticing: true,
+    await startNoticing([id], {
       scoreObservation: () => {
-        db.prepare("UPDATE documents SET content_hash='changed' WHERE id=?").run(id);
+        if (change === "privacy reset")
+          db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+        else db.prepare("UPDATE documents SET content_hash='changed' WHERE id=?").run(id);
         return Promise.resolve({ scores: null, wouldPushAt: null });
       },
     });
@@ -201,18 +284,17 @@ describe("observation tools", () => {
       citations: [id],
       claims: [{ docId: id, quote: "studio lease renewal form" }],
     });
-    expect(errorCode(result)).toBe("revision_conflict");
+    expect(errorCode(result)).toBe(code);
     expect(db.prepare("SELECT count(*) AS count FROM observations").get()).toEqual({ count: 0 });
   });
 
-  test.each(["replacement", "deletion", "reverted edit", "source removal"])(
+  test.each(["replacement", "deletion", "delete and restore", "reverted edit", "source removal"])(
     "rejects a queued reflection after %s of its second citation at the writer",
     async (mutation) => {
       const first = docId("lease");
       const second = docId("dentist");
       const gate = directWriteGate(db);
-      tools = build({
-        noticing: true,
+      await startNoticing([first, second], {
         writeGate: {
           ...gate,
           createObservation: (input, dependencies, at) => {
@@ -220,6 +302,18 @@ describe("observation tools", () => {
             // Simulate another operation ahead of it in the writer queue.
             if (mutation === "deletion") {
               db.prepare("DELETE FROM documents WHERE id=?").run(second);
+            } else if (mutation === "delete and restore") {
+              // Restore the same id and bytes after the normal purge has settled.
+              const prior = readKnowledgeSourceRevision(db, second);
+              db.prepare("CREATE TEMP TABLE original AS SELECT * FROM documents WHERE id=?").run(
+                second,
+              );
+              db.prepare("DELETE FROM documents WHERE id=?").run(second);
+              advanceKnowledgeCascade(db, 100, at);
+              db.exec("INSERT INTO documents SELECT * FROM original");
+              const restored = readKnowledgeSourceRevision(db, second);
+              expect(restored).not.toBeNull();
+              expect(restored).not.toBe(prior);
             } else if (mutation === "replacement") {
               db.prepare(
                 "UPDATE documents SET content='Moved', content_hash='changed' WHERE id=?",

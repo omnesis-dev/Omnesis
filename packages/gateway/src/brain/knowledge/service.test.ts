@@ -17,6 +17,7 @@ import { createBriefsStorageTables } from "../storage/schema.js";
 import { createOpenLoop } from "../storage/open-loops.js";
 import { resolveBrainSettings } from "../config.js";
 import { VERIFIER_FOREGROUND_DEADLINE_MS } from "../../inference/verifier-limits.js";
+import { OMNESIS_CHAT_SOURCE_ID } from "../../sources/omnesis-chat/ids.js";
 import { KnowledgeReferenceReader } from "./reference-reader.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { KnowledgeService, type KnowledgeProposal } from "./service.js";
@@ -28,6 +29,7 @@ import {
   recordKnowledgeSourceChange,
   recordKnowledgeSourceDeletion,
 } from "./storage.js";
+import { createKnowledgeSourceTriggers } from "./source-triggers.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { proposeKnowledgeCandidate, getKnowledgeCandidate } from "./discovery.js";
 import { directKnowledgeGate } from "./writer.js";
@@ -1529,3 +1531,121 @@ it.each(["resolution", "retained", "before-verification", "projection"] as const
     );
   },
 );
+
+it("rechecks 64 retained claims over two large originals without fetching their bodies", async () => {
+  // Count materialized source text, independent of prepared statement reuse.
+  const bytes = 128 * 1024;
+  let reads = 0;
+  db.function("count_body", (body: unknown) => {
+    reads++;
+    return body as string;
+  });
+  db.exec(`ALTER TABLE documents RENAME TO originals;
+    CREATE VIEW documents AS SELECT id, count_body(content) AS content, content_hash,
+      'local' AS source_id FROM originals`);
+  const notes = Array.from({ length: 64 }, (_, i) => `Tray ${i} is ready.`);
+  for (const id of [0, 1]) {
+    const body = notes
+      .filter((_, i) => i % 2 === id)
+      .join("\n")
+      .padEnd(bytes, ".");
+    db.prepare("INSERT INTO originals VALUES(?,?,?)").run(`log-${id}`, body, `v${id}`);
+  }
+  const input = {
+    ...proposal("trays"),
+    markdown: notes
+      .map((note, i) => `<claim id="c${i}" refs="source:log-${i % 2}">${note}</claim>`)
+      .join("\n"),
+    inputVersions: { "source:log-0": "v0", "source:log-1": "v1" },
+  };
+  const verify = vi.fn(verifier.verify);
+  const brain = service({ ...verifier, verify });
+  const first = await brain.save(input);
+  // Before retention was checked up front, each dependency used this full read.
+  reads = 0;
+  for (const dep of getKnowledgeDependencies(db, input.id))
+    new KnowledgeReferenceReader(db).reference(dep.ref);
+  expect(reads).toBe(64);
+  reads = 0;
+  verify.mockClear();
+  const retained = await brain.save({ ...input, expectedRevision: first.node.revision });
+  expect(reads).toBe(0);
+  expect(verify).not.toHaveBeenCalled();
+  await brain.save({
+    ...input,
+    expectedRevision: retained.node.revision,
+    markdown: input.markdown.replace("Tray 13 is ready.", "Tray 13 is prepared."),
+  });
+  expect(reads).toBe(1);
+  expect(verify).toHaveBeenCalledTimes(1);
+  expect(verify.mock.calls[0]![0].evidence).toContain("Tray 13 is ready.");
+  expect(
+    getKnowledgeClaims(db, input.id).filter((c) => c.verification === "verified"),
+  ).toHaveLength(64);
+});
+
+it.each(["body restored", "title restored", "removal pending"] as const)(
+  "rechecks a repeated original after yielding before dispatch when %s",
+  async (change) => {
+    db.exec(`ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'local';
+      ALTER TABLE documents ADD COLUMN title TEXT DEFAULT 'Workshop';
+      CREATE TABLE removed_sources(id TEXT PRIMARY KEY)`);
+    createKnowledgeWorkTables(db);
+    createKnowledgeSourceTriggers(db);
+    const input = {
+      ...proposal("agenda"),
+      markdown:
+        '<claim id="event" refs="source:evidence">There is a workshop.</claim>\n<claim id="day" refs="source:evidence">It is on Friday.</claim>',
+    };
+    const brain = service(verifier);
+    await brain.save(input);
+    const dispatch = vi.spyOn(brain.deps.writeGate, "knowledge.save");
+    brain.deps.getEntailmentVerifier = async () => {
+      setImmediate(() => {
+        if (change === "body restored")
+          db.exec(`UPDATE documents SET content='Changed.', content_hash='v2';
+            UPDATE documents SET content='Workshop Friday.', content_hash='v1'`);
+        else if (change === "title restored")
+          db.exec("UPDATE documents SET title='Other'; UPDATE documents SET title='Workshop'");
+        else db.exec("INSERT INTO removed_sources VALUES('local')");
+      });
+      return verifier;
+    };
+    await expect(brain.save({ ...input, expectedRevision: 1 })).rejects.toMatchObject({
+      code: change === "removal pending" ? "reference_invalid" : "revision_conflict",
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+  },
+);
+
+it("rechecks source authority even with an unchanged body, identifier and dependency revision", async () => {
+  db.exec("ALTER TABLE documents ADD COLUMN source_id TEXT DEFAULT 'local'");
+  const brain = service(verifier);
+  const input = proposal("speech");
+  await brain.save(input);
+  // The same body now requires an authenticated speech projection, which is absent.
+  db.prepare("UPDATE documents SET source_id=?").run(OMNESIS_CHAT_SOURCE_ID);
+  expect(brain.reference("source:evidence")).toMatchObject({ revision: "v1", verified: false });
+  await brain.save({ ...input, expectedRevision: 1 });
+  expect(getKnowledgeClaims(db, input.id)[0]?.verification).toBe("unverified");
+});
+
+it("does not substitute the unchanged original for a withdrawn selected passage", async () => {
+  const brain = service(verifier);
+  const quote = await brain.evidence({
+    documentId: "evidence",
+    contentHash: "v1",
+    quote: "Friday.",
+  });
+  const input = proposal("excerpt", quote.ref);
+  await brain.save(input);
+  const dispatch = vi.spyOn(brain.deps.writeGate, "knowledge.save");
+  brain.deps.getEntailmentVerifier = async () => {
+    db.prepare("DELETE FROM knowledge_evidence WHERE id=?").run(quote.id);
+    return verifier;
+  };
+  await expect(brain.save({ ...input, expectedRevision: 1 })).rejects.toMatchObject({
+    code: "reference_invalid",
+  });
+  expect(dispatch).not.toHaveBeenCalled();
+});

@@ -4,10 +4,10 @@
 import { writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { episodes } from "./cases.js";
+import { fixedPackets } from "./pressure-score.mjs";
 import { database, populate } from "./replay.mjs";
 import { counts, retrieve, type ColdPacket, type Plan } from "./recall.mjs";
-import { questions, replayTimeline } from "./stream-replay.mjs";
-import { transferPool } from "./transfer/index.js";
+import { questions, replayTimeline, timelineExtension } from "./stream-replay.mjs";
 import type { SearchPort } from "@omnesis/agent";
 
 const [
@@ -94,6 +94,18 @@ const save = (
   strategy: string,
   run: { packets: ColdPacket[]; corpus: string; added?: number; removed?: number },
 ) => {
+  if (split.startsWith("stream-pressure-") && strategy === "recall") {
+    writeFileSync(
+      join(root, "fixed.json"),
+      JSON.stringify({
+        split,
+        diagnostic: "neutral-evidence",
+        corpus: run.corpus,
+        packets: fixedPackets(run.packets, split),
+      }),
+      { mode: 0o600, flag: "wx" },
+    );
+  }
   const summary = counts(run.packets);
   writeFileSync(
     join(root, strategy + ".json"),
@@ -124,7 +136,7 @@ if (split.startsWith("stream-")) {
       links === "on",
       vectors,
       history,
-      transferPool(split),
+      timelineExtension(split),
       survey,
     );
     if (direct) save("direct", { ...run, packets: direct });

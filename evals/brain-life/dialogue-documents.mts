@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { z } from "zod";
+
+// Inspect only protocol identities. The model view annotates dates, compacts
+// provenance and may omit or clip text. Never mine prose, notes or arbitrary
+// source metadata for IDs. Only the owner event stream can prove a body read.
+const id = z.string().min(1);
+const pointer = z.object({ documentId: id, sourceId: id });
+const reference = pointer.extend({
+  breadcrumb: z.array(z.object({ documentId: id })).optional(),
+  provenance: z
+    .object({
+      copies: z.array(pointer).optional(),
+      paths: z.array(z.object({ documentIds: z.array(id) })).optional(),
+      modelContext: z.object({ documents: z.array(pointer) }).optional(),
+      documents: z.array(pointer).optional(),
+    })
+    .optional(),
+});
+const links = z.object({ items: z.array(z.object({ documentId: id })) });
+const context = z.object({
+  nodeId: id,
+  kind: z.literal("root"),
+  provenance: links,
+  navigation: links,
+});
+const error = z.object({ kind: z.literal("error") });
+const search = z.object({ kind: z.literal("search.results"), results: z.array(reference) });
+const read = z.object({
+  kind: z.literal("document"),
+  ref: reference,
+  document: z.object({ id, sourceId: id.optional(), knowledgeContext: context.optional() }),
+  neighbors: z.array(reference).optional(),
+});
+const cite = z.object({ kind: z.literal("annotate.recorded"), ref: reference, documentId: id });
+const result = z.discriminatedUnion("kind", [
+  error,
+  search,
+  read,
+  cite,
+  z.object({ kind: z.literal("search.batch"), items: z.array(z.union([search, error])) }),
+  z.object({ kind: z.literal("document.batch"), items: z.array(z.union([read, error])) }),
+  z.object({ kind: z.literal("annotate.batch"), items: z.array(z.union([cite, error])) }),
+]);
+type Fail = (code: string) => never;
+const reject: Fail = (code) => {
+  throw Error("Invalid dialogue: " + code);
+};
+type Original = { id: string; content: string };
+
+/** Freeze the pre-turn roster. The only navigation exception is the one
+ * system projection verified by the gateway join, never a source prefix,
+ * tool-supplied alias, session ID or a document indexed during the turn. */
+export function dialogueDocuments(
+  rows: ReadonlyMap<string, Original>,
+  originalSource: string,
+  root: { documentId: string; nodeId: string; sourceId: string; content: string },
+) {
+  const originals = new Map(rows);
+  const { documentId, nodeId, sourceId, content } = root;
+  if (
+    !documentId ||
+    !nodeId ||
+    !sourceId ||
+    !originalSource ||
+    sourceId === originalSource ||
+    originals.has(documentId)
+  )
+    throw Error("Ambiguous dialogue documents");
+  function lookup(key: string, fail: Fail = reject, source?: string) {
+    const row = originals.get(key);
+    if (!row && key !== documentId) fail("unknown-document");
+    if (source !== undefined && source !== (row ? originalSource : sourceId))
+      fail("source-mismatch");
+    return row;
+  }
+  function checkRef(ref: z.infer<typeof reference>, fail: Fail = reject) {
+    const row = lookup(ref.documentId, fail, ref.sourceId);
+    for (const item of ref.breadcrumb ?? []) lookup(item.documentId, fail);
+    const p = ref.provenance;
+    for (const list of [p?.copies, p?.modelContext?.documents, p?.documents])
+      for (const item of list ?? []) lookup(item.documentId, fail, item.sourceId);
+    for (const path of p?.paths ?? []) for (const key of path.documentIds) lookup(key, fail);
+    return row;
+  }
+  // Run this independently before every next model call. Delivery of the
+  // matching SSE frame can race the bridge, including for a denied document.
+  function checkResult(tool: string, raw: unknown, fail: Fail = reject) {
+    const parsed = result.safeParse(raw);
+    if (!parsed.success) fail("result-shape");
+    const batch = parsed.data;
+    for (const item of "items" in batch ? batch.items : [batch]) {
+      if (item.kind === "error") continue;
+      const valid =
+        item.kind === "search.results"
+          ? tool === "search_many" || tool === "knowledge_recall"
+          : item.kind === "document"
+            ? tool === "fetch_many" || tool === "knowledge_recall" || tool === "knowledge_fetch"
+            : tool === "annotate_many";
+      if (!valid) fail("unexpected-result");
+      const refs = item.kind === "search.results" ? item.results : [item.ref];
+      for (const ref of refs) {
+        const row = checkRef(ref, fail);
+        if (!row && tool === "knowledge_recall") fail("recall-navigation");
+      }
+      if (item.kind === "document") {
+        if (item.document.id !== item.ref.documentId) fail("read-body");
+        const original = lookup(item.document.id, fail, item.document.sourceId);
+        if (tool === "knowledge_fetch" && original) fail("unexpected-original");
+        const overlay = item.document.knowledgeContext;
+        if (overlay) {
+          if (original || overlay.nodeId !== nodeId) fail("unknown-page");
+          for (const link of [...overlay.provenance.items, ...overlay.navigation.items])
+            lookup(link.documentId, fail);
+        }
+        for (const neighbor of item.neighbors ?? []) checkRef(neighbor, fail);
+      }
+      if (item.kind === "annotate.recorded" && item.documentId !== item.ref.documentId)
+        fail("annotation-reference");
+    }
+  }
+  function checkBody(key: string, body: string, fail: Fail) {
+    const row = lookup(key, fail);
+    if (!(row?.content ?? content).includes(body)) fail("read-body");
+    return row;
+  }
+  return { lookup, checkRef, checkResult, checkBody };
+}
+export type DialogueDocuments = ReturnType<typeof dialogueDocuments>;

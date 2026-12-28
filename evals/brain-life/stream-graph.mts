@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { resolveLink, resolveInboundLinks } from "@omnesis/gateway/src/domain/LinkGraphService.js";
 import {
-  resolveLink,
-  resolveInboundLinks,
-} from "../../packages/gateway/src/domain/LinkGraphService.js";
-import { relatedOriginals } from "../../packages/gateway/src/brain/knowledge/related-originals.js";
+  relatedOriginals,
+  type RecallFocus,
+} from "@omnesis/gateway/src/brain/knowledge/related-originals.js";
 import type { database } from "./replay.mjs";
 import type { StreamDocument } from "./stream/index.js";
 
@@ -49,6 +49,6 @@ export function streamGraph(db: ReturnType<typeof database>) {
       write.run(d.id, "part-of-thread", d.thread, edge?.docId ?? null);
       resolveInboundLinks(db, d.id, null, d.channel, d.id);
     },
-    read: async (ids: string[]) => relatedOriginals(db, ids),
+    read: async (ids: string[], focus?: RecallFocus) => relatedOriginals(db, ids, focus),
   };
 }

@@ -50,6 +50,7 @@ import { PrivacyPolicyStore } from "../privacy/policy-store.js";
 import { PrivacyAdminService } from "../privacy/admin-service.js";
 import { PrivacyReviewer } from "../privacy/reviewer.js";
 import { BRAIN_DEFAULTS } from "../brain/config.js";
+import { prepareDecisionPayloadErasureReader } from "../brain/decision-payload.js";
 import { cognitionSpendDay } from "../brain/storage/spend.js";
 import { toCognitionRunUsage } from "../brain/run-driver.js";
 import { renderOperatorInstructionsSection } from "../instructions/render.js";
@@ -493,6 +494,7 @@ export function createAgentService(
   };
   return new AgentService({
     labEnabled: (id) => labFeatureEnabled(db, id),
+    contextErasureGeneration: prepareDecisionPayloadErasureReader(db),
     backendFactory,
     useBrainKnowledgeMode,
     profileSection: async (query, signal) =>
@@ -505,7 +507,7 @@ export function createAgentService(
         ),
       ),
     relatedOriginals: knowledgeReads
-      ? (ids) => knowledgeContextReads.knowledgeRelatedOriginals(ids)
+      ? (ids, focus) => knowledgeContextReads.knowledgeRelatedOriginals(ids, focus)
       : undefined,
     namedPagesNote: knowledgeReads
       ? (message, suggest) =>

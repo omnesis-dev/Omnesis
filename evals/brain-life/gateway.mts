@@ -271,14 +271,14 @@ async function fromIndex<T>(
   baseUrl: string | undefined,
   run: (port: SearchPort) => Promise<T>,
 ): Promise<T> {
-  const { openIndexDb } = await import("../../packages/gateway/src/indexer/db.js");
+  const { openIndexDb } = await import("@omnesis/gateway/src/indexer/db.js");
   const { UsearchReadRegistry, resolveActiveUsearchTarget } =
-    await import("../../packages/gateway/src/indexer/usearch-read-registry.js");
-  const { HttpEmbedder } = await import("../../packages/gateway/src/indexer/http-embedder.js");
+    await import("@omnesis/gateway/src/indexer/usearch-read-registry.js");
+  const { HttpEmbedder } = await import("@omnesis/gateway/src/indexer/http-embedder.js");
   const { resolveEmbedderEncoding } =
-    await import("../../packages/gateway/src/indexer/embedder-prefixes.js");
-  const { LexicalIndex } = await import("../../packages/gateway/src/search/lexical-index.js");
-  const { SearchPipeline } = await import("../../packages/gateway/src/search/pipeline.js");
+    await import("@omnesis/gateway/src/indexer/embedder-prefixes.js");
+  const { LexicalIndex } = await import("@omnesis/gateway/src/search/lexical-index.js");
+  const { SearchPipeline } = await import("@omnesis/gateway/src/search/pipeline.js");
   const indexDb = openIndexDb(path, { readonly: true });
   const pending = new Set<Promise<SearchPortResult>>();
   const close = new AbortController();

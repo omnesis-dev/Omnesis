@@ -100,8 +100,12 @@ export interface SearchPort {
   /** Internal owner recall only. Null invalidates the entire pending batch. */
   originalSnapshot?(ids: readonly string[]): string | null;
   /** Rehydrate a survey shortlist in one authorized snapshot, in request
-   * order. Cached passages are position hints only. Null withdraws the batch. */
-  originalPreviews?(hits: readonly DocRef[]): readonly DocRef[] | null;
+   * order. For selected originals without a search passage, include a
+   * bounded opening when available. Null withdraws the batch. */
+  originalPreviews?(
+    hits: readonly DocRef[],
+    includeOpening?: ReadonlySet<string>,
+  ): readonly DocRef[] | null;
   /**
    * Throws {@link UnsupportedSearchFilterError} when the query carries a
    * filter the implementation refuses for this caller, so the refusal names

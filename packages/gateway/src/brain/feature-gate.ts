@@ -392,7 +392,10 @@ export async function bootBriefs(deps: {
       promptBuilder?: CognitionPromptBuilder;
       systemPrompt?: (run?: ClaimedCognitionRun) => string | Promise<string>;
       buildOwnTools?: (runId: string) => ToolHandle[];
-      validateRun?: (run: ClaimedCognitionRun) => string | null | Promise<string | null>;
+      validateRun?: (
+        run: ClaimedCognitionRun,
+        context?: CognitionRunExecutionContext,
+      ) => string | null | Promise<string | null>;
     } = {};
     let knowledge:
       | {
@@ -611,11 +614,14 @@ export async function bootBriefs(deps: {
     const systemPrompt = rq.systemPrompt ?? runtimeSeams.systemPrompt;
     const buildOwnTools = runtimeSeams.buildOwnTools;
     const validateRun = knowledge
-      ? (run: ClaimedCognitionRun): string | null | Promise<string | null> => {
-          if (run.kind !== "synthesis") return runtimeSeams.validateRun?.(run) ?? null;
+      ? (
+          run: ClaimedCognitionRun,
+          context?: CognitionRunExecutionContext,
+        ): string | null | Promise<string | null> => {
+          if (run.kind !== "synthesis") return runtimeSeams.validateRun?.(run, context) ?? null;
           const payload = run.payload as { focus?: unknown; batchId?: unknown };
           if (payload.focus !== "knowledge-maintenance" || typeof payload.batchId !== "string")
-            return runtimeSeams.validateRun?.(run) ?? null;
+            return runtimeSeams.validateRun?.(run, context) ?? null;
           const batch = rq.db
             .prepare<[string, string], { status: string }>(
               "SELECT status FROM knowledge_batches WHERE id=? AND run_id=?",

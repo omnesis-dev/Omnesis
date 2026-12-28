@@ -7,12 +7,12 @@ import Database from "better-sqlite3";
 import {
   createKnowledgeTables,
   saveKnowledgeNode,
-} from "../../packages/gateway/src/brain/knowledge/storage.js";
+} from "@omnesis/gateway/src/brain/knowledge/storage.js";
 import {
   prepareKnowledgeCues,
   publishKnowledgeCues,
-} from "../../packages/gateway/src/brain/knowledge/cue-index.js";
-import { matchWorldChanges } from "../../packages/gateway/src/brain/knowledge/world-routing.js";
+} from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
+import { matchWorldChanges } from "@omnesis/gateway/src/brain/knowledge/world-routing.js";
 import { history, inventory, type Entry } from "./history.js";
 import type { Episode } from "./types.js";
 

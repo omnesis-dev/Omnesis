@@ -3,15 +3,15 @@
 
 import { createHash } from "node:crypto";
 import { CitationReads } from "@omnesis/agent";
-import { createFetchManyTool } from "../../packages/agent/src/tools/fetch-many.js";
+import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import {
   MAX_PREVIEW_BODY_BYTES,
   recallTool,
   surveyPassage,
-} from "../../packages/gateway/src/agent/knowledge-recall.js";
-import { cueTerms } from "../../packages/gateway/src/brain/knowledge/cue-index.js";
+} from "@omnesis/gateway/src/agent/knowledge-recall.js";
+import { cueTerms } from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
 import type { DocRef } from "@omnesis/core";
-import type { RelatedOriginals } from "../../packages/gateway/src/brain/knowledge/related-originals.js";
+import type { RelatedOriginals } from "@omnesis/gateway/src/brain/knowledge/related-originals.js";
 import type { SearchPort, ToolContext } from "@omnesis/agent";
 import type { Probe } from "./queries/index.js";
 import type { database, populate } from "./replay.mjs";
@@ -151,8 +151,8 @@ export async function retrieve(
     const connections: string[][] = [];
     const joint: string[][] = [];
     const linked: RelatedOriginals | undefined = related
-      ? async (seeds) => {
-          const pointers = await related(seeds);
+      ? async (seeds, focus) => {
+          const pointers = await related(seeds, focus);
           connections.push(pointers.map((p) => p.ref.documentId));
           joint.push(...pointers.flatMap((p) => p.joint ?? []));
           return pointers;
@@ -164,7 +164,7 @@ export async function retrieve(
       // port may additionally rehydrate stale index hits before release.
       originalPreviews:
         port.originalPreviews ??
-        ((rows) => {
+        ((rows, includeOpening) => {
           const hydrated: DocRef[] = [];
           for (const hit of rows) {
             const current = read.get(hit.documentId);
@@ -180,6 +180,7 @@ export async function retrieve(
                   ? current.content
                   : null,
                 hit.snippet,
+                includeOpening?.has(hit.documentId),
               ),
             });
           }

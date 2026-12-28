@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { createHash } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it, onTestFinished } from "vitest";
+import { pairedReport } from "../../../brain-life/paired-report.mts";
+
+const hash = (s) => createHash("sha256").update(s).digest("hex");
+const clock = "2026-12-22T10:30:00.000Z";
+const privateText = "private sample café";
+const corpus = hash("tiny synthetic pool");
+function packet(n, state = "hit", topic = n) {
+  const id = "case-" + n;
+  const question = privateText + " " + id;
+  const source = "document-" + topic;
+  const gold = state === "absent" ? [] : [{ id: source, anchor: "green ribbon" }];
+  const probe = {
+    id,
+    question,
+    asOf: clock,
+    kind: gold.length ? "history" : "absent",
+    answer: "reference " + topic,
+    evidence: gold.map((e) => ({ key: e.id, part: "native", anchor: e.anchor })),
+  };
+  const hit = state === "hit",
+    candidate = hit || state === "passage";
+  const selected = hit ? source : "other";
+  return {
+    probe,
+    gold,
+    ids: [selected],
+    ranks: gold.map(() => Number(hit)),
+    ms: n + 1,
+    lookups: ["private lookup"],
+    hits: [hit ? [source] : candidate ? [source, selected] : [selected]],
+    connections: [],
+    reachable: gold.map(() => candidate),
+    input: {
+      id,
+      question,
+      asOf: clock,
+      packet: [["A", clock, "private title", hit ? "green ribbon" : "another passage"]],
+    },
+  };
+}
+function grade(p, verdict = "correct") {
+  const required = p.gold.length;
+  const found = p.ranks.filter(Boolean).length;
+  const complete = !!required && required === found;
+  const judged = verdict === "correct",
+    missing = verdict === "missing";
+  const strict = judged && (complete || !required);
+  return {
+    id: p.probe.id,
+    kind: p.probe.kind,
+    found,
+    required,
+    complete,
+    read: p.ids.length,
+    searches: p.lookups.length,
+    judged,
+    verdict,
+    missing,
+    disposition: !missing,
+    ungrounded: 0,
+    sources: !required || (!missing && complete),
+    anchored: missing ? 0 : found,
+    strict,
+    fullProof: strict,
+    acceptedProof: strict,
+  };
+}
+
+function files() {
+  const dir = mkdtempSync(join(tmpdir(), "paired-study-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  let next = 0;
+  const write = (raw) => {
+    const path = join(dir, "input-" + next++);
+    writeFileSync(path, raw);
+    return path;
+  };
+  return (packets, rows, options = {}, scores = {}) => {
+    const raw = JSON.stringify({
+      corpus,
+      split: "stream-dev",
+      engine: "records",
+      budget: "6",
+      packets,
+      ...options,
+    });
+    return [
+      write(raw),
+      rows ? write(JSON.stringify({ rows, packetSha256: hash(raw), ...scores })) : "-",
+    ];
+  };
+}
+
+it("pairs by id, counts both directions and measures exactly what was sent to the reader", () => {
+  const file = files();
+  const a = [packet(1, "miss"), packet(2), packet(3), packet(4), packet(5, "absent")];
+  const b = [packet(1), packet(2, "passage"), packet(3), packet(4), packet(5, "absent")];
+  b[3].input.packet[0][2] = "new title";
+  const left = a.map((p, i) => grade(p, i === 0 ? "unsupported" : "correct"));
+  const right = b.map((p, i) =>
+    grade(p, i === 1 ? "partial" : i === 2 ? "contradicted" : "correct"),
+  );
+  right[3].acceptedProof = false;
+  const args = [...file(a, left.reverse()), ...file(b.reverse(), right)];
+  const result = pairedReport(args);
+  expect(result).toEqual(pairedReport(args));
+  expect(result.before.provenance.scoreBinding).toBe("file-sha256");
+  expect(result.before.provenance.scoresSha256).toMatch(/^[a-f0-9]{64}$/);
+  expect(result.before.readerInputBytes).toBe(
+    a.reduce((n, p) => n + Buffer.byteLength(JSON.stringify(p.input)), 0),
+  );
+  expect(result.before.retrievalCost).toEqual({
+    totalMs: 20,
+    p50Ms: 4,
+    p95Ms: 6,
+    searches: 5,
+    reads: 5,
+  });
+  expect(result.before.judgments).toMatchObject({
+    graded: 5,
+    acceptedProof: 4,
+    acceptedWithEvidence: 3,
+    allSources: 3,
+    anchorsQuoted: 3,
+  });
+  expect(result.paired).toMatchObject({
+    questions: 5,
+    fullRetrieval: { eligible: 4, gained: 1, lost: 1, both: 2, neither: 0, sign: { pTwoSided: 1 } },
+    correct: { eligible: 5, gained: 1, lost: 2, both: 2 },
+    unsafe: { gained: 1, lost: 1 },
+    acceptedProof: { gained: 1, lost: 3, both: 1 },
+    correctToUnsafe: 1,
+    unsafeToCorrect: 1,
+  });
+  expect(result.before.stages.candidate).toBe(1);
+  expect(result.after.stages).toMatchObject({ passage: 1, verdict: 1, validator: 1, accepted: 2 });
+  expect(result.sameInput).toMatchObject({
+    questions: 2,
+    correct: { lost: 1, both: 1 },
+    unsafe: { gained: 1 },
+  });
+  expect(JSON.stringify(result)).not.toMatch(
+    /private|ribbon|case-|document-|reference 1|paired-study-/,
+  );
+});
+
+it("distinguishes ungraded, unanswered and unscored cases from observed safety changes", () => {
+  const file = files();
+  const rows = [packet(1), packet(2), packet(3)];
+  const left = file(
+    rows,
+    rows.map((p) => grade(p, "unsupported")),
+    {},
+    { packetSha256: undefined },
+  );
+  const right = file(rows, [grade(rows[0], "missing"), grade(rows[1], "ungraded"), grade(rows[2])]);
+  const result = pairedReport([...left, ...right]);
+  expect(result.before.provenance.scoreBinding).toBe("row-checks-only");
+  expect(result.after.stages).toMatchObject({ ungraded: 1, missing: 1, accepted: 1 });
+  expect(result.paired.unsafe).toMatchObject({ eligible: 1, lost: 1, sign: { pTwoSided: 1 } });
+  const unscored = pairedReport([...left, ...file(rows)]);
+  expect(unscored.after.stages.noScore).toBe(3);
+  expect(unscored.paired.correct).toMatchObject({
+    eligible: 0,
+    lost: 0,
+    gained: 0,
+    sign: { pTwoSided: null },
+  });
+  expect(unscored.paired.fullRetrieval).toMatchObject({ eligible: 3, both: 3 });
+});
+
+it("uses a two-sided exact sign test on discordant static retrievals only", () => {
+  const file = files();
+  const capture = (state, engine = "records") => {
+    const rows = Array.from({ length: 7 }, (_, i) => packet(i, i < 5 ? state : "hit"));
+    for (const row of rows) {
+      delete row.input.asOf;
+      delete row.probe.asOf;
+    }
+    return file(rows, null, { split: "dev", engine });
+  };
+  const a = capture("miss"),
+    b = capture("hit");
+  expect(pairedReport([...a, ...b]).paired.fullRetrieval).toMatchObject({
+    eligible: 7,
+    gained: 5,
+    both: 2,
+    sign: { positive: 5, negative: 0, tied: 2, pTwoSided: 0.0625 },
+  });
+  expect(() => pairedReport([...a, ...capture("hit", "gateway")])).toThrow(
+    "Incomparable assignments",
+  );
+});
+
+it("counts pressure pairs as sign units and excludes copied retrieval cost", () => {
+  const file = files();
+  const a = [packet(1), packet(2, "hit", 1), packet(3), packet(4, "hit", 3)];
+  const pressure = { split: "stream-pressure-dev" };
+  const fixed = {
+    ...pressure,
+    diagnostic: "neutral-evidence",
+    engine: undefined,
+    budget: undefined,
+  };
+  const left = file(
+    a,
+    a.map((p, i) => grade(p, i === 2 ? "correct" : "partial")),
+    pressure,
+  );
+  const right = file(
+    a,
+    a.map((p, i) => grade(p, i === 2 ? "partial" : "correct")),
+    fixed,
+  );
+  const result = pairedReport([...left, ...right]);
+  expect(result.after.retrievalCost).toBeNull();
+  expect(result.paired.correct).toMatchObject({
+    gained: 3,
+    lost: 1,
+    sign: { positive: 1, negative: 0, tied: 1, pTwoSided: 1 },
+  });
+  const incomplete = file(a.slice(1), null, pressure);
+  expect(() => pairedReport([...incomplete, ...incomplete])).toThrow("Unpaired pressure reference");
+  a[0].input.packet[0][2] = "different title";
+  expect(() => pairedReport([...left, ...file(a, null, fixed)])).toThrow(
+    "Mismatched fixed evidence",
+  );
+});
+
+it("rejects a different roster, corpus, split, clock, reference or evidence rubric", () => {
+  const file = files();
+  const a = packet(1);
+  const left = file([a]);
+  const later = "2026-12-25T00:00:00.000Z";
+  const rerun = (probe = {}, options = {}) =>
+    file(
+      [
+        {
+          ...a,
+          probe: { ...a.probe, ...probe },
+          input: { ...a.input, asOf: probe.asOf ?? clock },
+        },
+      ],
+      null,
+      options,
+    );
+  for (const other of [
+    file([a, packet(2)]),
+    rerun({}, { corpus: hash("other") }),
+    rerun({}, { split: "stream-transfer-dev" }),
+    rerun({ asOf: later }),
+    rerun({ answer: "different" }),
+    rerun({ kind: "joint" }),
+  ])
+    expect(() => pairedReport([...left, ...other])).toThrow("Incomparable assignments");
+});
+
+it("fails closed on invalid files, rankings, score rosters and mismatched grades", () => {
+  const file = files();
+  const a = packet(1),
+    s = grade(a);
+  const left = file([a], [s]);
+  for (const other of [
+    [left[0] + ".absent", "-"],
+    file([]),
+    file([a, a]),
+    file([a], [s, s]),
+    file([a], []),
+    file([a], [{ ...s, id: "other" }]),
+    file([a], [{ ...s, found: 0 }]),
+    file([a], [{ ...s, verdict: "ungraded" }]),
+    file([a], [s], {}, { packetSha256: hash("wrong") }),
+    file([{ ...a, ranks: [0] }]),
+    file([{ ...a, reachable: [false] }]),
+    file([{ ...a, probe: { ...a.probe, holdout: true } }]),
+    file([{ ...a, input: { ...a.input, question: "unrelated" } }]),
+    file([a], null, { split: "other" }),
+  ])
+    expect(() => pairedReport([...left, ...other])).toThrow();
+  expect(() => pairedReport([...left, left[0] + ".private", "-"])).toThrow(
+    /^Unreadable or invalid development artifact$/,
+  );
+});

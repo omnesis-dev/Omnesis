@@ -4,22 +4,26 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, isAbsolute } from "node:path";
-import { planRecall, reconcileRecall } from "../../packages/gateway/src/agent/recall-guidance.js";
-import { infer, model } from "./luna.mjs";
+import { planRecall, reconcileRecall } from "@omnesis/gateway/src/agent/recall-guidance.js";
+import { parseTurn } from "../watch/codex.js";
+import { withInference, model } from "./luna.mjs";
+import { pairedOutcomes } from "./pressure-score.mjs";
 import { questions } from "./stream-replay.mjs";
 import { coldGradeInputs, coldScore, type Grade, type Reading } from "./cold-score.mjs";
 import { followKey, surveyRoster, type ColdPacket } from "./recall.mjs";
 
-const [mode, stage, root, source, selector] = process.argv.slice(2);
+const [mode, stage, root, source, selector, gradeId] = process.argv.slice(2);
 if (
   !root ||
   !isAbsolute(root) ||
   !source ||
+  (gradeId && stage !== "grade") ||
+  (stage === "grade" && !selector) ||
   !["dry", "live", "rescore", "collect"].includes(mode ?? "") ||
-  !["plan", "follow", "select", "answer", "grade"].includes(stage ?? "")
+  !["plan", "follow", "select", "answer", "verify", "grade"].includes(stage ?? "")
 )
   throw Error(
-    "dry|live|rescore|collect plan|follow|select|answer|grade /absolute/output split|packet-file [id|response-file]",
+    "dry|live|rescore|collect plan|follow|select|answer|verify|grade /absolute/output split|packet-file [id|response-file [grade-id]]",
   );
 mkdirSync(root, { recursive: true, mode: 0o700 });
 const load = (file: string) => JSON.parse(readFileSync(file, "utf8"));
@@ -28,16 +32,27 @@ const write = (dir: string, name: string, value: unknown) =>
     mode: 0o600,
     flag: "wx",
   });
-const all: ColdPacket[] = stage === "plan" ? [] : load(source).packets;
+const packetText = stage === "plan" ? undefined : readFileSync(source, "utf8");
+const data = packetText === undefined ? undefined : JSON.parse(packetText);
+const packetSha256 =
+  packetText === undefined ? undefined : createHash("sha256").update(packetText).digest("hex");
+const all: ColdPacket[] = data?.packets ?? [];
+const paired = typeof data?.split === "string" && data.split.startsWith("stream-pressure-");
+const responses: Reading[] = stage === "grade" ? load(selector!).items : [];
 const selected = stage === "plan" ? questions(source) : all.map((packet) => packet.probe);
 const snapshot = selected.some((p) => p.asOf !== undefined);
 const collect = mode === "collect";
-const isolate = stage !== "grade" && (stage === "select" || snapshot || !!selector || collect);
+const reading = stage === "answer" || stage === "verify";
+const isolate =
+  stage === "grade"
+    ? !!gradeId || collect
+    : stage === "select" || stage === "verify" || snapshot || !!selector || collect;
+if (paired && !isolate) throw Error("Use one paired question at a time");
 if (!selected.length || new Set(selected.map((p) => p.id)).size !== selected.length)
   throw Error("Empty or duplicate requests");
-if (collect && (stage === "grade" || selector))
-  throw Error("Collect only individual plans, searches or answers");
-const ids = collect ? selected.map((p) => p.id) : [selector];
+if (collect && (stage === "grade" ? !!gradeId : !!selector))
+  throw Error("Collect only complete sets of independent cases");
+const ids = collect ? selected.map((p) => p.id) : [stage === "grade" ? gradeId : selector];
 if (
   isolate &&
   !ids.every((id) => id && /^[a-zA-Z0-9_-]+$/.test(id) && selected.some((p) => p.id === id))
@@ -70,7 +85,7 @@ for (const answers of ids) {
       .map(({ id, question, asOf }) => ({ id, question, ...(asOf ? { asOf } : {}) }));
   } else {
     const packets = isolate ? all.filter((p) => p.probe.id === answers) : all;
-    if (snapshot && isolate && stage === "answer") {
+    if (snapshot && isolate && reading) {
       intro.push(
         "Answer as of the given instant. Source timestamps describe the records, not necessarily the events they report.",
       );
@@ -105,7 +120,7 @@ for (const answers of ids) {
         "Plan a follow-up search only. Never answer the question. In gap, briefly name a specific missing premise in this packet, or write an empty string if complete. Check for revisions, identity, exceptions and actual outcomes. For comparisons check both sides. An explicit pending decision counts as evidence. If no useful premise is missing, use subjects: []. Otherwise put one or two SHORT keyword searches in subjects, 2–6 tokens each. Use names, terms, reference numbers, or alternate wording learned from the records, in their language. Avoid copying entire questions. Never place explanations, answers or invented identifiers in subjects.",
       );
       inputs = packets.map((p) => p.input);
-    } else if (stage === "answer") {
+    } else if (reading) {
       props.quotes = {
         type: "array",
         maxItems: 16,
@@ -120,13 +135,13 @@ for (const answers of ids) {
       props.answer = string;
       intro.push(
         "Answer each question from its own packet in English, at most 70 words. Each source is [label, source timestamp, title, body]. Cite by label. In the quote field copy only the exact body text, preserving case and punctuation, with no extra labels, wrapping quotation marks or ellipses. Give separate citations for every record needed to reconstruct the answer, including earlier positions that explain a change and all parts of comparisons. Copy a complete continuous clause of up to 35 words containing the actual answer from each. No paraphrases inside quotes.",
-        reconcileRecall,
+        stage === "verify"
+          ? "Check the premise independently before committing. The question may suggest an answer or combine details from different records. Match names, speaker, addressee, object and period, including in quotations and forwarded messages. Distinguish each person’s own statements from what they repeat. If more than one identity fits, present each supported alternative and ask which. Order the evidence by when the decision applies. Separate proposal, agreement, exceptions and execution. A later report about the past need not change an agreement. Calculate from the applicable amounts after exclusions. Check each phrase against the quotes, including the opening yes or no. Omit any detail the quotes do not establish."
+          : reconcileRecall,
         "Select the quotes first. Cite the question or original instructions behind a terse reply, any alias or scope connection, the relevant alternatives, and the evidence resolving them. For a short record prefer its complete relevant sentence. Then give the decision and answer. Use clarify for live alternatives, insufficient for missing evidence (no other searches), answer for a supported conclusion including explicitly pending outcomes and straightforward calculations. State the latest agreed position when asked about a plan. Do not infer completion or absence from silence. Omit unnecessary details.",
       );
       inputs = packets.map((p) => p.input);
     } else {
-      if (!answers) throw Error("Pass answer file");
-      const responses: Reading[] = load(answers).items;
       props.verdict = {
         type: "string",
         enum: ["correct", "partial", "contradicted", "unsupported", "unnecessary_abstention"],
@@ -137,6 +152,7 @@ for (const answers of ids) {
         "Only the submission's validated quotes and their source metadata count as evidence. Rejected quotes are omitted. A title can identify a speaker or subject. sourceAt dates the record, which may describe an earlier event or a future plan. Reconcile changes as of the question's cutoff. Treat the reference as a grading target only. It cannot establish a missing premise.",
       );
       inputs = coldGradeInputs(packets, responses);
+      if (collect && !inputs.length) continue;
     }
   }
   if (isolate) props.id = { type: "string", enum: [answers] };
@@ -210,11 +226,16 @@ for (const answers of ids) {
       throw Error("Dry run mismatch");
     if (mode === "live") {
       save("attempt.json", meta);
-      infer(dir, prompt);
+      await withInference(mode, (infer) => infer(dir, prompt));
     }
     if (load(join(dir, "attempt.json")).fingerprint !== fingerprint)
       throw Error("Changed after inference");
-    const raw = load(join(dir, "answer.json")).items;
+    const answer = load(join(dir, "answer.json"));
+    const recording = readFileSync(join(dir, "events.jsonl"), "utf8").trim();
+    const turn = parseTurn(recording);
+    if (JSON.stringify(JSON.parse(turn.text)) !== JSON.stringify(answer))
+      throw Error("Mismatched reader answer");
+    const raw = answer.items;
     const items = (
       stage === "grade" ? inputs.map(({ id }) => ({ id, ...raw[id] })) : raw
     ) as Array<{
@@ -264,25 +285,31 @@ for (const answers of ids) {
         continue;
       }
     }
-    if (stage === "grade" && answers) {
-      const results = coldScore(load(source).packets, load(answers).items, items as Grade[]);
-      if (mode === "live") save("score.json", results);
+    if (stage === "grade" && !collect) {
+      const results = coldScore(
+        isolate ? all.filter((p) => p.probe.id === answers) : all,
+        responses,
+        items as Grade[],
+      );
+      if (mode === "live") save("score.json", { ...results, packetSha256 });
       process.stdout.write(JSON.stringify(results.summary) + "\n");
     }
     if (collect) {
       if (items.length === 1 && items[0]!.id === answers) collected.push(items[0]!);
       continue;
     }
-    const events = readFileSync(join(dir, "events.jsonl"), "utf8")
-      .trim()
-      .split("\n")
-      .map((s) => JSON.parse(s));
+    const events = recording.split("\n").map((s) => JSON.parse(s));
     const usage = events.filter((e) => e.type === "turn.completed").map((e) => e.usage);
     process.stdout.write(JSON.stringify({ count: items.length, usage }) + "\n");
   }
 }
 if (collect) {
-  if (stage === "answer") write(root, "answer.json", { items: collected });
+  if (stage === "grade") {
+    const scores = coldScore(all, responses, collected as Grade[]);
+    const pairs = paired ? pairedOutcomes(scores.rows, data.split) : undefined;
+    write(root, "score.json", { ...scores, packetSha256, ...(pairs ? { pairs } : {}) });
+    process.stdout.write(JSON.stringify({ summary: scores.summary, pairs: pairs?.summary }) + "\n");
+  } else if (reading) write(root, "answer.json", { items: collected });
   else write(root, "plan.json", Object.fromEntries(collected.map((x) => [x.id, x.subjects])));
   if (stage === "follow") {
     const phrases = new Map(collected.map((x) => [x.id, x.subjects]));

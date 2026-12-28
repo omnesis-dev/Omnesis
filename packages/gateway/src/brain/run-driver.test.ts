@@ -877,6 +877,7 @@ describe("CognitionRunDriver", () => {
                 { documentId: "doc_whole" },
                 { documentId: "doc_paged" },
                 { documentId: "doc_missing" },
+                { documentId: "doc_different" },
               ],
             },
           },
@@ -902,6 +903,11 @@ describe("CognitionRunDriver", () => {
                   document: { id: "doc_paged", contentRange: { truncated: true } },
                 },
                 { kind: "error", code: "not_found", message: "missing" },
+                {
+                  kind: "document",
+                  ref: ref("another"),
+                  document: { id: "another", content: "Misaligned batch" },
+                },
               ],
             },
           },
@@ -909,7 +915,15 @@ describe("CognitionRunDriver", () => {
         yield happyScript("done")(input).at(-1)!;
       },
     };
-    const outcome = await makeDriver({ resolveBackend: () => backend }).execute(claimed());
+    const receipts: (ReadonlySet<string> | undefined)[] = [];
+    const outcome = await makeDriver({
+      resolveBackend: () => backend,
+      validateRun: (_run, context) => {
+        receipts.push(context.wholeReads);
+        return null;
+      },
+    }).execute(claimed());
+    expect(receipts).toEqual([undefined]);
     expect(outcome.openedDocIds).toEqual(["doc_whole"]);
   });
 
@@ -924,6 +938,7 @@ describe("CognitionRunDriver", () => {
       },
     });
     let deliverFirst = true;
+    const receipts: string[][] = [];
     const backend: ChatBackend = {
       name: "scripted",
       model: "scripted-model",
@@ -954,6 +969,10 @@ describe("CognitionRunDriver", () => {
     };
     const driver = makeDriver({
       resolveBackend: () => backend,
+      validateRun: (_run, context) => {
+        receipts.push([...context.wholeReads!]);
+        return null;
+      },
       buildTools: () => [
         {
           name: "fetch_many",
@@ -986,6 +1005,7 @@ describe("CognitionRunDriver", () => {
     deliverFirst = false;
     const retry = await driver.execute(claimed({ kind: "bootstrap", attempts: 2 }));
     expect(retry).toMatchObject({ ok: true, openedDocIds: [] });
+    expect(receipts).toEqual([["intact"], []]);
   });
 
   test("derives the handoff threshold from a reported limit, else the fallback", () => {

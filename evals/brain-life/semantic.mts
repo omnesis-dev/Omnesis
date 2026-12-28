@@ -13,7 +13,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import Database from "better-sqlite3";
 import { z } from "zod";
-import { resolveEmbedderEncoding } from "../../packages/gateway/src/indexer/embedder-prefixes.js";
+import { resolveEmbedderEncoding } from "@omnesis/gateway/src/indexer/embedder-prefixes.js";
 import { MODEL } from "./gateway.mjs";
 import { inventory, type Entry } from "./history.js";
 import { lexical, originalRef, type OriginalHit } from "./recall.mjs";

@@ -259,6 +259,12 @@ sees no rows, which reads as a brain bug. Change a prompt marker and update
 `readRunContext` in the same commit. `malformed` and `unknown` are flavours too; a test
 that sees no rows should check `bench.puppetCalls` for the flavour it actually got.
 
+For a complete Noticing journey see `brain-noticing-limits.e2e.test.ts`.
+It advances the synthetic clock across repeated refusals and checks the
+smaller search allowance and the last page of a long read. For a handoff
+to owner chat see `brain-synthesis-journey.e2e.test.ts`. It changes and
+then withdraws evidence for a conclusion that needs two originals.
+
 ## Tool cheat-sheet
 
 Every **Brain-owned** tool's schema is **strict** — an unknown key is an `invalid_args`

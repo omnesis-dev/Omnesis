@@ -4,6 +4,7 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
+import type { DialogueDocuments } from "./dialogue-documents.mjs";
 
 export const MODEL = "gpt-6-luna";
 export const MAX_ROUNDS = 8;
@@ -193,7 +194,7 @@ export function dialogue(
   let done = false;
   let failure: string | undefined;
   const rounds: Round[] = [];
-  const complete = async (raw: unknown, signal: AbortSignal) => {
+  const complete = async (raw: unknown, signal: AbortSignal, documents?: DialogueDocuments) => {
     if (busy || done || failure) throw Error("No pending model turn");
     busy = true;
     let stage = "request";
@@ -225,6 +226,14 @@ export function dialogue(
           : messages.length !== 2)
       )
         throw Error("Unexpected history or capabilities");
+      if (pending) {
+        stage = "tool-result";
+        if (!documents) throw Error(stage);
+        documents.checkResult(pending.function.name, JSON.parse(last.content!), (code) => {
+          stage = "tool-result-" + code;
+          throw Error(stage);
+        });
+      }
       const instructions = [
         system.content,
         "Transport instructions for this synthetic conversation. Return exactly one JSON object under next. Use null to omit an optional argument.",

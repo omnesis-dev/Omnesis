@@ -97,14 +97,13 @@ export function pagesNamedIn(db: Database.Database, message: string): Maintained
   return pages;
 }
 
-/** A lead only. Look beyond the recent title list for questions using
- * distinctive fragments of a claim. Never return the claim text or hash.
- * Ignore stale cues during re-indexing, even if the mirror already caught up. */
-export function suggestedPages(
+/** Internal shortlist only. Callers must check visibility, publication
+ * and pending re-indexing before revealing any document or metadata. */
+export function rankPageCues(
   db: Database.Database,
   message: string,
   named: readonly MaintainedPage[] = [],
-): MaintainedPage[] {
+): string[] {
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_cues'").get())
     return [];
   // A named page can be only one side of a comparison. Use the
@@ -132,7 +131,7 @@ export function suggestedPages(
       scores.set(id, hit);
     }
   }
-  const ids = [...scores]
+  return [...scores]
     .filter(
       ([id, hit]) =>
         !named.some((p) => p.ref === "wiki:" + id) &&
@@ -141,6 +140,17 @@ export function suggestedPages(
     .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
     .slice(0, 12)
     .map(([id]) => id);
+}
+
+/** A lead only. Look beyond the recent title list for questions using
+ * distinctive fragments of a claim. Never return the claim text or hash.
+ * Ignore stale cues during re-indexing, even if the mirror already caught up. */
+export function suggestedPages(
+  db: Database.Database,
+  message: string,
+  named: readonly MaintainedPage[] = [],
+): MaintainedPage[] {
+  const ids = rankPageCues(db, message, named);
   if (!ids.length) return [];
   const rows = db
     .prepare<[number, string, string, string], { documentId: string; id: string; title: string }>(
