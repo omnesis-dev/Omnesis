@@ -35,7 +35,7 @@ import {
 import { CONTEXT_WINDOW_EXCEEDED_MESSAGE, OUTPUT_TRUNCATED_MESSAGE } from "./turn-outcome.js";
 import { stripLocalTimeAnnotationsDeep } from "./local-times.js";
 import { markActivity } from "./activity.js";
-import { dispatchContext } from "./backend.js";
+import { dispatchContext, toolStartEvent } from "./backend.js";
 import { PendingToolUses, priorRecallIds } from "./tools/citation-history.js";
 import type {
   AssistantPart,
@@ -178,6 +178,7 @@ export interface SendOptions {
   backend?: ChatBackend;
   /** A host-selected tool projection for this turn only. */
   httpToolSelection?: TurnInput["httpToolSelection"];
+  httpToolCompletesTurn?: TurnInput["httpToolCompletesTurn"];
 
   /** Queue receipt identities for presentation handoff, never model instructions. */
   submissionIds?: string[];
@@ -322,6 +323,10 @@ export class AgentSession {
     const key = refKey(input.ref);
     const existing = this.citations.get(key);
     if (existing) {
+      // Keep the stricter display policy when a later citation to the same
+      // record has been stripped of contextual text. Never expand it again.
+      if (existing.ref.snippet !== undefined && input.ref.snippet === undefined)
+        existing.ref = input.ref;
       existing.entries.push(input.entry);
       return existing;
     }
@@ -404,6 +409,7 @@ export class AgentSession {
         Object.create(Object.getPrototypeOf(tool) as object) as ToolHandle,
         tool,
         {
+          protectPendingCitations: () => true,
           invoke: (args: unknown, ctx: Parameters<ToolHandle["invoke"]>[1]) =>
             tool.invoke(args, { ...ctx, priorRecallIds: ids }),
         },
@@ -613,6 +619,7 @@ export class AgentSession {
     try {
       try {
         const priorHistory = this.historyView ? this.historyView(this.history) : [...this.history];
+        const turnTools = this.toolsForHistory(priorHistory);
         // Append user turn to canonical history before asking the backend to
         // build its stream so even a synchronous backend-construction throw
         // leaves a coherent transcript. The backend still receives the
@@ -658,8 +665,11 @@ export class AgentSession {
                   },
                 }
               : {}),
-            tools: this.toolsForHistory(priorHistory),
+            tools: turnTools,
             ...(opts.httpToolSelection ? { httpToolSelection: opts.httpToolSelection } : {}),
+            ...(opts.httpToolCompletesTurn
+              ? { httpToolCompletesTurn: opts.httpToolCompletesTurn }
+              : {}),
             timeZone: this.zone,
             caller: this.speaksFor,
             ...(this.reasoning === undefined ? {} : { reasoning: this.reasoning }),
@@ -691,7 +701,15 @@ export class AgentSession {
             pendingToolBoundary = undefined;
           }
 
-          const event = this.normalizeEvent(rawEvent, turn);
+          // Custom and replay backends may emit a raw pending call.
+          const event =
+            rawEvent.type === "agent.tool.start"
+              ? toolStartEvent(
+                  this.speaksFor,
+                  turnTools.find((t) => t.name === rawEvent.payload.tool),
+                  rawEvent.payload,
+                )
+              : this.normalizeEvent(rawEvent, turn);
           if (event.type === "agent.message.end") {
             if (event.payload.stopReason === "tool_use") {
               pendingToolBoundary = event;

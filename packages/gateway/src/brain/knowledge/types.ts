@@ -171,6 +171,8 @@ export class KnowledgeStorageError extends Error {
   constructor(
     readonly code:
       | "revision_conflict"
+      | "reconciliation_not_offered"
+      | "reconciliation_read_required"
       | "reference_invalid"
       | "claim_invalid"
       | "cycle"

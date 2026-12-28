@@ -59,6 +59,7 @@ import {
   ToolProgressQueue,
   wrapEvent,
   summarizeToolArgs,
+  toolStartEvent,
   toolArgsUnparseableResult,
   toolResultHasErrors,
 } from "./backend.js";
@@ -626,7 +627,7 @@ export class AnthropicBackend implements ChatBackend {
                 calls.set(block, argsResult);
                 completedContent.push(block);
                 completedToolUses.push(block);
-                yield wrapEvent("agent.tool.start", {
+                yield toolStartEvent(caller, handles.get(slot.tool), {
                   sessionId,
                   messageId,
                   toolCallId: slot.id,

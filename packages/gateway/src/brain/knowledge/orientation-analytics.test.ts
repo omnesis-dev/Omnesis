@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import Database from "better-sqlite3";
 import { canonicalizeInterval } from "@omnesis/core";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
-import { runSchemaSetup } from "../../data/schema.js";
+import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { MAX_SCHEDULE_ENTRIES, readAnalyticsSchedule } from "./orientation-analytics.js";
 import { calendarCandidates } from "./orientation-calendar.js";
 import { orientationWindow } from "./orientation-clock.js";
 import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
+import type Database from "better-sqlite3";
 import type { AnalyticsDb } from "../../analytics-db.js";
 import type { AnalyticsTemporalProjectionRow as Row } from "../../analytics/temporal-projection-store.js";
 import type { OrientationScheduleEntry } from "./orientation-types.js";
@@ -225,9 +225,7 @@ it("seeks through Sunday when the first page omits tomorrow entirely", async () 
 
 let db: Database.Database;
 beforeEach(() => {
-  db = new Database(":memory:");
-  db.pragma("foreign_keys = ON");
-  runSchemaSetup(db);
+  db = createFreshTestMemoryDatabase();
 });
 afterEach(() => db.close());
 function put(

@@ -87,9 +87,17 @@ export function orientationPages(db: Database.Database, w: OrientationWindow, ch
   // Keep ordinary recency order on a small library. Reserve space on a
   // busy one for evidence that has not caused a recent page edit.
   const additional = [...supporting.keys()].filter((id) => !recent.includes(id)).slice(0, 8);
-  return [...new Set([...cued, ...additional, ...recent])].slice(0, PAGE_LIMIT).map((id) => ({
-    id,
-    hints: supporting.get(id) ?? new Set<string>(),
-    cued: cued.includes(id),
-  }));
+  // Check only the bounded shortlist. A page kept for history remains
+  // deliberately retrievable without announcing its claims as current.
+  const historical = db.prepare<[string]>(
+    "SELECT 1 FROM knowledge_nodes WHERE id=? AND json_extract(metadata_json,'$.activity')='historical'",
+  );
+  return [...new Set([...cued, ...additional, ...recent])]
+    .filter((id) => !historical.get(id))
+    .slice(0, PAGE_LIMIT)
+    .map((id) => ({
+      id,
+      hints: supporting.get(id) ?? new Set<string>(),
+      cued: cued.includes(id),
+    }));
 }

@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { CitationReads } from "@omnesis/agent";
 import { upsertDocuments } from "../data/repositories/DocumentRepository.js";
-import { runSchemaSetup } from "../data/schema.js";
+import { createFreshTestMemoryDatabase } from "../testing/fresh-database.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../sources/omnesis-chat/ids.js";
 import { BRIEF_HEADER, BRIEF_CHARACTERS } from "../brain/knowledge/orientation-briefs.js";
 import { liveOriginals } from "../brain/knowledge/related-originals.js";
@@ -14,6 +13,7 @@ import { createGatewayDocumentPort } from "./ports.js";
 import { originalFence } from "./returning-store.js";
 import { ReturningEvidence } from "./returning-evidence.js";
 import { prepareTurnContext, type TurnContextReads } from "./turn-context.js";
+import type Database from "better-sqlite3";
 import type { HighlightContext } from "../brain/knowledge/orientation-types.js";
 import type { ToolResult } from "@omnesis/core";
 
@@ -45,9 +45,7 @@ function insert(externalId: string, text = content, source = "fixture:art") {
     .get(externalId)!.id;
 }
 beforeEach(() => {
-  db = new Database(":memory:");
-  db.pragma("foreign_keys=ON");
-  runSchemaSetup(db);
+  db = createFreshTestMemoryDatabase();
 });
 afterEach(() => db.close());
 
@@ -82,13 +80,19 @@ function fixture() {
     });
   const learn = async (
     list = ids,
-    opts: { deliver?: boolean; extra?: ToolResult; cancel?: boolean; query?: string } = {},
+    opts: {
+      deliver?: boolean;
+      quote?: string;
+      extra?: ToolResult;
+      cancel?: boolean;
+      query?: string;
+    } = {},
   ) => {
     const observer = start(opts.query ?? question)!;
     for (const id of list) {
       const result = (await documents.fetch(id))!;
       if (opts.deliver !== false) citations.record(first, result, true);
-      const quote = (result.document as { content: string }).content;
+      const quote = opts.quote ?? (result.document as { content: string }).content;
       observer.observe({
         type: "agent.tool.result",
         payload: {
@@ -211,6 +215,61 @@ it.each([
   expect((await f.prepare(ask(same))).sourcePassages?.()?.section).toContain(text);
   expect((await f.prepare(ask(changed))).sourcePassages).toBeUndefined();
   expect((await f.prepare(ask(""))).sourcePassages).toBeUndefined();
+});
+
+it.each([
+  ["Monday", "Friday"],
+  ["Jan 9", "Feb 9"],
+  ["Sep 9", "Oct 9"],
+  ["févr. 2", "avr. 2"],
+  ["Thu", "Fri"],
+  ["9 am", "9 pm"],
+  ["this month", "last month"],
+  ["morning", "afternoon"],
+  ["9 a.m.", "9 p.m."],
+  ["10:25 a. m.", "10:25 p. m."],
+  ["last Friday", "next Friday"],
+  ["today", "tomorrow"],
+  ["lundi", "jeudi"],
+  ["lunes", "miércoles"],
+  ["Montag", "Freitag"],
+  ["giugno", "luglio"],
+])("keeps the requested calendar scope for repeated questions about %s", async (day, other) => {
+  const f = fixture();
+  const id = insert("day", "Studio pottery locker for " + day + " is beside the kiln.");
+  await f.learn([id], { query: day + " studio pottery locker" });
+  expect(
+    (await f.prepare("Which studio pottery locker for " + day + "?")).sourcePassages?.()?.section,
+  ).toContain("kiln");
+  expect((await f.prepare(other + " studio pottery locker")).sourcePassages).toBeUndefined();
+  expect((await f.prepare("studio pottery locker")).sourcePassages).toBeUndefined();
+});
+
+it("does not read pronouns or an unrelated verb as date qualifiers", async () => {
+  const f = fixture();
+  const id = insert("parcel", "Clay parcel on shelf JV406.");
+  await f.learn([id], { query: "Shelf for clay parcel JV406?" });
+  expect(
+    (
+      await f.prepare("I am at the desk. Which shelf is this clay parcel JV406 on?")
+    ).sourcePassages?.()?.section,
+  ).toContain("JV406");
+});
+
+it("does not learn an unresolved choice from a safe quotation", async () => {
+  const f = fixture();
+  const id = insert("choice", "Two kiln lockers. North 339. South 445.");
+  const query = "Which kiln locker?";
+  await f.learn([id], {
+    query,
+    quote: "Two kiln lockers.",
+    extra: {
+      kind: "structured",
+      resultType: "conversation.clarification",
+      data: { choices: ["North", "South"] },
+    },
+  });
+  expect((await f.prepare(query)).sourcePassages).toBeUndefined();
 });
 
 it("matches a ticket alone only when both questions mark it as a reference", async () => {
@@ -416,6 +475,30 @@ function highlights() {
   f.reads.ownerOrientation!.read = async (request) => (request.proposeExcerpts ? view : view.text);
   return { ...f, documentId, line, candidate, view, show };
 }
+
+it.each([true, false])(
+  "opens an earlier linked original only if its current companion fits (%s)",
+  async (fits) => {
+    const f = highlights();
+    const sourceId = "fixture:studio";
+    const id = insert("schedule", "Clay samples available." + ".".repeat(fits ? 0 : 181), sourceId);
+    const revision = liveOriginals(db, [id]).get(id)!.revision!;
+    const line = ["2026-06-26", "scheduled", "Clay samples", "source:" + id];
+    const older = { ...f.candidate, companionId: id };
+    f.view.candidates = [{ documentId: id, sourceId, revision, line, scheduled: true }, older];
+    f.line[0] = "2026-04-15";
+    f.view.earlier = f.line;
+    f.view.highlights =
+      BRIEF_HEADER + JSON.stringify({ Today: [line], "This week": [], Earlier: [f.line] });
+    f.view.text = "Life overview" + f.view.highlights;
+    const packet = (await f.prepare(question)).sourcePassages?.();
+    expect(!!packet).toBe(fits);
+    packet?.confirm();
+    for (const key of [f.documentId, id])
+      expect(!!f.citations.deliveredSourceRevision(next, key)).toBe(fits);
+    if (fits) expect(packet?.section).toContain(JSON.stringify([...f.line, "OPEN"]));
+  },
+);
 
 it.each(["oversized", "excluded", "failed", "too long", "removed during read"] as const)(
   "opens the independent highlight when the first candidate is %s",
@@ -672,8 +755,43 @@ it("allows an unrelated ingest during a response chain but withdraws both quote 
   expect(inherited()).toBe(false);
 });
 
+it("removes a historical lead before sacrificing the current event, with no grant for the removed lead", async () => {
+  const f = scheduledHighlight(
+    "Clay samples: " + content + " Moved to the courtyard, only if dry.",
+  );
+  const id = insert("archive", "Instructions for the older kiln, valid during renovations only.");
+  const live = liveOriginals(db, [id]).get(id)!;
+  const earlier = [
+    "2026-05-01 14:00",
+    "recorded",
+    "Instructions for the older kiln, valid during renovations only.",
+    "wiki:renovation",
+    "source:" + id,
+  ];
+  f.view.earlier = earlier;
+  f.view.candidates.push({
+    documentId: id,
+    sourceId: live.source,
+    revision: live.revision!,
+    line: earlier,
+    scheduled: false,
+  });
+  const frame = (s: string) =>
+    BRIEF_HEADER + JSON.stringify({ Today: [f.line], "This week": [[s]], Earlier: [earlier] });
+  f.view.highlights = frame("x".repeat(BRIEF_CHARACTERS - frame("").length - 30));
+  f.view.text = "Overview" + f.view.highlights;
+  const packet = (await f.prepare(question)).sourcePassages!()!;
+  expect(packet.section).toContain("only if dry");
+  expect(packet.section).not.toContain("Earlier");
+  expect(packet.section.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+  packet.confirm();
+  expect(f.citations.deliveredSourceRevision(next, id)).toBeUndefined();
+  expect(f.citations.deliveredSourceRevision(next, f.documentId)).toBe(f.candidate.revision);
+});
+
 it("keeps a complete original ahead of derived timing under the shared cap", async () => {
-  const f = highlights();
+  // Expanding a scheduled title spends real room, even with shorter instructions.
+  const f = scheduledHighlight("Clay samples: " + content);
   f.view.timing = ["Today rows 1 & 2 overlap by 15 min", "This week rows 1 & 2 overlap by 5 min"];
   const frame = (s: string) =>
     BRIEF_HEADER + JSON.stringify({ Today: [f.line], "This week": [[s]], Timing: f.view.timing });

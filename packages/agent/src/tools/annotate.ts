@@ -93,7 +93,9 @@ export function createAnnotateTool(
         ? " First fetch the cited document in this turn. A fetched wiki is directly citable; its source pointers alone do not authorize original-source citations. Partial reads require an exact quote from the returned span. This checks exposure and freshness, not truth."
         : ""),
     schema: annotateArgsSchema,
+    protectPendingCitations: deps.checkOwnerQuotes,
     summarize(args: unknown): string | undefined {
+      if (deps.checkOwnerQuotes?.()) return "1 citation";
       if (!args || typeof args !== "object") return undefined;
       const a = args as Record<string, unknown>;
       const id = typeof a.documentId === "string" ? a.documentId.slice(0, 24) : "";
@@ -112,6 +114,10 @@ export function createAnnotateTool(
       }
       const args = parsed.data;
       try {
+        // An opt-out while the fetch is pending must not relax quote checks
+        // or reintroduce a preview of the rest of the source.
+        const operator = ctx.caller?.kind === "operator";
+        const protectedAtStart = operator && deps.checkOwnerQuotes?.();
         const focusedReferences = deps.citationReads?.focusedReferences(ctx);
         const fetched = await deps.port.fetch(args.documentId, {
           includeNeighbors: false,
@@ -137,8 +143,8 @@ export function createAnnotateTool(
           // A turn that ended during the fetch lost its receipt, not its
           // requirement to recheck the proof that started this citation.
           focusedReferences?.(fetched.ref.documentId) !== undefined;
-        const checkQuote =
-          !!args.quote && ctx.caller?.kind === "operator" && deps.checkOwnerQuotes?.();
+        const ownerRecall = protectedAtStart || (operator && deps.checkOwnerQuotes?.());
+        const checkQuote = !!args.quote && ownerRecall;
         const observed =
           needsRead || checkQuote
             ? (deps.citationReads?.resolveDetailed(ctx, fetched, args.quote) ?? {
@@ -159,11 +165,16 @@ export function createAnnotateTool(
               : citationRecovery(checked),
           };
         }
+        // A short clarification can cite a safe span of a document containing
+        // several private values. Never attach its unrelated preview to the
+        // citation card, even in the first child event. Keep search hits intact.
+        const ref = { ...fetched.ref };
+        if (ownerRecall) delete ref.snippet;
         const quoteAuthor = args.quote ? args.quoteAuthor : undefined;
         const item = {
           kind: "annotate.recorded" as const,
           documentId: fetched.ref.documentId,
-          ref: fetched.ref,
+          ref,
           quote: checked.quote,
           quoteAuthor,
           // Resolve the agent's "You" convention to a boolean here so the

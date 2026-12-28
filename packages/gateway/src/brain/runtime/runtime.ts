@@ -42,6 +42,7 @@ import {
   runScopeLoopId,
 } from "../run-payloads.js";
 import { buildKnowledgeTools } from "../knowledge/tools.js";
+import { knowledgeSourceRevisionSql } from "../knowledge/source-revision.js";
 import { isKnowledgeEvidenceReadable } from "../knowledge/storage-source-fence.js";
 import { createKnowledgeSourceReadGuard } from "../knowledge/source-read-receipts.js";
 import {
@@ -300,7 +301,7 @@ function unfencedSeedDocIds(db: Db, run: ClaimedCognitionRun): string[] {
           `
       SELECT DISTINCT d.id FROM knowledge_batches b
       JOIN knowledge_work w ON w.batch_id=b.id AND w.subject_kind='source'
-      JOIN documents d ON d.id=w.subject_id AND d.content_hash=w.input_revision
+      JOIN documents d ON d.id=w.subject_id AND ${knowledgeSourceRevisionSql()}=w.input_revision
       WHERE b.id=? AND b.run_id=? AND b.status IN ('pending','running')
       AND NOT EXISTS (SELECT 1 FROM knowledge_cascade_jobs j WHERE j.kind='purge'
         AND j.target_kind='source' AND j.target_id=d.id)

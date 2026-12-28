@@ -156,6 +156,11 @@ characters). `brain-context-handoff.e2e.test.ts` grows it per tool result to dri
 a maintenance run to its `brain.knowledge.contextHandoffTokens` budget, and refuses
 a request with a context-length 400 to drive the overflow handoff.
 
+When a test must place a clock advance or a restart precisely, the optional
+`beforeReply(runId, turn)` hook runs after the puppet selects its reply
+and before it sends it. Wait only for a bounded test signal and release
+it in a `finally` block so a failed assertion cannot strand the model.
+
 Old decision cassettes remain recovery fixtures for explicitly seeded persisted
 legacy datum rows. New source discovery requests use the current rubric; an old
 cassette miss proves fail-open behavior rather than silently substituting an old request.

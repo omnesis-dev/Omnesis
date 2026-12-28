@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { ProviderId, SourceId, type DocumentInput } from "@omnesis/types";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
-import { runSchemaSetup } from "../../data/schema.js";
+import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { resolveTemporalRange } from "../../enrichment/temporal/temporal-range.js";
 import { calendarCandidates } from "./orientation-calendar.js";
 import { orientationWindow } from "./orientation-clock.js";
 import { KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
+import type Database from "better-sqlite3";
 import type { OrientationWindow } from "./orientation-types.js";
 import type { DocumentTemporalProjectionSpec } from "@omnesis/source-sdk";
 
 let db: Database.Database;
 beforeEach(() => {
-  db = new Database(":memory:");
-  db.pragma("foreign_keys = ON");
-  runSchemaSetup(db);
+  db = createFreshTestMemoryDatabase();
 });
 afterEach(() => db.close());
 

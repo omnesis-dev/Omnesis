@@ -146,20 +146,57 @@ function succeeded(tool: ToolHandle, result: ToolResult): boolean {
   return read.field === "id" ? typeof field === "string" && field.length > 0 : Array.isArray(field);
 }
 
+const completed = z.strictObject({
+  batchId: id,
+  done: z.literal(true),
+  items: z.tuple([]),
+  candidateDecisions: z.tuple([]).optional(),
+});
+
+function freshMaintenance(run: ClaimedCognitionRun) {
+  if (run.kind !== "synthesis" || run.attempts !== 1) return;
+  const payload = parseCognitionSynthesisRunPayload(run.payload);
+  if (
+    payload?.focus !== "knowledge-maintenance" ||
+    !payload.batchId ||
+    payload.continuedFromRunId ||
+    payload.continuedByRunId ||
+    payload.handoffReason ||
+    payload.stalledHandoffs
+  )
+    return;
+  return payload;
+}
+
+/** An empty, final frontier is already the answer to this internal
+ * request. The driver still validates settlement against durable state.
+ * Unknown fields, interruptions and continuations use the usual loop. */
+export function maintenanceHttpCompletion(
+  run: ClaimedCognitionRun,
+  tools: readonly ToolHandle[],
+): TurnInput["httpToolCompletesTurn"] {
+  const payload = freshMaintenance(run);
+  if (!payload) return;
+  const handles = tools.filter((tool) => tool.name === frontier);
+  if (handles.length !== 1 || handles[0]?.mutates !== true) return;
+  return (name, result) => {
+    if (name !== frontier || result.kind !== "structured" || result.resultType !== frontier)
+      return false;
+    const parsed = completed.safeParse(result.data);
+    return parsed.success && parsed.data.batchId === payload.batchId;
+  };
+}
+
 /** Grow the offer within this turn. Returning undefined restores all grants permanently. */
 export function maintenanceHttpToolSelection(
   run: ClaimedCognitionRun,
   tools: readonly ToolHandle[],
   parallelReconciliation = false,
 ): TurnInput["httpToolSelection"] {
-  if (run.kind !== "synthesis" || run.attempts !== 1) return;
-  const payload = parseCognitionSynthesisRunPayload(run.payload);
+  const payload = freshMaintenance(run);
   const grants = new Map(tools.map((tool) => [tool.name, tool]));
   if (
-    payload?.focus !== "knowledge-maintenance" ||
-    !payload.batchId ||
-    payload.continuedFromRunId ||
-    payload.continuedByRunId ||
+    !payload ||
     grants.size !== tools.length ||
     !grants.has(frontier) ||
     !grants.has("knowledge_discovery_complete") ||
@@ -190,6 +227,20 @@ export function maintenanceHttpToolSelection(
   let offered = new Set([frontier]);
   return (previous) => {
     if (!previous.length) return offered;
+    // These isolated preflight refusals committed nothing. The required
+    // reads and the rejected operation are already available. Don't unlock
+    // other mutations on this signal or replay the entire catalog forever.
+    const only = previous.length === 1 ? previous[0] : undefined;
+    if (only?.result.kind === "error" && offered.has(only.name) && mutation(only.name)) {
+      const { code } = only.result;
+      if (
+        (only.name === "knowledge_discovery_complete" &&
+          (code === "source_use_required" || code === "review_group_ineligible")) ||
+        ((only.name === "knowledge_save" || only.name === "knowledge_edit") &&
+          (code === "reconciliation_not_offered" || code === "reconciliation_read_required"))
+      )
+        return offered;
+    }
     // Validate every sibling against the menu it actually saw. Never let a
     // concurrent search make an unoffered sibling write look legitimate.
     let sawFrontier = false;

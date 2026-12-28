@@ -616,6 +616,14 @@ describe("HttpChatBackend", () => {
     });
     expect(await turn.completion).toMatchObject({ stopReason: "end_turn" });
     expect(current).toBe(false);
+    expect(
+      events.filter(
+        (e) => e.type === "agent.tool.child.start" || e.type === "agent.tool.child.result",
+      ),
+    ).toEqual([]);
+    expect(events.find((e) => e.type === "agent.tool.result")?.payload).toMatchObject({
+      result: { items: [{ kind: "error", code: "citation_read_required" }] },
+    });
     expect(session.citationsSnapshot()).toEqual([]);
     expect(events.some((event) => event.type === "agent.citation")).toBe(false);
     const last = JSON.parse(wire.mock.calls[1]![1].body).messages.at(-1);
@@ -623,6 +631,11 @@ describe("HttpChatBackend", () => {
       items: [{ kind: "error", code: "citation_read_required" }],
     });
     expect(last.content).not.toContain(quote);
+    expect(JSON.stringify([events, session.historySnapshot()])).not.toContain(quote);
+    expect(events.find((e) => e.type === "agent.tool.start")?.payload).toMatchObject({
+      args: { citationCount: 1 },
+      argsSummary: "1 citation",
+    });
   });
 
   it("delivers a current original before the first citation without adding a synthetic tool or persisting the packet", async () => {
@@ -1863,6 +1876,77 @@ describe("HttpChatBackend", () => {
     expect(toolMsg.tool_call_id).toBe("call_1");
     expect(JSON.parse(toolMsg.content as string)).toEqual(toolResult);
   });
+
+  it.each(["single", "decline", "commentary", "sibling", "unknown", "error", "truncated", "abort"])(
+    "ends a host-authorized turn only on a sole fully delivered tool response (%s)",
+    async (mode) => {
+      const controller = new AbortController();
+      const name = "work";
+      const tool = fakeToolHandle(name, () =>
+        mode === "error"
+          ? { kind: "error", code: "not_ready", message: "Later" }
+          : { kind: "structured", resultType: name, data: { done: true } },
+      );
+      const completion = vi.fn(() => mode !== "decline");
+      const calls = (mode === "sibling" ? [0, 1] : [0]).map((index) => ({
+        index,
+        id: "action" + index,
+        function: {
+          name: mode === "unknown" ? "unknown" : name,
+          arguments: JSON.stringify({ query: "status" }),
+        },
+      }));
+      globalThis.fetch = vi
+        .fn()
+        .mockResolvedValueOnce(
+          mockFetchResponse(
+            sseBody([
+              {
+                choices: [
+                  {
+                    delta: {
+                      tool_calls: calls,
+                      ...(mode === "commentary" ? { content: "checking" } : {}),
+                    },
+                    finish_reason: mode === "truncated" ? "length" : "tool_calls",
+                  },
+                ],
+                usage: { prompt_tokens: 30, completion_tokens: 15 },
+              },
+              "[DONE]",
+            ]),
+          ),
+        )
+        .mockResolvedValueOnce(mockFetchResponse(sseBody(textOnlySSE(["ok"]))));
+      const backend = new HttpChatBackend({ baseUrl: "http://localhost:8000", model: "test" });
+      const events: AgentEvent[] = [];
+      for await (const event of backend.runTurn(
+        baseInput({ tools: [tool], httpToolCompletesTurn: completion }),
+        controller.signal,
+      )) {
+        events.push(event);
+        if (mode === "abort" && event.type === "agent.tool.result") controller.abort();
+      }
+      expect(completion).toHaveBeenCalledTimes(["single", "decline"].includes(mode) ? 1 : 0);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(["single", "abort"].includes(mode) ? 1 : 2);
+      if (mode === "single") {
+        expect(completion).toHaveBeenCalledWith(
+          name,
+          expect.objectContaining({ resultType: name, data: { done: true } }),
+        );
+        expect(events.at(-2)?.type).toBe("agent.tool.result");
+        expect(events.filter((e) => e.type === "agent.text.delta")).toHaveLength(0);
+        expect(events.at(-1)).toMatchObject({
+          type: "agent.message.end",
+          payload: {
+            stopReason: "end_turn",
+            usage: { inputTokens: 30, outputTokens: 15 },
+            context: expect.any(Object),
+          },
+        });
+      }
+    },
+  );
 
   it("keeps one advertised set through a retry and every sibling, then restores only granted tools", async () => {
     const called: string[] = [];

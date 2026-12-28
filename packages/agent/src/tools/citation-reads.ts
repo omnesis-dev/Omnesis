@@ -6,7 +6,7 @@ import type { DocumentPortResult } from "./types.js";
 
 type Turn = Pick<ToolContext, "sessionId" | "messageId">;
 type Span = { offset: number; length: number };
-type Snapshot = NonNullable<DocumentPortResult["readSnapshot"]>;
+type Snapshot = NonNullable<DocumentPortResult["readSnapshot"]> & { projection?: true };
 // A reserved selector counts against capacity immediately. It has no proof
 // until delivery, and a retry cannot replace a live digest before delivery.
 type RequiredReads = Map<string, Map<string, string | undefined> | undefined>;
@@ -43,6 +43,7 @@ export class CitationReads {
       /** Optional live authority for a pre-opened body. Explicit reads stand alone. */
       valid?: () => boolean;
       sourceRevision?: string;
+      projection?: true;
       fullPageAuthorityVersion?: string;
       full: boolean;
       spans: Span[];
@@ -82,20 +83,22 @@ export class CitationReads {
     return this.required.get(this.turn(ctx))?.has(documentId) ?? false;
   }
 
-  /** Pin the receipt used by an accepted original while sibling calls finish.
-   * Qualified pages have their own authority and are never original sources. */
-  pinOriginal(ctx: Turn, documentId: string) {
-    if (!this.required.size) return;
+  /** A follow-up can satisfy a historical read requirement with an ordinary
+   * fetch, without a new survey. Pin only that turn's delivered receipt.
+   * History also includes cited pages, which have their own authority. */
+  pinOriginal(ctx: Turn & Pick<ToolContext, "priorRecallIds">, documentId: string) {
+    const historical = ctx.priorRecallIds?.has(documentId);
+    if (!historical && !this.required.size) return;
     const turn = this.turn(ctx);
     const ids = this.required.get(turn);
-    if (!ids?.has(documentId) || ids.get(documentId)) return;
+    if ((!historical && !ids?.has(documentId)) || ids?.get(documentId)) return;
     const key = this.key(ctx, documentId);
     const receipt = this.reads.get(key);
-    if (!receipt) return;
+    if (!receipt || receipt.projection) return;
     return {
       revision: receipt.sourceRevision,
       current: () =>
-        this.required.get(turn) === ids &&
+        (!ids || this.required.get(turn) === ids) &&
         this.reads.get(key) === receipt &&
         (!receipt.valid || receipt.valid()),
     };
@@ -171,9 +174,19 @@ export class CitationReads {
     span?: Span,
     valid?: () => boolean,
   ): boolean {
-    const snapshot = result.readSnapshot;
-    if (!snapshot || !snapshot.version || snapshot.documentId !== result.ref.documentId)
-      return false;
+    const read = result.readSnapshot;
+    if (!read || !read.version || read.documentId !== result.ref.documentId) return false;
+    // Preserve the host's projection marker even for partial pages and
+    // pages without a full authority digest. Retain no body or overlay.
+    const { document } = result;
+    const snapshot: Snapshot =
+      read.fullPageAuthorityVersion ||
+      (document &&
+        typeof document === "object" &&
+        "knowledgeContext" in document &&
+        document.knowledgeContext)
+        ? { ...read, projection: true }
+        : read;
     const focused = snapshot.focusedAuthorities;
     const guarded = ctx.recallSnippets !== undefined || focused !== undefined;
     if (ctx.abortSignal?.aborted && (guarded || this.requiresRead(ctx, snapshot.documentId)))
@@ -272,6 +285,7 @@ export class CitationReads {
       version: snapshot.version,
       ...(valid ? { valid } : {}),
       ...(snapshot.sourceRevision ? { sourceRevision: snapshot.sourceRevision } : {}),
+      ...(snapshot.projection ? { projection: true } : {}),
       ...(full && snapshot.fullPageAuthorityVersion
         ? { fullPageAuthorityVersion: snapshot.fullPageAuthorityVersion }
         : same && prior?.fullPageAuthorityVersion

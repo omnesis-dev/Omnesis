@@ -12,6 +12,7 @@ import {
   type SourceReadProof,
   type SourceOffer,
 } from "./source-use.js";
+import { groupSourceReviews } from "./source-review-group.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { knowledgeHash } from "./storage-validation.js";
 import type { BrainSourceFence } from "../source-exclusion.js";
@@ -317,7 +318,13 @@ export function createKnowledgeSourceReadGuard(
             inputFingerprint === undefined && item?.stable && item.generation === generation;
           // A read hint must name an actually offered source, not a guessed ID.
           // The engine still rechecks durable frontier authority at settlement.
-          if (!item || (!inferred && item.fingerprint !== inputFingerprint)) {
+          // A new read cannot revive an offer made before an erasure.
+          // Ask for both again, even with an exact explicit fingerprint.
+          if (
+            !item ||
+            item.generation !== generation ||
+            (!inferred && item.fingerprint !== inputFingerprint)
+          ) {
             // Re-reading the same frontier cannot fix the same transcription
             // error. Bound that one retry loop without retaining raw arguments.
             // The driver's normal tool cap stops inference. Only the drainer
@@ -356,13 +363,6 @@ export function createKnowledgeSourceReadGuard(
               kind: "error",
               code: "source_read_required",
               message: `Read the complete source ${JSON.stringify(documentId)} before completing discovery. The offered excerpt is not a full read. Use fetch_many with that documentId or knowledge_reference with ${JSON.stringify(id)}, then retry this exact frontier. If a result was cut, use fetch_many with smaller maxContentChars and page with contentOffset. If its generation changed, request knowledge_next_frontier again.`,
-            };
-          if (item.generation !== generation)
-            return {
-              kind: "error",
-              code: "revision_conflict",
-              message:
-                "Evidence access changed. Request knowledge_next_frontier for a current offer.",
             };
           if (item.settled)
             return {
@@ -582,5 +582,28 @@ export function createKnowledgeSourceReadGuard(
       },
     };
   }
-  return { wrap: (tools: ToolHandle[]) => tools.map(wrapTool), routeRevision };
+  function pinReview(id: string, use: boolean) {
+    const generation = refreshPrivacy();
+    const item = offered.get(id);
+    const documentId = id.slice(7);
+    const read = readVersions.get(documentId);
+    if (
+      !item?.stable ||
+      !read ||
+      item.generation !== generation ||
+      (use && !item.joint && !read.used)
+    )
+      return;
+    const current = () =>
+      refreshPrivacy() === generation &&
+      offered.get(id) === item &&
+      !item.settled &&
+      readVersions.get(documentId) === read &&
+      currentRead(documentId) === item.revision;
+    return current() ? current : undefined;
+  }
+  return {
+    wrap: (tools) => tools.map((tool) => groupSourceReviews(wrapTool(tool), pinReview)),
+    routeRevision,
+  };
 }

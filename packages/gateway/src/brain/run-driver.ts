@@ -27,7 +27,7 @@ import {
 import { temporalDispositionError } from "./reconcile/temporal-disposition.js";
 import { transcriptSafeRunPayload } from "./run-payloads.js";
 import { cognitiveWorkflowIdForRun } from "./cognition/workflows.js";
-import { maintenanceHttpToolSelection } from "./knowledge/http-tools.js";
+import { maintenanceHttpCompletion, maintenanceHttpToolSelection } from "./knowledge/http-tools.js";
 import {
   systemClock,
   type Clock,
@@ -465,8 +465,12 @@ export class CognitionRunDriver {
             this.deps.isRunHandedOff?.(run)
           ) {
             handedOff = true;
-            session.cancel();
           }
+          // Chat Completions executes all siblings before reporting any
+          // result. Record the already committed writes before canceling
+          // so the session does not replace their results with aborts.
+          if (handedOff && (backend.name !== "http" || outstandingTools.size === 0))
+            session.cancel();
           if (
             event.payload.result.kind === "error" &&
             event.payload.result.code === "tool_iteration_cap"
@@ -532,7 +536,10 @@ export class CognitionRunDriver {
       const { completion } = session.send(prompt, {
         ...(opts.signal ? { signal: opts.signal } : {}),
         ...(backend.name === "http"
-          ? { httpToolSelection: maintenanceHttpToolSelection(run, tools, parallelReconciliation) }
+          ? {
+              httpToolSelection: maintenanceHttpToolSelection(run, tools, parallelReconciliation),
+              httpToolCompletesTurn: maintenanceHttpCompletion(run, tools),
+            }
           : {}),
         llmProbe: this.cacheProbe(run),
       });
@@ -552,7 +559,7 @@ export class CognitionRunDriver {
       unsubscribe();
     }
 
-    if (toolLimitReached || contextBudgetHandoff) {
+    if (toolLimitReached || contextBudgetHandoff || handedOff) {
       // AgentSession suppresses provider events after authoritative cancellation.
       // Preserve the latest already-observed cumulative spend, without adding it
       // to intermediate message totals. Unreported post-cancel spend is unknown.
@@ -567,6 +574,8 @@ export class CognitionRunDriver {
         Object.assign(usage, liveUsage);
         sawUsage = true;
       }
+    }
+    if (toolLimitReached || contextBudgetHandoff) {
       ok = false;
       failure = toolLimitReached
         ? {

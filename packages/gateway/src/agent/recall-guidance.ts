@@ -4,10 +4,10 @@
 /** Shared with the offline question benchmark. Keep instructions short
  * enough for the interactive prompt. Search phrases are hypotheses only. */
 export const planRecall =
-  "Split independent subjects or steps. For each, use distinctive nouns, names and numbers in the likely source language. For mixed languages keep names and codes intact while translating the key terms of one search. Include a synonym or concrete term the record might use instead of the user's phrasing. For a single subject try the original request and a later outcome. Never invent identifiers.";
+  "Split independent subjects or steps. Keep the distinguishing event, person or object in each search phrase. Use names and numbers in the likely source language. For mixed languages keep names and codes intact while translating the key terms of one search. Include a synonym or concrete term the record might use instead of the user's phrasing. For a single subject try the original request and a later outcome. Never invent identifiers.";
 
 export const reconcileRecall =
-  "Choose the evidence before the conclusion. Cite the identity link, earlier state, change and result whenever they matter, even for a yes or no. Match the actor, object, time and units across records. Distinguish a proposal, an agreement and execution. Apply explicit exceptions to the right person and period. Reconcile counts and amounts. If two readings still fit and change the answer, name both and ask which. Search for a missing premise or say exactly what is unknown. Check that the first sentence agrees with the evidence.";
+  "Choose the evidence before the conclusion. Cite the identity link, earlier state, change and result whenever they matter, even for a yes or no. Match the actor, object, time and units across records. Distinguish a proposal, an agreement and execution. Apply explicit exceptions to the right person and period. Reconcile counts and amounts. Search for a missing premise or say exactly what is unknown. Check that the first sentence agrees with the evidence.";
 
 /** The owner has a tool catalog and a separate grounding policy. Supply
  * decisions that span tools here, without repeating their schemas. */
@@ -24,7 +24,7 @@ export function ownerRetrievalRoutes(surface: {
     "- " + planRecall,
     "- For similar names, multiple steps or changing plans, start with limit=8 and includeLeads=true. Open relevant `unopened` hits with fetch_many before relying on them. Use survey=true only to choose records for a later read. If a premise is missing, target it and pass ids read this turn as alreadyRead. Stop when a lookup adds nothing.",
     "- " + reconcileRecall,
-    "- When the evidence leaves two possibilities, ask what distinguishes them without volunteering private values. When the facts settle it, cite and answer without another lookup.",
+    "- Match the subject before giving a value. Ignore values for other matches. If several still fit, ask using only distinguishing names. Keep all candidate values out of the question, choices, quotes and notes. Cite only the ambiguity. A cancellation without a replacement leaves the value unknown. If settled, cite and answer without another lookup.",
     "- For folder membership use browse_source. Discover sources without sourceId, find the container by name, follow nextAfter and disclose membershipIncomplete. Read the relevant documents before using their contents. Verify any lookup_people annotation at its source.",
     surface.graph
       ? "- Read provenance.facts, resolve labels in documents and check limits. Labels are not ids. Fetch the latest substantive message and any document the answer turns on. Treat refCount as connectivity only. For seeds that are all attachments or parts, trace_connections defaults to depth 2."
@@ -43,7 +43,7 @@ export function ownerRetrievalRoutes(surface: {
     );
   if (surface.citations)
     routes.push(
-      "- Even a one-word factual reply needs support. Match each requested part to its own source. Copy a short continuous quote with subject and value, including the decisive condition. Answer in the order requested, even if the records arrived in a different order. Use original bodies you read or a fetched wiki for exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit other hits. An unrelated record cannot support absence. Repair only rejected quotes from the body. When offered, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
+      "- Even a one-word factual reply needs support. Match each requested part to its own source. For a settled answer, copy the shortest continuous quote with subject and value, including the decisive condition. Answer in the order requested, even if the records arrived in a different order. Use original bodies you read or a fetched wiki for exact permitted verified_support. Cite that wiki with its own documentId. Links do not open targets. Pair each passage with its canonical documentId in one annotate_many. Omit other hits. An unrelated record cannot support absence. Repair only rejected quotes from the body. When offered, use finalAnswer only if every citation quotes an original read this turn. If any citation is a wiki, omit finalAnswer and reply after the call.",
       "- For an individual dated SQL row pass its non-null rowIdentities[i] reference and the observed snapshot to cite_record. Never substitute a SQL value for a document id. Aggregates, joins and timeless rows have no citable event.",
     );
   return routes.join("\n");

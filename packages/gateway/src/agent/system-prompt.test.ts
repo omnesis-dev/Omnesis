@@ -75,6 +75,11 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     expect(text).toContain("limit=8 and includeLeads=true");
     expect(text).toContain("`unopened` hits with fetch_many before relying on them");
     expect(text).toContain("answer without another lookup");
+    expect(text).toContain("Match the subject before giving a value");
+    expect(text).toContain(
+      "Keep all candidate values out of the question, choices, quotes and notes",
+    );
+    expect(text).not.toContain("name both and ask which");
     expect(text).toContain(planRecall);
     expect(text).toContain(reconcileRecall);
     for (const partial of [

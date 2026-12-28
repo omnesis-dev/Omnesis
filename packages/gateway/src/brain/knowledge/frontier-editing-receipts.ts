@@ -93,16 +93,25 @@ export class FrontierEditingReceipts {
     return notes.map((note) => {
       const pair = JSON.stringify([note.sourceId, note.claimId]);
       const routes = this.routes.get(id);
-      const offered = fingerprint && fingerprint === this.offers.get(id) && routes?.has(pair);
-      const sourceRevision = offered ? read(note.sourceId) : undefined;
+      if (!fingerprint || fingerprint !== this.offers.get(id))
+        throw new KnowledgeStorageError(
+          "revision_conflict",
+          "No matching offered revision. Request knowledge_next_frontier before explaining a reconciliation.",
+        );
+      if (!routes?.has(pair))
+        throw new KnowledgeStorageError(
+          "reconciliation_not_offered",
+          "No such pair was offered for this node. Use only its reconciliation entries. Omit other reconciliationReasons. Reading a source or copying inputVersions cannot add a pair.",
+        );
+      const sourceRevision = read(note.sourceId);
       if (typeof sourceRevision !== "string")
         throw new KnowledgeStorageError(
-          "claim_invalid",
-          "Use an offered reconciliation pair and read its current source with knowledge_reference or all pages of fetch_many",
+          "reconciliation_read_required",
+          "Read this offered pair's current original with knowledge_reference or all pages of fetch_many before explaining the unchanged claim.",
         );
       // A compact descriptor can omit versions. The writer always compares
       // against the durable frontier, including for those descriptors.
-      const expected = routes?.get(pair);
+      const expected = routes.get(pair);
       if (expected !== undefined && expected !== sourceRevision)
         throw new KnowledgeStorageError(
           "revision_conflict",

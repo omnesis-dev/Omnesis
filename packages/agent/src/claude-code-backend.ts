@@ -53,6 +53,7 @@ import {
   DEFAULT_MAX_TOOL_ITERATIONS,
   probeTurnEvents,
   summarizeToolArgs,
+  toolStartEvent,
   wrapEvent,
   type ChatBackend,
   type ToolHandle,
@@ -1216,7 +1217,7 @@ class ClaudeCodeTurn {
     const base = { ...this.ids, toolCallId: callId };
     this.queue.push(wrapEvent("agent.tool.input_start", { ...base, tool }));
     this.queue.push(
-      wrapEvent("agent.tool.start", {
+      toolStartEvent(this.opts.input.caller, handle, {
         ...base,
         tool,
         args: invalidArgs ? {} : args,

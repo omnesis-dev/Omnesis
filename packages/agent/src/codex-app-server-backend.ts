@@ -55,6 +55,7 @@ import {
   probeTurnEvents,
   safeJsonParse,
   summarizeToolArgs,
+  toolStartEvent,
   toolResultHasErrors,
   wrapEvent,
 } from "./backend.js";
@@ -1119,7 +1120,7 @@ export class CodexAppServerRuntime {
       }),
     );
     state.queue.push(
-      wrapEvent("agent.tool.start", {
+      toolStartEvent(state.caller, handle, {
         sessionId: state.sessionId,
         messageId: state.messageId,
         toolCallId: callId,

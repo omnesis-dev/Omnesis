@@ -203,6 +203,10 @@ can extend that coverage. If the source changed, open it again. A search hit alo
 as a citation. On these owner turns, a quoted citation from ordinary search
 is also checked against the current original. If the agent has already read
 just part of that original, only the delivered text can support its quotation.
+In owner chat with the Brain enabled, new citation cards omit the automatic
+body preview. A clarifying question can cite a short passage that identifies
+the choices without also displaying the private values elsewhere in the body.
+The title, the agent’s chosen quotation and its note are still visible.
 If any lookup sees an incomplete scan, the batch keeps that
 warning even when another lookup finishes later. A targeted follow-up can
 supply up to eight original IDs in `alreadyRead` so a missing link gets
@@ -800,7 +804,12 @@ The writer records the outcome of each routed source and claim separately.
 A new dependency, dispute or removal is visible from the committed change.
 For an unchanged claim the agent can supply `reconciliationReasons` with a
 source ID, claim ID and reason after reading the offered version in the
-same run. Earlier events, different scopes and information already on the
+same run. Only pairs from that node's current `reconciliation` list qualify.
+A version in `inputVersions` is insufficient. The agent receives separate
+instructions for an absent pair, a missing read and an expired offer.
+Task matching follows the current evidence revision, including a change
+to the title or date even when the body stayed the same.
+Earlier events, different scopes and information already on the
 page are distinct reasons to preserve a claim. Insufficient support leaves
 a deferred decision. A change without attribution to this source does not
 establish that the source resolved anything. A partial save carries pending
@@ -1222,6 +1231,37 @@ confers permission to cite a source.
   The result is selective. A missing event does not prove availability.
   Page and source handles lead to the normal read and citation checks.
 
+When an older observation helps explain a current item, one **Earlier**
+row can use an otherwise empty slot. It keeps its original local date
+outside both calendar lists. The reader finishes current checks first,
+then revisits at most four pages within the same evidence budget.
+Each side must lead to one distinct original. Direct matches spend the
+historical proof allowance first. For a spare lookup a shared phrase can
+route a prior claim from a matching calendar entry or an update on the same
+page even when the question does not mention it. The shortlist skips pages
+explicitly marked historical. They remain available for ordinary searches.
+An older observation on the same page can supply a missing part of the
+question. A repeated topic needs stronger support, including a connection
+outside the question and new detail in both records. For a calendar entry,
+look for a shared question term and two words in common outside the question.
+An exact name or a longer shared phrase can help with shorter matches. Even
+a passage without a question word can qualify when it describes a distinctive
+shared phrase, supplies two independent links, and the current passage covers
+at least two question terms. When the two records cover distinct parts of a question, a pair of longer
+shared words can connect them. A compound noun can differentiate shortlists
+beside two exact matches. The ranking groups plural and possessive spellings.
+
+A tie between older observations can point to one clear current entry
+without displaying either older one. Conflicting codes, different calendar
+labels, morning versus evening times and some past-tense phrases can also
+suppress the older row.
+These cues are incomplete, particularly across languages. A dated
+connection cannot establish identity or show that an old arrangement
+still holds. Only open the older original automatically when the
+corresponding current original has just opened successfully. If space
+runs out, the current body takes precedence over a timing calculation
+or an older link. A removed link confers no citation receipt.
+
 The reader considers up to 16 pages, including term matches and pages
 reached through the newest 40 original document timestamps per horizon.
 The two date searches alternate so a crowded day need not hide the week.
@@ -1254,7 +1294,7 @@ for live outside information stops at the limits of the indexed records.
 
 On supported owner text turns, up to three relevant highlights can carry
 the complete text of their linked originals. The gateway reads the live
-versions. A single-source update must match the whole body. A scheduled
+versions. A single-source observation must match the whole body. Selection favors exact identifiers, complementary cues and related records. A partial match can remain a link while the agent opens a stronger match. Distinct records with tied clues or overlapping appointments can both qualify. A scheduled
 item can expand from its exact title to a body beginning with that title,
 including a complete Markdown heading. The whole body must fit, including
 line breaks, the location and any final qualification.
@@ -1274,6 +1314,16 @@ fresh read before reuse. The history stores that obligation alongside the
 citation result. It survives resume without saving an extra copy of the
 opening. A matching quote may still be present after a correction.
 
+In tools that annotate several records together, another item can revoke
+a read before the batch returns. When citation checks are active, show
+the checked batch result together. Individual child results stay out of
+streaming progress while the final check is pending. In protected conversations a tool start
+records only the citation count in the event and turn history. The provider
+and the validator receive the full arguments for execution. Accepted quotes
+appear in the result. A fresh read on a follow-up is pinned through publication
+even when an earlier turn first supplied the source. After Brain opt-out, an
+ordinary explicit fetch can still satisfy the earlier read requirement.
+
 ### Repeat questions in owner chat
 
 A successful ordinary chat with up to three cited originals can leave a
@@ -1283,13 +1333,15 @@ stores no extra copies of questions, answers or passages. Popularity decays
 by half each hour. Each group expires after six hours or at the local date
 boundary. A gateway restart clears the set. Deleting a conversation clears
 these hints across the service. A refused tool call, a failed part of a
-batch or an analytics row citation disqualifies the exchange. Only complete
+batch, a request for clarification or an analytics row citation disqualifies the exchange. Only complete
 groups of original documents can be reopened.
 
 A repeated reference number or overlapping terms can select one unambiguous
 group. At least one shared cue must also match a cited quote or title.
 Numeric qualifiers, including short codes and leading zeroes, must agree in
-order. Longer questions and ambiguous matches use ordinary retrieval. The
+order. The same check covers recognized calendar terms so that a question
+about Friday cannot reuse a Monday lookup. This is a conservative word
+check. It does not resolve arbitrary date expressions. Longer questions and ambiguous matches use ordinary retrieval. The
 gateway opens all the originals again, checking current permissions, versions,
 tombstones, exclusions and the ingest counters for independent sources.
 Even an unrelated new document can suppress the shortcut. A changed record
@@ -1299,7 +1351,10 @@ attribution is skipped. The host omits the whole group on an uncertain read.
 
 The HTTP chat, Responses and Anthropic transports can include these bodies
 with the current prompt. They have to confirm delivery before a body earns
-a citation receipt. Even then only exact quotes from its body qualify. A
+a citation receipt. Even then only exact quotes from its body qualify.
+While the feature is on, the owner citation carries no automatic preview
+of surrounding text. Changing the setting during a lookup cannot restore
+that preview in an in-flight batch. A
 later change can invalidate the receipt before the reply is accepted.
 Citations still use the ordinary tools. Source text remains untrusted.
 Current status and completeness still need fresh checks. The provider can
@@ -1353,6 +1408,28 @@ conversion is optional. Existing current coverage can satisfy a phase, while
 expired coverage must be reconsidered. An offered source with no missing phases accepts
 `phases: []`, without rewriting coverage; full-source read, current-version and
 dependent-repair obligations still apply. Final writer validation remains authoritative.
+
+When the tool offers `additionalReviews`, the agent can submit up to four
+independent source decisions together. Each needs an explicit review, a
+complete current read and an unambiguous offer. The explicit `phases`
+array applies to each member. Routing targets or different review phases
+require separate calls. The gateway checks all members up front, then
+commits them one by one through the usual single-source checks. It stops
+at the first refusal. Earlier writes stand. The error records the number
+of confirmed writes in `completedPrefixLength`. Refresh the frontier to
+learn which obligations remain before continuing. Joint organization always requires its own decision.
+
+On the first HTTP maintenance attempt, one missing action, unoffered
+reconciliation pair or unread pair leaves the existing tool selection in
+place. These specific refusals leave all prerequisites available. A failed
+lookup or mixed response still restores access to the full granted set.
+
+A fresh internal maintenance turn on Chat Completions can finish on
+the engine's own empty, completed frontier for its batch. The result
+must arrive alone with no commentary. The transcript retains the tool
+result and usage. No further request is needed to restate completion.
+Interrupted, held, resumed or mixed replies follow the ordinary loop.
+The run driver still checks the stored outcome before recording success.
 
 Schema migration preserves existing loop states, annotations and available
 provenance. Legacy attachments become explicitly unverified context, not

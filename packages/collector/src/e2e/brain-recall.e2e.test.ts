@@ -293,6 +293,9 @@ test("a cold recall follows a ticket to its correction, cites only read original
 
   const { steps, sessionId } = await turn(first);
   expect(steps.map((s) => s.name)).toEqual(["knowledge_recall", "annotate_many"]);
+  // The result in the next model request includes the exact quotes but
+  // never an independent preview from the same document.
+  expect(JSON.stringify(steps[1]!.result)).not.toContain('"snippet":');
   const found = batch.parse(steps[0]!.result);
   expect(found.items.map((item) => item.ref.documentId).sort()).toEqual(
     [originalId, otherId, changedId].sort(),

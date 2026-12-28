@@ -1262,8 +1262,9 @@ export class SyntheticE2EHarness {
    * search. With workers on, search reads the current index and this is a
    * no-op. Call after sync if your test queries `/search`.
    */
-  async refreshSearchSnapshot(): Promise<void> {
+  async refreshSearchSnapshot(signal?: AbortSignal): Promise<void> {
     const res = await fetch(`${this.gatewayUrl}/admin/search-snapshot/refresh`, {
+      signal,
       method: "POST",
       headers: { Authorization: `Bearer ${this.apiKey}` },
     });

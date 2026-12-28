@@ -32,13 +32,18 @@ export function captureOwnerOrientation(
       if (request.retainedOnly)
         return { overview, briefs: { today: [], week: [] }, text: overview };
       const window = orientationWindow(request);
+      const tasks = taskCandidates(db, window, check);
+      const calendar = calendarCandidates(db, window, check);
       const candidates = [
-        ...taskCandidates(db, window, check),
-        ...calendarCandidates(db, window, check),
-        ...wikiCandidates(db, window, check, canOpen),
+        ...tasks,
+        ...calendar,
+        ...wikiCandidates(db, window, check, canOpen, calendar),
       ];
       check();
-      const { text, briefs, proposals, timing } = renderOrientationBriefs(candidates, window);
+      const { text, briefs, proposals, timing, earlier } = renderOrientationBriefs(
+        candidates,
+        window,
+      );
       const view = { overview, briefs, text: overview + text };
       if (!proposals.length) return view;
       check();
@@ -52,6 +57,7 @@ export function captureOwnerOrientation(
           text: view.text,
           highlights: text,
           ...(timing ? { timing } : {}),
+          ...(earlier ? { earlier } : {}),
           candidates: proposals.flatMap((p) => {
             const row = rows.get(p.documentId);
             return row?.revision ? [{ ...p, sourceId: row.source, revision: row.revision }] : [];

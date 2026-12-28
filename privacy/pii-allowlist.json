@@ -14835,6 +14835,47 @@
       "value": "Set Up",
       "paths": ["packages/desktop-ui/src/screens/sources/source.test.ts"],
       "reason": "Words of a button or a page title of the desktop interface, not a person."
+    },
+    {
+      "value": "Ari Jensen",
+      "paths": ["packages/gateway/src/brain/knowledge/orientation-briefs.test.ts"],
+      "reason": "Invented names for distinguishing people with a shared first name or surname in historical evidence."
+    },
+    {
+      "value": "Ari Nolan",
+      "paths": ["packages/gateway/src/brain/knowledge/orientation-briefs.test.ts"],
+      "reason": "Invented names for distinguishing people with a shared first name or surname in historical evidence."
+    },
+    {
+      "value": "Tim Nolan",
+      "paths": ["packages/gateway/src/brain/knowledge/orientation-briefs.test.ts"],
+      "reason": "Invented names for distinguishing people with a shared first name or surname in historical evidence."
+    },
+    {
+      "value": "Reed Lodge",
+      "paths": ["packages/gateway/src/brain/knowledge/orientation-briefs.test.ts"],
+      "reason": "Invented venue for testing the link between a current event and an earlier observation."
+    },
+    {
+      "value": "Studio Silver",
+      "paths": ["packages/gateway/src/brain/knowledge/orientation-briefs.test.ts"],
+      "reason": "Invented venue for testing the link between a current event and an earlier observation."
+    },
+    {
+      "value": "Willow Landing",
+      "paths": [
+        "packages/gateway/src/brain/knowledge/orientation-briefs.test.ts",
+        "packages/gateway/src/brain/knowledge/orientation-wiki.test.ts"
+      ],
+      "reason": "Invented venue for testing the link between a current event and an earlier observation."
+    },
+    {
+      "value": "Willow Square",
+      "paths": [
+        "packages/gateway/src/brain/knowledge/orientation-briefs.test.ts",
+        "packages/gateway/src/brain/knowledge/orientation-wiki.test.ts"
+      ],
+      "reason": "Invented venue for testing the link between a current event and an earlier observation."
     }
   ],
   "secretFixtures": [

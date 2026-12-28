@@ -55,10 +55,13 @@ export interface HighlightCandidate {
   revision: string;
   line: readonly string[];
   scheduled: boolean;
+  /** A historical lead can only open alongside this current original. */
+  companionId?: string;
 }
 export interface HighlightContext {
   text: string;
   highlights: string;
   timing?: readonly string[];
+  earlier?: readonly string[];
   candidates: HighlightCandidate[];
 }

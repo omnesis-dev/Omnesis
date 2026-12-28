@@ -88,6 +88,8 @@ export interface ToolHandle {
    * inside the tool, not in the backend.
    */
   summarize?(args: unknown): string | undefined;
+  /** Suppress unverified owner arguments until the citation tool returns. */
+  protectPendingCitations?(): boolean;
 }
 
 /**
@@ -429,6 +431,10 @@ export interface TurnInput {
   httpToolSelection?: (
     previous: readonly { name: string; result: ToolResult }[],
   ) => ReadonlySet<string> | undefined;
+  /** Background callers may accept a final structured tool result without
+   * another Chat Completions request. The host checks the actual result,
+   * never a prediction from the model. No answer text is synthesized. */
+  httpToolCompletesTurn?: (name: string, result: ToolResult) => boolean;
   /** Single-shot callers need the completed answer, excluding progress commentary. */
   finalAnswerOnly?: boolean;
   /**
@@ -560,6 +566,38 @@ export function wrapEvent<T extends AgentEvent["type"]>(
   payload: Extract<AgentEvent, { type: T }>["payload"],
 ): AgentEvent {
   return { type, payload } as AgentEvent;
+}
+
+/** Do not publish an unverified quotation in progress or carry it in
+ * conversation history. The provider's call and actual invocation keep
+ * their exact arguments. Checked citations arrive in the result. */
+export function toolStartEvent(
+  caller: ToolCaller | undefined,
+  handle: ToolHandle | undefined,
+  payload: Extract<AgentEvent, { type: "agent.tool.start" }>["payload"],
+): AgentEvent {
+  if (
+    caller?.kind !== "operator" ||
+    (payload.tool !== "annotate_many" && payload.tool !== "annotate") ||
+    !(handle?.canFinishWithCitations || handle?.protectPendingCitations?.())
+  )
+    return wrapEvent("agent.tool.start", payload);
+  // A replay backend can provide its own summary. Only retain a count.
+  const input = payload.args as { annotations?: unknown; citationCount?: number } | null;
+  const reported = input?.citationCount;
+  const count =
+    payload.tool === "annotate"
+      ? 1
+      : Array.isArray(input?.annotations)
+        ? input.annotations.length
+        : typeof reported === "number" && reported >= 0 && Number.isSafeInteger(reported)
+          ? reported
+          : 0;
+  return wrapEvent("agent.tool.start", {
+    ...payload,
+    args: { citationCount: count },
+    argsSummary: count === 1 ? "1 citation" : `${count} citations`,
+  });
 }
 
 /**

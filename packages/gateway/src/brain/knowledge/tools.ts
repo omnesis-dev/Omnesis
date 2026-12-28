@@ -240,7 +240,7 @@ const knowledgeSaveArgs = z
       .max(16)
       .optional()
       .describe(
-        "For a retained claim in reviewedClaimIds that does not cite the lead, explain each unchanged reconciliation pair from this offer. First read source:<sourceId> with knowledge_reference or read the entire original with fetch_many, paging long documents with contentOffset. Use insufficient_evidence to defer a conclusion. Omit for a disputed, removed or newly supported claim. A reason grants no proof or edit permission.",
+        "Only for pairs in this node’s reconciliation list, never infer from inputVersions. For a retained reviewed claim that does not cite the lead, explain each unchanged pair. First read source:<sourceId> with knowledge_reference or read the entire original with fetch_many, paging long documents with contentOffset. Use insufficient_evidence to defer a conclusion. Omit for a disputed, removed or newly supported claim. A reason grants no proof or edit permission.",
       ),
     reviewedClaimIds: z
       .array(id)

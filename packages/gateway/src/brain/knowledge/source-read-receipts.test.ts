@@ -968,11 +968,22 @@ it("qualifies a routed claim only after every page of its long original was deli
   staged[0]!();
   expect(explain()).toEqual([{ ...note, sourceRevision: "v1" }]);
   expect(() => explain(fixture().routeRevision)).toThrow("fetch_many");
+  expect(() => explain(fixture().routeRevision)).toThrowError(
+    expect.objectContaining({ code: "reconciliation_read_required" }),
+  );
   const read = vi.fn(f.routeRevision);
   expect(() => routes.routeReads(offer.id, "other", [note], read)).toThrow("offered");
   expect(() =>
     routes.routeReads(offer.id, offer.inputFingerprint, [{ ...note, claimId: "other" }], read),
   ).toThrow("offered");
+  routes.offered([{ ...offer, reconciliation: [] }]);
+  expect(() => explain(read)).toThrowError(
+    expect.objectContaining({
+      code: "reconciliation_not_offered",
+      message: expect.stringContaining("inputVersions"),
+    }),
+  );
+  routes.offered([offer]);
   expect(read).not.toHaveBeenCalled();
   db.prepare("UPDATE documents SET content_hash='v2'").run();
   expect(() => explain()).toThrow("fetch_many");
@@ -1113,8 +1124,8 @@ it("requires the delivered offer and rechecks reconciliation after async review 
   };
   await read();
   expect(await edit()).toMatchObject({
-    code: "claim_invalid",
-    message: expect.stringContaining("offered reconciliation"),
+    code: "revision_conflict",
+    message: expect.stringContaining("No matching offered revision"),
   });
   expect(preflight).not.toHaveBeenCalled();
   for (const { data, commit } of staged) {
@@ -1203,19 +1214,31 @@ it.each([
   if (mode === "privacy-during") during = true;
   await f.invoke("fetch_many", { documents: [{ documentId: "doc" }] });
   expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
-    code: "source_read_required",
+    code: mode.startsWith("privacy-") ? "revision_conflict" : "source_read_required",
   });
   expect(f.settled).not.toHaveBeenCalled();
 });
-it("does not carry full-read authority across privacy erasure even when body/version are restored", async () => {
+it("sends an explicit stamp straight back to the frontier after erasure even if the body is restored", async () => {
   db.exec(
     "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
   );
-  const f = fixture({ truncated: false });
+  const options = { truncated: false };
+  const f = fixture(options);
   await f.invoke("knowledge_next_frontier");
   db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+  options.truncated = true;
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    code: "revision_conflict",
+    message: expect.stringContaining("knowledge_next_frontier"),
+  });
+  expect(await progress(f)).toEqual({ status: "required", nextOffset: 0 });
   expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
     code: "source_read_required",
+  });
+  expect(f.settled).not.toHaveBeenCalled();
+  await f.invoke("knowledge_reference");
+  expect(await f.invoke("knowledge_discovery_complete", completion)).toMatchObject({
+    kind: "structured",
   });
 });
 

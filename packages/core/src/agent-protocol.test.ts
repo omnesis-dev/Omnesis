@@ -968,3 +968,23 @@ it("carries scan uncertainty on search-assisted reads and accepts older document
   expect(toolResultSchema.parse(batch)).toEqual(batch);
   expect(toolResultSchema.parse({ ...batch, coverage })).toEqual({ ...batch, coverage });
 });
+
+it("preserves the number of confirmed items on an interrupted ordered batch", () => {
+  const event = {
+    sessionId: "s",
+    messageId: "m",
+    toolCallId: "c",
+    durationMs: 1,
+    result: {
+      kind: "error",
+      code: "stopped",
+      message: "Stopped after one item.",
+      completedPrefixLength: 1,
+    },
+  };
+  expect(agentToolResultEvent.parse(event)).toEqual(event);
+  for (const completedPrefixLength of [-1, 1.5, "1"])
+    expect(toolResultSchema.safeParse({ ...event.result, completedPrefixLength }).success).toBe(
+      false,
+    );
+});

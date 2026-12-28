@@ -380,6 +380,7 @@ export interface AdminTemporalAnnotation {
 
 /** A tool result as the transcript carries it. */
 export type ToolResultView = {
+  completedPrefixLength?: number;
   kind?: string;
   resultType?: string;
   code?: string;
@@ -425,6 +426,39 @@ export interface PageOf<T> {
   pageInfo?: { nextCursor?: string | null; hasMore?: boolean };
 }
 
+function settledSource(step: ExecutedTool, docId: string) {
+  if (step.tool !== "knowledge_discovery_complete") return false;
+  const id = `source:${docId}`;
+  if (step.result?.kind === "error") {
+    const count = step.result.completedPrefixLength;
+    const others = step.args.additionalReviews;
+    if (
+      !Array.isArray(others) ||
+      !count ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      count > others.length
+    )
+      return false;
+    return [step.args, ...others]
+      .slice(0, count)
+      .some((row: unknown) => !!row && typeof row === "object" && "id" in row && row.id === id);
+  }
+  if (step.result?.kind !== "structured") return false;
+  const reviews = step.result.data?.reviews;
+  return Array.isArray(reviews)
+    ? reviews.some(
+        (row: unknown) =>
+          !!row &&
+          typeof row === "object" &&
+          "id" in row &&
+          row.id === id &&
+          "settled" in row &&
+          row.settled === true,
+      )
+    : step.args.id === id;
+}
+
 /**
  * Explicit completion phases identify interpretation, including within a cohort.
  * Older transcripts without phases fall back to the frontier's cohort membership.
@@ -436,9 +470,7 @@ function interpretedSource(steps: readonly ExecutedTool[], docId: string): boole
       const organization = step.result?.data?.organization as { sourceIds?: unknown } | undefined;
       cohortMembers = Array.isArray(organization?.sourceIds) ? organization.sourceIds : [];
     } else if (
-      step.tool === "knowledge_discovery_complete" &&
-      step.args.id === `source:${docId}` &&
-      step.result?.kind === "structured" &&
+      settledSource(step, docId) &&
       (Array.isArray(step.args.phases)
         ? step.args.phases.includes("interpretation")
         : !cohortMembers.includes(docId))
@@ -627,15 +659,7 @@ export class BrainObs {
     const matches: RunDto[] = [];
     for (const run of page.items) {
       const steps = await this.executedTools(run.id);
-      if (
-        steps.some(
-          (step) =>
-            step.tool === "knowledge_discovery_complete" &&
-            step.args.id === `source:${docId}` &&
-            step.result?.kind === "structured",
-        )
-      )
-        matches.push(run);
+      if (steps.some((step) => settledSource(step, docId))) matches.push(run);
     }
     return matches;
   }

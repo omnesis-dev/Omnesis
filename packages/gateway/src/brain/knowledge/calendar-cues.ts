@@ -45,6 +45,15 @@ export function namesCalendarDate(heading: string): boolean {
   return DATE_PATTERNS.some((pattern) => pattern.test(heading));
 }
 
+// Canonicalize only after a number. Treating the verb in "I am"
+// as a time of day would block unrelated repeat questions.
+export function normalizeClockLabels(text: string) {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/(?<=\p{Nd})\s*([ap])\.?\s*m\.?(?![\p{L}\p{N}])/gu, " $1m");
+}
+
 const calendarLocales = ["en", "fr", "de", "es", "it", "pt", "ja", "zh", "nl"];
 const weekdays = new Map<string, string>();
 export function weekday(word: string) {

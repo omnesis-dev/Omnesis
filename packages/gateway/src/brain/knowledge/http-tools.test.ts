@@ -3,7 +3,7 @@
 
 import { expect, test } from "vitest";
 import { z } from "zod";
-import { maintenanceHttpToolSelection } from "./http-tools.js";
+import { maintenanceHttpCompletion, maintenanceHttpToolSelection } from "./http-tools.js";
 import type { ClaimedCognitionRun } from "../storage/types.js";
 
 const frontier = "knowledge_next_frontier";
@@ -94,6 +94,111 @@ function selection({
   }));
   return maintenanceHttpToolSelection(run, tools, parallel)!;
 }
+
+test("only a fully settled current maintenance batch can end a turn", () => {
+  const run: ClaimedCognitionRun = {
+    id: "maintenance",
+    kind: "synthesis",
+    payload,
+    payloadJson: JSON.stringify(payload),
+    attempts: 1,
+  };
+  const grants = [
+    {
+      name: frontier,
+      mutates: true,
+      schema: z.object({}),
+      description: "Work",
+      invoke: () => Promise.reject(Error("unused")),
+    },
+  ];
+  const done = maintenanceHttpCompletion(run, grants)!;
+  const final = { batchId: "batch", done: true, items: [] };
+  const proof = result(frontier, final).result;
+  expect(done(frontier, proof)).toBe(true);
+  expect(done(frontier, result(frontier, { ...final, candidateDecisions: [] }).result)).toBe(true);
+  expect(done("knowledge_fetch", proof)).toBe(false);
+  expect(done(frontier, { ...proof, resultType: "knowledge_fetch" })).toBe(false);
+  expect(done(frontier, { kind: "error", code: "inactive", message: "already closed" })).toBe(
+    false,
+  );
+  for (const extra of [
+    { batchId: "other" },
+    { done: false },
+    { items: [item] },
+    { interrupted: true },
+    { heldUntil: 1 },
+    { continuation: true },
+    { candidateDecisions: [{ id: "backlog", revision: 3 }] },
+    { organization: {} },
+    { unknown: true },
+  ])
+    expect(done(frontier, result(frontier, { ...final, ...extra }).result)).toBe(false);
+  for (const extra of [
+    { batchId: "" },
+    { focus: "noticing" },
+    { continuedFromRunId: "previous" },
+    { continuedByRunId: "next" },
+    { handoffReason: "partial_progress" },
+  ])
+    expect(
+      maintenanceHttpCompletion({ ...run, payload: { ...payload, ...extra } }, grants),
+    ).toBeUndefined();
+  expect(maintenanceHttpCompletion({ ...run, attempts: 2 }, grants)).toBeUndefined();
+  expect(maintenanceHttpCompletion(run, [])).toBeUndefined();
+  expect(maintenanceHttpCompletion(run, [...grants, ...grants])).toBeUndefined();
+});
+
+test("keeps prerequisites in place across a single known review refusal", () => {
+  const select = selection({ parallel: true });
+  const initial = select([result(frontier, packet)]);
+  const missing = {
+    name: "knowledge_discovery_complete",
+    result: { kind: "error" as const, code: "source_use_required", message: "Missing action" },
+  };
+  expect(initial?.has(missing.name)).toBe(true);
+  expect(select([missing])).toEqual(initial);
+  expect(
+    select([{ ...missing, result: { ...missing.result, code: "review_group_ineligible" } }]),
+  ).toEqual(initial);
+  expect(initial?.has("open_loop_create")).toBe(false);
+  const expanded = select([loopSearch]);
+  expect(expanded?.has("open_loop_create")).toBe(true);
+  expect(expanded?.has("temporal_annotation_add")).toBe(false);
+  expect(select([missing])).toEqual(expanded);
+
+  const page = selection({ parallel: true });
+  const edits = page([
+    result(frontier, {
+      ...packet,
+      items: [{ id: "shape", inputFingerprint: "s", node: { id: "shape" } }],
+    }),
+  ]);
+  expect(edits?.has("knowledge_save")).toBe(true);
+  for (const code of ["reconciliation_not_offered", "reconciliation_read_required"])
+    expect(page([{ name: "knowledge_save", result: { ...missing.result, code } }])).toEqual(edits);
+  expect(page([{ name: "knowledge_save", result: missing.result }])).toBeUndefined();
+  const retry = () => {
+    const next = selection({ parallel: true });
+    next([result(frontier, packet)]);
+    return next;
+  };
+  expect(
+    retry()([
+      {
+        ...missing,
+        result: { ...missing.result, code: "review_group_stopped", completedPrefixLength: 1 },
+      },
+    ]),
+  ).toBeUndefined();
+  expect(retry()([missing, loopSearch])).toBeUndefined();
+  expect(retry()([{ ...missing, name: "knowledge_reference" }])).toBeUndefined();
+  expect(
+    retry()([
+      { name: "knowledge_edit", result: { ...missing.result, code: "reconciliation_not_offered" } },
+    ]),
+  ).toBeUndefined();
+});
 
 const lookup = { kind: "search.results" as const, query: "marble", durationMs: 1, results: [] };
 const doc = {

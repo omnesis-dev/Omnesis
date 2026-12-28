@@ -3,6 +3,7 @@
 
 import { createHmac, randomBytes } from "node:crypto";
 import { hostTimeZone, normalizeTimeZone, type AgentEvent } from "@omnesis/core";
+import { normalizeClockLabels } from "../brain/knowledge/calendar-cues.js";
 import { isRoutingReference, routingTerms } from "../brain/knowledge/cue-index.js";
 import { isBrainExcludedSource } from "../brain/source-exclusion.js";
 import { openOriginals } from "./open-originals.js";
@@ -26,7 +27,7 @@ const HOUR = 3_600_000;
 const MAX_ROWS = 3;
 const MAX_QUESTION_CHARS = 1024;
 const MAX_QUESTION_TERMS = 32;
-const MAX_NUMERIC_LABELS = 16;
+const MAX_QUALIFIERS = 16;
 interface Route {
   scope: string;
   terms: Set<string>;
@@ -41,14 +42,73 @@ function weight(route: Route, now: number) {
   return route.uses * Math.pow(0.5, (now - route.at) / HOUR);
 }
 
+// Named calendar qualifiers split otherwise identical questions too.
+// Keep the main-thread check lexical. No recognizer or stored query text.
+function calendarLabels() {
+  const names = new Set([
+    "last",
+    "next",
+    "previous",
+    "tonight",
+    "sept",
+    "yesterday",
+    "today",
+    "tomorrow",
+    "noon",
+    "midnight",
+    "morning",
+    "afternoon",
+    "evening",
+    "night",
+    "week",
+    "month",
+    "year",
+    "dernier",
+    "dernière",
+    "prochain",
+    "prochaine",
+    "hier",
+    "demain",
+    "aujourd",
+    "pasado",
+    "pasada",
+    "próximo",
+    "próxima",
+    "ayer",
+    "hoy",
+    "mañana",
+  ]);
+  for (const locale of ["en", "fr", "es", "it", "de", "pt"]) {
+    const weekday = new Intl.DateTimeFormat(locale, { weekday: "long", timeZone: "UTC" });
+    const month = new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" });
+    const shortMonth = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" });
+    const shortDay = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+    for (let i = 0; i < 12; i++) {
+      const date = Date.UTC(2024, i, 1);
+      names.add(month.format(date).toLowerCase());
+      names.add(shortMonth.format(date).toLowerCase().replace(/\.$/u, ""));
+    }
+    for (let i = 0; i < 7; i++) {
+      const text = weekday.format(Date.UTC(2024, 0, i + 1)).toLowerCase();
+      names.add(text.split("-")[0]!);
+      const short = shortDay
+        .format(Date.UTC(2024, 0, i + 1))
+        .toLowerCase()
+        .replace(/\.$/u, "");
+      // Bare two-letter abbreviations collide with everyday verbs and pronouns.
+      if (short.length >= 3) names.add(short);
+    }
+  }
+  return names;
+}
+let calendar: ReadonlySet<string> | undefined;
+
 // General search can tolerate neighbouring numbers. Automatically opening
 // an original must preserve even short codes, leading zeroes and the order
 // of date components. Keep these qualifiers separate from the positive
 // anchors so a shared small number cannot by itself trigger a read.
 function normalizeLabels(text: string) {
-  return text
-    .normalize("NFKC")
-    .toLowerCase()
+  return normalizeClockLabels(text)
     .replace(/(?<=\p{L})[-_/‐‑–](?=\p{Nd})/gu, "")
     .replace(/(?<=\p{Nd})[-_/‐‑–](\p{L}{1,2})(?![\p{L}\p{Nd}])/gu, "$1")
     .replace(/(?<![\p{L}\p{Nd}])(\d+)(?:st|nd|rd|th)(?![\p{L}\p{Nd}])/gu, "$1");
@@ -122,11 +182,14 @@ export class ReturningEvidence {
     const question = normalizeLabels(text);
     if (question.length > MAX_QUESTION_CHARS) return;
     const normalized = routingTerms(question);
-    const labels = (question.match(/[\p{L}\p{M}\p{Nd}]+/gu) ?? []).filter((word) =>
-      /\p{Nd}/u.test(word),
-    );
+    const namedDates = (calendar ??= calendarLabels());
+    const labels = (question.match(/[\p{L}\p{M}\p{Nd}]+/gu) ?? []).filter((word, i, words) => {
+      if (word === "am" || word === "pm") return /\p{Nd}/u.test(words[i - 1] ?? "");
+      if (word === "this") return namedDates.has(words[i + 1] ?? "");
+      return /\p{Nd}/u.test(word) || namedDates.has(word);
+    });
     // Never discard a conflicting qualifier at the end of a long question.
-    if (normalized.length > MAX_QUESTION_TERMS || labels.length > MAX_NUMERIC_LABELS) return;
+    if (normalized.length > MAX_QUESTION_TERMS || labels.length > MAX_QUALIFIERS) return;
     const qualifiers = key(JSON.stringify(labels));
     // A bare number can agree with a marked ticket in context. Only an
     // explicit reference on both sides may match without further context.
@@ -200,6 +263,8 @@ export class ReturningEvidence {
             invalid =
               result.kind === "error" ||
               result.kind === "cite_record.recorded" ||
+              (result.kind === "structured" &&
+                result.resultType === "conversation.clarification") ||
               ((result.kind === "annotate.batch" ||
                 result.kind === "document.batch" ||
                 result.kind === "search.batch") &&

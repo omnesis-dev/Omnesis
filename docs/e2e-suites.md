@@ -91,7 +91,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-candidate-exclusion.e2e.test.ts` + `brain-noticing-limits.e2e.test.ts` (hide and restore a proposal across source changes and narrow later searches after refusals while keeping the last page verified).
 
-- `brain-life-outcomes.e2e.test.ts` (an accepted upload, a conflicting date, a correction and a separate payment receipt remain distinct decisions).
+- `brain-life-outcomes.e2e.test.ts` (an accepted upload and a separate payment receipt remain distinct decisions, a conflicting date can be superseded on verified evidence, and a date the owner chose to keep needs their confirmation).
 
 - `brain-wiki-overlap.e2e.test.ts` (on the Brain Bench with more wiki pages than one library page holds: a new page on a subject an unread current page already covers is refused naming that page, the run enriches the existing page and settles the candidate as merged, and the wiki count is unchanged).
 
@@ -107,6 +107,7 @@ One suite, or one group of related suites, per entry, each on its own line, so t
 
 - `brain-status-stream.e2e.test.ts` (on the Brain Bench: a page about a build service that already reads as a log gets exactly one immediate consolidation review the first time a maintenance pass touches it, recorded on the page so no later pass queues another; a stream of routine build-status notifications the discovery worth gate scores low is gated with no agent run, no discovery target and no page work or revision, and each judgement stays in the decision ledger under the current rubric).
 
+- `brain-organization-cohort.e2e.test.ts` (new evidence arrives during joint organization, the engine resumes partial progress after a restart and an empty follow-up does not replay the earlier review).
 - `brain-organization-worth.e2e.test.ts` (on the Brain Bench with evidence interpreted under the previous discovery rubric: before a chronological cohort starts, members without a current-rubric verdict are judged once through the discovery gate; routine build-status notifications judged low have their organization coverage gated, join no cohort and leave the page about their service without a new revision, members still worth organizing start the cohort, and every judgement is in the decision ledger under the current rubric).
 
 - `brain-source-deletion.e2e.test.ts` (on the Brain Bench: deleting a source a wiki page cites tombstones the source and invalidates the page instead of deleting it — exactly the claims that relied on the source turn stale in a new revision of the unchanged page — and a maintenance run reviews it and retires it with `knowledge_retire` and a reason, keeping the page and every revision on record).

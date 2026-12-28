@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { isBrainExcludedSource } from "../source-exclusion.js";
-import { routingTerms } from "./cue-index.js";
+import { common, descriptiveConnection, words } from "./orientation-openings.js";
 import { ownerRouteLookup } from "./page-directory.js";
 import { orientationPages } from "./orientation-pages.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
@@ -22,6 +22,7 @@ export function wikiCandidates(
   w: OrientationWindow,
   check: () => void,
   canOpen = ownerRouteLookup(db).canOpen,
+  calendar: readonly OrientationCandidate[] = [],
 ) {
   if (isBrainExcludedSource(w.excludedSources, KNOWLEDGE_SOURCE_ID)) return [];
   const pages = orientationPages(db, w, check);
@@ -42,8 +43,8 @@ export function wikiCandidates(
   const targeted = db.prepare<[string, string, string, number, number, string], Claim>(
     eligible + " AND id IN (SELECT value FROM json_each(?)) ORDER BY id LIMIT 4",
   );
-  const terms = new Set(routingTerms(w.query.slice(0, 1024)));
-  const matches = (row: Claim) => routingTerms(row.text).filter((t) => terms.has(t)).length;
+  const terms = words(w.query.slice(0, 1024));
+  const matches = (row: Claim) => common(terms, words(row.text));
   function shortlist({ id, cued, hints }: (typeof pages)[number]) {
     const params = [id, id, CONTEXTUAL_VERIFIER, w.now, w.now] as const;
     const likely = hints.size ? targeted.all(...params, JSON.stringify([...hints])) : [];
@@ -64,7 +65,7 @@ export function wikiCandidates(
   const groups = pages.map((page) => {
     check();
     // Hidden pages cannot spend the shared proof budget ahead of visible ones.
-    if (!canOpen("wiki:" + page.id)) return { id: page.id, candidates: [] };
+    if (!canOpen("wiki:" + page.id)) return { id: page.id, candidates: [], cued: false };
     const candidates = shortlist(page).flatMap((claim) => {
       const deps = dependencies.all(page.id, claim.id);
       if (
@@ -82,11 +83,14 @@ export function wikiCandidates(
         {
           ref: "wiki:" + page.id + "#claim:" + claim.id,
           docs,
+          // Match only for shortlisting. The verified view still supplies
+          // the actual passage, its date and any validity conditions.
+          text: claim.text,
           all: deps.map((d) => d.id),
         },
       ];
     });
-    return { id: page.id, candidates };
+    return { id: page.id, candidates, cued: page.cued };
   });
   const rows = liveOriginals(
     db,
@@ -94,10 +98,18 @@ export function wikiCandidates(
   );
   const allowSourceRead = orientationSourceBudget(db, check);
   const result: OrientationCandidate[] = [];
+  type Witnesses = Map<string, { docs: string[]; at: number }>;
+  const background: { id: string; prior: Witnesses }[] = [];
+  const indirect: typeof background = [];
+  // A current notice can supply a place or name absent from the question.
+  // Consider only a few matching bookings and verified same-page updates.
+  const historyLimit = 4;
+  let bookings: OrientationCandidate[] | undefined;
   for (const page of groups) {
     check();
-    const active = new Map<string, { docs: string[]; at: number }>();
-    for (const { ref, docs, all } of page.candidates) {
+    const active: Witnesses = new Map();
+    const possible = [];
+    for (const { ref, docs, all, text } of page.candidates) {
       if (
         all.some((id) => {
           const row = rows.get(id);
@@ -106,10 +118,56 @@ export function wikiCandidates(
       )
         continue;
       const at = Math.max(...docs.map((id) => Date.parse(rows.get(id)?.created ?? "")));
-      if (Number.isFinite(at) && at <= w.now && at >= w.weekStart) active.set(ref, { docs, at });
+      if (!Number.isFinite(at) || at > w.now) continue;
+      if (at >= w.weekStart) active.set(ref, { docs, at });
+      else if (terms.size >= 3 && docs.length === 1) possible.push({ ref, docs, at, text });
     }
-    if (!active.size) continue;
-    const support = readQualifiedKnowledgeSupport(db, page.id, {
+    const before = result.length;
+    if (active.size) append(page.id, active, "update");
+    if (!possible.length || background.length >= historyLimit) continue;
+    const relevantPage = page.cued || result.length > before;
+    if (!relevantPage && !calendar.length) continue;
+    bookings ??= calendar
+      .filter((entry) => entry.kind === "scheduled")
+      .map((entry) => ({ entry, hits: common(terms, words(entry.text)) }))
+      .filter(({ hits }) => hits >= 2)
+      .sort((a, b) => b.hits - a.hits)
+      .slice(0, 4)
+      .map(({ entry }) => entry);
+    const updates = result
+      .slice(before)
+      .filter((entry) => entry.refs.length === 2 && common(terms, words(entry.text)) >= 2);
+    const anchors = [...bookings, ...updates];
+    const prior: Witnesses = new Map();
+    const linked: Witnesses = new Map();
+    for (const { ref, docs, at, text } of possible) {
+      const direct = common(terms, words(text)) > 0;
+      if (!direct && background.length + indirect.length >= historyLimit) continue;
+      if (
+        (direct && relevantPage) ||
+        anchors.some(
+          (entry) =>
+            !entry.refs.includes("source:" + docs[0]) &&
+            descriptiveConnection(text, entry.text, terms),
+        )
+      )
+        (direct ? prior : linked).set(ref, { docs, at });
+    }
+    if (prior.size) background.push({ id: page.id, prior });
+    if (linked.size) indirect.push({ id: page.id, prior: linked });
+  }
+  // Do not spend the budget for current claims on older context. A small
+  // second pass can explain how an unfamiliar project connects to an
+  // activity in the question. Never relabel it as news from this week.
+  // Direct hits spend the four proof lookups first, even within one page.
+  for (const { id, prior } of [...background, ...indirect].slice(0, historyLimit)) {
+    check();
+    append(id, prior, "fact");
+  }
+  return result;
+
+  function append(pageId: string, active: Witnesses, kind: "update" | "fact") {
+    const support = readQualifiedKnowledgeSupport(db, pageId, {
       now: w.now,
       allowSourceRead,
       capturedRefs: [...active.keys()],
@@ -127,10 +185,10 @@ export function wikiCandidates(
       )
         continue;
       result.push({
-        kind: "update",
+        kind,
         at: item.at,
         text: observation.text,
-        refs: ["wiki:" + page.id, ...item.docs.map((doc) => "source:" + doc)],
+        refs: ["wiki:" + pageId, ...item.docs.map((doc) => "source:" + doc)],
         status: [
           "recorded",
           observation.topic,
@@ -145,5 +203,4 @@ export function wikiCandidates(
       });
     }
   }
-  return result;
 }

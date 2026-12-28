@@ -62,6 +62,7 @@ import {
   ToolProgressQueue,
   wrapEvent,
   summarizeToolArgs,
+  toolStartEvent,
   toolArgsUnparseableResult,
 } from "./backend.js";
 import {
@@ -849,7 +850,7 @@ export class OpenAIResponsesBackend implements ChatBackend {
           toolCallId: call.callId,
           tool: call.name,
         });
-        yield wrapEvent("agent.tool.start", {
+        yield toolStartEvent(caller, handle, {
           sessionId,
           messageId,
           toolCallId: call.callId,

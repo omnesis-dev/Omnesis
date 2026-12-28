@@ -1,24 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, it, expect } from "vitest";
-import { runSchemaSetup } from "../../data/schema.js";
+import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { createOpenLoop, updateOpenLoop, type CreateOpenLoopInput } from "../storage/open-loops.js";
 import { OPEN_LOOP_SOURCE_ID } from "../open-loop-source/source-meta.js";
 import { orientationWindow } from "./orientation-clock.js";
 import { createOrientationDeadlineIndex } from "./orientation-index.js";
 import { taskCandidates } from "./orientation-tasks.js";
 import { recordStatements, queryPlan } from "./test-utils.js";
+import type Database from "better-sqlite3";
 import type { OrientationWindow } from "./orientation-types.js";
 
 let db: Database.Database;
 const day = "2026-03-08";
 const now = Date.parse(day + "T12:00:00Z");
 beforeEach(() => {
-  db = new Database(":memory:");
-  db.pragma("foreign_keys=ON");
-  runSchemaSetup(db);
+  db = createFreshTestMemoryDatabase();
   createOrientationDeadlineIndex(db);
 });
 afterEach(() => db.close());

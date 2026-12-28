@@ -165,6 +165,12 @@ describe("CognitionRunDriver", () => {
       const outcome = await driver.execute(claimed({ kind: "synthesis", payload, ...run }));
       expect(outcome.ok).toBe(true);
       expect(turns[0]!.tools.map((tool) => tool.name)).toEqual(names);
+      if (name === "http" && names === granted && !Object.keys(run).length) {
+        const stop = turns[0]!.httpToolCompletesTurn;
+        expect(
+          stop?.(frontier, result(frontier, { batchId: "batch", done: true, items: [] }).result),
+        ).toBe(true);
+      } else if (name !== "http") expect(turns[0]!.httpToolCompletesTurn).toBeUndefined();
       return turns[0]!.httpToolSelection;
     }
 
@@ -602,6 +608,19 @@ describe("CognitionRunDriver", () => {
         async *runTurn(input, signal) {
           yield happyScript("", { inputTokens: 10, outputTokens: 2 })(input)[0]!;
           yield {
+            type: "agent.usage.update",
+            payload: {
+              sessionId: input.sessionId,
+              messageId: input.messageId,
+              usage: {
+                inputTokens: 7,
+                cacheReadTokens: 2,
+                cacheCreationTokens: 1,
+                outputTokens: 2,
+              },
+            },
+          };
+          yield {
             type: "agent.tool.start",
             payload: {
               sessionId: input.sessionId,
@@ -635,11 +654,79 @@ describe("CognitionRunDriver", () => {
       );
       expect(outcome.ok).toBe(true);
       expect(continued).toBe(!confirmed);
+      const usage = {
+        promptTokens: 10,
+        completionTokens: 2,
+        cacheReadTokens: confirmed ? 2 : 0,
+        cacheCreationTokens: confirmed ? 1 : 0,
+      };
+      expect(outcome.usage).toMatchObject(usage);
       expect(transcripts.load(transcripts.list()[0]!.fileName)).toMatchObject({
         outcome: "completed",
+        usage,
       });
     },
   );
+
+  test("records an already committed HTTP sibling before stopping on a handoff", async () => {
+    let continued = false;
+    const backend: ChatBackend = {
+      name: "http",
+      model: "scripted-model",
+      async *runTurn(input, signal) {
+        const base = { sessionId: input.sessionId, messageId: input.messageId };
+        yield happyScript("", { inputTokens: 42, outputTokens: 5 })(input)[0]!;
+        for (const id of ["handoff", "reviews"])
+          yield {
+            type: "agent.tool.start",
+            payload: {
+              ...base,
+              toolCallId: id,
+              tool: id === "handoff" ? "open_loop_update" : "knowledge_discovery_complete",
+              args: {},
+            },
+          };
+        yield {
+          type: "agent.tool.result",
+          payload: {
+            ...base,
+            toolCallId: "handoff",
+            durationMs: 1,
+            result: { kind: "error", code: "maintenance_handoff", message: "Requeued" },
+          },
+        };
+        yield {
+          type: "agent.tool.result",
+          payload: {
+            ...base,
+            toolCallId: "reviews",
+            durationMs: 1,
+            result: {
+              kind: "structured",
+              resultType: "knowledge_discovery_complete",
+              data: { reviewed: 2 },
+            },
+          },
+        };
+        if (signal?.aborted) return;
+        continued = true;
+        yield happyScript("Unexpected continuation", { inputTokens: 60, outputTokens: 12 })(
+          input,
+        )[2]!;
+      },
+    };
+    const driver = makeDriver({ resolveBackend: () => backend, isRunHandedOff: () => true });
+    const outcome = await driver.execute(
+      claimed({ kind: "synthesis", payload: { focus: "knowledge-maintenance", batchId: "batch" } }),
+    );
+    expect(outcome.ok).toBe(true);
+    expect(continued).toBe(false);
+    const events = transcripts.load(transcripts.list()[0]!.fileName)!.events;
+    expect(events.filter((e) => e.type === "agent.tool.result")).toMatchObject([
+      { payload: { toolCallId: "handoff", result: { code: "maintenance_handoff" } } },
+      { payload: { toolCallId: "reviews", result: { kind: "structured", data: { reviewed: 2 } } } },
+    ]);
+  });
 
   test("a canceled turn is not a completed run", async () => {
     const driver = makeDriver({

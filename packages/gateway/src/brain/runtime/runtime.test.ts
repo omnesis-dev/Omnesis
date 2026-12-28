@@ -48,6 +48,8 @@ import { BRAIN_DEFAULTS, resolveBrainSettings } from "../config.js";
 import { KnowledgeEngine } from "../knowledge/engine.js";
 import { maintenanceHttpToolSelection } from "../knowledge/http-tools.js";
 import { KnowledgeService } from "../knowledge/service.js";
+import { readKnowledgeSourceRevision } from "../knowledge/source-revision.js";
+import { recordKnowledgeSourceChange } from "../knowledge/storage-invalidation.js";
 import { directKnowledgeGate } from "../knowledge/writer.js";
 import { RecordCheck } from "../record-check/check.js";
 import { buildCognitionRunPrompt } from "./prompts.js";
@@ -294,6 +296,18 @@ describe("assembled Brain through the real driver", () => {
     db.prepare("UPDATE knowledge_work SET subject_id='reply',input_revision='stale'").run();
     expect(await ids(search)).not.toContain(loopId);
     db.prepare("UPDATE knowledge_work SET input_revision='v1'").run();
+    const original = { documentId: "reply", contentHash: "v1" };
+    recordKnowledgeSourceChange(db, original, NOW);
+    expect(await ids(search)).toContain(loopId);
+    // A correction to the title changes the evidence without changing its body.
+    db.prepare("UPDATE documents SET title='Updated subject' WHERE id='reply'").run();
+    recordKnowledgeSourceChange(db, original, NOW + 1);
+    const corrected = readKnowledgeSourceRevision(db, original.documentId);
+    expect(corrected).toBe("v1:knowledge:1");
+    expect(await ids(search)).not.toContain(loopId);
+    db.prepare("UPDATE knowledge_work SET input_revision=? WHERE id='work'").run(corrected);
+    expect(await ids(search)).toContain(loopId);
+    expect(await ids(read("foreign-run"))).not.toContain(loopId);
     db.prepare(
       "INSERT INTO knowledge_cascade_jobs(kind,target_kind,target_id,revision,created_at) VALUES ('purge','source','reply','v1',?)",
     ).run(NOW);

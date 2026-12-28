@@ -747,6 +747,9 @@ const eventTrailBuiltResult = z.object({
 
 const toolErrorResult = z.object({
   kind: z.literal("error"),
+  /** For ordered batches only. Entries before this index have confirmed
+   * receipts. The failing entry can have an unknown outcome. */
+  completedPrefixLength: z.number().int().nonnegative().optional(),
   code: z.string(),
   message: z.string(),
 });
@@ -1647,7 +1650,8 @@ export const agentToolStartEvent = z.object({
    */
   tool: z.string(),
   /**
-   * Tool arguments as the model emitted them — opaque shape (per tool).
+   * Tool arguments for display and history, opaque per tool. Pending
+   * protected citations expose only a count until the result is checked.
    * Renderers that want a short summary should pattern-match on `tool`
    * for built-ins (see `summarizeArgs` in the portal reference impl).
    */

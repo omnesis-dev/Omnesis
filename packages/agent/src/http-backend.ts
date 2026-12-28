@@ -41,6 +41,7 @@ import {
   ToolProgressQueue,
   wrapEvent,
   summarizeToolArgs,
+  toolStartEvent,
   toolArgsUnparseableResult,
 } from "./backend.js";
 import {
@@ -1043,7 +1044,7 @@ export class HttpChatBackend implements ChatBackend {
         // but never the tool.start args field or the logs.
         for (const { tc, argsResult, handle } of parsed) {
           const args = argsResult.ok ? argsResult.args : {};
-          yield wrapEvent("agent.tool.start", {
+          yield toolStartEvent(caller, handle, {
             sessionId,
             messageId,
             toolCallId: tc.id,
@@ -1130,15 +1131,21 @@ export class HttpChatBackend implements ChatBackend {
           tools = select(toolResults.map(({ tc, result }) => ({ name: tc.function.name, result })));
         const only = parsed[0];
         if (
-          reply &&
           parsed.length === 1 &&
           only?.argsResult.ok &&
           !contentBuf.trim() &&
           (finishReason === "tool_calls" || finishReason === "stop")
         ) {
-          const text = reply.resolve(only.argsResult.proposal, toolResults[0]!.result);
-          if (text) {
-            yield wrapEvent("agent.text.delta", { sessionId, messageId, delta: text });
+          const result = toolResults[0]!.result;
+          const text = reply?.resolve(only.argsResult.proposal, result);
+          const settled =
+            !reply &&
+            only.handle &&
+            !signal?.aborted &&
+            result.kind === "structured" &&
+            input.httpToolCompletesTurn?.(only.handle.name, result);
+          if (text || settled) {
+            if (text) yield wrapEvent("agent.text.delta", { sessionId, messageId, delta: text });
             yield wrapEvent("agent.message.end", {
               sessionId,
               messageId,

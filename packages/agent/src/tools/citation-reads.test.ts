@@ -92,6 +92,27 @@ async function cite(
   return result.items[0];
 }
 
+it("suppresses progress even if a protected request fails before obtaining any receipt", async () => {
+  const { port, citationReads } = fixture(512, undefined, false);
+  const tool = createAnnotateManyTool({ port, citationReads, checkOwnerQuotes: () => true });
+  const progress: unknown[] = [];
+  const owner = {
+    ...ctx,
+    caller: { kind: "operator" as const },
+    priorRecallIds: new Set(["unread"]),
+  };
+  const args = { annotations: [{ documentId: "unread", quote: "Prism assembly" }] };
+  expect(
+    await tool.invoke(args, {
+      ...owner,
+      onChildStart: (e) => progress.push(e),
+      onChildResult: (e) => progress.push(e),
+    }),
+  ).toMatchObject({ items: [{ code: "citation_read_required" }] });
+  expect(progress).toEqual([]);
+  expect(tool.summarize?.(args)).toBe("1 citation");
+});
+
 it("records a matching search-only quote without creating a receipt or rechecking originals", async () => {
   const { port, citationReads } = fixture(512, undefined, false);
   const owner = { ...ctx, caller: { kind: "operator" as const } };
@@ -116,6 +137,81 @@ it("records a matching search-only quote without creating a receipt or recheckin
   });
   expect(checks).toBe(0);
 });
+
+it.each(["current", "removed", "replaced", "forgotten", "already-off"] as const)(
+  "pins only the freshly fetched original from a prior recall through publication (%s)",
+  async (variant) => {
+    const { port: base, citationReads } = fixture(512, undefined, false);
+    const port: DocumentPort = {
+      async fetch(id, options) {
+        const row = (await base.fetch(id, options))!;
+        const documentId = row.ref.documentId;
+        return {
+          ...row,
+          document:
+            documentId === "page"
+              ? { content: "Prism assembly is complete.", knowledgeContext: { kind: "wiki" } }
+              : row.document,
+          readSnapshot: {
+            documentId,
+            version: "one",
+            sourceRevision: "fresh",
+            ...(documentId === "root" ? { fullPageAuthorityVersion: "authority" } : {}),
+          },
+        };
+      },
+    };
+    const fetch = createFetchManyTool({ port, citationReads });
+    const documents = ["prism", "wiki:prism", "root"].map((documentId) => ({
+      documentId,
+      maxContentChars: 17,
+    }));
+    await fetch.invoke({ documents }, ctx);
+    const checks: string[][] = [];
+    const progress: unknown[] = [];
+    let visible = true;
+    const tool = createAnnotateManyTool({
+      port,
+      citationReads,
+      checkOwnerQuotes: () => variant !== "already-off",
+      originalsCurrent(rows) {
+        checks.push(rows.map(({ documentId }) => documentId));
+        return visible && rows.every((r) => r.documentId === "prism" && r.revision === "fresh");
+      },
+    });
+    const publication: NonNullable<ToolContext["citationPublication"]> = {};
+    const annotations = ["prism", "wiki:prism", "root", "search", "unread"].map((documentId) => ({
+      documentId,
+      quote: "Prism assembly",
+    }));
+    const result = await tool.invoke(
+      { annotations },
+      {
+        ...ctx,
+        caller: { kind: "operator" },
+        priorRecallIds: new Set(["prism", "page", "root", "unread"]),
+        citationPublication: publication,
+        onChildResult: (event) => progress.push(event),
+      },
+    );
+    expect(checks).toEqual([]);
+    if (variant === "removed") visible = false;
+    if (variant === "replaced") await fetch.invoke({ documents: [{ documentId: "prism" }] }, ctx);
+    if (variant === "forgotten") citationReads.forgetTurn(ctx);
+    publication.check?.();
+    const error = { kind: "error", code: "citation_read_required" };
+    const ok = { kind: "annotate.recorded" };
+    expect(result).toMatchObject({
+      items: [variant === "current" || variant === "already-off" ? ok : error, ok, ok, ok, error],
+    });
+    expect(checks).toEqual(
+      variant === "current" || variant === "removed" || variant === "already-off"
+        ? [["prism"]]
+        : [],
+    );
+    expect(progress).toEqual([]);
+  },
+);
 
 it.each(["current", "removed", "withdrawn", "replaced", "failure", "off", "cancelled"] as const)(
   "rechecks recalled originals after the last child resolves (%s)",
@@ -142,9 +238,24 @@ it.each(["current", "removed", "withdrawn", "replaced", "failure", "off", "cance
     };
     for (const id of ids) read(id, "original-revision");
     const checks: string[][] = [];
+    const progress: unknown[] = [];
     const tools = buildBuiltinTools({
       ports: {
-        document: port,
+        document: {
+          ...port,
+          async fetch(id, options) {
+            const result = await port.fetch(id, options);
+            if (id === "search") {
+              // Both originals have resolved before this sibling. Withdraw
+              // one while the enclosing batch is still awaiting the fetch.
+              await new Promise<void>((resolve) => setImmediate(resolve));
+              finished = true;
+              if (variant === "cancelled") controller.abort();
+              if (variant === "replaced") read("prism", "other-revision");
+            }
+            return result;
+          },
+        },
         search: {
           async search({ query }) {
             return { query, durationMs: 0, results: [] };
@@ -175,15 +286,12 @@ it.each(["current", "removed", "withdrawn", "replaced", "failure", "off", "cance
       {
         ...owner,
         abortSignal: controller.signal,
-        onChildResult({ index, result }) {
-          if (index !== 0 || result.kind !== "annotate.recorded") return;
-          finished = true;
-          if (variant === "cancelled") controller.abort();
-          if (variant === "replaced") read("prism", "other-revision");
-        },
+        onChildStart: (event) => progress.push(event),
+        onChildResult: (event) => progress.push(event),
       },
     );
     expect(finished).toBe(true);
+    expect(progress).toEqual([]);
     const error = { kind: "error", code: "citation_read_required" };
     const ok = { kind: "annotate.recorded" };
     expect(result).toMatchObject({
@@ -449,6 +557,8 @@ it("keeps focused proofs private and turn-bound across paging, eviction and fail
   expect(JSON.stringify([result, reads.snapshot(ctx)])).not.toMatch(/selector|proof/u);
   expect(reads.focusedReferences(ctx)?.("page")).toEqual(["selector"]);
   expect(reads.pinOriginal(ctx, "page")).toBeUndefined();
+  const followUp = { ...ctx, priorRecallIds: new Set(["page"]) };
+  expect(reads.pinOriginal(followUp, "page")).toBeUndefined();
   expect(reads.focusedReferences({ ...ctx, messageId: "next" })).toBeUndefined();
   const fresh = (await port.fetch("page"))!;
   expect(reads.resolve(ctx, fresh, "bounded")).toEqual({ quote: "bounded" });

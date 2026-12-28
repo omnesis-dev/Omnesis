@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import Database from "better-sqlite3";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { runSchemaSetup } from "../../data/schema.js";
+import { ProviderId, SourceId } from "@omnesis/types";
+import { createFreshTestMemoryDatabase } from "../../testing/fresh-database.js";
 import { upsertDocuments } from "../../data/repositories/DocumentRepository.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
 import { buildKnowledgeDocumentInput } from "./mirror.js";
 import { orientationSourceBudget } from "./orientation-claims.js";
 import { orientationWindow } from "./orientation-clock.js";
+import { captureOwnerOrientation } from "./owner-orientation.js";
 import { ownerLifeOverview } from "./orientation-root.js";
 import { wikiCandidates } from "./orientation-wiki.js";
 import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
@@ -21,6 +22,7 @@ import {
 } from "./storage-source-fence.js";
 import { registerKnowledgeEvidence } from "./storage-evidence.js";
 import { ledgerScans, recordStatements } from "./test-utils.js";
+import type Database from "better-sqlite3";
 import type { KnowledgeClaimState } from "./types.js";
 
 let db: Database.Database;
@@ -38,9 +40,7 @@ const window = orientationWindow({
 });
 
 beforeEach(() => {
-  db = new Database(":memory:");
-  db.pragma("foreign_keys=ON");
-  runSchemaSetup(db);
+  db = createFreshTestMemoryDatabase();
 });
 afterEach(() => db.close());
 
@@ -83,6 +83,23 @@ function page(
 
 const read = (excludedSources: string[] = []) =>
   db.transaction(() => wikiCandidates(db, { ...window, excludedSources }, () => {}))();
+
+it("keeps a historical page available to deliberate search but out of automatic context", () => {
+  original("meeting", recent);
+  page("old_studio", ["source:meeting"]);
+  expect(read().map((item) => item.text)).toEqual([statement]);
+  db.prepare(
+    "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.activity','historical') WHERE id='old_studio'",
+  ).run();
+  expect(read()).toEqual([]);
+  expect(db.prepare("SELECT validity FROM knowledge_nodes WHERE id='old_studio'").get()).toEqual({
+    validity: "current",
+  });
+  db.prepare(
+    "UPDATE knowledge_nodes SET metadata_json=json_set(metadata_json,'$.activity','active') WHERE id='old_studio'",
+  ).run();
+  expect(read().map((item) => item.text)).toEqual([statement]);
+});
 
 it("reserves the proof budget for pages the agent can actually open", () => {
   for (let n = 0; n < 6; n++) {
@@ -389,4 +406,206 @@ it("gives early-week evidence a route even when today's active pages exhaust the
   expect(selected.map((e) => e.refs[0])).toContain("wiki:week");
   expect(selected.some((e) => e.refs[0]?.startsWith("wiki:today_"))).toBe(true);
   expect(selected.length).toBeLessThanOrEqual(16);
+});
+
+it("revalidates both ends of an older connection and keeps it out of the calendar horizons", () => {
+  const then = "2026-04-17T10:15:00Z";
+  const prior = "The marine volunteers use the amber forge.";
+  const current = "The amber forge requires a kiln booking.";
+  original("register", then, prior);
+  original("schedule", recent, current);
+  const { node } = saveKnowledgeNode(
+    db,
+    {
+      kind: "wiki",
+      id: "ceramics",
+      title: "Ceramics workshop",
+      expectedRevision: 0,
+      markdown: [
+        `<claim id="club" refs="source:register">${prior}</claim>`,
+        `<claim id="rule" refs="source:schedule">${current}</claim>`,
+      ].join("\n"),
+      inputVersions: { "source:register": "body", "source:schedule": "body" },
+    },
+    now,
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?").run(
+    CONTEXTUAL_VERIFIER,
+    node.id,
+  );
+  upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+  const question = "Marine volunteer kiln booking";
+  const focus = (excludedSources: string[] = [], query = question) =>
+    captureOwnerOrientation(db, {
+      ...window,
+      rootMaxChars: 8000,
+      excludedSources,
+      query,
+      proposeExcerpts: true,
+    });
+  expect(focus().excerpts?.candidates.map((c) => c.documentId)).toEqual(["schedule", "register"]);
+  expect(focus().text).toContain('"Earlier":[["2026-04-17 10:15"');
+  expect(focus().briefs.today.map((e) => e.text)).toEqual([current]);
+  expect(focus().briefs.week).toEqual([]);
+  expect(
+    focus()
+      .excerpts?.candidates.map((c) => c.documentId)
+      .sort(),
+  ).toEqual(["register", "schedule"]);
+  for (const absent of [focus([], ""), focus(["fixture:register"]), focus(["fixture:schedule"])]) {
+    expect(absent.text).not.toContain(prior);
+    expect(absent.excerpts?.candidates.some((c) => c.documentId === "register")).toBeFalsy();
+  }
+  db.prepare("UPDATE knowledge_claims SET valid_until=? WHERE node_id=? AND id='club'").run(
+    now,
+    node.id,
+  );
+  expect(focus().text).not.toContain(prior);
+  db.prepare("UPDATE knowledge_claims SET valid_until=NULL WHERE node_id=? AND id='club'").run(
+    node.id,
+  );
+  expect(focus().text).toContain(prior);
+  db.prepare("UPDATE documents SET content_hash='changed' WHERE id='register'").run();
+  expect(focus().text).not.toContain(prior);
+  // The projected page still says current. Until it catches up there is
+  // no usable page route, even for the unaffected observation.
+  expect(focus().text).not.toContain(current);
+  upsertDocuments(db, [buildKnowledgeDocumentInput({ ...node, validity: "stale" })]);
+  expect(focus().text).toContain(current);
+  expect(focus().text).not.toContain(prior);
+});
+
+function venuePage(id: string, documents: Record<string, string>) {
+  const { node } = saveKnowledgeNode(
+    db,
+    {
+      kind: "wiki",
+      id,
+      title: "Venue access",
+      expectedRevision: 0,
+      markdown: Object.entries(documents)
+        .map(([key, text]) => `<claim id="${key}" refs="source:${key}">${text}</claim>`)
+        .join("\n"),
+      inputVersions: Object.fromEntries(
+        Object.keys(documents).map((key) => ["source:" + key, "body"]),
+      ),
+    },
+    now,
+  );
+  db.prepare("UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id=?").run(
+    CONTEXTUAL_VERIFIER,
+    node.id,
+  );
+  upsertDocuments(db, [buildKnowledgeDocumentInput(node)]);
+}
+
+const festival = "Heritage festival pottery demo at Willow Landing.";
+const question = "When is the pottery demo at the heritage festival?";
+const venueRule = "Willow Landing is the designated spot with ramp access.";
+
+it("gives direct historical cues the first of four lookups even after four indirect matches", () => {
+  original("schedule", recent, festival);
+  for (let i = 0; i < 5; i++) {
+    const text = i === 4 ? "The pottery workshop has ramp access." : venueRule;
+    const key = "guide" + i;
+    original(key, "2026-04-17T10:15:00Z", text);
+    venuePage("venue_" + i, { [key]: text, schedule: festival });
+  }
+  const candidates = db.transaction(() =>
+    wikiCandidates(db, { ...window, query: question }, () => {}),
+  )();
+  const older = candidates.filter((item) => item.kind === "fact");
+  expect(older).toHaveLength(4);
+  expect(older[0]?.refs).toEqual(["wiki:venue_4", "source:guide4"]);
+});
+
+it.each(["wiki", "calendar"])(
+  "connects an older venue rule through the current %s entry alone and revokes either end",
+  (kind) => {
+    const sourceId = SourceId("fixture:schedule");
+    const calendar = (title: string) =>
+      upsertDocuments(
+        db,
+        [
+          {
+            providerId: ProviderId("fixture"),
+            sourceId,
+            externalId: "schedule",
+            title,
+            content: title,
+            contentHash: title,
+            metadata: { scheduledAt: "2026-07-09T17:00:00Z" },
+            sourceCreatedAt: recent,
+            sourceUpdatedAt: recent,
+          },
+        ],
+        {
+          documentTemporalProjection: {
+            sourceId,
+            specs: [{ slot: "show", start: "scheduledAt", kind: "event", modality: "scheduled" }],
+          },
+        },
+      );
+    original("guide", "2026-04-17T10:15:00Z", venueRule);
+    if (kind === "wiki") {
+      original("schedule", recent, festival);
+      venuePage("venues", { guide: venueRule, schedule: festival });
+    } else {
+      calendar(festival);
+      venuePage("venues", { guide: venueRule });
+    }
+    const focus = (excludedSources: string[] = [], query = question) =>
+      captureOwnerOrientation(db, {
+        ...window,
+        rootMaxChars: 8000,
+        query,
+        excludedSources,
+        proposeExcerpts: true,
+      });
+    const view = focus();
+    expect(view.briefs.today.map((e) => e.text)).toEqual([festival]);
+    expect(view.excerpts?.earlier?.[2]).toBe(venueRule);
+    const current = view.excerpts!.candidates[0]!.documentId;
+    expect(view.excerpts!.candidates).toMatchObject([
+      { scheduled: kind === "calendar" },
+      { documentId: "guide", companionId: current },
+    ]);
+    // Adding a direct cue must not lose a place connected by the schedule
+    // while the wiki cue index is still waiting for the new page.
+    expect(focus([], "Does the heritage festival pottery demo have ramp access?").text).toContain(
+      venueRule,
+    );
+    for (const blocked of [
+      focus(["fixture:guide"]),
+      focus(["fixture:schedule"]),
+      focus([], "When does the hillside market close?"),
+    ]) {
+      expect(blocked.text).not.toContain(venueRule);
+      expect(blocked.excerpts?.candidates.some((c) => c.documentId === "guide")).toBeFalsy();
+    }
+    if (kind === "calendar") {
+      calendar("Heritage festival pottery demo at Willow Square.");
+      expect(focus().text).not.toContain(venueRule);
+      calendar(festival);
+      expect(focus().text).toContain(venueRule);
+    }
+    db.exec("UPDATE documents SET content_hash='revised' WHERE id='guide'");
+    expect(focus().text).not.toContain(venueRule);
+  },
+);
+
+it("can consider an older topic via the cue index but cannot display it on its own", () => {
+  original("lease", "2026-05-02T13:00:00Z");
+  page("address", ["source:lease"]);
+  publishKnowledgeCues(db, prepareKnowledgeCues(db));
+  const query = "Which wing was the studio moved to after the west entrance closed?";
+  const request = { ...window, query, rootMaxChars: 8000, proposeExcerpts: true };
+  const candidates = () => db.transaction(() => wikiCandidates(db, request, () => {}))();
+  expect(candidates()).toMatchObject([{ kind: "fact", text: statement }]);
+  const view = captureOwnerOrientation(db, request);
+  expect(view.briefs).toEqual({ today: [], week: [] });
+  expect(view.text).not.toContain(statement);
+  expect(view.excerpts).toBeUndefined();
+  db.prepare("UPDATE knowledge_nodes SET title='Moved elsewhere' WHERE id='address'").run();
+  expect(candidates()).toEqual([]);
 });

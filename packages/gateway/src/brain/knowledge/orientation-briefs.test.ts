@@ -217,3 +217,530 @@ it("opens only originals whose specific reference agrees with the question", () 
   expect(opens("XZ481 clay samples")).toEqual([]);
   expect(opens("XZ482 and XZ483 clay samples").sort()).toEqual(["XZ482", "XZ483"]);
 });
+
+describe("historical context and original selection", () => {
+  const query = "Marine volunteers kiln booking";
+  const dated = (text: string, key: string, historical = false, wiki = "forge") =>
+    event({
+      text,
+      kind: historical ? "fact" : "update",
+      status: "recorded",
+      at: historical ? Date.parse("2026-10-21T14:05:00Z") : now - 60000,
+      until: undefined,
+      refs: ["wiki:" + wiki, "source:" + key],
+    });
+  const old = dated("The marine volunteers share the amber forge.", "history", true);
+  const fresh = dated("The amber forge requires a kiln booking.", "today");
+  function show(rows: OrientationCandidate[], ask = query) {
+    return renderOrientationBriefs(rows, { ...view(ask), proposeExcerpts: true });
+  }
+  it("dates a single older connection separately and leaves the two calendar views intact", () => {
+    const { briefs, text, proposals } = show([fresh, old]);
+    expect(briefs).toEqual(show([fresh]).briefs);
+    expect(JSON.parse(text.slice(text.indexOf("{"))).Earlier).toEqual([
+      ["2026-10-21 10:05", "recorded", old.text, ...old.refs],
+    ]);
+    expect(proposals.map((p) => p.documentId).sort()).toEqual(["history", "today"]);
+    expect(text.length).toBeLessThanOrEqual(BRIEF_CHARACTERS);
+  });
+  it("requires two independent observations with complementary clues and one clear connection", () => {
+    const rival = dated("The marine volunteers rent the amber forge.", "rival", true);
+    for (const rows of [
+      [old],
+      [fresh, old, rival],
+      [fresh, { ...old, refs: ["wiki:another", "source:history"] }],
+      [fresh, { ...old, refs: fresh.refs }],
+      [fresh, { ...old, refs: [...old.refs, "source:other"] }],
+      [fresh, { ...old, text: "The marine volunteers have a blue studio." }],
+      [fresh, { ...old, text: "The amber forge hosts marine artists." }],
+      [fresh, { ...old, at: now }],
+      [fresh, { ...old, text: old.text + " Kiln booking." }],
+      [
+        { ...fresh, text: "Box 12345 for the kiln booking." },
+        { ...old, text: "The marine volunteers hold ticket 12345." },
+      ],
+      [
+        { ...fresh, text: fresh.text + " XZ481" },
+        { ...old, text: old.text + " XZ482" },
+      ],
+    ])
+      expect(show(rows).text, JSON.stringify(rows)).not.toContain('"Earlier"');
+    expect(show([old, fresh], "").text).not.toContain(old.text);
+    expect(show([old, fresh], query + " XY478").text).not.toContain(old.text);
+  });
+  it("uses a shared detail unique to one current item and drops an ambiguous link", () => {
+    const ask = "Which swatch should I use for the green banners today?";
+    const older = dated(
+      "The weaver keeps each swatch on a square of unbleached linen.",
+      "rule",
+      true,
+    );
+    const update = dated("The weaver chose the striped swatch for the green banners.", "textile");
+    expect(show([update, older], ask).earlier?.[2]).toBe(older.text);
+    const unrelated = dated("The weaver will visit the museum at noon.", "visit", false, "trip");
+    expect(show([update, unrelated, older], ask).earlier).toBeUndefined();
+    for (const text of [
+      "The weaver left the swatch on the front step.",
+      "The weaver finished pressing the mottled swatch.",
+    ])
+      expect(show([update, { ...older, text }], ask).earlier, text).toBeUndefined();
+  });
+  it("does not carry a completed handoff into a new collection", () => {
+    const ask = "Où est le colis du relieur noir aujourd’hui ?";
+    const oldParcel = dated("Le relieur a déposé le colis au casier bleu.", "previous", true);
+    const update = dated("Le colis noir du relieur attend dans le casier rouge.", "now");
+    expect(show([update, oldParcel], ask).earlier).toBeUndefined();
+    expect(
+      show(
+        [update, { ...oldParcel, text: "Le relieur conserve le colis au casier du magasin." }],
+        ask,
+      ).earlier,
+    ).toBeDefined();
+  });
+  it("requires informative links for an appointment, including across two different parts of a question", () => {
+    const ask = "Where is my lesson with the apprentice today?";
+    const current = event({ text: "Lesson today in the ceramics workshop." });
+    const rule = dated("The apprentice keeps a toolbox in the ceramics workshop.", "box", true);
+    const links = (text: string) => show([current, { ...rule, text }], ask).earlier;
+    expect(links(rule.text)?.[2]).toBe(rule.text);
+    expect(links("The apprentice keeps a toolbox in the ceramics lab.")).toBeUndefined();
+    const generic = event({ text: "Marcação para o curso de cerâmica na praça." });
+    const other = dated("O curso muda para o pátio central.", "old-course", true);
+    expect(show([generic, other], "Onde começa o curso de cerâmica hoje?").earlier).toBeUndefined();
+  });
+  it("keeps an alternative with two overlapping clues but does not open a lone ambiguous word", () => {
+    const first = dated("The nature walk is outside today.", "park");
+    const second = dated("The nature walk starts in the library.", "hall", false, "council");
+    const remote = dated("Nature photography classes.", "art", false, "art");
+    const read = (row: OrientationCandidate) =>
+      show([first, row], "Is the nature walk outside or inside today?").proposals.map(
+        (r) => r.documentId,
+      );
+    expect(read(second)).toContain("hall");
+    expect(read(remote)).toEqual(["park"]);
+  });
+  it("recognizes repeated interrogatives and requires an independent link for a time-only match", () => {
+    const one = dated("The woodland kiosk has the new shuttle tickets today.", "first");
+    const two = dated("The shuttle tickets allow unlimited rides today.", "second", false, "recap");
+    const open = (text: string) =>
+      show(
+        [one, { ...two, text }],
+        "What can I buy at the woodland kiosk today and what will it get me?",
+      ).proposals.map((r) => r.documentId);
+    expect(open(two.text)).toContain("second");
+    expect(open("An unrelated sale starts today.")).not.toContain("second");
+  });
+  it("an attached noun can protect an additional record beside two exact terms", () => {
+    const a = dated("Die neue Karte für die Brücke kommt heute per Post.", "letter");
+    const b = dated(
+      "Die neue Karte für die Brücke liegt beim Hafenmeister.",
+      "counter",
+      false,
+      "other",
+    );
+    const ids = (q: string) => show([a, b], q).proposals.map((p) => p.documentId);
+    expect(ids("Karte für die Brücke heute?")).not.toContain("counter");
+    expect(ids("Karte für die Brücke heute Fähre?")).not.toContain("counter");
+    expect(ids("Karte für die Brücke heute Hafen?")).toContain("counter");
+    expect(ids("Hafen?")).toEqual([]);
+  });
+  it("can identify a named subject independently even when the new notice repeats all three words", () => {
+    const ask = "Which room holds the harbour portrait session on opening night?";
+    const current = dated(
+      "The harbour portrait session on opening night uses Studio Silver at Reed Lodge.",
+      "current",
+    );
+    const origin = dated(
+      "The harbour portrait session at Reed Lodge is the evening class for junior artists.",
+      "origin",
+      true,
+    );
+    const repeated = dated("The harbour portrait session at Reed Lodge.", "copy", true);
+    const other = dated(
+      "The harbour portrait session at Reed Lodge is the evening class for older artists.",
+      "peer",
+      true,
+    );
+    const temporary = dated(
+      "The harbour portrait session at Reed Lodge ran through the afternoon handover.",
+      "temporary",
+      true,
+    );
+    const text = show([current, origin], ask).text;
+    expect(text).toContain(origin.text);
+    for (const candidates of [
+      [current, repeated],
+      [current, temporary],
+      [current, origin, other],
+      [current, { ...origin, text: origin.text.replace("Reed", "Alder") }],
+      [
+        { ...current, text: "The harbour portrait session at Reed Lodge is in Studio Silver." },
+        origin,
+      ],
+      [current, { ...origin, refs: ["wiki:other", "source:origin"] }],
+    ])
+      expect(show(candidates, ask).text).not.toContain('"Earlier"');
+  });
+  it("demands independent detail before a different page uses the last read", () => {
+    const other = dated(
+      "The kiln booking for the visiting divers has a separate deposit.",
+      "dive",
+      false,
+      "mural",
+    );
+    const docs = (ask: string) =>
+      show([old, fresh, other], ask)
+        .proposals.map((p) => p.documentId)
+        .sort();
+    expect(docs(query)).toEqual(["history", "today"]);
+    expect(show([old, fresh, other]).text).toContain(other.text);
+    expect(docs(query + " and the visiting divers")).toEqual(["dive", "history", "today"]);
+    const disputed = {
+      ...other,
+      text: "The kiln booking for the amber forge still needs a deposit.",
+    };
+    expect(show([old, fresh, disputed]).proposals.map((p) => p.documentId)).toContain("dive");
+  });
+  it("uses an older request to point to a current decision without volunteering the old place", () => {
+    const target = dated("The amber forge moved to the harbour.", "notice");
+    const neighbor = dated(
+      "Marine volunteers have access to the harbour office.",
+      "unrelated",
+      false,
+      "office",
+    );
+    const prior = dated(
+      "The marine volunteers went to the amber forge near the bridge.",
+      "history",
+      true,
+    );
+    const ask = "Which harbour for the marine volunteers?";
+    const base = show([target, neighbor], ask);
+    expect(base.proposals.map((p) => p.documentId)).not.toContain("notice");
+    const withPast = show([target, neighbor, prior], ask);
+    expect(withPast.text).toEqual(base.text);
+    expect(withPast.proposals.map((p) => p.documentId)).toContain("notice");
+    expect(withPast.proposals.map((p) => p.documentId)).not.toContain("history");
+    // Two equally plausible destinations cannot choose one another's sources.
+    const other = dated("The amber forge moved to the harbour office.", "alternative");
+    const tied = show([target, neighbor, other, prior], ask);
+    expect(tied.proposals).toEqual(show([target, neighbor, other], ask).proposals);
+  });
+  it("keeps a past event out of contextual leads even when it names no date", () => {
+    const positive = { ...old, text: "The marine volunteers are based at the amber forge." };
+    for (const text of [
+      "The marine volunteers signed in at the amber forge.",
+      "The marine volunteers were at the amber forge.",
+      "The marine volunteers went to the amber forge yesterday.",
+    ]) {
+      expect(show([fresh, { ...old, text }]).text).not.toContain('"Earlier"');
+    }
+    expect(show([fresh, positive]).text).toContain(positive.text);
+    expect(
+      show([
+        fresh,
+        { ...old, text: "The marine volunteers use the amber forge for painted tiles." },
+      ]).text,
+    ).toContain("painted tiles");
+  });
+  it("requires a shared phrase or further independent evidence for a calendar link", () => {
+    const notice = dated(
+      "The signal horn kit marks the official end of the junior relay.",
+      "team",
+      true,
+    );
+    const opening = (text: string) =>
+      show([notice, event({ text })], "When is the signal for the relay scheduled?");
+    expect(opening("Signal horn kit for the relay").text).toContain(notice.text);
+    expect(opening("Signal kit and horn for the relay").text).not.toContain(notice.text);
+    expect(opening("Signal horn kit for a ceremony").text).not.toContain(notice.text);
+  });
+  it("connects two independently requested halves of the same page and keeps stronger matches ahead", () => {
+    const rule = dated("Copper festival permits are for the visiting musicians.", "rule", true);
+    const update = dated("Copper registration forms are available by the marquee.", "form");
+    const ask = "Where are the copper festival permits registration forms?";
+    expect(show([update, rule], ask).proposals.map((p) => p.documentId)).toEqual(["form", "rule"]);
+    const other = dated(
+      "Use the copper festival permits registration forms for drummers only.",
+      "alternative",
+      false,
+      "other",
+    );
+    const scoped = show([update, rule, other], ask + " For drummers.");
+    expect(scoped.proposals.map((p) => p.documentId)).toEqual(["alternative"]);
+    expect(scoped.earlier).toBeUndefined();
+    expect(
+      show([update, { ...rule, text: "Copper permits are for the musicians." }], ask).earlier,
+    ).toBeUndefined();
+  });
+  it("distinguishes an explicit secondary subject from a mention of the common title", () => {
+    const policy = dated("The marine volunteers share the amber forge.", "policy", true);
+    const shift = dated("The kiln booking at the amber forge includes the cobalt shelf.", "shift");
+    const extra = (text: string, ask: string) =>
+      show([shift, policy, dated(text, "extra", false, "secondary")], ask).proposals.map(
+        (p) => p.documentId,
+      );
+    const ask = query + " and storage?";
+    expect(extra("The amber forge has dry storage above the entrance.", ask)).not.toContain(
+      "extra",
+    );
+    expect(extra("The cobalt shelf holds dry storage after the firing.", ask)).toContain("extra");
+    expect(
+      extra("The corner storage can hold the volunteers' samples.", query + " and corner storage?"),
+    ).toContain("extra");
+    expect(
+      extra("The painting kiln belongs to the visiting artists.", query + " and painting kiln?"),
+    ).toContain("extra");
+  });
+  it("keeps a weak update on a crowded day only when another clue ties it to a strong match", () => {
+    const primary = event({ text: "Design meeting for the copper fountain in the atrium" });
+    const peers = Array.from({ length: 6 }, (_, i) =>
+      event({
+        text: "Other activity " + i,
+        refs: ["source:noise" + i],
+        at: now + 3600000 * (i + 1),
+        until: undefined,
+      }),
+    );
+    const candidate = dated("The outdoor platform needs an additional licensed engineer.", "note");
+    candidate.at -= 24 * 3600_000;
+    candidate.status = "recorded · Design";
+    const ask = "Design meeting for the copper fountain and outdoor lobby";
+    const see = (text: string) => show([primary, ...peers, { ...candidate, text }], ask);
+    expect(see(candidate.text).text).not.toContain(candidate.text);
+    expect(
+      see("The outdoor platform needs an additional licensed engineer at the atrium.").text,
+    ).toContain("outdoor platform");
+  });
+  it("requires a descriptive passage for a repeated place absent from the question", () => {
+    const record = event({ text: "Heritage festival pottery demo at Willow Landing." });
+    const policy = dated("Willow Landing is the designated spot with ramp access.", "guide", true);
+    const ask = "When is the pottery demo at the heritage festival?";
+    const pair = show([policy, record], ask);
+    expect(pair.earlier?.[2]).toBe(policy.text);
+    expect(pair.proposals.map((r) => r.documentId)).toEqual(["room", "guide"]);
+    expect(pair.proposals.at(-1)?.companionId).toBe("room");
+    for (const text of [
+      "Willow Landing was the original spot with ramp access.",
+      "Willow Square is beside the landing.",
+      "Willow Landing is changing on Tuesday.",
+    ]) {
+      expect(show([{ ...policy, text }, record], ask).earlier).toBeUndefined();
+    }
+    const repeated = dated(policy.text, "another", false, "other");
+    expect(show([policy, record, repeated], ask).earlier).toBeUndefined();
+  });
+  it.each(["finished", "have finished", "have already finished"])(
+    "recognizes a completed action before a frequency word (%s)",
+    (verb) => {
+      const summary = dated(
+        `The marine volunteers ${verb} the tiles of every kiln at the amber forge.`,
+        "earlier",
+        true,
+      );
+      expect(show([summary, fresh]).earlier).toBeUndefined();
+    },
+  );
+  it.each([
+    ["at 10 am", "at 10 pm"],
+    ["at 9:45 a.m.", "at 9:45 p.m."],
+    ["at 10:15", "at 15:10"],
+    ["today only", "today"],
+    ["à midi demain", ""],
+  ])("refuses an earlier %s against %s", (before, after) => {
+    expect(
+      show([
+        { ...old, text: old.text + " " + before },
+        { ...fresh, text: fresh.text + " " + after },
+      ]).earlier,
+    ).toBeUndefined();
+  });
+  it("asks for a second record in comparisons and avoids treating a day as a subject", () => {
+    const main = dated("The vintage kettle and stove need a wooden stand today.", "letter");
+    const peer = dated(
+      "The iron stove needs a separate fireproof base.",
+      "material",
+      false,
+      "guide",
+    );
+    const irrelevant = dated("The uniforms will be washed today.", "uniform", false, "closet");
+    const ids = (q: string) =>
+      show([main, peer, irrelevant], q)
+        .proposals.map((r) => r.documentId)
+        .sort();
+    expect(ids("Which stand goes with the vintage kettle and stove today?")).toEqual(["letter"]);
+    expect(ids("Compare the stand for the vintage kettle and stove today.")).toEqual([
+      "letter",
+      "material",
+    ]);
+    expect(ids("When is payment due for the vintage kettle and stove?")).toEqual(["letter"]);
+    expect(ids("What happens today?")).toEqual([]);
+  });
+  it("uses a three-letter word to distinguish records that share a longer label", () => {
+    const plan = dated("Both rail tickets have a luggage limit.", "rail");
+    const side = dated("The bus tickets have assigned seats.", "bus", false, "seats");
+    const ask = (q: string) => show([plan, side], q).proposals.map((r) => r.documentId);
+    expect(ask("Bus tickets luggage limit?")).toContain("bus");
+    expect(ask("Luggage limit for the tickets?")).not.toContain("bus");
+    expect(ask("Bus?")).toEqual([]);
+  });
+  it("recognizes a short proper name as part of the same two-word name", () => {
+    const guide = dated("Ari Nolan inspects the carpet weaving at the loom.", "woven", true);
+    const meeting = event({ text: "Loom inspection with Ari Nolan" });
+    const ask = "What time is the loom check for the carpet weaving?";
+    expect(show([meeting, guide], ask).text).toContain(guide.text);
+    for (const [one, two] of [
+      ["Ari Nolan", "Tim Nolan"],
+      ["Ari Nolan at the studio", "Tim Nolan at the studio"],
+      ["Ari Nolan at the studio", "Ari Jensen at the studio"],
+      ["The Loomhouse", "The Loomhouse"],
+      ["red Nolan", "red Nolan"],
+      ["Ari Nolan", "Ari in Nolan"],
+    ]) {
+      expect(
+        show(
+          [
+            { ...meeting, text: meeting.text.replace("Ari Nolan", one) },
+            { ...guide, text: guide.text.replace("Ari Nolan", two) },
+          ],
+          ask,
+        ).text,
+      ).not.toContain('"Earlier"');
+    }
+  });
+  it("leaves past arrangements and unrequested numbers out of an automatic link", () => {
+    for (const qualifier of [
+      "last season",
+      "in the spring",
+      "on Monday",
+      "im Januar",
+      "en novembre",
+      "in 2020",
+      "using PIN 03",
+      "at 7:30",
+      "previously",
+    ]) {
+      const datedClaim = { ...old, text: old.text.slice(0, -1) + " " + qualifier + "." };
+      expect(show([fresh, datedClaim]).text, qualifier).not.toContain('"Earlier"');
+      expect(show([fresh, old, datedClaim]).text, qualifier).toContain(old.text);
+    }
+    const weekly = { ...old, text: old.text + " On Monday." };
+    expect(show([fresh, weekly], query + " on Monday").text).toContain(weekly.text);
+  });
+  it("links an appointment through two outside terms and a shared cue, keeping names and codes separate", () => {
+    const guide = dated("Valen’s parcel stall is managed by the island guild.", "register", true);
+    const visit = event({ text: "Parcel pickup at Valen stall" });
+    const ask = "Who manages the parcel pickup?";
+    const opening = show([guide, visit], ask);
+    expect(opening.proposals.map((p) => p.documentId).sort()).toEqual(["register", "room"]);
+    expect(opening.text).toContain("Valen’s");
+    const rival = {
+      ...guide,
+      refs: ["wiki:second", "source:rival"],
+      text: "Valen keeps another parcel stall for the printing guild.",
+    };
+    for (const rows of [
+      [guide, { ...visit, text: "Parcel pickup at Valen studio" }],
+      [guide, { ...visit, text: "Island guild pickup at Valen stall" }],
+      [guide, { ...visit, refs: guide.refs }],
+      [guide, visit, rival],
+      [
+        { ...guide, text: guide.text + " AB828" },
+        { ...visit, text: visit.text + " AB829" },
+      ],
+      [
+        { ...guide, text: "Valen’s parcel stall 202411." },
+        { ...visit, text: "Valen parcel pickup 202411." },
+      ],
+    ])
+      expect(show(rows, ask).text).not.toContain('"Earlier"');
+  });
+  it("compares the unmatched codes after a common ticket has matched", () => {
+    const visit = event({ text: "AB123 Orchard pickup with Delta guild at gate E4" });
+    const prior = dated("AB123 Delta guild uses orchard pickup gate E3.", "guide", true);
+    const rival = dated(prior.text, "report");
+    const ask = "AB123 Orchard pickup gate E4";
+    expect(show([visit, prior, rival], ask).proposals.map((p) => p.documentId)).toEqual(["room"]);
+    expect(show([visit, prior], "AB123 Orchard pickup gate").text).not.toContain('"Earlier"');
+    expect(
+      show([visit, rival], "AB123 Orchard pickup gate E3 and E4")
+        .proposals.map((p) => p.documentId)
+        .sort(),
+    ).toEqual(["report", "room"]);
+  });
+  it("does not attach a different short code to an appointment or candidate original", () => {
+    const guide = dated("Delta guild uses orchard pickup gate E3.", "past", true);
+    const recent = event({ text: "Orchard pickup with Delta guild at gate E4" });
+    const other = dated("Delta guild uses orchard pickup gate E3.", "other");
+    const ask = "Orchard pickup gate E4";
+    expect(show([guide, recent, other], ask).proposals.map((p) => p.documentId)).toEqual(["room"]);
+    expect(show([guide, recent], ask).text).not.toContain('"Earlier"');
+    expect(show([guide, recent], "Orchard pickup gate").text).not.toContain('"Earlier"');
+    expect(show([{ ...guide, text: guide.text.replace("E3", "E4") }, recent], ask).text).toContain(
+      '"Earlier"',
+    );
+  });
+  it.each([
+    ["8am", "D4"],
+    ["10kg", "B7"],
+    ["12km", "P9"],
+  ])("does not mistake %s for a conflicting identifier", (unit, gate) => {
+    const recent = event({ text: "Orchard pickup gate " + gate });
+    expect(
+      show([recent], unit + " orchard pickup gate").proposals.map((p) => p.documentId),
+    ).toEqual(["room"]);
+  });
+  it("reserves a third read for a distinct requested subject", () => {
+    const events = ["Ceramics class", "Weaving lesson", "Choir"].map((text, i) =>
+      event({
+        text,
+        at: now + i * 3600000,
+        until: now + i * 3600000 + 1800000,
+        refs: ["source:s" + i],
+      }),
+    );
+    const result = show(events, "Locations for ceramics class, weaving lesson and choir?");
+    expect(result.proposals.map((p) => p.documentId).sort()).toEqual(["s0", "s1", "s2"]);
+  });
+  it("does not spend the last read on an incidental word in another report", () => {
+    const events = [
+      "Ceramics class",
+      "Weaving lesson",
+      "The choir installed felt panels to absorb noise outside the equipment shed",
+    ].map((text, i) =>
+      event({
+        text,
+        at: now + i * 3600000,
+        until: now + i * 3600000 + 1800000,
+        refs: ["source:s" + i],
+      }),
+    );
+    const result = show(events, "Ceramics class or weaving lesson near the noise?");
+    expect(result.proposals.map((p) => p.documentId).sort()).toEqual(["s0", "s1"]);
+  });
+  it("never spends a current slot on a stronger but older connection", () => {
+    const extra = Array.from({ length: 5 }, (_, i) =>
+      dated("Separate weaving session " + i, "s" + i, false, "p" + i),
+    );
+    for (let i = 2; i < 5; i++) extra[i]!.at -= 2 * 86_400_000;
+    const { text, briefs } = show([fresh, ...extra, old]);
+    expect(briefs.today).toHaveLength(3);
+    expect(briefs.week).toHaveLength(3);
+    expect(text).not.toContain(old.text);
+  });
+  it("leaves an isolated partial match as a lead while retaining tied or competing records", () => {
+    const one = dated("Marine volunteers can book both the kiln and the press.", "first");
+    const two = dated("The press and kiln are closed to marine volunteers.", "second");
+    const other = dated("Press interview with the crew.", "other", false, "publicity");
+    const { text, proposals } = show([one, two, other], "Marine volunteers kiln press");
+    expect(text).toContain(other.text);
+    expect(proposals.map((p) => p.documentId).sort()).toEqual(["first", "second"]);
+    const near = event({ text: "Marine volunteers kiln", refs: ["source:near"] });
+    const overlap = event({ text: "Kiln reservation", refs: ["source:overlap"] });
+    expect(
+      show([near, overlap])
+        .proposals.map((p) => p.documentId)
+        .sort(),
+    ).toEqual(["near", "overlap"]);
+  });
+});

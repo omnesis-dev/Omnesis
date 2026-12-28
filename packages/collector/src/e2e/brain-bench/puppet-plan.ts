@@ -330,6 +330,8 @@ export interface PuppetBehavior {
 
 /** The behavior table a bench hands the puppet. */
 export interface PuppetBehaviors {
+  /** Hold a particular reply while the test changes a clock or input. */
+  beforeReply?: (runId: string | null, turn: NextTurn) => void | Promise<void>;
   /** Stateful protocols derive their next deterministic tool call from actual prior tool results. */
   dynamic?: (ctx: RunContext, steps: readonly ToolStep[]) => NextTurn | null;
   behaviors?: readonly PuppetBehavior[];

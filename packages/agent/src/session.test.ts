@@ -49,16 +49,18 @@ function newSession(events: AgentEvent[]): {
 
 describe("AgentSession", () => {
   it.each(["summary", "raw arguments"])(
-    "keeps multiline citations in session events and out of INFO logs (%s)",
+    "shows an owner quote only after the checked result and keeps it out of INFO logs (%s)",
     async (mode) => {
       const ref = { documentId: "private-id", sourceType: "fixture", sourceId: "fixture:local" };
       const quote = "# Private studio\nRoom seven";
       const args = { annotations: [{ documentId: ref.documentId, quote, note: "Private note" }] };
+      const snippet = quote + "\nBack door keypad 33217";
       const tool = createAnnotateManyTool({
-        port: { fetch: async () => ({ ref, document: { content: quote } }) },
+        checkOwnerQuotes: () => true,
+        port: { fetch: async () => ({ ref: { ...ref, snippet }, document: { content: snippet } }) },
       });
       const argsSummary = mode === "summary" ? tool.summarize!(args) : undefined;
-      if (mode === "summary") expect(argsSummary).toContain(quote);
+      if (mode === "summary") expect(argsSummary).toBe("1 citation");
       const events: AgentEvent[] = [
         {
           type: "agent.tool.start",
@@ -80,6 +82,7 @@ describe("AgentSession", () => {
         sessionId: "S",
         backend: new ReplayBackend({ fixtures: [fx(events)] }),
         tools: [tool],
+        caller: { kind: "operator" },
         systemPrompt: "test",
       });
       const captured: AgentEvent[] = [];
@@ -91,11 +94,24 @@ describe("AgentSession", () => {
         const log = stderr.mock.calls.map(([chunk]) => String(chunk)).join("");
         expect(log).toContain("→ tool annotate_many");
         expect(log).not.toMatch(/private-id|Private studio|Room seven|Private note/);
-        expect(captured.find((e) => e.type === "agent.tool.start")?.payload).toMatchObject({
-          args,
-          ...(argsSummary ? { argsSummary } : {}),
-        });
+        const start = captured.find((e) => e.type === "agent.tool.start")?.payload;
+        expect(start).toMatchObject({ args: { citationCount: 1 }, argsSummary: "1 citation" });
+        expect(JSON.stringify(start)).not.toMatch(
+          /private-id|Private studio|Room seven|Private note/,
+        );
         expect(captured.find((e) => e.type === "agent.citation")?.payload.quote).toBe(quote);
+        expect(JSON.stringify(captured)).not.toContain("33217");
+        const restored = new AgentSession({
+          sessionId: "resumed",
+          backend: new ReplayBackend({ fixtures: [fx(events)] }),
+          tools: [tool],
+          caller: { kind: "operator" },
+          systemPrompt: "test",
+          initialHistory: [...session.historySnapshot()],
+        });
+        expect(restored.citationsSnapshot()).toHaveLength(1);
+        expect(restored.citationsSnapshot()[0]?.ref).toEqual(ref);
+        expect(JSON.stringify(restored.historySnapshot())).not.toContain("33217");
       } finally {
         setLogLevel(LogLevel.WARN);
         stderr.mockRestore();
@@ -1045,6 +1061,84 @@ describe("AgentSession", () => {
     ]);
     await session.send("read it").completion;
     expect(session.citationsSnapshot()).toEqual([]);
+  });
+
+  it("drops a historic preview from a cited card when a new quote omits it", async () => {
+    const ref = {
+      documentId: "paper",
+      sourceId: "fixture:notes",
+      sourceType: "fixture",
+      title: "Visitors",
+    };
+    const quote = "Ask for the custodian.";
+    const preview = { ...ref, snippet: quote + " Use the narrow arch." };
+    const tool = createAnnotateManyTool({
+      checkOwnerQuotes: () => true,
+      port: { fetch: async () => ({ ref: preview, document: { content: preview.snippet } }) },
+    });
+    const args = { annotations: [{ documentId: ref.documentId, quote }] };
+    const backend = new ReplayBackend({
+      fixtures: [
+        fx([
+          {
+            type: "agent.tool.start",
+            payload: {
+              sessionId: "$SESSION",
+              messageId: "$MSG",
+              toolCallId: "current",
+              tool: tool.name,
+              args,
+            },
+          },
+          {
+            type: "agent.message.end",
+            payload: { sessionId: "$SESSION", messageId: "$MSG", stopReason: "end_turn" },
+          },
+        ]),
+      ],
+    });
+    const options = {
+      sessionId: "example",
+      backend,
+      tools: [tool],
+      caller: { kind: "operator" as const },
+      systemPrompt: "test",
+    };
+    const session = new AgentSession({
+      ...options,
+      initialHistory: [
+        {
+          role: "assistant",
+          parts: [{ kind: "tool_use", toolCallId: "legacy", tool: tool.name, args }],
+        },
+        {
+          role: "user",
+          parts: [
+            {
+              kind: "tool_result",
+              toolCallId: "legacy",
+              result: {
+                kind: "annotate.batch",
+                items: [
+                  { kind: "annotate.recorded", documentId: ref.documentId, ref: preview, quote },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(session.citationsSnapshot()[0]!.ref).toEqual(preview);
+    await session.send("cite").completion;
+    const saved = [...session.historySnapshot()];
+    const resumed = new AgentSession({ ...options, initialHistory: saved });
+    for (const active of [session, resumed]) {
+      const [card] = active.citationsSnapshot();
+      expect(card!.entries).toHaveLength(2);
+      expect(card!.ref).toEqual(ref);
+    }
+    expect(JSON.stringify(saved)).toContain("narrow arch");
+    expect(preview.snippet).toContain("narrow arch");
   });
 
   it("seeds citations from initial history on resume", async () => {

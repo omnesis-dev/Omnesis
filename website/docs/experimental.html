@@ -1852,19 +1852,25 @@
           <strong>This week</strong> covers the rest of the same Monday through Sunday week. The
           agent refreshes them each turn from matching calendar entries, dated tasks when Tasks is
           on, and supported updates on wiki pages. Each list carries up to three highlights with
-          links back to the records. The lists can omit items or be absent when a reliable view is
-          unavailable. They do not establish that a plan happened. They cost no separate model call
-          and are independent of your morning brief.
+          links back to the records. When an older record helps explain a current update, one dated
+          <strong>Earlier</strong> link can use a spare slot. The agent can open the older record
+          automatically only alongside the current one. Check the date before relying on an older
+          arrangement. The lists can omit items or be absent when a reliable view is unavailable.
+          They do not establish that a plan happened. They cost no separate model call and are
+          independent of your morning brief.
         </p>
         <p>
           In ordinary text chat, the Brain can include the full text of up to three short originals
           inside the highlights when they match your question. A short calendar entry can include
           its location and any caveat on the last line. The agent can quote those records without
-          searching first. Other links still need to be opened. When you ask about the same thing
-          again, the Brain can reopen up to three short documents you saw cited earlier that day. It
-          checks for changes before including their text in the model request. The gateway keeps
-          these links in memory for up to six hours. This works in ordinary text conversations with
-          HTTP chat, Responses and Anthropic models. Deleting a conversation clears the links.
+          searching first. Other links still need to be opened. New citation cards in these
+          conversations omit the automatic text preview, so a short quote can stand on its own. When
+          you ask about the same thing again, the Brain can reopen up to three short documents you
+          saw cited earlier that day. It checks for changes before including their text in the model
+          request. The gateway keeps these links in memory for up to six hours. This works in
+          ordinary text conversations with HTTP chat, Responses and Anthropic models. Deleting a
+          conversation clears the links. A clarification request creates no shortcut. A change of
+          weekday can trigger a fresh lookup.
         </p>
         <p>
           The answering agent can retrieve maintained pages through its document tools. Page reads

@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import Database from "better-sqlite3";
+import { expect, it, onTestFinished } from "vitest";
+import { z } from "zod";
+import { withKnowledgeSourceReadReceipts } from "./source-read-receipts.js";
+import { createKnowledgeTables } from "./storage.js";
+import type { ToolResult } from "@omnesis/core";
+
+const context = { sessionId: "unit", messageId: "owner" };
+const batch = {
+  phases: ["interpretation", "organization"],
+  id: "source:one",
+  review: "unchanged",
+  additionalReviews: [
+    { id: "source:two", review: "wait" },
+    { id: "source:three", review: "unrelated" },
+  ],
+};
+const action = "knowledge_discovery_complete";
+
+function setup() {
+  const db = new Database(":memory:");
+  onTestFinished(() => db.close());
+  db.exec("CREATE TABLE documents(id TEXT PRIMARY KEY,content TEXT,content_hash TEXT)");
+  createKnowledgeTables(db);
+  const items = ["one", "two", "three"].map((id) => {
+    const content = "Fictional delivery " + id;
+    db.prepare("INSERT INTO documents VALUES(?,?,?)").run(id, content, "v1");
+    return {
+      id: "source:" + id,
+      inputFingerprint: "stamp-" + id,
+      source: { id, contentHash: "v1", content, contentTruncated: false },
+    };
+  });
+  const controller = new AbortController();
+  const accepted: unknown[] = [];
+  const settings: { after?: () => void; reject?: string; joint?: boolean } = {};
+  const tools = withKnowledgeSourceReadReceipts(db, [
+    {
+      name: "knowledge_next_frontier",
+      description: "",
+      schema: z.object({}),
+      async invoke() {
+        return {
+          kind: "structured",
+          resultType: "knowledge_next_frontier",
+          data: {
+            items: structuredClone(items),
+            ...(settings.joint
+              ? {
+                  organization: {
+                    sourceIds: items.map((x) => x.source.id),
+                    readyToComplete: false,
+                  },
+                }
+              : {}),
+          },
+        };
+      },
+    },
+    {
+      name: action,
+      description: "",
+      mutates: true,
+      schema: z.strictObject({ id: z.string(), review: z.string(), phases: z.array(z.string()) }),
+      async invoke(args): Promise<ToolResult> {
+        const { id } = z.object({ id: z.string() }).parse(args);
+        if (id === "source:two" && settings.reject)
+          return { kind: "error", code: settings.reject, message: "Refused" };
+        accepted.push(args);
+        if (id === "source:one") settings.after?.();
+        return {
+          kind: "structured",
+          resultType: action,
+          data: {
+            id,
+            settled: true,
+            reviewedPhases: ["interpretation", "organization"],
+            targetsRequested: 0,
+          },
+        };
+      },
+    },
+  ]);
+  const frontier = () => tools[0]!.invoke({}, context);
+  const invoke = (args: unknown = batch) =>
+    tools[1]!.invoke(args, { ...context, abortSignal: controller.signal });
+  return { db, items, accepted, settings, controller, frontier, invoke, schema: tools[1]!.schema };
+}
+
+it("uses a separate stamp, explicit verdict and ordinary guard for each group member", async () => {
+  const f = setup();
+  expect(f.schema.safeParse(batch).success).toBe(true);
+  expect(await f.invoke()).toMatchObject({ code: "review_group_ineligible" });
+  await f.frontier();
+  expect(await f.invoke({ ...batch, review: "use" })).toMatchObject({
+    code: "review_group_ineligible",
+  });
+  expect(f.accepted).toEqual([]);
+  expect(await f.invoke()).toMatchObject({
+    resultType: action,
+    data: {
+      reviews: [
+        { id: "source:one", settled: true, recordedAction: false },
+        { id: "source:two", settled: true, recordedAction: false },
+        { id: "source:three", settled: true, recordedAction: false },
+      ],
+    },
+  });
+  expect(await f.invoke()).toMatchObject({ code: "review_group_ineligible" });
+  expect(f.accepted).toEqual([
+    { id: "source:one", inputFingerprint: "stamp-one", phases: batch.phases, review: "unchanged" },
+    { id: "source:two", inputFingerprint: "stamp-two", phases: batch.phases, review: "wait" },
+    {
+      id: "source:three",
+      inputFingerprint: "stamp-three",
+      phases: batch.phases,
+      review: "unrelated",
+    },
+  ]);
+});
+
+it("keeps the joint decision open without attributing work to the group", async () => {
+  const f = setup();
+  f.settings.joint = true;
+  await f.frontier();
+  expect(await f.invoke({ ...batch, review: "use" })).toMatchObject({
+    data: {
+      reviews: Array.from({ length: 3 }, () => ({
+        recordedAction: false,
+        jointDecisionPending: true,
+      })),
+    },
+  });
+});
+
+it("rejects ambiguous, duplicate, partially read and undeclared decisions before the first write", async () => {
+  const f = setup();
+  f.items[1]!.source.contentTruncated = true;
+  await f.frontier();
+  expect(await f.invoke()).toMatchObject({ code: "review_group_ineligible" });
+  f.items[1]!.source.contentTruncated = false;
+  await f.frontier();
+  for (const invalid of [
+    { ...batch, review: undefined },
+    { ...batch, targets: ["wiki"] },
+    { ...batch, inputFingerprint: "wrong" },
+    { ...batch, phases: undefined },
+    { ...batch, additionalReviews: [] },
+    { ...batch, additionalReviews: [{ id: batch.id, review: "wait" }] },
+    { ...batch, additionalReviews: [{ ...batch.additionalReviews[0], targets: ["other"] }] },
+    {
+      ...batch,
+      additionalReviews: [
+        ...batch.additionalReviews,
+        { id: "source:four", review: "wait" },
+        { id: "source:five", review: "wait" },
+      ],
+    },
+  ])
+    expect(await f.invoke(invalid)).toMatchObject({ code: "invalid_args" });
+  f.items[1]!.inputFingerprint = "second-stamp";
+  await f.frontier();
+  expect(await f.invoke()).toMatchObject({ code: "review_group_ineligible" });
+  expect(f.accepted).toEqual([]);
+});
+
+it("accepts transport-shaped empty targets and resumes only unconfirmed members", async () => {
+  const f = setup();
+  await f.frontier();
+  f.settings.after = () => {
+    f.settings.reject = "revision_conflict";
+  };
+  const stopped = await f.invoke({ ...batch, targets: [] });
+  expect(stopped).toMatchObject({ code: "review_group_stopped", completedPrefixLength: 1 });
+  expect(f.accepted).toHaveLength(1);
+  delete f.settings.after;
+  delete f.settings.reject;
+  f.items.shift();
+  await f.frontier();
+  const [first, second] = batch.additionalReviews;
+  expect(
+    await f.invoke({ ...first, phases: batch.phases, additionalReviews: [second] }),
+  ).toMatchObject({ kind: "structured" });
+  expect(f.accepted).toEqual(
+    ["one", "two", "three"].map((id) => expect.objectContaining({ id: "source:" + id })),
+  );
+});
+
+it.each([
+  "replace",
+  "erase",
+  "abort",
+  "maintenance_handoff",
+  "tool_iteration_cap",
+  "revision_conflict",
+])("stops on %s between independent reviews and never replays committed work", async (reason) => {
+  const f = setup();
+  f.db.exec(
+    "CREATE TABLE IF NOT EXISTS knowledge_decision_privacy(id INTEGER PRIMARY KEY,generation INTEGER NOT NULL); INSERT OR IGNORE INTO knowledge_decision_privacy VALUES(1,0)",
+  );
+  await f.frontier();
+  f.settings.after = () => {
+    if (reason === "replace") f.db.exec("UPDATE documents SET content_hash='v2' WHERE id='two'");
+    else if (reason === "erase")
+      f.db.exec("UPDATE knowledge_decision_privacy SET generation=generation+1");
+    else if (reason === "abort") f.controller.abort();
+    else f.settings.reject = reason;
+  };
+  expect(await f.invoke()).toMatchObject({
+    kind: "error",
+    code:
+      reason === "maintenance_handoff" || reason === "tool_iteration_cap"
+        ? reason
+        : "review_group_stopped",
+    completedPrefixLength: reason === "erase" ? 0 : 1,
+    // Erasure during the first await voids the confirmation itself.
+    message: expect.stringContaining(
+      reason === "erase" ? "Stopped at review 1" : "Stopped at review 2",
+    ),
+  });
+  expect(await f.invoke()).toMatchObject({ kind: "error" });
+  expect(f.accepted).toHaveLength(1);
+});

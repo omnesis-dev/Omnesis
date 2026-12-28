@@ -42,7 +42,7 @@ export function ownerRecallCitations() {
   return {
     schema: batchSchema(annotateArgsSchema.extend({ documentId })),
     description:
-      "Record all supporting citations in one batch for the Timeline. Only bodies supplied by the gateway this turn in Open originals or OPEN rows in Brain highlights count as pre-opened. Fetch unopened leads first. Copy a continuous quote from each body with its own ID. Cite a read wiki for what its answerPolicy permits. Retry failed items. Acceptance records a citation without certifying a read or the claim.",
+      "Record all supporting citations in one batch for the Timeline. Only bodies supplied by the gateway this turn in Open originals or OPEN rows in Brain highlights count as pre-opened. Fetch unopened leads first. Pair each quote with its own ID. For a clarification, quote only what distinguishes the choices. Omit private values. Cite a read wiki for what its answerPolicy permits. Retry failed items. Acceptance records a citation without certifying a read or the claim.",
   };
 }
 
@@ -50,6 +50,7 @@ type BatchDeps = AnnotateToolDeps & Pick<SearchPort, "originalsCurrent">;
 interface PendingOriginal {
   row: { documentId: string; sourceId: string; revision?: string };
   current: () => boolean;
+  requiresBrain: boolean;
 }
 
 // A result can sit behind a sibling child or a separate tool. Check the exact
@@ -64,8 +65,11 @@ function checkOriginals(
 ) {
   const allowed = new Set<ToolResult>();
   try {
-    if (!ctx.abortSignal?.aborted && (!deps.checkOwnerQuotes || deps.checkOwnerQuotes())) {
-      let live = [...pending].filter(([, proof]) => proof.current());
+    if (!ctx.abortSignal?.aborted) {
+      const enabled = !deps.checkOwnerQuotes || deps.checkOwnerQuotes();
+      let live = [...pending].filter(
+        ([, proof]) => (enabled || !proof.requiresBrain) && proof.current(),
+      );
       const check = deps.originalsCurrent;
       if (check && live.length && !check(live.map(([, proof]) => proof.row))) {
         live = live.length > 1 ? live.filter(([, proof]) => check([proof.row])) : [];
@@ -102,9 +106,11 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
         ? " Cite only current documents explicitly fetched this turn. Batch unread IDs with fetch_many first; a fetched wiki can be cited directly without opening every source. Partial body reads require an exact quote from the observed span. A citation records observation, not semantic verification."
         : ""),
     schema,
+    protectPendingCitations: deps.checkOwnerQuotes,
     summarize(args: unknown): string | undefined {
       const a = (args as { annotations?: unknown[] } | null)?.annotations;
-      if (!Array.isArray(a) || a.length === 0) return undefined;
+      if (!Array.isArray(a) || a.length === 0)
+        return deps.checkOwnerQuotes?.() ? "0 citations" : undefined;
       return a.length === 1 ? singular.summarize?.(a[0]) : `${a.length} citations`;
     },
     async invoke(rawArgs: unknown, ctx: ToolContext): Promise<ToolResult> {
@@ -120,25 +126,58 @@ export function createAnnotateManyTool(deps: BatchDeps): ToolHandle {
         args: a,
         summary: singular.summarize?.(a),
       }));
+      // A later child may start after the first wave has already completed.
+      // Preserve the initial privacy floor. Publication still checks live access.
+      const scoped =
+        ctx.caller?.kind === "operator" && deps.checkOwnerQuotes?.()
+          ? { ...deps, checkOwnerQuotes: () => true }
+          : deps;
       const reads = deps.citationReads;
       const pending = new Map<ToolResult, PendingOriginal>();
       const child =
         reads && ctx.caller?.kind === "operator"
-          ? createAnnotateTool(deps, (item) => {
+          ? createAnnotateTool(scoped, (item) => {
               const proof = reads.pinOriginal(ctx, item.documentId);
               if (!proof) return;
               const { documentId, sourceId } = item.ref;
               pending.set(item, {
                 row: { documentId, sourceId, revision: proof.revision },
                 current: proof.current,
+                // An explicit fetch after opt-out can satisfy a prior
+                // citation without granting a new automatic read.
+                requiresBrain:
+                  scoped !== deps ||
+                  reads.requiresRead(ctx, item.documentId) ||
+                  !ctx.priorRecallIds?.has(item.documentId),
               });
             })
-          : singular;
-      const items = await runBatch("annotate", children, ctx, (a) => child.invoke(a, ctx));
+          : scoped === deps
+            ? singular
+            : createAnnotateTool(scoped);
+      // An alias may resolve to a recalled original only after the fetch.
+      // The progress queue closes before the backend's publication check.
+      // Never place an unchecked original (or its quote summary) there.
+      // A protected batch renders once, from its checked parent result.
+      const progress: Array<() => void> = [];
+      const hooks: ToolContext =
+        ctx.caller?.kind === "operator" && (reads || ctx.priorRecallIds)
+          ? {
+              ...ctx,
+              onChildStart: (e) => progress.push(() => ctx.onChildStart?.(e)),
+              onChildResult: (e) => progress.push(() => ctx.onChildResult?.(e)),
+            }
+          : ctx;
+      const items = await runBatch("annotate", children, hooks, (a) => child.invoke(a, ctx));
       if (pending.size) {
         const check = () => checkOriginals(deps, ctx, items, pending);
         if (ctx.citationPublication) ctx.citationPublication.check = check;
         else check();
+      } else if (
+        scoped === deps &&
+        !ctx.priorRecallIds &&
+        !items.some((item) => item.kind === "error")
+      ) {
+        for (const publish of progress) publish();
       }
       return { kind: "annotate.batch", items } as ToolResult;
     },
