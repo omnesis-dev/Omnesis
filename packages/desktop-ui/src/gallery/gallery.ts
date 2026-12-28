@@ -99,6 +99,7 @@ export class Gallery {
       {
         title: "Omnesis Gallery",
         layout: setup ? "setup" : "library",
+        keepsWorking: setup,
         sidebar: !setup && this.#sidebar(),
         overlays: [this.#tray(), this.#dialog()],
       },
