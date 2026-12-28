@@ -189,6 +189,94 @@ describe("LexicalIndex", () => {
     ).toEqual([1, 2]);
   });
 
+  test("a first import ranks like a rebuild, including phrase weights and filtered prefixes", () => {
+    const startup = LexicalIndex.build(db, { shared: true });
+    // Equal document frequencies. A fictitious mean length of one puts
+    // the single-word fragment ahead of the passage matching both words.
+    const rows = ["opal", "opal prism cobalt yellow silver", "prism with a bronze stand"];
+    for (let i = 0; i < 5; i++) rows.push("reference ".repeat(20));
+    upsertChunks(
+      db,
+      rows.map((content, i) =>
+        chunk({
+          id: "p" + i,
+          documentId: "p" + i,
+          content,
+          sourceId: i < 3 ? "box" : "shelf",
+        }),
+      ),
+    );
+    const rebuilt = LexicalIndex.build(db);
+    const actual = startup.rank(db, "opal prism", 8);
+    expect(actual).toEqual(rebuilt.rank(db, "opal prism", 8));
+    expect(actual?.map((r) => r.rowid)).toEqual(ftsTop('"opal" OR "prism"', 8).map((r) => r.rowid));
+    expect(actual?.[0].rowid).toBe(2);
+    const options = { prefixLastToken: true, filter: { sourceIds: ["box"] } };
+    expect(startup.rank(db, "opal pri", 8, options)).toEqual(
+      rebuilt.rank(db, "opal pri", 8, options),
+    );
+  });
+
+  test.each([false, true])(
+    "cold length totals follow edits, compaction, deletion and rowid reuse (tokenless base %s)",
+    (tokenless) => {
+      if (tokenless)
+        upsertChunks(db, [chunk({ id: "blank", documentId: "blank", content: "..." })]);
+      const data = LexicalIndex.build(db, { shared: true }).data;
+      const first = new LexicalIndex(data, { changesBatch: 1, deltaCompactMinRetired: 0 });
+      const second = new LexicalIndex(data);
+      const put = (id: string, content: string, title = "") =>
+        upsertChunks(db, [chunk({ id, documentId: id, content, title })]);
+      const check = (ranker: LexicalIndex) => {
+        expect(ranker.follow(db, Infinity)).toBe(false);
+        const fresh = LexicalIndex.build(db);
+        expect(ranker.stats(db)?.chunkCount()).toBe(fresh.data.docCount);
+        for (const query of ["mosaic", "mosaic brass", "brass brass"]) {
+          const ranked = ranker.rank(db, query, 10);
+          expect(ranked).toEqual(fresh.rank(db, query, 10));
+          expect(ranked?.every((r) => Number.isFinite(r.score))).toBe(true);
+        }
+        const prefix = { prefixLastToken: true };
+        expect(ranker.rank(db, "mos", 10, prefix)).toEqual(fresh.rank(db, "mos", 10, prefix));
+      };
+      put("a", "mosaic brass", "Mosaic");
+      put("b", "mosaic green blue violet amber copper brass ochre");
+      check(first);
+      put("b", "brass");
+      check(first);
+      // A second worker catches up from the same immutable arrays in one batch.
+      check(second);
+      put("a", "mosaic " + "tile ".repeat(180));
+      check(first);
+      put("a", "mosaic");
+      db.prepare("DELETE FROM chunks WHERE id='b'").run();
+      put("c", "brass mosaic", "Brass");
+      check(first);
+      check(second);
+      db.exec("DELETE FROM chunks");
+      check(first);
+      put("d", "mosaic brass mosaic");
+      check(first);
+      check(second);
+    },
+  );
+
+  test("a nonempty build uses one length scale across immutable and newly arrived matches", () => {
+    upsertChunks(db, [chunk({ id: "a", documentId: "a", content: "opal prism" })]);
+    const warm = LexicalIndex.build(db);
+    const original = warm.rank(db, "opal", 3)![0].score;
+    upsertChunks(db, [
+      chunk({ id: "b", documentId: "b", content: "opal prism" }),
+      chunk({ id: "c", documentId: "c", content: "reference ".repeat(200) }),
+    ]);
+    expect(warm.rank(db, "opal", 3)?.map((r) => r.score)).toEqual([original, original]);
+    // The original posting still contributes to the frequency estimate.
+    // After a rewrite and deletions its estimate can exceed the corpus.
+    db.exec("DELETE FROM chunks WHERE id IN ('b','c')");
+    upsertChunks(db, [chunk({ id: "a", documentId: "a", content: "opal glass" })]);
+    expect(warm.rank(db, "opal", 3)).toEqual(LexicalIndex.build(db).rank(db, "opal", 3));
+  });
+
   test("finds words that only chunks written after the build contain", () => {
     upsertChunks(db, [chunk({ id: "c1", documentId: "d1", content: "budget review" })]);
     const index = LexicalIndex.build(db);

@@ -104,11 +104,12 @@ echo '{"settled": {}, "k20": {"rrfK": 20}}' > variants.json
 npm run search-eval:run -- --name my-change-hybrid --mode hybrid --variants variants.json
 ```
 
-A run scores its questions as soon as the index covers every passage. Right
-after a bulk load, the gateway's in-memory keyword index still carries the
-corpus statistics of its last build, and recently embedded passages may not be
-in the vector index yet; both catch up in the background within minutes on a
-real install. `--variants` restarts the gateway in place after the main run
+A run scores its questions as soon as the index covers every passage. When
+the keyword index starts with no terms, BM25 uses the live mean chunk length
+as passages arrive. If the index already held terms, existing and incoming
+passages share the last build's mean until the next rebuild. Recently
+embedded passages may also take a few minutes to reach the vector index.
+`--variants` restarts the gateway in place after the main run
 (the databases persist) and scores again once per label, recording each as
 `<name>.<label>`: a label with no overrides measures the settled gateway, and
 the others change `search.params` such as `rrfK`, `bm25Weight` or

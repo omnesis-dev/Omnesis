@@ -5,9 +5,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, onTestFinished, vi } from "vitest";
+import { LexicalIndex } from "@omnesis/gateway/src/search/lexical-index.js";
 import { digest, readOpenings } from "../../../brain-life/captured-recall-input.mts";
 import { report } from "../../../brain-life/captured-recall-report.mts";
-import { reader } from "../../../brain-life/captured-recall-search.mts";
+import { reader, replay } from "../../../brain-life/captured-recall-search.mts";
+import { production } from "../../../brain-life/production.mts";
 import { MAX_ROUNDS, MODEL } from "../../../brain-life/dialogue-protocol.mts";
 
 const at = "2026-10-01T11:00:00.000Z";
@@ -200,4 +202,53 @@ it("scores only surfaced originals for a successful survey", () => {
     bothBranchesSurfaced: 1,
     bothBranchesRead: 0,
   });
+});
+
+it("loads a fresh dialogue from the startup delta while keeping rebuilt comparisons separate", async () => {
+  const build = vi.spyOn(LexicalIndex, "build");
+  onTestFinished(() => build.mockRestore());
+  const data = capture().load();
+  const calls = [
+    data.openings[0].call,
+    { id: "q002", at: "2026-10-02T11:00:00.000Z", args: { ...args, survey: true } },
+  ];
+  const startup = await replay(rows, calls, "startup");
+  expect(build).toHaveBeenCalledTimes(1);
+  expect(build.mock.results[0].value.data.docCount).toBe(0);
+  expect(startup.get("q001").reads).toHaveLength(2);
+  expect(startup.get("q002").hits).toHaveLength(rows.length);
+  const rebuilt = await replay(rows, [calls[0]], "rebuilt");
+  expect(build).toHaveBeenCalledTimes(2);
+  expect(build.mock.results[1].value.data.docCount).toBe(rows.length);
+  const previous = report(data, rebuilt, undefined, "rebuilt");
+  expect(() => report(data, rebuilt, previous, "startup")).toThrow("Unpaired");
+  const { profile, hash, ...legacy } = previous;
+  expect(profile).toBe("rebuilt");
+  const v1 = { ...legacy, hash: digest(legacy) };
+  expect(report(data, rebuilt, v1, "rebuilt").summary.rankingChanges).toBe(0);
+  expect(() => report(data, rebuilt, v1, "startup")).toThrow("Unpaired");
+});
+
+it("never reuses a startup index across corpus changes", async () => {
+  const engine = production("startup");
+  const now = Date.parse(at);
+  const record = {
+    id: "source",
+    title: "Inventory",
+    body: "Cobalt pigment",
+    channel: "synthetic",
+    at,
+  };
+  try {
+    await engine.advance(now, [record], []);
+    await expect(
+      engine.advance(
+        now + 1,
+        [{ ...record, id: "revision", at: new Date(now + 1).toISOString() }],
+        [],
+      ),
+    ).rejects.toThrow("one static ingestion");
+  } finally {
+    await engine.close();
+  }
 });

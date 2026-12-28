@@ -98,6 +98,8 @@ For an explicitly authorized paid evaluation, pass `{mode: "live", root, guard, 
 
 `maxCalls` bounds the whole run (1–1000). `maxRuns` bounds distinct model-driven runs per episode (default 100). Other ceilings are 60 invocations per run, 100 seconds per invocation including admission and 30 minutes of queue drain per live episode. A limit stops the capture. There is no paid retry or resume. Never delete a partial capture to make the same command work again.
 
+The writer chooses one function call with structured arguments or one closing message. Its response schema is compiled from the offered tools on every turn. The bridge removes omitted fields, preserves explicit clears and converts unique map entries into version dictionaries. Loop deadlines use the documented shape or legacy string. The gateway checks permissions, evidence versions, field relationships and other invariants. An invalid model response ends the capture. Its rejection records the measured cost and the diagnostic stage without retaining the draft or retrying it.
+
 ## Interpreting a capture
 
 - `steps[i].documents` maps each private key to the gateway document ID, source revision and removal state. For a `source:` claim reference, match the suffix to `documents[].id`. Compare the page dependency's `inputVersion` with the source version at that step. Use both the page's `validity` and the claim's `verification`. Withdrawn documents retain their mapping with a null version. Hidden owners have IDs only.

@@ -35,6 +35,20 @@ Later calls depend on model decisions and ephemeral document IDs. They are
 excluded. Each choices branch has its own opening, so those questions are
 repeated observations. Consult `skipped` for exclusions.
 
+The default `startup` profile models a new dialogue gateway that built its
+keyword index while empty. All original records arrive together. The
+ranker consumes the complete change log before search. An index built
+without terms uses the current average chunk length as documents arrive.
+A nonempty base retains its build-time average for both base and incoming
+postings. The distinction matters when comparing an older checkout that
+used an average of one token until the first rebuild.
+
+Use `--rebuilt` before the split to model an index built after all the
+records arrived. Compare both profiles separately when changing retrieval.
+The paired command rejects mixed profiles. A report without a profile
+uses the older rebuilt convention. Neither profile infers startup timing
+from captured results or labels. Both use identical source records.
+
 - `chronology` lists distinct required originals by source time. `ranks`
   has one row per literal lookup in invocation order, with one column per
   original in that chronology. Rank zero means absent. `unreachable`

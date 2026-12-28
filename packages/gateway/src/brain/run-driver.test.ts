@@ -144,7 +144,14 @@ describe("CognitionRunDriver", () => {
           return names.map((tool) => ({
             name: tool,
             description: tool,
-            mutates: tool === "open_loop_create",
+            mutates: [
+              frontier,
+              "knowledge_discovery_complete",
+              "open_loop_create",
+              "knowledge_edit",
+              "knowledge_retire",
+              "knowledge_organization_complete",
+            ].includes(tool),
             schema: z.object({}),
             invoke: () => Promise.reject(new Error("unexpected invocation")),
           }));
@@ -176,7 +183,7 @@ describe("CognitionRunDriver", () => {
       expect(await selection({}, "scripted", granted, true)).toBeUndefined();
     });
 
-    test("restores every granted operation on ambiguity, pending decisions, recovery and mixed batches", async () => {
+    test("requires a fresh initial frontier and restores every operation for ambiguous input", async () => {
       const select = (await selection())!;
       for (const change of [
         { batchId: "different" },
@@ -184,10 +191,12 @@ describe("CognitionRunDriver", () => {
         { items: [] },
         { items: [item, { id: "wiki:a", node: {} }] },
         { items: [{ ...item, id: "source:b" }] },
-        { items: [{ ...item, sourceRead: { status: "partial" } }] },
-        { items: [{ ...item, source: { id: "a", contentTruncated: true } }] },
+        { items: [{ ...item, sourceRead: undefined }] },
+        { items: [{ ...item, sourceRead: { status: "unavailable" } }] },
         { organization: { readyToComplete: false } },
-        { candidateDecisions: [{ id: "candidate", revision: 1 }] },
+        { continuation: true },
+        { interrupted: true },
+        { heldUntil: 150 },
       ])
         expect(select([result(frontier, { ...packet, ...change })])).toBeUndefined();
       expect(select([result(frontier, packet), result(frontier, packet)])).toBeUndefined();
@@ -196,13 +205,46 @@ describe("CognitionRunDriver", () => {
           { name: frontier, result: { kind: "error", code: "revision_conflict", message: "" } },
         ]),
       ).toBeUndefined();
-      for (const run of [
-        { attempts: 2 },
-        { payload: { ...payload, continuedFromRunId: "predecessor" } },
-        { payload: { ...payload, organizationCohortId: "cohort" } },
-        { payload: { ...payload, schedulingClass: "initial-root" } },
-      ])
-        expect((await selection(run))!([result(frontier, packet)])).toBeUndefined();
+      const joint = (await selection({ payload: { ...payload, organizationCohortId: "cohort" } }))!;
+      expect(joint([result(frontier, packet)])).toBeUndefined();
+      expect(
+        joint([
+          result(frontier, {
+            ...packet,
+            organization: { id: "different", inputFingerprint: "fp", readyToComplete: false },
+          }),
+        ]),
+      ).toBeUndefined();
+    });
+
+    test("includes joint completion from the first cohort offer and preserves root editing access", async () => {
+      const organization = {
+        id: "cohort",
+        inputFingerprint: "fp",
+        sourceIds: ["a"],
+        readyToComplete: false,
+      };
+      const joint = (await selection({
+        payload: { ...payload, organizationCohortId: organization.id },
+      }))!;
+      const expected = new Set([...sourceTools, "knowledge_organization_complete"]);
+      expect(joint([result(frontier, { ...packet, organization })])).toEqual(expected);
+      expect(
+        joint([
+          result(frontier, {
+            ...packet,
+            items: [],
+            organization: { ...organization, readyToComplete: true },
+          }),
+        ]),
+      ).toEqual(expected);
+      const root = (await selection({ payload: { ...payload, schedulingClass: "initial-root" } }))!;
+      const node = { id: "overview", kind: "root", revision: 1 };
+      const items = [{ id: node.id, inputFingerprint: "r1", node }];
+      expect(root([result(frontier, { ...packet, items })])).toEqual(new Set(sourceTools));
+      expect(root([result("knowledge_fetch", node)])).toEqual(
+        new Set([...sourceTools, "knowledge_edit"]),
+      );
     });
 
     test("leaves other backends, workflows and missing frontier authority alone", async () => {
@@ -212,8 +254,14 @@ describe("CognitionRunDriver", () => {
       ).toBeUndefined();
       expect(await selection({ payload: { focus: "knowledge-maintenance" } })).toBeUndefined();
       expect(await selection({}, "http", ["knowledge_list"])).toBeUndefined();
-      const incomplete = (await selection({}, "http", [frontier, "knowledge_edit"]))!;
-      expect(incomplete([result(frontier, packet)])).toBeUndefined();
+      expect(await selection({}, "http", [frontier, "knowledge_edit"])).toBeUndefined();
+      expect(await selection({ attempts: 2 })).toBeUndefined();
+      expect(
+        await selection({ payload: { ...payload, continuedFromRunId: "predecessor" } }),
+      ).toBeUndefined();
+      expect(
+        await selection({ payload: { ...payload, continuedByRunId: "successor" } }),
+      ).toBeUndefined();
     });
   });
 

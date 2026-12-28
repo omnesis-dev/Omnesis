@@ -23,8 +23,9 @@
  * still exists, re-tokenized into a small per-ranker delta. Every query first
  * applies the changes committed before it, so it ranks what FTS5 would match.
  * Document frequencies count the arrays plus the delta, so a chunk changed
- * since the build still counts toward its old terms, and the length average
- * keeps its build-time value; both refresh at the next build. A chunk rewritten
+ * since the build still counts toward its old terms. Built and delta postings
+ * share the build-time mean length until the next build. A build with no
+ * terms uses the live mean as its first records arrive. A chunk rewritten
  * again retires its earlier delta copy, and the delta is compacted once retired
  * postings outnumber live ones, so a few chunks rewritten over and over hold
  * only their latest text.
@@ -55,8 +56,8 @@ import {
   type RankedChunk,
 } from "./bm25.js";
 import {
-  B,
   binarySearch,
+  bm25LengthNorm,
   buildLexicalIndexData,
   K1,
   type ChunkAttributes,
@@ -135,7 +136,8 @@ export class LexicalIndex implements LexicalRanker {
       maskedCount: 0,
       delta: {
         rowids: [],
-        norms: [],
+        lengths: [],
+        liveTokens: 0,
         dead: [],
         sizes: [],
         attrs: [],
@@ -247,13 +249,23 @@ export class LexicalIndex implements LexicalRanker {
     const deltaAcc = new Map<number, number>();
     let touchedCount = 0;
     const n = this.data.docCount - maskedCount + delta.live;
-    // FTS5: log((N - hits + 0.5) / (hits + 0.5)), floored to 1e-6 when not positive.
+    // FTS5 floors nonpositive IDF at 1e-6. Apply the floor before the log:
+    // masked postings can temporarily put the estimate above the live count.
     const idf = (hits: number) => {
-      const v = Math.log((n - hits + 0.5) / (hits + 0.5));
-      return v <= 0 ? 1e-6 : v;
+      if (2 * hits >= n) return 1e-6;
+      return Math.log((n - hits + 0.5) / (hits + 0.5));
     };
     const { postingStart, postingDoc, postingFreq, lengthNorm } = this.data;
     const bm25 = (w: number, f: number, norm: number) => w * ((f * (K1 + 1)) / (f + norm));
+    // A gateway can build before its first import. With no base postings
+    // every token lives in this ranker's delta. Use the whole corpus, even
+    // under a filter, and normalize only matching postings as we score.
+    const average =
+      !this.termCount && delta.liveTokens ? delta.liveTokens / n : this.data.avgLength;
+    const scoreDelta = (d: number, w: number, f: number) => {
+      const norm = bm25LengthNorm(delta.lengths[d], average);
+      deltaAcc.set(d, (deltaAcc.get(d) ?? 0) + bm25(w, f, norm));
+    };
     const liveDeltaDocs = (list: DeltaPostings | undefined) =>
       list ? list.docs.reduce((c, d) => c + (delta.dead[d] ? 0 : 1), 0) : 0;
     // The filter only decides which chunks are scored. Document frequencies
@@ -321,7 +333,7 @@ export class LexicalIndex implements LexicalRanker {
       }
       extra?.docs.forEach((d, i) => {
         if (delta.dead[d] || (keepDelta && !keepDelta(d))) return;
-        deltaAcc.set(d, (deltaAcc.get(d) ?? 0) + bm25(w, extra.freqs[i], delta.norms[d]));
+        scoreDelta(d, w, extra.freqs[i]);
       });
     }
 
@@ -354,7 +366,7 @@ export class LexicalIndex implements LexicalRanker {
       }
       for (const [d, f] of deltaFreqs) {
         if (keepDelta && !keepDelta(d)) continue;
-        deltaAcc.set(d, (deltaAcc.get(d) ?? 0) + bm25(w, f, delta.norms[d]));
+        scoreDelta(d, w, f);
       }
     }
 
@@ -501,6 +513,7 @@ export class LexicalIndex implements LexicalRanker {
     if (prior !== undefined) {
       live.delta.dead[prior] = true;
       live.delta.live--;
+      live.delta.liveTokens -= live.delta.lengths[prior];
       live.delta.livePostings -= live.delta.sizes[prior];
       live.delta.byRowid.delete(rowid);
     }
@@ -513,7 +526,8 @@ export class LexicalIndex implements LexicalRanker {
     const delta = this.live.delta;
     const d = delta.rowids.length;
     delta.rowids.push(chunk.rowid);
-    delta.norms.push(K1 * (1 - B + (B * chunk.length) / this.data.avgLength));
+    delta.lengths.push(chunk.length);
+    delta.liveTokens += chunk.length;
     delta.dead.push(false);
     delta.sizes.push(chunk.freqs.size);
     delta.attrs.push(attrs);
@@ -537,7 +551,7 @@ export class LexicalIndex implements LexicalRanker {
     const delta = this.live.delta;
     const renumbered = new Int32Array(delta.rowids.length).fill(-1);
     const rowids: number[] = [];
-    const norms: number[] = [];
+    const lengths: number[] = [];
     const sizes: number[] = [];
     const attrs: DeltaAttrs[] = [];
     for (let d = 0; d < delta.rowids.length; d++) {
@@ -545,7 +559,7 @@ export class LexicalIndex implements LexicalRanker {
       renumbered[d] = rowids.length;
       delta.byRowid.set(delta.rowids[d], rowids.length);
       rowids.push(delta.rowids[d]);
-      norms.push(delta.norms[d]);
+      lengths.push(delta.lengths[d]);
       sizes.push(delta.sizes[d]);
       attrs.push(delta.attrs[d]);
     }
@@ -561,7 +575,7 @@ export class LexicalIndex implements LexicalRanker {
       else delta.postings.set(term, { docs, freqs });
     }
     delta.rowids = rowids;
-    delta.norms = norms;
+    delta.lengths = lengths;
     delta.sizes = sizes;
     delta.attrs = attrs;
     delta.dead = new Array<boolean>(rowids.length).fill(false);
@@ -694,7 +708,10 @@ interface LiveChanges {
 /** Chunks re-tokenized since the build. Delta doc ids index the arrays below. */
 interface Delta {
   rowids: number[];
-  norms: number[];
+  /** Unweighted title and body token counts, including repetitions. */
+  lengths: number[];
+  /** Sum of lengths for the current copy of each chunk. */
+  liveTokens: number;
   /** A delta doc superseded by a later change to the same chunk. */
   dead: boolean[];
   /** Postings each delta doc holds. */

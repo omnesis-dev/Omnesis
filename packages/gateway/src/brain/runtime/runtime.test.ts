@@ -24,6 +24,7 @@ import { randomUUID } from "node:crypto";
 import { describe, test, expect, beforeEach, afterEach, vi } from "vitest";
 import { createLogger, type AgentEvent, type ToolResult } from "@omnesis/core";
 import { PlanStore, selectSubagentTools, toolInputJsonSchema } from "@omnesis/agent";
+import { convertToolsToOpenAI } from "@omnesis/agent/src/http-backend.js";
 import { ProviderId, SourceId } from "@omnesis/types";
 import { TemporalQueryService } from "../../enrichment/temporal/temporal-query-service.js";
 import { getActivePriority, runWithPriority } from "../../priority.js";
@@ -45,6 +46,7 @@ import {
 import { markMorningBriefSent, replaceMorningBriefItems } from "../storage/morning-brief-items.js";
 import { BRAIN_DEFAULTS, resolveBrainSettings } from "../config.js";
 import { KnowledgeEngine } from "../knowledge/engine.js";
+import { maintenanceHttpToolSelection } from "../knowledge/http-tools.js";
 import { KnowledgeService } from "../knowledge/service.js";
 import { directKnowledgeGate } from "../knowledge/writer.js";
 import { RecordCheck } from "../record-check/check.js";
@@ -977,6 +979,36 @@ describe("createCognitionRuntime prompt wiring", () => {
     const tools = brain.buildTools(claimed(input), context);
     expect(context.onParallelReconciliation).toHaveBeenCalledTimes(1);
     expect(tools.find((tool) => tool.name === "open_loop_create")?.mutates).toBe(true);
+    const select = maintenanceHttpToolSelection(claimed(input), tools, true)!;
+    const after = (name: string, data: unknown, resultType = name) =>
+      select([{ name, result: { kind: "structured", resultType, data } }]);
+    const first = after("knowledge_next_frontier", {
+      batchId: input.payload.batchId,
+      done: false,
+      items: [
+        {
+          id: "source:record",
+          inputFingerprint: "f",
+          source: { id: "record" },
+          sourceRead: { status: "complete" },
+        },
+      ],
+    });
+    expect(first?.has("open_loop_search")).toBe(true);
+    expect(first?.has("open_loop_create")).toBe(false);
+    expect(first?.has("knowledge_save")).toBe(true);
+    expect(first?.has("knowledge_edit")).toBe(false);
+    const searched = after("open_loop_search", { loops: [] }, "open_loop.search_results");
+    expect(searched?.has("open_loop_create")).toBe(true);
+    expect(after("open_loop_create", { id: "loop" }, "open_loop.created")).toEqual(searched);
+    expect(after("knowledge_fetch", { id: "loop-owner", kind: "loop" })).toEqual(searched);
+    // Measure only the actual serialized offer. Successful reconciliation
+    // and the confirmation after it must keep unrelated families deferred.
+    const menu = convertToolsToOpenAI(tools);
+    const bytes = (names?: ReadonlySet<string>) =>
+      Buffer.byteLength(JSON.stringify(menu.filter((t) => !names || names.has(t.function.name))));
+    expect(bytes(first)).toBeLessThan(bytes(searched));
+    expect(bytes(searched)).toBeLessThan(bytes() * 0.75);
   });
 
   test.each([true, false])(

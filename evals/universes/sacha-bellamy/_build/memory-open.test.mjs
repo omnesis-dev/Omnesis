@@ -65,7 +65,7 @@ it("gives admission, source work and joint selection separate clock instants wit
 const next = "knowledge_next_frontier";
 const signal = new AbortController().signal;
 const finish = { answer: "All offered work is resolved." };
-const invoke = { tool: next, arguments: "{}" };
+const invoke = { tool: next, arguments: {} };
 function packet(runId = "run_1", attempt = 1) {
   const prompt =
     formatCognitionRunEnvelope({ runId, attempt, kind: "synthesis" }) +

@@ -53,13 +53,14 @@ function arrivals(rows: ReadonlyMap<string, StreamDocument>): DocumentSource {
   };
 }
 
-export function production() {
+export type RankerProfile = "rebuilt" | "startup";
+export function production(profile: RankerProfile = "rebuilt") {
   const indexDb = createIndexDatabase(":memory:");
   const closed = new AbortController();
   const pending = new Set<Promise<SearchPortResult>>();
   const expiry = new Map<string, number>();
-  // peakRankerBytes counts the built lexical arrays. SQLite and the query
-  // scratch buffers are outside this measurement.
+  // peakRankerBytes counts the built lexical arrays. SQLite, the startup
+  // delta and query scratch buffers are outside this measurement.
   const stats = { chunks: 0, searches: 0, builds: 0, indexMs: 0, buildMs: 0, peakRankerBytes: 0 };
   let until = -Infinity;
   let updating: Promise<void> | undefined;
@@ -98,9 +99,17 @@ export function production() {
     until = now;
     if (find && !batch.size && !purge.length) return;
 
-    // Discard the previous ranker. The incremental delta deliberately retains
-    // old term frequencies and mean length, which would skew a cutoff replay.
+    // Dated cutoffs always rebuild so deleted evidence cannot influence
+    // statistics. A fresh dialogue gateway can publish its first lexical
+    // index before a single static ingestion. Refreshing the search snapshot
+    // advances the postings in the existing ranker without rebuilding it.
     find = undefined;
+    const initial = performance.now();
+    if (profile === "startup" && (stats.builds || purge.length || !batch.size))
+      throw Error("Startup replay needs one static ingestion");
+    const bootstrap =
+      profile === "startup" ? LexicalIndex.build(indexDb, { shared: true }) : undefined;
+    const startupMs = bootstrap ? performance.now() - initial : 0;
     deleteChunksByDocuments(indexDb, purge);
     if (batch.size) {
       const writer = new Indexer(indexDb, arrivals(batch), new DocumentChunker(), null, {
@@ -112,9 +121,13 @@ export function production() {
     if (getIndexedDocumentCount(indexDb) !== expiry.size) throw Error("Unexpected timeline size");
     stats.chunks = getChunkCount(indexDb);
     const build = performance.now();
-    stats.indexMs += build - start;
-    const lexical = LexicalIndex.build(indexDb, { shared: true });
-    if (lexical.data.docCount !== stats.chunks) throw Error("Incomplete keyword index");
+    stats.indexMs += build - start - startupMs;
+    const lexical = bootstrap ?? LexicalIndex.build(indexDb, { shared: true });
+    // Drain the fixed, in-memory change log before timing any search. A
+    // wall-clock catch-up budget here would turn a slow run into FTS5.
+    if (bootstrap) lexical.follow(indexDb, Infinity);
+    const loaded = bootstrap ? lexical.stats(indexDb)?.chunkCount() : lexical.data.docCount;
+    if (loaded !== stats.chunks) throw Error("Incomplete keyword index");
     const pipeline = new SearchPipeline({ indexDb });
     pipeline.setLexicalRanker(lexical);
     find = literalReader(pipeline, {
@@ -124,7 +137,7 @@ export function production() {
       requireMemory: true,
     });
     stats.peakRankerBytes = Math.max(stats.peakRankerBytes, lexicalIndexBytes(lexical.data));
-    stats.buildMs += performance.now() - build;
+    stats.buildMs += performance.now() - build + startupMs;
     stats.builds++;
   }
 

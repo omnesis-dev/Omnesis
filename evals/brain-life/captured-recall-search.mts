@@ -11,7 +11,7 @@ import {
 } from "@omnesis/gateway/src/agent/knowledge-recall.js";
 import { digest, type Call, type Original, type Selection } from "./captured-recall-input.mjs";
 import { SOURCE } from "./gateway.mjs";
-import { production } from "./production.mjs";
+import { production, type RankerProfile } from "./production.mjs";
 
 // Same fallback as pushRows. The index receives the entire original pool
 // at once, including records whose source time describes a future event.
@@ -132,8 +132,8 @@ export function reader(rows: readonly Original[], port: SearchPort) {
   };
 }
 
-export async function replay(rows: Original[], calls: Call[]) {
-  const engine = production();
+export async function replay(rows: Original[], calls: Call[], profile: RankerProfile) {
+  const engine = production(profile);
   try {
     const search = reader(rows, engine.port);
     const output = new Map<string, Replay>();

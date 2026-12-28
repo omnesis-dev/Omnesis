@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { digest, type Capture, type Proof, type Selection } from "./captured-recall-input.mjs";
 import { created, type Replay } from "./captured-recall-search.mjs";
+import type { RankerProfile } from "./production.mjs";
 
 const schema = "captured-opening-v1";
 const vector = z.array(z.string());
@@ -64,11 +65,13 @@ function compare(before: Observation, after: Observation) {
 
 // A previous offline run is the paired control. Reject changes to the
 // captured calls, clocks, delivered selections, labels or case ordering.
-function paired(raw: unknown, data: Capture) {
+function paired(raw: unknown, data: Capture, profile: RankerProfile) {
   const { hash, ...report } = z.record(z.string(), z.unknown()).parse(raw);
   const parsed = z
     .object({
       schema: z.literal(schema),
+      // The original v1 report always rebuilt after ingestion.
+      profile: z.enum(["rebuilt", "startup"]).default("rebuilt"),
       split: z.literal(data.split),
       input: z.literal(data.input),
       rows: z.array(
@@ -86,6 +89,7 @@ function paired(raw: unknown, data: Capture) {
     .safeParse(report);
   if (
     !parsed.success ||
+    parsed.data.profile !== profile ||
     hash !== digest(report) ||
     digest(parsed.data.rows.map((r) => r.id)) !== digest(data.openings.map((o) => o.call.id))
   )
@@ -93,10 +97,15 @@ function paired(raw: unknown, data: Capture) {
   return parsed.data.rows;
 }
 
-export function report(data: Capture, outputs: Map<string, Replay>, base?: unknown) {
+export function report(
+  data: Capture,
+  outputs: Map<string, Replay>,
+  base?: unknown,
+  profile: RankerProfile = "startup",
+) {
   if (outputs.size !== data.openings.length) throw Error("Incomplete replay");
   const dates = new Map(data.rows.map((r) => [r.id, created(r)]));
-  const prior = base === undefined ? undefined : paired(base, data);
+  const prior = base === undefined ? undefined : paired(base, data, profile);
   const rows = data.openings.map((o, i) => {
     const { id, args } = o.call;
     const replay = outputs.get(id);
@@ -257,6 +266,7 @@ export function report(data: Capture, outputs: Map<string, Replay>, base?: unkno
     );
   const value = {
     schema,
+    profile,
     split: data.split,
     input: data.input,
     baseline: prior ? "offline" : "delivered",

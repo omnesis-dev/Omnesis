@@ -21,6 +21,11 @@ import {
 export const K1 = 1.2;
 export const B = 0.75;
 
+/** The same length penalty for a compiled posting and a newly indexed one. */
+export function bm25LengthNorm(length: number, average: number): number {
+  return K1 * (1 - B + (B * length) / average);
+}
+
 /**
  * The index's arrays. Every field is a typed array, a number or a string, so it
  * can be shared across threads.
@@ -34,7 +39,7 @@ export interface LexicalIndexData {
   docCount: number;
   /** Last `chunks_fts_changes.seq` the arrays reflect. */
   changeSeq: number;
-  /** Mean tokens per chunk, title and content together. */
+  /** Mean tokens per chunk across title and content. One when the build had no terms. */
   avgLength: number;
   /** dense doc index → chunk rowid, ascending. */
   rowids: Uint32Array;
@@ -131,9 +136,10 @@ export function buildLexicalIndexData(
       lengths[i] = sumVarints(sz);
       totalLength += lengths[i++];
     }
-    const avgLength = docCount > 0 ? totalLength / docCount : 1;
+    // A tokenless index has no scores yet. Keep its empty norms finite.
+    const avgLength = totalLength > 0 ? totalLength / docCount : 1;
     const lengthNorm = alloc(Float64Array, docCount, shared);
-    for (let d = 0; d < docCount; d++) lengthNorm[d] = K1 * (1 - B + (B * lengths[d]) / avgLength);
+    for (let d = 0; d < docCount; d++) lengthNorm[d] = bm25LengthNorm(lengths[d], avgLength);
     const denseOf = denseLookup(rowids);
 
     // Recreated each build: the table it reads may have been renamed or replaced since.

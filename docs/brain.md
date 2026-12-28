@@ -428,10 +428,11 @@ evidence rules. Directions for unrelated jobs such as producing scheduled
 briefs stay out of this prompt.
 
 A maintenance run on the Chat Completions backend starts with only
-`knowledge_next_frontier` available. For a fresh batch of completely read
-sources, searches, document reads and directory lookups can keep a smaller
-tool list. Wiki edits and retirements need an editing read, and joint
-completion needs an organization offer. `knowledge_save` remains available
+`knowledge_next_frontier` available. For a fresh batch the list grows as the
+agent reads the offered work, including mixed batches of pages and sources.
+Opening a wiki page reveals the edit and retirement tools. A root read can
+reveal editing. Both operations still require a completed editing read
+before a write. Joint completion appears with its organization offer. `knowledge_save` remains available
 for publication and canonical owners.
 
 When parallel maintenance requires reconciliation reads, the corresponding
@@ -442,9 +443,10 @@ and time-index writes follow `observation_list`, `annotation_search` and
 scope and revision before writing. A tool offer applies to the whole response,
 so a sibling call cannot use a tool unlocked by another call in that response.
 
-The first `knowledge_fetch`, write other than a single source completion,
-mixed batch, conflict or unrecognized result restores the full authorized
-list for the rest of the turn. Other backends keep their existing tools.
+Ordinary lookups and successful writes retain the current selection.
+Missing prerequisites in the configured grants, resumed work, a conflict
+or an unrecognized result restore the full authorized list for the rest of
+the turn. Other backends keep their existing tools.
 
 In Claude Code, the gateway holds each structured read until the CLI
 returns the exact result for the same call and another model request

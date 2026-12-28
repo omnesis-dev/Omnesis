@@ -25,6 +25,8 @@ const temporal = [
   "temporal_annotation_delete",
 ];
 const writes = ["open_loop_create", ...loopChanges, ...annotations, ...observations, ...temporal];
+const editing = ["knowledge_edit", "knowledge_retire"];
+const joint = "knowledge_organization_complete";
 const sourceTools = [
   frontier,
   "knowledge_discovery_complete",
@@ -35,6 +37,7 @@ const sourceTools = [
   "knowledge_list",
   "knowledge_links",
   "knowledge_candidates",
+  "knowledge_reference",
   "search_many",
   "open_loop_search",
   "open_loop_fetch",
@@ -47,11 +50,15 @@ const sourceTools = [
   "trace_connections",
   ...writes,
 ];
-const granted = [
-  ...sourceTools,
-  "knowledge_edit",
-  "knowledge_retire",
-  "knowledge_organization_complete",
+const granted = [...sourceTools, ...editing, joint];
+const mutations = [
+  frontier,
+  "knowledge_discovery_complete",
+  "knowledge_save",
+  "knowledge_propose_page",
+  ...writes,
+  ...editing,
+  joint,
 ];
 const payload = { focus: "knowledge-maintenance", batchId: "batch" };
 const item = {
@@ -69,7 +76,8 @@ const result = (name: string, data: unknown, resultType = name) => ({
 function selection({
   parallel = false,
   names = granted,
-}: { parallel?: boolean; names?: string[] } = {}) {
+  omitted = [],
+}: { parallel?: boolean; names?: string[]; omitted?: string[] } = {}) {
   const run: ClaimedCognitionRun = {
     id: "maintenance",
     kind: "synthesis",
@@ -80,7 +88,7 @@ function selection({
   const tools = names.map((name) => ({
     name,
     description: name,
-    mutates: writes.includes(name),
+    ...(omitted.includes(name) ? {} : { mutates: mutations.includes(name) }),
     schema: z.object({}),
     invoke: () => Promise.reject(new Error("unexpected invocation")),
   }));
@@ -149,7 +157,9 @@ test("only parallel reconciliation waits for each canonical read, and never adds
   afterRead("temporal_query", "temporal.results", { items: [], truncated: true }, temporal);
   expect(initial?.has("open_loop_update")).toBe(false);
   expect(select([result("knowledge_discovery_complete", {})])).toEqual(new Set(offered));
-  expect(select([result("open_loop_create", {})])).toBeUndefined();
+  expect(select([result("open_loop_create", { id: "l" }, "open_loop.created")])).toEqual(
+    new Set(offered),
+  );
 });
 
 test("carries offers forward across source chunks until a different kind of work arrives", () => {
@@ -165,11 +175,79 @@ test("carries offers forward across source chunks until a different kind of work
   expect(select([result(frontier, { ...packet, organization: {} })])).toBeUndefined();
 });
 
+test("keeps a monotone offer across mixed work, sibling lookups, writes and final confirmation", () => {
+  const select = selection({ parallel: true });
+  expect(select([])).toEqual(new Set([frontier]));
+  const node = { id: "glaze", kind: "wiki", revision: 5 };
+  const partial = {
+    ...item,
+    source: { id: "a", contentTruncated: true },
+    sourceRead: { status: "partial", nextOffset: 100 },
+  };
+  const items = [partial, { id: node.id, inputFingerprint: "p5", node }];
+  const first = select([result(frontier, { ...packet, items })]);
+  const initial = sourceTools.filter((name) => !writes.includes(name));
+  expect(first).toEqual(new Set(initial));
+  const expanded = new Set([...initial, ...loopChanges, "open_loop_create"]);
+  expect(select([search, loopSearch])).toEqual(expanded);
+  expect(select([result("open_loop_create", { id: "new" }, "open_loop.created")])).toEqual(
+    expanded,
+  );
+  expect(select([result("knowledge_discovery_complete", undefined)])).toEqual(expanded);
+  const candidates = { ...packet, items: [], candidateDecisions: [{ id: "pending", revision: 2 }] };
+  expect(select([result(frontier, candidates)])).toEqual(expanded);
+  const fetched = new Set([...expanded, ...editing]);
+  expect(
+    select([result("knowledge_fetch", node), result("knowledge_reference", { ref: "source:a" })]),
+  ).toEqual(fetched);
+  expect(select([result("knowledge_edit", { id: "glaze", revision: 6 })])).toEqual(fetched);
+  expect(select([result(frontier, { ...packet, done: true, items: [] })])).toEqual(fetched);
+  expect(first).toEqual(new Set(initial));
+});
+
+test("never relies on a missing or misdeclared read, or hides an unmarked handle", () => {
+  expect(
+    selection({ parallel: true, names: granted.filter((n) => n !== "annotation_search") }),
+  ).toBeUndefined();
+  expect(selection({ names: [...granted, "knowledge_save"] })).toBeUndefined();
+  const omitted = ["open_loop_search", "annotation_search", "knowledge_edit", "annotate_durable"];
+  const select = selection({ parallel: true, omitted });
+  const offered = select([result(frontier, packet)]);
+  for (const name of omitted) expect(offered?.has(name)).toBe(true);
+  expect(offered?.has("open_loop_create")).toBe(false);
+  expect(select([loopSearch])?.has("open_loop_create")).toBe(true);
+});
+
+test("only a potentially complete editing read expands the page tools", () => {
+  const select = selection();
+  const offered = select([result(frontier, packet)]);
+  const view = {
+    id: "overview",
+    revision: 3,
+    editing: true,
+    jsonPart: "private",
+    nextCursor: "next",
+  };
+  expect(select([result("knowledge_fetch", view)])).toEqual(offered);
+  expect(
+    select([result("knowledge_fetch", { ...view, nextCursor: null, editing: false })]),
+  ).toEqual(offered);
+  expect(select([result("knowledge_fetch", { ...view, nextCursor: null })])).toEqual(
+    new Set([...sourceTools, ...editing]),
+  );
+});
+
 test("does not infer discovery from a lookup or continue on errors and unfamiliar shapes", () => {
   const failure = { kind: "error" as const, code: "invalid_args", message: "" };
   expect(selection()([loopSearch])).toBeUndefined();
   for (const previous of [
-    [search, loopSearch],
+    [loopSearch, result("open_loop_create", { id: "x" }, "open_loop.created")],
+    [search, { name: "open_loop_create", result: failure }],
+    [search, { name: "lookup_people", result: failure }],
+    [result("knowledge_save", {}, "record.not_saved")],
+    [result("knowledge_reference", { items: [{ ok: true }, { ok: false }], deferredRefs: [] })],
+    [result("knowledge_fetch", null)],
+    [result("knowledge_fetch", { id: "record", kind: "novel" })],
     [
       {
         name: "search_many",

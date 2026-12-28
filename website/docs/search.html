@@ -169,6 +169,11 @@
           surfaces near the top.
         </p>
         <p>
+          BM25 compares the length of a matching passage with the average across the index. During a
+          first import that starts with an empty keyword index, this average updates as passages
+          arrive or disappear. Results can change while the rest of the library syncs.
+        </p>
+        <p>
           Keyword matching handles more than spaced, Latin-alphabet text: it finds the words of
           Chinese, Japanese, Thai and other languages written without spaces, matches a Korean word
           with or without the particle attached to it, matches Russian and Arabic words across their

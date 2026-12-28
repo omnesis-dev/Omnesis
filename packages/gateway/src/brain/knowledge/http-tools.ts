@@ -8,10 +8,8 @@ import type { ToolHandle, TurnInput } from "@omnesis/agent";
 import type { ToolResult } from "@omnesis/core";
 
 const frontier = "knowledge_next_frontier";
-// Edits and retirements need an editing read in this run. Joint completion
-// requires an organization offer. Keep knowledge_save: it also publishes
-// new pages and handles canonical owners. Preserve every discovery path.
-const later = new Set(["knowledge_edit", "knowledge_retire", "knowledge_organization_complete"]);
+const editing = ["knowledge_edit", "knowledge_retire"];
+const joint = "knowledge_organization_complete";
 
 // Parallel canonical writes already require these reads in canonical-tool-fence.ts.
 // Expose the family after a lookup, even if another page or subject is needed.
@@ -66,14 +64,51 @@ const canonicalReads = new Map([
   ],
 ]);
 
-const candidateInventory = z.object({
-  items: z.array(z.unknown()),
-  nextCursor: z.string().nullable(),
+const id = z.string().min(1);
+// Only the engine's envelope can identify a joint offer. Source contents,
+// pending claims and review flags have no bearing on which reads are needed.
+const work = z.object({
+  batchId: id,
+  done: z.boolean(),
+  interrupted: z.literal(false).optional(),
+  continuation: z.literal(false).optional(),
+  heldUntil: z.undefined().optional(),
+  organization: z.object({ id, inputFingerprint: id, readyToComplete: z.boolean() }).optional(),
+  candidateDecisions: z.array(z.object({ id, revision: z.number() })).optional(),
+  items: z.array(
+    z
+      .object({
+        id,
+        inputFingerprint: id,
+        source: z.object({ id }).optional(),
+        sourceRead: z.object({ status: z.enum(["complete", "required", "partial"]) }).optional(),
+        node: z.object({ id }).nullish(),
+        fetchRequired: z.object({ id }).optional(),
+      })
+      .refine((item) =>
+        item.source
+          ? !!item.sourceRead && !item.node && item.id === `source:${item.source.id}`
+          : (item.node ?? item.fetchRequired)?.id === item.id,
+      ),
+  ),
 });
+const candidates = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
+const references = z.union([
+  z.object({ ref: id }),
+  z.object({ items: z.array(z.object({ ok: z.literal(true) })).min(1) }),
+]);
+const fetched = z.union([
+  z.object({
+    id,
+    kind: z.enum(["wiki", "root", "loop", "observation", "doc_annotation", "person_annotation"]),
+  }),
+  z.object({ id, editing: z.boolean(), nextCursor: id.nullable(), jsonPart: z.string() }),
+]);
 
-// Only known successful lookups which cannot deliver an editing read or an
-// organization offer. A batch can contain errors despite its successful wrapper.
-function discoveryLookup(name: string, result: ToolResult): boolean {
+// A failed lookup, including an error inside a batch, restores every
+// granted operation. Never parse a model argument or reconstruct a receipt.
+function succeeded(tool: ToolHandle, result: ToolResult): boolean {
+  const { name } = tool;
   if (name === "search_many")
     return (
       result.kind === "search.batch" &&
@@ -88,11 +123,22 @@ function discoveryLookup(name: string, result: ToolResult): boolean {
     );
   if (name === "lookup_people") return result.kind === "person.results";
   if (name === "trace_connections") return result.kind === "event_trail.built";
+  if (name === "plan") return result.kind === "plan.updated";
+  if (name === "run_sql") return result.kind === "sql.rows";
+  if (name === "lookup_document_by_url") return result.kind === "document.byUrl";
   if (result.kind !== "structured") return false;
-  if (name === "knowledge_list" || name === "knowledge_links")
-    return result.resultType === name && Array.isArray(result.data);
-  if (name === "knowledge_candidates")
-    return result.resultType === name && candidateInventory.safeParse(result.data).success;
+  if (name.startsWith("knowledge_")) {
+    if (result.resultType !== name) return false;
+    if (name === "knowledge_list" || name === "knowledge_links") return Array.isArray(result.data);
+    if (name === "knowledge_candidates") return candidates.safeParse(result.data).success;
+    if (name === "knowledge_reference") return references.safeParse(result.data).success;
+    return true;
+  }
+  if (name === "entity_context") return result.resultType === "entity_context.reaped";
+  if (tool.mutates)
+    return (
+      result.resultType !== "record.not_saved" && !!result.data && typeof result.data === "object"
+    );
   const read = canonicalReads.get(name);
   if (!read || result.resultType !== read.type || !result.data || typeof result.data !== "object")
     return false;
@@ -100,89 +146,78 @@ function discoveryLookup(name: string, result: ToolResult): boolean {
   return read.field === "id" ? typeof field === "string" && field.length > 0 : Array.isArray(field);
 }
 
-// Only inspect the envelope produced by the engine and the source-read
-// guard. Source text, the prompt and the model's arguments are never parsed.
-const completeSources = z.object({
-  batchId: z.string(),
-  done: z.literal(false),
-  organization: z.undefined().optional(),
-  candidateDecisions: z.array(z.never()).optional(),
-  continuation: z.literal(false).optional(),
-  interrupted: z.literal(false).optional(),
-  heldUntil: z.undefined().optional(),
-  items: z
-    .array(
-      z.object({
-        id: z.string(),
-        inputFingerprint: z.string().min(1),
-        source: z.object({ id: z.string().min(1), contentTruncated: z.literal(false).optional() }),
-        sourceRead: z.object({ status: z.literal("complete") }),
-        node: z.null().optional(),
-        fetchRequired: z.undefined().optional(),
-        inputVersionsOmitted: z.literal(false).optional(),
-      }),
-    )
-    .min(1),
-});
-
 /** Grow the offer within this turn. Returning undefined restores all grants permanently. */
 export function maintenanceHttpToolSelection(
   run: ClaimedCognitionRun,
   tools: readonly ToolHandle[],
   parallelReconciliation = false,
 ): TurnInput["httpToolSelection"] {
-  if (run.kind !== "synthesis") return;
+  if (run.kind !== "synthesis" || run.attempts !== 1) return;
   const payload = parseCognitionSynthesisRunPayload(run.payload);
+  const grants = new Map(tools.map((tool) => [tool.name, tool]));
   if (
     payload?.focus !== "knowledge-maintenance" ||
     !payload.batchId ||
-    !tools.some((tool) => tool.name === frontier)
+    payload.continuedFromRunId ||
+    payload.continuedByRunId ||
+    grants.size !== tools.length ||
+    !grants.has(frontier) ||
+    !grants.has("knowledge_discovery_complete") ||
+    !grants.has("knowledge_fetch") ||
+    grants.get("knowledge_fetch")?.mutates
   )
     return;
-  const discovery = new Map(
-    tools.filter((tool) => !later.has(tool.name)).map((tool) => [tool.name, tool]),
-  );
-  const waiting = new Set<string>();
+  // Only delay declared mutations. Keep knowledge_save, which can also
+  // publish a new page or settle the synthesis of a canonical owner.
+  const mutation = (name: string) => grants.get(name)?.mutates === true;
+  const waiting = new Set([...editing, joint].filter(mutation));
   if (parallelReconciliation) {
     for (const [read, { writes }] of canonicalReads) {
-      const lookup = discovery.get(read);
-      if (!lookup || lookup.mutates) continue;
-      for (const name of writes) if (discovery.get(name)?.mutates) waiting.add(name);
+      if (!writes.some(mutation)) continue;
+      const handle = grants.get(read);
+      if (!handle || handle.mutates) return;
+      for (const name of writes) if (mutation(name)) waiting.add(name);
     }
   }
-  let sourceOnly = false;
+  let offered = new Set([frontier]);
   return (previous) => {
-    if (!previous.length) return new Set([frontier]);
-    if (
-      previous.length !== 1 ||
-      !discovery.has("knowledge_fetch") ||
-      !discovery.has("knowledge_discovery_complete") ||
-      run.attempts !== 1 ||
-      payload.continuedFromRunId ||
-      payload.organizationCohortId ||
-      payload.schedulingClass
-    )
-      return;
-    const { name, result } = previous[0]!;
-    const tool = discovery.get(name);
-    if (!tool || waiting.has(name)) return;
-    if (name === frontier) {
-      if (result.kind !== "structured" || result.resultType !== name) return;
-      const packet = completeSources.safeParse(result.data);
-      if (
-        !packet.success ||
-        packet.data.batchId !== payload.batchId ||
-        !packet.data.items.every((item) => item.id === `source:${item.source.id}`)
-      )
-        return;
-      sourceOnly = true;
-    } else if (!sourceOnly) return;
-    else if (name === "knowledge_discovery_complete") {
-      if (result.kind !== "structured" || result.resultType !== name) return;
-    } else {
-      if (tool.mutates || !discoveryLookup(name, result)) return;
+    if (!previous.length) return offered;
+    // Validate every sibling against the menu it actually saw. Never let a
+    // concurrent search make an unoffered sibling write look legitimate.
+    let sawFrontier = false;
+    for (const { name, result } of previous) {
+      const tool = grants.get(name);
+      if (!tool || !offered.has(name) || !succeeded(tool, result)) return;
+      if (name === frontier) {
+        if (sawFrontier || result.kind !== "structured") return;
+        sawFrontier = true;
+        const packet = work.safeParse(result.data);
+        if (!packet.success || packet.data.batchId !== payload.batchId) return;
+        const { done, items, organization, candidateDecisions } = packet.data;
+        if (done) {
+          if (items.length || organization || candidateDecisions?.length) return;
+        } else {
+          if (!items.length && !organization?.readyToComplete && !candidateDecisions?.length)
+            return;
+          if (payload.organizationCohortId && organization?.id !== payload.organizationCohortId)
+            return;
+        }
+        if (organization) waiting.delete(joint);
+      } else if (name === "knowledge_fetch") {
+        if (result.kind !== "structured") return;
+        const page = fetched.safeParse(result.data);
+        if (!page.success) return;
+        // Complete editing and ordinary reads have identical envelopes.
+        // A last cursor page can be an editing read of either kind.
+        if ("kind" in page.data) {
+          if (page.data.kind === "root") waiting.delete("knowledge_edit");
+          if (page.data.kind !== "wiki") continue;
+        } else if (!page.data.editing || page.data.nextCursor) continue;
+        for (const write of editing) waiting.delete(write);
+      }
       for (const write of canonicalReads.get(name)?.writes ?? []) waiting.delete(write);
     }
-    return new Set([...discovery.keys()].filter((key) => !waiting.has(key)));
+    offered = new Set([...grants.keys()].filter((key) => !waiting.has(key)));
+    return offered;
   };
 }
