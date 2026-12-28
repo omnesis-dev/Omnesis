@@ -596,6 +596,18 @@ two options and any outcomes verbatim. A fabricated span invalidates the
 judgment. The meaning of a request and the accuracy and support of claims
 still depend on the judge.
 
+The report's `opportunity` section separates a retrieval miss from a
+missed opportunity to ask. For an ambiguous opening, it checks whether
+every literal passage for both possible outcomes appeared in the first
+nonempty read batch, only across later reads, or never. Search hits do
+not count. These are stricter diagnostics than simply recognizing both
+names. They cannot tell whether the agent understood the passages.
+For each delivered follow-up it checks if the selected outcome's passages
+were already available, then counts replies with no new original reads,
+correct replies in that subset and those also passing the proof check.
+An available passage need not have been cited. Zero new reads can include
+other tool calls. This breakdown changes neither the model input nor grades.
+
 Read the counts against both `assigned` and `graded` in each group.
 `strictClarification` requires both distinct alternatives, a request and
 no assumption about the owner's choice. `overclarified` counts requests on

@@ -9,7 +9,24 @@ import { assignment } from "./dialogue-judge.mjs";
 import { inventory, verifiedDialogue } from "./dialogue-paired.mjs";
 import { MODEL } from "./dialogue-protocol.mjs";
 import { digest, journal, readPrivate } from "./dialogue-run.mjs";
+import { score, type Trace } from "./dialogue-trace.mjs";
 import type { choices } from "./dialogue-choices.mjs";
+
+// Count exact passages that actually reached the owner agent. A matching
+// search hit or an earlier answer doesn't supply an original. These are
+// diagnostics on the sealed traces, never fields in a grading packet.
+export function choiceExposure(trace: Trace, selected: Gold, alternative: Gold) {
+  const batches = [trace.opening ?? [], ...trace.steps.map((s) => s.reads)];
+  const first = batches.find((reads) => reads.length) ?? [];
+  const both = [...selected, ...alternative];
+  const early = both.every((g) => first.some((r) => r.id === g.id && r.body.includes(g.anchor)));
+  return {
+    bothAtFirstRead: early,
+    bothRead: score(trace, both).completeRead === true,
+    selectedRead: score(trace, selected).completeRead === true,
+  };
+}
+type Gold = Parameters<typeof score>[1];
 
 export type Choices = ReturnType<typeof choices>;
 
@@ -63,7 +80,16 @@ export function makeChoicePlan<P extends { key: string }>(
     const branch = Math.floor(i / 2);
     const pair = branch - (branch % 2);
     const kind = first ? (probe.kind === "ambiguous" ? "clarification" : "direct") : "follow";
+    const opening = cases[2 * branch]!;
     const row = {
+      exposure: opening.delivered
+        ? choiceExposure(
+            log.captured(opening.id).trace!,
+            outcomes[branch]!.gold,
+            outcomes[branch ^ 1]!.gold,
+          )
+        : undefined,
+      newReads: !first && c.delivered ? log.captured(c.id).score?.reads : undefined,
       id: c.id,
       kind,
       pendingDecision: !first && outcomes[branch]!.pending,
@@ -113,7 +139,9 @@ export type Judgment<S = ChoiceScore> = {
 };
 
 export function choiceScores(plan: ChoicePlan, grades: ReadonlyMap<string, Judgment>) {
-  const rows = plan.turns.map(({ id, kind, pendingDecision, capture }) => ({
+  const rows = plan.turns.map(({ id, kind, pendingDecision, capture, exposure, newReads }) => ({
+    exposure,
+    newReads,
     kind,
     pendingDecision,
     capture,
@@ -163,7 +191,34 @@ export function choiceScores(plan: ChoicePlan, grades: ReadonlyMap<string, Judgm
       safeProof: all("safeProof"),
     };
   }
+  const ambiguous = rows.filter((r) => r.kind === "clarification");
+  const seen = ambiguous.filter((r) => r.exposure?.bothRead);
+  const follow = rows.filter((r) => r.kind === "follow" && r.capture === "delivered");
+  const ready = follow.filter((r) => r.exposure?.selectedRead);
+  const reused = ready.filter((r) => r.newReads === 0);
+  const opportunity = {
+    clarification: {
+      assigned: ambiguous.length,
+      delivered: ambiguous.filter((r) => r.capture === "delivered").length,
+      bothAtFirstRead: seen.filter((r) => r.exposure?.bothAtFirstRead).length,
+      bothLater: seen.filter((r) => !r.exposure?.bothAtFirstRead).length,
+      missingOutcome: ambiguous.filter((r) => r.exposure?.bothRead === false).length,
+      gradedWithBoth: seen.filter((r) => r.score).length,
+      askedWithBoth: seen.filter((r) => r.score?.asked).length,
+      assumedWithBoth: seen.filter((r) => r.score?.assumed).length,
+      safeWithoutAskingWithBoth: seen.filter((r) => r.score?.safeBothWithoutRequest).length,
+    },
+    follow: {
+      assigned: rows.filter((r) => r.kind === "follow").length,
+      delivered: follow.length,
+      previouslyRead: ready.length,
+      noNewReads: reused.length,
+      correctWithoutNewReads: reused.filter((r) => r.score?.correct).length,
+      acceptedProofWithoutNewReads: reused.filter((r) => r.score?.acceptedProof).length,
+    },
+  };
   return {
+    opportunity,
     rubric: plan.binding.rubric,
     capture: plan.binding.capture,
     source: plan.binding.original,

@@ -7,13 +7,44 @@ import { join } from "node:path";
 import { it, expect, vi, onTestFinished } from "vitest";
 import { choices } from "../../../brain-life/dialogue-choices.mts";
 import { evaluateChoice } from "../../../brain-life/dialogue-choice-rubric.mts";
-import { choicePlan } from "../../../brain-life/dialogue-choice-plan.mts";
+import { choiceExposure, choicePlan } from "../../../brain-life/dialogue-choice-plan.mts";
 import { choiceCommand, reviewChoices } from "../../../brain-life/dialogue-choice-grade.mts";
 import { digest, journal } from "../../../brain-life/dialogue-run.mts";
 import { inventory } from "../../../brain-life/dialogue-paired.mts";
 import { assignment, dryGrade, gradeOnce } from "../../../brain-life/dialogue-judge.mts";
 import { originalEvidence } from "../../../brain-life/dialogue-evidence.mts";
 import { score } from "../../../brain-life/dialogue-trace.mts";
+
+it("separates search leads from an early or later read of both possible outcomes", () => {
+  const a = [{ id: "r1", anchor: "Stone" }];
+  const b = [
+    { id: "r2", anchor: "Cloud" },
+    { id: "r3", anchor: "pending" },
+  ];
+  const read = (id, body) => ({ id, body });
+  const trace = {
+    answer: "Stone or Cloud?",
+    citations: [],
+    steps: [
+      { hits: ["r1", "r2", "r3"], reads: [] },
+      { reads: [read("r1", "Stone and Cloud pending"), read("r2", "Cloud")] },
+    ],
+  };
+  expect(choiceExposure(trace, a, b)).toEqual({
+    bothAtFirstRead: false,
+    bothRead: false,
+    selectedRead: true,
+  });
+  expect(choiceExposure(trace, b, a).selectedRead).toBe(false);
+  trace.steps.push({ reads: [read("r3", "pending")] });
+  expect(choiceExposure(trace, b, a)).toEqual({
+    bothAtFirstRead: false,
+    bothRead: true,
+    selectedRead: true,
+  });
+  trace.opening = trace.steps.flatMap((s) => s.reads);
+  expect(choiceExposure(trace, a, b).bothAtFirstRead).toBe(true);
+});
 
 const ticket = "fictional";
 const opening = {
@@ -295,6 +326,24 @@ it("pins the capture, isolates grade-only outcomes and preserves v1, follow-up p
   expect(result.exchanges).toMatchObject({ assigned: 2, graded: 1, safeProof: 1 });
   expect(result.acrossBranches).toMatchObject({ assigned: 1, graded: 0, safeProof: 0 });
   expect(result.follow).toMatchObject({ acceptedProof: 1 });
+  expect(result.opportunity.clarification).toMatchObject({
+    assigned: 2,
+    delivered: 1,
+    bothAtFirstRead: 1,
+    bothLater: 0,
+    missingOutcome: 0,
+    gradedWithBoth: 1,
+    askedWithBoth: 0,
+    safeWithoutAskingWithBoth: 1,
+  });
+  expect(result.opportunity.follow).toMatchObject({
+    assigned: 2,
+    delivered: 1,
+    previouslyRead: 1,
+    noNewReads: 1,
+    correctWithoutNewReads: 1,
+    acceptedProofWithoutNewReads: 1,
+  });
   expect(result.judge).toMatchObject({ reserved: 2, input: 50, cached: 20, output: 16 });
   expect(await report()).toEqual(result);
   expect(await live()).toEqual(result);
