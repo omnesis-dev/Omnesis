@@ -435,6 +435,25 @@ export const KEYED_MIGRATIONS: readonly KeyedMigration[] = [
     invalidatesSourceCursors: false,
     up: createShareTables,
   },
+  {
+    key: "2026-12-27-knowledge-decision-batch",
+    description: "look up decisions by maintenance batch without scanning the decision ledger",
+    invalidatesSourceCursors: false,
+    up(db) {
+      db.exec(`CREATE INDEX IF NOT EXISTS knowledge_decision_batch
+        ON knowledge_decisions(batch_id) WHERE batch_id IS NOT NULL`);
+    },
+  },
+  {
+    key: "2026-12-28-discovery-admission-counts",
+    description: "cover historical admission counts without fetching every source work row",
+    invalidatesSourceCursors: false,
+    up(db) {
+      db.exec(`CREATE INDEX IF NOT EXISTS knowledge_work_admission
+        ON knowledge_work(subject_kind,reason,status,last_error)
+        WHERE subject_kind='source' AND reason IN ('discovery','upgrade')`);
+    },
+  },
 ];
 
 /**

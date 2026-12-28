@@ -1,0 +1,7 @@
+{
+  "journeys": ["settings"],
+  "notNeeded": {
+    "portal": "These Settings pages do not offer the desktop choice of whether a computer joined to another library should also collect for it. Only the Mac window lost this page during a connection refresh.",
+    "phones": "These Settings pages do not offer the desktop choice of whether a computer joined to another library should also collect for it. Only the Mac window lost this page during a connection refresh."
+  }
+}

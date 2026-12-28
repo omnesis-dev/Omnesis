@@ -87,6 +87,18 @@ function ordinaryClick(event) {
     !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
+// Detail links and overview shortcuts share the mounted Debug workspace.
+// Leave links with their own click handling and browser shortcuts alone.
+export function followDebugLink(event) {
+  if (!ordinaryClick(event)) return;
+  const link = event.target.closest?.("a[href]");
+  if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+  const href = link.getAttribute("href");
+  if (!href?.startsWith("/portal/debug/") || href.includes("#")) return;
+  event.preventDefault();
+  navigate(href);
+}
+
 export function DebugNavigation({ experimental, tab, routeTab = tab, cognitionTab, lab = { brain: experimental, watches: experimental }, status }) {
   const { active, key, tabs } = debugNavigation(experimental, tab, cognitionTab, lab);
   const currentKey = routeTab === tab ? key : null;

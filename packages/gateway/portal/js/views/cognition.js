@@ -27,7 +27,6 @@ import { renderPart } from "../components/agent/parts.js";
 import { transcriptEventsToTurns } from "./agent-reducer.js";
 import {
   getKnowledgeNode,
-  getCognitionLoop,
   getCognitionLoopObservations,
   getCognitionLoopLedger,
   getCognitionLoopScheduled,
@@ -483,10 +482,6 @@ function useCognitionPulse() {
     queuedCount: counts.queuedRuns ?? 0,
     bufferedWakeCount: counts.bufferedWakes ?? 0,
     upcomingCount: counts.upcomingRuns ?? 0,
-    totalRunCount: counts.totalRuns ?? 0,
-    openLoopCount: counts.openLoops ?? 0,
-    snoozedLoopCount: counts.snoozedLoops ?? 0,
-    totalLoopCount: counts.totalLoops ?? 0,
     failed24hCount: counts.failedRuns24h ?? 0,
   };
 }
@@ -688,9 +683,9 @@ function KnowledgeOwnerLink({ id }) {
   return page.data && !page.error ? html`<p><a href=${`/portal/debug/brain/knowledge/${encodeURIComponent(id)}`}><${KnowledgeIcon} kind=${page.data.kind} /> ${t("debug.cognition.readSynthesisEvidence")}</a></p>` : null;
 }
 
-export function LoopDetail({ id, embedded = false, synthesisText = null }) {
+export function LoopDetail({ id, readLoop, embedded = false, synthesisText = null }) {
   const { data, error, loading } = useLoader(
-    () => getCognitionLoop(id, { includeChildren: false }),
+    readLoop,
     [id],
   );
   const observationPage = useCursorPage({

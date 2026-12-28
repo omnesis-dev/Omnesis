@@ -404,6 +404,10 @@ the vectors every client shares, `wire-fixtures/sign-in-return.json`.
 When that port is taken, or the person asks for another way, the app starts over
 with the challenge's `otherWay`; a sign-in that then ends on the gateway brings
 nothing back, and the record closes the sheet.
+In the sign-in and share journeys, the simulator can stall during a TLS
+handshake even after a successful request. The fixture retries timed-out
+reads up to three times. Certificate failures and HTTP errors fail at once.
+Mutations and app interactions are never replayed by the fixture.
 Screenshots land in `/tmp/omnesis-snapshots/live-*.png`.
 
 ## Apple Health against the simulator's HealthKit

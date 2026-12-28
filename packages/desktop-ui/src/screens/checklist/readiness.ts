@@ -340,7 +340,10 @@ export class ChecklistReadiness extends Model implements Readiness {
     if (usesLibraryOnly(state)) return READY;
     if (!sources || !devices) return CHECKING;
     const local = api.connection.collectorDeviceId;
-    if (local === undefined ? sources.length === 0 : this.#own(local).length === 0) return READY;
+    if (local !== undefined && this.#own(local).length === 0) {
+      this.#offlineSince = undefined;
+      return READY;
+    }
     const device = devices.find(({ id }) => id === local);
     // Its collector gets an identity soon after it starts, so a missing one gets the same moment.
     const refused =

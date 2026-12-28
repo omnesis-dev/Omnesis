@@ -87,7 +87,9 @@ test("the pinned analytics source build is cached and reused by packaging", () =
   expect(restore.with.path).toContain("!${{ runner.temp }}/desktop-analytics/sources");
   expect(save.with.path).toBe(restore.with.path);
   expect(save.with.key).toBe("${{ steps.analytics-cache.outputs.cache-primary-key }}");
-  expect(save.if).toBe("${{ steps.analytics-cache.outputs.cache-hit != 'true' }}");
+  expect(save.if).toBe(
+    "${{ github.ref == 'refs/heads/main' && steps.analytics-cache.outputs.cache-hit != 'true' }}",
+  );
   expect(build.run).toContain('--cache "$RUNNER_TEMP/desktop-analytics"');
   expect(assemble.run).toContain('--analytics-cache "$RUNNER_TEMP/desktop-analytics"');
   // Saved before the tests, so a failing test run still keeps the slow build.

@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import { DOCUMENTS_ID_TYPE_INDEX } from "../../data/migration-216-documents-id-type-index.js";
+import { DOCUMENTS_SOURCE_CREATED_REVISION_INDEX } from "../../data/migration-208-documents-source-created-revision-index.js";
 import {
   cognitionAuthoredDocumentTypes,
   cognitionAuthoredSqlExclusion,
 } from "../cognition-authored.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
-import { knowledgeSourceRevisionSql } from "./source-revision.js";
+import { joinedKnowledgeSourceRevisionSql } from "./source-revision.js";
 import type Database from "better-sqlite3";
 
 export interface DiscoveryPhaseCounts {
@@ -43,11 +45,12 @@ export function knowledgeDiscoveryByMonth(
 ): KnowledgeDiscoveryMonth[] {
   const exclusion = cognitionAuthoredSqlExclusion("d.source_id");
   const types = cognitionAuthoredDocumentTypes();
-  const columns = db.prepare<[], { name: string }>("PRAGMA table_info(documents)").all();
-  const typeFence =
-    columns.some((column) => column.name === "metadata") && types.length
-      ? `AND COALESCE(json_extract(d.metadata,'$.documentType'),'') NOT IN (${types.map(() => "?").join(",")})`
-      : "";
+  // Both content_hash and metadata follow the body on disk. Scan the two
+  // covering indexes separately, collecting only the rare authored IDs.
+  const typeFence = types.length
+    ? `AND d.id NOT IN (SELECT id FROM documents INDEXED BY ${DOCUMENTS_ID_TYPE_INDEX}
+        WHERE id IS NOT NULL AND json_extract(metadata,'$.documentType') IN (${types.map(() => "?").join(",")}))`
+    : "";
   const removalFence = db
     .prepare("SELECT 1 FROM sqlite_master WHERE name='removed_sources' AND type='table'")
     .get()
@@ -69,10 +72,10 @@ export function knowledgeDiscoveryByMonth(
     SELECT strftime('%Y-%m', d.source_created_at) AS month,
       COALESCE(i.status,${unreviewed}) AS interpretation, COALESCE(o.status,${unreviewed}) AS organization,
       COUNT(*) AS count
-    FROM documents d
+    FROM documents d INDEXED BY ${DOCUMENTS_SOURCE_CREATED_REVISION_INDEX}
     LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
-    LEFT JOIN knowledge_discovery_coverage i ON i.subject_id=d.id AND i.input_revision=${knowledgeSourceRevisionSql()} AND i.phase='interpretation' AND i.policy_version=?
-    LEFT JOIN knowledge_discovery_coverage o ON o.subject_id=d.id AND o.input_revision=${knowledgeSourceRevisionSql()} AND o.phase='organization' AND o.policy_version=?
+    LEFT JOIN knowledge_discovery_coverage i ON i.subject_id=d.id AND i.input_revision=${joinedKnowledgeSourceRevisionSql()} AND i.phase='interpretation' AND i.policy_version=?
+    LEFT JOIN knowledge_discovery_coverage o ON o.subject_id=d.id AND o.input_revision=${joinedKnowledgeSourceRevisionSql()} AND o.phase='organization' AND o.policy_version=?
     WHERE COALESCE(r.deleted,0)=0 AND ${exclusion.sql || "1"} ${typeFence} ${removalFence}
     GROUP BY month, interpretation, organization ORDER BY month IS NULL, month
   `,
@@ -85,7 +88,7 @@ export function knowledgeDiscoveryByMonth(
       KNOWLEDGE_DISCOVERY_POLICY,
       KNOWLEDGE_DISCOVERY_POLICY,
       ...exclusion.params,
-      ...(typeFence ? types : []),
+      ...types,
     );
   const months = new Map<string | null, KnowledgeDiscoveryMonth>();
   const empty = (): DiscoveryPhaseCounts => ({

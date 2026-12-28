@@ -4,7 +4,6 @@ import { html } from "htm/preact";
 import { Loading } from "../components/loading.js";
 import { useEffect, useState } from "preact/hooks";
 import { lazy } from "../lib/lazy.js";
-import { getCognitionLoop } from "../api.js";
 import { t } from "../lib/i18n.js";
 const LoopDetail = lazy(() => import("./cognition.js").then((module) => module.LoopDetail));
 export const loopLibraryPath = (id) =>
@@ -54,13 +53,13 @@ export function sortLibraryLoops(nodes, order) {
     return new Date(b.updatedAt ?? 0).getTime() - new Date(a.updatedAt ?? 0).getTime();
   });
 }
-export function LoopContext({ id, refresh = 0, onReady, synthesisText = null, embedded = false }) {
+export function LoopContext({ id, readLoop, refresh = 0, onReady, synthesisText = null, embedded = false }) {
   const [state, setState] = useState({ loading: true });
   useEffect(() => {
     let alive = true;
     setState({ loading: true });
     onReady?.(null);
-    getCognitionLoop(id, { includeChildren: false })
+    readLoop()
       .then((data) => {
         if (alive) {
           setState({ data });
@@ -73,7 +72,7 @@ export function LoopContext({ id, refresh = 0, onReady, synthesisText = null, em
     return () => {
       alive = false;
     };
-  }, [id, refresh, onReady]);
+  }, [readLoop, onReady]);
   const className = embedded ? "kn-loop-context kn-loop-context--embedded" : "kn-loop-context";
   if (state.loading)
     return html`<section class=${className}><${Loading} variant="detail" label=${t("content.knowledge.loadingOutcome")} /></section>`;
@@ -105,15 +104,15 @@ export function LoopContext({ id, refresh = 0, onReady, synthesisText = null, em
         </dd>
       </div>
     </dl>
-    ${!embedded && html`<${LoopActivity} id=${id} refresh=${refresh} synthesisText=${synthesisText} />`}
+    ${!embedded && html`<${LoopActivity} readLoop=${readLoop} id=${id} refresh=${refresh} synthesisText=${synthesisText} />`}
   </section>`;
 }
 
-export function LoopActivity({ id, refresh = 0, synthesisText = null }) {
+export function LoopActivity({ id, readLoop, refresh = 0, synthesisText = null }) {
   return html`<section class="kn-loop-activity" aria-label=${t("content.knowledge.loopActivityAria")}>
     <h3>${t("content.knowledge.loopActivityHeading")}</h3>
     <div class="debug-operations">
-      <${LoopDetail} key=${`${id}:${refresh}`} id=${id} embedded synthesisText=${synthesisText} />
+      <${LoopDetail} readLoop=${readLoop} key=${`${id}:${refresh}`} id=${id} embedded synthesisText=${synthesisText} />
     </div>
   </section>`;
 }

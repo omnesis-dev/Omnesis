@@ -48,8 +48,8 @@ export { CalendarEntryRow } from "./calendar-agenda.js";
 export { evidenceSourceId, CalendarEntryDetail } from "./calendar-detail.js";
 
 const DAY_MS = 86_400_000;
-const PAGE_LIMIT = 100;
-const MAX_PAGES = 20;
+const PAGE_LIMIT = 1000;
+const MAX_PAGES = 2;
 const BANNER_PREVIEW = 4;
 const ORIGINS = "projection,annotation,mention";
 const UPCOMING_DAYS = 399;
@@ -70,7 +70,7 @@ function dateFromKey(key) {
 }
 export async function fetchCalendarPages(
   query,
-  { fetchPage = getCalendarWindow, maxPages = MAX_PAGES } = {},
+  { fetchPage = getCalendarWindow, maxPages = MAX_PAGES, signal } = {},
 ) {
   const byId = new Map();
   const seen = new Set();
@@ -83,11 +83,12 @@ export async function fetchCalendarPages(
       capped = true;
       break;
     }
+    signal?.throwIfAborted();
     const page = await fetchPage({
       ...query,
       limit: PAGE_LIMIT,
       ...(cursor ? { cursor } : {}),
-    });
+    }, signal);
     for (const item of page.items ?? []) byId.set(item.id, item);
     nowMs = page.nowMs ?? nowMs;
     coverage ??= page.coverage ?? null;
@@ -103,11 +104,11 @@ export async function fetchCalendarPages(
 
 export async function fetchCalendarEvidence(
   items,
-  { fetchDocuments = getDocumentSummariesBulk } = {},
+  { fetchDocuments = getDocumentSummariesBulk, signal } = {},
 ) {
   const ids = [...new Set(items.flatMap(evidenceDocumentIds))];
   if (ids.length === 0) return {};
-  return (await fetchDocuments(ids)).docs ?? {};
+  return (await fetchDocuments(ids, signal)).docs ?? {};
 }
 
 function queryFor(zoom, anchor, preferences) {
@@ -182,27 +183,37 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setError(null);
-    fetchCalendarPages(query)
-      .then(async (next) => {
+    fetchCalendarPages(query, { signal: controller.signal })
+      .then((next) => {
         if (cancelled) return;
         // Entries paint as soon as pagination completes. Evidence titles/icons
         // enrich them independently and never hold the Calendar behind corpus IO.
-        const currentResult = { ...next, queryKey };
-        setResult(currentResult);
-        try {
-          const documents = await fetchCalendarEvidence(next.items);
-          if (!cancelled) {
-            setResult((current) =>
-              current.queryKey === queryKey && current.items === next.items
-                ? { ...currentResult, documents: { ...current.documents, ...documents } }
-                : current,
-            );
+        // Keep requests scoped to this window. A document can appear under
+        // multiple dates or be opened via a direct link before expansion.
+        const requested = new Set();
+        const loadEvidence = async (entries) => {
+          if (cancelled) return;
+          const ids = [...new Set(entries.flatMap(evidenceDocumentIds))].filter((id) => !requested.has(id));
+          if (!ids.length) return;
+          for (const id of ids) requested.add(id);
+          try {
+            const { docs } = await getDocumentSummariesBulk(ids, controller.signal);
+            if (!cancelled) {
+              setResult((current) =>
+                current.items === next.items
+                  ? { ...current, documents: { ...current.documents, ...docs } }
+                  : current,
+              );
+            }
+          } catch {
+            // Keep entries usable and allow a later disclosure to retry.
+            for (const id of ids) requested.delete(id);
           }
-        } catch {
-          // A deleted evidence row or transient summary failure must not hide
-          // the temporal fact itself; ids remain usable fallback labels.
-        }
+        };
+        setResult({ ...next, queryKey, loadEvidence });
+        void loadEvidence(next.items.filter((entry) => entry.origin !== "mention" || query.origins === "mention"));
       })
       .catch((reason) => {
         if (!cancelled) {
@@ -211,6 +222,7 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [query, queryKey]);
 
@@ -290,6 +302,7 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
       (entry) => entry.id === selectedId,
     );
     if (selected) {
+      void result.loadEvidence?.([selected]);
       setDetail(selected);
       setDetailLoading(false);
       return () => {
@@ -437,6 +450,7 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
       bannerMentions.length > 0 &&
       html`<div class="calendar-banners">
         <${MentionSection}
+          loadEvidence=${result.loadEvidence}
           id="spanning"
           entries=${bannerMentions}
           documents=${result.documents}
@@ -456,6 +470,7 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
           onSelectDay=${setSelectedDay}
         />
         <${DaySection}
+          loadEvidence=${result.loadEvidence}
           day=${dateFromKey(selectedDay)}
           entries=${byDay.get(selectedDay) ?? []}
           documents=${result.documents}
@@ -470,6 +485,7 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
         ${days.map(
           (day) =>
             html`<${DaySection}
+              loadEvidence=${result.loadEvidence}
               key=${localDayKey(day)}
               day=${day}
               entries=${byDay.get(localDayKey(day)) ?? []}
@@ -502,6 +518,7 @@ export function CalendarTab({ selectedId = null, developer = false } = {}) {
             )}
             </div>
             <${MentionSection}
+              loadEvidence=${result.loadEvidence}
               id="upcoming"
               entries=${upcomingMentions}
               documents=${result.documents}

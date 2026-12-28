@@ -291,6 +291,19 @@ reason and tier; `GET /admin/brain/knowledge/pending-work?readiness=parked` with
 that reason and tier lists it. Bootstrap admission and inventory coverage count
 parked revisions separately.
 
+The overview requests `GET /admin/brain/pulse?view=activity` for the live
+queue, recent failures and run lists without recounting lifetime totals.
+`GET /admin/brain/bootstrap?view=state` reads just the knowledge admission
+state and reason. Discovery requests `view=summary` for controls and coverage
+and `view=inventory` for the per-import breakdown. The monthly timeline and
+inventory can finish independently. Omitting the view returns the full report.
+
+The portal requests `GET /admin/brain/knowledge/status?view=maintenance` for
+pending and batched work groups and the pending cascade count. Omit the view
+to inspect all ledger totals. `GET /admin/brain/knowledge/batches/:id` includes
+a `subjectRef` on frontier entries for the first fifty distinct inputs where
+readable. Missing or unreadable references and those beyond the limit are null.
+
 New evidence needs discovery even when no dependency points to it yet. The
 agent searches established context, adds evidence to existing synthesis, or
 proposes a scoped page candidate. A source does not require its own page.

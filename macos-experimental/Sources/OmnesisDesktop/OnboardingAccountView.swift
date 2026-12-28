@@ -101,7 +101,7 @@ struct DesktopSignInStep: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(!termsAccepted || terms == nil)
                 .accessibilityIdentifier("connect-account")
-                Text("A secure sign-in window opens over Omnesis. Omnesis moves on by itself when you’re done.")
+                Text("Omnesis guides you through sign-in and continues automatically when you’re done.")
                     .font(DesktopDesignTokens.Typography.secondary).foregroundStyle(DesktopTheme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if !closed {
@@ -146,11 +146,15 @@ struct DesktopAccountProgressView: View {
             VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.medium) {
                 Text(progress.detail).font(DesktopDesignTokens.Typography.body).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("account-step-detail")
-                if progress.waitsOnBrowser {
+                if progress.offersOtherDevice {
+                    Button("Continue on This Mac") { store.showAccountPage(progress) }
+                        .buttonStyle(DesktopButtonStyle(primary: true))
+                        .accessibilityIdentifier("account-step-local")
+                } else if progress.waitsOnBrowser {
                     HStack(spacing: DesktopDesignTokens.Space.medium) {
                         Text("Waiting for you in the sign-in window…").foregroundStyle(DesktopTheme.secondary)
                         Spacer()
-                        Button("Show the Sign-in Window") { store.reopenAccountPage() }
+                        Button("Show the Sign-in Window") { store.showAccountPage(progress) }
                             .buttonStyle(DesktopButtonStyle())
                             .accessibilityIdentifier("account-step-reopen")
                     }

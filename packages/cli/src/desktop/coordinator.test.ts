@@ -535,7 +535,7 @@ test("a refused retirement keeps the app's device and is retried with a growing 
   }
 });
 
-test("the app's device waits for this Mac's collector before it is reported or finished", async () => {
+test("the roster can identify the app before its collector pairs without declaring either device", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
     const f = fixture("home");
@@ -546,7 +546,10 @@ test("the app's device waits for this Mac's collector before it is reported or f
       settled: false,
     });
     const state = await f.run("status");
-    expect((state as { connection: { deviceId?: string } }).connection.deviceId).toBeUndefined();
+    expect(state).toMatchObject({
+      connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
+    });
+    expect(f.deps.declareManagedDevices).not.toHaveBeenCalled();
     expect(f.deps.appDevice).toHaveBeenLastCalledWith(f.profile, undefined, expect.anything());
     vi.advanceTimersByTime(11_000);
     f.deps.localCollectorDeviceId.mockResolvedValue("00000000-0000-4000-8000-000000000004");
@@ -557,6 +560,7 @@ test("the app's device waits for this Mac's collector before it is reported or f
     expect(await f.run("status")).toMatchObject({
       connection: { deviceId: "00000000-0000-4000-8000-000000000005" },
     });
+    expect(f.deps.declareManagedDevices).toHaveBeenCalledTimes(1);
     expect(f.deps.appDevice).toHaveBeenLastCalledWith(
       f.profile,
       "00000000-0000-4000-8000-000000000004",
