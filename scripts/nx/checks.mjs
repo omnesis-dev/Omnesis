@@ -124,7 +124,7 @@ function isKnown(file) {
     return parts.length > 2 && existsSync(join(root, "package.json"));
   }
   return (
-    /^(?:extension|ios|macos-experimental|android|scripts|e2e|evals|integrations|plugins|website|signin-page|docs|bench|privacy|assets|patches|surfaces|desktop\/parity|\.github|\.claude|\.claude-plugin|\.agents|\.changeset)\//.test(
+    /^(?:extension|ios|desktop\/src\/Omnesis\.Desktop\.MacOS|android|scripts|e2e|evals|integrations|plugins|website|signin-page|docs|bench|privacy|assets|patches|surfaces|desktop\/parity|\.github|\.claude|\.claude-plugin|\.agents|\.changeset)\//.test(
       file,
     ) ||
     /^(?:AGENTS|CLAUDE|README|CONTRIBUTING|ARCHITECTURE|SECURITY|SUPPORT|CODE_OF_CONDUCT|CHANGELOG|CLA|LICENSE|THIRD_PARTY_NOTICES|TRADEMARKS|TELEMETRY)\.md$/.test(
@@ -213,7 +213,7 @@ const nativeVersionPatterns = new Map([
     ],
   ],
   [
-    "macos-experimental/project.yml",
+    "desktop/src/Omnesis.Desktop.MacOS/project.yml",
     [
       /^(\s*MARKETING_VERSION:\s*["']?)([^"'\s]+)(["']?.*)$/gmu,
       /^(\s*CURRENT_PROJECT_VERSION:\s*["']?)(\d+)(["']?.*)$/gmu,

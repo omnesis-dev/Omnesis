@@ -397,7 +397,7 @@ describe("Nx change selection", () => {
   test("desktop source is known and selects only desktop native checks", async () => {
     process.chdir(originalCwd);
     const plan = await buildFixturePlan([
-      "macos-experimental/Sources/OmnesisDesktop/AskView.swift",
+      "desktop/src/Omnesis.Desktop.MacOS/Sources/OmnesisDesktop/AskView.swift",
     ]);
     expect(plan.fallback).toBeNull();
     expect(plan.bundles).toEqual(["macos-logic", "macos-test"]);
@@ -417,7 +417,7 @@ describe("Nx change selection", () => {
     expect(shared.bundles.some((name) => /^(?:ios|macos|android)-/.test(name))).toBe(false);
     const desktop = await buildFixturePlan([
       "knip.json",
-      "macos-experimental/Sources/OmnesisDesktop/AskView.swift",
+      "desktop/src/Omnesis.Desktop.MacOS/Sources/OmnesisDesktop/AskView.swift",
     ]);
     expect(desktop.bundles.filter((name) => /^(?:ios|macos|android)-/.test(name))).toEqual([
       "macos-logic",

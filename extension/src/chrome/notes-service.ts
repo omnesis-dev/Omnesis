@@ -47,7 +47,7 @@ export interface NotesDeps {
   config(): Promise<ExtensionConfig | null>;
   read(): Promise<unknown>;
   write(state: unknown): Promise<void>;
-  fetch: typeof fetch;
+  fetch(input: string, init?: RequestInit): Promise<Response>;
 }
 
 export function notePage(value: unknown): NotePage | null {

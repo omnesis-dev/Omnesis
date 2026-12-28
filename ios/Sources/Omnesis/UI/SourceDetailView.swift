@@ -33,13 +33,21 @@ struct SourceDetailView: View {
     @State private var admin: SourceAdminModel
     @State private var running: SourceDetailAction?
     @State private var outcomes: [SourceDetailAction: ActionOutcome]
+    /// How the source was called when the person removed it here. Its page then confirms the removal.
+    @State private var removedName: String?
 
     /// `admin` fills what the devices and the source's type declare without a request, and `outcomes` what actions
-    /// left behind; previews and snapshots pass them.
-    init(sourceId: String, admin: SourceAdminModel? = nil, outcomes: [SourceDetailAction: ActionOutcome] = [:]) {
+    /// left behind; previews and snapshots pass them, and `removedName` for a source removed from its page.
+    init(
+        sourceId: String,
+        admin: SourceAdminModel? = nil,
+        outcomes: [SourceDetailAction: ActionOutcome] = [:],
+        removedName: String? = nil
+    ) {
         self.sourceId = sourceId
         _admin = State(initialValue: admin ?? SourceAdminModel())
         _outcomes = State(initialValue: outcomes)
+        _removedName = State(initialValue: removedName)
     }
 
     var body: some View {
@@ -48,12 +56,14 @@ struct SourceDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showRemoveConfirm) {
                 SourceDepartureConfirmation(sourceName: sourceTitle, wholeSource: true) {
+                    // Taken now: the source leaves the store before the request returns.
+                    removedName = sourceTitle
                     Task {
                         await run(.remove) {
                             try await store.removeSource(sourceId: sourceId)
                             return nil
                         }
-                        if outcomes[.remove]?.failed != true { dismiss() }
+                        if outcomes[.remove]?.failed == true, source != nil { removedName = nil }
                     }
                 }
             }
@@ -107,6 +117,22 @@ struct SourceDetailView: View {
             }
             .groupedPage()
             .disabled(running == .remove)
+        } else if let removedName {
+            ContentUnavailableView {
+                Label {
+                    Text(SourceDetailCopy.removed(removedName))
+                } icon: {
+                    Image(systemName: "checkmark.circle").foregroundStyle(Theme.success)
+                }
+            } description: {
+                Text(SourceDetailCopy.removedBody)
+            } actions: {
+                Button(SourceDetailCopy.backToSources) { dismiss() }
+                    .tint(Theme.accent)
+                    .accessibilityIdentifier("source.removed.back")
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.bgPrimary.ignoresSafeArea())
         } else {
             ContentUnavailableView(SourceDetailCopy.gone, systemImage: "square.grid.2x2")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -280,7 +306,8 @@ extension SourceDetailView {
     }
 
     private var sourceTitle: String {
-        store.sourceLabel(forSourceId: sourceId) ?? store.sourceDisplayName(forType: sourceType)
+        if source == nil, let removedName { return removedName }
+        return store.sourceLabel(forSourceId: sourceId) ?? store.sourceDisplayName(forType: sourceType)
     }
 
     private var adminOptions: SourceAdminOptions? {

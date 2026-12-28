@@ -109,7 +109,7 @@ else:
         os.write(fd, b'desktop-native-v1\\n')
     finally:
         os.close(fd)
-for name in ('macos-experimental', 'ios', 'evidence', 'package-source', 'package-cache'):
+for name in ('desktop', 'desktop/src', 'desktop/src/Omnesis.Desktop.MacOS', 'ios', 'evidence', 'package-source', 'package-cache'):
     if (p / name).is_symlink():
         raise SystemExit('Desktop scratch subdirectories cannot be symbolic links')
     (p / name).mkdir(mode=0o700, exist_ok=True)
@@ -159,12 +159,12 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PAT
 cd "$1"
 if [ "$2" = logic ]; then
   if [ -n "\${6-}" ]; then
-    swift test --package-path macos-experimental --filter "$6"
+    swift test --package-path desktop/src/Omnesis.Desktop.MacOS --filter "$6"
   else
-    swift test --package-path macos-experimental
+    swift test --package-path desktop/src/Omnesis.Desktop.MacOS
   fi
 else
-  cd macos-experimental
+  cd desktop/src/Omnesis.Desktop.MacOS
   xcodegen generate
   action=test
   configuration=Debug
@@ -182,17 +182,17 @@ else
     signing_required=NO
     signing_identity=''
   fi
-  result="../evidence/Desktop-$(date +%s)-$$.xcresult"
+  result="../../../evidence/Desktop-$(date +%s)-$$.xcresult"
   started=$(date +%s)
   collect_screenshots() {
     status=$?
     trap - EXIT
     if [ "$action" = test ] && [ -x .node-fixture/node ] && [ -d build/Build/Products/Debug/OmnesisDesktopUITests-Runner.app ]; then
       .node-fixture/node Tests/Support/normalize-test-runner-signature.mjs --inspect-products "$PWD/build/Build/Products/Debug" \\
-        > ../evidence/test-runner-signature-after.json || true
-      cat ../evidence/test-runner-signature-after.json
+        > ../../../evidence/test-runner-signature-after.json || true
+      cat ../../../evidence/test-runner-signature-after.json
     fi
-    python3 - "$started" "../evidence/snapshots" <<'PYSCREEN' || true
+    python3 - "$started" "../../../evidence/snapshots" <<'PYSCREEN' || true
 import pathlib, shutil, sys
 source = pathlib.Path('/tmp/omnesis-macos-snapshots')
 target = pathlib.Path(sys.argv[2])
@@ -217,18 +217,18 @@ PYSCREEN
     # Package preparation builds, verifies and qualifies the engine in its actual runtime stage.
     if [ "$5" != yes ]; then
       .node-fixture/node .analytics-build-fixture/scripts/desktop/build-analytics.mjs \\
-        --cache "$PWD/../evidence/desktop-analytics" --sources "$PWD/.analytics-build-fixture/sources"
+        --cache "$PWD/../../../evidence/desktop-analytics" --sources "$PWD/.analytics-build-fixture/sources"
     fi
   elif [ "$action" = compile-tests ]; then
     desktop_xcodebuild -resultBundlePath "$result" build-for-testing
-    python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../evidence/readiness-diagnostics >/dev/null 2>&1 || true
+    python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../../../evidence/readiness-diagnostics >/dev/null 2>&1 || true
     (umask 077; set -C; printf '%s\\n' 'format=1' 'scope=debug-test-compilation' \\
       'requestedProducts=application,hosted-tests,external-ui-tests' \\
       'buildForTestingReturned=true' 'testsExecuted=false' > "$result.compilation.txt")
     printf '%s\\n' 'Debug test products compiled; application tests were not executed.'
   else
     desktop_xcodebuild build-for-testing
-    python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../evidence/readiness-diagnostics >/dev/null 2>&1 || true
+    python3 Tests/Support/capture-generated-test-schema.py --products build/Build/Products --evidence ../../../evidence/readiness-diagnostics >/dev/null 2>&1 || true
     .node-fixture/node Tests/Support/normalize-test-runner-signature.mjs --products "$PWD/build/Build/Products/Debug"
     if [ "$4" = yes ]; then
       if [ -n "\${6-}" ]; then
@@ -264,7 +264,7 @@ export async function prepareNativeNodeFixture(
   if (!match) throw new Error("Desktop native checks require a supported macOS build host");
   return prepare({
     architecture: match[1] === "arm64" ? "arm64" : "x64",
-    output: join(sourceRoot, "macos-experimental/.node-fixture"),
+    output: join(sourceRoot, "desktop/src/Omnesis.Desktop.MacOS/.node-fixture"),
     cache: join(homedir(), ".cache", "omnesis-desktop-node-test"),
   });
 }
@@ -289,10 +289,12 @@ export async function prepareNativeCodexFixture(
   if (!match) throw new Error("The native Codex test architecture could not be determined");
   const sdk = await prepare({
     architecture: match[1] === "arm64" ? "arm64" : "x64",
-    output: join(sourceRoot, "macos-experimental/.codex-keychain-fixture"),
+    output: join(sourceRoot, "desktop/src/Omnesis.Desktop.MacOS/.codex-keychain-fixture"),
     cache: join(homedir(), ".cache", "omnesis-codex-keychain-test"),
   });
-  await prepareBackend({ output: join(sourceRoot, "macos-experimental/.codex-backend-fixture") });
+  await prepareBackend({
+    output: join(sourceRoot, "desktop/src/Omnesis.Desktop.MacOS/.codex-backend-fixture"),
+  });
   return sdk;
 }
 
@@ -326,7 +328,7 @@ export function runNativeCheck(options, run = spawnSync, sourceRoot = root) {
     ".DS_Store",
   ];
   // The desktop package links the shared Swift client in ios/ in every lane.
-  for (const directory of ["macos-experimental", "ios"]) {
+  for (const directory of ["desktop/src/Omnesis.Desktop.MacOS", "ios"]) {
     process.stdout.write(`Synchronizing native build inputs: ${directory}\n`);
     exec("rsync", [
       "-a",
@@ -341,7 +343,7 @@ export function runNativeCheck(options, run = spawnSync, sourceRoot = root) {
   if (options.package) {
     process.stdout.write("Extracting verified public package build fixture\n");
     remote(
-      `set -eu\ncd "$1"\nexec macos-experimental/.node-fixture/node macos-experimental/.package-build-fixture/extract.mjs --fixture macos-experimental/.package-build-fixture --out package-source/source\n`,
+      `set -eu\ncd "$1"\nexec desktop/src/Omnesis.Desktop.MacOS/.node-fixture/node desktop/src/Omnesis.Desktop.MacOS/.package-build-fixture/extract.mjs --fixture desktop/src/Omnesis.Desktop.MacOS/.package-build-fixture --out package-source/source\n`,
       [options.worktree],
     );
   }
@@ -359,7 +361,7 @@ export function runNativeCheck(options, run = spawnSync, sourceRoot = root) {
     ]);
     if (options.package) {
       remote(
-        `set -eu\ncd "$1"\nexec macos-experimental/.node-fixture/node package-source/source/scripts/desktop/native-package.mjs --scratch "$PWD"\n`,
+        `set -eu\ncd "$1"\nexec desktop/src/Omnesis.Desktop.MacOS/.node-fixture/node package-source/source/scripts/desktop/native-package.mjs --scratch "$PWD"\n`,
         [options.worktree],
       );
     }
@@ -389,13 +391,13 @@ if (isEntryScript(import.meta.url)) {
     await prepareNativeCodexFixture(options);
     if (options.buildOnly && !options.compileTests)
       await prepareAnalyticsNativeFixture({
-        output: join(root, "macos-experimental/.analytics-build-fixture"),
+        output: join(root, "desktop/src/Omnesis.Desktop.MacOS/.analytics-build-fixture"),
         cache: join(homedir(), ".cache", "omnesis-desktop-analytics-sources"),
       });
     if (options.package)
       await preparePackageFixture({
         source: root,
-        output: join(root, "macos-experimental/.package-build-fixture"),
+        output: join(root, "desktop/src/Omnesis.Desktop.MacOS/.package-build-fixture"),
       });
     runNativeCheck(options);
   } catch (error) {

@@ -17,7 +17,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   normalizeDesktopTestRunner,
   reduceTestRunnerEntitlements,
-} from "../../macos-experimental/Tests/Support/normalize-test-runner-signature.mjs";
+} from "../../desktop/src/Omnesis.Desktop.MacOS/Tests/Support/normalize-test-runner-signature.mjs";
 
 const roots = [];
 afterEach(() => {

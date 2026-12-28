@@ -72,6 +72,66 @@ export interface WebCapturePolicy extends Omit<WebCaptureSettings, "screenshots"
   removedPages: string[];
   /** True when `removedPages` was cut at the response cap; the gateway still refuses the rest on ingest. */
   removedPagesTruncated: boolean;
+  /**
+   * The gateway's own addresses a browser elsewhere can use, besides the one it
+   * paired with. Present only in the answer to a browser that asked for them
+   * with {@link GATEWAY_ADDRESSES_QUERY}. Read it through {@link gatewayAddressesOf}.
+   */
+  gatewayAddresses?: WebCaptureGatewayAddress[];
+}
+
+/** Added to `GET /web-capture-policy` by a browser that can use the gateway's other addresses. */
+export const GATEWAY_ADDRESSES_QUERY = "addresses";
+
+/** One HTTPS origin the gateway answers on, and the way a request takes to it. */
+export interface WebCaptureGatewayAddress {
+  /** `relay` goes through the Omnesis relay; `direct` is every other way. */
+  via: "direct" | "relay";
+  /** A canonical HTTPS origin on a public DNS name. */
+  origin: string;
+}
+
+/** Upper bound on the addresses a browser takes from one policy. */
+const MAX_GATEWAY_ADDRESSES = 8;
+
+/**
+ * The usable addresses of a policy: exact HTTPS origins on DNS names, each once.
+ * Anything else in the field is left out on its own, so a malformed entry never
+ * costs a browser its capture settings.
+ */
+export function gatewayAddressesOf(
+  policy: Pick<WebCapturePolicy, "gatewayAddresses">,
+): WebCaptureGatewayAddress[] {
+  const listed: unknown = policy.gatewayAddresses;
+  if (!Array.isArray(listed)) return [];
+  const found = new Map<string, WebCaptureGatewayAddress>();
+  for (const entry of listed as unknown[]) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const { origin, via } = entry as { origin?: unknown; via?: unknown };
+    if (typeof origin !== "string" || (via !== "direct" && via !== "relay")) continue;
+    if (!isNamedHttpsOrigin(origin) || found.has(origin)) continue;
+    found.set(origin, { origin, via });
+    if (found.size === MAX_GATEWAY_ADDRESSES) break;
+  }
+  return [...found.values()];
+}
+
+/** A canonical HTTPS origin whose host is a DNS name with a dot, never an IP address or `localhost`. */
+function isNamedHttpsOrigin(origin: string): boolean {
+  try {
+    const url = new URL(origin);
+    const host = url.hostname;
+    return (
+      url.protocol === "https:" &&
+      url.origin === origin &&
+      /^[a-z0-9.-]+$/.test(host) &&
+      host.includes(".") &&
+      !/^[\d.]+$/.test(host) &&
+      !host.endsWith(".localhost")
+    );
+  } catch {
+    return false;
+  }
 }
 
 export const EMPTY_WEB_CAPTURE_SETTINGS: WebCaptureSettings = {
@@ -558,6 +618,7 @@ export type CaptureVerdict = { allowed: true } | { allowed: false; reason: Captu
 /**
  * Judge one page URL against the policy. The gateway's own host is refused so
  * a browser never indexes the Omnesis portal into the corpus, and so are the
+ * other hosts it answers on, each exactly, and the
  * built-in mail, messaging and password-manager sites. A path that names a
  * sign-in, payment or credential flow, or carries a token of its own, is
  * refused whatever list the policy holds. `externalId` is
@@ -567,7 +628,12 @@ export type CaptureVerdict = { allowed: true } | { allowed: false; reason: Captu
 export function judgeCaptureUrl(
   policy: WebCapturePolicy,
   url: string,
-  context: { gatewayHost: string; now: number; externalId?: string },
+  context: {
+    gatewayHost: string;
+    otherGatewayHosts?: readonly string[];
+    now: number;
+    externalId?: string;
+  },
 ): CaptureVerdict {
   let parsed: URL;
   try {
@@ -576,7 +642,9 @@ export function judgeCaptureUrl(
     return { allowed: false, reason: "invalid-url" };
   }
   const host = comparableHost(parsed.hostname);
-  if (hostIsOwned(host, [context.gatewayHost])) return { allowed: false, reason: "gateway-host" };
+  if (hostIsOwned(host, [context.gatewayHost]) || context.otherGatewayHosts?.includes(host)) {
+    return { allowed: false, reason: "gateway-host" };
+  }
   if (hostIsOwned(host, policy.excludedDomains)) {
     return { allowed: false, reason: "excluded-domain" };
   }

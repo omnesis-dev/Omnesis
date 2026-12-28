@@ -12,6 +12,8 @@ import dev.omnesis.android.designsystem.components.NoticeUi
 import dev.omnesis.android.designsystem.components.SourceIconModel
 import dev.omnesis.android.session.SessionManager
 import dev.omnesis.android.sources.SourceCatalog
+import dev.omnesis.android.sources.SourceChange
+import dev.omnesis.android.sources.SourceChanges
 import dev.omnesis.android.transport.dto.IndexStats
 import dev.omnesis.android.transport.dto.InternalSource
 import dev.omnesis.android.transport.dto.OmnesisJson
@@ -96,6 +98,7 @@ data class SourcesContent(
 class SourcesViewModel @Inject constructor(
     private val session: SessionManager,
     private val catalog: SourceCatalog,
+    private val changes: SourceChanges,
     private val pushHealthCoordinator: PushHealthCoordinator,
 ) : ViewModel() {
 
@@ -137,6 +140,9 @@ class SourcesViewModel @Inject constructor(
 
     private var snapshot: Snapshot? = null
 
+    /** Only the latest full load may answer, so a slow older one cannot bring back what a newer one dropped. */
+    private var generation = 0
+
     private val refetcher = SyncStatusRefetcher(
         scope = viewModelScope,
         fetch = { id -> session.requireSession().admin.syncStatus(id) },
@@ -146,6 +152,7 @@ class SourcesViewModel @Inject constructor(
     init {
         load()
         observeSocket()
+        observeChanges()
     }
 
     /** First load: shows a spinner, then content or a full-screen error. */
@@ -169,6 +176,7 @@ class SourcesViewModel @Inject constructor(
         // exactly when the phone's own backlog matters most.
         pushHealthCoordinator.refresh()
         val ticket = refetcher.beginFullLoad()
+        val request = ++generation
         viewModelScope.launch {
             runCatching {
                 val s = session.requireSession()
@@ -197,6 +205,7 @@ class SourcesViewModel @Inject constructor(
                 }
             }.fold(
                 onSuccess = { loaded ->
+                    if (request != generation) return@fold
                     // A re-fetch that started after this load read the gateway later.
                     val snap = loaded.copy(
                         syncById = refetcher.reconcileFullLoad(
@@ -209,6 +218,7 @@ class SourcesViewModel @Inject constructor(
                     _state.value = Loadable.Content(build(snap))
                 },
                 onFailure = { err ->
+                    if (request != generation) return@fold
                     val cached = (_state.value as? Loadable.Content)?.value
                     _state.value = if (!firstLoad && cached != null) {
                         Loadable.Content(cached.copy(refreshError = err))
@@ -218,6 +228,34 @@ class SourcesViewModel @Inject constructor(
                 },
             )
         }
+    }
+
+    /** Follow what other screens did, so the list is already right when the person comes back to it. */
+    private fun observeChanges() {
+        viewModelScope.launch {
+            changes.events.collect { change ->
+                if (change is SourceChange.Removed) moveToRemovals(change.sourceId)
+                refresh()
+            }
+        }
+    }
+
+    private fun moveToRemovals(sourceId: String) {
+        val snap = snapshot ?: return
+        val (sources, removals) = withRemoved(sourceId, snap.sources, snap.pendingRemovals)
+        val next = snap.copy(sources = sources, pendingRemovals = removals)
+        snapshot = next
+        _state.value = rebuiltContent(build(next), _state.value)
+    }
+
+    /**
+     * Read the list again once the gateway has finished deleting a removed source, which it announces to nobody. The
+     * screen calls this for as long as it shows a removal.
+     */
+    suspend fun followRemovals() {
+        val shown = snapshot?.pendingRemovals?.map { it.id }?.toSet() ?: return
+        val pending = runCatching { session.requireSession().admin.sourceInventory() }.getOrNull()?.pendingRemovals ?: return
+        if (pending.map { it.id }.toSet() != shown) refresh()
     }
 
     // --- Live WS updates (mirror the iOS AdminCoordinator) ---
@@ -348,6 +386,17 @@ class SourcesViewModel @Inject constructor(
             deviceNames = snap.deviceNames,
         )
     }
+}
+
+/** The list once [sourceId] is removed: its row gives way to one that says its data is being deleted. */
+internal fun withRemoved(
+    sourceId: String,
+    sources: List<SourceRecord>,
+    removals: List<PendingSourceRemoval>,
+): Pair<List<SourceRecord>, List<PendingSourceRemoval>> {
+    val record = sources.firstOrNull { it.id == sourceId } ?: return sources to removals
+    val removal = PendingSourceRemoval(id = record.id, type = record.type, accountId = record.accountId)
+    return sources - record to removals.filterNot { it.id == sourceId } + removal
 }
 
 /**
