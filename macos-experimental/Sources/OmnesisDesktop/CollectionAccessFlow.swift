@@ -19,6 +19,99 @@ struct DesktopAccessTarget: Identifiable, Equatable, Encodable {
     }
 }
 
+/// A click authorizes one return from Settings. macOS may quit the app before it comes
+/// back to the foreground. Only a configured local Full Disk Access visit can cross that
+/// launch boundary, and only the first replacement process can use it.
+@MainActor
+final class DesktopAccessSettingsVisit {
+    private static let key = "desktop.pendingFullDiskAccessVisit.v1"
+    private struct Receipt: Codable {
+        let opened: Date
+        let scope: String
+    }
+
+    private let defaults: UserDefaults?
+    private var current: UUID?
+    private var previous: Receipt?
+
+    init(defaults: UserDefaults?) {
+        self.defaults = defaults
+        if let data = defaults?.data(forKey: Self.key) {
+            defaults?.removeObject(forKey: Self.key)
+            previous = try? JSONDecoder().decode(Receipt.self, from: data)
+        }
+    }
+
+    /// Keep no account, file path, source name or credential in preferences. A joined
+    /// library may use a different local proxy after the app restarts.
+    private func scope(_ target: DesktopAccessTarget, store: DesktopStore) -> String? {
+        let state = store.state
+        guard store.nativeOwnerReady, store.applicationInstallationCurrent, store.installationIdentityReady,
+              state.canOpenLibrary, !state.usesLibraryOnly, state.stopped != true, state.pending == nil,
+              let installation = state.installationId, let mode = state.mode, let connection = state.connection,
+              store.api?.connection == connection, let app = connection.deviceId, !app.isEmpty,
+              !target.deviceId.isEmpty, target.deviceId == connection.collectorDeviceId, target.sourceId != nil,
+              mode == "home" || connection.capture != nil else { return nil }
+        let parts = [
+            installation, mode, app, target.id, connection.capture?.url.absoluteString ?? "", connection.capture?.fingerprint ?? "",
+        ]
+        guard let data = try? JSONEncoder().encode(parts) else { return nil }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    func opened(store: DesktopStore, fullDiskTarget: DesktopAccessTarget?, now: Date = Date()) -> UUID {
+        let visit = UUID()
+        current = visit
+        previous = nil
+        defaults?.removeObject(forKey: Self.key)
+        if let fullDiskTarget, let scope = scope(fullDiskTarget, store: store) {
+            if let data = try? JSONEncoder().encode(Receipt(opened: now, scope: scope)) { defaults?.set(data, forKey: Self.key) }
+        }
+        return visit
+    }
+
+    func returned(_ visit: UUID) -> Bool {
+        guard current == visit else { return false }
+        current = nil
+        defaults?.removeObject(forKey: Self.key)
+        return true
+    }
+
+    /// A fresh probe after launch is mandatory. A transient failure during collector
+    /// startup must not cause another restart. Consume before any asynchronous command.
+    func recover(
+        store: DesktopStore, api: DesktopAPI, flow: DesktopCollectionAccessFlow,
+        now: Date = Date(), execute: @MainActor () async throws -> BridgeValue
+    ) async {
+        guard let previous else { return }
+        guard (0..<600).contains(now.timeIntervalSince(previous.opened)) else {
+            self.previous = nil
+            return
+        }
+        guard !Task.isCancelled, store.api === api, let context = store.apiContext, context.isCurrent,
+              store.localSourceDescriptorsReady, store.permissionContext == store.collectionAccess.context,
+              let target = flow.target, store.collectionAccess.flows[target.id] === flow,
+              scope(target, store: store) == previous.scope, !flow.waitingForStartup,
+              // A transport error is not evidence from the local collector.
+              !flow.restarting, let observation = flow.observation else { return }
+        let local = store.localDescriptors.first { $0.id == target.descriptorId }?.permissionRequirements
+        guard local?.contains(where: { requirement in
+            requirement.actions.contains { $0.kind == .settings && $0.category == .fullDiskAccess }
+                && requirement.actions.contains { $0.kind == .restart }
+        }) == true else { return }
+        guard observation.status == .denied || observation.status == .unavailable else {
+            self.previous = nil
+            return
+        }
+        guard !store.busy else { return }
+        self.previous = nil
+        await flow.restartCollector(api: api) {
+            try context.check()
+            return try await execute()
+        }
+    }
+}
+
 extension DesktopAPI {
     func collectionAccess(_ target: DesktopAccessTarget) async throws -> DesktopPermissionObservation {
         var body: [String: Any] = ["deviceId": target.deviceId, "descriptorId": target.descriptorId]
@@ -323,7 +416,10 @@ final class DesktopCollectionAccessRegistry {
         }
     }
 
-    func observe(api: DesktopAPI?, refreshInterval: Duration = .seconds(30)) async {
+    func observe(
+        api: DesktopAPI?, refreshInterval: Duration = .seconds(30),
+        afterCheck: @MainActor (DesktopCollectionAccessFlow) async -> Void = { _ in }
+    ) async {
         guard let api else { return }
         let owned = flows
         let expectedContext = context
@@ -337,6 +433,8 @@ final class DesktopCollectionAccessRegistry {
             for flow in owned.values where !retrying || flow.waitingForStartup {
                 guard !Task.isCancelled, context == expectedContext else { return }
                 await flow.check(api: api)
+                guard !Task.isCancelled, context == expectedContext else { return }
+                await afterCheck(flow)
             }
             retrying = owned.values.contains(where: \.waitingForStartup)
             do { try await Task.sleep(for: retrying ? min(refreshInterval, .seconds(3)) : refreshInterval) } catch { return }

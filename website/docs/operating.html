@@ -317,6 +317,11 @@ collector    omnesis-collector.service                running        41283</pre>
           restart the collector.
         </p>
         <p>
+          If you opened <strong>Full Disk Access</strong> from a source in the Mac app, return to
+          Omnesis after granting access. If macOS quit the app, reopen it within ten minutes.
+          Omnesis checks that source and can restart its local collector once to pick up the change.
+        </p>
+        <p>
           Until access is granted, each affected source reports the same procedure as its error
           instead of syncing nothing: on the portal's Sources page as one card per collector naming
           the binary and the sources waiting on it, under <code>omnesis status</code> as an “Access
