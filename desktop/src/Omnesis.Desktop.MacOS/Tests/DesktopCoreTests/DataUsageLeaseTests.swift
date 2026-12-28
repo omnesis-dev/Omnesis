@@ -382,7 +382,11 @@ final class DataUsageLeaseTests: XCTestCase {
         )
         XCTAssertFalse(DesktopReadinessFailureDiagnostic.verifies(target, identity: changed, image: node.path))
         XCTAssertNil(DesktopReadinessFailureDiagnostic.refusal(bytes: 32, elapsed: .seconds(1), ownedFile: true))
-        XCTAssertEqual(DesktopReadinessFailureDiagnostic.refusal(bytes: 32, elapsed: .seconds(5), ownedFile: true), "deadline")
+        XCTAssertEqual(
+            DesktopReadinessFailureDiagnostic
+                .refusal(bytes: 32, elapsed: DesktopReadinessFailureDiagnostic.samplerDeadline, ownedFile: true),
+            "deadline"
+        )
         XCTAssertEqual(
             DesktopReadinessFailureDiagnostic
                 .refusal(bytes: Int64(DesktopReadinessFailureDiagnostic.maximumStackBytes + 1), elapsed: .seconds(1), ownedFile: true),
@@ -416,13 +420,20 @@ final class DataUsageLeaseTests: XCTestCase {
             XCTAssertEqual(lifecycle.advance(.running, elapsed: .milliseconds(999), refused: !verified), .wait)
             XCTAssertEqual(lifecycle.advance(.running, elapsed: .seconds(1), refused: !verified), .kill)
             XCTAssertEqual(lifecycle.advance(.joined, elapsed: .milliseconds(1010), refused: !verified), .joined)
-            XCTAssertEqual(lifecycle.advance(.running, elapsed: .seconds(7), refused: !verified), .finished)
+            XCTAssertEqual(
+                lifecycle.advance(.running, elapsed: DesktopReadinessFailureDiagnostic.samplerAbandonment, refused: !verified),
+                .finished
+            )
         }
+        let budget = DesktopReadinessFailureDiagnostic.samplerDeadline
         var deadline = DesktopReadinessFailureDiagnostic.SamplerLifecycle()
-        XCTAssertEqual(deadline.advance(.running, elapsed: .seconds(4), refused: false), .wait)
-        XCTAssertEqual(deadline.advance(.running, elapsed: .seconds(5), refused: false), .terminate)
-        XCTAssertEqual(deadline.advance(.running, elapsed: .seconds(6), refused: false), .kill)
-        XCTAssertEqual(deadline.advance(.running, elapsed: .seconds(7), refused: false), .unconfirmed)
+        XCTAssertEqual(deadline.advance(.running, elapsed: budget - .milliseconds(1), refused: false), .wait)
+        XCTAssertEqual(deadline.advance(.running, elapsed: budget, refused: false), .terminate)
+        XCTAssertEqual(deadline.advance(.running, elapsed: budget + .seconds(1), refused: false), .kill)
+        XCTAssertEqual(
+            deadline.advance(.running, elapsed: DesktopReadinessFailureDiagnostic.samplerAbandonment, refused: false),
+            .unconfirmed
+        )
         XCTAssertTrue(deadline.finished)
         XCTAssertTrue(DesktopReadinessFailureDiagnostic.permitsSoleWaiter(defaultHandler: true, autoReaps: false))
         XCTAssertFalse(DesktopReadinessFailureDiagnostic.permitsSoleWaiter(defaultHandler: false, autoReaps: false))
@@ -439,11 +450,12 @@ final class DataUsageLeaseTests: XCTestCase {
         XCTAssertEqual(receipt.firstBindingMs, -1)
         acquisition.observe(identity: identity, image: "/usr/bin/sample", ownedUnreaped: true, elapsed: .milliseconds(40))
         receipt.iteration(.milliseconds(2), bound: acquisition.binding != nil, elapsed: .milliseconds(40), reason: nil)
-        acquisition.observe(identity: identity, image: "/usr/bin/sample", ownedUnreaped: true, elapsed: .seconds(5))
-        receipt.iteration(.milliseconds(3), bound: acquisition.binding != nil, elapsed: .seconds(5), reason: acquisition.refusal)
-        receipt.iteration(.milliseconds(1), bound: false, elapsed: .seconds(6), reason: "cancelled")
+        let budget = DesktopReadinessFailureDiagnostic.samplerDeadline
+        acquisition.observe(identity: identity, image: "/usr/bin/sample", ownedUnreaped: true, elapsed: budget)
+        receipt.iteration(.milliseconds(3), bound: acquisition.binding != nil, elapsed: budget, reason: acquisition.refusal)
+        receipt.iteration(.milliseconds(1), bound: false, elapsed: budget + .seconds(1), reason: "cancelled")
         XCTAssertEqual(receipt.firstBindingMs, 40)
-        XCTAssertEqual(receipt.firstRefusalMs, 5000)
+        XCTAssertEqual(receipt.firstRefusalMs, DesktopReadinessFailureDiagnostic.SamplerReceipt.milliseconds(budget))
         XCTAssertEqual(receipt.refusal, "deadline")
         XCTAssertFalse(acquisition.hasVerifiedOutputBinding)
         XCTAssertTrue(receipt.summary.contains("bindingEverAcquired=true"))
@@ -523,7 +535,7 @@ final class DataUsageLeaseTests: XCTestCase {
         let identity = DesktopBackgroundProcessIdentity(pid: 42, parent: parent, startedSeconds: 1, startedMicroseconds: 2)
         var pending = DesktopReadinessFailureDiagnostic.SamplerIdentityAcquisition(parent: parent, firstIdentity: nil, firstImage: nil)
         XCTAssertNil(pending.binding) // Joining now cannot publish an unverified stack.
-        pending.observe(identity: nil, image: nil, ownedUnreaped: true, elapsed: .seconds(5))
+        pending.observe(identity: nil, image: nil, ownedUnreaped: true, elapsed: DesktopReadinessFailureDiagnostic.samplerDeadline)
         XCTAssertEqual(pending.phase, .refused)
         XCTAssertEqual(pending.refusal, "deadline")
         XCTAssertNil(pending.binding)
@@ -632,7 +644,7 @@ final class DataUsageLeaseTests: XCTestCase {
         XCTAssertTrue(joined.hasVerifiedOutputBinding)
         XCTAssertEqual(joined.binding, identity)
         XCTAssertTrue(joined.summary(elapsed: .seconds(4)).contains("awaitingExitObservations=3"))
-        for (status, elapsed) in [(Int32(0), Duration.seconds(5)), (1, .seconds(4)), (9, .seconds(4))] {
+        for (status, elapsed) in [(Int32(0), DesktopReadinessFailureDiagnostic.samplerDeadline), (1, .seconds(4)), (9, .seconds(4))] {
             var refused = awaiting()
             refused.observeJoined(status: status, elapsed: elapsed)
             XCTAssertEqual(refused.phase, .refused)
@@ -641,7 +653,7 @@ final class DataUsageLeaseTests: XCTestCase {
             XCTAssertFalse(refused.hasVerifiedOutputBinding) // Earlier refusal cannot be erased.
         }
         var expired = awaiting()
-        _ = expired.observeRunning(identity: nil, image: nil, elapsed: .seconds(5)) { .joined }
+        _ = expired.observeRunning(identity: nil, image: nil, elapsed: DesktopReadinessFailureDiagnostic.samplerDeadline) { .joined }
         XCTAssertEqual(expired.refusal, "deadline")
         XCTAssertFalse(expired.hasVerifiedOutputBinding)
         let changed = DesktopBackgroundProcessIdentity(pid: 42, parent: 8, startedSeconds: 2, startedMicroseconds: 2)
@@ -677,7 +689,10 @@ final class DataUsageLeaseTests: XCTestCase {
         XCTAssertEqual(lost.advance(.running, elapsed: .seconds(6), refused: true), .finished)
         var interrupted = DesktopReadinessFailureDiagnostic.SamplerLifecycle()
         XCTAssertEqual(interrupted.advance(.interrupted, elapsed: .seconds(5), refused: true), .wait)
-        XCTAssertEqual(interrupted.advance(.interrupted, elapsed: .seconds(7), refused: true), .unconfirmed)
+        XCTAssertEqual(
+            interrupted.advance(.interrupted, elapsed: DesktopReadinessFailureDiagnostic.samplerAbandonment, refused: true),
+            .unconfirmed
+        )
     }
 
     @MainActor
@@ -719,7 +734,9 @@ final class DataUsageLeaseTests: XCTestCase {
                 artifact = $0
                 self.armParentObservationAfterNodePublication()
             }
-            // Fixed metadata only; the raw stack is never part of a failing assertion.
+            // Fixed metadata only; the raw stack is never part of a failing assertion. The
+            // receipt's timings stay in the log on success too, to track the tool's budget (#2385).
+            print("Readiness sampler: \(result)")
             XCTAssertTrue(result.hasPrefix("result=collected,joined=true;"), result)
             XCTAssertTrue((try? DesktopBackgroundProcessIdentity.read(process.processIdentifier)) == owned)
             if let artifact {
