@@ -5,6 +5,15 @@ import { hash, ROUTINE_MINUTES, type Episode } from "./records.mjs";
 import type { Original } from "./snapshot.mjs";
 import type { BrainBench } from "../../../packages/collector/src/e2e/brain-bench/bench.js";
 
+// syncSources:false skips boot sync only. The synthetic universe still
+// schedules its own arrivals, which can pollute a slow writer mid-episode.
+export async function stopAmbientSync(
+  harness: Pick<BrainBench["harness"], "stopSyncLoopsAndDrain">,
+) {
+  const { inflight, timedOut } = await harness.stopSyncLoopsAndDrain();
+  if (inflight || timedOut) throw Error("Ambient collectors may have changed the episode");
+}
+
 export function openSettings(first: Episode) {
   return {
     initialClockMs: Date.parse(first.receivedAt ?? first.at),
@@ -74,5 +83,6 @@ export async function ingestEpisode(
       });
     }
   }
-  await bench.harness.refreshSearchSnapshot();
+  // Both arms refresh their search snapshot in readyIndex after the index
+  // has caught up, under the same deadline as inventory validation.
 }

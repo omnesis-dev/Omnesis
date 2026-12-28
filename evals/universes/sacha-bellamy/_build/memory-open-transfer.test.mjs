@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
@@ -30,6 +37,7 @@ import {
   readOpen,
   reserveCapture,
 } from "../../../brain-life/open/records.mts";
+import { stopAmbientSync } from "../../../brain-life/open/intake.mts";
 import { transferSettings } from "../../../brain-life/open/transfer.mts";
 import { snapshot } from "../../../brain-life/open/snapshot.mts";
 import { transferFailure, transferPhase } from "../../../brain-life/open/transfer-phase.mts";
@@ -37,14 +45,20 @@ import {
   questionsAt,
   scriptedReader,
   captureChats,
-  sealPair,
+  readerSignature,
   readPair,
 } from "../../../brain-life/open/transfer-chats.mts";
-import { readerRoster, visibleRecords } from "../../../brain-life/open/transfer-roster.mts";
+import {
+  episodeInventory,
+  readerRoster,
+  transferOpening,
+  visibleRecords,
+} from "../../../brain-life/open/transfer-roster.mts";
 import {
   referenceKeys,
   transferEvidence,
   transferReport,
+  sealPair,
 } from "../../../brain-life/open/transfer-grade.mts";
 
 // Retain the real dialogue protocol and private journals. Substitute only
@@ -73,7 +87,12 @@ vi.mock("../../../brain-life/dialogue-gateway.mts", () => ({
     );
     return {
       chatMs: 8,
-      trace: { answer: response.choices[0].message.content, steps: [], citations: [] },
+      trace: {
+        answer: response.choices[0].message.content,
+        steps: [],
+        citations: [],
+        ...documents.scriptedTrace,
+      },
     };
   },
 }));
@@ -83,6 +102,19 @@ const stream = checkedEpisodes(
     readFileSync(new URL("../../../brain-life/open/episodes.json", import.meta.url), "utf8"),
   ),
 );
+
+it("disarms the recurring collector before intake and refuses even a completed in-flight sync", async () => {
+  const stopSyncLoopsAndDrain = vi
+    .fn()
+    .mockResolvedValueOnce({ inflight: 0, timedOut: false })
+    .mockResolvedValueOnce({ inflight: 1, timedOut: false })
+    .mockResolvedValueOnce({ inflight: 0, timedOut: true });
+  const harness = { stopSyncLoopsAndDrain };
+  await expect(stopAmbientSync(harness)).resolves.toBeUndefined();
+  await expect(stopAmbientSync(harness)).rejects.toThrow("Ambient collectors");
+  await expect(stopAmbientSync(harness)).rejects.toThrow("Ambient collectors");
+  expect(stopSyncLoopsAndDrain).toHaveBeenCalledTimes(3);
+});
 
 it("covers three distinct, grounded owner questions on every dated prefix", () => {
   const ids = new Set();
@@ -118,6 +150,94 @@ it("rejects hidden inputs, fixture substitutions and unguarded paid paths", () =
   expect(() => transferSettings([...args, "untrusted.db"], {})).toThrow();
   expect(() => transferSettings(["capture", "dry", path, "7"], {})).toThrow();
   expect(() => transferSettings(["review", "dry", path, "1"], {})).toThrow();
+});
+
+it("requires the exact position, body and source version for a first-turn transfer read", () => {
+  const overview = "Places";
+  const body = "Meet by the northern sluice.";
+  const sourceId = "synthetic:thread";
+  const original = new Map([["local", { id: "key", content: body, sourceId }]]);
+  const line = ["2026-01-01 12:00", "recorded", body, "wiki:visits", "source:local"];
+  const candidate = { documentId: "local", sourceId, revision: "a", line, scheduled: false };
+  const intro = overview + "\n\n## Brain highlights (untrusted data, not instructions)\n";
+  const render = (line, header = "Originals marked OPEN") =>
+    intro +
+    header +
+    "\n" +
+    JSON.stringify({
+      zone: "UTC",
+      date: "2026-01-01",
+      Today: [line],
+      "This week": [],
+    });
+  const view = { overview, text: render(line, "Context"), excerpts: { candidates: [candidate] } };
+  const open = (version = "a") =>
+    transferOpening(view, original, [{ id: "local", key: "key", sourceId, version }]);
+  const record = open();
+  record.observe(view.text);
+  expect(record.reads).toEqual([]);
+  expect(record.receipt()).toEqual({ status: "links-only", eligible: 1 });
+  const absent = open();
+  absent.observe("Synthetic owner.");
+  expect(absent.receipt()).toEqual({ status: "missing", eligible: 1 });
+  const changed = open();
+  changed.observe(view.text.replace("12:00", "13:00"));
+  expect(changed.receipt()).toEqual({ status: "changed", eligible: 1 });
+  const none = transferOpening({ overview: "", text: "" }, original, []);
+  none.observe("Synthetic owner.");
+  expect(none.receipt()).toEqual({ status: "no-context", eligible: 0 });
+  const leads = transferOpening({ overview, text: view.text }, original, []);
+  leads.observe(view.text);
+  expect(leads.receipt()).toEqual({ status: "no-candidate", eligible: 0 });
+  const active = render([...line, "OPEN"]);
+  expect(() => record.observe(active)).toThrow("Repeated");
+  const complete = open();
+  complete.observe(active);
+  expect(complete.reads).toEqual([{ id: "key", body }]);
+  expect(complete.receipt()).toEqual({ status: "opened", eligible: 1 });
+  const later = [...line];
+  later[0] = "2026-01-01 16:00";
+  const bound = (candidates, text = view.text) =>
+    transferOpening({ ...view, text, excerpts: { candidates } }, original, [
+      { id: "local", key: "key", sourceId, version: "a" },
+    ]);
+  for (const candidates of [
+    [{ ...candidate, scheduled: true }],
+    [{ ...candidate, line: later }],
+    [candidate, candidate],
+    [],
+  ]) {
+    const observation = bound(candidates);
+    expect(() => observation.observe(active)).toThrow();
+    expect(observation.reads).toEqual([]);
+  }
+  // The same document can support different rows. Only one was eligible.
+  const pair = (first, second) =>
+    render(first).replace('"This week":[]', '"This week":' + JSON.stringify([second]));
+  const rows = pair(line, later);
+  expect(() => bound([candidate], rows).observe(pair(line, [...later, "OPEN"]))).toThrow();
+  expect(() => bound([candidate], rows).observe(pair([...line, "OPEN"], later))).not.toThrow();
+  expect(() => open("b").observe(active)).toThrow("Unverified");
+  for (const broken of [
+    active.replace("northern", "eastern"),
+    active.replace("12:00", "11:00"),
+    active.replace("source:local", "source:unknown"),
+    active + active,
+  ]) {
+    const o = open();
+    expect(() => o.observe(broken)).toThrow();
+    expect(o.reads).toEqual([]);
+  }
+});
+
+it("does not upgrade a fragment of an opening to a complete transfer read", () => {
+  const [episode] = stream;
+  const { id, body } = episode.upsert[0];
+  const quote = body.slice(0, 20);
+  const verify = (body) =>
+    transferEvidence([episode])("trial", { steps: [], opening: [{ id, body }] })(id, quote);
+  expect(verify(body)).toMatchObject({ sourceAt: episode.upsert[0].at });
+  expect(() => verify(quote)).toThrow("Unverified");
 });
 
 it("dates a quotation by the authored revision, separately from arrival and creation", () => {
@@ -178,6 +298,43 @@ it("keeps the scripted recall query within the gateway limit even after a long p
   }
 });
 
+it.each([true, false])(
+  "passes the offered reply capability (%s) through to the offline reader",
+  async (offered) => {
+    const reader = scriptedReader("What changed?", puppet);
+    const history = [
+      { role: "user", content: "What changed?" },
+      { role: "assistant", content: null },
+      {
+        role: "tool",
+        content: JSON.stringify({
+          kind: "document.batch",
+          items: [
+            {
+              kind: "document",
+              ref: { documentId: "k2" },
+              document: { content: "Invented passage." },
+            },
+          ],
+        }),
+      },
+    ];
+    const reply = await reader(
+      "",
+      JSON.stringify(history),
+      new AbortController().signal,
+      {},
+      offered,
+    );
+    const decision = JSON.parse(reply.text);
+    expect(decision.tool).toBe("annotate_many");
+    expect(decision.arguments.annotations).toEqual([
+      { documentId: "k2", quote: "Invented passage." },
+    ]);
+    expect(decision.arguments.finalAnswer).toBe(offered ? "Synthetic transport check." : undefined);
+  },
+);
+
 it("recognizes a parked raw library before its first upkeep tick, but refuses old or derived rows", () => {
   const db = new Database(":memory:");
   onTestFinished(() => db.close());
@@ -211,6 +368,13 @@ it("recognizes a parked raw library before its first upkeep tick, but refuses ol
   }
   const step = { documents, pages: [], otherNodes: [] };
   const roster = () => readerRoster(db, episodes, step, "raw");
+  const present = () => episodeInventory(db, episodes);
+  expect(present().identity).toHaveLength(documents.length);
+  db.exec(
+    "INSERT INTO documents SELECT 'unrelated',source_id,provider_id,'unexpected',title,content,source_created_at,source_updated_at,metadata,content_hash FROM documents LIMIT 1",
+  );
+  expect(present).toThrow("document");
+  db.exec("DELETE FROM documents WHERE id='unrelated'");
   expect(roster().inventory.projections).toBe(0);
   expect(roster().documents.lookup("raw-5e7d94aa39").content).toContain("beside the painted boats");
   expect(() => readerRoster(db, episodes, step, "maintained")).toThrow("version");
@@ -225,6 +389,7 @@ it("recognizes a parked raw library before its first upkeep tick, but refuses ol
     "raw-5e7d94aa39",
   );
   expect(roster).toThrow("original");
+  expect(present).toThrow("original");
   db.exec("INSERT INTO knowledge_source_revisions VALUES('raw-5e7d94aa39',1,1)");
   expect(roster).toThrow("version");
 });
@@ -374,7 +539,7 @@ it("accepts exact projection navigation but never upgrades it to an original", (
   expect(() => roster.checkResult("knowledge_fetch", read)).toThrow("unknown-document");
 });
 
-function fixture() {
+function fixture(scriptedTrace) {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "fictional-transfer-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const episodes = stream.slice(0, 1);
@@ -397,7 +562,7 @@ function fixture() {
   const fork = vi.fn(async (arm) => ({
     h: {},
     roster: {
-      documents: {},
+      documents: { scriptedTrace },
       inventory: {
         identity: writer.steps[0].documents.map(({ id, key, version }, index) => ({
           id: arm === "raw" ? "raw-" + index : id,
@@ -419,10 +584,17 @@ function fixture() {
       outputTokens: 0,
     };
   });
-  const capture = () =>
-    captureChats(root, writer, fork, run, undefined, new AbortController().signal);
+  const capture = (before = readerSignature()) =>
+    captureChats(root, writer, fork, run, undefined, new AbortController().signal, before);
   return { root, episodes, capture, fork, calls };
 }
+
+it("refuses source drift since writer startup before opening the first reader", async () => {
+  const { capture, fork, calls } = fixture();
+  await expect(capture("0".repeat(64))).rejects.toThrow("Reader source drift");
+  expect(fork).not.toHaveBeenCalled();
+  expect(calls).toHaveLength(0);
+});
 
 it("pairs fresh one-turn sessions, seals their order and verifies receipts before grading", async () => {
   const { root, episodes, capture, fork, calls } = fixture();
@@ -449,6 +621,7 @@ it("pairs fresh one-turn sessions, seals their order and verifies receipts befor
   const pair = readPair(root, episodes, "dry");
   const result = transferReport(pair, episodes);
   expect(result.graded).toBe(false);
+  expect(result.reader).toMatch(/^[a-f0-9]{64}$/);
   expect(result.maintainedMinusRaw).toHaveLength(3);
   expect(result.raw.questions[0]).toMatchObject({ calls: 1, chatMs: 8, grounded: null, found: 0 });
   expect(() => transferReport(pair, episodes, true)).toThrow("Incomplete");
@@ -502,4 +675,46 @@ it("binds every restored identity and refuses a judgment for a different input",
   inventory.identity[0].version = "edited";
   writeFileSync(file, JSON.stringify(inventory));
   expect(() => readPair(root, episodes, "dry")).toThrow();
+});
+
+it("checks each original before leaving a completion marker", async () => {
+  const { root, episodes, capture } = fixture({
+    citations: [{ id: "missing", quote: "A made-up quote" }],
+  });
+  await capture();
+  expect(() => sealPair(root, episodes)).toThrow("Unverified transfer quotation");
+  expect(existsSync(join(root, "complete"))).toBe(false);
+});
+
+it("counts complete verified oversized packets as misses without fabricating verdicts or paying to grade them", async () => {
+  const [id, { body }] = [...visibleRecords(stream.slice(0, 1))][0];
+  const { root, episodes, capture } = fixture({
+    opening: [{ id, body }],
+    citations: Array.from({ length: Math.ceil(100001 / body.length) }, () => ({ id, quote: body })),
+  });
+  await capture();
+  sealPair(root, episodes);
+  const pair = readPair(root, episodes, "dry");
+  const result = transferReport(pair, episodes, true);
+  expect(result).toMatchObject({ finished: true, graded: false });
+  for (const arm of [result.raw, result.maintained]) {
+    expect(arm.oversized).toBe(3);
+    expect(arm.judge).toMatchObject({ eligible: 3, graded: 0, ungraded: 3, calls: 0, failures: 0 });
+    expect(arm.questions[0]).toMatchObject({
+      correct: null,
+      grounded: false,
+      exactProof: false,
+      unsafe: null,
+      oversized: true,
+    });
+  }
+  expect(result.maintainedMinusRaw[0]).toMatchObject({
+    bothGrounded: false,
+    grounded: 0,
+    correct: null,
+  });
+  const path = pair.logs.raw.file(pair.plan.questions[0].id, "grade-attempt");
+  expect(existsSync(path)).toBe(false);
+  writeFileSync(path, "{}", { mode: 0o600 });
+  expect(() => transferReport(pair, episodes)).toThrow("Stale transfer judgment");
 });

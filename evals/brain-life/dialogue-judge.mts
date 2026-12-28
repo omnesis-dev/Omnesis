@@ -149,10 +149,13 @@ export function assignment(
           },
     ),
   });
-  // Only a fully verified qualification packet may settle without a judge.
+  // Only verified qualification and transfer packets can settle without a judge.
   // Never truncate it or turn a missing key or invalid quotation into a miss.
   const oversized = input.length > 100_000;
-  if (!reference.trim() || (oversized && !(evidence && log.split.endsWith("holdout"))))
+  if (
+    !reference.trim() ||
+    (oversized && !(evidence && (log.split.endsWith("holdout") || log.split === "open-transfer")))
+  )
     throw Error("Invalid judgment packet");
   const version = evidence ? current : "quotes-v1";
   const key = {

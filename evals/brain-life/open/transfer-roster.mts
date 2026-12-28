@@ -3,6 +3,7 @@
 
 import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
+import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/owner-orientation.js";
 import { buildKnowledgeDocumentInput } from "@omnesis/gateway/src/brain/knowledge/mirror.js";
 import { knowledgeOwnerReadPredicate } from "@omnesis/gateway/src/brain/knowledge/storage-fence.js";
 import {
@@ -23,7 +24,17 @@ import {
 } from "@omnesis/gateway/src/brain/open-loop-source/source-meta.js";
 import { renderOpenLoopBody } from "@omnesis/gateway/src/brain/open-loop-source/document-projection.js";
 import { getOpenLoop, listOpenLoopLedger } from "@omnesis/gateway/src/brain/storage/open-loops.js";
-import { dialogueRoster, type Projection } from "../dialogue-documents.mjs";
+import {
+  highlightMarker,
+  inspectHighlights,
+  openingAnnotations,
+} from "../awareness/arrival-opening.mjs";
+import {
+  dialogueRoster,
+  type DialogueDocuments,
+  type OpeningReceipt,
+  type Projection,
+} from "../dialogue-documents.mjs";
 import { hash, type Episode } from "./records.mjs";
 import { checkpointFailure } from "./transfer-phase.mjs";
 import type { Snapshot } from "./snapshot.mjs";
@@ -132,30 +143,92 @@ function checkWriterState(
   }
 }
 
-export function readerRoster(
-  db: Database.Database,
-  episodes: readonly Episode[],
-  step: Snapshot,
-  arm: Arm,
+// Verify only the system envelope on the first model request. The marks
+// in the overview, suggested page links, and ordinary highlight text are
+// never full reads. The per-turn fork already checked every version and
+// body against the independently reconstructed episode prefix.
+export function transferOpening(
+  view: {
+    overview: string;
+    text: string;
+    excerpts?: {
+      candidates: readonly {
+        documentId: string;
+        sourceId: string;
+        revision: string;
+        line: readonly string[];
+        scheduled: boolean;
+      }[];
+    };
+  },
+  originals: ReadonlyMap<string, { id: string; content: string; sourceId: string }>,
+  identity: readonly { id: string; key: string; sourceId: string; version: string }[],
 ) {
+  const reads: { id: string; body: string }[] = [];
+  let observed = false;
+  let status: OpeningReceipt["status"] | undefined;
+  const candidates = view.excerpts?.candidates ?? [];
+  const eligible = candidates.length;
+  return {
+    reads,
+    receipt(): OpeningReceipt {
+      if (!status) throw Error("Missing transfer opening observation");
+      return { status, eligible };
+    },
+    observe(system: string) {
+      if (observed) throw Error("Repeated transfer opening");
+      observed = true;
+      const records = openingAnnotations(system);
+      if (!records.length) {
+        const marked = system.includes(highlightMarker);
+        if (!view.text) status = marked ? "changed" : "no-context";
+        else if (system.includes(view.text) && marked === view.text.includes(highlightMarker))
+          status = eligible ? "links-only" : "no-candidate";
+        else
+          status =
+            marked || (!!view.overview && system.includes(view.overview)) ? "changed" : "missing";
+        return;
+      }
+      const library = [...originals].map(([id, row]) => ({
+        id,
+        key: row.id,
+        body: row.content,
+        qualified: {},
+      }));
+      const { opened } = inspectHighlights(system + "\n", view, library, candidates);
+      if (opened.length !== records.length) throw Error("Unexpected transfer opening");
+      const verified = opened.map((id) => {
+        const row = originals.get(id);
+        const match = view.excerpts?.candidates.find((c) => c.documentId === id);
+        if (
+          !match ||
+          !row ||
+          match.sourceId !== row.sourceId ||
+          !identity.some(
+            (i) =>
+              i.id === id &&
+              i.key === row.id &&
+              i.sourceId === row.sourceId &&
+              i.version === match.revision,
+          )
+        )
+          throw Error("Unverified transfer opening");
+        return { id: row.id, body: row.content };
+      });
+      reads.push(...verified);
+      status = "opened";
+    },
+  };
+}
+
+// The writer and both restored readers must see exactly the episode
+// prefix. Independent of the answer key and of the writer's own manifest.
+export function episodeInventory(db: Database.Database, episodes: readonly Episode[]) {
   const visible = visibleRecords(episodes);
   const byExternal = new Map([...visible.values()].map((row) => [hash(row.id), row]));
-  const maintained = new Map(step.documents.filter((d) => !d.removed).map((d) => [d.key, d]));
   const originals = new Map<string, { id: string; content: string; sourceId: string }>();
-  const views = new Map<string, Mirror>();
   const revisions = prepareKnowledgeEvidenceRevision(db);
   const identity = [];
-  if (
-    arm === "raw" &&
-    db
-      .prepare(
-        `SELECT 1 FROM knowledge_nodes WHERE kind!='root' OR trim(markdown)!='' OR trim(plain_text)!=''
-          UNION ALL SELECT 1 FROM open_loops UNION ALL SELECT 1 FROM knowledge_claims
-          UNION ALL SELECT 1 FROM cognition_runs WHERE attempts>0 LIMIT 1`,
-      )
-      .get()
-  )
-    throw checkpointFailure("synthesis");
   const rows = db
     .prepare<[], Row>(
       "SELECT id,source_id source,provider_id provider,external_id external,title,content,source_created_at created,source_updated_at updated,json_extract(metadata,'$.documentType') kind,content_hash checksum FROM documents ORDER BY id",
@@ -167,13 +240,7 @@ export function readerRoster(
     if (original) {
       const channel = original.channel ?? "mail";
       const version = revisions(id);
-      const expected = maintained.get(original.id);
-      if (
-        !expected ||
-        !version ||
-        (arm === "maintained" && (id !== expected.id || version !== expected.version))
-      )
-        throw checkpointFailure("version");
+      if (!version) throw checkpointFailure("version");
       if (
         sourceId !== "synthetic:" + channel ||
         provider !== sourceId ||
@@ -192,6 +259,46 @@ export function readerRoster(
       byExternal.delete(external);
       continue;
     }
+    if (
+      !(sourceId === KNOWLEDGE_SOURCE_ID && provider === KNOWLEDGE_PROVIDER_ID) &&
+      !(sourceId === OPEN_LOOP_SOURCE_ID && provider === OPEN_LOOP_PROVIDER_ID)
+    )
+      throw checkpointFailure("document");
+  }
+  if (byExternal.size) throw checkpointFailure("library");
+  return { rows, originals, identity };
+}
+
+export function readerRoster(
+  db: Database.Database,
+  episodes: readonly Episode[],
+  step: Snapshot,
+  arm: Arm,
+  question?: string,
+) {
+  const maintained = new Map(step.documents.filter((d) => !d.removed).map((d) => [d.key, d]));
+  const views = new Map<string, Mirror>();
+  if (
+    arm === "raw" &&
+    db
+      .prepare(
+        `SELECT 1 FROM knowledge_nodes WHERE kind!='root' OR trim(markdown)!='' OR trim(plain_text)!=''
+          UNION ALL SELECT 1 FROM open_loops UNION ALL SELECT 1 FROM knowledge_claims
+          UNION ALL SELECT 1 FROM cognition_runs WHERE attempts>0 LIMIT 1`,
+      )
+      .get()
+  )
+    throw checkpointFailure("synthesis");
+  const { rows, originals, identity } = episodeInventory(db, episodes);
+  if (maintained.size !== originals.size) throw checkpointFailure("library");
+  for (const { id, key, version } of identity) {
+    const expected = maintained.get(key);
+    if (!expected || (arm === "maintained" && (id !== expected.id || version !== expected.version)))
+      throw checkpointFailure("version");
+  }
+  for (const doc of rows) {
+    const { id, source: sourceId, provider, external, content } = doc;
+    if (originals.has(id)) continue;
     if (sourceId === KNOWLEDGE_SOURCE_ID && provider === KNOWLEDGE_PROVIDER_ID) {
       const node = db
         .prepare<[string], { kind: string; revision: number }>(
@@ -215,15 +322,27 @@ export function readerRoster(
         views.set(id, { nodeId: external, sourceId, content, title: doc.title, kind: "loop" });
     } else throw checkpointFailure("document");
   }
-  if (byExternal.size || maintained.size !== originals.size) throw checkpointFailure("library");
   if (arm === "maintained") checkWriterState(db, step, views);
   // KnowledgeUpkeep creates a blank root on the first maintenance tick.
   // The parked control usually has no root at all. Never seed one to make
   // that control resemble the maintained library.
   const roots = [...views.values()].filter((v) => v.kind === "root");
   if (roots.length > 1 || (arm === "maintained" && !roots.length)) throw checkpointFailure("root");
+  const documents: DialogueDocuments = dialogueRoster(originals, views);
+  if (question !== undefined) {
+    const view = captureOwnerOrientation(db, {
+      now: Date.parse(episodes.at(-1)!.at),
+      timeZone: "UTC",
+      tasks: true,
+      excludedSources: [],
+      rootMaxChars: 8000,
+      query: question,
+      proposeExcerpts: true,
+    });
+    documents.opening = transferOpening(view, originals, identity);
+  }
   return {
-    documents: dialogueRoster(originals, views),
+    documents,
     inventory: {
       identity,
       projections: views.size,
@@ -252,7 +371,7 @@ export async function readyIndex(h: SyntheticE2EHarness, db: Database.Database, 
       if (hash(originals.all()) === hash(indexed.all())) break;
       await delay(200, undefined, { signal });
     }
-    await h.refreshSearchSnapshot();
+    await h.refreshSearchSnapshot(signal);
   } finally {
     index.close();
   }

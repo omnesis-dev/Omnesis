@@ -10,7 +10,13 @@ import Database from "better-sqlite3";
 import { z } from "zod";
 import { namedPagesNote } from "@omnesis/gateway/src/brain/knowledge/page-directory.js";
 import { captureOwnerOrientation } from "@omnesis/gateway/src/brain/knowledge/owner-orientation.js";
-import { dialogue, MAX_ROUNDS, MODEL, type Guard, type RunModel } from "../dialogue-protocol.mjs";
+import {
+  dialogue,
+  responseBudget,
+  MODEL,
+  type Guard,
+  type RunModel,
+} from "../dialogue-protocol.mjs";
 import { openBridge } from "../dialogue-bridge.mjs";
 import { ask } from "../dialogue-gateway.mjs";
 import { readyIndex } from "../open/transfer-roster.mjs";
@@ -153,15 +159,8 @@ export function materialize(
       : (which === "blank" ? blank : which === "focused" ? focused : direct).text.slice(
           direct.overview.length,
         );
-  const original = "At most " + (MAX_ROUNDS + 1 - number) + " responses remain including this one.";
-  if (!right.includes(original)) throw Error("Missing dialogue budget");
-  const tail =
-    right.replace(
-      original,
-      "At most " + (LIMIT + 1 - number) + " responses remain including this one.",
-    ) +
-    "\n" +
-    instructions;
+  if (!right.includes(responseBudget(LIMIT + 1 - number))) throw Error("Missing dialogue budget");
+  const tail = right + "\n" + instructions;
   return {
     system: left + extra + tail,
     shape: hash([left, tail]),
@@ -265,6 +264,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
     const original = join(home, "before.db");
     writeFileSync(original, job.image, { flag: "wx", mode: 0o600 });
     const source = new Database(original, { readonly: true, fileMustExist: true });
+    const requested = { ...request(job.question), proposeExcerpts: true };
     const state = (() => {
       try {
         const roster = inventory(source, job.arm === "originals");
@@ -279,7 +279,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
           roster,
           blank,
           pageNote,
-          direct: captureOwnerOrientation(source, request(job.question)),
+          direct: captureOwnerOrientation(source, requested),
         };
       } finally {
         source.close();
@@ -295,7 +295,12 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
       const shown = (() => {
         try {
           return liveQuestion
-            ? inspectHighlights(system, state.direct, state.roster.library)
+            ? inspectHighlights(
+                system,
+                state.direct,
+                state.roster.library,
+                state.direct.excerpts?.candidates ?? [],
+              )
             : { actual: state.blank, opened: [] };
         } catch (error) {
           if (number === 1) driver.observe("mismatch");
@@ -346,7 +351,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
       phase("translation");
       return result;
     };
-    const session = dialogue(presented, measured, driver.guard);
+    const session = dialogue(presented, measured, driver.guard, { limit: LIMIT });
     // Keep the normal dialogue tool roster, including search and correction
     // paths. Multiple reads are allowed and count against the same budget.
     const { documents } = state.roster;
@@ -420,7 +425,7 @@ export async function exchange(job: Job, driver: Driver): Promise<Receipt> {
         if (
           hash(current.rows) !== job.inventoryHash ||
           !isDeepStrictEqual(current.library, state.roster.library) ||
-          !isDeepStrictEqual(captureOwnerOrientation(db, request(job.question)), state.direct)
+          !isDeepStrictEqual(captureOwnerOrientation(db, requested), state.direct)
         )
           throw Error("Unstable owner fixture");
       };

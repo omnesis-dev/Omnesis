@@ -10,7 +10,13 @@ import Database from "better-sqlite3";
 import { z } from "zod";
 import { dialogueRoster } from "../dialogue-documents.mjs";
 import { ask } from "../dialogue-gateway.mjs";
-import { dialogue, MAX_ROUNDS, MODEL, type Guard, type RunModel } from "../dialogue-protocol.mjs";
+import {
+  dialogue,
+  responseBudget,
+  MODEL,
+  type Guard,
+  type RunModel,
+} from "../dialogue-protocol.mjs";
 import { openBridge } from "../dialogue-bridge.mjs";
 import { isolate, pushRows, SOURCE } from "../gateway.mjs";
 import { readyIndex } from "../open/transfer-roster.mjs";
@@ -146,12 +152,7 @@ async function chat(
   const measured: RunModel = async (system, input, signal, schema, offer) => {
     phase("dispatch");
     if (++n > limit) throw Error("Exceeded return budget");
-    const budget = "At most " + (MAX_ROUNDS + 1 - n) + " responses remain including this one.";
-    if (!system.includes(budget)) throw Error("Unknown protocol");
-    system = system.replace(
-      budget,
-      "At most " + (limit + 1 - n) + " responses remain including this one.",
-    );
+    if (!system.includes(responseBudget(limit + 1 - n))) throw Error("Unknown protocol");
     const shown = packet
       ? opening(system, book)
       : observeOpening(system, book, expected, live?.observe);
@@ -186,7 +187,7 @@ async function chat(
     });
     return result;
   };
-  const session = dialogue(prompt, measured, live?.check);
+  const session = dialogue(prompt, measured, live?.check, { limit });
   const { trace, sessionId, chatMs } = await ask(
     h,
     documents,

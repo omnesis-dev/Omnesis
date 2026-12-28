@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { candidate } from "../awareness/arrival-candidate.mjs";
 import { openBridge } from "../dialogue-bridge.mjs";
 import { ask } from "../dialogue-gateway.mjs";
 import { dialogue, MAX_ROUNDS, type Guard, type RunModel } from "../dialogue-protocol.mjs";
 import {
+  captureFingerprint,
   deliveredCitedAnswer,
   failureDetails,
   journal,
@@ -34,7 +36,16 @@ const inventory = z.strictObject({
   ),
   projections: z.number().int().nonnegative(),
   fingerprint: z.string().length(64),
+  reader: z.string().regex(/^[0-9a-f]{64}$/),
 });
+
+// Cover the proof logic and the entire production reader, including new
+// helpers that are not yet listed in the dialogue protocol manifest.
+export function readerSignature() {
+  const source = (file: string) =>
+    readFileSync(join(import.meta.dirname, "../../..", file), "utf8");
+  return hash([candidate(), captureFingerprint("open-transfer", source)]);
+}
 
 export function questionsAt(n: number, at: string) {
   const fixture = readFileSync(new URL("./transfer-questions.json", import.meta.url), "utf8");
@@ -63,13 +74,14 @@ export function questionsAt(n: number, at: string) {
 // 640-character limit. Give it just the verified owner text for this step.
 // Subsequent puppet steps and all live turns see the usual chat transcript.
 export function scriptedReader(question: string, run: RunModel): RunModel {
-  return (system, input, signal, schema) => {
+  return (system, input, signal, schema, citedReplyOffered) => {
     const history: unknown[] = JSON.parse(input);
     return run(
       system,
       history.length === 1 ? JSON.stringify([{ role: "user", content: question }]) : input,
       signal,
       schema,
+      citedReplyOffered,
     );
   };
 }
@@ -98,7 +110,8 @@ function openLog(
 
 // The reader arms live beside the immutable writer. A new judge cannot
 // change the pairs, their order, their tool requests, or a reservation.
-function paired(root: string, writer: Writer) {
+export function paired(root: string, episodes: Episode[]) {
+  const writer = readOpen(join(root, "writer"), episodes);
   const plan = identity(writer);
   const load = (arm: Arm) => {
     const log = openLog(root, plan, arm, "existing");
@@ -136,13 +149,19 @@ function paired(root: string, writer: Writer) {
       receipts.push(result);
     }
     if (names.size) throw Error("Unexpected chat receipt");
-    return { log, hash: hash(receipts) };
+    const { reader } = inventory.parse(readPrivate(join(root, arm + ".inventory")));
+    return { log, hash: hash(receipts), reader };
   };
   const raw = load("raw"),
     maintained = load("maintained");
-  if (raw.log.report().capture !== maintained.log.report().capture)
+  if (
+    raw.reader !== maintained.reader ||
+    raw.log.report().capture !== maintained.log.report().capture
+  )
     throw Error("Mixed reader implementations");
   return {
+    writer,
+    reader: raw.reader,
     logs: { raw: raw.log, maintained: maintained.log },
     plan,
     seal: hash([plan, raw.hash, maintained.hash]),
@@ -150,11 +169,10 @@ function paired(root: string, writer: Writer) {
 }
 
 export function readPair(root: string, episodes: Episode[], mode: Mode) {
-  const writer = readOpen(join(root, "writer"), episodes);
-  const pair = paired(root, writer);
-  if (writer.mode !== mode || readPrivate(join(root, "complete")) !== pair.seal)
+  const pair = paired(root, episodes);
+  if (pair.writer.mode !== mode || readPrivate(join(root, "complete")) !== pair.seal)
     throw Error("Changed transfer capture");
-  return { ...pair, writer };
+  return pair;
 }
 
 export async function captureChats(
@@ -164,8 +182,10 @@ export async function captureChats(
   run: RunModel,
   check: Guard | undefined,
   stop: AbortSignal,
+  signature: string,
 ) {
   if ((writer.mode === "live") !== !!check) throw Error("Unexpected reader mode");
+  if (readerSignature() !== signature) throw Error("Reader source drift");
   const plan = identity(writer);
   const order = writer.steps.length % 2 ? arms : [...arms].reverse();
   for (const [i, { id, kind, question }] of plan.questions.entries()) {
@@ -174,9 +194,11 @@ export async function captureChats(
       const start = performance.now();
       let log: ReturnType<typeof journal> | undefined;
       const reader = writer.mode === "dry" ? scriptedReader(question, run) : run;
-      const session = dialogue(question, reader, check, (n) => {
-        if (!log) throw Error("Missing reader reservation");
-        log.reserve(id, n);
+      const session = dialogue(question, reader, check, {
+        reserve: (n) => {
+          if (!log) throw Error("Missing reader reservation");
+          log.reserve(id, n);
+        },
       });
       const bridge = await openBridge(session);
       const record: Result = {
@@ -189,11 +211,13 @@ export async function captureChats(
       };
       let phase = "fork";
       try {
-        const { h, roster } = await fork(arm, bridge.backend, stop);
+        const { h, roster } = await fork(arm, bridge.backend, stop, question);
         phase = "fork-inventory";
         const path = join(root, arm + ".inventory");
-        if (!i) write(path, roster.inventory);
-        if (hash(readPrivate(path)) !== hash(roster.inventory)) throw Error("Reader library drift");
+        if (readerSignature() !== signature) throw Error("Reader source drift");
+        const checkpoint = { ...roster.inventory, reader: signature };
+        if (!i) write(path, checkpoint);
+        if (hash(readPrivate(path)) !== hash(checkpoint)) throw Error("Reader library drift");
         phase = "fork-journal";
         log = openLog(root, plan, arm, writer.mode);
         phase = "events";
@@ -254,12 +278,6 @@ export async function captureChats(
       }
     }
   }
+  if (readerSignature() !== signature) throw Error("Reader source drift");
   if (hash(plan) !== hash(identity(writer))) throw Error("Changed question set");
-}
-
-export function sealPair(root: string, episodes: Episode[]) {
-  const pair = paired(root, readOpen(join(root, "writer"), episodes));
-  const path = join(root, "complete");
-  if (existsSync(path)) throw Error("Already sealed");
-  write(path, pair.seal);
 }

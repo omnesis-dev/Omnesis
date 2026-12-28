@@ -133,7 +133,7 @@ async function capture(options: Options, log: Log, data: Data) {
     for (const { first, second, reply } of batch) {
       signal.throwIfAborted();
       const q = data.probes.find((p) => p.id === first)!;
-      const initial = dialogue(q.question, run, check, (n) => log.reserve(first, n));
+      const initial = dialogue(q.question, run, check, { reserve: (n) => log.reserve(first, n) });
       let session: Exchange = initial,
         phase = "initialization",
         since = performance.now();
@@ -184,13 +184,10 @@ async function capture(options: Options, log: Log, data: Data) {
               active = data.probes.find((p) => p.id === second)!;
               since = performance.now();
               phase = "resume";
-              session = dialogue(
-                reply,
-                run,
-                check,
-                (n) => log.reserve(second, n),
-                initial.context(trace.answer, finalAnnotation),
-              );
+              session = dialogue(reply, run, check, {
+                reserve: (n) => log.reserve(second, n),
+                prior: initial.context(trace.answer, finalAnnotation),
+              });
               return session;
             },
           },

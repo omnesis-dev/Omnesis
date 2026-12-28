@@ -180,13 +180,18 @@ export function score(
     if (!isDeepStrictEqual(shown, step.reads)) throw Error("Owner and provider reads differ");
     if (step.tool === "annotate_many") {
       const args = z.object({ annotations: z.array(z.unknown()) }).safeParse(step.args);
+      const preview = z
+        .strictObject({ citationCount: z.number().int().positive() })
+        .safeParse(step.args);
+      const count = preview.success ? preview.data.citationCount : 1;
       firstAnnotation ??= i + 1;
       if (args.success) {
         for (const item of args.data.annotations) attempts[classify(item, book, seen, facts)]++;
-      } else if (step.args === null) attempts.redacted++;
+      } else if (preview.success || step.args === null) attempts.redacted += count;
       else attempts.malformed++;
-      // The dialogue tracer removes arguments for citations of a projection.
-      requested += args.success ? args.data.annotations.length : 1;
+      // Protected requests retain only their size. Legacy traces can
+      // hide the whole batch when a citation references a projection.
+      requested += args.success ? args.data.annotations.length : count;
     } else {
       firstRetrieval ??= i + 1;
       retrievals++;

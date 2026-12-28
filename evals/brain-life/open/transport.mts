@@ -115,6 +115,21 @@ function message(turn: NextTurn) {
 // The only input to the model is a single gateway history and its declarations.
 // The evaluator roster, future events, paths, model credentials and ledger
 // never enter this interface.
+// A canceled client must not keep teardown waiting for intake, or be
+// eligible for a late reservation if a stalled index eventually recovers.
+async function admitted(result: boolean | Promise<boolean>, signal: AbortSignal) {
+  if (typeof result === "boolean") return result && !signal.aborted;
+  const stopped = Promise.withResolvers<boolean>();
+  const cancel = () => stopped.resolve(false);
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    if (signal.aborted) cancel();
+    return (await Promise.race([result, stopped.promise])) && !signal.aborted;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
 export function session(capture: Capture, driver: Driver, maxCalls: number) {
   const stop = new AbortController();
   const closed = new Set<string>();
@@ -124,7 +139,7 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
     busy = false,
     episode = -1,
     remaining = 0;
-  let current: ((ctx: RunContext) => boolean) | undefined;
+  let current: ((ctx: RunContext) => boolean | Promise<boolean>) | undefined;
   let deadline: AbortSignal | undefined;
   let failure: string | undefined;
   function halt(stage: string): never {
@@ -145,7 +160,7 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
       index: number,
       maxRuns: number | undefined,
       limit: AbortSignal,
-      active: (ctx: RunContext) => boolean,
+      active: (ctx: RunContext) => boolean | Promise<boolean>,
     ) {
       if (busy || failure || current || index !== episode + 1) return halt("activation");
       episode = index;
@@ -191,7 +206,7 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
             )) ||
           ctx.attempt !== 1 ||
           closed.has(ctx.runId) ||
-          !current(ctx) ||
+          !(await admitted(current(ctx), signal)) ||
           (ctx.kind === "synthesis"
             ? !names.includes("knowledge_next_frontier")
             : !names.includes("open_loop_search")) ||
@@ -256,11 +271,12 @@ export function session(capture: Capture, driver: Driver, maxCalls: number) {
         });
         stage = "tool-schema";
         const { schema, read } = actions(offered);
+        signal.throwIfAborted();
         stage = "quota";
         const before = performance.now();
         const guardExit = "check" in driver ? await driver.check(signal) : null;
         if ("check" in driver && guardExit !== 0) return halt("quota");
-        if (!current(ctx)) return halt("expiry");
+        if (!(await admitted(current(ctx), signal))) return halt("expiry");
         signal.throwIfAborted();
         const request = {
           number: ++calls,

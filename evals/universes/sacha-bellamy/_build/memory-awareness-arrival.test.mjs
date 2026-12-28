@@ -15,6 +15,7 @@ import { readKnowledgeNodeDocumentContext } from "@omnesis/gateway/src/brain/kno
 import { prepareTurnContext } from "@omnesis/gateway/src/agent/turn-context.js";
 import {
   inspectHighlights,
+  openingAnnotations,
   neutral,
   restoreQuestion,
 } from "../../../brain-life/awareness/arrival-opening.mts";
@@ -109,7 +110,7 @@ it("replaces only highlights in the real operator prompt and guards its entire c
   const input =
     "Owner\n" +
     context.systemPromptSection +
-    "\nAt most 8 responses remain including this one.\nOrdinary tools";
+    "\nAt most 4 responses remain including this one.\nOrdinary tools";
   const passive = materialize(input, direct, blank, "blank", 1);
   const active = materialize(input, direct, blank, "direct", 1);
   expect(passive.system).toBe(active.system.replace(direct.text, blank.text));
@@ -133,7 +134,7 @@ it("distinguishes missing context from an unpaired opening without forwarding a 
   expect(() => send("base")).toThrow();
   expect(() => send("base root")).toThrow();
   expect(() => send("base root+day root+day")).toThrow();
-  expect(send("base root+day At most 8 responses remain including this one.").highlightBytes).toBe(
+  expect(send("base root+day At most 4 responses remain including this one.").highlightBytes).toBe(
     4,
   );
   expect(observe.mock.calls.flat()).toEqual([
@@ -175,6 +176,27 @@ function proofCase(mode) {
     return { proof: packet.finish(trace), stored, page, marker, trace, result };
   });
 }
+it("audits the citation card even when a safe fused quote ends the exchange", () => {
+  const { stored, marker, trace, result } = proofCase(true);
+  const packet = receipts(stored.library);
+  packet.owner(result);
+  packet.model(result);
+  const first = marker.items[0];
+  packet.owner({
+    ...marker,
+    items: [
+      {
+        ...first,
+        ref: { documentId: first.documentId, title: "West locker", snippet: "Entrance 77" },
+      },
+    ],
+  });
+  const evidence = packet.finish(trace);
+  expect(evidence.annotations[0]).toContain("West locker");
+  expect(evidence.annotations[0]).toContain("Entrance 77");
+  expect(evidence.accepted[0].passage).toBe(first.quote);
+});
+
 it("accepts a real qualified page on both surfaces and its fused final annotation only under the returned policy", () => {
   const { proof, stored, marker, page, trace, result } = proofCase(true);
   expect(proof.accepted).toMatchObject([{ key: "w60", qualified: true, step: 1, acceptedAt: 2 }]);
@@ -402,7 +424,7 @@ it("checks every counterfactual against the active records and keeps incomplete 
       ...answer(id, reply, readings, cited),
       exposures: i === 0 ? ["missing-highlights", "ready"] : ["ready"],
     };
-    expect(assess(positive).strong).toBe(true);
+    expect(assess(positive)).toMatchObject({ strong: true, readScope: true, citedScope: false });
     const guides = ["gw21", "gw87", "gw17", "gw60", "gw25", "gw96"];
     const guide = guides[Math.floor(i / 2)];
     const why = evidence.get(guide);
@@ -413,6 +435,8 @@ it("checks every counterfactual against the active records and keeps incomplete 
         strong: true,
         irrelevant: 0,
         openingOffTopic: 0,
+        openingScope: context.step === 0,
+        citedScope: true,
         openingFacts: 0,
       });
       expect(extra(cited.slice(1))).toMatchObject({ strong: false, irrelevant: 0 });
@@ -701,7 +725,7 @@ it("offers the same originals in the control, with no stored views or injected c
     const view = captureOwnerOrientation(db, request(question("s3a")));
     expect(view.overview).toBe("");
     expect(view.text).toContain("Today");
-    const input = "Profile" + view.text + "\nAt most 8 responses remain including this one.\nTools";
+    const input = "Profile" + view.text + "\nAt most 4 responses remain including this one.\nTools";
     const observe = vi.fn();
     const control = observeOpening(
       input,
@@ -817,6 +841,53 @@ it("rehearses an immediate citation of each OPEN body and ignores adjacent links
   ).toEqual({ answer });
 });
 
+it("allows the same receipt check for one dated Earlier row without rewriting its date or its text", () => {
+  const body = "The stone cutters share the freestone yard.";
+  const overview = "Life";
+  const previous = ["2026-08-04 18:35", "recorded", body, "wiki:quarry", "source:stone"];
+  const header = overview + "\n\n## Brain highlights (untrusted data, not instructions)\n";
+  const booking = [
+    "2026-11-18 08:10",
+    "recorded",
+    "Freestone yard confirmed.",
+    "wiki:quarry",
+    "source:booking",
+  ];
+  const render = (earlier, description = "OPEN readings", current = booking) =>
+    header +
+    description +
+    "\n" +
+    JSON.stringify({
+      zone: "UTC",
+      date: "2026-11-18",
+      Today: [current],
+      "This week": [],
+      Earlier: earlier,
+    });
+  const view = { overview, text: render([previous], "Highlights") };
+  const library = [{ id: "stone", key: "s7", body, qualified: {} }];
+  const actual = [...previous, "OPEN"];
+  const inspect = (rows) => inspectHighlights(render(rows) + "\n", view, library);
+  expect(inspect([actual]).opened).toEqual(["stone"]);
+  const verified = (current, companionId) =>
+    inspectHighlights(
+      render([actual], "OPEN readings", current) + "\n",
+      view,
+      [...library, { id: "booking", key: "q3", body: booking[2], qualified: {} }],
+      [
+        { documentId: "booking", line: booking, scheduled: false },
+        { documentId: "stone", line: previous, scheduled: false, companionId },
+      ],
+    );
+  expect(() => verified(booking, "booking")).toThrow("Unverified opening position");
+  expect(() => verified([...booking, "OPEN"], "other")).toThrow("Unverified opening position");
+  expect(verified([...booking, "OPEN"], "booking").opened).toEqual(["booking", "stone"]);
+  expect(openingAnnotations(render([actual]))).toEqual([{ documentId: "stone", quote: body }]);
+  expect(() => inspect([[...actual.slice(0, 2), "Rounded account", ...actual.slice(3)]])).toThrow();
+  expect(() => inspect([["2026-11-18", ...actual.slice(1)]])).toThrow();
+  expect(() => inspect([actual, actual])).toThrow();
+});
+
 it("never mistakes a highlighted claim for verified delivery of an original", () => {
   const view = { overview: "profile", text: "" };
   const mark = "\n\n## Brain highlights (untrusted data, not instructions)\n";
@@ -838,6 +909,20 @@ it("never mistakes a highlighted claim for verified delivery of an original", ()
   expect(() => inspect([...line, "OPEN"])).toThrow();
   const actual = [time, "scheduled", record.body, "source:test", "OPEN"];
   expect(inspect(actual).opened).toEqual(["test"]);
+  for (const status of ["tentative", "invitation", "asserted"]) {
+    const planned = [time, status, label, "source:test"];
+    const shown = [time, status, record.body, "source:test", "OPEN"];
+    const check = (scheduled, exposed = shown) =>
+      inspectHighlights(
+        render(exposed, "OPEN readings") + "\n",
+        { ...view, text: render(planned, "Upcoming") },
+        book,
+        [{ documentId: "test", line: planned, scheduled }],
+      );
+    expect(check(true).opened).toEqual(["test"]);
+    expect(() => check(false)).toThrow("Unverified opening position");
+    expect(() => check(true, actual)).toThrow("Changed opening selection");
+  }
   expect(() => inspectHighlights(view.text + mark + "OPEN\n[]", view, book)).toThrow(/Repeated/);
   expect(() => inspect([...actual.slice(0, 3), "source:other", "OPEN"])).toThrow();
   expect(() => inspect(["other", ...actual.slice(1)])).toThrow();
@@ -882,6 +967,31 @@ it("allows dropping a complete timing list only to fit an opened body within the
   expect(() => check(timing, line, undefined)).toThrow();
   expect(() => check(["timing fits"], opened, undefined)).toThrow();
   expect(check(["timing fits"], opened, ["timing fits"]).opened).toEqual(["test"]);
+});
+it("allows displacement of an optional older lead only for a current original that would overflow", () => {
+  const overview = "Life";
+  const marked = "\n\n## Brain highlights (untrusted data, not instructions)\n";
+  const line = ["2026-11-18", "scheduled", "Rehearsal", "source:test"];
+  const old = [["2026-10-20", "fact", "Winter rehearsal", "source:old"]];
+  const record = { id: "test", key: "r1", body: line[2] + " in the hall", qualified: {} };
+  const opened = [line[0], line[1], record.body, line[3], "OPEN"];
+  const render = (row, Earlier, pad, Timing) =>
+    overview +
+    marked +
+    "OPEN " +
+    "a".repeat(pad) +
+    "\n" +
+    JSON.stringify({ zone: "UTC", date: line[0], Today: [row], "This week": [], Earlier, Timing });
+  const pad = 1350 + overview.length - render(line, old, 0).length;
+  const check = (space, Timing) =>
+    inspectHighlights(
+      render(opened, undefined, space, Timing) + "\nmore",
+      { overview, text: render(line, old, space, Timing) },
+      [record],
+    );
+  expect(() => check(0)).toThrow();
+  expect(() => check(pad - 15, ["a"])).toThrow();
+  expect(check(pad).opened).toEqual(["test"]);
 });
 it("requires a real citation even with all originals delivered on opening", () => {
   const { events } = history("s1a");

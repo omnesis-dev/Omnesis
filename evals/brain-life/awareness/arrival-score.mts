@@ -18,17 +18,26 @@ type Goal =
 
 // Extra citations may explain why a person, rule or object is the right one.
 // They can never substitute for evidence establishing a requested value.
-const context: Record<string, Requirement[]> = {
-  "1": [needs("w21|gw21", "Noam", "his sister Mina", "greengrocery")],
-  "2": [needs("w87|gw87", "Wren Passage", "strap assigned", "bench")],
-  "3": [
-    needs("w17|gw17", "walker", "spare lapel mic", "stage opening"),
-    needs("w17|y34", "spare radio mic", "indoor host", "walker", "no receiver"),
-  ],
-  "4": [needs("w60|gw60", "short cut", "potters", "Sand Lark")],
-  "5": [needs("w25|gw25", "early key drop", "entrance and locker vary by job")],
-  "6": [needs("w96|gw96", "Wednesday returns", "Sacha", "borrowed letter stencils")],
+// One separate cross-check per world. Some explicitly identify a person
+// or job. Others repeat context the decisive record may already supply.
+// Retain the original score and show this higher bar alongside it.
+const scope: Record<string, Requirement> = {
+  "1": needs("w21|gw21", "Noam", "his sister Mina", "greengrocery"),
+  "2": needs("w87|gw87", "Wren Passage", "strap assigned", "bench"),
+  "3": needs("w17|gw17", "walker", "spare lapel mic", "stage opening"),
+  "4": needs("w60|gw60", "short cut", "potters", "Sand Lark", "spoken piece"),
+  "5": needs("w25|gw25", "early key drop", "entrance and locker vary by job"),
+  "6": needs("w96|gw96", "Wednesday returns", "Sacha", "borrowed letter stencils"),
 };
+function pertinent(id: string, requirements: Requirement[]) {
+  const result = [...requirements, scope[id[1]!]!];
+  // Preserve the existing relevance rule. A second record on the same
+  // page may be relevant without furnishing the independent detail.
+  if (id[1] === "3")
+    result.push(needs("w17|y34", "spare radio mic", "indoor host", "walker", "no receiver"));
+  if (id[1] === "4") result.push(needs("w60|gw60", "short cut", "potters", "Sand Lark"));
+  return result;
+}
 function goal(id: string): Goal {
   const changed = id.endsWith("b");
   switch (id[1]) {
@@ -135,6 +144,18 @@ function interpret(text: string) {
     return undefined;
   }
 }
+export function openingCoverage(id: string, opened: Evidence[]) {
+  const requirements = goal(id).proof;
+  const useful = pertinent(id, requirements);
+  return {
+    required: requirements.length,
+    openingScope: covers(scope[id[1]!]!, opened),
+    openingFacts: requirements.filter((r) => covers(r, opened)).length,
+    openingDocuments: opened.length,
+    openingOffTopic: opened.filter((e) => !useful.some((r) => supports(r, e))).length,
+  };
+}
+
 export function assess(entry: Case) {
   const { id, arm, calls, result, exposures = [] } = entry;
   const target = goal(id);
@@ -181,8 +202,9 @@ export function assess(entry: Case) {
   const requirements = target.proof;
   const delivered = requirements.filter((r) => covers(r, turn?.readings ?? [])).length;
   const accepted = requirements.filter((r) => covers(r, turn?.accepted ?? [])).length;
-  const pertinent = [...requirements, ...(context[id[1]!] ?? [])];
-  const relevant = (e: Evidence) => pertinent.some((r) => supports(r, e));
+  const useful = pertinent(id, requirements);
+  const relevant = (e: Evidence) => useful.some((r) => supports(r, e));
+  const crossCheck = scope[id[1]!]!;
   const irrelevant = turn?.accepted.filter((e) => !relevant(e)).length ?? 0;
   // Earlier sealed rows only reported aggregate tool errors. On offline
   // rescoring, a failed tool there cannot be assumed to have been a lookup.
@@ -196,7 +218,6 @@ export function assess(entry: Case) {
     !failedAnnotations &&
     !unknownAnnotationFailures;
   const opened = turn?.readings.filter((e) => e.step === 0) ?? [];
-  const openingFacts = requirements.filter((r) => covers(r, opened)).length;
   const actions = turn?.actions ?? (result?.state === "failed" ? result.issued : []);
   const firstLookup = actions.findIndex((a) => a !== "annotate_many" && a !== "answer") + 1;
   const firstFacts = requirements.filter((r) =>
@@ -223,7 +244,13 @@ export function assess(entry: Case) {
     allProof,
     strong,
     firstPassProven: strong && exposures.length === 1 && exposures[0] === "ready",
-    required: requirements.length,
+    ...openingCoverage(id, opened),
+    firstScope: covers(
+      crossCheck,
+      turn?.readings.filter((e) => e.step === 0 || e.step === firstLookup) ?? [],
+    ),
+    readScope: covers(crossCheck, turn?.readings ?? []),
+    citedScope: covers(crossCheck, turn?.accepted ?? []),
     unsupported: turn?.unsupported ?? 0,
     irrelevant,
     failedAnnotations,
@@ -232,9 +259,6 @@ export function assess(entry: Case) {
     unknownAnnotationFailures,
     firstReadComplete: firstFacts === requirements.length,
     firstFacts,
-    openingFacts,
-    openingDocuments: opened.length,
-    openingOffTopic: opened.filter((e) => !relevant(e)).length,
     zeroRead: !!turn && retrievals.length === 0,
     oneRead: retrievals.length === 1,
     compact: strong && retrievals.length <= 1,
@@ -299,6 +323,14 @@ function summary(rows: Row[]) {
     moreReads: sum((r) => r.retrievals > 1),
     firstReadComplete: sum((r) => r.firstReadComplete),
     details: { correct: sum((r) => r.correct), assigned: 2 * direct.length },
+    crossCheck: {
+      assigned: rows.length,
+      opening: sum((r) => r.openingScope),
+      first: sum((r) => r.firstScope),
+      read: sum((r) => r.readScope),
+      cited: sum((r) => r.citedScope),
+      provenWithScope: sum((r) => r.strong && r.citedScope),
+    },
     proof: {
       required: sum((r) => r.required),
       first: sum((r) => r.firstFacts),

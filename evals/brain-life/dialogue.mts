@@ -32,7 +32,9 @@ export async function captureDialogues(
         signal.throwIfAborted();
         const { question, kind, gold } = probes.find((p) => p.id === id)!;
         const start = performance.now();
-        const session = dialogue(question, run, check, (round) => log.reserve(id, round));
+        const session = dialogue(question, run, check, {
+          reserve: (round) => log.reserve(id, round),
+        });
         const record: Result = { id, mode, kind, question, rounds: session.rounds, elapsedMs: 0 };
         process.stderr.write("Starting " + mode + " dialogue " + id + "\n");
         let phase = "initialization";

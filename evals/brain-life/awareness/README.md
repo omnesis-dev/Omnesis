@@ -80,6 +80,27 @@ Availability checks what the displayed highlights establish before asking a mode
 
 ## From the overview to an answer
 
+Run `node --import tsx evals/brain-life/awareness/arrival-replay.mts`
+to measure first-question evidence locally without inference. For every
+snapshot it renders the real overview, reopens eligible short originals
+through the document port, validates the final rows against the frozen
+inventory and checks the exact version of each citation receipt. Compare
+the sources considered (`proposed`), those that fit (`opened`), the number
+unrelated to the proof or its supporting context (`offTopic`), requirements
+covered and total highlight characters. A dated `Earlier` row may supply a
+missing link. This replay bypasses deadlines and model dispatch. Use the
+four conditions below to measure actual delivery, use and answers.
+
+A secondary `crossCheck` looks for a separate statement that identifies
+a person, subject or rule in each world. For example, a timed handover may
+supply both requested values but leave the family relationship implicit.
+The extra check counts that relationship only when one passage states it.
+Report it at opening, after the first lookup, across all reads, and in the
+accepted quotes. `provenWithScope` requires both the original proof and
+this additional quote. The development check was added after inspecting
+misses. Some statements are redundant for an ordinary reply, so it never
+changes the original correctness or proof scores.
+
 Six pairs of fictional situations vary one decision-relevant fact at a time. Each pair shares its question. All four conditions see the same question and original records, including their IDs, in fresh owner sessions. Each condition comes first three times. Every ordered pair of consecutive conditions occurs equally often.
 
 - `originals` restores the database before any wiki or overview was written and withholds the automatic calendar highlights from the model. The agent can search and open the originals through ordinary owner tools.
@@ -108,6 +129,27 @@ node --import tsx "$entry" report "$RUN"
 
 Use distinct fresh private paths outside the repository for the scripted and live journals. The dry run exercises all four arms of one situation and tries to cite automatically opened bodies on its first response. The live limit counts exchanges. Each may spend up to four individually guarded model requests. The 48 exchanges therefore allow at most 192 requests. Inspect first action, necessary clarification or abstention, joint accuracy, visible readings, accepted quotes and retrieval count separately. Annotation calls count as tools. A citation to a page can satisfy a requirement only through an authorized delivered claim. The benchmark uses a structured reply format and a small fictional library. It cannot evaluate the quality of free-form conversation or the writer that would produce such a library.
 
+For a clarification about an ambiguous job, the disclosure check covers candidate locations and locker numbers in the answer, quote, author, note, title and any preview attached to the citation. Title and preview text can fail that check but cannot establish a supporting read. Older runs did not record these extra fields.
+
 The `proven` score requires the correct action and a quote covering each required relationship. All the terms for one relationship must occur together in a single passage from an eligible source. Different relationships can use different passages. An unrelated accepted quote, a citation without a matching delivered passage or a failed annotation batch disqualifies the exchange. If an older receipt records a tool failure without identifying its kind, rerating treats that failure as unresolved. This term check can miss paraphrases and cannot establish semantic entailment.
 
 Opening coverage counts the required relationships present before retrieval. First-read coverage includes these plus the first retrieval, even if an annotation attempt came first. Use `openingMeasuredChats` as the denominator for observed openings. The report counts failed annotation batches separately from individual error codes. The journal records first-dispatch status **before** changing the highlights. Compare `firstDispatchReady` with `observed`. For the control, an intact opening has no maintained overview. The bridge checks the unique calendar block before removing it. Each arm’s `firstDispatch` separates missing overviews, missing or changed highlights, other mismatches and openings still unobserved. If the bridge refuses an opening before model admission, rerun the same live command with the same journal. An earlier miss stays recorded. The `proven` count includes answers obtained after an unbilled restart. Use `firstPassProven` for the stricter measure over all assignments and `firstPassProvenWithinOneRead` for the same measure with at most one retrieval call. A guard refusal before the first opening records no observation. A started model request is never repeated.
+
+## Which originals can be read immediately
+
+Run two offline development probes from the repository root. Neither sends a model request.
+
+```sh
+node --import tsx evals/brain-life/awareness/links.mts
+node --import tsx evals/brain-life/awareness/links.mts same-day
+node --import tsx evals/brain-life/awareness/links.mts companions
+node --import tsx evals/brain-life/awareness/arrival-replay.mts
+```
+
+The first probe supplies the production highlight selector with 12 fictional situations. For each question it varies the older evidence seven ways. There is a standing connection, a previous visit, both together, equally plausible alternatives, an unrelated note, an undated past occurrence, or that occurrence alongside standing context. Only three variants call for an older observation. Each repeats in reverse order with remapped IDs as a consistency check. This leaves 84 observations on 12 situations.
+
+`current` counts proposals to open the current record. `supported` counts useful older highlights out of 36 intended connections. `pair` requires both originals proposed in order with a dependency on the current one. `extra` counts other older highlights, `previous` the subset about earlier visits, and `nearby` proposals for the distracting recent record. `characters` is the change in UTF-16 code units across all displays. This probe starts with prepared observations. It cannot measure interpretation, actual delivery, citation or answer quality.
+
+The `same-day` variant supplies another 18 stories in six languages. A nearby event competes for attention on the same day. The seven variants per story give 126 cases including 54 intended connections. The `companions` variant adds 14 independently authored situations in seven languages, 98 cases with 42 intended connections. In each set, two controls per story hold the observations fixed and change the question. `soloHits` counts proposals for just the neighbouring event’s target, `soloExtra` tracks cases also suggesting a different record, and `both` counts comparisons offered both events. Score the controls separately. Remapped IDs and reversed input order must give the same outcome. These cases guide development, so use a separate frozen set to check generalization.
+
+The arrival replay opens a copy of each of the twelve arrival database images, constructs a real owner view and attempts to read each proposed original through the production reader. It validates the positions, exact bodies and dependencies of opened originals. Count additional cross-checks separately from required facts and off-topic originals. This measures available evidence before a model response. Only a full chat run can measure whether the model actually uses it.

@@ -231,12 +231,16 @@ it("resumes only the original exchange and reserves nothing if the prior history
   for (const change of invalid) {
     const request = structuredClone(next);
     change(request.messages);
-    const followup = dialogue(ask, replyOnly, async () => 0, reserve, ctx);
+    const followup = dialogue(ask, replyOnly, async () => 0, { reserve, prior: ctx });
     await expect(followup.complete(request, signal, documents)).rejects.toThrow();
   }
   expect(reserve).not.toHaveBeenCalled();
   expect(replyOnly).not.toHaveBeenCalled();
-  await dialogue(ask, replyOnly, async () => 0, reserve, ctx).complete(next, signal, documents);
+  await dialogue(ask, replyOnly, async () => 0, { reserve, prior: ctx }).complete(
+    next,
+    signal,
+    documents,
+  );
   expect(reserve).toHaveBeenCalledExactlyOnceWith(1);
   expect(JSON.parse(replyOnly.mock.calls[0][1])).toEqual(next.messages.slice(1));
 });
@@ -310,7 +314,7 @@ it("admits the final annotation only when it matches the receipt delivered to th
     run = vi.fn(async () => reply({ answer: "I will check." }));
   const receipt = { id, content: JSON.stringify(annotated) };
   const followup = (request, ctx) =>
-    dialogue(ask, run, async () => 0, reserve, ctx).complete(request, signal, documents);
+    dialogue(ask, run, async () => 0, { reserve, prior: ctx }).complete(request, signal, documents);
   const context = session.context(passage, receipt);
   for (const value of [
     { ...annotated, items: [] },
@@ -376,11 +380,19 @@ it("binds a failed cited draft to its saved result, excluding only the private d
     const bad = structuredClone(next);
     change(bad.messages);
     await expect(
-      dialogue(ask, invoke, async () => 0, reserve, ctx).complete(bad, signal, documents),
+      dialogue(ask, invoke, async () => 0, { reserve, prior: ctx }).complete(
+        bad,
+        signal,
+        documents,
+      ),
     ).rejects.toThrow(/prior-history/);
   }
   expect(reserve).not.toHaveBeenCalled();
-  await dialogue(ask, invoke, async () => 0, reserve, ctx).complete(next, signal, documents);
+  await dialogue(ask, invoke, async () => 0, { reserve, prior: ctx }).complete(
+    next,
+    signal,
+    documents,
+  );
   expect(invoke).toHaveBeenCalledOnce();
   expect(invoke.mock.calls[0][1]).not.toContain("Unsent answer");
   expect(invoke.mock.calls[0][1]).not.toContain("replyStatus");
@@ -501,7 +513,7 @@ it.each([
     const model = vi.fn(async () => reply(recall));
     const guard = vi.fn(async () => 0);
     const reserve = vi.fn();
-    const session = dialogue(question, model, guard, reserve);
+    const session = dialogue(question, model, guard, { reserve });
     const start = initial();
     start.messages[0].content += "\n\nOptional overview";
     const next = structuredClone(follow(start, await session.complete(start, signal)));
@@ -520,7 +532,7 @@ it("rechecks the guard before every call and preserves its status without disclo
   const guard = vi.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(80);
   const reserve = vi.fn();
   const model = vi.fn(async () => reply(recall));
-  const session = dialogue(question, model, guard, reserve);
+  const session = dialogue(question, model, guard, { reserve });
   const first = await session.complete(initial(), signal);
   expect(first.usage).toMatchObject({
     prompt_tokens: 11,
@@ -553,7 +565,7 @@ it("stops before launch on interrupted guard, missing exit status, concurrent re
     throw Error("private path");
   };
   await expect(
-    dialogue(question, model, async () => 0, reserve).complete(initial(), signal),
+    dialogue(question, model, async () => 0, { reserve }).complete(initial(), signal),
   ).rejects.toThrow("reservation");
   expect(model).not.toHaveBeenCalled();
   const session = dialogue(question, model);
@@ -563,13 +575,35 @@ it("stops before launch on interrupted guard, missing exit status, concurrent re
   expect(model).toHaveBeenCalledOnce();
 });
 
-it("caps an endless function loop", async () => {
+it.each([4, MAX_ROUNDS])("reserves the last round of %i for a reply", async (limit) => {
+  const model = vi.fn(async () =>
+    reply(
+      model.mock.calls.length === limit
+        ? { next: { answer: "Could you specify the date?" } }
+        : recall,
+    ),
+  );
+  const session = dialogue(question, model, undefined, { limit });
+  let req = initial();
+  for (let n = 1; n < limit; n++) req = follow(req, await session.complete(req, signal, documents));
+  const response = await session.complete(req, signal, documents);
+  const [instructions, , , schema, citedReply] = model.mock.calls.at(-1);
+  expect(instructions).not.toContain("one listed function");
+  expect(schema.properties.next.anyOf).toHaveLength(1);
+  expect(schema.properties.next.anyOf[0].required).toEqual(["answer"]);
+  expect(citedReply).toBe(false);
+  expect(response.choices[0].message.content).toBe("Could you specify the date?");
+  expect(session.done).toBe(true);
+  expect(session.rounds).toHaveLength(limit);
+});
+
+it("rejects a provider that requests another function on the reply-only round", async () => {
   const model = vi.fn(async () => reply(recall));
   const session = dialogue(question, model);
   let req = initial();
-  for (let n = 0; n < MAX_ROUNDS; n++)
+  for (let n = 1; n < MAX_ROUNDS; n++)
     req = follow(req, await session.complete(req, signal, documents));
-  await expect(session.complete(req, signal, documents)).rejects.toThrow("round-limit");
+  await expect(session.complete(req, signal, documents)).rejects.toThrow("translation-unavailable");
   expect(model).toHaveBeenCalledTimes(MAX_ROUNDS);
 });
 
@@ -786,7 +820,7 @@ it("validates leads on both surfaces before accepting another model turn", async
     const invoke = vi.fn(async () => reply({ ...recall, arguments: direct }));
     const guard = vi.fn(async () => 0),
       reserve = vi.fn();
-    const session = dialogue(question, invoke, guard, reserve);
+    const session = dialogue(question, invoke, guard, { reserve });
     const req = mixedRequest();
     const next = follow(req, await session.complete(req, signal, documents), batch);
     await expect(session.complete(next, signal, documents)).rejects.toThrow("tool-result");
@@ -894,7 +928,7 @@ it("keeps mixed leads in the resumed transcript and refuses a rewritten preview"
   next.messages.push(answer.choices[0].message, { role: "user", content: ask });
   const invoke = vi.fn(async () => reply({ answer: "Still to check." }));
   const resume = (request) =>
-    dialogue(ask, invoke, undefined, undefined, ctx).complete(request, signal, documents);
+    dialogue(ask, invoke, undefined, { prior: ctx }).complete(request, signal, documents);
   const altered = structuredClone(next);
   altered.messages[3].content = JSON.stringify({ ...shown, unopened: [] });
   await expect(resume(altered)).rejects.toThrow("prior-history");
@@ -925,6 +959,43 @@ it("separates search hits from delivered reads, accepted citations and literal c
   expect(score(trace, [{ id: "other", anchor: "Félix" }])).toMatchObject({ found: 0, quoted: 0 });
   expect(score(await transcript([...hits, ...end]), anchor)).toMatchObject({ reads: 0, cited: 0 });
   expect(score(trace, [])).toMatchObject({ completeRead: null, completeQuotes: null });
+});
+
+it("separates first-request originals from tool reads without charging a fictional search", async () => {
+  const opening = {
+    reads: [],
+    receipt: () => ({ status: "opened", eligible: 1 }),
+    observe: (system) => {
+      expect(system).toBe("Synthetic instructions");
+      opening.reads.push({ id: "doc", body: originals.get("opaque").content });
+    },
+  };
+  const roster = { ...documents, opening };
+  const session = dialogue(question, async () => reply({ next: recall }));
+  const start = initial();
+  const response = await session.complete(start, signal, roster);
+  expect(opening.reads).toHaveLength(1);
+  await session.complete(follow(start, response, read), signal, roster);
+  expect(opening.reads).toHaveLength(1);
+  const trace = await transcript([...citations, ...end], undefined, roster);
+  expect(trace.openingReceipt).toEqual({ status: "opened", eligible: 1 });
+  expect(trace.citations[0].issue).toBeUndefined();
+  const gold = [{ id: "doc", anchor: passage }];
+  expect(score(trace, gold)).toMatchObject({
+    tools: 1,
+    reads: 1,
+    openingReads: 1,
+    found: 1,
+    quoted: 1,
+  });
+  const wrong = await transcript(
+    [...cite({ ...annotation, quote: "Another task" }), ...end],
+    undefined,
+    roster,
+  );
+  expect(wrong.citations[0].issue).toBe("unmatched-quote");
+  const link = await transcript([...citations, ...end]);
+  expect(score(link, gold)).toMatchObject({ tools: 1, reads: 0, found: 0, quoted: 0 });
 });
 
 it("keeps owner search-only and unread citations visible without credit, even after a later read", async () => {
@@ -1199,7 +1270,7 @@ it("checks the prepared catalog again after each successful guard, before reserv
       });
       if (!change) await expect(check(stop)).resolves.toBe(0);
       else {
-        const session = dialogue(question, model, check, reserve);
+        const session = dialogue(question, model, check, { reserve });
         await expect(session.complete(initial(), stop)).rejects.toThrow("guard");
         expect(session.rounds).toEqual([{ number: 1, started: false }]);
       }
@@ -1708,7 +1779,7 @@ it("blocks an unexpected result before the next guard, reservation or model turn
     const model = vi.fn(puppet);
     const guard = vi.fn(async () => 0),
       reserve = vi.fn();
-    const session = dialogue(question, model, guard, reserve);
+    const session = dialogue(question, model, guard, { reserve });
     const next = follow(initial(), await session.complete(initial(), signal, documents), result);
     await expect(session.complete(next, signal, documents)).rejects.toThrow(
       "tool-result-unknown-document",

@@ -8,7 +8,7 @@ import Database from "better-sqlite3";
 import { isolate } from "../gateway.mjs";
 import { MODEL, type RunModel, type Guard } from "../dialogue-protocol.mjs";
 import { withModel, checkModel } from "../dialogue-bridge.mjs";
-import { ingestEpisode, openSettings } from "./intake.mjs";
+import { ingestEpisode, openSettings, stopAmbientSync } from "./intake.mjs";
 import { runOpen, type Episode, type Options } from "./index.mjs";
 import { transferPhase } from "./transfer-phase.mjs";
 import { readerRoster, readyIndex, type Arm } from "./transfer-roster.mjs";
@@ -79,6 +79,7 @@ function launch(at: string, backend?: Backend) {
 }
 
 async function parked(h: SyntheticE2EHarness) {
+  await stopAmbientSync(h);
   const state = await h.gatewayJson<{
     lab: { brain: boolean; tasks: boolean };
     brain: { active: boolean };
@@ -89,8 +90,7 @@ async function parked(h: SyntheticE2EHarness) {
 
 async function freeze(bench: BrainBench, path: string, at: string, stop: AbortSignal) {
   const h = bench.harness;
-  const drained = await h.stopSyncLoopsAndDrain();
-  if (drained.inflight || drained.timedOut) throw Error("Checkpoint collectors still active");
+  await stopAmbientSync(h);
   await readyIndex(h, bench.sql, stop);
   // No SQLite handle may survive a switch of the backing files.
   bench.sql.close();
@@ -159,6 +159,7 @@ export type Fork = (
   arm: Arm,
   backend: Backend,
   stop: AbortSignal,
+  question: string,
 ) => Promise<{
   h: SyntheticE2EHarness;
   roster: ReturnType<typeof readerRoster>;
@@ -235,14 +236,14 @@ export async function withForks(
               checkStopped(join(directory, arm, basename(h.getDbPath())), episodes, step, arm),
             );
           }
-          const fork: Fork = async (arm, backend, signal) => {
+          const fork: Fork = async (arm, backend, signal, question) => {
             if (arm !== "raw" && arm !== "maintained") throw Error("Unknown transfer arm");
             const db = await transferPhase("fork-open", () =>
               startReader(h, join(directory, arm), at, backend, signal),
             );
             try {
               const roster = await transferPhase("fork-roster", () =>
-                db.transaction(() => readerRoster(db, episodes, step, arm))(),
+                db.transaction(() => readerRoster(db, episodes, step, arm, question))(),
               );
               return { h, roster };
             } finally {

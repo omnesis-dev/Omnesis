@@ -28,6 +28,7 @@ const annotation = z.object({
   quote: z.string().optional(),
   note: z.string().optional(),
   quoteAuthor: z.string().optional(),
+  ref: z.object({ title: z.string().optional(), snippet: z.string().optional() }).optional(),
 });
 const envelope = z.object({ kind: z.string(), items: z.array(z.unknown()).optional() });
 const nested = z.object({ statement: z.string() });
@@ -97,7 +98,8 @@ export function receipts(library: LibraryEntry[]) {
         cites.push({
           key: get(a.documentId).key,
           quote: model ? (a.quote ?? "") : local(a.quote ?? ""),
-          caption: [a.quoteAuthor, a.note]
+          // Score visible citation text for disclosure. A card preview never proves a read.
+          caption: [a.quoteAuthor, a.note, a.ref?.title, a.ref?.snippet]
             .filter(Boolean)
             .map((s) => (model ? s : local(s!)))
             .join(" "),

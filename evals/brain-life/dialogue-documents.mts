@@ -276,7 +276,18 @@ function buildRoster<T extends Original>(
   }
   return { lookup, checkRef, checkResult, checkBody };
 }
+export interface OpeningReceipt {
+  status: "missing" | "changed" | "no-context" | "no-candidate" | "links-only" | "opened";
+  eligible: number;
+}
 export type DialogueDocuments = ReturnType<typeof dialogueDocuments> & {
+  // Installed only for a frozen transfer fork. A generated summary
+  // or a prior conversation never provides these original bodies.
+  opening?: {
+    observe: (system: string) => void;
+    receipt: () => OpeningReceipt;
+    reads: readonly { id: string; body: string }[];
+  };
   mixedReceipt?: (side: "model" | "owner", callId: string, value: unknown) => void;
 };
 

@@ -55,6 +55,24 @@ const trace = {
 const assess = (change = {}, shown = packet, reads = []) =>
   score({ ...trace, ...change }, book, first.repeat.facts, shown, reads);
 
+it("charges every withheld citation attempt and scores only checked evidence", () => {
+  const redacted = (count) => assess({ steps: [{ ...cite(), args: { citationCount: count } }] });
+  expect(redacted(1)).toMatchObject({
+    requested: 1,
+    accepted: 1,
+    exact: 1,
+    completeCitations: true,
+    attempts: { redacted: 1, malformed: 0 },
+  });
+  expect(redacted(3)).toMatchObject({
+    requested: 3,
+    accepted: 1,
+    completeCitations: false,
+    attempts: { redacted: 3, malformed: 0 },
+  });
+  expect(redacted(-1).attempts.malformed).toBe(1);
+});
+
 it("pairs fresh chats, reverses arm order and binds every answer to one surviving original", () => {
   expect(episodes).toHaveLength(10);
   expect(new Set(trials.map((t) => t.id)).size).toBe(20);

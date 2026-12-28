@@ -289,16 +289,26 @@ export function decisionCost(
         const key = hash([tool, args, result.code]);
         if (seen.has(key)) repeated.push(call);
         seen.add(key);
-        continue;
-      }
-      if (result?.kind !== "structured") continue;
+        if (!result.completedPrefixLength) continue;
+      } else if (result?.kind !== "structured") continue;
       if (tool === "knowledge_discovery_complete") {
-        const value = args.review;
-        if (value === "use" || value === "unchanged" || value === "wait" || value === "unrelated")
-          labels[value]++;
-        else labels.omitted++;
+        const group =
+          z
+            .array(z.object({ review: z.string() }))
+            .max(3)
+            .optional()
+            .parse(args.additionalReviews) ?? [];
+        const count =
+          result.kind === "error"
+            ? z.number().int().positive().max(group.length).parse(result.completedPrefixLength)
+            : group.length + 1;
+        for (const { review: value } of [args, ...group].slice(0, count)) {
+          if (value === "use" || value === "unchanged" || value === "wait" || value === "unrelated")
+            labels[value]++;
+          else labels.omitted++;
+        }
       }
-      if (tool === "open_loop_search") {
+      if (result.kind === "structured" && tool === "open_loop_search") {
         openSearches++;
         const { loops, retired } = result.data ?? {};
         if (Array.isArray(loops) && !loops.length && Array.isArray(retired) && !retired.length)

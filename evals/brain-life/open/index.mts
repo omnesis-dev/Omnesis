@@ -18,7 +18,7 @@ import {
   type Episode,
   type Options,
 } from "./records.mjs";
-import { ingestEpisode, openSettings } from "./intake.mjs";
+import { ingestEpisode, openSettings, stopAmbientSync } from "./intake.mjs";
 import { serve, session } from "./transport.mjs";
 import type { BrainBench } from "../../../packages/collector/src/e2e/brain-bench/bench.js";
 import type { Original } from "./snapshot.mjs";
@@ -31,6 +31,7 @@ const digest = () =>
     [
       "index.mts",
       "intake.mts",
+      "transfer-roster.mts",
       "../../../packages/collector/src/e2e/synth-harness.ts",
       "transport.mts",
       "actions.mts",
@@ -105,6 +106,7 @@ export async function runOpen(
         const { BrainBench, compressCognitionCadences } =
           await import("../../../packages/collector/src/e2e/brain-bench/bench.js");
         const { snapshot, settle, observePlanning } = await import("./snapshot.mjs");
+        const { episodeInventory, readyIndex } = await import("./transfer-roster.mjs");
         const agent = session(
           capture,
           check ? { run, check } : { script: (await import("./dry.mjs")).scripted() },
@@ -123,6 +125,7 @@ export async function runOpen(
             },
           });
           try {
+            await stopAmbientSync(bench.harness);
             if (env.HOME) process.env.HOME = env.HOME;
             if (env.CODEX_HOME) process.env.CODEX_HOME = env.CODEX_HOME;
             const originals = new Map<string, Original>();
@@ -135,7 +138,17 @@ export async function runOpen(
               abort.throwIfAborted();
               const timeoutMs = check ? 30 * 60_000 : 90_000;
               const limit = AbortSignal.any([abort, AbortSignal.timeout(timeoutMs)]);
-              agent.arm(index, episode.maxRuns, limit, (ctx) => {
+              // The waker can start a request while pushDocuments is in flight.
+              // Delay reservation until every expected original has landed and
+              // the index matches. Recheck identity after each quota guard.
+              const intake = Promise.withResolvers<string | undefined>();
+              const prefix = episodes.slice(0, index + 1);
+              const fingerprint = bench.sql.transaction(() =>
+                hash(episodeInventory(bench.sql, prefix).identity),
+              );
+              agent.arm(index, episode.maxRuns, limit, async (ctx) => {
+                const expected = await intake.promise;
+                if (!expected || expected !== fingerprint()) return false;
                 const row = bench.runRow(ctx.runId);
                 return (
                   row?.kind === ctx.kind &&
@@ -154,8 +167,19 @@ export async function runOpen(
               let parked = false;
               for (const [step, now] of reviewTimes(episode).entries()) {
                 limit.throwIfAborted();
-                await bench.clock.set(now);
-                if (step === 0) await ingestEpisode(bench, episode, originals);
+                if (step === 0) {
+                  let verified: string | undefined;
+                  try {
+                    await bench.clock.set(now);
+                    await ingestEpisode(bench, episode, originals);
+                    await readyIndex(bench.harness, bench.sql, limit);
+                    verified = fingerprint();
+                  } finally {
+                    // Release a waiting turn on failed intake too, without
+                    // allowing a reservation or a paid call.
+                    intake.resolve(verified);
+                  }
+                } else await bench.clock.set(now);
                 stage = "drain";
                 if (episode.receivedAt) await observePlanning(bench, limit);
                 parked = await settle(bench, now, limit);
@@ -163,6 +187,8 @@ export async function runOpen(
               }
               agent.disarm();
               stage = "snapshot";
+              if (fingerprint() !== (await intake.promise))
+                throw Error("Changed episode inventory");
               capture.step(index, await snapshot(bench, episode.at, originals, settled));
               if (parked) {
                 stage = "pending-retry";

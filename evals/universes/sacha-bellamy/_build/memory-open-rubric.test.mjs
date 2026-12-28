@@ -48,7 +48,11 @@ it("charges exact repeat refusals in the right run and counts only successful so
           result: { kind: "structured", data: { loops: [], retired: [] } },
         },
         error,
-        { tool: finish, args: { review: "unchanged" }, result: { kind: "structured" } },
+        {
+          tool: finish,
+          args: { review: "unchanged", additionalReviews: [{ id: "source:also", review: "wait" }] },
+          result: { kind: "structured" },
+        },
       ],
     },
     {
@@ -73,13 +77,22 @@ it("charges exact repeat refusals in the right run and counts only successful so
     turn("a", finish, 11),
   ];
   expect(decisionCost(rows, turns)).toEqual({
-    labels: { use: 0, unchanged: 1, wait: 0, unrelated: 0, omitted: 0 },
+    labels: { use: 0, unchanged: 1, wait: 1, unrelated: 0, omitted: 0 },
     openSearches: 2,
     emptySearches: 1,
     refused: { calls: 3, input: 21, cached: 300, output: 15, ms: 12 },
     repeated: { calls: 1, input: 10, cached: 100, output: 5, ms: 4 },
   });
   expect(() => decisionCost(rows, turns.slice(1))).toThrow(/receipt/);
+  const partial = {
+    ...error,
+    args: { review: "use", additionalReviews: [{ review: "wait" }, { review: "unchanged" }] },
+    result: { kind: "error", code: "maintenance_handoff", completedPrefixLength: 2 },
+  };
+  expect(decisionCost([{ id: "a", tools: [partial] }], [turn("a", finish, 4)])).toMatchObject({
+    labels: { use: 1, wait: 1, unchanged: 0 },
+    refused: { calls: 1 },
+  });
 });
 
 it("keeps prompt exposure separate from usage and reports incomplete instrumentation", () => {

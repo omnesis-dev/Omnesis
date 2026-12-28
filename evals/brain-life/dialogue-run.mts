@@ -141,6 +141,9 @@ export function captureFingerprint(split: DialogueSplit, source: (file: string) 
   const files = [
     ...(split === "open-transfer"
       ? [
+          "evals/brain-life/awareness/arrival-opening.mts",
+          "evals/brain-life/awareness/arrival-candidate.mts",
+          "evals/brain-life/open/records.mts",
           "evals/brain-life/open/transfer.mts",
           "evals/brain-life/open/transfer-forks.mts",
           "evals/brain-life/open/transfer-phase.mts",

@@ -35,6 +35,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { createLogger } from "@omnesis/core";
+import { knowledgeSourceRevisionSql } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
 import { verifiedMaintenanceHandoffs } from "./briefs-maintenance-handoffs.js";
 import { verifiedFrontierRetries } from "./briefs-frontier-retries.js";
 import {
@@ -203,7 +204,7 @@ export function completedSourceRunCounts(db: Database.Database, sourceIds: Itera
     SELECT r.id, (r.dedupe_key=? OR EXISTS (
       SELECT 1 FROM knowledge_work w JOIN knowledge_batches b ON b.id=w.batch_id
       WHERE w.subject_kind='source' AND w.subject_id=? AND w.reason='change' AND w.status='completed'
-      AND (b.run_id=r.id OR json_extract(r.payload_json,'$.batchId')=b.id)
+      AND b.run_id=r.id
     )) AS original FROM cognition_runs r WHERE r.status='completed'
   `);
   for (const sourceId of sourceIds) {
@@ -222,6 +223,43 @@ export function completedSourceRunCounts(db: Database.Database, sourceIds: Itera
     dataRunsCompleted: original.size,
     sourceMaintenanceRunsCompleted: all.size - original.size,
   };
+}
+
+/** Keep all source/run associations for accounting, even outside the scored
+ * arcs. For ledger evidence, also require successful source settlement by the
+ * final batch owner. A pending continuation cannot corroborate an update. */
+export function sourceEvidence(db: Database.Database) {
+  const runIdsByDocId = new Map<string, string[]>();
+  const confirmed = new Set<string>();
+  const runs = db.prepare<[], { doc: string; run: string; settled: number }>(`
+    SELECT w.subject_id doc, r.id run,
+      MAX(w.status='completed' AND owner.status='completed' AND r.status='completed') settled
+    FROM knowledge_work w JOIN knowledge_batches b ON b.id=w.batch_id
+    JOIN cognition_runs owner ON owner.id=b.run_id
+    JOIN cognition_runs r ON r.id=b.run_id OR json_extract(r.payload_json,'$.batchId')=b.id
+    WHERE w.subject_kind='source' GROUP BY w.subject_id,r.id
+    UNION ALL
+    SELECT substr(dedupe_key,length('data:doc:')+1), id, status='completed' FROM cognition_runs
+    WHERE kind='data' AND dedupe_key GLOB 'data:doc:*'
+  `);
+  for (const { doc, run, settled } of runs.all()) {
+    const ids = runIdsByDocId.get(doc) ?? [];
+    ids.push(run);
+    runIdsByDocId.set(doc, ids);
+    if (settled) confirmed.add(run);
+  }
+  const ledgerRunIdsByLoopId = new Map<string, string[]>();
+  for (const { loop_id, run_id } of db
+    .prepare<[], { loop_id: string; run_id: string }>(
+      "SELECT loop_id, run_id FROM open_loop_ledger",
+    )
+    .all()) {
+    if (!confirmed.has(run_id)) continue;
+    const ids = ledgerRunIdsByLoopId.get(loop_id) ?? [];
+    ids.push(run_id);
+    ledgerRunIdsByLoopId.set(loop_id, ids);
+  }
+  return { runIdsByDocId, ledgerRunIdsByLoopId };
 }
 
 export function loopsWithMarker(
@@ -364,36 +402,33 @@ function usageOfRuns(runs: readonly CognitionRunProbeRow[]): {
   return { promptTokens, completionTokens, cacheReadTokens };
 }
 
+/** A continuation is another paid run. A shared run is charged once. */
+export function takeSourceUsage(db: Database.Database, docId: string, charged: Set<string>) {
+  const unpaid = runsForDoc(db, docId).filter(
+    (run) => (run.status === "completed" || run.status === "failed") && !charged.has(run.id),
+  );
+  for (const run of unpaid) charged.add(run.id);
+  return usageOfRuns(unpaid);
+}
+
 // ── arc delivery ────────────────────────────────────────────────────────────
 
-async function waitForCompletedRuns(
-  db: Database.Database,
-  docId: string,
-  count: number,
-  what: string,
-): Promise<CognitionRunProbeRow[]> {
-  return waitFor(
-    () =>
-      `${what} — rows at timeout: ${JSON.stringify(
-        db
-          .prepare<[string], Record<string, unknown>>(
-            "SELECT id, kind, status, attempts, last_error FROM cognition_runs WHERE dedupe_key = ?",
-          )
-          .all(`data:doc:${docId}`),
-      )}`,
-    () => {
-      const settled = runsForDoc(db, docId).filter(
-        (r) => r.status === "completed" || r.status === "failed",
-      );
-      return settled.length >= count ? settled : null;
-    },
-    // Sized for a priced model's slowest multi-tool run plus one
-    // infra-failure retry with back-off — INCLUDING a single API call
-    // stalling for minutes (observed live: one stalled call left the run
-    // claimed past a 150s ceiling, the throw tore the harness down
-    // mid-invocation, and the whole priced run set was lost).
-    300_000,
-  );
+/** A predecessor can finish before the owner of this revision even starts.
+ * Wait for the pushed body and its actual change work, including any retry.
+ * A terminal failure can end the wait, but earns no completion credit. */
+export function settledChange(db: Database.Database, docId: string, content: string): boolean {
+  return !!db
+    .prepare<[string, string]>(
+      `SELECT COUNT(*) FROM documents d JOIN knowledge_work w
+         ON w.subject_kind='source' AND w.subject_id=d.id AND w.reason='change'
+        AND w.input_revision=${knowledgeSourceRevisionSql()}
+       LEFT JOIN knowledge_batches b ON b.id=w.batch_id
+       LEFT JOIN cognition_runs r ON r.id=b.run_id
+       WHERE d.id=? AND d.content=?
+       HAVING COUNT(*)>0 AND MAX(w.status IN ('pending','batched') OR r.status='pending')=0
+         AND MAX((w.status='completed' AND r.status='completed') OR r.status='failed')=1`,
+    )
+    .get(docId, content);
 }
 
 /** Sequential quality cases wait for their canonical follow-ups and publication
@@ -467,11 +502,6 @@ async function deliverArcSet(
   const settleTimeoutMs = opts.settleTimeoutMs ?? 120_000;
   const negatives: string[] = [];
   const attributedRuns = new Set<string>();
-  const settleUsage = (key: string, runs: CognitionRunProbeRow[]): void => {
-    const unseen = runs.filter((run) => !attributedRuns.has(run.id));
-    for (const run of unseen) attributedRuns.add(run.id);
-    opts.guard?.settle(key, usageOfRuns(unseen));
-  };
   // Steps flagged `late` are held back until every arc's regular steps have
   // been delivered — the long-horizon probe: a full day of unrelated traffic
   // lands between the commitment and its resolution.
@@ -486,35 +516,40 @@ async function deliverArcSet(
     await harness.refreshSearchSnapshot();
     await settleScorecardMaintenance(harness, db, settleTimeoutMs);
   };
-  const runGuarded = async (
-    datumKey: string,
-    push: () => Promise<void>,
-    settleWait: () => Promise<CognitionRunProbeRow[]>,
-  ): Promise<void> => {
-    await opts.guard?.reserve(datumKey);
-    await push();
-    const runs = await settleWait();
-    settleUsage(datumKey, runs);
-    await refreshIndex();
-  };
-  const deliverStep = async (step: { doc: ArcDocument; expectRun: boolean }): Promise<void> => {
-    if (!step.expectRun) {
-      await pushArcDoc(harness, step.doc);
-      negatives.push(step.doc.externalId);
-      await refreshIndex();
-      return;
+  const finishChanges = async (docs: ArcDocument[], edit?: string): Promise<void> => {
+    const changes: Array<{ key: string; id: string }> = [];
+    for (const doc of docs) {
+      const key = doc.externalId + (edit === undefined ? "#created" : "#updated");
+      const id = await waitFor(
+        `settled change for ${key}`,
+        () => {
+          const docId = docIdByExternal(db, doc.externalId);
+          return docId && settledChange(db, docId, edit ?? doc.content) ? docId : null;
+        },
+        300_000,
+      );
+      changes.push({ key, id });
     }
-    let docId = "";
-    await runGuarded(
-      `${step.doc.externalId}#created`,
-      async () => {
-        await pushArcDoc(harness, step.doc);
-        docId = await waitFor(`document row for ${step.doc.externalId}`, () =>
-          docIdByExternal(db, step.doc.externalId),
-        );
-      },
-      () => waitForCompletedRuns(db, docId, 1, `completed run for ${step.doc.externalId}`),
-    );
+    // Read usage after the whole chain has settled, including deferred work.
+    await refreshIndex();
+    for (const { key, id } of changes) {
+      opts.guard?.settle(key, takeSourceUsage(db, id, attributedRuns));
+    }
+  };
+  const deliverStep = async ({
+    doc,
+    expectRun,
+  }: {
+    doc: ArcDocument;
+    expectRun: boolean;
+  }): Promise<void> => {
+    if (expectRun) await opts.guard?.reserve(`${doc.externalId}#created`);
+    await pushArcDoc(harness, doc);
+    if (expectRun) await finishChanges([doc]);
+    else {
+      negatives.push(doc.externalId);
+      await refreshIndex();
+    }
   };
 
   for (const arc of set.arcs) {
@@ -531,37 +566,14 @@ async function deliverArcSet(
           content: doc.content,
         })),
       );
-      for (const doc of [a, b]) {
-        const docId = await waitFor(`document row for ${doc.externalId}`, () =>
-          docIdByExternal(db, doc.externalId),
-        );
-        const runs = await waitForCompletedRuns(
-          db,
-          docId,
-          1,
-          `completed run for ${doc.externalId}`,
-        );
-        settleUsage(`${doc.externalId}#created`, runs);
-      }
-      await refreshIndex();
+      await finishChanges([a, b]);
       continue;
     }
 
     if (arc.kind === "doc-edit") {
       const doc = arc.steps[0]!.doc;
       const [rev1, rev2] = set.docEditRevisions;
-      let docId = "";
-      await runGuarded(
-        `${doc.externalId}#created`,
-        async () => {
-          await pushArcDoc(harness, doc);
-          docId = await waitFor(`document row for ${doc.externalId}`, () =>
-            docIdByExternal(db, doc.externalId),
-          );
-        },
-        () => waitForCompletedRuns(db, docId, 1, `created run for ${doc.externalId}`),
-      );
-      const createdRunIds = new Set(runsForDoc(db, docId).map((r) => r.id));
+      await deliverStep({ doc, expectRun: true });
       await opts.guard?.reserve(`${doc.externalId}#updated`);
       // Both edits land while the first one's change work is still pending →
       // ONE folded updated run. Background dispatch (the maintenance tick that
@@ -571,17 +583,7 @@ async function deliverArcSet(
         await pushArcDoc(harness, doc, { content: rev1 });
         await pushArcDoc(harness, doc, { content: rev2 });
       });
-      const all = await waitForCompletedRuns(
-        db,
-        docId,
-        2,
-        `folded update run for ${doc.externalId}`,
-      );
-      settleUsage(
-        `${doc.externalId}#updated`,
-        all.filter((r) => !createdRunIds.has(r.id)),
-      );
-      await refreshIndex();
+      await finishChanges([doc], rev2);
       continue;
     }
 
@@ -623,7 +625,7 @@ async function deliverArcSet(
       db
         .prepare(
           `SELECT 1 FROM knowledge_discovery_coverage c JOIN documents d ON d.id=c.subject_id
-       WHERE d.id=? AND c.input_revision=d.content_hash AND c.phase='interpretation' AND c.status IN ('considered','gated')`,
+       WHERE d.id=? AND c.input_revision=${knowledgeSourceRevisionSql()} AND c.phase='interpretation' AND c.status IN ('considered','gated')`,
         )
         .get(docId)
         ? true
@@ -691,9 +693,9 @@ export interface ScorecardObservations {
   completionTokens: number;
   /** externalId → document id for every arc datum. */
   docIdsByExternalId: Map<string, string>;
-  /** Triggering document id → ids of the `data` runs it enqueued. */
+  /** Source id → all associated runs, including shared batches and continuations. */
   runIdsByDocId: Map<string, string[]>;
-  /** Loop id → run ids stamped on its ledger entries (update evidence). */
+  /** Loop id → runs that wrote ledger entries and settled their source work. */
   ledgerRunIdsByLoopId: Map<string, string[]>;
   /** Mutating tool calls across all runs, and how many errored. */
   mutatingToolCalls: number;
@@ -818,10 +820,11 @@ async function collectScorecardObservations(
       : [];
     // A missing/truncated attempt cannot establish a correspondence with the
     // decision summary: keep all its refusals in the malformed partition.
+    const handoffs = verifiedMaintenanceHandoffs(db, decision, steps);
     const verified =
       steps.filter((step) => step.tool === "open_loop_create" && step.result?.kind === "error")
         .length === failedCreates.length
-        ? verifiedConcurrentCreateRetries(steps, permittedWinnerIds)
+        ? verifiedConcurrentCreateRetries(steps, permittedWinnerIds, handoffs.discoveries)
         : new Set<number>();
     const collectionRetries =
       steps.filter((step) => step.tool === "open_loop_create" && step.result?.kind === "error")
@@ -833,12 +836,11 @@ async function collectScorecardObservations(
         .length === failedSaves.length
         ? verifiedFrontierRetries(steps)
         : new Set<number>();
-    const handoffs = verifiedMaintenanceHandoffs(db, decision, steps);
     let failedOrdinal = 0;
     let failedSaveOrdinal = 0;
     let failedCreateOrdinal = 0;
     const malformedActions = decision.actions.filter((action) => {
-      const handoff = !action.ok && handoffs.has(failedOrdinal++);
+      const handoff = !action.ok && handoffs.actions.has(failedOrdinal++);
       // Advance tool-specific ordinals even when a handoff is removed.
       if (handoff) {
         if (action.tool === "knowledge_save") failedSaveOrdinal++;
@@ -910,28 +912,7 @@ async function collectScorecardObservations(
     }
   }
 
-  // Update evidence, from the DB: which runs each datum enqueued, and which
-  // run ids are stamped on each loop's ledger — a later datum "landed" on a
-  // loop when its run appended to that loop's ledger (or the loop cites the
-  // datum's document). Current sources join durable work to their batch and
-  // continuation runs; explicit legacy recovery retains its data dedupe key.
-  // Source prose and prior revisions are not needed for this attribution.
-  const runIdsByDocId = new Map<string, string[]>();
-  for (const docId of docIdsByExternalId.values())
-    runIdsByDocId.set(
-      docId,
-      runsForDoc(db, docId).map((run) => run.id),
-    );
-  const ledgerRunIdsByLoopId = new Map<string, string[]>();
-  for (const row of db
-    .prepare<[], { loop_id: string; run_id: string }>(
-      "SELECT loop_id, run_id FROM open_loop_ledger",
-    )
-    .all()) {
-    const ids = ledgerRunIdsByLoopId.get(row.loop_id) ?? [];
-    ids.push(row.run_id);
-    ledgerRunIdsByLoopId.set(row.loop_id, ids);
-  }
+  const { runIdsByDocId, ledgerRunIdsByLoopId } = sourceEvidence(db);
 
   return {
     failedActions: decisions.items
@@ -1133,6 +1114,15 @@ export function computeScorecardMetrics(
     (r) => r.status === "completed" || r.status === "failed",
   );
   const runsById = new Map(settledRuns.map((r) => [r.id, r]));
+  // A ledger entry names the run, not the document. For a shared batch
+  // only a direct citation on the loop can prove a particular update.
+  const soleSource = new Map<string, string | null>();
+  for (const [docId, runs] of observations.runIdsByDocId) {
+    for (const runId of runs) {
+      const prior = soleSource.get(runId);
+      soleSource.set(runId, prior === undefined || prior === docId ? docId : null);
+    }
+  }
 
   let duplicates = 0;
   let opportunities = 0;
@@ -1194,12 +1184,11 @@ export function computeScorecardMetrics(
         updatesOk = false;
         continue;
       }
-      const runIds = observations.runIdsByDocId.get(docId) ?? [];
       const landed = observed.some(
         (loop) =>
           loop.docs.includes(docId) ||
-          (observations.ledgerRunIdsByLoopId.get(loop.id) ?? []).some((runId) =>
-            runIds.includes(runId),
+          (observations.ledgerRunIdsByLoopId.get(loop.id) ?? []).some(
+            (runId) => soleSource.get(runId) === docId,
           ),
       );
       if (landed) updatesLanded += 1;

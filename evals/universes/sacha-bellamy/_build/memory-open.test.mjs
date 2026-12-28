@@ -237,6 +237,33 @@ it.each([
   expect(() => reserveCapture(config, episodes, "fixture")).toThrow();
 });
 
+it("cancels a stuck inventory check before any quota reservation", async () => {
+  const pending = Promise.withResolvers();
+  const { gate, run, check, root } = fixture({ active: () => pending.promise });
+  const stop = new AbortController();
+  const exchange = gate.complete(packet(), stop.signal);
+  stop.abort();
+  await expect(exchange).rejects.toThrow();
+  expect(check).not.toHaveBeenCalled();
+  expect(run).not.toHaveBeenCalled();
+  expect(existsSync(join(root, "start-1"))).toBe(false);
+}, 1500);
+
+it("waits for the inventory and checks it again after the quota response", async () => {
+  for (const changedAt of [0, 1]) {
+    const ready = Promise.withResolvers();
+    const active = vi.fn().mockReturnValueOnce(ready.promise).mockResolvedValue(false);
+    const { gate, run, check } = fixture({ active });
+    const pending = gate.complete(packet(), signal);
+    await Promise.resolve();
+    expect(check).not.toHaveBeenCalled();
+    ready.resolve(changedAt === 1);
+    await expect(pending).rejects.toThrow();
+    expect(check).toHaveBeenCalledTimes(changedAt);
+    expect(run).not.toHaveBeenCalled();
+  }
+});
+
 it("rejects concurrent requests, replay, stale tool IDs and reattempts before any additional guard", async () => {
   const concurrent = fixture();
   const first = concurrent.gate.complete(packet(), signal);

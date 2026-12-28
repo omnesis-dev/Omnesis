@@ -57,6 +57,8 @@ async function main() {
   process.env.OMNESIS_LOG_LEVEL = "error";
   delete process.env.OMNESIS_LOG_FILE;
   if (stage === "capture") {
+    const { captureChats, readerSignature } = await import("./transfer-chats.mjs");
+    const signature = readerSignature();
     const { withForks } = await import("./transfer-forks.mjs");
     const options: Options =
       mode === "live"
@@ -64,14 +66,13 @@ async function main() {
         : { mode, root: join(root, "writer"), maxCalls: n * 100 };
     await transferPhase("capture", () =>
       withForks(options, episodes, async (...args) => {
-        const { captureChats } = await import("./transfer-chats.mjs");
-        await captureChats(root, ...args);
+        await captureChats(root, ...args, signature);
       }),
     );
   }
-  const { sealPair, readPair } = await import("./transfer-chats.mjs");
+  const { readPair } = await import("./transfer-chats.mjs");
+  const { sealPair, reviewTransfer, transferReport } = await import("./transfer-grade.mjs");
   if (stage === "capture") await transferPhase("seal", () => sealPair(root, episodes));
-  const { reviewTransfer, transferReport } = await import("./transfer-grade.mjs");
   if (stage === "review")
     await transferPhase("review", () => reviewTransfer(root, episodes, guard!));
   const report = await transferPhase("report", () =>

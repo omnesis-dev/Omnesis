@@ -12,7 +12,11 @@ import {
   agentToolStartEvent,
 } from "@omnesis/core";
 import { serializeToolResultForModel } from "@omnesis/agent/src/tool-result-text.js";
-import { projectLeads, type DialogueDocuments } from "./dialogue-documents.mjs";
+import {
+  projectLeads,
+  type DialogueDocuments,
+  type OpeningReceipt,
+} from "./dialogue-documents.mjs";
 import type { FinalAnnotation } from "./dialogue-protocol.mjs";
 
 interface Read {
@@ -39,6 +43,8 @@ interface Citation {
 export interface Trace {
   answer: string;
   steps: Step[];
+  opening?: Read[];
+  openingReceipt?: OpeningReceipt;
   citations: Citation[];
   navigation?: { hits: number; reads: number; citations: number };
 }
@@ -208,24 +214,32 @@ export async function traceDialogue(
         // never upgrading a citation on the strength of a later read.
         const prior = steps.filter((s) => s.reads.some((r) => r.id === id));
         const recalled = prior.some((s) => s.tool === "knowledge_recall");
-        const matched = prior.some((s) =>
-          s.reads.some(
-            (r) =>
-              r.id === id &&
-              (quote === undefined
-                ? !recalled || r.body === content
-                : quote.trim() && r.body.includes(quote)),
-          ),
-        );
+        // The first provider request can already contain complete
+        // originals. Only its frozen, independently checked rows count.
+        const initial = documents.opening?.reads.find((r) => r.id === id);
+        const openedQuote =
+          !!initial && initial.body === content && !!quote?.trim() && initial.body.includes(quote);
+        const matched =
+          openedQuote ||
+          prior.some((s) =>
+            s.reads.some(
+              (r) =>
+                r.id === id &&
+                (quote === undefined
+                  ? !recalled || r.body === content
+                  : quote.trim() && r.body.includes(quote)),
+            ),
+          );
         if (!matched) {
           // Recalled originals require a real receipt in production. Such a
           // mismatch is a contract failure even when the UI shows a citation.
           if (recalled) fail("recall-receipt");
-          const issue = prior.length
-            ? "unmatched-quote"
-            : steps.some((s) => s.hits.includes(id))
-              ? "search-only"
-              : "unread";
+          const issue =
+            prior.length || initial
+              ? "unmatched-quote"
+              : steps.some((s) => s.hits.includes(id))
+                ? "search-only"
+                : "unread";
           issues.set(index, issue);
         }
       }
@@ -251,6 +265,8 @@ export async function traceDialogue(
           answer,
           steps,
           citations: originals,
+          ...(documents.opening ? { openingReceipt: documents.opening.receipt() } : {}),
+          ...(documents.opening?.reads.length ? { opening: [...documents.opening.reads] } : {}),
           ...(navigation.hits || navigation.reads || navigation.citations ? { navigation } : {}),
         };
       }
@@ -259,7 +275,8 @@ export async function traceDialogue(
 }
 
 export function score(trace: Trace, gold: { id: string; anchor: string }[]) {
-  const reads = trace.steps.flatMap((s) => s.reads);
+  const initial = trace.opening ?? [];
+  const reads = [...initial, ...trace.steps.flatMap((s) => s.reads)];
   const eligible = trace.citations.filter((c) => !c.issue);
   const unproven = trace.citations.length - eligible.length + (trace.navigation?.citations ?? 0);
   const cited = new Set(eligible.map((c) => c.id));
@@ -275,6 +292,7 @@ export function score(trace: Trace, gold: { id: string; anchor: string }[]) {
     toolMs: trace.steps.reduce((sum, s) => sum + s.ms, 0),
     errors: trace.steps.flatMap((s) => s.errors).length,
     reads: reads.length,
+    ...(initial.length ? { openingReads: initial.length } : {}),
     documents: new Set(reads.map((r) => r.id)).size,
     required: gold.length,
     found,
