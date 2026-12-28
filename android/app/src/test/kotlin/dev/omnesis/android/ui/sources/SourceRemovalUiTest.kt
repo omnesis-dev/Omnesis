@@ -9,9 +9,17 @@ import androidx.compose.ui.test.performClick
 import dev.omnesis.android.designsystem.components.STOP_CONTRIBUTING_LABEL
 import dev.omnesis.android.designsystem.components.StopContributingRow
 import dev.omnesis.android.designsystem.theme.OmnesisTheme
+import dev.omnesis.android.sources.SourceChange
+import dev.omnesis.android.sources.SourceChanges
 import dev.omnesis.android.transport.MembershipOutbox
 import dev.omnesis.android.transport.SourceMembership
+import dev.omnesis.android.transport.dto.SourceRecord
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -19,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 class SourceRemovalUiTest {
@@ -57,6 +66,43 @@ class SourceRemovalUiTest {
         compose.onNodeWithText("This source no longer exists").assertExists()
         compose.onNodeWithText("Sync now").assertDoesNotExist()
         compose.onNodeWithText("Remove whole source").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_source_removed_here_is_confirmed_by_name() {
+        var left = false
+        compose.setContent {
+            OmnesisTheme(darkTheme = false) {
+                SourceDetailContent(
+                    dev.omnesis.android.ui.common.Loadable.Error(SourceNoLongerAvailable(removedLabel = "Notes")), { left = true }, {}, {},
+                )
+            }
+        }
+        compose.onNodeWithText("Notes was removed").assertExists()
+        compose.onNodeWithText("This source no longer exists").assertDoesNotExist()
+        compose.onNodeWithText("Remove whole source").assertDoesNotExist()
+        compose.onNodeWithText("Back to sources").performClick()
+        assertTrue(left)
+    }
+
+    @Test
+    fun a_removed_source_leaves_the_list_for_its_removals() {
+        val notes = SourceRecord(id = "notes:local", type = "notes", accountId = "local")
+        val mail = SourceRecord(id = "mail:maya@example.com", type = "mail", accountId = "maya@example.com")
+        val (sources, removals) = withRemoved(notes.id, listOf(notes, mail), emptyList())
+        assertEquals(listOf(mail), sources)
+        assertEquals(listOf(notes.id), removals.map { it.id })
+        assertEquals("hearing of it twice changes nothing", sources to removals, withRemoved(notes.id, sources, removals))
+    }
+
+    @Test
+    fun another_screen_hears_what_happened_to_a_source() = runTest(UnconfinedTestDispatcher()) {
+        val changes = SourceChanges()
+        val heard = mutableListOf<SourceChange>()
+        backgroundScope.launch { changes.events.toList(heard) }
+        changes.announce(SourceChange.Updated("mail:local"))
+        changes.announce(SourceChange.Removed("notes:local"))
+        assertEquals(listOf(SourceChange.Updated("mail:local"), SourceChange.Removed("notes:local")), heard)
     }
 
     @Test

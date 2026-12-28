@@ -6,6 +6,7 @@ package dev.omnesis.android.ui.tasks
 import dev.omnesis.android.transport.client.FieldChange
 import dev.omnesis.android.transport.client.TaskDeadlineInput
 import dev.omnesis.android.transport.dto.TaskActorDto
+import dev.omnesis.android.transport.dto.AutomaticTaskChangeDto
 import dev.omnesis.android.transport.dto.TaskCountsDto
 import dev.omnesis.android.transport.dto.TaskDetailDto
 import dev.omnesis.android.transport.dto.TaskDocumentDto
@@ -33,6 +34,19 @@ class TasksStateTest {
 
     private fun mutation(task: TaskDto?, text: String = "Done", undo: Long? = 7) =
         TaskMutationDto(task = task, receipt = TaskReceiptDto(text, undo))
+
+    @Test
+    fun changes_follow_the_journal_even_when_the_updated_task_is_elsewhere() {
+        val change = AutomaticTaskChangeDto("other", "File the form", TaskEventDto(seq = 5))
+        val page = TaskViewDto(automaticChanges = listOf(change), automaticChangeCount = 103)
+        val state = TasksReducer.viewLoaded(TasksUiState(), TaskSegment.TODAY, page)
+        assertEquals(103, state.automaticChangeCount)
+        assertEquals(listOf(change), state.automaticChanges)
+        val month = TasksReducer.selectSegment(state, TaskSegment.MONTH)
+        assertTrue(month.automaticChanges.isEmpty())
+        assertSame(month, TasksReducer.viewLoaded(month, TaskSegment.TODAY, page))
+        assertTrue(TasksReducer.viewLoaded(state, TaskSegment.TODAY, TaskViewDto()).automaticChanges.isEmpty())
+    }
 
     // --- Dates ---------------------------------------------------------------------------
 

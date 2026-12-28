@@ -214,6 +214,7 @@ export const it: ExtensionCatalog = {
   "chrome.popup.hostExcluded": "{host} è escluso.",
   "chrome.popup.excludeHost": "Escludi {host}",
   "chrome.popup.excludeFailed": "Impossibile escludere {host}: {error}",
+  "chrome.popup.viaRelay": "tramite il relay Omnesis",
   "chrome.popup.stateUnpaired": "Non abbinato",
   "chrome.popup.statePaused": "In pausa",
   "chrome.popup.stateNotSyncing": "Non sincronizzato",

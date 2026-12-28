@@ -11,6 +11,7 @@ import {
 import { WATCH_FIRED_EVENT } from "../mcp/events/protocol.js";
 import { cancelOpenWebhookDeliveries } from "../mcp/events/store.js";
 import {
+  POLL_ROUTE_WINDOW_MS,
   UNHANDLED_AFTER_MS,
   claimFiringFollowUps,
   connectionFiringDelivery,
@@ -518,10 +519,31 @@ describe("following up firings that wait for a keeper's next poll", () => {
     ).run(NOW, NOW);
   });
 
-  it("does not count a keeper that polled within a day as away, and leaves it to the half-hour rule", () => {
-    inboxFiring("f1", NOW);
-    polled({ at: NOW - 60 * 60_000 });
+  it("closes a polling keeper's firing without a word, however long its next check takes", () => {
+    inboxFiring("waiting", NOW);
+    inboxFiring("collected", NOW);
+    recordFiringDelivered(db, "collected", NOW + 1);
+    // A daily check: the last one is over a day old before the first follow-up.
+    polled({ at: NOW - POLL_ROUTE_WINDOW_MS + 60_000 });
     expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 })).toEqual([]);
+    expect(row("waiting")?.followed_up_at).toBeNull();
+    expect(claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 })).toEqual([]);
+    for (const id of ["waiting", "collected"]) {
+      expect(row(id)).toMatchObject({
+        followed_up_at: NOW + UNHANDLED_AFTER_MS,
+        owner_told_at: null,
+      });
+    }
+    // The next check still collects it.
+    recordFiringDelivered(db, "waiting", NOW + POLL_ROUTE_WINDOW_MS);
+    expect(row("waiting")?.delivered_at).toBe(NOW + POLL_ROUTE_WINDOW_MS);
+  });
+
+  it("still tells the owner about a pushed firing nobody asked about, whether or not the keeper polls", () => {
+    polled({ at: NOW });
+    firing("pushed", NOW, { route: "webhook" });
+    connectionEvent("pushed", ["delivered"]);
+    recordFiringDelivered(db, "pushed", NOW + 1);
     expect(
       claimFiringFollowUps(db, { now: NOW + UNHANDLED_AFTER_MS, limit: 10 }).map((f) => f.reason),
     ).toEqual(["unhandled"]);
@@ -535,7 +557,7 @@ describe("following up firings that wait for a keeper's next poll", () => {
     expect(claimFiringFollowUps(db, { now: NOW + 2 * UNHANDLED_AFTER_MS, limit: 10 })).toEqual([]);
   });
 
-  it("counts a keeper that last polled more than a day ago as away", () => {
+  it("counts a keeper that last polled more than a day before the firing as away", () => {
     inboxFiring("f1", NOW);
     polled({ at: NOW - 24 * 60 * 60_000 });
     expect(claimFiringFollowUps(db, { now: NOW + CLOSED, limit: 10 }).map((f) => f.reason)).toEqual(

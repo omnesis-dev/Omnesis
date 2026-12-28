@@ -20,6 +20,7 @@ import { qrModules } from "../../library/qr.js";
 import { Model } from "../../runtime/model.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { paramShape, settingShape, sourceField, type FieldShape } from "./fields.js";
+import { spokenError } from "./health.js";
 import { deviceName, thisCollector } from "./identity.js";
 import { prose } from "./prose.js";
 import { matches } from "./settings-editing.js";
@@ -56,8 +57,8 @@ type Return = "starting" | "listening" | "caught" | "open";
 
 const challenge = z.looseObject({
   kind: z.string(),
-  title: z.string(),
-  instructions: z.string().nullish(),
+  title: z.string().transform(spokenError),
+  instructions: z.string().transform(spokenError).nullish(),
   url: z.string().nullish(),
   data: z.string().nullish(),
   fields: z.array(sourceParam).nullish(),
@@ -468,7 +469,7 @@ export class SignIn extends Model {
     if (this.#flow?.widget != null) return this.#elsewhere();
     if (this.#flow?.qrData) return this.#qr(this.#flow.qrData, undefined);
     if (this.#url !== undefined) return this.#redirect(undefined, undefined);
-    return this.#waiting(this.#flow?.message ?? "Getting the sign-in ready…");
+    return this.#waiting(spokenError(this.#flow?.message ?? "Getting the sign-in ready…"));
   }
 
   #challenge(asked: Challenge, expectsAnswer: boolean): Children {

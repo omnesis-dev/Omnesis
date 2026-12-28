@@ -94,7 +94,7 @@ test("admitted native preflight selects the target architecture before staging s
   expect(prepare).toHaveBeenCalledWith(
     expect.objectContaining({
       architecture: "arm64",
-      output: join(f.root, "macos-experimental/.node-fixture"),
+      output: join(f.root, "desktop/src/Omnesis.Desktop.MacOS/.node-fixture"),
     }),
   );
   run.mockReturnValueOnce({ status: 0, stdout: "Linux x86_64\n" });

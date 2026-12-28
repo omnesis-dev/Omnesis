@@ -1,5 +1,12 @@
 # @omnesis/provider-codex
 
+## 0.10.6
+
+### Patch Changes
+
+- @omnesis/source-sdk@0.10.6
+  - @omnesis/types@0.10.6
+
 ## 0.10.5
 
 ### Patch Changes

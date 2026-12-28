@@ -163,6 +163,7 @@ class TasksViewModel internal constructor(
                 day = link.day.toString(),
                 segment = if (link.view == TaskWidgetDeepLink.View.MONTH) TaskSegment.MONTH else TaskSegment.TODAY,
                 tasks = emptyList(), counts = dev.omnesis.android.transport.dto.TaskCountsDto(),
+                automaticChanges = emptyList(), automaticChangeCount = 0,
                 loading = true, refreshing = false, loadError = null, editing = null, history = null,
             )
         }
@@ -190,6 +191,8 @@ class TasksViewModel internal constructor(
         _state.update {
             it.copy(
                 day = day,
+                automaticChanges = if (day == it.day) it.automaticChanges else emptyList(),
+                automaticChangeCount = if (day == it.day) it.automaticChangeCount else 0,
                 loading = if (keepRows) it.loading else it.tasks.isEmpty(),
                 refreshing = showRefresh && it.tasks.isNotEmpty(),
             )

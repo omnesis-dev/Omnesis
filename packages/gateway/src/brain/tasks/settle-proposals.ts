@@ -8,19 +8,23 @@
  *
  * - a proposal that no longer changes anything (the task already reads that
  *   way, or is already done) is withdrawn;
- * - an edit the policy now applies on its own (context that needs no proof,
- *   and a title that still names the same task) is applied, as an undoable
- *   change in the task's history;
+ * - verified same-intent wording applies as an undoable change;
+ * - inconclusive wording changes are withdrawn;
  * - everything else keeps waiting for the user.
  *
- * Proposals that rest on a fact (a completion, a new deadline) stay
+ * Proposals that rest on a fact (a completion, a deadline change) stay
  * proposals: the evidence quotes they were judged on are not kept.
  */
 
 import { getOpenLoop } from "../storage/open-loops.js";
-import { readTaskAuthorship } from "../storage/tasks.js";
 import { isOwnedTask, type OpenLoopState, type ProposedTaskChange } from "../storage/types.js";
-import { decideTaskAutoApply, planTaskAutoApply, taskProposalFor } from "./auto-apply.js";
+import { readChangeFeedback } from "./change-feedback.js";
+import {
+  checkTaskIntent,
+  decideTaskAutoApply,
+  planTaskAutoApply,
+  taskProposalFor,
+} from "./auto-apply.js";
 import type { WriteGate } from "../../write-gate.js";
 import type { Logger } from "@omnesis/core";
 import type { TaskChecks } from "./task-checks.js";
@@ -33,6 +37,7 @@ export interface SettleTaskProposalsDeps {
   autoApply: boolean;
   isEnabled?: () => boolean;
   taskChecks?: TaskChecks;
+  learningEnabled?: () => boolean;
   clock: () => number;
   log: Logger;
 }
@@ -61,35 +66,43 @@ export async function settleTaskProposals(
       if (await deps.writeGate.withdrawTaskProposal(id, proposal.proposedAt)) withdrawn += 1;
       continue;
     }
-    const { authored, latestEventSeq } = readTaskAuthorship(deps.db, id);
-    let decision = decideTaskAutoApply(
-      planTaskAutoApply({
-        enabled: deps.autoApply,
-        loop,
-        proposal: effective,
-        authored,
-        evidence: undefined,
-      }),
-      null,
+    // A restart must not age a recent user decision out of protection
+    // while a proposal that contradicted it was waiting.
+    const { authored, latestEventSeq, cautious } = readChangeFeedback(
+      deps.db,
+      loop,
+      proposal.proposedAt,
+      deps.autoApply && deps.learningEnabled?.() === true,
     );
-    const title = decision.apply ? decision.change.fields?.title : undefined;
-    if (decision.apply && title !== undefined && deps.taskChecks) {
-      const same = await deps.taskChecks.sameTask({
+    const decision = await checkTaskIntent(
+      decideTaskAutoApply(
+        planTaskAutoApply({
+          enabled: deps.autoApply,
+          loop,
+          proposal: effective,
+          authored,
+          cautious,
+          evidence: undefined,
+        }),
+        null,
+      ),
+      deps.taskChecks,
+      {
         runId: proposal.runId,
         loopId: id,
         documentId: loop.docs[0] ?? proposal.evidence[0] ?? null,
         before: { title: loop.title, description: loop.description },
-        after: {
-          title,
-          description: decision.change.fields?.description ?? loop.description,
-        },
-      });
-      if (same === "different" || same === "unavailable") {
-        decision = { apply: false, why: "the new title was not confirmed as the same task" };
-        deps.log.info(`Task ${id} keeps its proposed new title waiting: task check ${same}`);
-      }
+      },
+    );
+    if (deps.isEnabled?.() === false) break;
+    if (!decision.apply) {
+      if (
+        "skip" in decision &&
+        (await deps.writeGate.withdrawTaskProposal(id, proposal.proposedAt))
+      )
+        withdrawn += 1;
+      continue;
     }
-    if (!decision.apply || deps.isEnabled?.() === false) continue;
     const result = await deps.writeGate.autoApplyTaskChange(
       id,
       {
@@ -98,15 +111,14 @@ export async function settleTaskProposals(
         evidence: proposal.evidence,
         runId: proposal.runId,
         basedOnSeq: latestEventSeq,
+        basedOnProposal: proposal,
       },
       deps.clock(),
     );
     if (result.applied) applied += 1;
   }
   if (applied + withdrawn > 0)
-    deps.log.info(
-      `Settled waiting task proposals: ${applied} applied, ${withdrawn} withdrawn as no-ops`,
-    );
+    deps.log.info(`Settled waiting task proposals: ${applied} applied, ${withdrawn} withdrawn`);
   return { applied, withdrawn };
 }
 

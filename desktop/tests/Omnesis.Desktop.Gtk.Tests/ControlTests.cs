@@ -23,6 +23,75 @@ public sealed class ControlTests
         Assert.Equal([], missing);
     }
 
+    /// <remarks>
+    /// An icon GTK looks up by name for an image can be freed on a worker thread while the main thread finds it in
+    /// GTK's icon cache, which crashes the application (#2345). Kept paintables are never freed.
+    /// </remarks>
+    [Fact]
+    public void ShowsIconsFromPaintablesItKeeps()
+    {
+        Gtk.Image first = ThemeIcons.Image("edit-copy-symbolic");
+        Gtk.Image second = Gtk.Image.New();
+        second.ShowIcon("edit-copy-symbolic");
+        Assert.Equal(Gtk.ImageType.Paintable, first.GetStorageType());
+        Assert.Same(first.GetPaintable(), second.GetPaintable());
+        Assert.Equal(16, Icon(first).GetIntrinsicWidth());
+
+        first.SetPixelSize(32);
+        Assert.Equal(32, Icon(first).GetIntrinsicWidth());
+        first.ShowIcon("edit-undo-symbolic");
+        Assert.Equal(("edit-undo-symbolic", 32), (ThemeIcons.NameOn(first), Icon(first).GetIntrinsicWidth()));
+
+        static Gtk.IconPaintable Icon(Gtk.Image image) => Assert.IsAssignableFrom<Gtk.IconPaintable>(image.GetPaintable());
+    }
+
+    [Fact]
+    public void LeavesAPictureGivenToAnImageAfterItsIcon()
+    {
+        Gtk.Image image = ThemeIcons.Image("edit-copy-symbolic");
+        Gtk.IconPaintable picture = Gtk.IconTheme.GetForDisplay(image.GetDisplay())
+            .LookupByGicon(Gio.ThemedIcon.New("edit-cut-symbolic"), 40, 1, Gtk.TextDirection.None, 0);
+        image.SetFromPaintable(picture);
+        image.SetPixelSize(40);
+        Assert.Same(picture, image.GetPaintable());
+        Assert.Null(ThemeIcons.NameOn(image));
+    }
+
+    [Fact]
+    public void MakesButtonsOfAKeptIcon()
+    {
+        Gtk.Button button = ThemeIcons.Button("window-close-symbolic");
+        Assert.True(button.HasCssClass("image-button"));
+        Assert.Equal("window-close-symbolic", ThemeIcons.NameOn(button));
+        Assert.Equal(Gtk.ImageType.Paintable, ((Gtk.Image)button.GetChild()!).GetStorageType());
+
+        Gtk.MenuButton menu = Gtk.MenuButton.New();
+        menu.ShowIcon("view-more-symbolic");
+        Gtk.Widget inner = menu.GetFirstChild()!;
+        Assert.True(inner.HasCssClass("image-button"));
+        Gtk.Image image = Assert.IsAssignableFrom<Gtk.Image>(((Gtk.Button)inner).GetChild()!.GetFirstChild());
+        Assert.Equal("view-more-symbolic", ThemeIcons.NameOn(image));
+        Assert.Equal(Gtk.ImageType.Paintable, image.GetStorageType());
+    }
+
+    /// <summary>Every icon of the application goes through <see cref="ThemeIcons"/>; see the remarks there.</summary>
+    [Fact]
+    public void NoIconOfTheApplicationIsLookedUpByGtk()
+    {
+        string sources = Path.GetFullPath(Path.Combine(Here(), "..", "..", "..", "src", "Omnesis.Desktop.Gtk"));
+        string[] byName =
+        [
+            .. Directory.EnumerateFiles(sources, "*.cs", SearchOption.AllDirectories)
+                .Where(file => Path.GetFileName(file) != "ThemeIcons.cs")
+                .Where(file => System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file), @"FromIconName\(|\.SetIconName\("))
+                .Select(file => Path.GetRelativePath(sources, file)),
+        ];
+        Assert.NotEmpty(Directory.EnumerateFiles(sources, "*.cs", SearchOption.AllDirectories));
+        Assert.Equal([], byName);
+
+        static string Here([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
+    }
+
     [Theory]
     [InlineData("", "new")]
     [InlineData("The race starts", "The race started")]

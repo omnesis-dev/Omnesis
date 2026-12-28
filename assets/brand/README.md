@@ -24,3 +24,13 @@ parallel rays. All assets derive from this single shape.
 - omnesis-mark-tight.svg currentColor, tight viewBox (favicons / app icons)
 - omnesis-mark-{blue,blue-dark,white,black,orange,orange-dark}.svg color-baked
 - plugins/omnesis/assets/icon.png 512×512 PNG rendered from omnesis-mark-blue.svg, the agent-plugin listing icon
+- omnesis-logo-400.png 400×400 PNG of the white mark on a rounded brand-blue tile, for MCP directory listings
+
+## Swing
+
+`omnesis-swing.png` is the alpha mask for the agent conversation indicator.
+The first 125 cells are a five-second loop at 25 fps, read left to right
+in rows of 10. Each cell is 72 × 72 pixels for a 24-point mark at 3×.
+Frame 96 (zero-based) is the fully formed mark for reduced motion. Tint
+the mask with the light or dark brand blue. The portal, Android and Apple
+builds carry identical copies so each can build from its own source tree.

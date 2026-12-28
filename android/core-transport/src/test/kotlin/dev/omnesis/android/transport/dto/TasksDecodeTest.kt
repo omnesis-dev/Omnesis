@@ -13,6 +13,18 @@ import org.junit.Test
 /** The Tasks journal on the wire, as `packages/gateway/src/brain/tasks/http.ts` writes it. */
 class TasksDecodeTest {
     @Test
+    fun automatic_changes_decode_with_their_reason_and_evidence() {
+        val view = OmnesisJson.decodeFromString<TaskViewDto>(
+            """{"automaticChanges":[{"id":"t","title":"File the form","undoSeq":14,
+                "event":{"seq":14,"kind":"auto_applied","note":"Filed","evidence":["d"]}}],"automaticChangeCount":101}""",
+        )
+        assertEquals(101, view.automaticChangeCount)
+        assertEquals("Filed", view.automaticChanges.single().event.note)
+        assertEquals(listOf("d"), view.automaticChanges.single().event.evidence)
+        assertTrue(OmnesisJson.decodeFromString<TaskViewDto>("{}").automaticChanges.isEmpty())
+    }
+
+    @Test
     fun note_processing_status_distinguishes_unknown_off_and_unavailable() {
         assertNull(OmnesisJson.decodeFromString<StatusSnapshot>("{}").noteAgent)
         assertTrue(OmnesisJson.decodeFromString<StatusSnapshot>(

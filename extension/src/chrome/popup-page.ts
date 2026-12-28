@@ -7,6 +7,7 @@ import { applyDocumentTranslations, et, resolveExtensionLocale } from "../i18n/i
 import { PushClient } from "../push/index.js";
 import { PAUSE_ONE_DAY_MS, PAUSE_ONE_HOUR_MS, readCachedPolicy } from "../capture/policy.js";
 import { chromeLocalStore, hasExactWebScope, loadConfig } from "./storage.js";
+import { GATEWAY_ROUTE_KEY, usesRelay } from "./gateway-route.js";
 import { composeStatus, type CaptureStatus } from "./status.js";
 import {
   currentPagePresentation,
@@ -372,6 +373,7 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
       hostPermissionOk: !config || (await hasCaptureAccess()),
       store: chromeLocalStore,
       now,
+      viaRelay: usesRelay(config, await chromeLocalStore.get(GATEWAY_ROUTE_KEY)),
       extensionVersion: chrome.runtime.getManifest().version,
     });
     if (request !== renderRequest) return;
@@ -399,7 +401,11 @@ export function initPopup(document: Document, chrome: PopupChrome): void {
     else setState("ready", et("chrome.popup.stateReady"));
 
     $("gateway").textContent = status.gatewayUrl
-      ? `${status.gatewayUrl}${status.gatewayVersion ? ` · v${status.gatewayVersion}` : ""}`
+      ? [
+          status.gatewayUrl,
+          ...(status.gatewayVersion ? [`v${status.gatewayVersion}`] : []),
+          ...(status.viaRelay ? [et("chrome.popup.viaRelay")] : []),
+        ].join(" · ")
       : "—";
     $("queue").textContent = status.paired ? String(status.queueDepth) : "—";
     $("last-sync").textContent = status.lastSyncAt ? relativeTime(status.lastSyncAt, now) : "—";

@@ -1,0 +1,6 @@
+{
+  "journeys": ["notes/share"],
+  "notNeeded": {
+    "android": "Only adds diagnostic log lines to the iPhone share extension's save, for a slow save seen in the iPhone live-gateway journey. Nothing a person sees or does changes, so the Android share screen needs nothing."
+  }
+}

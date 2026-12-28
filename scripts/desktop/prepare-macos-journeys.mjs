@@ -4,7 +4,7 @@
 
 /**
  * Makes the copy of the Mac application that `macos-journeys.mts` drives, from a shell built with
- * `macos-experimental/Journeys/TestAuthority.xcconfig` and an ordinary runtime. It differs from what
+ * `desktop/src/Omnesis.Desktop.MacOS/Journeys/TestAuthority.xcconfig` and an ordinary runtime. It differs from what
  * people install in two ways: `roles-interface.mts` stands in for the runtime's interface, so that the
  * application meets the journeys' relay and certificate authority, and its signature comes from an
  * authority made here instead of Apple's. It changes whom the computer trusts, so it only runs on a
@@ -22,7 +22,7 @@ import { assembleApp } from "./assemble-app.mjs";
 import { nestedCodeBundles, TOOL_IDENTIFIERS } from "./distribute.mjs";
 import { inventoryBundle, refreshRuntimeInventory } from "./native-inventory.mjs";
 
-/** The team in `macos-experimental/Journeys/TestAuthority.c`. */
+/** The team in `desktop/src/Omnesis.Desktop.MacOS/Journeys/TestAuthority.c`. */
 const TEAM = "JOURNEYS01";
 const SIGNER = "Omnesis Journeys Signer";
 const RUNTIME = "Contents/Resources/runtime";

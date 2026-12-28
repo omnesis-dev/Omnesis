@@ -1943,6 +1943,8 @@
     <string name="source_detail_remove_footer">Deletes everything Omnesis indexed from this source, on every device. The originals stay where they are.</string>
     <string name="source_detail_about">About this source</string>
     <string name="source_detail_gone">This source no longer exists</string>
+    <string name="source_detail_removed">%1$s was removed</string>
+    <string name="source_detail_removed_body">Omnesis is deleting what it indexed from this source in the background. The originals stay where they are.</string>
     <string name="source_detail_searchable">%1$d%% ready to search</string>
     <string name="source_detail_synced">Synced %1$s</string>
     <string name="source_detail_last_synced">last synced %1$s</string>
@@ -2368,4 +2370,16 @@
         <item quantity="one">%1$d model</item>
         <item quantity="other">%1$d models</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="one">Omnesis made %1$d change today</item>
+        <item quantity="other">Omnesis made %1$d changes today</item>
+    </plurals>
+    <string name="tasks_changes_view">View</string>
+    <string name="tasks_changes_hide">Hide</string>
+    <string name="tasks_changes_latest">Showing the latest %1$d changes</string>
+    <string name="tasks_changes_open_history">Open task history</string>
+    <string name="tasks_changes_history">History</string>
+    <string name="tasks_changes_source">View source %1$d</string>
+    <string name="tasks_changes_completed">Marked done by Omnesis</string>
+    <string name="tasks_changes_updated">Updated by Omnesis</string>
 </resources>

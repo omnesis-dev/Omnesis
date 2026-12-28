@@ -385,6 +385,8 @@ public sealed record PageProps
     /// <summary>False when the content scrolls itself. Default true.</summary>
     public bool? Scrolls { get; init; }
     public bool? HidesTitle { get; init; }
+    /// <summary>The light of a new conversation, behind the whole page. Every other page is plain.</summary>
+    public bool? Glow { get; init; }
 }
 
 public sealed class PageEvents(NodeEvents events)
@@ -1093,7 +1095,7 @@ public sealed record AnswerProps
 {
     public required IReadOnlyList<Block> Blocks { get; init; }
     public bool? Streaming { get; init; }
-    /// <summary>Nothing shows the work under way: three quiet dots after the rest.</summary>
+    /// <summary>Show the waiting mark after the answer when no other activity is visible.</summary>
     public bool? Thinking { get; init; }
 }
 

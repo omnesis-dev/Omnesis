@@ -83,7 +83,7 @@ internal sealed class WindowButtons : IDisposable
             "maximize" => ("window-maximize-symbolic", "Maximize", (Action)window.Maximize),
             _ => ("window-close-symbolic", "Close", close ?? window.Close),
         };
-        Gtk.Button button = Gtk.Button.NewFromIconName(icon);
+        Gtk.Button button = ThemeIcons.Button(icon);
         button.AddCssClass(name);
         // As GTK's own: the keyboard has the shortcuts of the desktop for these.
         button.SetCanFocus(false);

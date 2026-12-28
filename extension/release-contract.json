@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "client": "chrome-extension",
-  "productVersion": "0.10.5",
+  "productVersion": "0.10.6",
   "sourceRepository": "https://github.com/omnesis-dev/Omnesis",
   "sourceAvailability": "public",
   "supportContact": "contact@omnesis.dev",
@@ -19,6 +19,11 @@
     {
       "method": "POST",
       "path": "/devices/pair",
+      "authenticated": false
+    },
+    {
+      "method": "POST",
+      "path": "/devices/gateway-proof",
       "authenticated": false
     },
     {

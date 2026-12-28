@@ -78,7 +78,7 @@ fun AgentSubAgentCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (running) AgentWaveDots(dotSize = 3.dp, spacing = 2.dp)
+            if (running) AgentSwing(diameter = 18.dp)
             Text(
                 statusLabel(card),
                 style = MaterialTheme.typography.labelSmall,

@@ -6,6 +6,7 @@ import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { companionGuide } from "./guide.js";
 import { paramShape, settingShape, sourceField } from "./fields.js";
+import { spokenError } from "./health.js";
 import { deviceInSentence, deviceName, sourceIcon, sourceName, thisCollector } from "./identity.js";
 import { SetupFlow, type Recovery, type SetupStage, type SetupTarget } from "./setup-flow.js";
 import type { App } from "../../app/app.js";
@@ -71,8 +72,8 @@ export class SourceSetupScreen extends Screen {
         ui.statusCard({
           key: `notice-${index}`,
           kind: "info",
-          title: notice.title,
-          message: notice.detail ?? undefined,
+          title: spokenError(notice.title),
+          message: notice.detail ? spokenError(notice.detail) : undefined,
         }),
       ),
     );

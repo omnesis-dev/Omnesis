@@ -373,9 +373,10 @@ class HomeScaffoldHarness(
     /**
      * Waits on [condition] under the compose rule's own clock, settling the main looper before
      * each poll: a gateway reply resumes the view model there, and Robolectric runs that looper
-     * only when it is idled. A timeout reports what the shell and the gateway had done by then.
+     * only when it is idled. A timeout reports what the shell and the gateway had done by then,
+     * the gates that hold a waiting decision back, and whatever [detail] adds about the screen.
      */
-    fun waitUntil(condition: () -> Boolean) {
+    fun waitUntil(detail: () -> String = { "" }, condition: () -> Boolean) {
         try {
             compose.waitUntil(WAIT_TIMEOUT_MILLIS) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -386,7 +387,9 @@ class HomeScaffoldHarness(
                 "condition not met within ${WAIT_TIMEOUT_MILLIS}ms; route=$currentRoute " +
                     "approvalId=$currentApprovalId visited=$visited " +
                     "pending=${viewModel.pendingDecisions.value.total} " +
-                    "offer=${viewModel.pendingApprovalToPresent.value} requests=${gateway.requestPaths}",
+                    "offer=${viewModel.pendingApprovalToPresent.value} " +
+                    "settingUpSource=${viewModel.isSettingUpSource} phoneSetupPresenting=${viewModel.setupPresenting.value} " +
+                    "lifecycle=${compose.activity.lifecycle.currentState} ${detail()} requests=${gateway.requestPaths}",
                 timeout,
             )
         }

@@ -46,7 +46,7 @@ interface EditDeps {
   write(state: EditState | null): Promise<void>;
   readToken(config: ExtensionConfig): Promise<string | null>;
   ensureRead(): Promise<unknown>;
-  fetch: typeof fetch;
+  fetch(input: string, init?: RequestInit): Promise<Response>;
 }
 const identity = (config: ExtensionConfig): string => `${config.gatewayUrl}\0${config.deviceId}`;
 function pageUrl(raw: unknown): string | null {

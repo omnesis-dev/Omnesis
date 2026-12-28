@@ -1933,6 +1933,8 @@
     <string name="source_detail_remove_footer">Elimina tutto ciò che Omnesis ha indicizzato da questa sorgente, su tutti i dispositivi. Gli originali restano dove sono.</string>
     <string name="source_detail_about">Informazioni sulla sorgente</string>
     <string name="source_detail_gone">Questa sorgente non esiste più</string>
+    <string name="source_detail_removed">La sorgente %1$s è stata rimossa</string>
+    <string name="source_detail_removed_body">Omnesis sta eliminando in background ciò che ha indicizzato da questa sorgente. Gli originali restano dove sono.</string>
     <string name="source_detail_searchable">%1$d%% pronto per la ricerca</string>
     <string name="source_detail_synced">Sincronizzato %1$s</string>
     <string name="source_detail_last_synced">ultima sincronizzazione %1$s</string>
@@ -2359,4 +2361,16 @@
         <item quantity="many">%1$d modelli</item>
         <item quantity="other">%1$d modelli</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="one">Omnesis ha apportato %1$d modifica oggi</item>
+        <item quantity="other">Omnesis ha apportato %1$d modifiche oggi</item>
+    </plurals>
+    <string name="tasks_changes_view">Mostra</string>
+    <string name="tasks_changes_hide">Nascondi</string>
+    <string name="tasks_changes_latest">Ultime %1$d modifiche</string>
+    <string name="tasks_changes_open_history">Apri la cronologia dell’attività</string>
+    <string name="tasks_changes_history">Cronologia</string>
+    <string name="tasks_changes_source">Visualizza fonte %1$d</string>
+    <string name="tasks_changes_completed">Segnata come completata da Omnesis</string>
+    <string name="tasks_changes_updated">Aggiornata da Omnesis</string>
 </resources>

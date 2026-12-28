@@ -1977,6 +1977,8 @@
     <string name="source_detail_remove_footer">Удалит всё, что Omnesis проиндексировал из этого источника, со всех устройств. Оригиналы останутся на месте.</string>
     <string name="source_detail_about">Об этом источнике</string>
     <string name="source_detail_gone">Этого источника больше нет</string>
+    <string name="source_detail_removed">Источник «%1$s» удалён</string>
+    <string name="source_detail_removed_body">Omnesis в фоновом режиме удаляет всё, что было проиндексировано из этого источника. Оригиналы остаются на месте.</string>
     <string name="source_detail_searchable">%1$d %% готово к поиску</string>
     <string name="source_detail_synced">Синхронизировано %1$s</string>
     <string name="source_detail_last_synced">последняя синхронизация %1$s</string>
@@ -2404,4 +2406,18 @@
         <item quantity="many">%1$d моделей</item>
         <item quantity="other">%1$d модели</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="one">Сегодня Omnesis внёс %1$d изменение</item>
+        <item quantity="few">Сегодня Omnesis внёс %1$d изменения</item>
+        <item quantity="many">Сегодня Omnesis внёс %1$d изменений</item>
+        <item quantity="other">Изменения Omnesis за сегодня (%1$d)</item>
+    </plurals>
+    <string name="tasks_changes_view">Показать</string>
+    <string name="tasks_changes_hide">Скрыть</string>
+    <string name="tasks_changes_latest">Последние изменения (%1$d)</string>
+    <string name="tasks_changes_open_history">Открыть историю задачи</string>
+    <string name="tasks_changes_history">История</string>
+    <string name="tasks_changes_source">Открыть источник %1$d</string>
+    <string name="tasks_changes_completed">Omnesis отметил задачу выполненной</string>
+    <string name="tasks_changes_updated">Omnesis обновил задачу</string>
 </resources>

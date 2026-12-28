@@ -231,7 +231,7 @@ internal sealed class DateField : LineField
         Gtk.Popover popover = Gtk.Popover.New();
         popover.SetChild(calendar);
         Gtk.MenuButton button = Gtk.MenuButton.New();
-        button.SetIconName("x-office-calendar-symbolic");
+        button.ShowIcon("x-office-calendar-symbolic");
         button.SetTooltipText("Choose a Date");
         button.SetValign(Gtk.Align.Center);
         button.AddCssClass("flat");

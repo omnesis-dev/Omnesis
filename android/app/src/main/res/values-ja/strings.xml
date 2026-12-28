@@ -1926,6 +1926,8 @@
     <string name="source_detail_remove_footer">このソースからOmnesisが索引に登録したデータを、すべてのデバイス分まとめて削除します。元のデータはそのまま残ります。</string>
     <string name="source_detail_about">このソースについて</string>
     <string name="source_detail_gone">このソースはもうありません</string>
+    <string name="source_detail_removed">%1$sを削除しました</string>
+    <string name="source_detail_removed_body">このソースからインデックスした内容を、Omnesisがバックグラウンドで削除しています。元のデータはそのまま残ります。</string>
     <string name="source_detail_searchable">%1$d%%が検索可能</string>
     <string name="source_detail_synced">%1$sに同期</string>
     <string name="source_detail_last_synced">最終同期 %1$s</string>
@@ -2350,4 +2352,15 @@
     <plurals name="models_count">
         <item quantity="other">モデル%1$d件</item>
     </plurals>
+    <plurals name="tasks_changes_today">
+        <item quantity="other">今日のOmnesisによる変更（%1$d件）</item>
+    </plurals>
+    <string name="tasks_changes_view">表示</string>
+    <string name="tasks_changes_hide">非表示</string>
+    <string name="tasks_changes_latest">最新の%1$d件の変更を表示中</string>
+    <string name="tasks_changes_open_history">タスクの履歴を開く</string>
+    <string name="tasks_changes_history">履歴</string>
+    <string name="tasks_changes_source">情報源%1$dを表示</string>
+    <string name="tasks_changes_completed">Omnesisが完了に設定</string>
+    <string name="tasks_changes_updated">Omnesisが更新</string>
 </resources>

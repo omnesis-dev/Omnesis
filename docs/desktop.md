@@ -16,7 +16,7 @@ building blocks from integration and qualification requirements.
 ## Boundaries
 
 The desktop runtime lives in `packages/cli/src/desktop/`. The native macOS shell
-lives in `macos-experimental/`. Local lifecycle operations use the bundled runtime; normal
+lives in `desktop/src/Omnesis.Desktop.MacOS/`. Local lifecycle operations use the bundled runtime; normal
 source, search, device and conversation operations use gateway HTTPS APIs.
 Source-specific setup remains described by the provider registry. Native code
 must render the generic source protocol rather than branch on provider names.
@@ -542,8 +542,8 @@ GitHub-hosted runners in these ways:
 `packages/desktop-ui/journeys/README.md` says how to run them.
 
 The Mac application is SwiftUI and has journeys of its own, XCUITests in
-`macos-experimental/Journeys`. They meet the same account, relay and other
-computers as the roles above (see `macos-experimental/README.md`).
+`desktop/src/Omnesis.Desktop.MacOS/Journeys`. They meet the same account, relay and other
+computers as the roles above (see `desktop/src/Omnesis.Desktop.MacOS/README.md`).
 
 ### The Linux package
 

@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * Gateway TS shape (the contract these mirror — `packages/gateway/src/brain/tasks/http.ts`):
  *
  * ```ts
- * // GET  /tasks?view&date&limit&before -> { view, day, tasks: Task[], counts: Counts }
+ * // GET  /tasks?view&date&limit&before -> { view, day, tasks: Task[], counts: Counts, automaticChanges?, automaticChangeCount? }
  * // GET  /tasks/counts?date            -> { day, counts: Counts }
  * // GET  /tasks/:id                    -> { task: Task, history: TaskEvent[], undoSeq: number | null }
  * // POST /tasks/:id/actions            -> { task: Task | null, receipt: { text, undoSeq }, noteId? }
@@ -156,6 +156,16 @@ data class TaskViewDto(
     val day: String = "",
     val tasks: List<TaskDto> = emptyList(),
     val counts: TaskCountsDto = TaskCountsDto(),
+    val automaticChanges: List<AutomaticTaskChangeDto> = emptyList(),
+    val automaticChangeCount: Int = automaticChanges.size,
+)
+
+/** The journal may include changes to tasks that belong to another segment. */
+@Serializable
+data class AutomaticTaskChangeDto(
+    val id: String,
+    val title: String,
+    val event: TaskEventDto,
 )
 
 /** One line of a task's history. */
