@@ -580,7 +580,7 @@ describe("GET /temporal/window", () => {
     expect((await temporalWindow(WINDOW_QS)).status).toBe(400);
     expect((await temporalWindow(`${WINDOW_QS}&timeZone=Not%2FAZone`)).status).toBe(400);
     expect((await temporalWindow(`${temporalQs}&origins=projection,wrong`)).status).toBe(400);
-    expect((await temporalWindow(`${temporalQs}&limit=101`)).status).toBe(400);
+    expect((await temporalWindow(`${temporalQs}&limit=1001`)).status).toBe(400);
     expect((await temporalWindow(temporalQs, READ_TOKEN)).status).toBe(403);
     expect((await app.request(`/temporal/window${temporalQs}`)).status).toBe(401);
     // The time index exists without the Brain: served when it is hidden too.

@@ -101,7 +101,8 @@ export function mountKnowledgeAdminRoutes(
   });
   app.get("/admin/brain/knowledge/status", scope.admin(), async (c) => {
     requireVisible();
-    return c.json(await query.statusSnapshot());
+    const view = enumParam(c.req.query("view"), "view", ["maintenance"] as const);
+    return c.json(await query.statusSnapshot(view));
   });
   app.get("/admin/brain/knowledge/batches", scope.admin(), (c) => {
     requireVisible();
@@ -130,9 +131,9 @@ export function mountKnowledgeAdminRoutes(
       }),
     );
   });
-  app.get("/admin/brain/knowledge/batches/:id", scope.admin(), (c) => {
+  app.get("/admin/brain/knowledge/batches/:id", scope.admin(), async (c) => {
     requireVisible();
-    return c.json(query.batch(c.req.param("id")));
+    return c.json(await query.batch(c.req.param("id")));
   });
   app.get("/admin/brain/knowledge/:id/connections", scope.admin(), (c) => {
     requireVisible();

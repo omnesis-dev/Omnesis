@@ -639,12 +639,12 @@ export async function getDocumentsBulk(ids) {
 }
 
 /** Lightweight linked-document hydration: title + source identity, never body/metadata. */
-export async function getDocumentSummariesBulk(ids) {
+export async function getDocumentSummariesBulk(ids, signal) {
   if (!ids || ids.length === 0) return { docs: {} };
   const out = { docs: {} };
   for (let i = 0; i < ids.length; i += 100) {
     const batch = ids.slice(i, i + 100);
-    const data = await request("POST", "/documents/bulk", { body: { ids: batch, summary: true } });
+    const data = await request("POST", "/documents/bulk", { body: { ids: batch, summary: true }, signal });
     Object.assign(out.docs, data.docs ?? {});
   }
   return out;
@@ -819,7 +819,7 @@ export const getDoctorReport = () => request("GET", "/admin/doctor");
 // when the Brain is enabled in Lab but has no usable model.
 
 export const getCognitionLoops = (query) => request("GET", "/admin/brain/loops", { query });
-export const getCognitionPulse = () => request("GET", "/admin/brain/pulse");
+export const getCognitionPulse = () => request("GET", "/admin/brain/pulse?view=activity");
 export const getCognitionLoop = (id, { includeChildren = true } = {}) =>
   request("GET", `/admin/brain/loops/${encodeURIComponent(id)}`, {
     query: includeChildren ? {} : { includeChildren: "0" },
@@ -862,7 +862,7 @@ export const getKnowledgeNodes = (query) => request("GET", "/admin/brain/knowled
 export const getKnowledgeNode = (id) => request("GET", `/admin/brain/knowledge/${encodeURIComponent(id)}`, { query: { editing: "1" } });
 export const getKnowledgeConnections = (id, query = {}) => request("GET", `/admin/brain/knowledge/${encodeURIComponent(id)}/connections`, { query });
 export const getKnowledgeHistory = (id) => request("GET", `/admin/brain/knowledge/${encodeURIComponent(id)}/history`);
-export const getKnowledgeStatus = () => request("GET", "/admin/brain/knowledge/status");
+export const getKnowledgeStatus = () => request("GET", "/admin/brain/knowledge/status?view=maintenance");
 export const getCognitionDecisionInput = (id) => request("GET", `/admin/brain/decisions/${encodeURIComponent(id)}`);
 export const getKnowledgeDecisionAudit = (query = {}) => request("GET", "/admin/brain/knowledge/decisions", { query });
 export const getKnowledgeDecision = (id) => request("GET", `/admin/brain/knowledge/decisions/${encodeURIComponent(id)}`);
@@ -896,7 +896,10 @@ export const getCognitionSpend = (query) => request("GET", "/admin/brain/spend",
 // different amounts: the status is key reads and indexed counts; the backlog is
 // a corpus scan the gateway caches and dates. Pass `{ cached: 1 }` to read only
 // what it already holds, so displaying the figure never triggers the scan.
-export const getCognitionBootstrap = () => request("GET", "/admin/brain/bootstrap");
+export const getCognitionBootstrap = (view = "summary") =>
+  request("GET", "/admin/brain/bootstrap", { query: { view } });
+export const getCognitionBootstrapInventory = () =>
+  request("GET", "/admin/brain/bootstrap", { query: { view: "inventory" } });
 
 /**
  * Today's background-cognition spend against whatever ceiling is set.
@@ -935,7 +938,7 @@ export const getCognitionCalibration = (query) =>
   request("GET", "/admin/cognition/calibration", { query });
 // The time index the Calendar reads: projections, date mentions and the
 // Brain's annotations, ungated.
-export const getCalendarWindow = (query) => request("GET", "/temporal/window", { query });
+export const getCalendarWindow = (query, signal) => request("GET", "/temporal/window", { query, signal });
 export const getCalendarItem = (id, timeZone) =>
   request("GET", `/temporal/items/${encodeURIComponent(id)}`, {
     query: { timeZone },

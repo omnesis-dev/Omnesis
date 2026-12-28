@@ -59,6 +59,7 @@ const BOOTSTRAP_BACKLOG_TTL_MS = 60_000;
  * re-paying for a scan whose answer cannot have moved much.
  */
 const BOOTSTRAP_TIMELINE_TTL_MS = 5 * 60_000;
+import type { KnowledgeDiscoveryTimeline } from "./knowledge/discovery-timeline.js";
 import type { BrainAdminReads } from "./admin-reads.js";
 import type Database from "better-sqlite3";
 import type { CognitionBudgetSettings } from "./cognition/budget.js";
@@ -162,21 +163,22 @@ export function mountBrainAdminRoutes(
         )
       : undefined;
 
-  const knowledgeTimelineProbe =
-    getSettings && io?.knowledgeDiscoveryByMonth
-      ? new CachedScanProbe(
-          () => {
-            const settings = getSettings();
-            return query.knowledgeDiscoveryTimeline(io, {
-              now,
-              horizonMs: settings.horizonMs,
-              excludedSources: settings.excludedSources ?? [],
-            });
-          },
-          BOOTSTRAP_TIMELINE_TTL_MS,
-          now,
-        )
-      : undefined;
+  // A changed scope must never reuse an old snapshot or in-flight scan.
+  let knowledgeScan:
+    { key: string; probe: CachedScanProbe<KnowledgeDiscoveryTimeline> } | undefined;
+  const knowledgeTimelineProbe = (settings: BootstrapSettingsView) => {
+    if (!io?.knowledgeDiscoveryByMonth) return undefined;
+    const { horizonMs, excludedSources = [] } = settings;
+    const key = JSON.stringify([horizonMs, excludedSources]);
+    if (knowledgeScan?.key === key) return knowledgeScan.probe;
+    const probe = new CachedScanProbe(
+      () => query.knowledgeDiscoveryTimeline(io, { now, horizonMs, excludedSources }),
+      BOOTSTRAP_TIMELINE_TTL_MS,
+      now,
+    );
+    knowledgeScan = { key, probe };
+    return probe;
+  };
 
   mountCognitionListAdminRoutes(context, {
     clock: opts.clock,

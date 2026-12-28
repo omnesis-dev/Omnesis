@@ -31,6 +31,13 @@ vi.mock("../lib/format.js", () => ({
 import { CalendarTab } from "./calendar.js";
 import { DaySection, CalendarEntryRow } from "./calendar-agenda.js";
 
+async function expandMentions(section) {
+  await act(async () => {
+    section.setAttribute("open", "");
+    section.dispatchEvent(new window.Event("toggle"));
+  });
+}
+
 function deferred() {
   let resolve;
   const promise = new Promise((done) => {
@@ -132,6 +139,8 @@ describe("Calendar loading and addressability", () => {
     });
     await flushEffects();
 
+    expect(mocks.getWindow.mock.calls[0][0].limit).toBe(1000);
+    expect(mocks.getWindow.mock.calls[0][1].aborted).toBe(true);
     await act(async () => {
       second.resolve({ items: [entry("tp_new", "Newer period")], nowMs: Date.now() });
       await second.promise;
@@ -287,6 +296,7 @@ describe("Calendar loading and addressability", () => {
     mocks.getWindow.mockResolvedValue({ items: [mention], nowMs: Date.now() });
     await act(async () => { render(h(CalendarTab), host); });
     await flushEffects();
+    await expandMentions(host.querySelector(".calendar-mentions"));
     await act(async () => { host.querySelector(".calendar-entry").click(); });
     expect(mocks.navigate).toHaveBeenCalledWith("/portal/debug/calendar/dm_visible");
     await act(async () => { render(h(CalendarTab, { selectedId: "dm_visible" }), host); });
@@ -378,6 +388,10 @@ describe("Calendar loading and addressability", () => {
     expect(section.hasAttribute("open")).toBe(false);
     expect(section.querySelector("summary").textContent).toContain("2");
     expect(section.querySelector("summary").textContent).toContain("1 possible deadline");
+    expect(section.querySelector(".calendar-entry")).toBeNull();
+    expect(mocks.getDocuments).not.toHaveBeenCalled();
+    await expandMentions(section);
+    expect(mocks.getDocuments).toHaveBeenCalledExactlyOnceWith(["doc-registration"], expect.any(AbortSignal));
     expect(section.querySelectorAll(".calendar-mention-document")).toHaveLength(1);
     const title = section.querySelector(".calendar-mention-document h4");
     expect(title.firstElementChild.tagName).toBe("IMG");
@@ -394,6 +408,7 @@ describe("Calendar loading and addressability", () => {
     await flushEffects();
     expect(mocks.getWindow).toHaveBeenLastCalledWith(
       expect.objectContaining({ origins: "mention" }),
+      expect.any(AbortSignal),
     );
     expect(host.querySelector(".calendar-mentions").hasAttribute("open")).toBe(true);
   });
@@ -417,6 +432,7 @@ describe("Calendar loading and addressability", () => {
     await flushEffects();
     expect(mocks.getWindow).toHaveBeenLastCalledWith(
       expect.objectContaining({ origins: "mention" }),
+      expect.any(AbortSignal),
     );
     expect(host.textContent).not.toContain("All origin entry");
     await act(async () => {

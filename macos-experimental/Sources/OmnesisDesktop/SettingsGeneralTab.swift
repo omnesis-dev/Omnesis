@@ -13,7 +13,7 @@ struct DesktopGeneralSettingsView: View {
     @Environment(DesktopStore.self) private var store
     @State private var showSleepSteps = false
     @State private var showConnection = false
-    @State private var showCollecting = false
+    @State private var setupCollecting = false
     @State private var confirmingStop = false
     @State private var relay: CloudRelayStatus?
     var openLoginItems: () -> Void
@@ -39,6 +39,8 @@ struct DesktopGeneralSettingsView: View {
     }
 
     var body: some View {
+        @Bindable var store = store
+        let collecting = store.state.canOpenLibrary ? $store.showCollecting : $setupCollecting
         DesktopSettingsPane {
             libraryCard
             DesktopSection(title: "This Mac") {
@@ -95,7 +97,7 @@ struct DesktopGeneralSettingsView: View {
                                 : "Adds this Mac’s mail, messages and files to your library.",
                             symbol: "tray.and.arrow.down",
                             status: store.state.usesLibraryOnly ? (.off, "Off") : (.ready, "On"),
-                            open: { showCollecting = true }
+                            open: { collecting.wrappedValue = true }
                         )
                         .accessibilityIdentifier("settings-collecting")
                     }
@@ -198,7 +200,7 @@ struct DesktopGeneralSettingsView: View {
         }
         .desktopPage(isPresented: $showSleepSteps) { DesktopMacServerGuidanceView(observation: store.serverPower.observation) }
         .desktopPage(isPresented: $showConnection) { DesktopLibraryConnectionView() }
-        .desktopPage(isPresented: $showCollecting) { DesktopCollectingView().environment(store) }
+        .desktopPage(isPresented: collecting) { DesktopCollectingView().environment(store) }
         .desktopSettingsKeepsCurrent(every: { .seconds(30) }, id: store.state.mode) {
             store.automaticStartup.refresh()
             if home {
