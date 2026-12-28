@@ -169,6 +169,37 @@ final class DesktopAskStateTests: XCTestCase {
         XCTAssertEqual(past.message, shown(402).message)
     }
 
+    func testAUsedUpOrSignedOutAccountIsNamedWhateverStatusItCameWith() {
+        func shown(_ code: String, status: Int? = nil, provider: String? = nil, type: String? = nil) -> DesktopAnswerFailure {
+            DesktopAnswerFailure(
+                code: code, message: "Fictional detail",
+                provider: AgentProviderFailureDetail(status: status, code: provider, type: type)
+            )
+        }
+        for spent in [shown("http_api_error", status: 429, provider: "insufficient_quota"),
+                      shown("http_api_error", status: 429, type: "insufficient_quota")] {
+            XCTAssertTrue(spent.message.contains("out of credit"), spent.message)
+            XCTAssertEqual(spent.remedy, .service)
+        }
+        for code in ["anthropic_usage_limited", "codex_usage_limited", "claude_code_usage_limited"] {
+            for status in [nil, 404, 429] {
+                let limited = shown(code, status: status)
+                XCTAssertEqual(
+                    limited.message, "Your AI service has reached its usage limit. Try again later, or choose another model."
+                )
+                XCTAssertNil(limited.remedy)
+            }
+        }
+        for code in ["codex_not_authenticated", "claude_code_not_authenticated"] {
+            XCTAssertTrue(shown(code).message.contains("didn’t accept its key or sign-in"))
+            XCTAssertEqual(shown(code).remedy, .service)
+        }
+        XCTAssertEqual(
+            shown("http_request_error").message,
+            "Omnesis couldn’t reach your AI model. Check your internet connection, or the computer it runs on, then ask again."
+        )
+    }
+
     func testAFailedAnswerShowsWhatHappenedAndWhatPutsItRight() async throws {
         let chat = DesktopChat()
         let failures = [

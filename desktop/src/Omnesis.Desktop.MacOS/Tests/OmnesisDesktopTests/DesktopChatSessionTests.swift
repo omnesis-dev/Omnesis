@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import DesktopCore
+import Omnesis
 @testable import OmnesisDesktop
 import XCTest
 
@@ -90,5 +91,92 @@ final class DesktopChatSessionTests: XCTestCase {
         XCTAssertEqual(reopened.latestAnswerText, "The fictional")
         XCTAssertNil(reopened.terminalFailure, "A stopped answer must not permanently lock the conversation")
         XCTAssertEqual(reopened.announcementRevision, 0)
+    }
+
+    private func answered(_ fixture: ScriptedAgentFixture, api: DesktopAPI) async throws -> DesktopChat {
+        let chat = DesktopChat()
+        chat.attach(api)
+        await chat.checkModel(api)
+        try await wait { try await fixture.status().streams == 1 }
+        chat.input = "A fictional question"
+        await chat.send()
+        try await wait { chat.latestAnswerText == "The fictional" }
+        try await fixture.complete()
+        try await wait { !chat.busy }
+        return chat
+    }
+
+    func testAQuestionReachesAConversationTheLibraryLetGoOf() async throws {
+        let fixture = try await ScriptedAgentFixture.start()
+        defer { fixture.stop() }
+        let chat = try await answered(fixture, api: makeAPI(fixture))
+        defer { chat.detach() }
+        try await fixture.setConversation("released")
+        chat.input = "Another fictional question"
+        await chat.send()
+        XCTAssertNil(chat.failure)
+        XCTAssertNil(chat.terminalFailure)
+        XCTAssertEqual(chat.input, "")
+        let sends = try await fixture.status().sends
+        XCTAssertEqual(sends, 2, "The question goes out once more after the conversation is resumed")
+    }
+
+    func testAConversationNoLongerInTheLibraryKeepsTheQuestionForANewOne() async throws {
+        let fixture = try await ScriptedAgentFixture.start()
+        defer { fixture.stop() }
+        let chat = try await answered(fixture, api: makeAPI(fixture))
+        defer { chat.detach() }
+        try await fixture.setConversation("deleted")
+        chat.input = "Another fictional question"
+        await chat.send()
+        XCTAssertEqual(
+            chat.terminalFailure,
+            "This conversation is no longer in your library. Start a new conversation to keep asking."
+        )
+        XCTAssertNil(chat.failure)
+        XCTAssertFalse(chat.busy)
+        XCTAssertFalse(chat.opening)
+        XCTAssertEqual(chat.input, "Another fictional question")
+        XCTAssertTrue(chat.hasTranscript, "What was read of it stays on the page")
+        chat.prepareLocalDraft(question: chat.input)
+        XCTAssertNil(chat.terminalFailure)
+        XCTAssertEqual(chat.input, "Another fictional question")
+    }
+
+    func testOpeningAConversationNoLongerInTheLibraryEndsInsteadOfRetrying() async throws {
+        let fixture = try await ScriptedAgentFixture.start()
+        defer { fixture.stop() }
+        let api = try makeAPI(fixture), chat = DesktopChat()
+        try await fixture.setConversation("deleted")
+        chat.attach(api)
+        defer { chat.detach() }
+        chat.show(conversation: "fixture-conversation", in: nil)
+        await chat.requestOpen("fixture-conversation", in: nil)?.value
+        XCTAssertEqual(chat.terminalFailure, DesktopChat.gone)
+        XCTAssertNil(chat.sidebarRequest, "The page explains instead of loading for ever")
+        XCTAssertFalse(chat.opening)
+    }
+
+    func testAFirstQuestionSaysWhetherTheLibraryRefusedItOrIsOutOfReach() {
+        XCTAssertFalse(DesktopChat.answered(URLError(.cannotConnectToHost)))
+        XCTAssertFalse(DesktopChat.answered(URLError(.timedOut)))
+        XCTAssertTrue(DesktopChat.answered(GatewayClient.Error.serverError(status: 500, body: "")))
+        XCTAssertTrue(DesktopChat.answered(GatewayClient.Error.forbidden))
+    }
+
+    func testAFirstQuestionStaysWhileTheLibraryIsOutOfReach() async throws {
+        let fixture = try await ScriptedAgentFixture.start()
+        let api = try makeAPI(fixture), chat = DesktopChat()
+        chat.attach(api)
+        defer { chat.detach() }
+        await chat.checkModel(api)
+        fixture.stop()
+        chat.input = "A fictional question"
+        await chat.send()
+        XCTAssertEqual(
+            chat.failure,
+            "Omnesis can’t reach your library right now. Your question is still here, so send it again once the library is back."
+        )
+        XCTAssertEqual(chat.input, "A fictional question")
     }
 }

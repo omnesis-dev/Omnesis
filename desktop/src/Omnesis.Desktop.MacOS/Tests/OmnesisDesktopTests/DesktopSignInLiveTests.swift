@@ -53,7 +53,7 @@ final class DesktopSignInLiveTests: XCTestCase {
         store.api = try DesktopAPI(connection: config.connection)
         // The invented provider is plain HTTP, which a real one never is.
         store.trustsPage = { _ in true }
-        store.openURL = { [unowned self] in open($0) }
+        store.openURL = { [unowned self] in open($0); return true }
         try FileManager.default.createDirectory(at: Self.output, withIntermediateDirectories: true)
         note("screen locked: \(Self.screenLocked)")
     }
@@ -124,7 +124,7 @@ final class DesktopSignInLiveTests: XCTestCase {
     /// hands it to the library.
     func testAnAddressInUseGoesThroughTheSignInPage() async throws {
         try await mountSignInAgain()
-        store.openURL = { [unowned self] in opened.append($0) }
+        store.openURL = { [unowned self] in opened.append($0); return true }
         try await tap("source-setup-continue")
         try await see("source-auth-open")
         let auth = try XCTUnwrap(flow?.auth?.pendingChallenge?.challenge.url)
@@ -156,7 +156,7 @@ final class DesktopSignInLiveTests: XCTestCase {
 
     func testTheAddressCanStillBePasted() async throws {
         try await mountSignInAgain()
-        store.openURL = { [unowned self] in opened.append($0) }
+        store.openURL = { [unowned self] in opened.append($0); return true }
         try await tap("source-setup-continue")
         try await tap("source-auth-open")
         try await tap("source-auth-paste-instead")

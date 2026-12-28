@@ -116,7 +116,7 @@ struct DesktopGeneralSettingsView: View {
                             detail: "Opens your Omnesis account in your browser.",
                             symbol: "person.crop.circle"
                         ) {
-                            Button("Open account page") { NSWorkspace.shared.open(account) }
+                            Button("Open account page") { store.openBrowser(account) }
                                 .accessibilityIdentifier("settings-manage-account")
                         }
                     }

@@ -115,4 +115,92 @@ final class DesktopStuckJourneyTests: XCTestCase {
             }
         }
     }
+
+    func testAJoinedMacThatCannotOpenItsLibraryCanUseAnother() async throws {
+        let joined = #""mode":"joined","installationId":"desktop-0000000000000001""#
+        for (name, json) in [
+            ("sign-in", #"{"phase":"waiting","pendingSignIn":"interactive",\#(joined)}"#),
+            ("elsewhere", #"{"phase":"waiting","homeName":"Studio iMac",\#(joined)}"#),
+            ("repair", #"{"phase":"error","pairingRepairRequired":true,\#(joined)}"#),
+            ("error", #"{"phase":"error","message":"Omnesis could not connect. Check your internet connection and try again.",\#(joined)}"#),
+        ] {
+            let store = DesktopStore.preview()
+            store.state = try state(json)
+            try await DesktopSnapshotRenderer.render(DesktopRootView().environment(store), name: "other-library-\(name)", size: Self.size) { view in
+                XCTAssertTrue(try self.enabled("account-other-library", in: view), name)
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("Use a Different Library…", in: view), name)
+                XCTAssertTrue(try self.enabled("setup-settings", in: view), name)
+            }
+        }
+        // Without the library's identity there is nothing the reset could check, so Settings is the way.
+        let unnamed = DesktopStore.preview()
+        unnamed.state = try state(#"{"phase":"waiting","mode":"joined","homeName":"Studio iMac"}"#)
+        try await DesktopSnapshotRenderer.render(DesktopRootView().environment(unnamed), name: "other-library-unnamed", size: Self.size) { view in
+            XCTAssertFalse(try self.has("account-other-library", in: view))
+        }
+    }
+
+    private func refusedStore(needsPairing: Bool, sources: String = "[]") throws -> DesktopStore {
+        let store = DesktopStore(startRuntime: false, monitorPrerequisites: false, nativeOwnerVerified: true)
+        store.state = try state(#"""
+        {"phase":"ready","mode":"joined","installationId":"desktop-0000000000000001","encrypted":true,"collecting":true,
+         "connection":{"url":"http://127.0.0.1:17604","token":"fixture","deviceId":"viewer","collectorDeviceId":"here"}}
+        """#)
+        let connection = try XCTUnwrap(store.state.connection)
+        store.api = try DesktopAPI(connection: connection)
+        store.devices = try JSONDecoder().decode([DesktopDevice].self, from: Data(#"""
+        [{"id":"here","kind":"collector","name":"Desk Mac","online":false,\#(needsPairing ? #""needsPairing":true"# : #""revokedAt":1"#)}]
+        """#.utf8))
+        store.sources = try JSONDecoder().decode([DesktopSource].self, from: Data(sources.utf8))
+        return store
+    }
+
+    func testALibraryThatRefusesThisMacSaysSoAndLeadsToReconnecting() async throws {
+        for needsPairing in [true, false] {
+            let store = try refusedStore(needsPairing: needsPairing)
+            XCTAssertTrue(store.collectorRefused)
+            XCTAssertTrue(store.requiredSetupNeedsAction)
+            XCTAssertFalse(store.requiredSetupReady)
+            try await DesktopSnapshotRenderer.render(
+                VStack(spacing: 24) {
+                    DesktopSetupReadinessView()
+                    DesktopFindingSources()
+                }.padding(24).environment(store),
+                name: "collector-refused-\(needsPairing ? "pairing" : "removed")", size: CGSize(width: 740, height: 520)
+            ) { view in
+                XCTAssertTrue(try self.enabled("setup-reconnect-collector", in: view))
+                XCTAssertTrue(try self.enabled("finding-sources-reconnect", in: view))
+                XCTAssertTrue(try DesktopAccessibilityDriver.contains("so its sources can’t be added", in: view))
+                XCTAssertFalse(try DesktopAccessibilityDriver.contains("Finding available sources", in: view))
+            }
+            store.openCollecting()
+            XCTAssertEqual(store.destination, .settings)
+            XCTAssertTrue(store.showCollecting)
+        }
+        let collecting = try refusedStore(
+            needsPairing: true,
+            sources: #"[{"id":"notes","type":"example","accountId":"Notes","enabled":true,"deviceId":"here"}]"#
+        )
+        XCTAssertFalse(collecting.localCollectionIdentityReady)
+        collecting.devices = try JSONDecoder().decode([DesktopDevice].self, from: Data(#"""
+        [{"id":"here","kind":"collector","name":"Desk Mac","online":true},{"id":"old","kind":"collector","name":"Old Mac","online":false,"revokedAt":1}]
+        """#.utf8))
+        XCTAssertFalse(collecting.collectorRefused, "Another computer's removal says nothing about this one")
+    }
+
+    func testAPageNothingOpensSaysSo() throws {
+        let store = DesktopStore.preview()
+        var opens = false
+        store.openURL = { _ in opens }
+        XCTAssertFalse(store.openBrowser(try XCTUnwrap(URL(string: "https://example.com/account"))))
+        XCTAssertEqual(store.failure, "Omnesis couldn’t open the page. Check that this Mac has a web browser.")
+        XCTAssertTrue(DesktopFailureNotice.isPlain(store.failure ?? ""))
+        store.failure = nil
+        XCTAssertFalse(store.open(try XCTUnwrap(URL(string: "example-notes://note/1"))))
+        XCTAssertFalse(store.failure?.contains("browser") ?? true)
+        opens = true
+        store.failure = nil
+        XCTAssertTrue(store.openBrowser(try XCTUnwrap(URL(string: "https://example.com/account"))))
+        XCTAssertNil(store.failure)
+    }
 }

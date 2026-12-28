@@ -579,8 +579,12 @@ final class DesktopChat {
                     return nil
                 }
                 if id == nil, sendingFirst {
-                    trace("first send could not open a conversation")
-                    failure = "Omnesis couldn’t start the conversation. Send your message again to retry."
+                    trace("first send could not open a conversation: \(error)")
+                    failure = Self.answered(error) ? Self.notStarted : Self.unreachable
+                    return nil
+                }
+                if let id, Self.isGone(error) {
+                    conversationGone(id)
                     return nil
                 }
                 trace("open failed, retrying: \(error)")
@@ -640,11 +644,47 @@ final class DesktopChat {
                 return
             } catch {
                 guard accepts(binding), acceptsDraft(draft), openGeneration == generation, !(error is CancellationError) else { return }
+                if Self.isGone(error) { return conversationGone(id) }
                 failure = Self.openFailure
             }
             do { try await Task.sleep(for: delay) } catch { return }
             guard accepts(binding), acceptsDraft(draft), openGeneration == generation else { return }
             delay = min(delay * 2, Self.openRetryLongest)
+        }
+    }
+
+    /// The library no longer has this conversation, so nothing can be asked in it. What was read of it stays on
+    /// the page, and so do the words not sent yet.
+    private func conversationGone(_ id: String) {
+        trace("the library no longer has this conversation")
+        if id != conversationId {
+            saveDraft()
+            sessionId = nil
+            conversationId = id
+            snapshotCursor = nil
+            engine.newConversation()
+        }
+        if sidebarRequest?.id == id { sidebarRequest = nil }
+        busy = false
+        failure = nil
+        terminalFailure = Self.gone
+        historyRevision += 1
+    }
+
+    static let gone = "This conversation is no longer in your library. Start a new conversation to keep asking."
+    static let notStarted = "Omnesis couldn’t start the conversation. Send your message again to retry."
+    static let unreachable =
+        "Omnesis can’t reach your library right now. Your question is still here, so send it again once the library is back."
+
+    static func isGone(_ error: Error) -> Bool {
+        error as? GatewayClient.Error == .notFound
+    }
+
+    /// Whether the library itself said no, rather than being out of reach.
+    static func answered(_ error: Error) -> Bool {
+        switch error as? GatewayClient.Error {
+        case nil, .invalidResponse, .invalidURL: false
+        default: true
         }
     }
 
@@ -700,7 +740,7 @@ final class DesktopChat {
         await send(snapshot)
     }
 
-    private func send(_ snapshot: ActionSnapshot) async {
+    private func send(_ snapshot: ActionSnapshot, reopened: Bool = false) async {
         guard accepts(snapshot) else { return trace("send skipped: \(staleness(of: snapshot))") }
         let binding = snapshot.binding
         let question = snapshot.question.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -757,9 +797,16 @@ final class DesktopChat {
             trace("send failed: \(error)")
             engine.withdrawHostedSend(placeholderId: placeholder)
             returnDraft(sent)
+            busy = false
+            if !reopened, Self.isGone(error), let id = conversationId {
+                // The library lets go of a conversation nobody used for a while, and has not seen the question.
+                let words = input
+                guard await open(id) != nil, input == words, let retry = currentAction else { return }
+                await send(retry, reopened: true)
+                return
+            }
             // Never resend on the person's behalf: the library may already have the message.
             failure = "Omnesis may not have received your message. Check the conversation, then send it again if it's missing."
-            busy = false
         }
     }
 
@@ -771,7 +818,8 @@ final class DesktopChat {
         guard accepts(snapshot) else { return trace("follow-up ended after its conversation was left") }
         guard accepted else {
             returnDraft(sent)
-            if engine.submissionError != nil {
+            if let error = engine.submissionError {
+                if Self.isGone(error), let id = conversationId, await open(id) == nil { return }
                 failure = "Omnesis may not have received your message. Check the conversation, then send it again if it's missing."
             }
             return

@@ -165,6 +165,7 @@ struct DesktopWaitingStep: View {
                             .accessibilityIdentifier("resume-library-use-only")
                     }
                 }
+                DesktopLeaveLibraryLink()
                 DesktopSetupSettingsLink()
             }
         } else if let problem = store.state.startProblem {
@@ -192,6 +193,7 @@ struct DesktopWaitingStep: View {
                     Button("Change setup choice") { store.command("status") }.buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                         .font(DesktopDesignTokens.Typography.secondary)
                 } else {
+                    DesktopLeaveLibraryLink()
                     DesktopSetupSettingsLink()
                 }
             }
@@ -248,6 +250,7 @@ struct DesktopPairingRepairStep: View {
                 .buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                 .disabled(store.busy)
                 .accessibilityIdentifier("pairing-repair-sign-in")
+            DesktopLeaveLibraryLink()
             DesktopSetupSettingsLink()
         }
     }
@@ -273,6 +276,10 @@ struct DesktopOnboardingErrorStep: View {
             } else {
                 Button("Try Again") { store.command("status") }.buttonStyle(DesktopButtonStyle(primary: true)).controlSize(.large)
                     .accessibilityIdentifier("onboarding-error-retry")
+            }
+            if store.state.mode != nil {
+                DesktopLeaveLibraryLink()
+                DesktopSetupSettingsLink()
             }
         }
         .onAppear { if let message = store.state.message { DesktopFailureNotice.record(message) } }

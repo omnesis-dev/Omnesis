@@ -93,6 +93,10 @@
       "controls": ["account-other-library"]
     },
     {
+      "reason": "The shared checklist and Add a source lead to reconnecting in a change of their own.",
+      "controls": ["setup-reconnect-collector", "finding-sources-reconnect"]
+    },
+    {
       "reason": "The shared Welcome has the same choice in a change of its own.",
       "controls": ["welcome-restore"]
     },

@@ -175,8 +175,8 @@ final class DesktopStore {
     private(set) var accountConnected: DesktopAccountProgress?
     /// Pages already opened for a connection: each is opened once, then on request.
     private var openedAccountPages: Set<URL> = []
-    /// Opens a checked web page in the browser. Tests record it instead.
-    var openURL: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// Hands a page to the app that opens it, and says whether one did. Tests record it instead.
+    var openURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     /// Whether a page's connection is safe enough to sign in on. A test admits its own provider too.
     var trustsPage: (URL) -> Bool = { url in
         let local = ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased() ?? "")
@@ -262,8 +262,9 @@ final class DesktopStore {
     /// The library `api` belongs to.
     @ObservationIgnored private var apiOwner: String?
     /// Since when the open library's computer has not answered.
-    @ObservationIgnored private var outageSince: Date?
-    @ObservationIgnored var outageClock: () -> Date = { Date() }
+    @ObservationIgnored private var outageSince: SuspendingClock.Instant?
+    /// Stands still while this Mac sleeps: the library had no chance to answer then.
+    @ObservationIgnored var outageClock: () -> SuspendingClock.Instant = { SuspendingClock.now }
 
     var api: DesktopAPI? {
         didSet {
@@ -361,12 +362,12 @@ final class DesktopStore {
         !state.usesLibraryOnly && api?.connection.collectorDeviceId == nil
     }
 
-    private var collectorPairingStarted: ContinuousClock.Instant?
+    private var collectorPairingStarted: SuspendingClock.Instant?
     private(set) var collectorPairingDelayed = false
 
     /// Give first pairing the same three minutes as the shared desktop checklist. Keep checking
     /// on every metadata refresh so the warning clears as soon as the connection is identified.
-    func observeCollectorPairing(at now: ContinuousClock.Instant = ContinuousClock.now) {
+    func observeCollectorPairing(at now: SuspendingClock.Instant = SuspendingClock.now) {
         if awaitingCollectorIdentity {
             let start = collectorPairingStarted ?? now
             collectorPairingStarted = start
@@ -377,10 +378,17 @@ final class DesktopStore {
         }
     }
 
+    /// The library no longer accepts what this Mac collects: it was removed there, or has to pair again.
+    /// Where the library lives, its own collector connects again by itself.
+    var collectorRefused: Bool {
+        guard state.mode != "home", !state.usesLibraryOnly, let local = api?.connection.collectorDeviceId else { return false }
+        return devices.contains { $0.id == local && ($0.needsPairing == true || $0.revokedAt != nil) }
+    }
+
     var localCollectionIdentityReady: Bool {
         guard sourcesLoaded else { return false }
         guard !state.usesLibraryOnly else { return true }
-        guard api?.connection.collectorDeviceId != nil else { return false }
+        guard api?.connection.collectorDeviceId != nil, !collectorRefused else { return false }
         guard !localCollectionSources.isEmpty else { return true }
         return devices
             .contains { $0.id == api?.connection.collectorDeviceId && $0.revokedAt == nil && $0.needsPairing != true && $0.online == true }
@@ -412,6 +420,7 @@ final class DesktopStore {
             (sourcesLoaded && !localSourceDescriptorsReady) ||
             sourceConnections == .needsAction ||
             (sourcesLoaded && collectorPairingDelayed && awaitingCollectorIdentity) ||
+            collectorRefused ||
             (sourcesLoaded && collectionHealth.loaded && !awaitingCollectorIdentity && !localCollectionIdentityReady) ||
             sourceCheckFailed
     }
@@ -1222,10 +1231,10 @@ final class DesktopStore {
               next.installationId == nil || next.installationId == state.installationId else { return false }
         let since = outageSince ?? outageClock()
         outageSince = since
-        return outageClock().timeIntervalSince(since) < Self.outageAllowance
+        return outageClock() - since < Self.outageAllowance
     }
 
-    static let outageAllowance: TimeInterval = 45
+    static let outageAllowance: Duration = .seconds(45)
 
     private var readyForScheduledUpdates: Bool {
         allowsScheduledUpdates && nativeOwnerReady && applicationInstallationCurrent && installationIdentityReady &&
@@ -1509,8 +1518,16 @@ final class DesktopStore {
             failure = "Omnesis received an invalid sign-in link. Try starting sign-in again."
             return false
         }
-        openURL(url)
-        return true
+        return open(url)
+    }
+
+    /// Opens a link in the browser, or in the app it belongs to, and says so when nothing opened.
+    @discardableResult func open(_ url: URL) -> Bool {
+        if openURL(url) { return true }
+        failure = ["http", "https"].contains(url.scheme?.lowercased())
+            ? "Omnesis couldn’t open the page. Check that this Mac has a web browser."
+            : "Omnesis couldn’t open this link. Check that the app it belongs to is on this Mac."
+        return false
     }
 
     func observeModelOverview(_ overview: ModelsOverview) {

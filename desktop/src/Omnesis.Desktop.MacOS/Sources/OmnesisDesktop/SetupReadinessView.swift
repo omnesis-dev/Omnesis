@@ -69,6 +69,17 @@ struct DesktopSetupReadinessView: View {
             connectionFailure
         } else if store.state.usesLibraryOnly {
             DesktopChecklistRow(kind: .off, title: "This Mac doesn’t collect", detail: "Your other computers collect for your library.")
+        } else if store.collectorRefused {
+            DesktopChecklistRow(
+                kind: .attention, title: "This Mac needs to reconnect",
+                detail: store.localCollectionSources.isEmpty
+                    ? "Your library no longer accepts what it collects."
+                    : "Its sources stay as they are until it does."
+            ) {
+                Button("Reconnect…") { store.openCollecting() }
+                    .buttonStyle(DesktopButtonStyle(primary: DesktopSetupRepair.first(in: store) == .devices))
+                    .accessibilityIdentifier("setup-reconnect-collector")
+            }
         } else if store.awaitingCollectorIdentity, store.collectorPairingDelayed, store.sourcesLoaded {
             DesktopChecklistRow(
                 kind: .attention, title: "This Mac needs to reconnect",

@@ -18,7 +18,7 @@ final class DesktopLateAnswerTests: XCTestCase {
         let clock: Clock
     }
 
-    private final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+    private final class Clock { var now = SuspendingClock.now }
 
     private func ready(port: Int = 18601, installation: String = DesktopLateAnswerTests.installation, mode: String = "joined") -> String {
         #"{"phase":"ready","mode":"\#(mode)","encrypted":true,"installationId":"\#(installation)","# +
@@ -47,7 +47,7 @@ final class DesktopLateAnswerTests: XCTestCase {
         context.notes.draft = "Buy paint"
         for _ in 0 ..< 8 {
             try send(late, to: opened.bridge)
-            opened.clock.now += 5
+            opened.clock.now += .seconds(5)
         }
         XCTAssertTrue(opened.store.state.canOpenLibrary)
         XCTAssertTrue(opened.store.apiContext === context)
@@ -55,10 +55,10 @@ final class DesktopLateAnswerTests: XCTestCase {
         XCTAssertEqual(context.notes.draft, "Buy paint")
         // An answer ends the silence, so the next one has its own allowance.
         try send(ready(), to: opened.bridge)
-        opened.clock.now += 40
+        opened.clock.now += .seconds(40)
         try send(late, to: opened.bridge)
         XCTAssertTrue(opened.store.apiContext === context)
-        opened.clock.now += 45
+        opened.clock.now += .seconds(45)
         try send(late, to: opened.bridge)
         XCTAssertFalse(opened.store.state.canOpenLibrary)
         XCTAssertNil(opened.store.api)
@@ -88,7 +88,7 @@ final class DesktopLateAnswerTests: XCTestCase {
         chat.input = "When does the paint shop open?"
 
         try send(late, to: opened.bridge)
-        opened.clock.now += 60
+        opened.clock.now += .seconds(60)
         try send(late, to: opened.bridge)
         XCTAssertNil(store.apiContext)
         XCTAssertEqual(context.notes.draft, "", "The closed connection keeps nothing")

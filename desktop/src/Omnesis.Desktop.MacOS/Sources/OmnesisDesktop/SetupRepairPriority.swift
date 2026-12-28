@@ -22,6 +22,7 @@ enum DesktopSetupRepair: Equatable {
             if [.blocked, .unavailable].contains(store.homeServices.route) { return .route }
         }
         if store.sourceMetadataFailure != nil { return .sources }
+        if store.collectorRefused { return .devices }
         if !store.sourceAccessReady, !store.localCollectionSources.isEmpty { return .access }
         if !store.sourceConnectionsReady { return .sources }
         if !store.localCollectionIdentityReady { return .devices }

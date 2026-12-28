@@ -104,6 +104,26 @@ final class DesktopStartingScreenTests: XCTestCase {
         XCTAssertFalse(store.showsStartingScreen)
     }
 
+    func testTheReasonsTheRuntimeGivesAreShownAsTheyAre() {
+        for reason in [
+            "Omnesis could not connect. Check your internet connection and try again.",
+            "Something on this network answered in place of Omnesis, so it did not connect. If the network has a sign-in page, as hotels do, open a website in your browser and sign in there, then try again.",
+            "There is not enough free space on this computer. Free up some space, then try again.",
+            "Omnesis is not allowed to save files in its own folder. Check the folder's permissions, then try again.",
+            "Omnesis could not connect securely. Check the date and time on this computer. If they are right, try again later.",
+            "The sign-in took too long, so nothing was changed. Sign in again.",
+            "The request was declined on another device, so nothing was changed.",
+            "Omnesis could not reach your library. Check your internet connection, and that the computer that keeps your library is on.",
+        ] {
+            XCTAssertEqual(DesktopFailureNotice.message(for: reason, libraryOpen: false), reason)
+        }
+    }
+
+    func testTheAppDeclaresTheLanguageItIsWrittenIn() {
+        XCTAssertEqual(Bundle.main.developmentLocalization, "en")
+        XCTAssertEqual(Bundle.main.localizations, ["en"])
+    }
+
     func testRetryDoesNotClaimToBeWaitingForARemoteComputer() async {
         let bridge = RuntimeBridge(preparation: { _ in
             try await Task.sleep(for: .seconds(30))

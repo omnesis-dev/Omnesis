@@ -121,18 +121,32 @@ struct DesktopResetRow: View {
     }
 }
 
-/// On the account page, for a person who meant to use a library kept elsewhere.
+/// Where a joined library cannot be reached or refuses this Mac: the way to another one. Absent while the
+/// runtime does not name the library to leave, which a runtime of an earlier version does only while it is open.
+struct DesktopLeaveLibraryLink: View {
+    @Environment(DesktopStore.self) private var store
+
+    var body: some View {
+        if DesktopResetRole(state: store.state) == .joined, store.state.installationId != nil {
+            DesktopSwitchLibraryLink(role: .joined)
+        }
+    }
+}
+
+/// For a person who meant to use another library than the one this Mac is set up for.
 struct DesktopSwitchLibraryLink: View {
     @Environment(DesktopStore.self) private var store
     @State private var flow: DesktopResetFlow
+    private let title: String
 
     init(role: DesktopResetRole) {
+        title = role == .home ? "Use a Library on Another Computer…" : "Use a Different Library…"
         _flow = State(initialValue: DesktopResetFlow(role: role, purpose: .switchLibrary))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesktopDesignTokens.Space.small) {
-            Button("Use a Library on Another Computer…") { Task { await flow.review(store: store) } }
+            Button(title) { Task { await flow.review(store: store) } }
                 .buttonStyle(.link).foregroundStyle(DesktopTheme.accent)
                 .font(DesktopDesignTokens.Typography.secondary)
                 .disabled(store.busy)

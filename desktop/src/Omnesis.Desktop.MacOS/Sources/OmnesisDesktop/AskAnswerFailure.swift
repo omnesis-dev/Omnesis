@@ -20,6 +20,9 @@ struct DesktopAnswerFailure: Equatable {
         "remote_inference_disabled", "model_not_allowed", "model_unavailable", "no_model", "model_not_configured",
         "agent_unconfigured",
     ]
+    /// Says more than the status it came with.
+    private static let limitedCodes: Set<String> = ["anthropic_usage_limited", "codex_usage_limited", "claude_code_usage_limited"]
+    private static let signedOutCodes: Set<String> = ["codex_not_authenticated", "claude_code_not_authenticated"]
 
     init(_ failure: AgentTurnFailure) {
         self.init(code: failure.code, message: failure.message, provider: failure.provider)
@@ -28,12 +31,13 @@ struct DesktopAnswerFailure: Equatable {
     init(code: String?, message said: String, provider: AgentProviderFailureDetail?) {
         let code = code ?? ""
         self.code = code
-        // An answer read back from the library's history carries the status only in its message.
-        let status = provider?.status ?? Self.status(in: said)
-        let refusal = Self.refusal(status)
+        let status = Self.status(code: code, message: said, provider: provider)
+        let limited = Self.limitedCodes.contains(code)
+        let refusal = limited ? nil : Self.refusal(status)
         let unusable = Self.modelCodes.contains(code)
-        remedy = unusable || status == 404 ? .model : refusal != nil ? .service : nil
+        remedy = unusable || (status == 404 && !limited) ? .model : refusal != nil ? .service : nil
         message = unusable ? "Your AI model can’t answer this conversation."
+            : limited ? "Your AI service has reached its usage limit. Try again later, or choose another model."
             : refusal ?? (status == 429 ? "Your AI service is receiving too many requests. Wait a moment, then ask again." : nil)
             ?? Self.sentence(code)
         let reasons: [String?] = [
@@ -45,6 +49,14 @@ struct DesktopAnswerFailure: Equatable {
             kept.append(reason)
         }
         details = kept.joined(separator: " · ")
+    }
+
+    /// The status a failure stands for. A used-up account is also reported as too many requests.
+    private static func status(code: String, message: String, provider: AgentProviderFailureDetail?) -> Int? {
+        if [provider?.code, provider?.type].contains("insufficient_quota") { return 402 }
+        if signedOutCodes.contains(code) { return 401 }
+        // An answer read back from the library's history carries the status only in its message.
+        return provider?.status ?? status(in: message)
     }
 
     private static func status(in message: String) -> Int? {
@@ -71,11 +83,9 @@ struct DesktopAnswerFailure: Equatable {
              "http_empty_response":
             "Your AI model’s service didn’t answer. Try again, or choose another model."
         case "http_request_error":
-            "Omnesis couldn’t reach your AI model’s service. Check your internet connection, then ask again."
+            "Omnesis couldn’t reach your AI model. Check your internet connection, or the computer it runs on, then ask again."
         case "http_request_timeout": "Your AI model took too long to answer. Try again, or choose another model."
         case "http_stream_error", "anthropic_stream_error": "The connection to your AI model was cut off. Try asking again."
-        case "anthropic_usage_limited", "codex_usage_limited":
-            "Your AI service has reached its usage limit. Try again later, or choose another model."
         default: "Omnesis couldn’t finish this answer. Try asking again."
         }
     }
