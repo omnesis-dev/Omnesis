@@ -6,7 +6,7 @@ import { ui, type UiNode } from "../runtime/element.js";
 import { placeTitles } from "./titles.js";
 import { conversationsSection } from "./ask/index.js";
 import { approvalsTitle, openApprovals, showsApprovals } from "./assistants/index.js";
-import { libraryStatus } from "./library-status.js";
+import { libraryStatus, remoteLibrary } from "./library-status.js";
 import type { App } from "../app/app.js";
 
 export function sidebar(app: App): UiNode {
@@ -20,9 +20,7 @@ export function sidebar(app: App): UiNode {
       title: "Omnesis",
       subtitle:
         state?.mode === "joined"
-          ? state.homeName
-            ? `Remote library · ${state.homeName}`
-            : "Library on another computer"
+          ? (remoteLibrary(app) ?? "Library on another computer")
           : "PERSONAL INDEX",
       footer:
         status.kind !== "ready" &&
@@ -38,10 +36,9 @@ export function sidebar(app: App): UiNode {
       ui.navItem({
         name: "sidebar-approvals",
         title: approvalsTitle,
-        symbol: "notification",
+        symbol: "inbox",
         selected: listing,
         count: approvals.count,
-        attention: true,
         onActivate: () => openApprovals(app),
       }),
     places.map((place) =>

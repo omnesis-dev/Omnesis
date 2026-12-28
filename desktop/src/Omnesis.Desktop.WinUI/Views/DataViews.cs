@@ -273,10 +273,11 @@ internal sealed class TableView : WinView<TableProps>
             Element.ColumnSpacing = cell.Icon is null ? 0 : 12;
             status.Show(cell.Status);
             // On the surface of a selected row the tones are hard to read.
-            text.Type("BodyTextBlockStyle", selected ? null : cell.Tone);
+            text.Type(cell.Strong == true ? "BodyStrongTextBlockStyle" : "BodyTextBlockStyle", selected ? null : cell.Tone);
             text.Show(cell.Link is null ? cell.Text : null);
             LinkButton.Show(cell.Link is not null);
             linkText.Text = cell.Text ?? cell.Link ?? "";
+            linkText.FontWeight = cell.Strong == true ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
             detail.Show(cell.Detail);
             ToolTipService.SetToolTip(Element, cell.Tooltip);
         }

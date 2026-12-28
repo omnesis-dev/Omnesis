@@ -674,6 +674,8 @@ public sealed record DataRow
 public sealed record Cell
 {
     public string? Text { get; init; }
+    /// <summary>The text names the record.</summary>
+    public bool? Strong { get; init; }
     public string? Detail { get; init; }
     public Icon? Icon { get; init; }
     public Status? Status { get; init; }

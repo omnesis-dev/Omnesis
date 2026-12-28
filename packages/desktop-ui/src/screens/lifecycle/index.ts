@@ -11,7 +11,7 @@ import type { Screen } from "../../app/navigator.js";
 
 export { startFresh } from "./removing.js";
 export { resetOmnesis } from "./reset.js";
-export { relaunchButton } from "./updates.js";
+export { relaunchButton, UpdateSteps } from "./updates.js";
 
 /** New versions of Omnesis for this computer. */
 export const updatesScreen = (app: App): Screen => new UpdatesScreen(app);

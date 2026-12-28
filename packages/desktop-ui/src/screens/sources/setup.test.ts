@@ -100,7 +100,7 @@ describe("choosing what to add", () => {
       .filter(({ kind: type }) => type === "group")
       .map(({ props }) => props.title);
     expect(titles.filter((title) => title !== "More connections")).toEqual([
-      "On your computers",
+      "On your computer",
       "Online accounts",
       "Apps and devices",
       "Experimental",
@@ -375,7 +375,6 @@ describe("a source on a computer", () => {
     expect(ui.get("collection-access-denied").props.title).toBe(
       "Allow Omnesis to read Notes on this computer",
     );
-    expect(ui.text()).toContain("What Omnesis needs");
     expect(ui.text()).toContain("Read the notes database.");
     expect(ui.get("collection-access-waiting").props.label).toBe("Waiting for access…");
     status = "readable";
@@ -420,7 +419,8 @@ describe("a source on a computer", () => {
     await ui.act("source-setup-continue");
     expect(ui.get("collection-access-remote").props).toMatchObject({
       title: "Allow Omnesis to read Notes on Studio",
-      message: "Give access on that computer. This page moves on by itself.",
+      message:
+        "Read the notes database. Give access on that computer. This page moves on by itself.",
     });
   });
 
@@ -469,10 +469,9 @@ describe("a source with accounts", () => {
     expect(ui.text()).toContain("Allow Omnesis to read Mail");
     await ui.act("source-setup-continue");
     expect(opened()).toEqual([SIGN_IN]);
-    expect(ui.get("source-auth-waiting").props).toMatchObject({
-      label: "Sign in to Example",
-      detail: "Sign in and approve the access Omnesis asks for.",
-    });
+    expect(ui.get("source-auth-title").props.text).toBe("Sign in to Example");
+    expect(ui.text()).toContain("Sign in and approve the access Omnesis asks for.");
+    expect(ui.find("source-auth-waiting")).toBeDefined();
     await ui.act("source-auth-reopen");
     expect(opened()).toHaveLength(2);
     await flow.say({
@@ -491,10 +490,8 @@ describe("a source with accounts", () => {
     await open("mail");
     await ui.act("source-setup-continue");
     expect(opened()).toEqual([]);
-    expect(ui.get("source-auth-elsewhere").props).toMatchObject({
-      kind: "attention",
-      title: "Finish this sign-in on Studio",
-    });
+    expect(ui.get("source-auth-elsewhere").kind).toBe("card");
+    expect(ui.text()).toContain("Finish this sign-in on Studio");
     await ui.act("source-auth-copy-link");
     expect(ui.calls).toContainEqual({ method: "copyText", params: { text: SIGN_IN } });
     expect(ui.find("source-auth-answer")).toBeUndefined();
@@ -700,7 +697,7 @@ describe("a source with accounts", () => {
   });
 
   it("signs in anew after the owner changed what they entered", async () => {
-    library.kinds = [mail()];
+    library.kinds = [mail({ params: [{ name: "folder", label: "Folder", type: "string" }] })];
     const flow = signIn(redirect());
     library.on("POST", ADD, () => {
       throw refusal(502);
@@ -753,6 +750,8 @@ describe("a source with accounts", () => {
     await ui.act("source-setup-continue");
     expect(ui.find("source-recovery-sign-in")).toBeUndefined();
     expect(ui.find("source-recovery-account")).toBeDefined();
+    // Nothing was entered that could be changed.
+    expect(ui.find("source-setup-form")).toBeUndefined();
   });
 
   it("leads back to the owner’s own key when the provider refused it", async () => {

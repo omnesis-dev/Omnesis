@@ -16,6 +16,7 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
     private readonly Kit kit;
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Horizontal, 12);
     private readonly StatusMark mark = new(showsLabel: false, size: 22);
+    private readonly IconImage icon;
     private readonly Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
     private readonly Gtk.Box tile = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
     private readonly Gtk.Label title = Gtk.Label.New(null);
@@ -55,6 +56,10 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         mark.Widget.SetHexpand(true);
         tile.SetHexpand(false);
         tile.Append(mark.Widget);
+        icon = new IconImage(kit.Assets, kit.Appearance, 24, 36);
+        AtEnd(icon.Dispose);
+        icon.Widget.SetHexpand(true);
+        tile.Append(icon.Widget);
         words.SetValign(Gtk.Align.Center);
         words.SetVexpand(true);
         title.AddCssClass("heading");
@@ -144,6 +149,9 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
     {
         if (props.Symbol is { } symbol) mark.Show(symbol);
         else mark.Show(new Status { Kind = props.Kind });
+        icon.Show(props.Icon);
+        mark.Widget.SetVisible(props.Icon is null);
+        tile.SetClass("omn-pictured", props.Icon is not null);
         tile.SetClass("omn-offers", props.Symbol is not null);
         title.SetText(props.Title);
         message.SetVisible(props.Message is not null);

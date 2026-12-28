@@ -7,6 +7,7 @@ import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { openDocument, openPerson } from "../links.js";
 import { avatar } from "../people/avatar.js";
+import { failureLine } from "./failure-line.js";
 import {
   documentPeople,
   fileState,
@@ -18,6 +19,7 @@ import {
   type DocumentFile,
 } from "./document-facts.js";
 import type { App } from "../../app/app.js";
+import type { Fact } from "../../protocol/shapes.js";
 import type {
   Annotation,
   Connection,
@@ -51,31 +53,33 @@ export interface InspectorState {
   readonly loading: boolean;
   readonly loadingMore: ReadonlySet<PagedList>;
   readonly failedMore: ReadonlySet<PagedList>;
-  readonly identifiersOpen: boolean;
-  readonly sourcePeople: boolean;
   readonly view: "kinds" | "timeline";
   readonly trail: readonly TrailEvent[] | "failed" | undefined;
   readonly loadMore: (list: PagedList) => void;
-  readonly toggleIdentifiers: (open: boolean) => void;
-  readonly toggleSourcePeople: (open: boolean) => void;
   readonly selectView: (view: "kinds" | "timeline") => void;
   readonly showAccess: () => void;
+  readonly copyId: () => void;
 }
 
 /** Everything the library knows about an open document. Parts with nothing to show are left out. */
 export function documentInspector(state: InspectorState): Children {
   return [
     details(state),
-    tags(state),
     state.loading && ui.skeleton({ key: "surroundings", shape: "rows", count: 5 }),
     people(state),
     enrichment(state),
     connections(state),
+    identifiers(state),
   ];
 }
 
-const fact = (label: string, value: string): UiNode =>
-  ui.row({ key: label, title: label, subtitle: value, property: true });
+/** One subject: a card with its name in it. */
+const section = (name: string, title: string, ...children: Children[]): UiNode =>
+  ui.card(
+    { key: name, name, padded: true },
+    ui.text({ key: "title", style: "heading", text: title }),
+    children,
+  );
 
 function details(state: InspectorState): UiNode {
   const { app, document, facts } = state;
@@ -83,108 +87,120 @@ function details(state: InspectorState): UiNode {
   const source = sourceIdentity(app, document.source_id);
   const account = app.library.sources?.find((each) => each.id === document.source_id)?.account
     ?.label;
-  const collectedOn = document.device_name?.trim();
-  const type = typeLabel(facts.type, document.title);
-  const moment = (label: string, value: string | null | undefined): UiNode | null =>
-    value && !Number.isNaN(Date.parse(value)) ? fact(label, formats.dateTime(value)) : null;
+  const moment = (value: string | null | undefined): string | undefined =>
+    value && !Number.isNaN(Date.parse(value)) ? formats.dateTime(value) : undefined;
   const address = facts.sourceUrl;
-  return ui.group(
-    { key: "details", name: "document-details", title: "Details" },
-    ui.row({
-      key: "source",
-      title: "Source",
-      subtitle: account && account !== source.name ? `${source.name} · ${account}` : source.name,
-      icon: source.icon,
-      property: true,
-    }),
-    type && fact("Type", type),
-    moment("Created", document.source_created_at),
-    document.source_updated_at !== document.source_created_at &&
-      moment("Updated", document.source_updated_at),
-    moment("Added to library", document.ingested_at),
-    collectedOn && fact("Collected on", collectedOn),
-    address &&
-      ui.row({
-        name: "document-address",
-        title: "Address",
-        subtitle: address,
-        maxLines: 2,
-        property: true,
-        ...(canOpen(address)
-          ? { external: true, onActivate: () => app.run(openAddress(app, address)) }
-          : {}),
-      }),
-    facts.relevance !== undefined &&
-      fact("Relevance", formats.number(facts.relevance, { style: "percent" })),
-    facts.extras.map((extra, index) =>
-      ui.row({ key: `extra-${index}`, title: extra.label, subtitle: extra.value, property: true }),
-    ),
-    ui.row({
-      name: "document-access",
-      title: "Who can read this?",
-      icon: { symbol: "eye" },
-      onActivate: state.showAccess,
-    }),
-    ui.expander(
-      {
-        name: "document-identifiers",
-        title: "Identifiers",
-        icon: { symbol: "info" },
-        expanded: state.identifiersOpen,
-        onToggle: state.toggleIdentifiers,
-      },
-      state.identifiersOpen && [
-        identifier("Document", document.id),
-        identifier("In its source", document.external_id),
-        identifier("Parent in its source", facts.parent),
-        identifier("Source and account", document.source_id),
+  const opens = canOpen(address);
+  const known: [label: string, value: string | undefined][] = [
+    ["Source", source.name],
+    ["Account", account === source.name ? undefined : (account ?? undefined)],
+    ["Collected on", document.device_name?.trim()],
+    ["Type", typeLabel(facts.type, document.title)],
+    ["Created", moment(document.source_created_at)],
+    [
+      "Updated",
+      document.source_updated_at === document.source_created_at
+        ? undefined
+        : moment(document.source_updated_at),
+    ],
+    ["Added to library", moment(document.ingested_at)],
+    ["Address", opens ? undefined : address],
+    [
+      "Relevance",
+      facts.relevance === undefined
+        ? undefined
+        : formats.number(facts.relevance, { style: "percent" }),
+    ],
+  ];
+  return section(
+    "document-details",
+    "Details",
+    ui.facts({
+      items: [
+        ...known.flatMap(([label, value]): Fact[] => (value ? [{ label, value }] : [])),
+        ...facts.extras,
       ],
+    }),
+    opens &&
+      ui.text({
+        name: "document-address",
+        maxLines: 2,
+        spans: [{ text: address!, link: address!, tooltip: `Open ${address}` }],
+        onLink: (link) => app.run(openAddress(app, link)),
+      }),
+    facts.tags.length > 0 &&
+      ui.chips({
+        name: "document-tags",
+        label: "Tags",
+        items: facts.tags.map((tag) => ({ id: tag, title: tag })),
+      }),
+    ui.stack(
+      { key: "access", direction: "horizontal" },
+      ui.button({
+        name: "document-access",
+        title: "Who Can Read This?",
+        symbol: "eye",
+        onActivate: state.showAccess,
+      }),
     ),
   );
 }
 
-const tags = ({ facts }: InspectorState): Children =>
-  facts.tags.length > 0 &&
-  ui.group(
-    { key: "tags", title: "Tags" },
-    ui.chips({
-      name: "document-tags",
-      label: "Tags",
-      items: facts.tags.map((tag) => ({ id: tag, title: tag })),
+function identifiers({ document, facts, copyId }: InspectorState): UiNode {
+  const known: [label: string, value: string | null | undefined][] = [
+    ["Document", document.id],
+    ["In its source", document.external_id],
+    ["Parent in its source", facts.parent],
+    ["Source and account", document.source_id],
+  ];
+  return section(
+    "document-identifiers",
+    "Identifiers",
+    ui.facts({
+      items: known.flatMap(([label, value]): Fact[] => (value ? [{ label, value }] : [])),
     }),
+    ui.stack(
+      { key: "copy", direction: "horizontal" },
+      ui.button({
+        name: "document-copy-id",
+        title: "Copy Document ID",
+        symbol: "copy",
+        onActivate: copyId,
+      }),
+    ),
   );
-
-const identifier = (label: string, value: string | null | undefined): UiNode | null =>
-  value
-    ? ui.code({ key: `id-${label}`, text: value, label: `${label} ID`, copyable: true, wrap: true })
-    : null;
+}
 
 function people(state: InspectorState): Children {
   const { app, facts } = state;
   const known = documentPeople(state.surroundings.people ?? []);
   if (known.length === 0 && facts.listedPeople.length === 0) return null;
-  return ui.group(
-    { key: "people", name: "document-people", title: "People" },
-    known.map((person) =>
-      ui.row({
-        name: `document-person-${person.id}`,
-        title: person.name,
-        subtitle: person.roles,
-        icon: avatar(person.name),
-        badge: person.isSelf ? "You" : undefined,
-        onActivate: () => openPerson(app, person.id),
-      }),
-    ),
-    facts.listedPeople.length > 0 &&
-      ui.expander(
-        {
-          name: "document-listed-people",
-          title: "As the source lists them",
-          expanded: state.sourcePeople,
-          onToggle: state.toggleSourcePeople,
-        },
-        state.sourcePeople && facts.listedPeople.map(({ label, value }) => fact(label, value)),
+  return section(
+    "document-people",
+    "People",
+    known.length > 0 &&
+      ui.group(
+        { key: "known" },
+        known.map((person) =>
+          ui.row({
+            name: `document-person-${person.id}`,
+            title: person.name,
+            subtitle: person.roles,
+            icon: avatar(person.name),
+            badge: person.isSelf ? "You" : undefined,
+            onActivate: () => openPerson(app, person.id, person.name),
+          }),
+        ),
       ),
+    facts.listedPeople.length > 0 && [
+      ui.text({
+        key: "listed",
+        style: "caption",
+        tone: "secondary",
+        text: "As the source lists them",
+      }),
+      ui.facts({ key: "listed-facts", items: [...facts.listedPeople] }),
+    ],
   );
 }
 
@@ -204,27 +220,28 @@ function enrichment(state: InspectorState): Children {
   const dates = state.surroundings.dates ?? [];
   const annotations = state.surroundings.annotations?.items ?? [];
   if (dates.length === 0 && annotations.length === 0) return null;
-  return ui.group(
-    { key: "enriched", name: "document-enriched", title: "Enriched by Omnesis" },
+  return section(
+    "document-enriched",
+    "Enriched by Omnesis",
     dates.map((date, index) =>
-      ui.row({
-        key: `date-${index}`,
-        title: resolvedDate(date, app.formats),
-        subtitle: `“${date.text}”`,
-        icon: { symbol: "calendar" },
-        maxLines: 2,
-      }),
+      ui.stack(
+        { key: `date-${index}`, gap: "tight" },
+        ui.text({ text: resolvedDate(date, app.formats) }),
+        ui.text({ style: "caption", tone: "secondary", maxLines: 2, text: `“${date.text}”` }),
+      ),
     ),
     annotations.map((item) =>
-      ui.row({
-        key: item.id,
-        title: item.claimText,
-        subtitle: [item.evidenceQuote && `“${item.evidenceQuote}”`, annotationDetail(app, item)]
-          .filter(Boolean)
-          .join("\n"),
-        icon: { symbol: "sparkle" },
-        maxLines: 4,
-      }),
+      ui.stack(
+        { key: item.id, gap: "tight" },
+        ui.text({ text: item.claimText, selectable: true }),
+        item.evidenceQuote &&
+          ui.text({
+            style: "caption",
+            tone: "secondary",
+            spans: [{ text: `“${item.evidenceQuote}”`, italic: true }],
+          }),
+        ui.text({ style: "caption", tone: "secondary", text: annotationDetail(app, item) }),
+      ),
     ),
     more(state, "annotations", "Load More Observations"),
   );
@@ -252,6 +269,20 @@ function more(state: InspectorState, list: PagedList, title: string): Children {
   ];
 }
 
+/** One kind of connection: its name, and beside it what it means. */
+const part = (key: string, title: string, meaning: string, ...rows: Children[]): UiNode =>
+  ui.stack(
+    { key, gap: "tight" },
+    ui.text({
+      style: "caption",
+      spans: [
+        { text: title, bold: true },
+        { text: `  ${meaning}`, tone: "secondary" },
+      ],
+    }),
+    ui.group({}, rows),
+  );
+
 function connections(state: InspectorState): Children {
   const { outbound, inbound, similar, records } = state.surroundings;
   const shown = new Set(state.files.map((file) => file.document?.id));
@@ -267,48 +298,62 @@ function connections(state: InspectorState): Children {
   const alike = similar?.items ?? [];
   const kinds: Children[] = [
     (records?.length ?? 0) > 0 &&
-      ui.group(
-        { key: "records", title: "Same record", description: "What this document describes" },
+      part(
+        "records",
+        "Same record",
+        "What this document describes",
         records!.map((record) => recordRow(state, record)),
       ),
     state.files.length > 0 &&
-      ui.group(
-        { key: "files", title: "Contains", description: "Its files" },
+      part(
+        "files",
+        "Contains",
+        "Its files",
         state.files.map((file, index) => fileRow(state, file, index)),
       ),
     wholes.length > 0 &&
-      ui.group(
-        { key: "wholes", title: "Part of", description: "The document this file came with" },
+      part(
+        "wholes",
+        "Part of",
+        "The document this file came with",
         wholes.map((link) => connectionRow(state, "part-of", { ...link, linkType: "" })),
       ),
     linked.length > 0 &&
-      ui.group(
-        { key: "linked", title: "Links to", description: "Documents this one refers to" },
+      part(
+        "linked",
+        "Links to",
+        "Documents this one refers to",
         linked.map((link) => connectionRow(state, "links-to", link)),
       ),
     (linking.length > 0 || inbound?.next !== undefined) &&
-      ui.group(
-        { key: "linking", title: "Linked from", description: "Documents that refer to this one" },
+      part(
+        "linking",
+        "Linked from",
+        "Documents that refer to this one",
         linking.map((link) => connectionRow(state, "linked-from", link)),
         more(state, "inbound", "Load More"),
       ),
     (alike.length > 0 || similar?.next !== undefined) &&
-      ui.group(
-        { key: "similar", title: "Similar", description: "Almost the same text" },
+      part(
+        "similar",
+        "Similar",
+        "Almost the same text",
         alike.map((link) => connectionRow(state, "similar", link)),
         more(state, "similar", "Load More"),
       ),
     (outside.length > 0 || outbound?.next !== undefined) &&
-      ui.group(
-        { key: "outside", title: "Outside links", description: "Not in your library" },
+      part(
+        "outside",
+        "Outside links",
+        "Not in your library",
         outside.map((link) => outsideRow(state, link)),
         more(state, "outbound", "Load More Links"),
       ),
   ];
   if (!kinds.some(Boolean)) return null;
-  return ui.stack(
-    { key: "connections", name: "document-connections", gap: "normal" },
-    ui.text({ style: "heading", text: "Connections" }),
+  return section(
+    "document-connections",
+    "Connections",
     ui.tabs({
       name: "document-connections-view",
       style: "segments",
@@ -410,16 +455,9 @@ function timeline(state: InspectorState): Children {
   const { app, trail } = state;
   if (trail === undefined) return ui.skeleton({ key: "trail", shape: "rows", count: 3 });
   if (trail === "failed") {
-    return ui.statusCard({
-      key: "trail-failed",
-      name: "document-timeline-failed",
-      kind: "failed",
-      title: "The timeline could not be built.",
-      actions: ui.button({
-        name: "document-timeline-retry",
-        title: "Try Again",
-        onActivate: () => state.selectView("timeline"),
-      }),
+    return failureLine("document-timeline-failed", "The timeline could not be built.", {
+      name: "document-timeline-retry",
+      again: () => state.selectView("timeline"),
     });
   }
   if (trail.length === 0) {

@@ -11,12 +11,14 @@ import { clustersOf, type Cluster } from "./merge-candidates.js";
 import { undoPaths } from "./merge-rules.js";
 import type { App } from "../../app/app.js";
 
+/** A moment that reads as "3 weeks ago" on any day. */
+const THREE_WEEKS_AGO = new Date(Date.now() - 23 * 86_400_000).toISOString();
 const maya = {
   id: "p1",
   canonicalName: "Maya Reeves",
   isSelf: false,
   documentCount: 1,
-  lastSeen: "2024-03-01T09:00:00Z",
+  lastSeen: THREE_WEEKS_AGO,
   sourceIds: ["chat:one", "chat:two", "mail:one"],
 };
 const jamie = { ...maya, id: "p2", canonicalName: "Jamie Lopez", documentCount: 1200 };
@@ -78,12 +80,12 @@ async function pass(ui: TestApplication, milliseconds: number): Promise<void> {
 
 describe("the list of people", () => {
   it("names everyone, with their documents and sources", async () => {
-    library.on("GET", "/people", page([david, maya, jamie]));
+    library.on("GET", "/people", page([maya, jamie, david]));
     const { ui } = await open();
     expect(ui.page.props.subtitle).toBe("3 people across your sources");
     expect(ui.get("person-p1").props).toMatchObject({
       title: "Maya Reeves",
-      subtitle: "1 document · last seen 1 Mar 2024",
+      subtitle: "1 document · last seen 3 weeks ago",
     });
     expect(
       ui
@@ -94,6 +96,8 @@ describe("the list of people", () => {
     expect(ui.get("person-p2").props.subtitle).toContain("1,200 documents");
     expect(ui.get("person-p1").props.badge).toBeUndefined();
     expect(ui.get("person-p3").props.badge).toBe("You");
+    const listed = ui.get("people-list").slots.get("children")!;
+    expect(listed.map(({ name }) => name)).toEqual(["person-p3", "person-p1", "person-p2"]);
   });
 
   it("searches once the owner stops typing and shows only what matches", async () => {
@@ -125,7 +129,7 @@ describe("the list of people", () => {
     });
     const { ui } = await open();
     await reachEnd(ui);
-    expect(ui.get("people-more-failed").props.title).toBe("The rest could not be loaded.");
+    expect(ui.get("people-more-failed").props.text).toBe("The rest could not be loaded.");
     library.on("GET", "/people", page([maya, jamie]));
     await ui.act("people-more");
     expect(ui.find("person-p2")).toBeDefined();
@@ -136,6 +140,7 @@ describe("the list of people", () => {
     library.on("GET", "/people", page([]));
     const { ui } = await open();
     expect(ui.get("people-empty").props.title).toBe("No people yet");
+    expect(ui.page.props.subtitle).toBeUndefined();
     await ui.act("people-add-source");
     expect(ui.find("people-empty")).toBeUndefined();
   });
@@ -145,7 +150,7 @@ describe("the list of people", () => {
       throw refusal(500);
     });
     const { ui } = await open();
-    expect(ui.get("people-failed").props.title).toBe("People could not be loaded.");
+    expect(ui.get("people-failed").props.text).toBe("People could not be loaded.");
     library.on("GET", "/people", page([maya]));
     await ui.act("people-retry");
     expect(ui.find("person-p1")).toBeDefined();
@@ -198,7 +203,7 @@ describe("who the owner is", () => {
     expect(library.to("PUT", "/admin/self")[0]!.body).toEqual({ email: "maya@example.com" });
     expect(ui.get("owner-question-saved").props.title).toBe("Saved: you are Maya Reeves");
     await ui.act("owner-question-open");
-    expect(ui.page.slots.get("actions")?.map(({ name }) => name)).toContain("person-you");
+    expect(ui.find("person-you")).toBeDefined();
   });
 
   it("keeps the question open when the answer is not saved", async () => {
@@ -263,7 +268,7 @@ describe("a person", () => {
     canonicalName: "Maya Reeves",
     source: "extracted",
     firstSeen: "2023-05-01T09:00:00Z",
-    lastSeen: "2024-03-01T09:00:00Z",
+    lastSeen: THREE_WEEKS_AGO,
     aliases: [
       { id: "a1", alias: "Maya Reeves", aliasType: "name", sourceId: "chat:one" },
       { id: "a2", alias: "maya@example.com", aliasType: "email", sourceId: "mail:one" },
@@ -314,10 +319,9 @@ describe("a person", () => {
 
   it("shows who they are, each address once, and where they were seen", async () => {
     const { ui } = await openMaya();
-    expect(ui.page.props).toMatchObject({
-      title: "Maya Reeves",
-      subtitle: "First seen May 2023 · last seen 1 Mar 2024 · Found in your documents",
-    });
+    expect(ui.page.props.title).toBe("Maya Reeves");
+    expect(ui.get("person-seen").props.text).toBe("First seen May 2023 · last seen 3 weeks ago");
+    expect(ui.get("person-origin").props.text).toBe("Found in your documents");
     expect(ui.get("person-aliases").props.items).toMatchObject([
       {
         id: "a2",
@@ -326,8 +330,7 @@ describe("a person", () => {
       },
       { id: "a1", title: "Maya Reeves" },
     ]);
-    const seen = ui.get("person-seen-in").slots.get("children")!;
-    expect(seen.slice(1).map((badge) => badge.props.text)).toEqual(["Chat", "Mail"]);
+    expect(ui.get("person-seen-in").props.text).toBe("Chat, Mail");
     await ui.act("person-aliases", "select", "a2");
     expect(ui.calls).toContainEqual({ method: "copyText", params: { text: "maya@example.com" } });
   });
@@ -369,12 +372,12 @@ describe("a person", () => {
 
   it("filters the documents by source and by role", async () => {
     const { ui } = await openMaya();
-    await ui.act("person-document-filters", "select", "mail");
+    await ui.act("person-document-sources", "select", "mail");
     expect(ui.find("person-document-d2")).toBeUndefined();
     expect(ui.text()).toContain("Documents (1 of 2)");
-    await ui.act("person-document-filters", "select", "role:Recipient");
+    await ui.act("person-document-roles", "select", "Recipient");
     expect(ui.text()).toContain("None of the documents loaded so far match.");
-    await ui.act("person-document-filters", "select", "");
+    await ui.act("person-document-sources", "select", "");
     expect(ui.find("person-document-d2")).toBeDefined();
   });
 
@@ -509,7 +512,7 @@ describe("a person", () => {
     await ui.act("person-merge");
     await ui.act("merge-with-p2");
     await ui.act("merge-confirm", "choose", "confirm");
-    expect(ui.get("merge-failed").props.title).toBe("These two could not be merged. Try again.");
+    expect(ui.get("merge-failed").props.text).toBe("These two could not be merged. Try again.");
   });
 
   it("says when the person is gone, and tries again after a failure", async () => {
@@ -517,10 +520,20 @@ describe("a person", () => {
       throw refusal(404);
     });
     const { ui } = await openMaya();
-    expect(ui.get("person-failed").props.title).toBe("This person is no longer in your library.");
+    expect(ui.get("person-failed").props.text).toBe("This person is no longer in your library.");
     library.on("GET", "/people/p1", record);
     await ui.act("person-retry");
     expect(ui.page.props.title).toBe("Maya Reeves");
+  });
+
+  it("keeps the name it was opened by when the person cannot be read", async () => {
+    library.on("GET", "/people/p2", () => {
+      throw refusal(500);
+    });
+    const { ui } = await open();
+    await ui.act("person-p2");
+    expect(ui.page.props.title).toBe("Jamie Lopez");
+    expect(ui.find("person-failed")).toBeDefined();
   });
 
   it("copies the person's ID and flags them for a developer", async () => {
@@ -582,6 +595,9 @@ describe("possible duplicates", () => {
     library.on("GET", "/people/merge-candidates", answer([candidate, second]));
   });
 
+  const opinion = (ui: TestApplication): string =>
+    (ui.get("merge-candidate-opinion-c1").props.spans as { text: string }[])[0]!.text;
+
   async function review() {
     const harness = await open();
     expect(harness.ui.get("people-duplicates").props.title).toBe("2 possible duplicates");
@@ -600,11 +616,9 @@ describe("possible duplicates", () => {
     library.on("POST", "/people/merge-candidates/merge-cluster", {});
     const { ui } = await review();
     expect(ui.page.props.subtitle).toBe("2 to review · 4 marked not the same");
-    expect(ui.get("merge-candidate-k1").props.title).toBe("Maya Reeves");
-    expect(ui.get("merge-candidate-opinion-c1").props).toMatchObject({
-      title: "Omnesis thinks this is the same person.",
-      subtitle: "Maya Reeves and maya@example.org",
-    });
+    expect(ui.get("merge-candidate-title-k1").props.text).toBe("Maya Reeves");
+    expect(opinion(ui)).toBe("Omnesis thinks this is the same person.");
+    expect(ui.get("merge-candidate-reason-c1").props.text).toBe("Maya Reeves and maya@example.org");
     await ui.act("merge-candidate-include-k1-p3", "change", false);
     expect(ui.get("merge-candidate-merge-k1").props.title).toBe("Merge 2");
     await ui.act("merge-candidate-merge-k1");
@@ -641,7 +655,7 @@ describe("possible duplicates", () => {
   it("keeps the group when the choice is not saved", async () => {
     const { ui } = await review();
     await ui.act("merge-candidate-merge-k1");
-    expect(ui.get("merge-candidate-failed-k1").props.title).toBe(
+    expect(ui.get("merge-candidate-failed-k1").props.text).toBe(
       "That choice could not be saved. Try again.",
     );
   });
@@ -663,7 +677,7 @@ describe("possible duplicates", () => {
     const harness = await open();
     await harness.ui.act("people-review-duplicates");
     const people = sample.items.length + 1;
-    expect(harness.ui.get("merge-candidate-group").props.description).toBe(
+    expect(harness.ui.get("merge-candidate-count-group").props.text).toBe(
       `${sample.startsTicked ? people : 0} of ${people} ticked`,
     );
   });
@@ -678,9 +692,7 @@ describe("possible duplicates", () => {
     };
     library.on("GET", "/people/merge-candidates", answer([{ ...bare, judgement }]));
     const { ui } = await review();
-    expect(ui.get("merge-candidate-opinion-c1").props.title).toBe(
-      "Omnesis couldn’t check this one.",
-    );
+    expect(opinion(ui)).toBe("Omnesis couldn’t check this one.");
     const shown = ui.text().replace(/"id":"[^"]*"/g, "");
     expect(shown).not.toMatch(/judge|shadow|verdict|candidate|cluster|2\.50/i);
     await ui.act("merge-candidate-technical-c1", "toggle", true);
@@ -696,9 +708,8 @@ describe("possible duplicates", () => {
     };
     library.on("GET", "/people/merge-candidates", answer([refused]));
     const { ui } = await review();
-    const { title, subtitle } = ui.get("merge-candidate-opinion-c1").props;
-    expect(title).toBe("Omnesis isn’t sure and leaves this to you.");
-    expect(subtitle).toContain("Same signature.");
+    expect(opinion(ui)).toBe("Omnesis isn’t sure and leaves this to you.");
+    expect(ui.get("merge-candidate-reason-c1").props.text).toContain("Same signature.");
     expect(ui.get("merge-candidate-include-k1-p1").props.value).toBe(false);
   });
 
@@ -730,7 +741,7 @@ describe("merge decisions", () => {
     key,
     name: "Maya Reeves",
     canonicalEmail: "maya@example.com",
-    latest: "2024-03-01T09:00:00Z",
+    latest: THREE_WEEKS_AGO,
     sources,
   });
 
@@ -766,7 +777,7 @@ describe("merge decisions", () => {
   it("shows each merged person and, when opened, what was merged and why", async () => {
     const { ui } = await decisions();
     expect(ui.get("merge-rule-expand-g2").props.subtitle).toBe(
-      "maya@example.com · 2 merges · 1 Mar 2024",
+      "maya@example.com · 2 merges · 3 weeks ago",
     );
     expect(ui.text()).not.toContain("Same number");
     await ui.act("merge-rule-expand-g1", "toggle", true);
@@ -817,7 +828,7 @@ describe("merge decisions", () => {
     const { ui } = await decisions();
     await ui.act("merge-rule-undo-g1");
     await ui.act("merge-rules-confirm", "choose", "confirm");
-    expect(ui.get("merge-rules-undo-failed").props.title).toBe(
+    expect(ui.get("merge-rules-undo-failed").props.text).toBe(
       "The merge could not be undone. Try again.",
     );
     expect(ui.find("merge-rule-expand-g1")).toBeDefined();

@@ -350,6 +350,12 @@ export class Gallery {
           onChange: this.#edit("switch"),
         }),
         ui.checkRow({
+          title: "Agree without a row",
+          value: false,
+          plain: true,
+          onChange: this.#log("plain check"),
+        }),
+        ui.checkRow({
           name: "gallery-check",
           title: "Include archived items",
           subtitle: "Older than a year",
@@ -631,6 +637,22 @@ export class Gallery {
           }),
       ),
       ui.statusCard({ kind: "info", title: "A card with a sign of its own", symbol: "sparkle" }),
+      ui.statusCard({
+        kind: "attention",
+        title: "A card about something",
+        icon: { asset: this.#logo, symbol: "source" },
+      }),
+      ui.card(
+        {},
+        ui.textRow({
+          label: "A note",
+          value: "",
+          placeholder: "Write something",
+          input: "multiline",
+          bare: true,
+          onChange: this.#log("note"),
+        }),
+      ),
       ui.statusCard(
         {
           name: "gallery-details",

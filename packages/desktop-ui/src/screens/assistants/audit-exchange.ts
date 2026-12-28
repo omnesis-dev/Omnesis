@@ -46,7 +46,7 @@ import {
 } from "./audit-wording.js";
 import { revealLinks } from "./held-answer.js";
 import { openPolicy } from "./policy-page.js";
-import { labelled, Loaded, OwnerMessage, quoted, Trouble } from "./shared.js";
+import { Loaded, OwnerMessage, quoted, Trouble } from "./shared.js";
 import { openWatch } from "./watches-page.js";
 import type { App } from "../../app/app.js";
 import type { Citation } from "../../library/approvals.js";
@@ -205,14 +205,17 @@ export class ExchangeScreen extends Screen {
           icon: iconOf(app, exchange.externalAgent),
         },
         quoted("audit-question", exchange.question),
-        labelled("audit-caller", [
-          ["Assistant", exchange.externalAgent.displayName],
-          exchange.externalAgent.connectionName
-            ? ["Connection", exchange.externalAgent.connectionName]
-            : undefined,
-          ["Workflow", exchange.workflow?.name || "Unnamed workflow"],
-          ["Stated purpose", exchange.workflow?.purpose || "None given."],
-        ]),
+        ui.facts({
+          name: "audit-caller",
+          items: [
+            { label: "Assistant", value: exchange.externalAgent.displayName },
+            ...(exchange.externalAgent.connectionName
+              ? [{ label: "Connection", value: exchange.externalAgent.connectionName }]
+              : []),
+            { label: "Workflow", value: exchange.workflow?.name || "Unnamed workflow" },
+            { label: "Stated purpose", value: exchange.workflow?.purpose || "None given." },
+          ],
+        }),
       ),
       // Before the record is read, a missing step is not known to be missing.
       loaded && story.inside.map((step) => this.#step(step, at, shared)),
@@ -539,7 +542,7 @@ export class ExchangeScreen extends Screen {
 /** An answer as it was written, with the address behind each of its links. */
 const answerText = (name: string, answer: string): UiNode =>
   ui.card(
-    { key: name, padded: true },
+    { key: name, padded: true, tone: "secondary" },
     ui.richText({ name, blocks: revealLinks(markdownBlocks(answer)) }),
   );
 

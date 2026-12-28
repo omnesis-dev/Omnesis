@@ -21,6 +21,7 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
     private readonly Border tile = new() { Width = 40, Height = 40, CornerRadius = new CornerRadius(8), VerticalAlignment = VerticalAlignment.Center };
     private readonly Grid grid = new();
     private readonly StatusMark mark = new(showsLabel: false, size: 22);
+    private readonly IconImage icon;
     private readonly TextBlock title = Look.NewText("BodyStrongTextBlockStyle");
     private readonly TextBlock message = Look.NewText("BodyTextBlockStyle", TextTone.Secondary);
     private readonly Button toggle = new() { Padding = new Thickness(4, 2, 8, 3), Margin = new Thickness(-4, 0, 0, 0), MinHeight = 0 };
@@ -52,7 +53,11 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         }
 
         mark.Element.HorizontalAlignment = HorizontalAlignment.Center;
-        tile.Child = mark.Element;
+        icon = new IconImage(kit.Assets, 24, 36);
+        Grid sign = new();
+        sign.Children.Add(mark.Element);
+        sign.Children.Add(icon.Element);
+        tile.Child = sign;
         body.VerticalAlignment = VerticalAlignment.Center;
         StackPanel words = new() { Spacing = 2 };
         words.Children.Add(title);
@@ -144,6 +149,8 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
 
     public override void Update(StatusCardProps props, PropertyChanges changes)
     {
+        icon.Show(props.Icon);
+        mark.Element.Show(props.Icon is null);
         if (props.Symbol is { } symbol) mark.Show(symbol);
         else mark.Show(new Status { Kind = props.Kind });
         title.Text = props.Title;
@@ -154,7 +161,7 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         AutomationProperties.SetName(card, props.Title);
         AutomationProperties.SetLiveSetting(title, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         kind = props.Kind;
-        tile.Wear(null, ("Background", strip ? "SubtleFillColorTransparentBrush" : props.Symbol is null ? Symbols.TileOf(kind) : "OmnesisTileBrush"));
+        tile.Wear(null, ("Background", strip || props.Icon is not null ? "SubtleFillColorTransparentBrush" : props.Symbol is null ? Symbols.TileOf(kind) : "OmnesisTileBrush"));
         Paint();
         kit.AfterPatch(PlaceActions);
         if (changes.Has(nameof(StatusCardProps.Reveal)) && props.Reveal == true) Reveal();

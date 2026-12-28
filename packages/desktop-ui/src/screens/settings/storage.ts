@@ -147,9 +147,10 @@ export class StoragePanel extends Panel {
     return [
       this.#work.card(),
       this.#failed && unavailable("storage-status", "Storage details aren’t up to date."),
+      this.#elsewhere(),
       !this.#failed && this.#pressure(snapshot),
-      this.#space(snapshot),
       this.#sizeLimit(snapshot),
+      this.#space(snapshot),
       this.#history(snapshot),
       this.#cleanup(snapshot),
     ];
@@ -173,7 +174,7 @@ export class StoragePanel extends Panel {
     if (pressure.state === "blocked") {
       return ui.statusCard({
         name: "storage-status",
-        kind: "paused",
+        kind: "failed",
         title: "Collection is paused to protect storage",
         message: `Search still works. ${amounts} ${next}`,
       });
@@ -186,7 +187,14 @@ export class StoragePanel extends Panel {
         message: `${amounts} ${next}`.trim(),
       });
     }
-    if (pressure.state !== "normal") return undefined;
+    if (pressure.state !== "normal") {
+      return ui.statusCard({
+        name: "storage-status",
+        kind: "working",
+        title: "Measuring storage…",
+        message: amounts,
+      });
+    }
     return ui.statusCard({
       name: "storage-status",
       kind: "ready",
@@ -202,8 +210,9 @@ export class StoragePanel extends Panel {
     const free = (pressure.volumes ?? []).map(({ availableBytes }) => availableBytes);
     return [
       used !== undefined &&
-        policy.maxBytes != null &&
-        `Using ${formats.bytes(used)} of your ${formats.bytes(policy.maxBytes)} limit.`,
+        (policy.maxBytes != null
+          ? `Using ${formats.bytes(used)} of your ${formats.bytes(policy.maxBytes)} limit.`
+          : `Using ${formats.bytes(used)}.`),
       free.length > 0 &&
         `${formats.bytes(Math.min(...free))} free on the disk of ${libraryComputer(this.#app)}.`,
     ]
@@ -211,31 +220,33 @@ export class StoragePanel extends Panel {
       .join(" ");
   }
 
-  #space(snapshot: StorageSnapshot): UiNode {
-    const { formats } = this.#app;
+  /** Whose disk these sizes are about, when it is another computer's. */
+  #elsewhere(): UiNode | undefined {
+    if (keepsLibraryHere(this.#app)) return undefined;
     const place = libraryComputer(this.#app);
+    return ui.text({
+      name: "storage-elsewhere",
+      tone: "secondary",
+      text: `Your library is on ${place}, so these sizes are about its disk, not the one in ${this.#app.words.thisComputer}. Limits apply to all your devices.`,
+    });
+  }
+
+  /** What takes the space, and how large the disk is, as far as they were measured. */
+  #space(snapshot: StorageSnapshot): UiNode | undefined {
+    const { formats } = this.#app;
     const used = snapshot.pressure.usageBytes ?? snapshot.physical?.totalBytes;
     const volumes = snapshot.pressure.volumes ?? [];
-    const sizes = sourceBytes(snapshot);
-    return ui.group(
-      {
-        name: "storage-space",
-        title: `Space on ${place}`,
-        ...(keepsLibraryHere(this.#app)
-          ? {}
-          : {
-              description: `Your library is on ${place}, so these sizes are about its disk, not the one in ${this.#app.words.thisComputer}. Limits apply to all your devices.`,
-            }),
-      },
-      used === undefined
-        ? ui.progress({ name: "storage-measuring", label: "Measuring your library" })
-        : this.#picture(used, sizes),
+    if (used === undefined && volumes.length === 0) return undefined;
+    const disk = `Disk of ${libraryComputer(this.#app)}`;
+    return ui.card(
+      { name: "storage-space", padded: true },
+      used !== undefined && this.#picture(used, sourceBytes(snapshot)),
       volumes.map((volume, index) =>
-        ui.row({
+        ui.text({
           name: `storage-disk-${index + 1}`,
-          title: volumes.length > 1 ? `Disk ${index + 1}` : `Disk of ${place}`,
-          value: `${formats.bytes(volume.availableBytes)} free of ${formats.bytes(volume.totalBytes)}`,
-          icon: { symbol: "storage" },
+          style: "caption",
+          tone: "secondary",
+          text: `${volumes.length > 1 ? `${disk}, volume ${index + 1}` : disk}: ${formats.bytes(volume.availableBytes)} free of ${formats.bytes(volume.totalBytes)}`,
         }),
       ),
     );
@@ -302,6 +313,14 @@ export class StoragePanel extends Panel {
     const save = (): void => {
       if (changed) void this.#saveLimit(bytes);
     };
+    const choose = (limited: boolean): void => {
+      if (limited === (text !== undefined)) return;
+      this.#limit = limited ? (saved === undefined ? "50" : gigabytes(saved)) : undefined;
+      this.#unlimited = !limited && (busy || saved !== undefined);
+      this.changed();
+      // While a limit is being saved, turning it off follows that.
+      if (this.#unlimited && !busy) void this.#saveLimit(null);
+    };
     return ui.group(
       {
         title: "Size limit",
@@ -309,19 +328,24 @@ export class StoragePanel extends Panel {
           ? `Omnesis always pauses collection before the disk is ${formats.number(rule.maxDiskUsedPercent)}% full or has less than ${formats.bytes(rule.minFreeBytes)} free.`
           : "Omnesis always keeps some free space on the disk.",
       },
-      ui.switchRow({
-        name: "storage-limit",
-        title: "Limit the size of your library",
-        subtitle: "Collection pauses when your library reaches this size.",
-        value: text !== undefined,
+      ui.row({
+        key: "limit",
+        title: "Library size",
+        subtitle:
+          text === undefined
+            ? "Uses free disk space as needed."
+            : "Collection pauses at this size.",
         busy: busy && text === undefined,
-        onChange: (enabled) => {
-          this.#limit = enabled ? (saved === undefined ? "50" : gigabytes(saved)) : undefined;
-          this.#unlimited = !enabled && (busy || saved !== undefined);
-          this.changed();
-          // While a limit is being saved, turning it off follows that.
-          if (this.#unlimited && !busy) void this.#saveLimit(null);
-        },
+        trailing: ui.tabs({
+          name: "storage-limit",
+          style: "segments",
+          selected: text === undefined ? "none" : "limit",
+          items: [
+            { id: "none", title: "No Limit" },
+            { id: "limit", title: "Limit" },
+          ],
+          onSelect: (choice) => choose(choice === "limit"),
+        }),
       }),
       text !== undefined &&
         ui.textRow({
@@ -338,7 +362,7 @@ export class StoragePanel extends Panel {
           onSubmit: save,
           trailing: ui.button({
             name: "storage-save-limit",
-            title: "Save",
+            title: "Save Limit",
             ...(changed ? { style: "suggested" as const } : {}),
             busy,
             disabled: !changed,
@@ -377,7 +401,7 @@ export class StoragePanel extends Panel {
     const sizes = sourceBytes(snapshot);
     return ui.group(
       {
-        title: "How much history to keep",
+        title: "History from each source",
         description:
           "This changes only what Omnesis keeps. The original app or service is not touched.",
       },
@@ -424,8 +448,13 @@ export class StoragePanel extends Panel {
   #review(draft: Draft, snapshot: StorageSnapshot): UiNode {
     const elsewhere = keptDays(snapshot, draft.sourceId) !== draft.previous;
     const busy = this.#work.is(`retention-${draft.sourceId}`);
-    return ui.stack(
-      { name: "storage-retention-preview", key: `review-${draft.sourceId}` },
+    return ui.card(
+      { name: "storage-retention-preview", key: `review-${draft.sourceId}`, padded: true },
+      ui.text({
+        text: `Current limit · ${periodName(draft.previous)}`,
+        style: "caption",
+        tone: "secondary",
+      }),
       elsewhere
         ? ui.text({
             name: "storage-retention-changed",
@@ -451,7 +480,7 @@ export class StoragePanel extends Panel {
         }),
         ui.button({
           name: "storage-review-retention",
-          title: draft.days === null ? "Keep Everything…" : "Save…",
+          title: draft.days === null ? "Keep Everything…" : "Review Change…",
           style: "suggested",
           busy,
           disabled: elsewhere || this.#failed,
@@ -484,11 +513,6 @@ export class StoragePanel extends Panel {
             year: "numeric",
             timeZone: "UTC",
           });
-    const segment = (
-      id: "kept" | "removable" | "uncertain",
-      label: string,
-      tone: "accent" | "danger" | "warning",
-    ) => ({ id, label, tone, value: preview[id], valueLabel: formats.bytes(preview[id]) });
     return [
       ui.text({
         name: "storage-retention-summary",
@@ -509,15 +533,14 @@ export class StoragePanel extends Panel {
             ...(index === 0 || index === bars.length - 1 ? { label: period(key) } : {}),
           })),
         }),
-      ui.meter({
+      ui.facts({
         name: "storage-retention-amounts",
-        label: "What stays and what goes",
-        total: preview.kept + preview.removable + preview.uncertain,
-        legend: true,
-        segments: [
-          segment("kept", "Stays", "accent"),
-          segment("removable", "Removed", "danger"),
-          ...(preview.uncertain > 0 ? [segment("uncertain", "Not certain", "warning")] : []),
+        items: [
+          { label: "Keep", value: formats.bytes(preview.kept) },
+          { label: "Estimated removal", value: formats.bytes(preview.removable) },
+          ...(preview.uncertain > 0
+            ? [{ label: "Uncertain", value: formats.bytes(preview.uncertain) }]
+            : []),
         ],
       }),
       ui.text({
@@ -525,7 +548,7 @@ export class StoragePanel extends Panel {
         tone: "secondary",
         text: [
           preview.uncertain > 0
-            ? "“Not certain” is the month where the limit falls and items without a reliable date."
+            ? "“Uncertain” is the month where the limit falls and items without a reliable date."
             : "",
           preview.partial ? "The search index isn’t included." : "",
           "Protected items stay. The disk may show the space later, because Omnesis reuses it first.",
@@ -585,7 +608,7 @@ export class StoragePanel extends Panel {
     const cutoff = startOfDay(this.#before);
     const valid = cutoff !== undefined && cutoff.getTime() <= Date.now();
     return ui.group(
-      { title: "Remove older history now" },
+      { title: "Remove older history" },
       ui.selectRow({
         name: "storage-cleanup-target",
         title: "What to remove",
@@ -598,7 +621,7 @@ export class StoragePanel extends Panel {
       }),
       ui.textRow({
         name: "storage-cleanup-before",
-        label: "From before",
+        label: "Older than",
         input: "date",
         value: this.#before,
         ...(valid
@@ -613,7 +636,7 @@ export class StoragePanel extends Panel {
         { direction: "horizontal" },
         ui.button({
           name: "storage-review-cleanup",
-          title: "Review Removal…",
+          title: "Review Cleanup…",
           busy: this.#work.is("cleanup"),
           disabled: !valid,
           onActivate: () => valid && void this.#startCleanup(cutoff),
@@ -631,21 +654,17 @@ export class StoragePanel extends Panel {
     const counts = `${formats.number(job.removed)} removed, ${formats.number(job.protected)} kept for safety`;
     return ui.row({
       name: `storage-job-${job.id}`,
-      title: active
-        ? `Removing: ${what}`
-        : done
-          ? `Removed: ${what}`
-          : job.state === "cancelled"
-            ? `Stopped removing: ${what}`
-            : `Not finished: ${what}`,
+      title: what,
       subtitle:
         job.hasPendingRemoval && !active ? `${counts}. Some items still have to go.` : counts,
       icon: { symbol: "delete" },
-      ...(active
-        ? { status: { kind: "working" as const } }
-        : done || job.state === "cancelled"
-          ? {}
-          : { status: { kind: "attention" as const } }),
+      status: active
+        ? { kind: "working", label: "Running" }
+        : done
+          ? { kind: "ready", label: "Done" }
+          : job.state === "cancelled"
+            ? { kind: "off", label: "Stopped" }
+            : { kind: "attention", label: "Not finished" },
       trailing:
         active &&
         ui.button({

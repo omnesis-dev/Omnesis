@@ -25,9 +25,9 @@ describe("snippets", () => {
 
   it("marks matches whatever their case and accents", () => {
     expect(highlighted("Zürich and ZURICH", ["zurich"])).toEqual([
-      { text: "Zürich", highlight: true },
+      { text: "Zürich", bold: true, highlight: true },
       { text: " and " },
-      { text: "ZURICH", highlight: true },
+      { text: "ZURICH", bold: true, highlight: true },
     ]);
   });
 

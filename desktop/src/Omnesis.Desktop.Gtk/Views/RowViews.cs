@@ -406,6 +406,7 @@ internal sealed class CheckRowView : GtkView<CheckRowProps>
     private readonly Adw.ActionRow row = Adw.ActionRow.New();
     private readonly Gtk.CheckButton check = Gtk.CheckButton.New();
     private readonly IconImage icon;
+    private (Gtk.Label Title, Gtk.Label Subtitle)? plain;
     private bool updating;
 
     public CheckRowView(CheckRowEvents events, Kit kit)
@@ -422,12 +423,32 @@ internal sealed class CheckRowView : GtkView<CheckRowProps>
         };
     }
 
-    public override Gtk.Widget Widget => row;
+    public override Gtk.Widget Widget => plain is null ? row : check;
 
-    public override bool IsRow => true;
+    public override bool IsRow => plain is null;
 
     public override void Update(CheckRowProps props, PropertyChanges changes)
     {
+        // Said once, before the row is placed.
+        if (props.Plain == true && plain is null)
+        {
+            row.SetActivatableWidget(null);
+            row.Remove(check);
+            plain = (Text(), Text("caption", "dim-label"));
+            Gtk.Box words = Gtk.Box.New(Gtk.Orientation.Vertical, 2);
+            words.Append(plain.Value.Title);
+            words.Append(plain.Value.Subtitle);
+            check.SetChild(words);
+        }
+
+        if (plain is { } shown)
+        {
+            shown.Title.SetText(props.Title);
+            shown.Subtitle.SetVisible(props.Subtitle is not null);
+            shown.Subtitle.SetText(props.Subtitle ?? "");
+            check.SetSensitive(props.Disabled != true);
+        }
+
         row.SetTitle(Markup.Escape(props.Title));
         row.SetSubtitle(Markup.Escape(props.Subtitle ?? ""));
         check.SetAccessibleLabel(props.Title);
@@ -436,6 +457,16 @@ internal sealed class CheckRowView : GtkView<CheckRowProps>
         updating = true;
         if (check.GetActive() != props.Value) check.SetActive(props.Value);
         updating = false;
+    }
+
+    private static Gtk.Label Text(params string[] classes)
+    {
+        Gtk.Label label = Gtk.Label.New(null);
+        label.SetXalign(0);
+        label.SetWrap(true);
+        label.SetWrapMode(Pango.WrapMode.WordChar);
+        foreach (string name in classes) label.AddCssClass(name);
+        return label;
     }
 }
 

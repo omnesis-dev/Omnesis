@@ -593,12 +593,12 @@ internal sealed class LandingView : WinView<LandingProps>
         children.Changed += PartComposer;
         caption.Panel.Margin = new Thickness(0, 4, 0, 0);
         StackPanel column = new() { Spacing = 8, MaxWidth = Width, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 24, 0, 48) };
+        column.Children.Add(caption.Panel);
         column.Children.Add(mark);
         column.Children.Add(quietMark);
         column.Children.Add(title);
         column.Children.Add(message);
         column.Children.Add(children.Panel);
-        column.Children.Add(caption.Panel);
         grid.Children.Add(column);
         scroller.Content = grid;
         // In the middle of the page while it fits, from the top once it does not.
@@ -722,8 +722,8 @@ internal sealed class CodeView : WinView<CodeProps>
     {
         title.Show(props.Label);
         card.Show(props.Text, name: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
-        card.Compare(props.Compare == true);
         card.Copy.Name(props.CopyTitle);
+        card.Compare(props.Compare == true);
     }
 
 #if AUTOMATION

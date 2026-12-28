@@ -6,6 +6,7 @@ import { refusal } from "../../testing/library-stub.js";
 import { pass, stopClock } from "../../testing/timers.js";
 import { joined, settingsTests } from "../../testing/settings.js";
 import {
+  gigabytes,
   quotaBytes,
   retentionBars,
   retentionPreview,
@@ -143,6 +144,8 @@ describe("what a history rule removes", () => {
   it("reads a size as the owner types it", () => {
     expect(quotaBytes("1.5")).toBe(1_500_000_000);
     expect(quotaBytes("1,5")).toBe(1_500_000_000);
+    expect(gigabytes(1_500_000_000)).toBe("1.5");
+    expect(gigabytes(8000)).not.toBe("0");
     for (const text of ["", "0", "-1", "lots"]) expect(quotaBytes(text)).toBeUndefined();
   });
 });
@@ -158,17 +161,16 @@ describe("the storage section", () => {
     ]);
     expect(ui.get("storage-status").props).toMatchObject({
       kind: "ready",
-      message: "1 TB free on the disk of this computer.",
+      message: "Using 10 kB. 1 TB free on the disk of this computer.",
     });
-    expect(ui.get("storage-space").props.title).toBe("Space on this computer");
+    expect(ui.find("storage-elsewhere")).toBeUndefined();
   });
 
   it("says clearly that the disk is another computer’s", async () => {
     withStorage();
     const { ui } = await tests.open("storage", joined);
-    expect(ui.get("storage-space").props.title).toBe("Space on Studio");
-    expect(ui.get("storage-space").props.description).toContain("not the one in this computer");
-    expect(ui.get("storage-disk-1").props.title).toBe("Disk of Studio");
+    expect(ui.get("storage-elsewhere").props.text).toContain("not the one in this computer");
+    expect(ui.get("storage-disk-1").props.text).toBe("Disk of Studio: 1 TB free of 4 TB");
   });
 
   it("says why collection is paused and what to do", async () => {
@@ -180,7 +182,7 @@ describe("the storage section", () => {
     );
     const { ui } = await tests.open("storage");
     expect(ui.get("storage-status").props).toMatchObject({
-      kind: "paused",
+      kind: "failed",
       message:
         "Search still works. Using 10 kB of your 8 kB limit. Raise the size limit or remove older history below.",
     });
@@ -201,7 +203,10 @@ describe("the storage section", () => {
     expect(low.ui.get("storage-status").props.message).toContain("Using 18 GB of your 20 GB limit");
     now.value = answer({ pressure: { state: "unknown", reasons: [] } });
     const unknown = await tests.open("storage");
-    expect(unknown.ui.find("storage-status")).toBeUndefined();
+    expect(unknown.ui.get("storage-status").props).toMatchObject({
+      kind: "working",
+      title: "Measuring storage…",
+    });
   });
 
   it("saves a size limit, and takes it away at once", async () => {
@@ -211,13 +216,13 @@ describe("the storage section", () => {
       return now.value;
     });
     const { ui } = await tests.open("storage");
-    await ui.act("storage-limit", "change", true);
+    await ui.act("storage-limit", "select", "limit");
     await ui.act("storage-limit-size", "change", "nothing");
     expect(ui.get("storage-limit-size").props.error).toBeDefined();
     expect(ui.get("storage-save-limit").props.disabled).toBe(true);
     await ui.act("storage-limit-size", "change", "20");
     await ui.act("storage-save-limit");
-    await ui.act("storage-limit", "change", false);
+    await ui.act("storage-limit", "select", "none");
     expect(tests.library.to("PATCH", "/admin/storage/policy").map(({ body }) => body)).toEqual([
       { maxBytes: 20_000_000_000 },
       { maxBytes: null },
@@ -241,21 +246,21 @@ describe("the storage section", () => {
     const saved = () =>
       tests.library.to("PATCH", "/admin/storage/policy").map(({ body }) => body as unknown);
     const { ui } = await tests.open("storage");
-    await ui.act("storage-limit", "change", true);
+    await ui.act("storage-limit", "select", "limit");
     await ui.act("storage-limit-size", "change", "20");
     await ui.act("storage-save-limit");
-    await ui.act("storage-limit", "change", false);
-    expect(ui.get("storage-limit").props.value).toBe(false);
+    await ui.act("storage-limit", "select", "none");
+    expect(ui.get("storage-limit").props.selected).toBe("none");
     expect(saved()).toEqual([{ maxBytes: 20_000_000_000 }]);
     answers.shift()!();
     await ui.settle();
-    expect(ui.get("storage-limit").props.value).toBe(false);
+    expect(ui.get("storage-limit").props.selected).toBe("none");
     expect(saved()).toEqual([{ maxBytes: 20_000_000_000 }, { maxBytes: null }]);
 
-    await ui.act("storage-limit", "change", true);
+    await ui.act("storage-limit", "select", "limit");
     answers.shift()!();
     await ui.settle();
-    expect(ui.get("storage-limit").props.value).toBe(true);
+    expect(ui.get("storage-limit").props.selected).toBe("limit");
     expect(ui.get("storage-limit-size").props.value).toBe("20");
     expect(ui.get("storage-save-limit").props.disabled).toBe(false);
     expect(saved()).toHaveLength(2);
@@ -305,12 +310,12 @@ describe("the storage section", () => {
       () => new Promise((_, reject) => (refuse = () => reject(refusal(500)))),
     );
     const { ui } = await tests.open("storage");
-    expect(ui.get("storage-limit").props.value).toBe(true);
-    await ui.act("storage-limit", "change", false);
-    expect(ui.get("storage-limit").props.value).toBe(false);
+    expect(ui.get("storage-limit").props.selected).toBe("limit");
+    await ui.act("storage-limit", "select", "none");
+    expect(ui.get("storage-limit").props.selected).toBe("none");
     refuse();
     await ui.settle();
-    expect(ui.get("storage-limit").props.value).toBe(true);
+    expect(ui.get("storage-limit").props.selected).toBe("limit");
     expect(ui.get("settings-problem").props.title).toContain("couldn’t save the limit");
   });
 
@@ -322,7 +327,7 @@ describe("the storage section", () => {
     const { ui } = await tests.open("storage");
     await ui.act("storage-retention-maildir:post", "change", "90");
     now.value = answer({ retention: [{ sourceId: "maildir:post", maxAgeDays: 30 }] });
-    await ui.act("storage-limit", "change", true);
+    await ui.act("storage-limit", "select", "limit");
     await ui.act("storage-limit-size", "change", "20");
     await ui.act("storage-save-limit");
     expect(ui.get("storage-retention-changed")).toBeDefined();
@@ -354,7 +359,10 @@ describe("the storage section", () => {
       keepNewest: true,
     });
     await ui.act("storage-stop-job-1");
-    expect(ui.get("storage-job-job-1").props.title).toBe("Stopped removing: Backups");
+    expect(ui.get("storage-job-job-1").props).toMatchObject({
+      title: "Backups",
+      status: { label: "Stopped" },
+    });
   });
 
   it("says when sizes can’t be read", async () => {

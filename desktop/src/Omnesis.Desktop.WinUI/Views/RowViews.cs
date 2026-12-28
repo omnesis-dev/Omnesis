@@ -305,6 +305,7 @@ internal sealed class CheckRowView : CardRowView<CheckRowProps>
 {
     private readonly CheckBox check = new() { MinWidth = 0, Padding = new Thickness(0) };
     private bool value;
+    private bool plain;
 
     public CheckRowView(CheckRowEvents events, Kit kit)
         : base(kit)
@@ -322,8 +323,41 @@ internal sealed class CheckRowView : CardRowView<CheckRowProps>
         }
     }
 
+    public override FrameworkElement Element => plain ? check : Card;
+
+    public override bool IsRow => !plain;
+
+    public override bool Joins => !plain && base.Joins;
+
+    protected override void Placed()
+    {
+        if (!plain) base.Placed();
+    }
+
     public override void Update(CheckRowProps props, PropertyChanges changes)
     {
+        // Said once, before the row is placed.
+        if (props.Plain == true && !plain)
+        {
+            plain = true;
+            Card.Lead(null);
+            check.Padding = new Thickness(8, 5, 0, 0);
+            check.VerticalAlignment = VerticalAlignment.Center;
+        }
+
+        if (plain)
+        {
+            StackPanel words = new();
+            TextBlock title = Look.NewText("BodyTextBlockStyle");
+            title.Text = props.Title;
+            TextBlock subtitle = Look.NewText("CaptionTextBlockStyle", TextTone.Secondary);
+            subtitle.Show(props.Subtitle);
+            words.Children.Add(title);
+            words.Children.Add(subtitle);
+            check.Content = words;
+            check.IsEnabled = props.Disabled != true;
+        }
+
         Card.Show(props.Title, props.Subtitle, props.Icon);
         AutomationProperties.SetName(check, props.Title);
         AutomationProperties.SetHelpText(check, props.Subtitle ?? "");

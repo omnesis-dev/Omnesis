@@ -41,10 +41,34 @@ const aliases: Readonly<Record<string, string>> = {
   pages: "web",
 };
 
-const dataUri = (glyph: string): string => {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="3 3 18 18">${glyph}</svg>`;
-  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
-};
+const svg = (glyph: string): Buffer =>
+  Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="3 3 18 18">${glyph}</svg>`);
+const dataUri = (glyph: string): string =>
+  `data:image/svg+xml;base64,${svg(glyph).toString("base64")}`;
+
+const SIGN = 'fill="none" stroke="#202020" stroke-width="2.4" stroke-linejoin="round"';
+/** Invented signs: a library's own logos belong to real companies. */
+const signs = [
+  `<circle cx="12" cy="12" r="6" ${SIGN}/>`,
+  `<path d="M12 5.5 18.5 17.5h-13z" ${SIGN}/>`,
+  `<path d="M12 5 19 12l-7 7-7-7z" ${SIGN}/>`,
+  `<path d="M6 6h5v5H6zM13 13h5v5h-5z" fill="#202020"/>`,
+  `<path d="M7 6v12M12 9v9M17 6v12" ${SIGN}/>`,
+  `<path d="M6 8c4-4 8 4 12 0M6 15c4-4 8 4 12 0" ${SIGN}/>`,
+  `<path d="M8 6h8l3 6-3 6H8l-3-6z" ${SIGN}/>`,
+];
+const tints = ["#8a5cd6", "#d9603b", "#2f8f6b", "#3a6fd8"];
+
+/** The logo a library keeps at a path: the same path always has the same sign. */
+export function logoAt(path: string): { mime: string; data: Buffer; name: undefined } | undefined {
+  if (!/^\/(?:model-logos|portal\/img\/agents)\//.test(path)) return undefined;
+  const sum = [...path].reduce((total, letter) => (total * 3 + letter.charCodeAt(0)) % 9973, 0);
+  const sign = signs[sum % signs.length]!;
+  const glyph = path.startsWith("/model-logos/")
+    ? sign
+    : sign.replaceAll("#202020", tints[sum % tints.length]!);
+  return { mime: "image/svg+xml", data: svg(glyph), name: undefined };
+}
 
 /** The logo of an invented kind of source, as a library sends one with every kind it knows. */
 export function pictureOf(

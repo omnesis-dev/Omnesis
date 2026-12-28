@@ -114,7 +114,7 @@ describe("writing a note", () => {
     await ui.act("notes-composer", "change", "Call the plumber");
     await ui.act("notes-save");
     await ui.act("notes-composer", "change", "Buy paint");
-    expect(ui.get("notes-previous").props.message).toBe("Call the plumber");
+    expect(ui.get("notes-previous").props.subtitle).toBe("Call the plumber");
     expect(ui.all().filter(({ name }) => name === "notes-save-failed")).toHaveLength(1);
     expect(ui.get("notes-save").props.disabled).toBe(true);
     library.on("POST", "/notes", ({ body }: StubRequest) => note("saved", body as object));
@@ -380,7 +380,7 @@ describe("notes told before", () => {
     expect(ui.get("notes-edit").props.value).toBe("Note n1");
     await ui.act("notes-edit", "change", "Better words");
     await ui.act("notes-edit-save");
-    expect(ui.get("notes-change-failed").props.title).toBe("Your change was not saved. Try again.");
+    expect(ui.get("notes-change-failed").props.text).toBe("Your change was not saved. Try again.");
     expect(ui.find("notes-edit")).toBeDefined();
     library.on("PATCH", "/notes/n1", ({ body }: StubRequest) => note("n1", body as object));
     await ui.act("notes-edit-save");
@@ -408,13 +408,22 @@ describe("notes told before", () => {
     const { ui } = await open();
     expect(ui.get("notes-note-n1").props).toMatchObject({
       title: "First line",
-      maxLines: 4,
       expanded: false,
     });
+    // What Omnesis did, and when and where it was told, show below the part that is cut.
+    expect(textOf(ui, "n1")).toMatch(
+      /words\.…\nAdded to your shopping list\.\n14:30 · Web portal$/,
+    );
     await ui.act("notes-note-n1");
-    expect(ui.get("notes-note-n1").props.maxLines).toBeUndefined();
     expect(ui.get("notes-note-n1").props.expanded).toBe(true);
     expect(textOf(ui, "n1")).toContain("The end.");
+  });
+
+  it("shows a note of a few words more than its first line whole, with nothing to open", async () => {
+    library.on("GET", "/notes/history", page([note("n1", { text: "Paint\nBlue, two tins" })]));
+    const { ui } = await open();
+    expect(ui.get("notes-note-n1").props.expanded).toBeUndefined();
+    expect(textOf(ui, "n1")).toContain("Blue, two tins\nAdded");
   });
 });
 

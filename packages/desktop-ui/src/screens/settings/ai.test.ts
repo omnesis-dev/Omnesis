@@ -27,11 +27,17 @@ function withModels(first: Record<string, unknown>) {
 
 const patches = () => tests.library.to("PATCH", "/admin/config").map(({ body }) => body);
 
+/** The services a page offers for one kind of work. */
+const serviceKeys = (ui: Awaited<ReturnType<typeof tests.open>>["ui"], role: string): string[] =>
+  ((ui.find(`model-backend-${role}`)?.props.options ?? []) as { value: string }[]).map(
+    ({ value }) => value,
+  );
+
 describe("the AI section", () => {
   it("says what each kind of work uses, with no answers yet", async () => {
     withModels(modelsAnswer());
     const { ui } = await tests.open("ai");
-    expect(ui.get("ai-hero")).toBeDefined();
+    expect(ui.get("ai-hero").props.kind).toBe("attention");
     expect(ui.get("model-capability-embedder").props.value).toContain("small-embed");
     expect(ui.get("model-capability-agent").props.title).toBe("Answers questions");
   });
@@ -40,6 +46,9 @@ describe("the AI section", () => {
     withModels(answeringModels());
     const { ui } = await tests.open("ai");
     expect(ui.find("ai-hero")).toBeUndefined();
+    // Another service stays one step away.
+    expect(ui.get("ai-offer-chatgpt")).toBeDefined();
+    expect(ui.get("ai-provider-more").props.title).toBe("More AI services");
   });
 
   it("shows how far the private models it sets up are, and why one can’t be", async () => {
@@ -75,6 +84,23 @@ describe("the AI section", () => {
       subtitle: reason,
       value: "Not set up",
     });
+  });
+
+  it("lists what it sets up above the services once answers work", async () => {
+    withModels({
+      ...answeringModels(),
+      localSetup: {
+        transcriber: { state: "downloading", modelId: "small-speech", sizeBytes: 1_600_000_000 },
+      },
+    });
+    const { ui } = await tests.open("ai");
+    expect(ui.get("model-capability-transcriber").props.status).toMatchObject({
+      label: "Setting up",
+    });
+    const shown = ui.all().map(({ name }) => name);
+    expect(shown.indexOf("model-capability-transcriber")).toBeLessThan(
+      shown.indexOf("ai-provider-preset-acme"),
+    );
   });
 
   it("says so when the library can’t be read, and recovers", async () => {
@@ -164,6 +190,18 @@ describe("getting answers", () => {
     expect(answering.ui.get("chatgpt-use-for-answers")).toBeDefined();
   });
 
+  it("signs out of ChatGPT from its menu, after asking", async () => {
+    withModels(modelsAnswer({ codex: signedIn }));
+    tests.library.on("DELETE", "/admin/inference/codex", {});
+    const { ui } = await tests.open("ai");
+    await ui.act("ai-provider-chatgpt");
+    expect(ui.get("chatgpt-use-for-answers").props.style).toBe("suggested");
+    await ui.act("chatgpt-actions", "choose", "sign-out");
+    expect(tests.library.to("DELETE", "/admin/inference/codex")).toHaveLength(0);
+    await ui.act("chatgpt-sign-out-confirm", "choose", "confirm");
+    expect(tests.library.to("DELETE", "/admin/inference/codex")).toHaveLength(1);
+  });
+
   it("says when the plan has no model for answers", async () => {
     withModels(modelsAnswer({ codex: { ...signedIn, models: [] } }));
     const { ui } = await tests.open("ai");
@@ -186,7 +224,7 @@ describe("getting answers", () => {
     const { ui, app } = await tests.open("ai");
     expect(ui.get("ai-provider-preset-acme").props).toMatchObject({
       subtitle: "API key",
-      status: { kind: "ready", label: "Connected" },
+      value: "Connected",
     });
     await ui.act("ai-provider-preset-acme");
     expect(ui.get("ai-connected-acme").props).toMatchObject({
@@ -213,8 +251,8 @@ describe("choosing a model", () => {
     withModels(modelsAnswer());
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-agent");
-    expect(ui.get("model-backend-agent-acme").props.selected).toBe(true);
-    expect(ui.get("model-choice-agent-acme/acme-large").props.subtitle).toBe("Recommended");
+    expect(ui.get("model-backend-agent").props.value).toBe("acme");
+    expect(ui.get("model-choice-agent-acme/acme-large").props.value).toBe("Recommended");
     expect(ui.find("model-choice-agent-acme/acme-old")).toBeUndefined();
     await ui.act("model-others-toggle-agent");
     expect(ui.get("model-choice-agent-acme/acme-old").props.subtitle).toBe(
@@ -245,7 +283,7 @@ describe("choosing a model", () => {
       ["/admin/inference/backends/acme/verify", undefined],
       ["/admin/config", { inference: { assignments: { agent: "acme/acme-large" } } }],
     ]);
-    expect(ui.get("model-current-agent").props.title).toBe("acme-large");
+    expect(ui.get("model-current-agent").props.title).toBe("Using acme-large · Acme AI");
   });
 
   it("takes the permission back when the model it was given for doesn’t answer", async () => {
@@ -290,7 +328,7 @@ describe("choosing a model", () => {
     withModels(answeringModels());
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-embedder");
-    await ui.act("model-backend-embedder-acme");
+    await ui.act("model-backend-embedder", "change", "acme");
     await ui.act("model-others-toggle-embedder");
     await ui.act("model-choice-embedder-acme/acme-large");
     const { title, message } = ui.get("model-role-confirm-embedder").props;
@@ -311,7 +349,7 @@ describe("choosing a model", () => {
     expect(ui.get("model-setup-agent").props).toMatchObject({
       kind: "off",
       title: "Not set up",
-      message: reason,
+      message: `${reason} Choose a model below to turn this on.`,
     });
   });
 
@@ -347,9 +385,9 @@ describe("choosing a model", () => {
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-agent");
     await ui.act("model-check");
-    expect(ui.get("model-current-agent").props.status).toEqual({
+    expect(ui.get("model-current-agent").props).toMatchObject({
       kind: "ready",
-      label: "It answered",
+      message: "It answered the check.",
     });
   });
 
@@ -402,9 +440,10 @@ describe("choosing a model", () => {
         value: "acme-large · Acme AI",
       });
       await ui.act("model-capability-privacy-reviewer");
-      expect(ui.get("model-current-privacy-reviewer").props.subtitle).toBe(
-        "Acme AI · Uses the model for answers",
-      );
+      expect(ui.get("model-current-privacy-reviewer").props).toMatchObject({
+        title: "Using acme-large · Acme AI",
+        message: "Uses the model for answers.",
+      });
       const follow = ui.get("model-choice-privacy-reviewer-none").props;
       expect(follow.title).toContain("Agent model");
       expect(follow.selected).toBe(true);
@@ -463,7 +502,7 @@ describe("choosing a model", () => {
       withModels(models);
       const { ui } = await tests.open("ai");
       await ui.act("model-capability-watch-judge");
-      expect(ui.find("model-backend-watch-judge-acme")).toBeUndefined();
+      expect(ui.find("model-backend-watch-judge")).toBeUndefined();
       expect(ui.get("model-choices-empty-watch-judge")).toBeDefined();
     });
   });
@@ -495,6 +534,10 @@ describe("choosing a model", () => {
     await ui.act("model-choice-embedder-local/large-embed");
     await ui.act("model-reindex", "choose", "confirm");
     expect(ui.get("download-large-embed").props.value).toBe(0.25);
+    expect(ui.get("downloading-large-embed").props).toMatchObject({
+      kind: "working",
+      message: "500 MB of 2 GB. Omnesis uses it once it’s here.",
+    });
     await ui.act("download-cancel-large-embed");
     expect(tests.library.to("POST", "/admin/models/cancel-download")[0]!.body).toEqual({
       id: "large-embed",
@@ -547,10 +590,10 @@ describe("choosing a model", () => {
     await ui.act("model-capability-embedder");
     await ui.act("model-choice-embedder-local/large-embed");
     await ui.act("model-reindex", "choose", "confirm");
-    const status = () => ui.get("model-current-embedder").props.status;
-    expect(status()).toEqual({ kind: "working", label: "Starting" });
+    const kind = () => ui.get("model-current-embedder").props.kind;
+    expect(kind()).toBe("working");
     now.models = chosen(true);
-    await vi.waitFor(() => expect(status()).toBeUndefined(), { timeout: 5000 });
+    await vi.waitFor(() => expect(kind()).toBe("ready"), { timeout: 5000 });
   });
 
   it("asks before preparing the whole library again for another search model", async () => {
@@ -571,11 +614,11 @@ describe("choosing a model", () => {
     withModels(modelsAnswer());
     const { ui } = await tests.open("ai");
     await ui.act("ai-provider-more");
-    const badges = ui.get("ai-provider-preset-sealed").slots.get("children") ?? [];
+    const badges = ui.get("ai-provider-preset-sealed").slots.get("trailing") ?? [];
     expect(badges.map(({ props }) => props)).toEqual([
       expect.objectContaining({ tone: "success", icon: { symbol: "shield" } }),
     ]);
-    expect(ui.get("ai-provider-chatgpt").slots.get("children") ?? []).toEqual([]);
+    expect(ui.get("ai-provider-chatgpt").slots.get("trailing") ?? []).toEqual([]);
   });
 });
 
@@ -588,10 +631,9 @@ describe("models that are part of macOS", () => {
     onMac({ available: true });
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-transcriber");
-    expect(ui.get("model-backend-transcriber-apple-speech").props).toMatchObject({
-      title: "Built into macOS",
-      selected: true,
-    });
+    const services = ui.get("model-backend-transcriber").props;
+    expect(services.value).toBe("apple-speech");
+    expect((services.options as { title: string }[])[0]!.title).toBe("Built into macOS");
     expect(ui.get("model-native-apple-speech").props.text).toContain("where the audio stays");
     await ui.act("model-choice-transcriber-apple-speech");
     expect(patches()).toEqual([{ inference: { assignments: { transcriber: "apple-speech" } } }]);
@@ -601,7 +643,7 @@ describe("models that are part of macOS", () => {
     onMac({ available: true });
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-agent");
-    expect(ui.find("model-backend-agent-apple-speech")).toBeUndefined();
+    expect(serviceKeys(ui, "agent")).not.toContain("apple-speech");
     expect(ui.find("model-native-apple-speech")).toBeUndefined();
   });
 
@@ -609,7 +651,7 @@ describe("models that are part of macOS", () => {
     onMac({ available: false, issue: "tools-missing" });
     const { ui } = await tests.open("ai");
     await ui.act("model-capability-transcriber");
-    expect(ui.find("model-backend-transcriber-apple-speech")).toBeUndefined();
+    expect(serviceKeys(ui, "transcriber")).not.toContain("apple-speech");
     expect(ui.get("model-native-setup-apple-speech").props.text).toContain("run this in Terminal");
     expect(ui.get("model-native-command-apple-speech").props.text).toBe("xcode-select --install");
   });
@@ -640,8 +682,8 @@ describe("models that are part of macOS", () => {
     });
     await ui.act("model-capability-transcriber");
     expect(ui.get("model-current-transcriber").props).toMatchObject({
-      subtitle: "Built into macOS",
-      status: { label: "Can’t run yet" },
+      kind: "attention",
+      title: "Apple Speech can’t run yet",
     });
   });
 });
@@ -758,12 +800,12 @@ describe("connecting a service", () => {
     tests.library.on("POST", "/admin/inference/backends/acme/probe", { ok: true });
     const { ui } = await tests.open("ai");
     await ui.act("ai-provider-preset-acme");
-    await ui.act("ai-replace-key-acme");
+    await ui.act("ai-provider-actions-acme", "choose", "replace");
     await ui.act("model-credential-acme-apiKey", "change", SECRET);
     await ui.act("model-credential-cancel-acme");
     expect(ui.get("ai-connected-acme")).toBeDefined();
     expect(patches()).toEqual([]);
-    await ui.act("ai-replace-key-acme");
+    await ui.act("ai-provider-actions-acme", "choose", "replace");
     expect(ui.get("model-credential-acme-apiKey").props.value).toBe("");
     await ui.act("model-credential-acme-apiKey", "change", SECRET);
     await ui.act("model-credential-save-acme");
@@ -775,7 +817,7 @@ describe("connecting a service", () => {
     withModels(answeringModels());
     const { ui } = await tests.open("ai");
     await ui.act("ai-provider-preset-acme");
-    await ui.act("ai-remove-acme");
+    await ui.act("ai-provider-actions-acme", "choose", "remove");
     await ui.act("ai-remove-confirm-acme", "choose", "confirm");
     expect(patches()).toEqual([
       { inference: { backends: { acme: null }, assignments: { agent: null } } },

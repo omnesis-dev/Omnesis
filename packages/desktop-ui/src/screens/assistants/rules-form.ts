@@ -8,10 +8,7 @@ import { showSettings } from "../links.js";
 import { sourcesFor, type Access, type LevelSource } from "./access.js";
 import { openPolicy } from "./policy-page.js";
 import {
-  allowNewSources,
-  allowsNewSources,
   appApprovalsOf,
-  capabilities,
   capabilityName,
   mirror,
   mirrorsAnswer,
@@ -28,8 +25,7 @@ import {
   type Rules,
   type WatchMode,
 } from "./rules.js";
-import { SourcesScreen } from "./sources-page.js";
-import { capabilitySymbol, reach } from "./terms.js";
+import { SourceList } from "./source-list.js";
 import type { App } from "../../app/app.js";
 
 const explained: { readonly [K in Capability]: string } = {
@@ -68,6 +64,8 @@ export class RulesForm extends Model {
   #policy: string | undefined;
   /** Known only once the library said so. */
   #answersWithoutModel = false;
+  #approvalsOpen = true;
+  readonly #lists: { readonly [K in ReadingCapability]: SourceList };
 
   constructor(
     readonly app: App,
@@ -81,6 +79,10 @@ export class RulesForm extends Model {
     this.#requiresAnswer = requiresAnswer;
     this.#rules = draft;
     this.#linked = mirrorsAnswer(draft);
+    this.#lists = {
+      answer: this.adopt(new SourceList(this, "answer")),
+      direct: this.adopt(new SourceList(this, "direct")),
+    };
     void this.#checkModel();
   }
 
@@ -166,26 +168,9 @@ export class RulesForm extends Model {
   }
 
   render(disabled = false): Children {
+    const { answer } = this.#rules;
     return [
-      ui.group(
-        {
-          name: "assistant-access-permissions",
-          title: "What it can do",
-        },
-        capabilities.map((capability) =>
-          ui.switchRow({
-            name: capabilityControl[capability],
-            title: capabilityName[capability],
-            subtitle: explained[capability],
-            icon: { symbol: capabilitySymbol[capability] },
-            value: !!this.#rules[capability],
-            disabled:
-              disabled || (capability === "answer" && this.#requiresAnswer && !!this.#rules.answer),
-            onChange: (on) => this.#toggle(capability, on),
-          }),
-        ),
-      ),
-      this.#rules.answer &&
+      answer &&
         this.#answersWithoutModel &&
         ui.statusCard({
           name: "assistant-no-model",
@@ -198,6 +183,14 @@ export class RulesForm extends Model {
             onActivate: () => showSettings(this.app, "ai"),
           }),
         }),
+      ui.group(
+        { name: "assistant-access-permissions", title: "What it can do" },
+        this.#capability("answer", disabled || (this.#requiresAnswer && !!answer)),
+        answer && this.#answer(answer, disabled),
+        this.#capability("direct", disabled),
+        this.#capability("notes", disabled),
+      ),
+      this.#sources(disabled),
       !this.access.filters &&
         this.#hasFilters() &&
         ui.text({
@@ -205,23 +198,29 @@ export class RulesForm extends Model {
           text: "Filters are turned off in your library’s settings. The ones here stay in force as saved.",
           tone: "secondary",
         }),
-      this.#sources(disabled),
-      this.#rules.answer && [
-        this.#answer(this.#rules.answer, disabled),
-        this.#approvals(this.#rules.answer, disabled),
-      ],
     ];
   }
 
-  #answer(rule: Rule, disabled: boolean): UiNode {
+  #capability(capability: Capability, disabled: boolean): UiNode {
+    return ui.switchRow({
+      name: capabilityControl[capability],
+      title: capabilityName[capability],
+      subtitle: explained[capability],
+      value: !!this.#rules[capability],
+      disabled,
+      onChange: (on) => this.#toggle(capability, on),
+    });
+  }
+
+  /** What happens to an answer before the assistant has it. */
+  #answer(rule: Rule, disabled: boolean): Children {
     const { release } = rule;
     const reviewed = release?.mode === "reviewed" ? release.policyFamilyId : undefined;
     const { policies } = this.access;
     const everything = readsEverything(this.#rules);
     const mode = watchMode(this.#rules);
     const offersWatches = this.app.library.approvals.features.watches || mode !== "off";
-    return ui.group(
-      { name: "assistant-access-answer-options", title: "Before an answer leaves" },
+    return [
       ui.switchRow({
         name: "assistant-access-reviewed",
         title: "Check answers first",
@@ -229,7 +228,6 @@ export class RulesForm extends Model {
           reviewed === undefined
             ? "Answers reach the assistant without a privacy check."
             : "Every answer is checked against your privacy policy. Omnesis asks you when the policy says so.",
-        icon: { symbol: "privacy" },
         value: reviewed !== undefined,
         disabled,
         onChange: (on) => {
@@ -252,13 +250,13 @@ export class RulesForm extends Model {
           ],
           onChange: (policy) => this.#release(rule, policy),
         }),
-        ui.button({
+        ui.row({
           name: "assistant-access-policy-open",
           title: "Read This Policy",
-          style: "link",
           onActivate: () => openPolicy(this.app, reviewed),
         }),
       ],
+      this.#approvals(rule, disabled),
       offersWatches &&
         ui.selectRow({
           name: "assistant-access-watches",
@@ -266,7 +264,6 @@ export class RulesForm extends Model {
           subtitle: everything
             ? "An assistant can ask Omnesis to tell it when something happens."
             : "Watches need all sources, new ones too, without filters.",
-          icon: { symbol: "watch" },
           value: mode,
           disabled,
           options: [
@@ -290,7 +287,7 @@ export class RulesForm extends Model {
             this.setRule("answer", next === "off" ? (rest as Rule) : { ...rule, watches: next });
           },
         }),
-    );
+    ];
   }
 
   #release(rule: Rule, policy: string | undefined): void {
@@ -305,11 +302,16 @@ export class RulesForm extends Model {
     const chosen = appApprovalsOf(this.#rules);
     const set = (change: Partial<AppApprovals>): void =>
       this.setRule("answer", { ...rule, agentAppApprovals: { ...chosen, ...change } });
-    return ui.group(
+    return ui.expander(
       {
         name: "assistant-access-approvals",
-        title: "Approve from the assistant’s own app",
-        description: "You can always approve in Omnesis.",
+        title: "Approve from the assistant’s app",
+        subtitle: "You can always approve in Omnesis.",
+        expanded: this.#approvalsOpen,
+        onToggle: (expanded) => {
+          this.#approvalsOpen = expanded;
+          this.changed();
+        },
       },
       ui.switchRow({
         name: "assistant-access-approval-cards",
@@ -329,49 +331,52 @@ export class RulesForm extends Model {
         onChange: (terminal) => set({ terminal }),
       }),
       (chosen.cards || chosen.terminal) &&
-        ui.selectRow({
-          name: "assistant-access-approval-show",
-          title: "What to show",
-          value: chosen.show,
-          disabled,
-          options: [
-            { value: "answer", title: "The answer, with buttons to share it or not" },
-            { value: "link", title: "A link to review and approve it in Omnesis" },
-          ],
-          onChange: (show) => set({ show: show as AppApprovals["show"] }),
-        }),
+        ui.stack(
+          { gap: "tight" },
+          ui.text({ text: "What to show", tone: "secondary" }),
+          ui.radioGroup({
+            name: "assistant-access-approval-show",
+            label: "What to show",
+            style: "plain",
+            value: chosen.show,
+            disabled,
+            options: [
+              { value: "answer", title: "The answer, with buttons to share it or not" },
+              { value: "link", title: "A link to review and approve it in Omnesis" },
+            ],
+            onChange: (show) => set({ show: show as AppApprovals["show"] }),
+          }),
+        ),
     );
   }
 
   #sources(disabled: boolean): Children {
     const { answer, direct } = this.#rules;
-    if (!answer && !direct) return undefined;
-    const both = answer && direct;
-    const separate = both && !this.linked;
-    return ui.group(
-      { name: "assistant-access-source-options", title: "Which sources" },
-      both &&
-        ui.switchRow({
-          name: "assistant-access-separate-sources",
-          title: "Choose sources separately for asking and reading",
-          value: !this.linked,
-          disabled: disabled || (!this.access.filters && !this.linked && this.#hasFilters()),
-          onChange: (on) => this.#link(!on),
-        }),
-      (["answer", "direct"] as const).map((capability) => {
-        const rule = this.#rules[capability];
-        if (!rule || (this.linked && capability === "direct")) return undefined;
-        return [
-          this.#sourcesRow(
-            capability,
-            rule,
-            separate ? `For ${readingPurpose[capability]}` : "Sources",
+    const separate =
+      answer &&
+      direct &&
+      ui.checkRow({
+        name: "assistant-access-separate-sources",
+        title: "Choose sources separately for asking and reading",
+        value: !this.linked,
+        disabled: disabled || (!this.access.filters && !this.linked && this.#hasFilters()),
+        onChange: (on) => this.#link(!on),
+      });
+    if (separate && !this.linked) {
+      return [
+        ui.group({ title: "Which sources" }, separate),
+        (["answer", "direct"] as const).map((capability) =>
+          this.#lists[capability].render(
+            `For ${readingPurpose[capability]}`,
+            this.#rules[capability]!,
             disabled,
           ),
-          this.#newSourcesRow(capability, rule, disabled),
-        ];
-      }),
-    );
+        ),
+      ];
+    }
+    const capability = answer ? "answer" : "direct";
+    const rule = this.#rules[capability];
+    return rule && this.#lists[capability].render("Which sources", rule, disabled, separate);
   }
 
   #hasFilters(): boolean {
@@ -386,29 +391,5 @@ export class RulesForm extends Model {
     return capability === "answer"
       ? "assistant-access-answer-sources"
       : "assistant-access-direct-sources";
-  }
-
-  #sourcesRow(capability: ReadingCapability, rule: Rule, title: string, disabled: boolean): UiNode {
-    return ui.row({
-      name: this.sourcesName(capability),
-      title,
-      subtitle: reach(this.access, rule),
-      icon: { symbol: "source" },
-      disabled,
-      onActivate: () => this.app.nav.push(new SourcesScreen(this.app, this, capability)),
-    });
-  }
-
-  #newSourcesRow(capability: ReadingCapability, rule: Rule, disabled: boolean): UiNode {
-    return ui.switchRow({
-      name: `${this.sourcesName(capability)}-future`,
-      title: "Allow new sources automatically",
-      subtitle: allowsNewSources(rule)
-        ? "Sources you connect later are included."
-        : "Sources you connect later stay blocked until you allow them.",
-      value: allowsNewSources(rule),
-      disabled,
-      onChange: (on) => this.setRule(capability, allowNewSources(rule, on, this.sourceIds)),
-    });
   }
 }

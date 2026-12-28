@@ -41,7 +41,7 @@ export function interactionContent(
           ui.row({
             name: `runtime-prompt-choice-${choice.id}`,
             title: choice.name,
-            icon: { symbol: "library" },
+            icon: { symbol: "storage", tint: "accent" },
             ...(choice.online === false
               ? { value: "Offline", disabled: true }
               : choices.length === 1
@@ -64,7 +64,6 @@ export function interactionContent(
         ui.code({
           name: "comparison-code",
           text: interaction.code,
-          label: "Comparison code",
           compare: true,
         }),
         ui.text({

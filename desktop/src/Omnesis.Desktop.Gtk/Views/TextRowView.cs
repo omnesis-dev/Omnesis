@@ -47,6 +47,7 @@ internal sealed class TextRowView : GtkView<TextRowProps>
         updating = false;
         current.Label = props.Label;
         current.Placeholder = props.Placeholder;
+        current.Bare = props.Bare == true;
         current.Note.SetVisible(props.Error is not null || props.Help is not null);
         current.Note.SetText(props.Error ?? props.Help ?? "");
         current.Note.SetClass("error", props.Error is not null);
@@ -115,6 +116,9 @@ internal abstract class TextField
     public abstract string Label { set; }
 
     public abstract string? Placeholder { set; }
+
+    /// <summary>The card around the field is its frame, and the label is only spoken.</summary>
+    public virtual bool Bare { get; set; }
 
     public abstract void AddSuffix(Gtk.Widget widget);
 
@@ -290,8 +294,6 @@ internal sealed class ParagraphField : TextField
         row.SetChild(lines);
         row.SetActivatable(false);
         row.SetFocusable(false);
-        // In a card the label is the only text around, so it waits where the writing starts.
-        row.OnMap += (_, _) => ShowLabel();
 
         view.GetBuffer().OnChanged += (_, _) =>
         {
@@ -309,7 +311,7 @@ internal sealed class ParagraphField : TextField
 
         // A card that is written on shows it, as a field would.
         Gtk.EventControllerFocus focus = Gtk.EventControllerFocus.New();
-        focus.OnEnter += (_, _) => Card()?.AddCssClass("omn-writing");
+        focus.OnEnter += (_, _) => (Bare ? Card() : null)?.AddCssClass("omn-writing");
         focus.OnLeave += (_, _) => Card()?.RemoveCssClass("omn-writing");
         view.AddController(focus);
     }
@@ -354,13 +356,22 @@ internal sealed class ParagraphField : TextField
         }
     }
 
+    public override bool Bare
+    {
+        get;
+        set
+        {
+            field = value;
+            ShowLabel();
+        }
+    }
+
     public override void AddSuffix(Gtk.Widget widget) => heading.Append(widget);
 
     private void ShowLabel()
     {
-        bool waits = Card() is not null && hint is null;
-        title.SetVisible(!waits);
-        placeholder.SetText(waits ? title.GetText() : hint ?? "");
+        heading.SetVisible(!Bare);
+        placeholder.SetText(hint ?? (Bare ? title.GetText() : ""));
     }
 
     public override void SubmitsItself(bool submits)

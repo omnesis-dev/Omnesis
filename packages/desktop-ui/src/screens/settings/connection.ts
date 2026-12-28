@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { Screen } from "../../app/navigator.js";
 import { ui, type UiNode } from "../../runtime/element.js";
+import { admission } from "../checklist/readiness.js";
 import { paced, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
 import type { Step } from "../../protocol/shapes.js";
@@ -42,9 +43,11 @@ export function reachFromAway(app: App, status: RelayStatus): Reach {
   if (address === "failed") return "repair";
   if (tunnel === "connecting" || address !== "done") return "checking";
   if (tunnel !== "online") return "repair";
-  // Being connected is not enough: only the lifecycle has checked that the address answers.
-  const route = app.session.state?.remoteRoute?.state;
-  return route === "ready" ? "ready" : route === "blocked" ? "repair" : "checking";
+  // Being connected is not enough: only the lifecycle has checked that the address answers, and it
+  // vouches for that for a while. What the sidebar reports is never called good here.
+  if (admission(app.session.state?.remoteRoute) === "ready") return "ready";
+  const reported = app.readiness.requirements.find(({ id }) => id === "route");
+  return reported?.state === "attention" ? "repair" : "checking";
 }
 
 type Summary = "loading" | "unreadable" | Reach;
@@ -60,6 +63,7 @@ export class ConnectionScreen extends Screen {
   constructor(app: App) {
     super();
     this.#app = app;
+    this.own(app.readiness.subscribe(() => this.changed()));
     this.every(
       1000,
       paced(
@@ -101,7 +105,6 @@ export class ConnectionScreen extends Screen {
       {
         title: "Access away from home",
         subtitle: `Your phone and other computers reach your library on ${this.#app.words.thisComputer} through this connection.`,
-        icon: { symbol: "globe" },
       },
       this.#work.card(),
       this.#card(),
@@ -116,7 +119,7 @@ export class ConnectionScreen extends Screen {
               },
               {
                 id: "online",
-                title: online ? "Online" : "Not online",
+                title: online ? "Online" : trying ? "Connecting…" : "Not online",
                 state: online ? "done" : !linked ? "pending" : trying ? "active" : "failed",
               },
               {

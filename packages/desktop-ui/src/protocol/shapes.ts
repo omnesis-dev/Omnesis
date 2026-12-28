@@ -294,6 +294,7 @@ export const column = shape("Column", {
 export type Column = ShapeOf<(typeof column)["fields"]>;
 export const cell = shape("Cell", {
   text: optional(string),
+  strong: optional(boolean, "The text names the record."),
   detail: optional(string),
   icon: optional(icon),
   status: optional(status),

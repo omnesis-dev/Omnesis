@@ -20,7 +20,7 @@ import { LiveAccess } from "./live-access.js";
 import { askName } from "./name-dialog.js";
 import { openPolicy } from "./policy-page.js";
 import { OwnerMessage, Trouble } from "./shared.js";
-import { termRows } from "./terms.js";
+import { policyName, reviewingPolicy, termFacts } from "./terms.js";
 import type { App } from "../../app/app.js";
 import type { Access, Connection, Level, SignIn } from "./access.js";
 import type { Status } from "../../protocol/shapes.js";
@@ -66,6 +66,61 @@ export const askConnectionName = (app: App, connection: Connection, done: () => 
     },
   });
 
+/** Asks before a connection ends, and whether the level that nothing else uses goes with it. */
+class DisconnectDialog extends Screen {
+  #deletes = false;
+
+  constructor(
+    private readonly app: App,
+    private readonly connection: Connection,
+    private readonly unused: Level | undefined,
+    private readonly answer: (choice: { readonly deletes: boolean } | undefined) => void,
+  ) {
+    super();
+    this.own(() => answer(undefined));
+  }
+
+  render(): UiNode {
+    const { app, connection, unused } = this;
+    const close = (): void => app.nav.leave(this);
+    return ui.dialog(
+      {
+        name: "assistant-disconnect-dialog",
+        title: `Disconnect “${connection.name}”?`,
+        size: "small",
+        onClose: close,
+        actions: [
+          ui.button({ name: "assistant-disconnect-cancel", title: "Cancel", onActivate: close }),
+          ui.button({
+            name: "assistant-disconnect-confirm",
+            title: "Disconnect",
+            style: "destructive",
+            onActivate: () => {
+              this.answer({ deletes: this.#deletes });
+              close();
+            },
+          }),
+        ],
+      },
+      ui.text({
+        text: "Its sign-in stops working immediately. To use it again, connect it from the assistant.",
+      }),
+      unused &&
+        ui.checkRow({
+          name: "assistant-disconnect-level",
+          plain: true,
+          title: `Also delete the access level “${unused.name}”`,
+          subtitle: "Nothing else uses it.",
+          value: this.#deletes,
+          onChange: (deletes) => {
+            this.#deletes = deletes;
+            this.changed();
+          },
+        }),
+    );
+  }
+}
+
 /** Resolves to whether the connection was ended. */
 export async function askDisconnect(
   app: App,
@@ -74,30 +129,13 @@ export async function askDisconnect(
   working: () => void,
 ): Promise<boolean> {
   const unused = levelLeftUnused(access, connection);
-  const choice = await app.nav.alert(
-    `Disconnect “${connection.name}”?`,
-    unused
-      ? `Its sign-in stops working immediately. Nothing else uses the access level “${unused.name}”.`
-      : "Its sign-in stops working immediately. To use it again, connect it from the assistant.",
-    [
-      { id: "cancel", title: "Cancel", style: "cancel" },
-      ...(unused
-        ? ([
-            { id: "keep", title: "Disconnect, Keep the Access Level", style: "destructive" },
-            {
-              id: "delete",
-              title: `Disconnect and Delete “${unused.name}”`,
-              style: "destructive",
-            },
-          ] as const)
-        : ([{ id: "keep", title: "Disconnect", style: "destructive" }] as const)),
-    ],
-    "assistant-disconnect-confirm",
+  const choice = await new Promise<{ readonly deletes: boolean } | undefined>((resolve) =>
+    app.nav.present(new DisconnectDialog(app, connection, unused, resolve)),
   );
-  if (choice === "cancel") return false;
+  if (!choice) return false;
   working();
   await disconnect(app.library, connection.id);
-  if (choice === "delete" && unused) {
+  if (choice.deletes && unused) {
     await deleteLevel(app.library, unused.id).catch(() =>
       app.run(
         app.call("toast", {
@@ -184,31 +222,46 @@ export class ConnectionScreen extends Screen {
       ),
       ...(level?.devices ?? []),
     ].map(({ name }) => name);
+    const policy = reviewingPolicy(connection.rules);
     return [
-      ui.group(
-        {
-          title: level ? `Access level: ${level.name}` : "Permissions",
-          description: !level
-            ? "This connection has permissions of its own."
-            : sharers.length > 0
-              ? `Editing this level also changes access for ${sharers.join(", ")}.`
-              : "No other connection uses this level.",
-          actions: [
-            ui.button({
-              name: "assistant-access-move",
-              title: "Move to Another Level…",
-              disabled: connection.state === "expired",
-              onActivate: () => app.nav.push(new MoveScreen(app, this.#access, connection.id)),
+      ui.card(
+        { name: "assistant-level", padded: true },
+        ui.row({
+          name: "assistant-level-name",
+          title: level ? `Access level: ${level.name}` : "Permissions of its own",
+          subtitle: "Moving changes only this connection.",
+          trailing: ui.button({
+            name: "assistant-access-move",
+            title: "Move to Another Level…",
+            disabled: connection.state === "expired",
+            onActivate: () => app.nav.push(new MoveScreen(app, this.#access, connection.id)),
+          }),
+        }),
+        ui.divider({}),
+        termFacts(access, connection.rules, "assistant-terms"),
+        policy !== undefined &&
+          ui.button({
+            name: "assistant-policy-open",
+            title: `Read “${policyName(access, policy)}”`,
+            style: "link",
+            onActivate: () => openPolicy(app, policy),
+          }),
+        level && [
+          ui.divider({}),
+          ui.row({
+            name: "assistant-level-shared",
+            title: "What this level allows",
+            subtitle:
+              sharers.length > 0
+                ? `Editing it also changes access for ${sharers.join(", ")}.`
+                : "No other connection uses it.",
+            trailing: ui.button({
+              name: "assistant-edit-level",
+              title: "Edit Level…",
+              onActivate: () => editLevel(app, level.id),
             }),
-            level &&
-              ui.button({
-                name: "assistant-edit-level",
-                title: "Edit Level…",
-                onActivate: () => editLevel(app, level.id),
-              }),
-          ],
-        },
-        termRows(access, connection.rules, "assistant-term", (id) => openPolicy(app, id)),
+          }),
+        ],
       ),
       connection.signIns.length > 0 &&
         ui.group(
@@ -232,7 +285,7 @@ export class ConnectionScreen extends Screen {
           }),
         ),
       ui.group(
-        { title: "Disconnect" },
+        {},
         ui.row({
           name: "assistant-disconnect",
           title: "Disconnect…",
@@ -342,6 +395,7 @@ class MoveScreen extends Screen {
       ui.radioGroup({
         name: "assistant-move-choice",
         label: "Access level",
+        style: "plain",
         value: choice,
         disabled: this.#moving,
         options: [
@@ -373,8 +427,11 @@ class MoveScreen extends Screen {
       choice !== undefined &&
         (choice === NEW || this.#chosen) &&
         ui.group(
-          { name: "assistant-move-terms", title: "What it may do afterwards" },
-          termRows(access, this.#chosen?.rules ?? connection.rules, "assistant-move-term"),
+          { title: "What it may do afterwards" },
+          ui.card(
+            { padded: true },
+            termFacts(access, this.#chosen?.rules ?? connection.rules, "assistant-move-terms"),
+          ),
         ),
     );
   }

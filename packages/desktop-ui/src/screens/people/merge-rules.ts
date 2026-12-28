@@ -2,15 +2,15 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
-import { friendlyDate, midSentence } from "../../app/friendly-date.js";
 import { Screen } from "../../app/navigator.js";
 import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { failureLine } from "../library/failure-line.js";
 import { avatar } from "./avatar.js";
 import { technicalDetails, judgement } from "./judgement.js";
 import { PagedSearch, parameters } from "./paged-search.js";
-import { listEnd, listFailure, nextOf, pageInfo, sourceIcons } from "./person-row.js";
+import { listEnd, listFailure, nextOf, pageInfo, sourceIcons, timeAgo } from "./person-row.js";
 import type { App } from "../../app/app.js";
 
 const PAGE = 25;
@@ -124,38 +124,49 @@ export class MergeRules extends Screen {
         title: "Merge decisions",
         subtitle: "People made of several identities, and who decided each merge.",
         onReachEnd: () => void list.more(),
-        actions:
-          chosen.length > 0 &&
+      },
+      ui.stack(
+        {
+          key: "find",
+          direction: "horizontal",
+          // Only the command for what is chosen stands at the end of the line.
+          justify: chosen.length > 0 ? "fill" : "start",
+          align: "center",
+          wrap: true,
+        },
+        ui.searchField({
+          name: "merge-rules-search",
+          value: list.query,
+          placeholder: "Search names or addresses",
+          compact: true,
+          onChange: (value) => list.type(value),
+        }),
+        ui.tabs({
+          name: "merge-rules-kind",
+          style: "segments",
+          selected: list.filter,
+          items: [
+            { id: "all", title: "All" },
+            { id: "user", title: "By You" },
+            { id: "system", title: "By Omnesis" },
+          ],
+          onSelect: (kind) => list.choose(kind),
+        }),
+        chosen.length > 0 &&
           ui.button({
             name: "merge-rules-undo-selected",
             title: `Undo ${chosen.length} Selected…`,
             busy: this.#undoing,
             onActivate: () => this.#app.run(this.#undo(chosen)),
           }),
-      },
-      ui.searchField({
-        name: "merge-rules-search",
-        value: list.query,
-        placeholder: "Search names or addresses",
-        onChange: (value) => list.type(value),
-      }),
-      ui.tabs({
-        name: "merge-rules-kind",
-        style: "segments",
-        selected: list.filter,
-        items: [
-          { id: "all", title: "All" },
-          { id: "user", title: "By You" },
-          { id: "system", title: "By Omnesis" },
-        ],
-        onSelect: (kind) => list.choose(kind),
-      }),
-      this.#failure &&
+      ),
+      this.#failure && failureLine("merge-rules-undo-failed", this.#failure),
+      this.#undoing &&
         ui.statusCard({
-          key: "undo-failed",
-          name: "merge-rules-undo-failed",
-          kind: "failed",
-          title: this.#failure,
+          key: "undoing",
+          name: "merge-rules-undoing",
+          kind: "working",
+          title: "Undoing…",
         }),
       this.#content(),
     );
@@ -185,10 +196,7 @@ export class MergeRules extends Screen {
     }
     return [
       failure,
-      ui.group(
-        { key: "merged", busy: this.#undoing },
-        list.items.map((merged) => this.#card(merged)),
-      ),
+      list.items.map((merged) => ui.group({ key: merged.id }, this.#card(merged))),
       listEnd(list, "merge-rules"),
     ];
   }
@@ -196,7 +204,7 @@ export class MergeRules extends Screen {
   #card(merged: MergedPerson): UiNode {
     const { id, sources, name } = merged;
     const { formats } = this.#app;
-    const when = friendlyDate(formats, merged.latest);
+    const when = timeAgo(this.#app, merged.latest);
     const expanded = this.#open.has(id);
     return ui.expander(
       {
@@ -205,7 +213,7 @@ export class MergeRules extends Screen {
         subtitle: [
           merged.canonicalEmail !== name && merged.canonicalEmail,
           sources.length === 1 ? "1 merge" : `${formats.number(sources.length)} merges`,
-          when && midSentence(when),
+          when,
         ]
           .filter(Boolean)
           .join(" · "),

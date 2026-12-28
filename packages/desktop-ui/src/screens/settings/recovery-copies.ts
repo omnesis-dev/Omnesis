@@ -6,6 +6,7 @@ import { Screen } from "../../app/navigator.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { keepsLibraryHere, libraryComputer, unavailable, Work } from "./shared.js";
 import type { App } from "../../app/app.js";
+import type { Fact } from "../../protocol/shapes.js";
 
 const purpose = z.enum(["update", "restore"]);
 const mode = z.enum(["redundant-snapshot", "last-copy-old-epoch", "incomplete-owned"]);
@@ -13,6 +14,7 @@ const summary = z.looseObject({
   purpose,
   oldVersion: z.string().max(128),
   registeredAt: z.string(),
+  order: z.number().nullish(),
 });
 type Summary = z.infer<typeof summary>;
 
@@ -43,6 +45,7 @@ type PartialCopy = z.infer<typeof partialCopy>;
 
 const catalog = z.looseObject({
   kind: z.literal("desktopRecoveryCopies"),
+  limit: z.number().nullish(),
   items: z.array(recoveryCopy),
   partialCopies: z.array(partialCopy),
   pending: z
@@ -84,6 +87,75 @@ const protection: Record<RecoveryCopy["disposition"], string> = {
   unavailable: "Its files can’t be found",
 };
 
+/** What a copy is, without its date. */
+const copyTitle = ({ order, purpose: why, oldVersion }: Summary): string =>
+  [
+    typeof order === "number" && `Copy ${order}`,
+    why === "update" ? "Before an update" : "Before a restore",
+    `Omnesis ${oldVersion}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+/** What removing a copy means, and the owner's word that they want it. */
+class RemoveCopyScreen extends Screen {
+  readonly #app: App;
+  readonly #facts: readonly Fact[];
+  readonly #warning: string;
+  readonly #remove: () => void;
+  #understood = false;
+
+  constructor(app: App, facts: readonly Fact[], warning: string, remove: () => void) {
+    super();
+    this.#app = app;
+    this.#facts = facts;
+    this.#warning = warning;
+    this.#remove = remove;
+  }
+
+  render(): UiNode {
+    const { nav } = this.#app;
+    return ui.page(
+      {
+        name: "recovery-copy-review",
+        title: "Remove this recovery copy?",
+        subtitle: this.#warning,
+        footer: ui.stack(
+          { direction: "horizontal", justify: "end" },
+          ui.button({
+            name: "keep-recovery-copy",
+            title: "Keep Copy",
+            onActivate: () => nav.leave(this),
+          }),
+          ui.button({
+            name: "confirm-remove-recovery-copy",
+            title: "Remove Copy",
+            style: "destructive",
+            disabled: !this.#understood,
+            onActivate: () => {
+              nav.leave(this);
+              this.#remove();
+            },
+          }),
+        ),
+      },
+      ui.card({ padded: true }, ui.facts({ items: this.#facts })),
+      ui.group(
+        {},
+        ui.checkRow({
+          name: "recovery-copy-understood",
+          title: "I understand that this copy is removed for good",
+          value: this.#understood,
+          onChange: (understood) => {
+            this.#understood = understood;
+            this.changed();
+          },
+        }),
+      ),
+    );
+  }
+}
+
 /** The copies Omnesis makes on this computer by itself, before an update or a restore. */
 export class RecoveryCopiesScreen extends Screen {
   readonly #app: App;
@@ -120,7 +192,6 @@ export class RecoveryCopiesScreen extends Screen {
         subtitle: home
           ? `Omnesis keeps these on ${words.thisComputer} before updates and restores. They are separate from your backups.`
           : `These protect the setup of ${words.thisComputer}. Your library and its backups are on ${libraryComputer(this.#app)}.`,
-        icon: { symbol: "history" },
       },
       this.#work.card("recovery-copy-error"),
       this.#notice !== undefined &&
@@ -135,14 +206,17 @@ export class RecoveryCopiesScreen extends Screen {
         }),
       this.#stale && unavailable("recovery-copies-stale", "This list isn’t available right now."),
       this.#work.busy &&
-        ui.stack(
-          { direction: "horizontal", align: "center" },
+        ui.card(
+          { padded: true },
           ui.progress({ name: "recovery-copy-working", label: "Checking the copy" }),
-          ui.button({
-            name: "stop-recovery-cleanup",
-            title: "Stop",
-            onActivate: () => session.cancel(),
-          }),
+          ui.stack(
+            { direction: "horizontal", justify: "end" },
+            ui.button({
+              name: "stop-recovery-cleanup",
+              title: "Stop",
+              onActivate: () => session.cancel(),
+            }),
+          ),
         ),
       this.#catalog
         ? this.#copies(this.#catalog)
@@ -166,6 +240,11 @@ export class RecoveryCopiesScreen extends Screen {
     }
     return [
       pending && this.#pending(pending, list),
+      ui.text({
+        name: "recovery-copies-count",
+        tone: "secondary",
+        text: `Recorded copies: ${this.#app.formats.number(items.length)}${list.limit ? ` of ${this.#app.formats.number(list.limit)}` : ""}`,
+      }),
       items.map((copy) => this.#copy(copy, Boolean(pending))),
       partialCopies.length > 0 &&
         ui.group(
@@ -183,14 +262,13 @@ export class RecoveryCopiesScreen extends Screen {
   }
 
   #describe(copy: Summary): string {
+    const date = this.#made(copy);
+    return date ? `${copyTitle(copy)} · ${date}` : copyTitle(copy);
+  }
+
+  #made(copy: Summary): string | undefined {
     const date = new Date(copy.registeredAt);
-    const reason =
-      copy.purpose === "update"
-        ? `Before the update from Omnesis ${copy.oldVersion}`
-        : `Before a restore, Omnesis ${copy.oldVersion}`;
-    return Number.isNaN(date.getTime())
-      ? reason
-      : `${reason} · ${this.#app.formats.dateTime(date)}`;
+    return Number.isNaN(date.getTime()) ? undefined : this.#app.formats.dateTime(date);
   }
 
   #copy(copy: RecoveryCopy, pending: boolean): UiNode {
@@ -198,21 +276,15 @@ export class RecoveryCopiesScreen extends Screen {
       copy.canReview &&
       !copy.pinned &&
       (copy.disposition === "redundant-snapshot" || copy.disposition === "last-copy-old-epoch");
-    return ui.group(
-      { key: copy.id },
-      ui.row({
-        name: `recovery-copy-${copy.id}`,
-        title: this.#describe(copy),
-        subtitle: `${this.#app.formats.bytes(copy.bytes)} · ${protection[copy.disposition]}`,
-        icon: { symbol: "history" },
-        trailing:
-          removable &&
-          ui.button({
-            name: `review-recovery-${copy.id}`,
-            title: "Remove…",
-            disabled: this.#locked || pending,
-            onActivate: () => void this.#review(copy.id, false, false),
-          }),
+    return ui.card(
+      { name: `recovery-copy-${copy.id}`, key: copy.id, padded: true },
+      ui.text({ text: copyTitle(copy), style: "heading" }),
+      ui.facts({
+        items: [
+          { label: "Made", value: this.#made(copy) ?? "No date" },
+          { label: "Size", value: this.#app.formats.bytes(copy.bytes) },
+          { label: "Protection", value: protection[copy.disposition] },
+        ],
       }),
       copy.disposition !== "unavailable" &&
         ui.switchRow({
@@ -222,6 +294,16 @@ export class RecoveryCopiesScreen extends Screen {
           disabled: this.#locked || pending,
           onChange: (pinned) => void this.#pin(copy.id, pinned),
         }),
+      removable &&
+        ui.stack(
+          { direction: "horizontal", justify: "end" },
+          ui.button({
+            name: `review-recovery-${copy.id}`,
+            title: "Review Removal…",
+            disabled: this.#locked || pending,
+            onActivate: () => void this.#review(copy.id, false, false),
+          }),
+        ),
     );
   }
 
@@ -266,7 +348,6 @@ export class RecoveryCopiesScreen extends Screen {
         ui.button({
           name: "retry-recovery-cleanup",
           title: "Finish Removal…",
-          style: "destructive",
           disabled: this.#locked,
           onActivate: () => void this.#finishPending(pending),
         }),
@@ -308,26 +389,21 @@ export class RecoveryCopiesScreen extends Screen {
     );
     if (!found || this.disposed) return;
     const { selected, keeper, bytes, confirmationId } = found;
-    const lines = [
-      `${selected ? this.#describe(selected) : "An unfinished copy"}${typeof bytes === "number" ? `, ${formats.bytes(bytes)}` : ""}.`,
+    const facts: Fact[] = [
+      { label: "Copy", value: selected ? this.#describe(selected) : "An unfinished copy" },
+      ...(typeof bytes === "number" ? [{ label: "Size", value: formats.bytes(bytes) }] : []),
+      ...(keeper ? [{ label: "A newer copy stays", value: this.#describe(keeper) }] : []),
+    ];
+    const warnings = [
       partial ? "" : "You can’t go back to that state of your library afterwards.",
-      keeper
-        ? `A newer copy stays: ${this.#describe(keeper)}.`
-        : found.mode === "last-copy-old-epoch"
-          ? "This is the last copy for that earlier Omnesis."
-          : "",
+      found.mode === "last-copy-old-epoch" ? "This is the last copy for that earlier Omnesis." : "",
       "Your own backups and exports are kept.",
     ];
-    const agreed = await nav.confirm({
-      name: "confirm-remove-recovery-copy",
-      title: "Remove this recovery copy?",
-      message: lines.filter(Boolean).join(" "),
-      action: "Remove Copy",
-      cancel: "Keep Copy",
-      destructive: true,
-    });
-    if (!agreed || this.disposed) return;
-    await this.#remove("recoveryCopyRemove", { id, confirmationId, incompleteStaging }, id);
+    nav.push(
+      new RemoveCopyScreen(this.#app, facts, warnings.filter(Boolean).join(" "), () => {
+        void this.#remove("recoveryCopyRemove", { id, confirmationId, incompleteStaging }, id);
+      }),
+    );
   }
 
   async #finishPending(pending: Pending): Promise<void> {

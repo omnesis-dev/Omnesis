@@ -251,6 +251,8 @@ internal sealed partial class TilePanel : Panel
     protected override Size ArrangeOverride(Size final)
     {
         double tile = TileWidth(final.Width, out int columns);
+        // A line is as high as its tiles are at this width, whatever width they were last measured at.
+        foreach (UIElement child in Children) child.Measure(new Size(tile, double.PositiveInfinity));
         double y = 0;
         double[] heights = Heights(final.Width);
         for (int index = 0; index < Children.Count; index++)
@@ -282,6 +284,7 @@ internal sealed partial class SplitPanel : Panel
 {
     private const double Gap = 24;
     private const double WidthForTwo = 640;
+    private const double Narrowest = 240;
 
     public double Ratio { get; set; } = 0.5;
 
@@ -296,7 +299,7 @@ internal sealed partial class SplitPanel : Panel
             return new Size(Math.Max(first.DesiredSize.Width, second.DesiredSize.Width), first.DesiredSize.Height + between + second.DesiredSize.Height);
         }
 
-        double left = (available.Width - Gap) * Ratio;
+        double left = First(available.Width);
         first.Measure(new Size(left, available.Height));
         second.Measure(new Size(available.Width - Gap - left, available.Height));
         return new Size(available.Width, Math.Max(first.DesiredSize.Height, second.DesiredSize.Height));
@@ -313,11 +316,14 @@ internal sealed partial class SplitPanel : Panel
             return final;
         }
 
-        double left = (final.Width - Gap) * Ratio;
+        double left = First(final.Width);
         first.Arrange(new Rect(0, 0, left, final.Height));
         second.Arrange(new Rect(left + Gap, 0, final.Width - Gap - left, final.Height));
         return final;
     }
+
+    /// <summary>The share of the first pane, with enough left for either to be read.</summary>
+    private double First(double width) => Math.Clamp((width - Gap) * Ratio, Narrowest, width - Gap - Narrowest);
 
     private bool SideBySide(double width) => Children[1].Visibility == Visibility.Visible && width >= WidthForTwo && !double.IsInfinity(width);
 }

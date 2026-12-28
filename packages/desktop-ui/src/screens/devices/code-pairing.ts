@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
-import { copyable } from "../copyable.js";
 import { numberedCard } from "../numbered.js";
 import { codeCard, expiry, withoutCode } from "./code-card.js";
 import { kindTitle } from "./kinds.js";
@@ -75,10 +74,7 @@ export class CodePairingScreen extends DeviceScreen {
               "Open Omnesis on the other computer and sign in again if it asks.",
               "If you use Omnesis there without the app, enter the code below when it asks.",
             ]
-          : [
-              "Run the command below in a terminal on a Mac or Linux computer without the Omnesis app.",
-              enter,
-            ];
+          : ["Run the install command below in a terminal on the other computer.", enter];
       case "browser":
         return [
           "Install the Omnesis extension in your browser.",
@@ -101,41 +97,61 @@ export class CodePairingScreen extends DeviceScreen {
     const { code } = pairing;
     if (this.#kind === "cli") {
       return [
-        code
-          ? ui.group(
-              {},
-              copyable(app, {
-                name: "pairing-cli-command",
-                label: "Command",
-                text: `omnesis pair ${code.code} --gateway-url ${code.address}`,
-                wrap: true,
-              }),
-              expiry(pairing),
-            )
-          : withoutCode(app, pairing),
-        ui.button({
-          name: "pairing-install-cli",
-          title: "Get Omnesis",
-          style: "link",
-          symbol: "external",
-          onActivate: () => app.run(app.call("openUrl", { url: INSTALL_PAGE })),
-        }),
+        ui.stack(
+          { direction: "horizontal" },
+          ui.button({
+            name: "pairing-install-cli",
+            title: "Get Omnesis",
+            style: "link",
+            symbol: "external",
+            onActivate: () => app.run(app.call("openUrl", { url: INSTALL_PAGE })),
+          }),
+        ),
+        ui.card(
+          { padded: true },
+          code
+            ? [
+                ui.text({ text: "Your one-time command is ready", style: "heading" }),
+                command(
+                  app,
+                  "pairing-cli-command",
+                  `omnesis pair ${code.code} --gateway-url ${code.address}`,
+                ),
+                expiry(pairing),
+              ]
+            : withoutCode(app, pairing, "inline-pairing-error"),
+        ),
       ];
     }
     return [
+      codeCard(app, pairing),
       code &&
         this.#kind === "collector" &&
         !this.#repairs &&
         ui.group(
-          {},
-          copyable(app, {
-            name: "pairing-install-command",
-            label: "Command",
-            text: `curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url ${code.address}`,
-            wrap: true,
-          }),
+          {
+            title: "On a computer without the app",
+            description: "It installs Omnesis for the terminal on a Mac or Linux computer.",
+          },
+          ui.card(
+            { padded: true },
+            command(
+              app,
+              "pairing-install-command",
+              `curl -fsSL https://omnesis.dev/install.sh | sh -s -- --collector --gateway-url ${code.address}`,
+            ),
+          ),
         ),
-      codeCard(app, pairing),
     ];
   }
 }
+
+/** A command its owner takes to a terminal. */
+const command = (app: App, name: string, text: string): UiNode =>
+  ui.code({
+    name,
+    text,
+    wrap: true,
+    copyTitle: "Copy Command",
+    onCopy: () => app.run(app.call("copyText", { text })),
+  });

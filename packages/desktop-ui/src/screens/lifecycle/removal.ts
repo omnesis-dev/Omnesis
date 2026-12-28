@@ -51,18 +51,19 @@ export class RemovalScreen extends Screen {
     return [
       ...(joined || home
         ? [
-            ui.statusCard({
-              name: "removal-note",
-              kind: joined ? "info" : "attention",
-              title: joined
-                ? "Your library stays on the other computer"
-                : `${words.ThisComputer} keeps your library`,
-              message: joined
-                ? `Both options affect only ${words.thisComputer}.`
-                : this.#erase
-                  ? "Your other devices lose it too. Only a backup can bring it back."
-                  : "Your other devices can’t search or ask until you set Omnesis up again.",
-            }),
+            joined
+              ? ui.text({
+                  name: "removal-note",
+                  text: `Your library stays on the other computer. Both options affect only ${words.thisComputer}.`,
+                })
+              : ui.statusCard({
+                  name: "removal-note",
+                  kind: "attention",
+                  title: `${words.ThisComputer} keeps your library`,
+                  message: this.#erase
+                    ? "Your other devices lose it too. Only a backup can bring it back."
+                    : "Your other devices can’t search or ask until you set Omnesis up again.",
+                }),
           ]
         : []),
       ui.radioGroup({
@@ -94,7 +95,7 @@ export class RemovalScreen extends Screen {
       }),
       ...this.#problem(),
       ui.stack(
-        { direction: "horizontal", justify: "end", gap: "normal" },
+        { direction: "horizontal", justify: "fill", gap: "normal" },
         ui.button({
           name: "removal-cancel",
           title: "Cancel",
@@ -135,7 +136,7 @@ export class RemovalScreen extends Screen {
       }),
       ...this.#problem(),
       ui.stack(
-        { direction: "horizontal", justify: "end", gap: "normal" },
+        { direction: "horizontal", justify: "fill", gap: "normal" },
         ui.button({
           name: "removal-keep",
           title: "Keep the App",

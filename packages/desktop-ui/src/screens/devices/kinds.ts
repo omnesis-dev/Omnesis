@@ -9,7 +9,7 @@ import type { Icon, SymbolName } from "../../protocol/shapes.js";
 const kinds: { readonly [kind: string]: { title: string; symbol: SymbolName; mark?: string } } = {
   ios: { title: "iPhone", symbol: "phone", mark: "apple-logo.svg" },
   android: { title: "Android phone", symbol: "phone", mark: "android-logo.svg" },
-  collector: { title: "Computer", symbol: "computer" },
+  collector: { title: "Computer", symbol: "laptop" },
   browser: { title: "Browser extension", symbol: "puzzle", mark: "chrome-logo.svg" },
   portal: { title: "Web browser", symbol: "browser" },
   cli: { title: "Command line", symbol: "terminal" },
@@ -19,6 +19,10 @@ const kinds: { readonly [kind: string]: { title: string; symbol: SymbolName; mar
 
 export const kindTitle = (kind: string): string => kinds[kind]?.title ?? "Device";
 export const isPhone = (kind: string): boolean => kind === "ios" || kind === "android";
+
+/** What a computer's own name says about its shape. */
+const DESKTOP = /\b(?:imac|mac (?:mini|studio|pro)|desktop|tower|workstation|server)\b/iu;
+const LAPTOP = /\b(?:macbook|laptop|notebook|thinkpad)\b/iu;
 
 const markId = (kind: string): string => `device-mark-${kind}`;
 const MAX_MARK_BYTES = 64 * 1024;
@@ -39,6 +43,15 @@ export class DeviceIcons extends Model {
     if (!mark || !this.#app.runtime.hasAsset(id)) return { symbol };
     // Apple's mark is black, so it takes the colour of the text around it.
     return { symbol, asset: id, ...(kind === "ios" ? { template: true } : {}) };
+  }
+
+  /** One device of the list. A computer is drawn as its name says, this one as the system does. */
+  device({ id, kind, name }: DeviceRow): Icon {
+    if (kind !== "collector" && id !== thisDevice(this.#app)) return this.icon(kind);
+    const { portable } = this.#app.readiness;
+    const known = id === thisDevice(this.#app) ? portable : undefined;
+    const desktop = known === undefined ? DESKTOP.test(name) && !LAPTOP.test(name) : !known;
+    return { symbol: desktop ? "computer" : "laptop" };
   }
 
   async #load(kind: string, mark: string): Promise<void> {

@@ -123,7 +123,10 @@ internal sealed class ImageView : GtkView<ImageProps>
 
     public override void Update(ImageProps props, PropertyChanges changes)
     {
-        Gdk.Texture? texture = assets.Find(props.Asset) is { } asset ? Textures.Load(asset, LongestSide) : null;
+        Asset? asset = assets.Find(props.Asset);
+        Gdk.Texture? texture = asset is null ? null : Textures.Load(asset, LongestSide);
+        // What cannot be drawn leaves no hole.
+        bin.SetVisible(asset is null || texture is not null);
         picture.SetPaintable(texture);
         picture.SetAlternativeText(props.Description);
         picture.SetTooltipText(props.Description);
@@ -565,6 +568,7 @@ internal sealed class EmptyView : GtkView<EmptyProps>
         {
             label.SetWrap(true);
             label.SetWrapMode(Pango.WrapMode.WordChar);
+            label.SetJustify(Gtk.Justification.Center);
             label.SetMaxWidthChars(52);
         }
 
@@ -629,11 +633,11 @@ internal sealed class LandingView : GtkView<LandingProps>
         Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
         box.AddCssClass("omn-landing");
         box.SetValign(Gtk.Align.Center);
+        box.Append(caption.Box);
         box.Append(mark);
         box.Append(title);
         box.Append(message);
         box.Append(children.Box);
-        box.Append(caption.Box);
         clamp.SetMaximumSize(Width);
         clamp.SetTighteningThreshold(Width);
         clamp.SetChild(box);
@@ -821,6 +825,7 @@ internal sealed class CodeView : GtkView<CodeProps>
         card.Show(props.Text, language: null, props.Compare == true ? props.Copyable == true : props.Copyable != false, props.Wrap == true || props.Compare == true);
         card.Compare(props.Compare == true);
         card.Copy.Name(props.CopyTitle);
+        card.Widget.SetClass("omn-code-named", props.CopyTitle is not null && props.Compare != true);
     }
 
 #if AUTOMATION

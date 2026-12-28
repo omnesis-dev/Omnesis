@@ -115,7 +115,7 @@ export class AiSettings extends Model {
   }
 
   /** A provider's logo once it is here, and a plain symbol until then or without one. */
-  icon(brand: string, symbol: SymbolName = "model"): Icon {
+  icon(brand: string, symbol: SymbolName = "sparkle"): Icon {
     if (!this.#logos.has(brand)) {
       this.#logos.add(brand);
       // Drawing asks for a logo; reading it starts afterwards.
@@ -199,6 +199,11 @@ export class AiSettings extends Model {
       this.#awaited.delete(role);
       this.#app.run(this.use(role, choice));
     }
+  }
+
+  /** Whether this work starts to use the model once its download is here. */
+  awaits(role: string, { model }: ModelChoice): boolean {
+    return this.#awaited.get(role)?.model === model;
   }
 
   /** Another choice for the same work replaces the one that still downloads. */

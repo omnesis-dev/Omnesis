@@ -621,6 +621,8 @@ public sealed record CheckRowProps
     public string? Subtitle { get; init; }
     public Icon? Icon { get; init; }
     public required bool Value { get; init; }
+    /// <summary>Only the box and its words, without the surface of a row: for something to agree to beside a button or below a text.</summary>
+    public bool? Plain { get; init; }
     public bool? Disabled { get; init; }
 }
 
@@ -681,6 +683,8 @@ public sealed record TextRowProps
     public TextInput? Input { get; init; }
     /// <summary>A multiline field that holds a whole text written in Markdown: monospaced, and tall enough to work in.</summary>
     public bool? Document { get; init; }
+    /// <summary>The card around a multiline field is its frame: the label is only spoken, and the card shows the keyboard.</summary>
+    public bool? Bare { get; init; }
     public bool? Disabled { get; init; }
     public bool? Busy { get; init; }
     /// <summary>Take the keyboard focus when it appears.</summary>
@@ -878,6 +882,8 @@ public sealed record StatusCardProps
     public required StatusKind Kind { get; init; }
     /// <summary>Drawn in the accent colour in place of the sign of the kind, for a card that offers or asks something rather than warning.</summary>
     public SymbolName? Symbol { get; init; }
+    /// <summary>What the card is about, such as a source, in place of the sign of the kind.</summary>
+    public Icon? Icon { get; init; }
     public required string Title { get; init; }
     public string? Message { get; init; }
     public string? DetailsTitle { get; init; }

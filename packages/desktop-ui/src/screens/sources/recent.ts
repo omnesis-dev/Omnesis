@@ -80,7 +80,7 @@ export class RecentItems extends Model {
         ui.row({
           name: `source-recent-${item.id}`,
           title: item.title?.trim() || "Untitled",
-          value: item.sourceCreatedAt
+          subtitle: item.sourceCreatedAt
             ? this.#app.formats.relative(item.sourceCreatedAt)
             : undefined,
           onActivate: () => openDocument(this.#app, item.id, item),

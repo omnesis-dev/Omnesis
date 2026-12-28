@@ -27,6 +27,12 @@ const result = (id: string, extra: object = {}) => ({
 const answer = (results: object[], extra: object = {}) => ({ results, ...extra });
 const many = (count: number) => Array.from({ length: count }, (_, index) => result(`d${index}`));
 
+/** Six coloured dots, which fill the room of a picture. */
+const PICTURE = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAHUlEQVR42mPo33Fv37XX366tYojpyqtYULViVwsAf80L59puvBsAAAAASUVORK5CYII=",
+  "base64",
+);
+
 let library: StubLibrary;
 let opened: App | undefined;
 
@@ -62,15 +68,15 @@ describe("search", () => {
     expect(ui.get("library-search-submit").props.disabled).toBe(true);
     await ui.act("library-search-input", "change", "cafe budget");
     await ui.act("library-search-submit");
-    expect(ui.get("search-results").props.title).toBe("1 result");
+    expect(ui.get("search-count").props.text).toBe("1 result");
     const row = ui.get("search-document-a").props;
     expect(row).toMatchObject({ title: "Item a" });
     expect(row.icon).toMatchObject({ asset: expect.stringContaining("source-icon-") });
     expect(row.subtitleSpans).toEqual([
       { text: "The " },
-      { text: "café", highlight: true },
+      { text: "café", bold: true, highlight: true },
       { text: " " },
-      { text: "budget", highlight: true },
+      { text: "budget", bold: true, highlight: true },
       { text: " is ready." },
       { text: "\n" },
       { text: "Example Mail · 1 Mar 2024 · Jamie Lopez", tone: "tertiary" },
@@ -100,7 +106,7 @@ describe("search", () => {
 
   it("runs a suggestion and explains the filters", async () => {
     const { ui } = await open();
-    await ui.act("search-suggestions", "select", "type:note");
+    await ui.act("search-suggestion-type:note");
     expect(texts()).toEqual(["type:note"]);
     await ui.act("library-search-input", "change", "");
     await ui.act("search-guide-toggle", "toggle", true);
@@ -148,6 +154,7 @@ describe("search", () => {
     await ui.act("search-source-option-mail", "change", true);
     await ui.act("search-every-source");
     expect(texts()).toEqual(["budget", "budget source:mail", "budget"]);
+    expect(ui.find("search-sources")).toBeUndefined();
   });
 
   it("loads more at the end, keeping what is already there in place", async () => {
@@ -156,11 +163,11 @@ describe("search", () => {
     );
     const { ui } = await open();
     await ui.act("library-search-input", "submit", "budget");
-    expect(ui.get("search-results").props.title).toBe("First 30 results");
+    expect(ui.get("search-count").props.text).toBe("First 30 results");
     ui.runtime.receive({ type: "event", seq: 50, node: ui.page.id, name: "reachEnd" });
     await ui.settle();
     const rows = ui.get("search-results").slots.get("children")!;
-    expect(ui.get("search-results").props.title).toBe("35 results");
+    expect(ui.get("search-count").props.text).toBe("35 results");
     expect(rows.slice(0, 2).map((row) => row.name)).toEqual([
       "search-document-d0",
       "search-document-d1",
@@ -186,7 +193,7 @@ describe("search", () => {
     });
     const { ui } = await open();
     await ui.act("library-search-input", "submit", "budget");
-    expect(ui.get("library-search-error").props.title).toContain("Wait a little");
+    expect(ui.get("library-search-error").props.text).toContain("Wait a little");
     library.on("POST", "/search", answer([result("a")]));
     await ui.act("search-retry");
     expect(ui.find("library-search-error")).toBeUndefined();
@@ -215,7 +222,7 @@ describe("search", () => {
     await ui.act("library-search-input", "submit", "budget");
     await ui.act("library-search-input", "change", "");
     expect(ui.find("search-document-a")).toBeUndefined();
-    expect(ui.find("search-suggestions")).toBeDefined();
+    expect(ui.find("search-suggestion-type:note")).toBeDefined();
   });
 
   it("explains a search with everything the web portal says about it", async () => {
@@ -310,15 +317,15 @@ describe("search", () => {
   it("shows the pictures of results that have one", async () => {
     const preview = { url: "/documents/a/preview", width: 300, height: 200 };
     library.on("POST", "/search", answer([result("a", { preview }), result("b")]));
-    library.on("GET", "/documents/a/preview", () => ({
-      mime: "image/png",
-      data: Buffer.from("picture"),
-      name: undefined,
-    }));
+    let send = (_: unknown): void => undefined;
+    library.on("GET", "/documents/a/preview", () => new Promise((resolve) => (send = resolve)));
     const { ui } = await open();
     await ui.act("library-search-input", "submit", "budget");
-    const pictures = ui.all().filter((node) => node.kind === "image");
-    expect(pictures.map((node) => node.props)).toMatchObject([
+    const pictures = () => ui.all().filter((node) => node.kind === "image");
+    expect(pictures()).toEqual([]);
+    send({ mime: "image/png", data: PICTURE, name: undefined });
+    await ui.settle();
+    expect(pictures().map((node) => node.props)).toMatchObject([
       { asset: expect.stringContaining("preview"), aspectRatio: 1.5 },
     ]);
   });
@@ -353,7 +360,9 @@ describe("search", () => {
   it("offers to add a source to an empty library", async () => {
     library.on("GET", "/admin/sources", { items: [] });
     const { app, ui } = await open();
-    expect(ui.find("library-search-input")).toBeUndefined();
+    expect(ui.find("library-search-input")).toBeDefined();
+    expect(ui.find("library-search-sources")).toBeUndefined();
+    expect(ui.get("search-no-sources").props.message).toContain("Your originals stay");
     await ui.act("library-source-setup");
     expect(app.nav.place).toBe("sources");
   });

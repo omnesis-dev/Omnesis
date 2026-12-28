@@ -102,6 +102,8 @@ internal sealed class StackView : GtkView<StackProps>
 
     public StackView() => children.Changed += Arrange;
 
+    public bool HoldsButtons => children.Children.Any(child => child is ButtonView or StackView { HoldsButtons: true });
+
     public override Gtk.Widget Widget => children.Box;
 
     public override void Update(StackProps props, PropertyChanges changes)

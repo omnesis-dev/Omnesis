@@ -133,18 +133,18 @@ export class PerformancePanel extends Panel {
     if (this.#used === undefined) {
       return this.#usageFailed
         ? unavailable("memory-usage", "Memory use isn’t available right now.")
-        : ui.skeleton({ shape: "rows", count: 1 });
+        : ui.statusCard({
+            name: "memory-usage",
+            kind: "working",
+            title: "Measuring memory use…",
+          });
     }
-    return ui.group(
-      {},
-      ui.row({
-        name: "memory-usage",
-        title: "Memory your library uses",
-        subtitle: `Measured on ${place}`,
-        value: formats.bytes(this.#used),
-        icon: { symbol: "performance" },
-      }),
-    );
+    return ui.statusCard({
+      name: "memory-usage",
+      kind: "ready",
+      title: `Your library is using ${formats.bytes(this.#used)}`,
+      message: `Measured on ${place}.`,
+    });
   }
 
   #limitGroup(limits: Limits): UiNode {
@@ -156,16 +156,6 @@ export class PerformancePanel extends Panel {
       {
         title: "Memory limits",
         description: `Omnesis sets what suits ${libraryComputer(this.#app)}. A lower limit can slow down searches and charts; with none, Omnesis manages memory by itself. AI models there use memory separately.`,
-        actions:
-          changed &&
-          ui.button({
-            name: "memory-save",
-            title: "Save",
-            style: "suggested",
-            busy,
-            disabled: !valid,
-            onActivate: () => void this.#save(limits),
-          }),
       },
       limitRows.map(({ key, name, title, detail, start }) => {
         const text = limits[key];
@@ -174,13 +164,25 @@ export class PerformancePanel extends Panel {
           this.changed();
         };
         return [
-          ui.switchRow({
-            name,
+          ui.row({
+            key: name,
             title,
             subtitle: detail,
-            value: text !== undefined,
             disabled: busy,
-            onChange: (enabled) => change(enabled ? (this.#saved?.[key] ?? start) : undefined),
+            trailing: ui.tabs({
+              name,
+              style: "segments",
+              selected: text === undefined ? "automatic" : "custom",
+              items: [
+                { id: "automatic", title: "Automatic" },
+                { id: "custom", title: "Custom" },
+              ],
+              onSelect: (choice) => {
+                const custom = choice === "custom";
+                if (custom === (text !== undefined)) return;
+                change(custom ? (this.#saved?.[key] ?? start) : undefined);
+              },
+            }),
           }),
           text !== undefined &&
             ui.textRow({
@@ -196,6 +198,17 @@ export class PerformancePanel extends Panel {
             }),
         ];
       }),
+      ui.stack(
+        { direction: "horizontal" },
+        ui.button({
+          name: "memory-save",
+          title: "Save Limits",
+          ...(changed ? { style: "suggested" as const } : {}),
+          busy,
+          disabled: !changed || !valid,
+          onActivate: () => void this.#save(limits),
+        }),
+      ),
     );
   }
 
@@ -204,7 +217,7 @@ export class PerformancePanel extends Panel {
     if (!keepsLibraryHere(this.#app)) {
       return ui.statusCard({
         name: "memory-restart-elsewhere",
-        kind: "info",
+        kind: "attention",
         title: `Restart Omnesis on ${libraryComputer(this.#app)}`,
         message: "The new limits take effect when your library starts again there.",
       });
@@ -213,13 +226,15 @@ export class PerformancePanel extends Panel {
     const restarting = session.running === "restart";
     return ui.statusCard({
       name: "memory-restart-needed",
-      kind: restarting ? "working" : "info",
+      kind: restarting ? "working" : "attention",
       title: restarting ? "Restarting your library…" : "Restart to use the new limits",
+      message: restarting ? undefined : "They take effect when your library starts again.",
       actions:
         !restarting &&
         ui.button({
           name: "memory-restart",
           title: "Restart…",
+          style: "suggested",
           disabled: session.busy,
           onActivate: () => void this.#restartNow(),
         }),

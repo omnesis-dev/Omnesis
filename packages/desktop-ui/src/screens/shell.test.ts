@@ -389,6 +389,42 @@ describe("a computer that runs out of space", () => {
     await ui.act("required-setup-action");
     expect(app.nav.place).toBe("setup");
     expect(ui.find("required-setup")).toBeUndefined();
+    // Settings shows it in its own words.
+    app.show("settings");
+    await ui.settle();
+    expect(ui.find("required-setup")).toBeUndefined();
+  });
+});
+
+describe("a source that needs its owner", () => {
+  beforeEach(() => {
+    library.on("GET", "/admin/sync/status", {
+      items: [
+        { sourceId: "notes", state: "synced" },
+        { sourceId: "mail", state: "needs-auth" },
+      ],
+    });
+  });
+
+  it("is reported above every page but Sources, which shows it itself", async () => {
+    await open();
+    expect(ui.get("required-setup").props.title).toBe("A source needs you");
+    app.show("sources");
+    await ui.settle();
+    expect(ui.find("required-setup")).toBeUndefined();
+    app.show("search");
+    await ui.settle();
+    expect(ui.find("required-setup")).toBeDefined();
+  });
+
+  it("holds nothing else back on Sources", async () => {
+    ({ app, ui } = await openTestApp({
+      ...readyState,
+      storageAdmission: { state: "blocked", validUntil: Number.MAX_SAFE_INTEGER },
+    }));
+    app.show("sources");
+    await ui.settle();
+    expect(ui.get("required-setup").props.title).toBe("This computer is almost out of space");
   });
 });
 

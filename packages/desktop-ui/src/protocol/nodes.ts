@@ -334,6 +334,10 @@ export const nodes = {
       subtitle: optional(string),
       icon: optional(icon),
       value: required(boolean),
+      plain: optional(
+        boolean,
+        "Only the box and its words, without the surface of a row: for something to agree to beside a button or below a text.",
+      ),
       disabled: optional(boolean),
     },
     events: { change: boolean },
@@ -387,6 +391,10 @@ export const nodes = {
       document: optional(
         boolean,
         "A multiline field that holds a whole text written in Markdown: monospaced, and tall enough to work in.",
+      ),
+      bare: optional(
+        boolean,
+        "The card around a multiline field is its frame: the label is only spoken, and the card shows the keyboard.",
       ),
       disabled: optional(boolean),
       busy: optional(boolean),
@@ -526,6 +534,10 @@ export const nodes = {
       symbol: optional(
         symbolName,
         "Drawn in the accent colour in place of the sign of the kind, for a card that offers or asks something rather than warning.",
+      ),
+      icon: optional(
+        icon,
+        "What the card is about, such as a source, in place of the sign of the kind.",
       ),
       title: required(string),
       message: optional(string),

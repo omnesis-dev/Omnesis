@@ -120,31 +120,36 @@ export class CredentialsStep extends Model {
         prose(this.#app, this.#expand(stepBody(step, this.#spec.fields, this.#chosen))),
       ),
       ui.stack(
-        { direction: "horizontal", gap: "normal", justify: "end" },
+        { direction: "horizontal", gap: "normal", justify: index > 0 ? "fill" : "start" },
         index > 0 &&
           ui.button({
             name: "source-credentials-back",
             title: "Previous Step",
             onActivate: () => this.#go(index - 1),
           }),
-        link !== undefined &&
+        ui.stack(
+          { direction: "horizontal", gap: "normal" },
+          link !== undefined &&
+            ui.button({
+              name: "source-credentials-open",
+              title: waits
+                ? `Open ${new URL(link).hostname.replace(/^www\./, "")}`
+                : "Open It Again",
+              symbol: "external",
+              ...(waits ? { style: "suggested" as const } : {}),
+              onActivate: () => {
+                this.#opened.add(index);
+                this.changed();
+                this.#app.run(this.#app.call("openUrl", { url: link }));
+              },
+            }),
           ui.button({
-            name: "source-credentials-open",
-            title: waits ? `Open ${new URL(link).hostname.replace(/^www\./, "")}` : "Open It Again",
-            symbol: "external",
-            ...(waits ? { style: "suggested" as const } : {}),
-            onActivate: () => {
-              this.#opened.add(index);
-              this.changed();
-              this.#app.run(this.#app.call("openUrl", { url: link }));
-            },
+            name: "source-credentials-next",
+            title: last ? `I Have the ${fieldNames(this.#spec.fields)}` : "Next",
+            ...(waits ? {} : { style: "suggested" as const, isDefault: true }),
+            onActivate: () => this.#go(index + 1),
           }),
-        ui.button({
-          name: "source-credentials-next",
-          title: last ? `I Have the ${fieldNames(this.#spec.fields)}` : "Next",
-          ...(waits ? {} : { style: "suggested" as const, isDefault: true }),
-          onActivate: () => this.#go(index + 1),
-        }),
+        ),
       ),
     ];
   }
@@ -179,11 +184,13 @@ export class CredentialsStep extends Model {
     const from = wizard ? `the window ${provider} showed when you created it` : provider;
     const them = fields.length === 1 ? "it" : "them";
     return [
-      ui.group(
-        {
-          title: `Paste your ${fieldNames(fields)}`,
-          description: `Copy ${them} from ${from}. Omnesis keeps ${them} on ${where}.`,
-        },
+      ui.card(
+        { name: "source-credentials-form", padded: true },
+        ui.text({ style: "heading", text: `Paste your ${fieldNames(fields)}` }),
+        ui.text({
+          tone: "secondary",
+          text: `Copy ${them} from ${from}. Omnesis keeps ${them} on ${where}.`,
+        }),
         fields.map((field) =>
           ui.textRow({
             name: `source-credentials-${field.name}`,
@@ -203,7 +210,11 @@ export class CredentialsStep extends Model {
         ),
       ),
       ui.stack(
-        { direction: "horizontal", gap: "normal", justify: "end" },
+        {
+          direction: "horizontal",
+          gap: "normal",
+          justify: this.#steps.length > 0 ? "fill" : "start",
+        },
         this.#steps.length > 0 &&
           ui.button({
             name: "source-credentials-steps",

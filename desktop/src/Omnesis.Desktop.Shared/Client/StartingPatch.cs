@@ -20,8 +20,8 @@ public static class StartingPatch
     public static JsonArray Create() =>
     [
         Node(1, "page", 0, new() { ["title"] = Title, ["hidesTitle"] = true, ["width"] = "reading" }),
-        Node(2, "landing", 1, new() { ["title"] = Title, ["align"] = "start" }),
-        Node(3, "stack", 2, new() { ["gap"] = "loose" }),
+        Node(2, "landing", 1, new() { ["title"] = Title, ["quiet"] = true }),
+        Node(3, "stack", 2, new() { ["gap"] = "loose", ["align"] = "center" }),
         Node(4, "progress", 3, new() { ["label"] = Progress }),
     ];
 

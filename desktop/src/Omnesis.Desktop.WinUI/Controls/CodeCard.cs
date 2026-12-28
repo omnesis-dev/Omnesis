@@ -32,9 +32,13 @@ internal sealed class CopyButton
 
     public Button Element { get; }
 
+    /// <summary>Whether copying is the step to take.</summary>
+    public bool IsNamed { get; private set; }
+
     /// <param name="words">Words for the button, which then stands out. Nothing leaves a small sign.</param>
     public void Name(string? words)
     {
+        IsNamed = words is not null;
         title.Show(words);
         Element.Wear(words is null ? "SubtleButtonStyle" : "DefaultButtonStyle");
         Element.Padding = new Thickness(words is null ? 0 : 12, 0, words is null ? 0 : 12, 0);
@@ -78,10 +82,10 @@ internal sealed class CodeCard
     /// <summary>Draws the text large and spaced, to be read next to another screen.</summary>
     public void Compare(bool compares)
     {
-        text.FontSize = compares ? 40 : 13;
-        text.FontWeight = compares ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
+        text.FontSize = compares ? 40 : Copy.IsNamed ? 20 : 13;
+        text.FontWeight = compares ? Microsoft.UI.Text.FontWeights.Bold : Copy.IsNamed ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
         Element.CornerRadius = compares ? Corners.Of() : new CornerRadius(8);
-        Element.Padding = compares ? new Thickness(16) : new Thickness(12, 4, 4, 4);
+        Element.Padding = compares ? new Thickness(16) : Copy.IsNamed ? new Thickness(16, 12, 12, 12) : new Thickness(12, 4, 4, 4);
         Element.Wear(null, ("Background", compares ? "CardBackgroundFillColorDefaultBrush" : "CardBackgroundFillColorSecondaryBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
         text.CharacterSpacing = compares ? 120 : 0;
         text.TextAlignment = compares ? TextAlignment.Center : TextAlignment.Left;

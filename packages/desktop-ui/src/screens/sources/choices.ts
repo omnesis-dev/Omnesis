@@ -36,7 +36,7 @@ export const browserChoice = (app: App): SourceDescriptor | undefined =>
   );
 
 const groups = {
-  computer: "On your computers",
+  computer: "On your computer",
   accounts: "Online accounts",
   apps: "Apps and devices",
   experimental: "Experimental",

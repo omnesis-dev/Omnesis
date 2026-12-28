@@ -80,7 +80,11 @@ export function quotaBytes(text: string): number | undefined {
   return Math.max(1, Math.floor(amount * GB));
 }
 
-export const gigabytes = (bytes: number): string => String(Math.round((bytes / GB) * 100) / 100);
+/** A size as the owner would type it, never rounded to nothing. */
+export function gigabytes(bytes: number): string {
+  const amount = bytes / GB;
+  return String(amount < 0.01 ? Number(amount.toPrecision(2)) : Math.round(amount * 100) / 100);
+}
 
 /** The keyword index is shared, so each source takes a part of it as large as its part of the text. */
 function indexShare(snapshot: StorageSnapshot): (textBytes: number) => number {

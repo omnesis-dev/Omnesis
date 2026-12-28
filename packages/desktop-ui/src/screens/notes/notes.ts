@@ -14,7 +14,8 @@ const QUICK_MS = 4000;
 const CALM_MS = 30_000;
 /** How much of a note its row shows before the owner opens it. */
 const TITLE = 160;
-const LINES = 4;
+const EXCERPT = 240;
+const EXCERPT_LINES = 2;
 /** A red that reads on a light and on a dark surface. */
 const FAILED_COLOR = "#d0525c";
 
@@ -46,6 +47,15 @@ export function noteTitle(text: string): { title: string; rest: string } {
   const space = line.lastIndexOf(" ", TITLE);
   const end = space > TITLE / 2 ? space : TITLE;
   return { title: `${whole.slice(0, end)}…`, rest: `…${whole.slice(end).trim()}` };
+}
+
+/** The start of what follows the first line, or all of it when it is short. */
+function excerpt(rest: string): string {
+  const lines = rest.split("\n");
+  const start = lines.slice(0, EXCERPT_LINES).join("\n");
+  if (start.length <= EXCERPT) return lines.length > EXCERPT_LINES ? `${start.trim()}…` : rest;
+  const space = start.lastIndexOf(" ", EXCERPT);
+  return `${start.slice(0, space > EXCERPT / 2 ? space : EXCERPT)}…`;
 }
 
 const elapsed = (since: Date): string => {
@@ -149,6 +159,7 @@ export class NotesScreen extends Screen {
           }),
         }),
       model.changeFailure &&
+        !model.editing &&
         ui.statusCard({
           key: "change-failure",
           name: "notes-change-failed",
@@ -173,6 +184,7 @@ export class NotesScreen extends Screen {
           name: "notes-composer",
           label: "What should Omnesis remember?",
           input: "multiline",
+          bare: true,
           value: model.draft,
           focus: true,
           error:
@@ -213,17 +225,16 @@ export class NotesScreen extends Screen {
     if (model.justSaved && text === "") {
       return ui.text({ name: "notes-saved", tone: "success", text: "Saved" });
     }
-    return !model.previous && this.#saveFailure();
+    return !model.previous && this.#failed("notes-save-failed", model.saveFailure);
   }
 
-  #saveFailure(): Children {
-    const { saveFailure } = this.#model;
+  #failed(name: string, text: string | undefined): Children {
     return (
-      saveFailure &&
+      text &&
       ui.stack(
-        { key: "save-failed", direction: "horizontal", gap: "tight", align: "center" },
+        { key: name, direction: "horizontal", gap: "tight", align: "center" },
         ui.icon({ icon: { symbol: "error", color: FAILED_COLOR }, size: 16 }),
-        ui.text({ name: "notes-save-failed", tone: "danger", style: "caption", text: saveFailure }),
+        ui.text({ name, tone: "danger", style: "caption", text }),
       )
     );
   }
@@ -263,18 +274,17 @@ export class NotesScreen extends Screen {
     );
   }
 
-  #previous(previous: Submission): UiNode {
+  #previous(previous: Submission): Children {
     const voice = previous.kind === "voice";
-    return ui.statusCard(
-      {
-        key: "previous",
+    return [
+      ui.row({
         name: "notes-previous",
-        kind: "attention",
         title: voice ? "Your recording is not saved yet" : "The previous note may not have saved",
-        message: voice
+        subtitle: voice
           ? `Recorded at ${this.#app.formats.time(previous.capturedAt)}.`
           : noteTitle(previous.text).title,
-        actions: [
+        maxLines: 1,
+        trailing: [
           ui.button({
             name: "notes-discard-previous",
             title: "Discard…",
@@ -283,13 +293,12 @@ export class NotesScreen extends Screen {
           ui.button({
             name: "notes-retry-previous",
             title: voice ? "Save Recording" : "Retry Previous Note",
-            style: "suggested",
             onActivate: () => this.#app.run(this.#model.save(previous)),
           }),
         ],
-      },
-      this.#saveFailure(),
-    );
+      }),
+      this.#failed("notes-save-failed", this.#model.saveFailure),
+    ];
   }
 
   #history(): Children {
@@ -303,7 +312,7 @@ export class NotesScreen extends Screen {
         title: "No notes yet",
         message:
           "Try “The spare key is in the blue drawer” or “I prefer the window seat on trains”.",
-        symbol: "note",
+        symbol: "chat",
       });
     }
     const days = [...new Set(notes.map((note) => note.day))];
@@ -327,7 +336,6 @@ export class NotesScreen extends Screen {
         ui.button({
           name: "notes-load-more",
           title: "Show Older Notes",
-          style: "link",
           onActivate: () => void model.loadMore(),
         }),
     ];
@@ -362,18 +370,19 @@ export class NotesScreen extends Screen {
     const { title, rest } = transcribing ? { title: "Voice note", rest: "" } : noteTitle(note.text);
     const receipt = note.agent?.receipt?.text;
     const told = [this.#app.formats.time(note.capturedAt), this.#origin(note)].filter(Boolean);
+    const short = excerpt(rest);
+    const long = short !== rest;
+    const open = this.#open.has(note.id);
+    const shown = open ? rest : short;
     const spans: Span[] = [
-      ...(rest ? [{ text: `${rest}\n` }] : []),
+      ...(shown ? [{ text: `${shown}\n` }] : []),
       ...(receipt ? [{ text: `${receipt}\n`, tone: "secondary" as const }] : []),
       { text: told.join(" · "), tone: "tertiary" },
     ];
-    const long = rest.length > 0;
-    const open = this.#open.has(note.id);
     return ui.row({
       name: `notes-note-${note.id}`,
       title,
       subtitleSpans: spans,
-      maxLines: long && !open ? LINES : undefined,
       expanded: long ? open : undefined,
       status: progressOf(note),
       busy: change === "deleting",
@@ -403,17 +412,19 @@ export class NotesScreen extends Screen {
   #editor(note: NoteEntry, text: string): UiNode {
     const model = this.#model;
     const saving = model.changing(note.id) === "editing";
-    return ui.stack(
-      { key: `edit-${note.id}`, gap: "tight" },
+    return ui.card(
+      { key: `edit-${note.id}`, padded: true },
       ui.textRow({
         name: "notes-edit",
         label: "Edit note",
         input: "multiline",
+        bare: true,
         value: text,
         focus: true,
         disabled: saving,
         onChange: (value) => model.edit(value),
       }),
+      this.#failed("notes-change-failed", model.changeFailure),
       ui.stack(
         { direction: "horizontal", gap: "normal", justify: "end" },
         ui.button({

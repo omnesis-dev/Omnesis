@@ -122,12 +122,11 @@ export class PrivacyPanel extends Panel {
       }),
       allowed &&
         receivers(services).map((tasks) => {
-          const { role, brand, provider, available, confidential } = tasks[0]!;
+          const { role, provider, available, confidential } = tasks[0]!;
           return ui.row({
             name: `privacy-service-${role}`,
             title: available ? `May send information to ${provider}` : `${provider} · Unavailable`,
             subtitle: tasks.map(({ task }) => task).join(" · "),
-            icon: this.#ai.icon(brand, "cloud"),
             trailing: confidential && privateMark(),
           });
         }),

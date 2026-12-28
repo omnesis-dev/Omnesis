@@ -80,16 +80,16 @@ internal sealed class TextRowView : WinView<TextRowProps>
     {
         bool several = shown?.Input == TextInput.Multiline;
         bool dialog = Ancestor<DialogView>() is not null;
-        writing = dialog ? null : Ancestor<CardView>();
+        writing = shown?.Bare == true ? Ancestor<CardView>() : null;
         if (several && writing is not null && field is ParagraphField paragraph)
         {
             paragraph.TakeSurfaceOf(writing);
-            label.Show(string.IsNullOrEmpty(shown?.Placeholder));
+            label.Show(false);
         }
 
         if (several) trailing.Panel.VerticalAlignment = VerticalAlignment.Top;
         // A whole text has a frame of its own, which a card would only repeat.
-        if (Parent is not GroupView || dialog || writing is not null || shown?.Document == true) return;
+        if (Parent is not GroupView || dialog || Ancestor<CardView>() is not null || shown?.Document == true) return;
         surface = new Border { CornerRadius = Corners.Of(), BorderThickness = new Thickness(1), Padding = new Thickness(16, 12, 16, 16) };
         surface.Wear(null, ("Background", "OmnesisRowBrush"), ("BorderBrush", "CardStrokeColorDefaultBrush"));
         holder.Content = null;

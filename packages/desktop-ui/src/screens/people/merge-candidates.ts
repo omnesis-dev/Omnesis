@@ -7,6 +7,7 @@ import { plainFailure } from "../../app/plain-failure.js";
 import { isAbort, pathPart } from "../../library/api.js";
 import { sourceIdentity } from "../../library/catalog.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
+import { failureLine } from "../library/failure-line.js";
 import { avatar } from "./avatar.js";
 import {
   judgement,
@@ -209,36 +210,41 @@ export class MergeCandidates extends Screen {
           ? `${number(counts.pending)} to review · ${number(counts.denied)} marked not the same`
           : "Omnesis thinks these may be the same person. Your answer teaches it.",
         onReachEnd: () => void list.more(),
-        actions: ui.button({
+      },
+      ui.stack(
+        { key: "find", direction: "horizontal", justify: "fill", align: "center" },
+        ui.searchField({
+          name: "merge-candidates-search",
+          value: list.query,
+          placeholder: "Search names or addresses",
+          compact: true,
+          onChange: (value) => list.type(value),
+        }),
+        ui.tabs({
+          name: "merge-candidates-status",
+          style: "segments",
+          selected: list.filter,
+          items: [
+            { id: "pending", title: "To Review" },
+            { id: "denied", title: "Not the Same" },
+          ],
+          onSelect: (status) => {
+            this.#notice = undefined;
+            list.choose(status);
+          },
+        }),
+        ui.button({
           name: "merge-candidates-rules",
           title: "Merge Decisions…",
           onActivate: () => app.nav.push(new MergeRules(app)),
         }),
-      },
+      ),
       list.filter === "pending" &&
         ui.text({
           key: "hint",
+          tone: "secondary",
           text: "Tick the people who are the same person and untick anyone who isn’t, then merge them.",
         }),
-      ui.searchField({
-        name: "merge-candidates-search",
-        value: list.query,
-        placeholder: "Search names or addresses",
-        onChange: (value) => list.type(value),
-      }),
-      ui.tabs({
-        name: "merge-candidates-status",
-        style: "segments",
-        selected: list.filter,
-        items: [
-          { id: "pending", title: "To Review" },
-          { id: "denied", title: "Not the Same" },
-        ],
-        onSelect: (status) => {
-          this.#notice = undefined;
-          list.choose(status);
-        },
-      }),
       this.#notice &&
         ui.statusCard({
           key: "notice",
@@ -298,16 +304,27 @@ export class MergeCandidates extends Screen {
     const all = included.length === people.length;
     const deciding = this.#deciding.get(id);
     const failure = this.#failures.get(id);
-    return ui.group(
-      {
-        name: `merge-candidate-${id}`,
-        title: clusterTitle(cluster),
-        description: pending
-          ? `${formats.number(included.length)} of ${formats.number(people.length)} ticked`
-          : `${formats.number(people.length)} people`,
-        busy: deciding !== undefined,
-        actions:
-          pending &&
+    return ui.card(
+      { key: id, name: `merge-candidate-${id}`, padded: true },
+      ui.stack(
+        { key: "head", direction: "horizontal", justify: "fill", align: "center" },
+        ui.stack(
+          { gap: "none" },
+          ui.text({
+            name: `merge-candidate-title-${id}`,
+            style: "heading",
+            text: clusterTitle(cluster),
+          }),
+          ui.text({
+            name: `merge-candidate-count-${id}`,
+            style: "caption",
+            tone: "secondary",
+            text: pending
+              ? `${formats.number(included.length)} of ${formats.number(people.length)} ticked`
+              : `${formats.number(people.length)} people`,
+          }),
+        ),
+        pending &&
           ui.button({
             name: `merge-candidate-all-${id}`,
             title: all ? "Untick All" : "Tick All",
@@ -320,16 +337,13 @@ export class MergeCandidates extends Screen {
                 !all,
               ),
           }),
-      },
-      people.map((person) => this.#member(cluster, person, included.includes(person.id))),
+      ),
+      ui.group(
+        { key: "people" },
+        people.map((person) => this.#member(cluster, person, included.includes(person.id))),
+      ),
       cluster.suggestions.map((item) => this.#opinion(cluster, item)),
-      failure &&
-        ui.statusCard({
-          key: "failed",
-          name: `merge-candidate-failed-${id}`,
-          kind: "failed",
-          title: failure,
-        }),
+      failure && failureLine(`merge-candidate-failed-${id}`, failure),
       pending &&
         ui.stack(
           { key: "answers", direction: "horizontal", gap: "normal", justify: "end" },
@@ -374,6 +388,7 @@ export class MergeCandidates extends Screen {
     const sources = oneOfEachType(person.sourceIds ?? []).map((id) => sourceIdentity(app, id).name);
     return ui.checkRow({
       name: `merge-candidate-include-${cluster.id}-${person.id}`,
+      plain: true,
       title,
       subtitle: [aliases, sources.join(", ")].filter(Boolean).join(" · "),
       icon,
@@ -390,26 +405,37 @@ export class MergeCandidates extends Screen {
     const names = [item.resolvedSideA?.[0], item.resolvedSideB?.[0]].map(
       (person) => person?.canonicalName || "Unnamed person",
     );
-    return [
-      ui.row({
-        name: `merge-candidate-opinion-${id}`,
-        title: STANCE_SENTENCES[stance],
-        subtitle:
-          [pairs.length > 1 && names.join(" and "), assistantReason(item)]
-            .filter(Boolean)
-            .join(" · ") || undefined,
-        icon: { symbol: "sparkle" },
-      }),
+    const reason = [pairs.length > 1 && names.join(" and "), assistantReason(item)]
+      .filter(Boolean)
+      .join(" · ");
+    return ui.stack(
+      { key: `opinion-${id}`, gap: "tight" },
+      ui.stack(
+        { direction: "horizontal", gap: "tight", align: "start" },
+        ui.icon({ icon: { symbol: "sparkle", tint: "accent" }, size: 18 }),
+        ui.stack(
+          { gap: "none" },
+          ui.text({
+            name: `merge-candidate-opinion-${id}`,
+            spans: [{ text: STANCE_SENTENCES[stance], bold: true }],
+          }),
+          reason !== "" &&
+            ui.text({ name: `merge-candidate-reason-${id}`, tone: "secondary", text: reason }),
+        ),
+      ),
       check &&
-        technicalDetails(this.#app.formats, check, {
-          name: `merge-candidate-technical-${id}`,
-          expanded: this.#technical.has(id),
-          onToggle: (open) => {
-            if (open) this.#technical.add(id);
-            else this.#technical.delete(id);
-            this.changed();
-          },
-        }),
-    ];
+        ui.group(
+          { key: "technical" },
+          technicalDetails(this.#app.formats, check, {
+            name: `merge-candidate-technical-${id}`,
+            expanded: this.#technical.has(id),
+            onToggle: (open) => {
+              if (open) this.#technical.add(id);
+              else this.#technical.delete(id);
+              this.changed();
+            },
+          }),
+        ),
+    );
   }
 }

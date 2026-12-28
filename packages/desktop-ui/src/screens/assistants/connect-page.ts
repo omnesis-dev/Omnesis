@@ -7,7 +7,8 @@ import { isAbort, LibraryRefusal } from "../../library/api.js";
 import { withPasskey } from "../../library/step-up.js";
 import { ui, type Children, type UiNode } from "../../runtime/element.js";
 import { showSettings } from "../links.js";
-import { numberedCard } from "../numbered.js";
+import { copyText } from "../copyable.js";
+import { numbered } from "../numbered.js";
 import { passkeyPrompt } from "../passkey.js";
 import { kindIcon, type AgentKind } from "./agents.js";
 import { openRequest, waitingGroup } from "./approvals-page.js";
@@ -45,6 +46,7 @@ export class AssistantPickerScreen extends Screen {
         name: "connect-assistant",
         title: "Connect an assistant",
         subtitle: "It can use nothing from your library until you allow it.",
+        width: "wide",
       },
       ui.group(
         { title: "Chat apps" },
@@ -182,11 +184,6 @@ export class ConnectScreen extends Screen {
     }
   }
 
-  #copy(text: string): void {
-    const { app } = this;
-    app.run(app.call("copyText", { text }).then(() => app.call("toast", { text: "Copied" })));
-  }
-
   render(): UiNode {
     const { app, kind } = this;
     const title = kindTitle[kind];
@@ -216,9 +213,11 @@ export class ConnectScreen extends Screen {
         {
           name: "connect-confirm",
           title: "Confirm it’s you",
-          description:
-            "When the sign-in shows a short code, enter it here. Only enter a code for a connection you started.",
         },
+        ui.text({
+          text: "When the sign-in shows a short code, enter it here. Only enter a code for a connection you started.",
+          tone: "secondary",
+        }),
         ui.textRow({
           name: "assistant-comparison-code",
           label: "Code",
@@ -265,14 +264,26 @@ export class ConnectScreen extends Screen {
     });
   }
 
-  #guide({ steps, help }: Guide, mcp: string): Children {
-    return [
-      numberedCard(
+  #guide({ steps, help }: Guide, mcp: string, note?: string): UiNode {
+    return ui.card(
+      { padded: true },
+      numbered(
         steps.map(({ text, commands = [], needsAddress, link }) => {
           const toCopy = [
-            ...commands.map((command) => ({ ...command, name: `assistant-copy-${command.id}` })),
+            ...commands.map((command) => ({
+              ...command,
+              name: `assistant-copy-${command.id}`,
+              copyTitle: command.id === "message" ? "Copy Message" : "Copy Command",
+            })),
             ...(needsAddress
-              ? [{ name: "copy-mcp-address", label: "Your library’s address", text: mcp }]
+              ? [
+                  {
+                    name: "copy-mcp-address",
+                    label: "Your library’s address",
+                    text: mcp,
+                    copyTitle: "Copy Address",
+                  },
+                ]
               : []),
           ];
           return {
@@ -285,8 +296,9 @@ export class ConnectScreen extends Screen {
                   label: item.label,
                   text: item.text,
                   copyable: true,
+                  copyTitle: item.copyTitle,
                   wrap: true,
-                  onCopy: () => this.#copy(item.text),
+                  onCopy: () => copyText(this.app, item.text),
                 }),
               ),
               link && this.#link(link),
@@ -294,8 +306,9 @@ export class ConnectScreen extends Screen {
           };
         }),
       ),
+      note && ui.text({ text: note, tone: "secondary" }),
       help && this.#link(help),
-    ];
+    );
   }
 
   #link({ name, title, url }: GuideLink): UiNode {
@@ -334,10 +347,13 @@ export class ConnectScreen extends Screen {
       return ui.group(
         {
           title: `Add Omnesis to ${title}`,
-          description: current
+        },
+        ui.text({
+          text: current
             ? "The code in the last command has expired."
             : `Omnesis makes a command with a code that lets ${title} join your library once.`,
-        },
+          tone: "secondary",
+        }),
         ui.button({
           name: "connect-make-command",
           title: current ? "Make a New Command" : "Make the Command",
@@ -352,9 +368,12 @@ export class ConnectScreen extends Screen {
         {
           name: "connect-add",
           title: `Add Omnesis to ${title}`,
-          description: `The code works until ${this.app.formats.time(current.expiresAt)}.`,
         },
-        this.#guide(guideFor(this.kind, { mcp, library, code: current.pairingCode }), mcp),
+        this.#guide(
+          guideFor(this.kind, { mcp, library, code: current.pairingCode }),
+          mcp,
+          `The code works until ${this.app.formats.time(current.expiresAt)}.`,
+        ),
       ),
     ];
   }

@@ -214,7 +214,7 @@ internal sealed class PageView : WinView<PageProps>
         footerPlace = new Border { Child = new Border { Child = footer.Panel, MaxWidth = ReadingWidth, Padding = SideMargin } };
         footerPlace.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
         // Buttons close the page and stand apart from it; what is written below a page belongs to it.
-        footer.Changed += () => footerPlace.BorderThickness = new Thickness(0, footer.Children.Any(child => child is StackView or ButtonView) ? 1 : 0, 0, 0);
+        footer.Changed += () => footerPlace.BorderThickness = new Thickness(0, footer.Children.Any(child => child is StackView { HoldsButtons: true } or ButtonView) ? 1 : 0, 0, 0);
         lowerActions.Wear(null, ("BorderBrush", "DividerStrokeColorDefaultBrush"));
         FrameworkElement[] rows = [banner.Panel, headerPlace, body, footerPlace, lowerActions];
         for (int row = 0; row < rows.Length; row++)

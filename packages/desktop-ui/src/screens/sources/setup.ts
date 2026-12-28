@@ -71,7 +71,7 @@ export class SourceSetupScreen extends Screen {
       flow.notices.map((notice, index) =>
         ui.statusCard({
           key: `notice-${index}`,
-          kind: "info",
+          kind: "off",
           title: spokenError(notice.title),
           message: notice.detail ? spokenError(notice.detail) : undefined,
         }),
@@ -116,7 +116,10 @@ export class SourceSetupScreen extends Screen {
       case "form":
         return this.#form();
       case "working":
-        return ui.progress({ name: "source-setup-progress", label: stage.label });
+        return [
+          ui.skeleton({ shape: "rows", count: Math.max(1, this.#flow.params.length) }),
+          ui.progress({ name: "source-setup-progress", label: stage.label }),
+        ];
       case "access":
         return stage.step.render({ chooseFolder: () => this.#flow.startOver() });
       case "credentials":
@@ -140,7 +143,7 @@ export class SourceSetupScreen extends Screen {
     if (library.descriptors.items === undefined) return ui.skeleton({ shape: "rows", count: 3 });
     return ui.statusCard({
       name: "source-setup-unavailable",
-      kind: "info",
+      kind: "off",
       title: `No computer that is on can collect ${this.#name}`,
       message: "Turn on a computer that collects it, or connect one. This page moves on by itself.",
       actions: ui.button({
@@ -185,28 +188,24 @@ export class SourceSetupScreen extends Screen {
         title: `Couldn’t connect ${this.#name}`,
         message: flow.formFailure,
       });
-    const fields =
-      flow.params.length > 0 &&
-      ui.group(
-        {},
-        flow.params.map((param) =>
-          sourceField(app, {
-            name: `source-param-${param.name}`,
-            field: {
-              ...paramShape(param, listSetting(flow.descriptor, param)),
-              required: param.required === true,
-            },
-            value: flow.value(param.name),
-            error: flow.error(param.name),
-            disabled: flow.busy,
-            local,
-            onChange: (value) => flow.setValue(param.name, String(value)),
-            onSubmit: () => flow.connect(),
-          }),
-        ),
-      );
+    const fields = flow.params.map((param) =>
+      sourceField(app, {
+        name: `source-param-${param.name}`,
+        field: {
+          ...paramShape(param, listSetting(flow.descriptor, param)),
+          required: param.required === true,
+        },
+        value: flow.value(param.name),
+        error: flow.error(param.name),
+        disabled: flow.busy,
+        local,
+        onChange: (value) => flow.setValue(param.name, String(value)),
+        onSubmit: () => flow.connect(),
+      }),
+    );
     if (target?.purpose === "move") {
-      return [failure, this.#move(target.source, () => flow.connect(), fields)];
+      const asked = fields.length > 0 && ui.group({}, fields);
+      return [failure, this.#move(target.source, () => flow.connect(), asked)];
     }
     const provider = flow.descriptor?.provider?.name ?? this.#name;
     // A folder on the computer is all such a source asks for, whatever its declaration calls it.
@@ -214,14 +213,15 @@ export class SourceSetupScreen extends Screen {
       (param) => param.type === "path" || listSetting(flow.descriptor, param)?.of?.kind === "path",
     );
     const settings = this.#moreSettings(local);
-    // Alone on the page, the button belongs under the description, not in the far corner.
-    const alone = !fields && !settings && hosts.length <= 1;
+    const choosesHost = !target && hosts.length > 1;
+    const asks = fields.length > 0 || settings !== false || choosesHost;
     const signsIn = flow.descriptor?.hasAuthFlow === true && !target && !readsFolder;
     const connect = ui.stack(
-      { direction: "horizontal", justify: alone ? "start" : "end" },
+      { direction: "horizontal", justify: "start" },
       ui.button({
         name: "source-setup-continue",
         title: signsIn ? `Sign In with ${provider}` : "Connect",
+        ...(signsIn ? { symbol: "external" as const } : {}),
         style: "suggested",
         isDefault: true,
         busy: flow.busy,
@@ -231,19 +231,6 @@ export class SourceSetupScreen extends Screen {
     );
     return [
       failure,
-      !target &&
-        hosts.length > 1 &&
-        ui.group(
-          {},
-          ui.selectRow({
-            name: "source-setup-computer",
-            title: "Read from",
-            value: deviceId,
-            disabled: flow.busy,
-            options: hosts.map(({ id }) => ({ value: id, title: deviceName(app, id) })),
-            onChange: (id) => flow.chooseHost(id),
-          }),
-        ),
       elsewhere &&
         !hosts.some(({ id }) => id === thisCollector(app)) &&
         ui.text({
@@ -251,9 +238,22 @@ export class SourceSetupScreen extends Screen {
           tone: "secondary",
           text: `${app.words.ThisComputer} can’t collect ${this.#name}. ${deviceName(app, deviceId)} can, and what it collects is searchable here too.`,
         }),
-      fields,
-      settings,
-      signsIn && alone
+      asks &&
+        ui.group(
+          {},
+          choosesHost &&
+            ui.selectRow({
+              name: "source-setup-computer",
+              title: "Read from",
+              value: deviceId,
+              disabled: flow.busy,
+              options: hosts.map(({ id }) => ({ value: id, title: deviceName(app, id) })),
+              onChange: (id) => flow.chooseHost(id),
+            }),
+          fields,
+          settings,
+        ),
+      signsIn && !asks
         ? ui.card(
             { name: "source-setup-sign-in", padded: true },
             ui.text({ style: "heading", text: `Allow Omnesis to read ${this.#name}` }),
@@ -330,13 +330,7 @@ export class SourceSetupScreen extends Screen {
         ),
       ),
       ui.stack(
-        { direction: "horizontal", gap: "normal", justify: "end" },
-        flow.descriptor?.hasAuthFlow === true &&
-          ui.button({
-            name: "source-accounts-another",
-            title: "Use Another Account",
-            onActivate: () => flow.decide("another"),
-          }),
+        { direction: "horizontal", gap: "normal", justify: "start" },
         ui.button({
           name: "source-accounts-connect",
           title: "Connect",
@@ -345,6 +339,12 @@ export class SourceSetupScreen extends Screen {
           disabled: this.#chosen.size === 0,
           onActivate: () => flow.decide({ accounts: [...this.#chosen] }),
         }),
+        flow.descriptor?.hasAuthFlow === true &&
+          ui.button({
+            name: "source-accounts-another",
+            title: "Use Another Account",
+            onActivate: () => flow.decide("another"),
+          }),
       ),
     ];
   }
@@ -370,7 +370,7 @@ export class SourceSetupScreen extends Screen {
         }),
       fields,
       ui.stack(
-        { direction: "horizontal", gap: "normal", justify: "end" },
+        { direction: "horizontal", gap: "normal", justify: "fill" },
         ui.button({
           name: "source-move-keep",
           title: "Keep It Where It Is",
@@ -408,35 +408,34 @@ export class SourceSetupScreen extends Screen {
 
   #failed({ title, message, offers }: Extract<SetupStage, { kind: "failed" }>): Children {
     const flow = this.#flow;
+    const signsInAgain = this.#target?.purpose === "signIn";
     const entered = flow.params.length + flow.addTimeSettings.length > 0;
-    return [
-      ui.statusCard({
-        name: "source-auth-attention",
-        kind: "failed",
-        title,
-        message,
-        actions: offers.map((offer, index) =>
+    return ui.statusCard({
+      name: "source-auth-attention",
+      kind: "failed",
+      title,
+      message,
+      actions: [
+        offers.map((offer, index) =>
           ui.button({
             ...recoveries[offer],
             ...(index === 0 ? { style: "suggested" as const } : {}),
             onActivate: () => flow.recover(offer),
           }),
         ),
-      }),
-      ui.stack(
-        { direction: "horizontal", justify: "start", wrap: true },
-        ui.button({
-          name: "source-setup-cancel",
-          title: this.#target?.purpose === "signIn" ? "Cancel Sign-In" : "Cancel",
-          onActivate: () => this.#app.nav.leave(this),
-        }),
-        (this.#target ? this.#target.purpose !== "signIn" && entered : true) &&
+        entered &&
+          !signsInAgain &&
           ui.button({
             name: "source-setup-form",
-            title: entered ? "Change What You Entered" : "Start Over",
+            title: "Change What You Entered",
             onActivate: () => flow.startOver(),
           }),
-      ),
-    ];
+        ui.button({
+          name: "source-setup-cancel",
+          title: signsInAgain ? "Cancel Sign-In" : "Cancel",
+          onActivate: () => this.#app.nav.leave(this),
+        }),
+      ],
+    });
   }
 }

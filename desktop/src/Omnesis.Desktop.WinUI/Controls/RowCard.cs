@@ -127,10 +127,10 @@ internal sealed partial class RowCard : SettingsCard
     }
 
     /// <summary>Puts a control before the icon. Called before the row is first shown.</summary>
-    public void Lead(FrameworkElement control)
+    public void Lead(FrameworkElement? control)
     {
         lead = control;
-        control.VerticalAlignment = VerticalAlignment.Center;
+        if (control is not null) control.VerticalAlignment = VerticalAlignment.Center;
     }
 
     private void ShowPictures()
