@@ -35,7 +35,7 @@ async function fixture() {
     db.close();
     for (const suffix of ["", "-wal", "-shm", "-journal"]) rmSync(path + suffix, { force: true });
   });
-  const writeGate = directWriteGate(db);
+  const writeGate = { ...directWriteGate(db) };
   const log = createLogger("knowledge-test");
   const clock = () => 10;
   const taskMirror = createOpenLoopMirror({ db, writeGate, log });

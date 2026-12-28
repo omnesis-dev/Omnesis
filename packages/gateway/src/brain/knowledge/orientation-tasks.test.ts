@@ -39,14 +39,15 @@ function createTask(id: string, patch: Partial<CreateOpenLoopInput> = {}) {
     now,
   );
 }
-const window = orientationWindow({
+const request = {
   now,
   timeZone: "America/New_York",
   excludedSources: [],
   tasks: true,
   query: "",
   rootMaxChars: 0,
-});
+};
+const window = orientationWindow(request);
 function read(options: Partial<OrientationWindow> = {}) {
   return taskCandidates(db, { ...window, ...options }, () => {});
 }
@@ -152,7 +153,7 @@ it("seeks current work before filling the week even after a long closed or earli
 
 it("reserves today's instant even when the stored date is two labels behind across the date line", () => {
   const local = orientationWindow({
-    ...window,
+    ...request,
     timeZone: "Pacific/Kiritimati",
     now: Date.parse("2026-03-07T12:00:00Z"),
   });
@@ -168,7 +169,7 @@ it("reserves today's instant even when the stored date is two labels behind acro
 
 it("reserves each local day for deadlines and plans even if the padded weekend and Monday are full", () => {
   const local = orientationWindow({
-    ...window,
+    ...request,
     timeZone: "UTC",
     now: Date.parse("2026-03-02T08:00:00Z"),
   });
