@@ -392,8 +392,14 @@ describe.skipIf(!browserAvailable)("Browser-capture extension in headless Chromi
           "The second page of these invented notes describes a quiet harbour, its three lamps and the ferry timetable.";
         document.querySelector("main")!.append(paragraph);
       });
-      expect(await waitForPreview("Field notes shot, next page (fictional)")).not.toBe(id);
+      const nextId = await waitForPreview("Field notes shot, next page (fictional)");
+      expect(nextId).not.toBe(id);
       await article.close();
+      // A copy-only delete keeps the counts the later tests rely on.
+      for (const shot of [id, nextId]) {
+        await harness.gatewayJson(`/documents/${shot}?tombstone=0`, { method: "DELETE" });
+      }
+      expect(await webDocCount()).toBe(baselineDocs + 1);
 
       await harness.gatewayJson("/web-capture-policy/screenshots", {
         method: "PUT",
