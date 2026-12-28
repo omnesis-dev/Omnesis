@@ -234,7 +234,9 @@ xcodebuild build-for-testing "${SENDER[@]}"
 curl --fail --silent --show-error --max-time 60 --cacert "$OMNESIS_CONFIG_DIR/tls/cert.pem" \
   -H "Authorization: Bearer $TOKEN" "${URL}/notes/history" >/dev/null
 share_status=0
-xcodebuild test-without-building "${SENDER[@]}" \
+# The wrapper starts the run again once when the UI test runner never loaded.
+node "$ROOT/scripts/ci/xcodebuild-ui-tests.mjs" --log "$RESULT_DIR/xcodebuild-share.log" -- \
+  test-without-building "${SENDER[@]}" \
   -resultBundlePath "$RESULT_DIR/share.xcresult" \
   -only-testing:ShareJourneyTests/ShareJourneyTests || share_status=$?
 # The share extension logs each save step to the simulator's log, which
