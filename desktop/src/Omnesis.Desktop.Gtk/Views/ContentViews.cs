@@ -680,6 +680,9 @@ internal sealed class LandingView : GtkView<LandingProps>
         foreach (Gtk.Label label in new[] { title, message })
         {
             label.SetXalign(starts ? 0 : 0.5f);
+            // Centred words stay a short measure; words at the start take the width of what is below them.
+            label.SetMaxWidthChars(starts ? -1 : 52);
+            label.SetNaturalWrapMode(starts ? Gtk.NaturalWrapMode.None : Gtk.NaturalWrapMode.Inherit);
             label.SetJustify(starts ? Gtk.Justification.Left : Gtk.Justification.Center);
         }
 

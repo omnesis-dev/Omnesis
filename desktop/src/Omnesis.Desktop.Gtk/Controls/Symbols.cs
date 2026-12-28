@@ -46,7 +46,7 @@ internal static class Symbols
         SymbolName.Document => "x-office-document-symbolic",
         SymbolName.Download => "folder-download-symbolic",
         SymbolName.Edit => "document-edit-symbolic",
-        SymbolName.Error => "dialog-error-symbolic",
+        SymbolName.Error => "omnesis-failed-circle-symbolic",
         SymbolName.External => "omnesis-external-symbolic",
         SymbolName.Eye => "view-reveal-symbolic",
         SymbolName.EyeOff => "view-conceal-symbolic",

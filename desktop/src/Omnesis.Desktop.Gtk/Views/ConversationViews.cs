@@ -434,7 +434,7 @@ internal sealed class ToolActivityView : GtkView<ToolActivityProps>
     private readonly Gtk.Box current = Gtk.Box.New(Gtk.Orientation.Horizontal, 6);
     private readonly Gtk.Stack currentText = Gtk.Stack.New();
     private string? currentShown;
-    private readonly Gtk.Image failed = ThemeIcons.Image("dialog-error-symbolic");
+    private readonly Gtk.Image failed = ThemeIcons.Image("omnesis-failed-circle-symbolic");
     private readonly Gtk.Image arrow = Gtk.Image.New();
     private readonly Gtk.Revealer revealer = Gtk.Revealer.New();
     private readonly ListSlot children = new(6);

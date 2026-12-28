@@ -37,6 +37,8 @@ internal sealed partial class RowCard : SettingsCard
         words.Children.Add(subtitle);
         words.Children.Add(progress);
         Header = title;
+        // A row keeps its icon in the narrow cards beside a document too.
+        Resources["SettingsCardWrapNoIconThreshold"] = 0.0;
         ShowProgress(null);
         Stand(nested: false);
     }
@@ -45,7 +47,6 @@ internal sealed partial class RowCard : SettingsCard
     public void KeepEnd()
     {
         Resources["SettingsCardWrapThreshold"] = 0.0;
-        Resources["SettingsCardWrapNoIconThreshold"] = 0.0;
     }
 
     /// <summary>The row is the header of an expander, which gives it its room.</summary>

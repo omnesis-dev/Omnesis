@@ -49,7 +49,7 @@ internal static class Symbols
         SymbolName.Document => "\uE8A5",
         SymbolName.Download => "\uE896",
         SymbolName.Edit => "\uE70F",
-        SymbolName.Error => "\uE783",
+        SymbolName.Error => CircleError,
         SymbolName.External => "\uE8A7",
         SymbolName.Eye => "\uE890",
         SymbolName.EyeOff => "\uED1A",

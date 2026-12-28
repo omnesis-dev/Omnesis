@@ -163,7 +163,7 @@ internal sealed class ImageView : WinView<ImageProps>
 
 internal sealed class IconView(Kit kit) : WinView<IconProps>
 {
-    private readonly IconImage icon = new(kit.Assets, 32, 32);
+    private readonly IconImage icon = new(kit.Assets, 32, 32, bare: true);
 
     public override FrameworkElement Element => icon.Element;
 

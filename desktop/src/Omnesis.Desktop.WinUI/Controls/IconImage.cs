@@ -14,6 +14,7 @@ internal sealed class IconImage
     private readonly AssetStore assets;
     private readonly bool tile;
     private readonly bool accent;
+    private readonly bool bare;
     private readonly Border frame = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly FontIcon symbol = new();
     private readonly Image image = new() { Stretch = Stretch.Uniform };
@@ -27,8 +28,10 @@ internal sealed class IconImage
     /// <param name="imageSize">The side of a picture or logo, and of the rounded square behind either.</param>
     /// <param name="tile">Every icon takes the room of the rounded square, and a plain symbol stands on a tinted one.</param>
     /// <param name="accent">A plain symbol has the accent colour or its tint, and no square.</param>
-    public IconImage(AssetStore assets, int size, int imageSize, bool tile = false, bool accent = false)
+    /// <param name="bare">A symbol with a tint has no square, unless the icon asks for one.</param>
+    public IconImage(AssetStore assets, int size, int imageSize, bool tile = false, bool accent = false, bool bare = false)
     {
+        this.bare = bare;
         this.accent = accent;
         this.tile = tile;
         this.assets = assets;
@@ -89,7 +92,7 @@ internal sealed class IconImage
         bool filled = icon.Tile == true;
         bool tinted = icon.Tint is not null || (tile && icon.Asset is null && icon.Background is null);
         bool coloured = tinted || (accent && icon.Asset is null && icon.Background is null);
-        bool badge = filled || icon.Background is not null || (tinted && !accent) || (icon.Badge == true && !accent && imageSize >= SmallestBadge);
+        bool badge = filled || icon.Background is not null || (tinted && !accent && !(bare && icon.Monogram is null)) || (icon.Badge == true && !accent && imageSize >= SmallestBadge);
         frame.Width = badge || tile ? imageSize : double.NaN;
         frame.Height = badge || tile ? imageSize : double.NaN;
         frame.CornerRadius = new CornerRadius(icon.Monogram is not null ? imageSize / 2.0 : badge ? Math.Max(4, imageSize / 5.0) : 0);

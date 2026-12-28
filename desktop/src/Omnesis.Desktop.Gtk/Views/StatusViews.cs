@@ -331,7 +331,7 @@ internal sealed class StepsView : GtkView<StepsProps>
                 StepState.Pending => ("omnesis-circle-symbolic", "omn-tertiary", "Waiting"),
                 StepState.Active => ("omnesis-circle-symbolic", null, "Under way"),
                 StepState.Done => ("omnesis-check-circle-symbolic", "success", "Done"),
-                StepState.Failed => ("dialog-error-symbolic", "error", "Failed"),
+                StepState.Failed => ("omnesis-failed-circle-symbolic", "error", "Failed"),
                 StepState.Skipped => ("omnesis-off-symbolic", "omn-tertiary", "Skipped"),
             };
             bool active = step.State == StepState.Active;

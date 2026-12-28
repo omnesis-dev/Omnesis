@@ -146,6 +146,7 @@ class SetupScreen extends Screen {
       ui.icon({ icon: { symbol: "clock" }, size: 16 }),
       ui.text({
         name: "held-question-notice",
+        style: "caption",
         tone: "secondary",
         text: "If setup finishes within two minutes, Omnesis will ask your question. After that, you choose when to send it.",
       }),

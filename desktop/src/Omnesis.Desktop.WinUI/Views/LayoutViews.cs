@@ -406,7 +406,7 @@ internal sealed class Surface
 
     /// <param name="selected">The one of its kind the owner came for.</param>
     public void Tone(TextTone? tone, bool selected = false) =>
-        plain.Wear(null, ("Background", flat ? "SubtleFillColorTransparentBrush" : tile ? "OmnesisChoiceBrush" : selected ? "SystemFillColorNeutralBackgroundBrush" : Look.SurfaceOf(tone)), ("BorderBrush", flat ? "SubtleFillColorTransparentBrush" : "CardStrokeColorDefaultBrush"));
+        plain.Wear(null, ("Background", flat ? "SubtleFillColorTransparentBrush" : tile ? "OmnesisChoiceBrush" : selected ? "SystemFillColorNeutralBackgroundBrush" : tone == TextTone.Accent ? "OmnesisTileBrush" : Look.SurfaceOf(tone)), ("BorderBrush", flat ? "SubtleFillColorTransparentBrush" : tone == TextTone.Accent && !tile ? "OmnesisAccentBorderBrush" : "CardStrokeColorDefaultBrush"));
 
     /// <summary>Draws the edge in the colour of what was done, or of the field that is being written in.</summary>
     public void Outline(string? brush)
