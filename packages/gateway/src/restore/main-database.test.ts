@@ -16,9 +16,12 @@ import { runSchemaSetup } from "../data/schema.js";
 import * as migrations from "../data/migrations.js";
 import { runPostMigrationSchemaSetup } from "../data/post-migration-schema.js";
 import { createDatabase, upsertDocuments } from "../db.js";
+import { CONTEXTUAL_VERIFIER } from "../brain/knowledge/claim-context.js";
 import { prepareKnowledgeCues, publishKnowledgeCues } from "../brain/knowledge/cue-index.js";
 import { buildKnowledgeDocumentInput } from "../brain/knowledge/mirror.js";
 import { suggestedPages } from "../brain/knowledge/page-directory.js";
+import { readQualifiedKnowledgeSupport } from "../brain/knowledge/qualified-support.js";
+import { listDueKnowledgeReviews } from "../brain/knowledge/review-selection.js";
 import { saveKnowledgeNode } from "../brain/knowledge/storage.js";
 import { readKnowledgeSourceRevision } from "../brain/knowledge/source-revision.js";
 import { registerKnowledgeEvidence } from "../brain/knowledge/storage-evidence.js";
@@ -499,6 +502,197 @@ const removeCueTables = `
   DROP TABLE knowledge_routing_hints;
 `;
 
+test.each(["current", "single-pair"])(
+  "losing %s routing hints cannot reauthorize a challenged claim or a dependent answer",
+  (schema) => {
+    const before = source as unknown as Db;
+    source.exec(`
+      INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,source_created_at,source_updated_at,ingested_at,updated_at)
+        VALUES('new-note','invented','source-invented','change','Correction','Schedule changed','fresh','2026-01-01','2026-01-01','2026-01-01','2026-01-01');
+    `);
+    const ids = ["plan", "deferred", "resolved", "advisory", "already", "superseded"];
+    saveKnowledgeNode(
+      before,
+      {
+        id: "archive",
+        kind: "wiki",
+        title: "Archive plans",
+        markdown: ids
+          .map(
+            (id) =>
+              `<claim id="${id}" refs="source:${id === "already" ? "new-note" : "doc-invented"}">${id}</claim>`,
+          )
+          .join("\n"),
+        expectedRevision: 0,
+        inputVersions: { "source:doc-invented": "fixture", "source:new-note": "fresh" },
+      },
+      100,
+    );
+    saveKnowledgeNode(
+      before,
+      {
+        id: "summary",
+        kind: "wiki",
+        title: "Opening",
+        markdown: '<claim id="when" refs="wiki:archive#claim:plan">This season</claim>',
+        expectedRevision: 0,
+        inputVersions: { "wiki:archive#claim:plan": 1 },
+      },
+      100,
+    );
+    source
+      .prepare("UPDATE knowledge_claims SET verification='verified',verifier=?")
+      .run(CONTEXTUAL_VERIFIER);
+    const refs = (db: Db, page = "archive") =>
+      readQualifiedKnowledgeSupport(db, page).verifiedSupport.map((row) => row.ref);
+    expect(refs(before)).toHaveLength(ids.length);
+    expect(refs(before, "summary")).toHaveLength(1);
+    source.exec(`
+      INSERT INTO knowledge_discovery_targets VALUES ('new-note','fresh','archive',50),('new-note','old','archive',50);
+      DELETE FROM knowledge_changes WHERE entity_id='new-note';
+      INSERT INTO knowledge_discovery_coverage(subject_id,input_revision,phase,policy_version,status,reviewed_at)
+        VALUES('new-note','fresh','interpretation','fixture','considered',50);
+      INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason,disposition,result_revision)
+        VALUES ('new-note','fresh','archive',1,'plan','linked_evidence',NULL,NULL),
+               ('new-note','fresh','archive',1,'deferred','subject_update','defer',1),
+               ('new-note','fresh','archive',1,'resolved','open_question','preserve',1),
+               ('new-note','fresh','archive',1,'advisory','possible_reply',NULL,NULL),
+               ('new-note','fresh','archive',1,'already','subject_update',NULL,NULL),
+               ('new-note','old','archive',1,'superseded','subject_update',NULL,NULL);
+      UPDATE knowledge_claims SET witness_refs_json='["source:doc-invented"]' WHERE id='plan';
+    `);
+    if (schema === "single-pair") {
+      source.exec(`
+        DELETE FROM knowledge_discovery_coverage WHERE subject_id='new-note';
+        DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses');
+        ALTER TABLE knowledge_routing_hints RENAME TO current_hints;
+        CREATE TABLE knowledge_routing_hints AS SELECT source_id,source_revision,node_id,node_revision,claim_id,reason FROM current_hints WHERE claim_id='plan';
+        DROP TABLE current_hints;
+      `);
+    } else {
+      expect(refs(before)).toEqual(ids.slice(2).map((id) => `wiki:archive#claim:${id}`));
+      expect(refs(before, "summary")).toEqual([]);
+    }
+    reconcileFixture(closeFixtureInputs());
+    const restored = result();
+    try {
+      const after = restored as unknown as Db;
+      expect(
+        restored
+          .prepare(
+            "SELECT source_id,source_revision,claim_id,reason,disposition FROM knowledge_routing_hints ORDER BY claim_id",
+          )
+          .all(),
+      ).toEqual(
+        (schema === "single-pair" ? ["plan"] : ["already", "deferred", "plan"]).map((claim_id) => ({
+          source_id: "new-note",
+          source_revision: "fresh",
+          claim_id,
+          reason: "subject_update",
+          disposition: null,
+        })),
+      );
+      expect(refs(after)).toEqual(
+        ids.slice(schema === "single-pair" ? 1 : 2).map((id) => `wiki:archive#claim:${id}`),
+      );
+      expect(refs(after, "summary")).toEqual([]);
+      expect(
+        restored
+          .prepare(
+            "SELECT verification,verifier,witness_refs_json FROM knowledge_claims WHERE id='plan'",
+          )
+          .get(),
+      ).toEqual({ verification: "stale", verifier: null, witness_refs_json: "[]" });
+      expect(
+        restored
+          .prepare(
+            "SELECT validity,json_extract(metadata_json,'$.nextReviewAt') due FROM knowledge_nodes WHERE id='archive'",
+          )
+          .get(),
+      ).toEqual({ validity: "stale", due: 0 });
+      expect(
+        restored
+          .prepare(
+            "SELECT source_revision FROM knowledge_discovery_targets t JOIN knowledge_nodes n ON n.id=t.node_id WHERE t.created_at>=n.updated_at",
+          )
+          .all(),
+      ).toEqual([{ source_revision: "fresh" }]);
+      expect(
+        restored
+          .prepare(
+            "SELECT revision FROM knowledge_changes WHERE kind='source_changed' AND entity_id='new-note'",
+          )
+          .all(),
+      ).toEqual(schema === "single-pair" ? [{ revision: "fresh" }] : []);
+      expect(
+        listDueKnowledgeReviews(after, {
+          now: 101,
+          limit: 8,
+          soonDelayMs: 1000,
+          routineDelayMs: 2000,
+          maxReviewIntervalMs: 5000,
+          checkpointLeadMs: 100,
+        }).map((r) => r.id),
+      ).toEqual(["archive"]);
+      // Editing a sibling can get a fresh positive verdict on the old
+      // evidence. The new source still has to be dealt with independently.
+      saveKnowledgeNode(
+        after,
+        {
+          id: "archive",
+          kind: "wiki",
+          title: "Archive plans",
+          expectedRevision: 1,
+          markdown: ids
+            .map(
+              (id) =>
+                `<claim id="${id}" refs="source:${id === "already" ? "new-note" : "doc-invented"}">${id === "advisory" ? "Annex" : id}</claim>`,
+            )
+            .join("\n"),
+          inputVersions: { "source:doc-invented": "fixture", "source:new-note": "fresh" },
+        },
+        200,
+      );
+      restored
+        .prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='archive'",
+        )
+        .run(CONTEXTUAL_VERIFIER);
+      expect(refs(after)).toEqual(
+        ids.slice(schema === "single-pair" ? 1 : 2).map((id) => `wiki:archive#claim:${id}`),
+      );
+      expect(refs(after, "summary")).toEqual([]);
+      // Replacing the cited source without changing the statement must
+      // not resolve a challenge that was previously covered by its witness.
+      saveKnowledgeNode(
+        after,
+        {
+          id: "archive",
+          kind: "wiki",
+          title: "Archive plans",
+          expectedRevision: 2,
+          markdown: ids
+            .map(
+              (id) =>
+                `<claim id="${id}" refs="source:doc-invented">${id === "advisory" ? "Annex" : id}</claim>`,
+            )
+            .join("\n"),
+          inputVersions: { "source:doc-invented": "fixture" },
+        },
+        300,
+      );
+      restored
+        .prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE node_id='archive'",
+        )
+        .run(CONTEXTUAL_VERIFIER);
+      expect(refs(after).includes("wiki:archive#claim:already")).toBe(schema === "single-pair");
+    } finally {
+      restored.close();
+    }
+  },
+);
+
 test.each(["current", "pre-cue"])(
   "rebuilds wiki lookup from %s restored claims without importing routing hints or pending tickets",
   (schema) => {
@@ -526,7 +720,7 @@ test.each(["current", "pre-cue"])(
     if (schema === "pre-cue") {
       source.exec(removeCueTables);
       source.exec(
-        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes')",
+        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses')",
       );
     }
     const options = closeFixtureInputs();
@@ -561,17 +755,17 @@ test.each(["partial", "marked complete", "pair upgrade only", "answer upgrade on
     if (condition === "partial") {
       source.exec("DROP TABLE knowledge_routing_hints");
       source.exec(
-        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes')",
+        "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses')",
       );
     } else {
       source.exec(removeCueTables);
       if (condition === "pair upgrade only")
         source.exec(
-          "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-answer-routes')",
+          "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses')",
         );
       if (condition === "answer upgrade only")
         source.exec(
-          "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes')",
+          "DELETE FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-28-knowledge-answer-witnesses')",
         );
     }
     const options = closeFixtureInputs();

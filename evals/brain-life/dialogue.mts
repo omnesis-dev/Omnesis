@@ -5,7 +5,7 @@
 import { withModel } from "./dialogue-bridge.mjs";
 import { runConversation } from "./dialogue-gateway.mjs";
 import { dialogue } from "./dialogue-protocol.mjs";
-import { journal, settings, snapshot, type Result } from "./dialogue-run.mjs";
+import { failureDetails, journal, settings, snapshot, type Result } from "./dialogue-run.mjs";
 import { score } from "./dialogue-trace.mjs";
 
 async function main() {
@@ -39,7 +39,7 @@ async function main() {
           record.chatMs = chatMs;
           record.score = score(trace, gold);
         } catch {
-          record.failure = session.failure ?? phase;
+          Object.assign(record, failureDetails(phase, session.failure));
           process.exitCode = 1;
         }
         record.elapsedMs = Math.round(performance.now() - start);
@@ -52,6 +52,8 @@ async function main() {
             elapsedMs: record.elapsedMs,
             chatMs: record.chatMs,
             failure: record.failure,
+            gatewayPhase: record.gatewayPhase,
+            bridgeFailure: record.bridgeFailure,
             guardExit: record.rounds.at(-1)?.guardExit,
             rounds: session.rounds.length,
           }) + "\n",

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { excludedDocumentIds } from "../source-exclusion.js";
+import { knowledgeCueTicket } from "./cue-index.js";
 import {
   getOrganizationCohortForBatch,
   isOrganizationCohortCurrent,
@@ -14,7 +15,11 @@ import {
   MaintenancePlanLimitError,
   type MaintenanceArc,
 } from "./planner.js";
-import { lowWorthOrganizationSources, type OrganizationWorthSource } from "./organization-worth.js";
+import {
+  captureDiscoveryScope,
+  lowWorthOrganizationSources,
+  type OrganizationWorthSource,
+} from "./organization-worth.js";
 import { knowledgeSelectionReads } from "./selection-reads.js";
 import { KnowledgeStorageError } from "./types.js";
 import type { KnowledgeFrontierInput } from "./work.js";
@@ -157,13 +162,20 @@ export class KnowledgeOrganization {
   ): Promise<OrganizationCohortSelection | null> {
     if (selection.publicationRetry) return selection;
     const { deps } = this.context;
+    // The whole screen uses one lookup boundary. A later page change
+    // keeps the original members available to the organization pass.
+    const cueTicket = knowledgeCueTicket(deps.db);
+    if (cueTicket === null) return selection;
+    const scope = captureDiscoveryScope(deps);
     const low = await lowWorthOrganizationSources(
       deps,
       selection.sourceVersions,
       this.context.source,
+      scope,
     );
     if (
-      (selection.subjectLoopId && !deps.service.tasksEnabled()) ||
+      !scope.current() ||
+      (selection.subjectLoopId && !scope.tasks) ||
       excludedDocumentIds(
         deps.db,
         deps.getSettings().excludedSources,
@@ -173,7 +185,11 @@ export class KnowledgeOrganization {
       return null;
     const withdrawn = Object.keys(low).length;
     if (!withdrawn) return selection;
-    await deps.writeGate["knowledge.gateOrganizationSources"]({ sourceVersions: low }, now);
+    const gated = await deps.writeGate["knowledge.gateOrganizationSources"](
+      { sourceVersions: low, cueTicket, tasksEnabled: scope.tasks },
+      now,
+    );
+    if (gated === null) return selection;
     const kept = Object.keys(selection.sourceVersions).filter((id) => !(id in low));
     deps.log.info(
       `Organization cohort screened: ${this.describe(selection)}, ${withdrawn} of ${withdrawn + kept.length} source(s) withdrawn as low worth`,

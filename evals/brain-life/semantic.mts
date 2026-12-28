@@ -16,7 +16,7 @@ import { z } from "zod";
 import { resolveEmbedderEncoding } from "../../packages/gateway/src/indexer/embedder-prefixes.js";
 import { MODEL } from "./gateway.mjs";
 import { inventory, type Entry } from "./history.js";
-import { lexical } from "./recall.mjs";
+import { lexical, originalRef, type OriginalHit } from "./recall.mjs";
 import { streamDocuments } from "./stream/index.js";
 import type { SearchPort, SearchPortResult } from "@omnesis/agent";
 
@@ -331,8 +331,8 @@ export function cachedSemanticPort(
   const live = db.prepare<[], { id: string; title: string; version: string }>(
     "SELECT id,title,content_hash AS version FROM documents",
   );
-  const excerpt = db.prepare<[string], { title: string; snippet: string }>(
-    "SELECT title,substr(content,1,384) AS snippet FROM documents WHERE id=?",
+  const excerpt = db.prepare<[string], OriginalHit>(
+    "SELECT id,title,substr(content,1,384) AS snippet,source_created_at created FROM documents WHERE id=?",
   );
   // This connection owns a private in-memory replay. Multiple searches at
   // one cutoff can share the live set, and every write changes total_changes().
@@ -447,7 +447,7 @@ export function cachedSemanticPort(
             const visible = excerpt.get(id);
             if (!visible) throw Error("Timeline changed during search");
             ranked.set(id, {
-              ref: { documentId: id, ...visible, sourceId: "synthetic", sourceType: "synthetic" },
+              ref: originalRef(visible),
               score: vote(i),
               keyword: Infinity,
             });

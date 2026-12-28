@@ -34,6 +34,8 @@ const correction = {
   ageDays: 1,
 };
 const first = "Where and when do I collect the Glazebridge stage?";
+const inspection = "Check both Glazebridge orders and open the change.";
+const searchOnly = "Find the Glazebridge lighting order by name.";
 const again = "Which original Glazebridge records remain?";
 const disabled = "Check the Glazebridge booking once more.";
 
@@ -51,6 +53,49 @@ const batch = z.object({
 // Read the actual model-visible results in whatever order the search engine
 // returned. Neither the initial lookup nor the puppet knows a gateway ID.
 function plan({ history, message }: ConversationContext) {
+  if (message.includes(inspection)) {
+    const calls = [call("knowledge_recall", { question: "Glazebridge", survey: true })];
+    const hits = z
+      .object({
+        results: z.array(z.object({ documentId: z.string(), title: z.string().optional() })),
+      })
+      .safeParse(collectToolSteps(history)[0]?.result);
+    const hit = hits.data?.results.find((r) => r.title === correction.title);
+    if (hit) calls.push(call("fetch_many", { documents: [{ documentId: hit.documentId }] }));
+    const opened = batch.safeParse(collectToolSteps(history)[1]?.result).data?.items[0];
+    if (opened)
+      calls.push(
+        call("annotate_many", {
+          annotations: [{ documentId: opened.ref.documentId, quote: opened.document.content }],
+        }),
+      );
+    return { calls, finalText: "The booking was changed." };
+  }
+  if (message.includes(searchOnly)) {
+    const calls = [call("search_many", { queries: [{ query: "Glazebridge RXT814" }] })];
+    const batch = z
+      .object({
+        items: z.array(
+          z.object({
+            results: z.array(z.object({ documentId: z.string(), title: z.string().optional() })),
+          }),
+        ),
+      })
+      .safeParse(collectToolSteps(history)[0]?.result);
+    const documentId = batch.data?.items[0]?.results.find(
+      (r) => r.title === other.title,
+    )?.documentId;
+    if (documentId)
+      calls.push(
+        call("annotate_many", {
+          annotations: [
+            { documentId, quote: "The desk will be available all night." },
+            { documentId, quote: "lighting desk ready for Friday" },
+          ],
+        }),
+      );
+    return { calls, finalText: "The lighting desk is due Friday." };
+  }
   const calls = [call("knowledge_recall", { question: "Glazebridge", limit: 4 })];
   const recalled = batch.safeParse(collectToolSteps(history)[0]?.result);
   if (message.includes(first) && recalled.success) {
@@ -171,6 +216,38 @@ test("a cold recall follows a ticket to its correction, cites only read original
       return edges.length >= 2 ? edges.map((r) => r.id).sort() : null;
     }),
   ).toEqual([originalId, changedId].sort());
+
+  const choice = await turn(inspection);
+  expect(choice.steps.map((s) => s.name)).toEqual([
+    "knowledge_recall",
+    "fetch_many",
+    "annotate_many",
+  ]);
+  expect(choice.steps[0]!.result).toMatchObject({
+    kind: "search.results",
+    results: expect.arrayContaining(
+      [originalId, otherId, changedId].map((documentId) => expect.objectContaining({ documentId })),
+    ),
+  });
+  expect(batch.parse(choice.steps[1]!.result).items.map((r) => r.ref.documentId)).toEqual([
+    changedId,
+  ]);
+  expect(choice.steps[2]!.result).toMatchObject({
+    kind: "annotate.batch",
+    items: [{ kind: "annotate.recorded", documentId: changedId, quote: correction.content }],
+  });
+
+  // A different conversation only sees a search result. Validate its
+  // quotation against the fetched current body before creating a citation.
+  const search = await turn(searchOnly);
+  expect(search.steps.map((s) => s.name)).toEqual(["search_many", "annotate_many"]);
+  expect(search.steps[1]!.result).toMatchObject({
+    kind: "annotate.batch",
+    items: [
+      { kind: "error", code: "citation_read_required" },
+      { kind: "annotate.recorded", documentId: otherId, quote: "lighting desk ready for Friday" },
+    ],
+  });
 
   // The answer is itself indexed. A fresh turn must never recycle that
   // echo, or an old index hit, as the deleted original.

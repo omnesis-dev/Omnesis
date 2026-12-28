@@ -16,6 +16,7 @@ import { readQualifiedKnowledgeSupport } from "./qualified-support.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
 import { recordKnowledgeDiscoveryTargets } from "./work-lifecycle.js";
 import { CONTEXTUAL_VERIFIER } from "./claim-context.js";
+import { recordRouteOutcomes } from "./route-outcomes.js";
 import { KnowledgeReferenceReader, selectedReferenceAuthority } from "./reference-reader.js";
 import {
   captureKnowledgeRootContext,
@@ -438,3 +439,54 @@ it("checks historical answers too and fails closed if the prior statement cannot
   );
   expect(historical()).toEqual([]);
 });
+
+it.each([
+  { selected: "record", version: "fresh", resolved: false },
+  { selected: "incoming", version: "fresh", resolved: true },
+  { selected: "incoming", version: "former", resolved: false },
+])(
+  "uses the routed revision only when it actually witnessed an alternative proof ($selected, $version)",
+  ({ selected, version, resolved }) => {
+    save(detail);
+    challenge();
+    const saved: SaveKnowledgeNodeInput = {
+      ...detail,
+      title: "Optics notes",
+      expectedRevision: 1,
+      markdown:
+        '<claim id="shape" refs="source:record source:incoming">The prism has six faces.</claim>',
+      claims: [{ id: "shape", supportLogic: "any" }],
+      inputVersions: { "source:record": "v1", "source:incoming": "fresh" },
+    };
+    save(saved);
+    db.prepare("UPDATE knowledge_claims SET witness_refs_json=? WHERE node_id='detail'").run(
+      JSON.stringify(["source:" + selected]),
+    );
+    db.prepare(
+      "UPDATE knowledge_dependencies SET input_version_json=? WHERE node_id='detail' AND target_id='incoming'",
+    ).run(JSON.stringify(version));
+    db.exec(`
+    INSERT INTO knowledge_batches (id,run_id,creation_fingerprint,tier,status,created_at,updated_at) VALUES ('job','run','a','soon','running',1,1);
+    INSERT INTO knowledge_frontier(batch_id,node_id,input_fingerprint,input_versions_json,depth,status)
+      VALUES ('job','detail','fp','{"source:incoming":"fresh"}',0,'changed');
+    INSERT INTO knowledge_claim_outcomes(batch_id,node_id,input_fingerprint,claim_id,input_claim_revision,status)
+      VALUES('job','detail','fp','shape',1,'changed');
+  `);
+    recordRouteOutcomes(
+      db,
+      { ...saved, maintenance: { batchId: "job", runId: "run", inputFingerprint: "fp" } },
+      2,
+    );
+    expect(db.prepare("SELECT disposition FROM knowledge_routing_hints").pluck().get()).toBe(
+      resolved ? "revise" : "defer",
+    );
+    if (selected === "record") expect(fast()).toEqual([]);
+    if (resolved) {
+      expect(fast()).toEqual(["wiki:detail#claim:shape"]);
+      db.exec(
+        `UPDATE knowledge_claims SET witness_refs_json='["source:record"]' WHERE node_id='detail'`,
+      );
+      expect(fast()).toEqual([]);
+    }
+  },
+);

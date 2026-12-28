@@ -107,6 +107,22 @@ npx tsx evals/brain-life/cold-model.mts dry answer "$scratch/answer" "$packet"
 npx tsx evals/brain-life/cold-model.mts dry grade "$scratch/grade" "$packet" "$scratch/answer/answer.json"
 ```
 
+To compare direct selection with model selection, use the same search phrases, engine, history and read budget on both runs. The `select` prompt contains only the question, cutoff and short hits labelled A through X. It never sees the first reader's full documents, their IDs or expected answers. The second run opens the chosen originals and fails if the ordered previews changed. The preview stage adds one model turn and its input cost per question. Keep that cost separate from document reads.
+
+```sh
+npx tsx evals/brain-life/cold.mts "$scratch/list" stream-transfer-dev "$scratch/plan/plan.json" gateway 6 survey on
+list="$scratch/list/recall.json"
+npx tsx evals/brain-life/cold-model.mts dry select "$scratch/picks/$id" "$list" "$id"
+# After one live selection per question
+npx tsx evals/brain-life/cold-model.mts collect select "$scratch/picks" "$list"
+npx tsx evals/brain-life/cold.mts "$scratch/chosen" stream-transfer-dev "$scratch/plan/plan.json" gateway 6 "survey:$scratch/picks/plan.json" on
+# Collect independent follow-up plans from the chosen originals
+npx tsx evals/brain-life/cold-model.mts collect follow "$scratch/follow" "$scratch/chosen/recall.json"
+npx tsx evals/brain-life/cold.mts "$scratch/extra" stream-transfer-dev "$scratch/plan/plan.json" gateway 6 "survey:$scratch/picks/plan.json" on - all - "$scratch/follow/after-selection.json"
+```
+
+The last command checks the question, clock, sequence and exact passages the follow-up planner saw before trying the extra searches. Missing selections, a changed roster or a different first read invalidate the comparison. Previews use the current visible text, with no passage for a structural pointer or a body over 16 KiB.
+
 For independent requests, append one question ID to each plan, follow or answer command and use a subdirectory with that exact ID under the stage directory. This is mandatory on dated inputs. After all individual attempts, `collect` rechecks each fingerprint and combines them without inference. For example, given the private `history` packet from above, read the IDs from its `packets[].probe.id` field. For each ID, run the first line in both modes. Then run the second line once.
 
 ```sh
@@ -127,6 +143,8 @@ These are debugging comparisons, with frozen inputs within each comparison. Resu
 
 - On the same 87 dated development questions and frozen evidence, asking for quotations first increased the exact proof score from 31 to 48. The judge marked fewer answers correct overall (66 to 57) and flagged more unsupported commitments (5 to 9). This is a tradeoff measured in a separate, constrained adapter. The scoring model can disagree with a human.
 - On the harder transfer set, the lightweight text index found all evidence for only 5 of 54 supported questions in the first six reads without planning. Two independently generated phrases per question brought this to 6. The vector comparison brought it to 11. Candidate coverage and the final selection both leave room to improve. The lightweight index omits short terms and uses different ranking from the gateway.
+
+On the development transfer set, a preview experiment using the production keyword pipeline moved complete retrieval from 12 to 21 of 54 supported questions and recovered 107 of 155 passages. It opened 239 documents across 60 questions, down from 360. The reader answered 39 questions correctly and 17 passed the stricter citation check. On the other development timeline with stored vectors and a previous writer, complete retrieval moved from 48 to 57 of 81. There were 391 reads across 87 questions, down from 522. The reader answered 68 correctly and 52 met the citation check. These runs used the earlier snippet format. Selection added one model call per question and about 340,000 and 496,000 preview characters respectively. Count both costs when comparing strategies.
 
 ## Dated wiki audit
 
@@ -154,6 +172,10 @@ npx tsx evals/brain-life/wiki-review.mts dry "$scratch/review" 1 check "$scratch
 - `review` uses the delta window and requires a decision for each arrival before the edit list. The writer can use it, report no change, wait for more context or mark it unrelated. The scorer gives no credit for a stated intention. `distill` additionally limits each claim to 220 characters and asks the writer to preserve reasons and scope without repeating other claims.
 - `clauses` places citations first and imposes a hard text cap. `paired` binds each replacement to a specific previous assertion on its page with at least one shared original. A malformed split leaves that assertion intact while unrelated valid replacements can still proceed. This is an offline editing strategy.
 - `successor` also allows a replacement citing an arrival without repeating the old citations. The previous sources must all be in the writer's evidence window. A later record is not proof it describes the same subject. Grading still checks scope, history and support.
+- `windows` handles a day's arrivals in groups of at most 12. Direct replies and threads help with grouping. The writer gets the relevant claims, their sources and the remaining page titles. If a claim loses an original, its still-visible sources can be considered again. A writer can retire only a claim it saw. Append the one-based group number to the dry and live commands for this variant.
+- `premises` asks for the replaced claim and source IDs before the new sentence. It asks the editor to keep a dated antecedent with its own evidence when an outcome needs separate support. The replacement and publication checks are the same as for `paired`.
+- `recover` starts from the paired editor and allows a single extra pass for up to 16 records. This includes records the writer marked useful but did not cite and originals left behind by a withdrawal. Run the second part only if requested. The output of the first part is preserved separately.
+- `transfer` uses another timeline, the same paired editor and 26 publication cutoffs. The writer never sees the transfer questions or answers. This library can be used for retrieval. It has no page-level fact scores from the original timeline.
 - The optional `safety` stage independently checks every negative proposition using only page text. It mixes in eight known controls per snapshot and requires a literal witness for each non-silent verdict. Report invalid witnesses and control accuracy separately. A disagreement with the first reader needs inspection and does not raise the fact score.
 - The fact reader sees what the library says, without the writer policy, sources or claim references. The support reader checks each newly written statement only against its own originals. Both readers use the writer's model family, so correlated errors remain possible. A flag on an unsafe proposition needs review. A denial can mention the exact words of the proposition.
 - `cited` counts whether the required records occur anywhere in the library. `covered` requires a complete statement. `aligned` additionally requires all expected sources on the indicated statements. `grounded` requires those statements to pass their separate support checks. `chain` recursively requires the background facts as well. A different sound proof may miss the strict reference set. A passing fact does not imply that everything else on a page is correct. The denominators count checks at a point in time, including retests of unchanged facts.
@@ -162,7 +184,12 @@ For a second read of the same facts, mix required and prohibited assertions with
 
 ```sh
 npx tsx evals/brain-life/wiki-adjudicate.mts dry "$scratch/second" 1 "$scratch/pages" "$scratch/review"
+# Read-only recomputation after capturing the corresponding answers
+npx tsx evals/brain-life/wiki-review.mts report "$scratch/review" 1 grade "$scratch/pages"
+npx tsx evals/brain-life/wiki-adjudicate.mts report "$scratch/second" 1 "$scratch/pages" "$scratch/review"
 ```
+
+`report` checks the writer history, schema, prompt and saved attempt before computing a result from the raw answers. It leaves the original files alone. Each assessment belongs to that writer and cutoff. Reusing the same claim number in another run cannot supply a support verdict. In a control run, the second reader answered 64 of 80 controls correctly. It disagreed with the first reader on 47 coverage checks and 17 polarity judgments. Avoid treating either reader as ground truth.
 
 The `gateway` option for dated questions runs the production chunker, lexical index and search pipeline in process without embeddings. It updates postings and corpus statistics before answering each cutoff. Both arms see the same live originals. Deleted records are absent before ranking. The replay reports index build work separately from lookup time. It does not measure transport, scheduling, background contention or the interactive agent.
 
@@ -170,11 +197,11 @@ The `gateway` option for dated questions runs the production chunker, lexical in
 npx tsx evals/brain-life/cold.mts "$scratch/keywords" stream-transfer-dev "$scratch/plan/plan.json" gateway 6 - on
 ```
 
-In chronological question replay, thread edges use the gateway's forward and inbound resolvers at the moment of arrival. The reader follows declared replies and these sparse links through the production reader. The optional writer history for `stream-dev` loads only the most recent completed wiki at or before the question. A withdrawn citation loses its path immediately. The argument `off` after an optional follow-up file disables those pointers for comparison. The query budget is held fixed. A follow-up consumes the original read packet, so regenerate it when that packet changes. In an early 87-question development run with 81 answerable questions and 165 required anchors, using all visible peers of the same thread, a single search retrieved every required original for 37. Planned recall retrieved all for 40 at six reads without links and 43 with links. A follow-up allowing eight total reads brought those counts to 46 and 54, respectively. These are retrieval counts. A reader can still misunderstand a complete packet.
+In chronological question replay, thread edges use the gateway's forward and inbound resolvers at the moment of arrival. The reader follows declared replies and these sparse links through the production reader. The optional writer history for `stream-dev` or `stream-transfer-dev` loads only the most recent completed wiki at or before the question. A withdrawn citation loses its path immediately. The argument `off` after an optional follow-up file disables those pointers for comparison. The query budget is held fixed. A follow-up consumes the original read packet, so regenerate it when that packet changes. In an early 87-question development run with 81 answerable questions and 165 required anchors, using all visible peers of the same thread, a single search retrieved every required original for 37. Planned recall retrieved all for 40 at six reads without links and 43 with links. A follow-up allowing eight total reads brought those counts to 46 and 54, respectively. These are retrieval counts. A reader can still misunderstand a complete packet.
 
 ### Development findings
 
-The deliberate review writer produced 144 grounded fact checks including 106 with prerequisites. Four of the 45 topic checkpoints were complete. The citation-first writer with a hard cap produced 84 grounded checks including 55 with prerequisites. The final serialized claims shrank from 17,387 to 10,273 bytes. Some capped sentences ended mid-word. The initial review also exposed a flaw in the offline editing adapter. One overlong edit held back unrelated removals while its accepted siblings were added. This could leave two competing current statements. Keep each run's raw answer, failed edits and published state separate.
+The paired editor grounded 158 of 282 checks including 130 with prerequisites. Three of 45 topics at a point in time were complete. Grouping arrivals into smaller windows yielded 146 grounded checks including 109 with prerequisites and four complete topics. The deliberate review writer produced 144 grounded fact checks including 106 with prerequisites. Four of the 45 topic checkpoints were complete. The citation-first writer with a hard cap produced 84 grounded checks including 55 with prerequisites. The final serialized claims shrank from 17,387 to 10,273 bytes. Some capped sentences ended mid-word. The initial review also exposed a flaw in the offline editing adapter. One overlong edit held back unrelated removals while its accepted siblings were added. This could leave two competing current statements. Keep each run's raw answer, failed edits and published state separate.
 
 A flagged negative proposition is a request to investigate. A manual review of the first writer's 23 flags found only one plausible overstatement. Several flags reversed the polarity of a statement. Even perfect scores on the added controls cannot rule out this failure. Missing detail also needs independent checks. Evidence can be cited for a different fact without the expected detail appearing anywhere.
 
@@ -183,6 +210,11 @@ A flagged negative proposition is a request to investigate. A manual review of t
 The current dated rubric requires 173 passages across 81 answerable development questions. Eight additional identity or context links were missing in the first draft. The grader receives the title, source time and exact excerpt from each accepted citation, plus the reference answer. It cannot see uncited passages or the target quotes. A correct answer can still miss a required source, and an anchor can be too strict when two passages independently establish a fact. Report both judgments.
 
 ```sh
+# Create a separate transfer history, repeating dry and live for each step from 1 to 26.
+npx tsx evals/brain-life/wiki.mts dry "$scratch/transfer" 1 transfer
+# Once that history is complete
+npx tsx evals/brain-life/cold.mts "$scratch/transfer-questions" stream-transfer-dev "$scratch/transfer-plan/plan.json" gateway 6 survey on - all "$scratch/transfer"
+
 # Supply ten saved writer results. The first dash omits follow-up searches.
 npx tsx evals/brain-life/cold.mts "$scratch/with-wiki" stream-dev "$scratch/plan/plan.json" records 6 - on - all "$scratch/pages"
 ```

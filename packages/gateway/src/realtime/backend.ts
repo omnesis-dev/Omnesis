@@ -34,6 +34,7 @@ import { RealtimeRateLimit } from "./rate-limit.js";
 import {
   realtimeConfiguration,
   realtimeHistoryItems,
+  realtimeInstructions,
   type RealtimeModelContext,
 } from "./model-context.js";
 export { realtimeHistoryItems, type RealtimeModelContext } from "./model-context.js";
@@ -70,6 +71,7 @@ export class RealtimeBackend implements ChatBackend {
   private cancelDeadline: ReturnType<typeof setTimeout> | undefined;
   private readonly rateLimit = new RealtimeRateLimit();
   private activeToolsAbort: AbortController | undefined;
+  private openingPrompt?: string;
   constructor(
     private readonly send: (event: unknown) => void,
     private readonly authorized: () => boolean = () => true,
@@ -77,6 +79,7 @@ export class RealtimeBackend implements ChatBackend {
   ) {}
 
   configuration(context: RealtimeModelContext): { instructions: string; tools: unknown[] } {
+    this.openingPrompt = context.systemPrompt;
     return realtimeConfiguration(context);
   }
 
@@ -315,12 +318,22 @@ export class RealtimeBackend implements ChatBackend {
         role: "user",
         content: [{ type: "input_text", text: input.modelNote }],
       });
+    // The session opens before a transcript exists. A turn's bounded owner
+    // context can change or disappear. Replace the opening instructions only
+    // for this response and its follow-ups, never in conversation history.
+    const instructions =
+      input.caller?.kind === "operator" && input.systemPrompt !== this.openingPrompt
+        ? realtimeInstructions(input.systemPrompt)
+        : undefined;
     const sendResponse = (response: typeof currentRequest) => {
       this.responsePending = true;
       this.responseOwner = queue;
       this.responseId = undefined;
       this.rateLimit.request(response.input);
-      this.send({ type: "response.create", response });
+      this.send({
+        type: "response.create",
+        response: instructions ? { ...response, instructions } : response,
+      });
     };
     const requestResponse = async (recoverSilence = false) => {
       roundStart = turnItems.length;

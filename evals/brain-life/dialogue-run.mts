@@ -73,9 +73,18 @@ export interface Result {
   rounds: Round[];
   elapsedMs: number;
   failure?: string;
+  gatewayPhase?: string;
+  bridgeFailure?: string;
   chatMs?: number;
   trace?: Trace;
   score?: ReturnType<typeof score>;
+}
+// The bridge can observe cancellation as the SSE reader is being cleaned up.
+// Keep the original phase alongside an independently diagnosed bridge error.
+export function failureDetails(gatewayPhase: string, bridgeFailure?: string) {
+  const failure =
+    bridgeFailure && !bridgeFailure.startsWith("aborted") ? bridgeFailure : gatewayPhase;
+  return { failure, gatewayPhase, bridgeFailure };
 }
 export const digest = (data: unknown) =>
   createHash("sha256").update(JSON.stringify(data)).digest("hex");
@@ -226,6 +235,10 @@ export function journal(
         toolMs: steps.reduce((n, s) => n + s.ms, 0),
         reads: steps.reduce((n, s) => n + s.reads.length, 0),
         citations: finished.reduce((n, r) => n + (r.trace?.citations.length ?? 0), 0),
+        unprovenCitations: scored.reduce((n, s) => n + (s.unprovenCitations ?? 0), 0),
+        searchOnlyCitations: scored.reduce((n, s) => n + (s.searchOnlyCitations ?? 0), 0),
+        unreadCitations: scored.reduce((n, s) => n + (s.unreadCitations ?? 0), 0),
+        unmatchedQuotes: scored.reduce((n, s) => n + (s.unmatchedQuotes ?? 0), 0),
         failures: finished.filter((r) => r.failure).map((r) => r.id),
         interrupted,
         calls: rounds.length,

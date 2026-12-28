@@ -18,6 +18,7 @@ import { LATEST_SCHEMA_VERSION, runMigrations } from "../data/migrations.js";
 import { seedSourceStats } from "../data/repositories/DocumentRepository.js";
 import { endOpenAnswerTasks } from "../privacy/store-mutations.js";
 import { desktopRestoreReviewedTables, desktopRestoreTablePolicy } from "./authority-policy.js";
+import { invalidateDiscardedRoutes } from "./knowledge-routes.js";
 
 import { reconcileRestoredRetirements } from "./retirement.js";
 import type { Db } from "../data/types.js";
@@ -176,6 +177,7 @@ export function reconcileRestoredMainDatabase(
                 assertNever(policy);
             }
           }
+          invalidateDiscardedRoutes(source as unknown as Db, db);
           const devices = reconcileDevices(source, target, output);
           reconcileRestoredRetirements(source, target, output);
           const sourcesPaused = output.prepare("UPDATE sources SET enabled=0").run().changes;
@@ -312,7 +314,7 @@ function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): 
   const expected = desktopRestoreReviewedTables();
   if (JSON.stringify(tables) !== JSON.stringify(expected)) {
     // An immediately preceding backup at the same keyed schema version lacks
-    // exactly these three tables. No rows from them are ever read. Refuse any
+    // exactly these three tables. No rows from them are imported. Refuse any
     // partial set or a backup that claims either stage of the index.
     const cues = new Set(["knowledge_cues", "knowledge_cue_pending", "knowledge_routing_hints"]);
     if (
@@ -320,7 +322,7 @@ function validateInput(db: EncryptedSqliteDatabase, side: "source" | "target"): 
       JSON.stringify(tables) !== JSON.stringify(expected.filter((name) => !cues.has(name))) ||
       db
         .prepare(
-          "SELECT 1 FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes')",
+          "SELECT 1 FROM applied_migrations WHERE key IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses')",
         )
         .get()
     )

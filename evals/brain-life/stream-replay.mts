@@ -49,6 +49,7 @@ export async function replayTimeline(
   vectors?: { cacheRoot: string; documentLimit?: number },
   history?: Library[],
   extension: StreamDocument[] = [],
+  survey?: Plan,
 ) {
   const db = database();
   let engine: ReturnType<(typeof import("./production.mjs"))["production"]> | undefined;
@@ -62,6 +63,14 @@ export async function replayTimeline(
       (d) => /^\d{4}-\d{2}-\d{2}/.test(d.at) && Number.isFinite(Date.parse(d.at)),
     );
     const stories = [...streamDocuments, ...extension];
+    for (const d of stories) {
+      const arrival = observedAt(d);
+      if (
+        !Number.isFinite(arrival) ||
+        (d.deleted !== undefined && !(Date.parse(d.deleted) >= arrival))
+      )
+        throw Error("Invalid arrival or deletion");
+    }
     const sequence: StreamDocument[] = [...dated, ...stories].sort(
       (a, b) => observedAt(a) - observedAt(b) || a.id.localeCompare(b.id),
     );
@@ -69,8 +78,14 @@ export async function replayTimeline(
       .filter((d) => d.deleted)
       .sort((a, b) => Date.parse(a.deleted!) - Date.parse(b.deleted!));
     const graph = structural ? streamGraph(db) : undefined;
+    const dataset = history && extension.length ? await import("./wiki-transfer.mjs") : undefined;
     const wiki = history
-      ? (await import("./wiki-state.mjs")).timelineLibrary(db, history)
+      ? (await import("./wiki-state.mjs")).timelineLibrary(
+          db,
+          history,
+          dataset?.transferCorpus,
+          dataset?.transferDates,
+        )
       : undefined;
     const streamIds = new Set(stories.map((d) => d.id));
     const docs = db.prepare(
@@ -84,11 +99,28 @@ export async function replayTimeline(
     let added = 0,
       removed = 0,
       until = -Infinity;
+    // Merge the sorted cursors. A thread resolves against the live records at
+    // arrival, so delaying withdrawals until the next question changes its
+    // edges depending on which intermediate questions happened to be asked.
+    function expireThrough(at: number) {
+      while (removed < deleted.length && Date.parse(deleted[removed]!.deleted!) <= at) {
+        const d = deleted[removed++]!;
+        // An empty visibility interval contributes to both event counts
+        // but must never be a candidate, even during link resolution.
+        if (Date.parse(d.deleted!) === observedAt(d)) continue;
+        if ((!engine && remove.run(d.id).changes !== 1) || forget.run(d.id).changes !== 1)
+          throw Error("Invalid deletion");
+      }
+    }
     const tick = db.transaction((now: number) => {
       if (!Number.isFinite(now) || now < until) throw Error("Timeline must advance forwards");
       until = now;
       while (added < sequence.length && observedAt(sequence[added]!) <= now) {
         const d = sequence[added++]!;
+        const at = observedAt(d);
+        // Visibility is [arrival, deletion). Expire first on equal instants.
+        expireThrough(at);
+        if (d.deleted !== undefined && Date.parse(d.deleted) === at) continue;
         const { lastInsertRowid } = docs.run(
           d.id,
           d.channel,
@@ -101,11 +133,7 @@ export async function replayTimeline(
         if (!engine) insert.run(lastInsertRowid, d.id, d.title, d.body);
         if (streamIds.has(d.id)) graph?.add(d);
       }
-      while (removed < deleted.length && Date.parse(deleted[removed]!.deleted!) <= now) {
-        const d = deleted[removed++]!;
-        if ((!engine && remove.run(d.id).changes !== 1) || forget.run(d.id).changes !== 1)
-          throw Error("Invalid deletion");
-      }
+      expireThrough(now);
     });
     const packets: ColdPacket[] = [];
     const arm = vectors
@@ -119,7 +147,12 @@ export async function replayTimeline(
     const direct: ColdPacket[] = [];
     const port = engine?.port ?? arm?.port ?? lexical(db);
     const sensitive = new Map(stories.map((d) => [d.id, d]));
+    const known = db.prepare<[string]>("SELECT 1 FROM documents WHERE id=?");
+    const contains = db.prepare<[string, string]>(
+      "SELECT 1 FROM documents WHERE id=? AND instr(content,?)>0",
+    );
     const visible = (id: string) => {
+      if (!known.get(id)) return false;
       const d = sensitive.get(id);
       return !d || (observedAt(d) <= until && (!d.deleted || until < Date.parse(d.deleted)));
     };
@@ -134,12 +167,15 @@ export async function replayTimeline(
         port,
         follow,
         graph?.read,
+        survey,
       );
       if (
         !packet ||
+        packet.gold.some(({ id, anchor }) => !anchor || !contains.get(id, anchor)) ||
         [
           ...packet.hits.flat(),
           ...packet.connections.flat(),
+          ...(packet.previews ?? []).map((r) => r.documentId),
           ...packet.ids,
           ...packet.gold.map((g) => g.id),
         ].some((id) => !visible(id))

@@ -474,6 +474,37 @@ describe("socket-backed canonical turns", () => {
     await f.session.dispose();
   });
 
+  it("uses fresh owner context only in the current response instructions, including removal", async () => {
+    const f = fixture();
+    const opening = f.backend.configuration(f.session.modelContextSnapshot("Standing context"));
+    const requests = () => f.sent.filter((event) => event.type === "response.create");
+    for (const [index, section] of ["Fresh context", "", "Standing context"].entries()) {
+      const id = `turn-${index}`;
+      f.backend.useInputItem(id);
+      const turn = f.session.send("Explain the fictional workshop guide", {
+        backend: f.backend,
+        prepareContext: async () => ({ systemPromptSection: section, modelNote: "Page hint" }),
+      });
+      await vi.waitFor(() => expect(requests()).toHaveLength(index + 1));
+      const request = requests()[index]!.response as { instructions?: string; input: unknown[] };
+      response(f, id);
+      done(f, id);
+      await turn.completion;
+      if (section === "Standing context") expect(request).not.toHaveProperty("instructions");
+      else
+        expect(request.instructions).toBe(
+          opening.instructions.replace("\n\nStanding context", section ? `\n\n${section}` : ""),
+        );
+      expect(JSON.stringify(request.input)).not.toMatch(/Fresh context|Standing context/);
+      expect(JSON.stringify(request.input)).toContain("Page hint");
+    }
+    expect(JSON.stringify(f.session.historySnapshot())).not.toMatch(
+      /Fresh context|Standing context/,
+    );
+    expect(JSON.stringify(f.events)).not.toMatch(/Fresh context|Standing context/);
+    await f.session.dispose();
+  });
+
   it("preserves provider commentary references in order with canonical tool calls and outputs", async () => {
     const invoke = vi.fn(async () => ({
       kind: "structured" as const,

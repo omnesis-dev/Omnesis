@@ -434,13 +434,14 @@ describe("owner retrieval outcomes", () => {
     document: { id: "record", content: "Private result text" },
   } as const;
   const empty: ToolResult = { kind: "document.batch", items: [] };
-  function recall(result: ToolResult = empty, tool = "knowledge_recall") {
+  function recall(result: ToolResult = empty, tool = "knowledge_recall", survey = false) {
+    const args = { question: "Private query", ...(survey ? { survey } : {}) };
     return makeRecord({
       messages: [
         { role: "user", parts: [{ kind: "text", text: "Where are the charts?" }] },
         {
           role: "assistant",
-          parts: [{ kind: "tool_use", toolCallId: "r", tool, args: { question: "Private query" } }],
+          parts: [{ kind: "tool_use", toolCallId: "r", tool, args }],
         },
         { role: "user", parts: [{ kind: "tool_result", toolCallId: "r", result }] },
         { role: "assistant", parts: [{ kind: "text", text: "I checked." }] },
@@ -473,6 +474,21 @@ describe("owner retrieval outcomes", () => {
     items: [rejected("citation_read_required")],
   };
   const unreadable: ToolResult = { kind: "document.batch", items: [rejected("not_found")] };
+
+  test("pairs a survey with its search hits and follows a refused read through recovery", () => {
+    const survey = (result: ToolResult) => recall(result, "knowledge_recall", true);
+    const search = { kind: "search.results", query: "Private query", durationMs: 1 } as const;
+    expect(renderConversation(survey({ ...search, results: [] })).lastRetrieval).toBe("empty");
+    expect(renderConversation(survey(read)).lastRetrieval).toBeUndefined();
+    const record = survey({ ...search, results: [document.ref] });
+    expect(renderConversation(record).lastRetrieval).toBe("found");
+    follow(record, "fetch_many", fetch, unreadable);
+    const refused = renderConversation(record);
+    expect(refused.lastRetrieval).toBe("proof_gap");
+    expect(JSON.stringify(refused)).not.toContain("Private");
+    follow(record, "fetch_many", fetch, read);
+    expect(renderConversation(record).lastRetrieval).toBe("found");
+  });
 
   test("distinguishes a refused proof of a real hit from an ordinary answer and a later accepted citation", () => {
     const record = recall(read);

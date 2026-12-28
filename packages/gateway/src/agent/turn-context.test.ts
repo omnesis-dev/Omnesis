@@ -15,7 +15,7 @@ afterEach(async () => {
   for (const service of services.splice(0)) await service.dispose();
 });
 
-function fixture(reads: TurnContextReads, knowledge = true) {
+function fixture(reads: TurnContextReads, knowledge = true, brain = () => false) {
   const inputs: TurnInput[] = [];
   const events: unknown[] = [];
   let finished = Promise.withResolvers<void>();
@@ -34,7 +34,7 @@ function fixture(reads: TurnContextReads, knowledge = true) {
     ...reads,
     backendFactory: () => backend,
     systemPrompt: "fixed",
-    labEnabled: () => false,
+    labEnabled: (id) => id === "brain" && brain(),
     useBrainKnowledgeMode: knowledge ? "check_stale_claims" : "off",
     ports: {
       search: { search: async (q) => ({ query: q.query, durationMs: 1, results: [] }) },
@@ -111,7 +111,7 @@ it("accepts a prompt and page hint together, limits the profile query and drops 
   await send(id, query);
   await send(id, "retry");
   expect(profileSection.mock.calls[0]![0]).toHaveLength(4096);
-  expect(namedPagesNote).toHaveBeenCalledWith("retry", true);
+  expect(namedPagesNote).toHaveBeenCalledWith("retry", false);
   expect(inputs[0]).toMatchObject({
     systemPrompt: "fixed\n\nowner context",
     userMessage: query + "\n\nnamed hint",
@@ -188,4 +188,30 @@ it("uses a standing profile to open voice and a fresh profile for the spoken que
   } finally {
     await lease.close();
   }
+});
+
+it("withdraws an optional page suggestion when Brain goes off while the standing profile is pending", async () => {
+  let enabled = true;
+  const gate = Promise.withResolvers<string>();
+  const namedPagesNote = vi.fn((_msg: string, suggest: boolean) =>
+    suggest ? "inferred page" : "explicit name",
+  );
+  const { open, send, inputs } = fixture(
+    { namedPagesNote, profileSection: () => gate.promise },
+    true,
+    () => enabled,
+  );
+  const id = await open(owner);
+  const pending = send(id, "opening date");
+  await Promise.resolve();
+  expect(namedPagesNote).toHaveBeenCalledWith("opening date", true);
+  enabled = false;
+  gate.resolve("standing profile");
+  await pending;
+  expect(inputs[0]).toMatchObject({
+    userMessage: "opening date",
+    systemPrompt: "fixed\n\nstanding profile",
+  });
+  await send(id, "by name");
+  expect(inputs[1]?.userMessage).toBe("by name\n\nexplicit name");
 });

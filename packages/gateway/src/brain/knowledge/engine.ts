@@ -4,7 +4,6 @@
 import { randomUUID } from "node:crypto";
 import { taskDocumentHidden } from "../../lab/document-policy.js";
 import { cognitionBudgetVerdict } from "../cognition/budget.js";
-import { decisionPayloadErasureGeneration } from "../decision-payload.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { unreadablePendingClaimIds } from "./unreadable-support.js";
 import { knowledgeNodeView, type KnowledgeNodeView } from "./node-view.js";
@@ -24,11 +23,13 @@ import {
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import {
   listKnowledgeFrontier,
+  type KnowledgeDiscoveryGate,
   type KnowledgeFrontierInput,
   type KnowledgeFrontierItem,
 } from "./work.js";
 import { planMaintenanceGroups } from "./planner.js";
 import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
+import { knowledgeCueTicket } from "./cue-index.js";
 import {
   discoveryDecisionState,
   judgeKnowledgeVerdict,
@@ -49,6 +50,7 @@ import {
   SOURCE_READ_PROGRESS_CHARS,
 } from "./engine-frontier.js";
 import { KnowledgeOrganization } from "./engine-organization.js";
+import { captureDiscoveryScope } from "./organization-worth.js";
 import {
   recoverRootNavigation,
   ROOT_NAVIGATION_RECOVERY_TASK,
@@ -150,6 +152,7 @@ export interface KnowledgeFrontierView {
   continuation?: boolean;
 }
 const sourceKey = (id: string) => `source:${id}`;
+type DiscoveryScope = ReturnType<typeof captureDiscoveryScope>;
 
 /**
  * Durable maintenance coordinator. The model edits state; the engine owns input
@@ -251,7 +254,8 @@ export class KnowledgeEngine {
       CROSS JOIN knowledge_routing_hints h ON h.source_id=substr(v.key,8)
         AND h.source_revision=v.value AND h.node_id=?
       CROSS JOIN documents d ON d.id=h.source_id
-      WHERE substr(v.key,1,7)='source:' AND h.node_revision=? AND h.disposition IS NULL
+      CROSS JOIN knowledge_claims c ON c.node_id=h.node_id AND c.id=h.claim_id
+      WHERE substr(v.key,1,7)='source:' AND h.node_revision BETWEEN c.meaning_revision AND ? AND h.disposition IS NULL
         AND h.claim_id IN (SELECT value FROM json_each(?))
         AND ${knowledgeSourceRevisionSql()}=h.source_revision AND ${inclusion.sql}
         AND NOT EXISTS(SELECT 1 FROM knowledge_source_revisions r WHERE r.document_id=d.id AND r.deleted=1)
@@ -270,13 +274,46 @@ export class KnowledgeEngine {
           isKnowledgeEvidenceReadable(this.deps.db, h.sourceId),
       );
   }
-  private matchChanges(id: string, revision: string) {
+  private matchChanges(id: string, revision: string, scope: DiscoveryScope) {
     return knowledgeSelectionReads(this.deps).knowledgeMatchChanges({
       id,
       revision,
-      excluded: this.deps.getSettings().excludedSources,
-      tasks: this.deps.service.tasksEnabled(),
+      excluded: scope.excluded,
+      tasks: scope.tasks,
     });
+  }
+
+  /** A page may be new or edited since the scheduler planned this batch.
+   * Help publish one bounded slice. Never spin waiting for other writes. */
+  private async routeSource(
+    batchId: string,
+    runId: string,
+    sourceId: string,
+    revision: string,
+    scope: DiscoveryScope,
+  ) {
+    let ticket = knowledgeCueTicket(this.deps.db);
+    if (ticket === null) {
+      const cues = await knowledgeSelectionReads(this.deps).knowledgePrepareCues();
+      if (cues.length) await this.deps.writeGate["knowledge.publishCues"](cues);
+      ticket = knowledgeCueTicket(this.deps.db);
+    }
+    if (!scope.current()) return null;
+    const matches = await this.matchChanges(sourceId, revision, scope);
+    if (!scope.current()) return null;
+    const required = matches.filter((m) => m.reason !== "possible_reply");
+    if (required.length)
+      await this.deps.writeGate["knowledge.discoveryTargets"](
+        {
+          runFence: { batchId, runId },
+          sourceId,
+          sourceRevision: revision,
+          nodeIds: [...new Set(required.map((m) => m.nodeId))],
+          routes: required,
+        },
+        this.deps.clock(),
+      );
+    return { matches, ticket, scope };
   }
   private sourceExcerpt(id: string): SourceInput | null {
     const source = this.source(id);
@@ -352,9 +389,11 @@ export class KnowledgeEngine {
                 AND v.value=t.source_revision
               WHERE f.batch_id=? AND f.node_id='source:'||t.source_id)
             OR ((t.created_at>=n.updated_at OR EXISTS(
-                SELECT 1 FROM knowledge_routing_hints h WHERE h.source_id=t.source_id
+                SELECT 1 FROM knowledge_routing_hints h
+                  JOIN knowledge_claims c ON c.node_id=h.node_id AND c.id=h.claim_id
+                  WHERE h.source_id=t.source_id
                   AND h.source_revision=t.source_revision AND h.node_id=t.node_id
-                  AND h.node_revision=n.revision AND h.disposition IS NULL))
+                  AND h.node_revision BETWEEN c.meaning_revision AND n.revision AND h.disposition IS NULL))
               AND EXISTS(SELECT 1 FROM knowledge_discovery_coverage c
                 WHERE c.subject_id=t.source_id AND c.input_revision=t.source_revision
                   AND c.phase='interpretation' AND c.status='considered')))
@@ -717,15 +756,9 @@ export class KnowledgeEngine {
           )
             continue;
         }
-        let matches: ReconciliationMatch[] = [];
+        let routing: { matches: ReconciliationMatch[]; scope: DiscoveryScope } | undefined;
         if (item.status !== "offered") {
-          const payloadGeneration = decisionPayloadErasureGeneration(this.deps.db);
-          const scope = () =>
-            JSON.stringify([
-              this.deps.getSettings().excludedSources,
-              this.deps.service.tasksEnabled(),
-            ]);
-          const requestedScope = scope();
+          const scope = captureDiscoveryScope(this.deps);
           const source = item.nodeId.startsWith("source:")
             ? this.source(item.nodeId.slice(7))
             : null;
@@ -773,25 +806,17 @@ export class KnowledgeEngine {
           // Reconcile a possible answer before the low-information classifier.
           // Persist the ordinary discovery edge so a crash or model omission
           // cannot silently drop it. Only the agent can decide its meaning.
+          const route = (id: string) =>
+            this.routeSource(batchId, runId, id, String(item.inputVersions[item.nodeId]), scope);
+          let ticket: string | null = null;
           if (source) {
-            const revision = String(item.inputVersions[item.nodeId]);
-            matches = await this.matchChanges(source.id, revision);
-            if (requestedScope !== scope()) {
+            const result = await route(source.id);
+            if (!result) {
               progressed = true;
               continue;
             }
-            const required = matches.filter((m) => m.reason !== "possible_reply");
-            if (required.length)
-              await this.deps.writeGate["knowledge.discoveryTargets"](
-                {
-                  runFence: { batchId, runId },
-                  sourceId: source.id,
-                  sourceRevision: revision,
-                  nodeIds: [...new Set(required.map((m) => m.nodeId))],
-                  routes: required,
-                },
-                this.deps.clock(),
-              );
+            routing = result;
+            ticket = result.ticket;
           }
           const judged = !(
             isReview ||
@@ -838,15 +863,12 @@ export class KnowledgeEngine {
                       )
                     : undefined,
                 },
-                payloadGeneration,
+                scope.payloadGeneration,
               )) ?? undefined)
             : undefined;
           // Selection awaits the reader. Rebuild the input under a new
           // visibility policy before dispatching any decision request.
-          if (
-            requestedScope !== scope() ||
-            payloadGeneration !== decisionPayloadErasureGeneration(this.deps.db)
-          ) {
+          if (!scope.current()) {
             progressed = true;
             continue;
           }
@@ -871,6 +893,12 @@ export class KnowledgeEngine {
                   payloadCapture,
                 },
               );
+          // A policy change during judgement can reveal a target without
+          // changing either the incoming source or the published page cues.
+          if (judged && !scope.current()) {
+            progressed = true;
+            continue;
+          }
           if (verdict.failed) {
             const at = this.deps.clock();
             this.decisionOutage = {
@@ -893,15 +921,36 @@ export class KnowledgeEngine {
               ? !sourceHasDiscoveryObligation(this.deps.db, source.id)
               : node?.validity !== "stale")
           ) {
-            if (source)
-              await this.completeSource(batchId, runId, item.nodeId, item.inputFingerprint, true);
-            else {
+            if (!source) {
               // Skipping inspection is not verification. Its older claim
               // attestations must not survive a changed support version.
               await this.settle(item, runId, "skipped", []);
+              progressed = true;
+              continue;
             }
-            progressed = true;
-            continue;
+            // A concurrent edit can change a negative lookup even if its
+            // ticket has already been published. Reuse this source's verdict
+            // once after rematching. Under continued churn, offer the source.
+            const gate = async (cueTicket: string | null) =>
+              cueTicket !== null &&
+              (await this.completeSource(batchId, runId, item.nodeId, item.inputFingerprint, {
+                cueTicket,
+                tasksEnabled: scope.tasks,
+              })) !== "reroute";
+            if (await gate(ticket)) {
+              progressed = true;
+              continue;
+            }
+            const retry = await route(source.id);
+            if (
+              !retry ||
+              !scope.current() ||
+              (!sourceHasDiscoveryObligation(this.deps.db, source.id) && (await gate(retry.ticket)))
+            ) {
+              progressed = true;
+              continue;
+            }
+            routing = retry;
           }
           await this.deps.writeGate["knowledge.frontierOutcome"](
             {
@@ -929,11 +978,15 @@ export class KnowledgeEngine {
         // Preflight consumes the first offer without showing it to the
         // model. Weak leads are deliberately ephemeral. Recompute them on
         // delivery and resume, under the current visibility and version.
-        if (!preflight && item.status === "offered" && item.nodeId.startsWith("source:"))
-          matches = await this.matchChanges(
+        if (!preflight && item.status === "offered" && item.nodeId.startsWith("source:")) {
+          const scope = captureDiscoveryScope(this.deps);
+          const matches = await this.matchChanges(
             item.nodeId.slice(7),
             String(item.inputVersions[item.nodeId]),
+            scope,
           );
+          routing = { matches, scope };
+        }
         const excerpt = item.nodeId.startsWith("source:")
           ? this.sourceExcerpt(item.nodeId.slice(7))
           : null;
@@ -943,8 +996,10 @@ export class KnowledgeEngine {
           continue;
         }
         const possibleReplies =
-          excerpt && excerpt.sourceRevision === item.inputVersions[item.nodeId]
-            ? matches
+          excerpt &&
+          excerpt.sourceRevision === item.inputVersions[item.nodeId] &&
+          routing?.scope.current()
+            ? routing.matches
                 .filter(
                   (m) =>
                     m.reason === "possible_reply" &&
@@ -1186,11 +1241,11 @@ export class KnowledgeEngine {
     runId: string,
     nodeId: string,
     inputFingerprint: string,
-    gated = false,
+    gated: false | KnowledgeDiscoveryGate = false,
     phases: DiscoveryPhase[] = ["interpretation", "organization"],
     proposedTargets: string[] = [],
     retrievalBoundary?: string,
-  ): Promise<void> {
+  ): Promise<void | "reroute"> {
     this.batch(batchId, runId);
     if (!nodeId.startsWith("source:"))
       throw new KnowledgeStorageError(
@@ -1241,8 +1296,9 @@ export class KnowledgeEngine {
         )[0]!.nodes
       : [];
     try {
-      await this.deps.writeGate["knowledge.settleFrontier"](
+      return await this.deps.writeGate["knowledge.settleFrontier"](
         {
+          ...(gated ? { gate: gated } : {}),
           outcome: {
             batchId,
             runId,
@@ -1280,6 +1336,7 @@ export class KnowledgeEngine {
           { batchId, notBefore: this.deps.clock() },
           this.deps.clock(),
         );
+        return;
       } else throw error;
     }
   }

@@ -224,32 +224,49 @@ export class CitationReads {
         reason: read.full ? "quote_mismatch" : "quote_required",
         full: read.full,
       };
-    const document = result.document;
-    if (
-      !document ||
-      typeof document !== "object" ||
-      !("content" in document) ||
-      typeof document.content !== "string"
-    )
-      return { ok: false, reason: "body_unavailable", full: read.full };
-    const content = document.content;
-    const spans = read.full ? [{ offset: 0, length: content.length }] : read.spans;
-    if (spans.some((span) => content.slice(span.offset, span.offset + span.length).includes(quote)))
-      return { ok: true, quote };
-    const matches = new Map<number, string>();
-    for (const span of spans) {
-      for (const match of whitespaceMatches(
-        content.slice(span.offset, span.offset + span.length),
-        quote,
-      )) {
-        matches.set(span.offset + match.offset, match.text);
-        if (matches.size > 1) return { ok: false, reason: "quote_ambiguous", full: read.full };
-      }
-    }
-    return matches.size === 1
-      ? { ok: true, quote: matches.values().next().value! }
-      : { ok: false, reason: "quote_mismatch", full: read.full };
+    return matchDocumentQuote(result.document, quote, read);
   }
+}
+
+export const MAX_CITATION_QUOTE_CHARS = 1024;
+
+/** A direct search quotation can be compared with the document the
+ * host already opens to resolve its id. It does not issue a read receipt. */
+export function matchDocumentQuote(
+  document: unknown,
+  quote: string,
+  read?: { full: boolean; spans: Span[] },
+): CitationReadResolution {
+  const full = read?.full ?? true;
+  if (!quote.trim()) return { ok: false, reason: "quote_mismatch", full };
+  if (
+    !document ||
+    typeof document !== "object" ||
+    !("content" in document) ||
+    typeof document.content !== "string"
+  )
+    return { ok: false, reason: "body_unavailable", full };
+  const content = document.content;
+  const spans = !read || full ? [{ offset: 0, length: content.length }] : read.spans;
+  if (spans.some((span) => content.slice(span.offset, span.offset + span.length).includes(quote)))
+    return { ok: true, quote };
+  // A search citation must not normalize a multi-megabyte file on the
+  // gateway thread. Require a literal match there or a targeted fetch.
+  if (!read && content.length > 65_536) return { ok: false, reason: "quote_mismatch", full };
+  const matches = new Map<number, string>();
+  for (const span of spans) {
+    for (const match of whitespaceMatches(
+      content.slice(span.offset, span.offset + span.length),
+      quote,
+    )) {
+      matches.set(span.offset + match.offset, match.text);
+      if (matches.size > 1) return { ok: false, reason: "quote_ambiguous", full };
+    }
+  }
+  const text = matches.values().next().value;
+  return text && text.length <= MAX_CITATION_QUOTE_CHARS
+    ? { ok: true, quote: text }
+    : { ok: false, reason: "quote_mismatch", full };
 }
 
 /** Whitespace equivalence only; return literal source offsets, never rewritten prose. */

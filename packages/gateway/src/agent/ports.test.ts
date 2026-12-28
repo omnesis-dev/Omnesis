@@ -19,6 +19,7 @@ import { createFreshTestDatabase } from "../testing/fresh-database.js";
 import { createDocAnnotation } from "../brain/storage/annotations.js";
 import { createOpenLoop } from "../brain/storage/open-loops.js";
 import { OMNESIS_CHAT_SOURCE_ID } from "../sources/omnesis-chat/ids.js";
+import { recallTool } from "./knowledge-recall.js";
 import {
   createGatewayDocumentByUrlPort,
   createGatewayDocumentPort,
@@ -429,12 +430,80 @@ describe("maintained knowledge read boundary", () => {
       db,
       restrictedAuthorization("allowlist", ["brain-knowledge"]),
     );
+    expect(port.originalPreviews).toBeUndefined();
     await port.search({ query: "Draft", originalsOnly: true });
     expect(search).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ sourceIds: ["\u0000omnesis:no-authorized-source"] }),
       expect.anything(),
     );
+  });
+
+  test("surveys expose only live titles, dates and passages even when the index lags an edit", async () => {
+    const passage = "The revised meeting is in the auditorium.";
+    for (const [id, content] of [
+      ["changed", "New meeting details."],
+      ["match", "Earlier unrelated text. " + passage],
+      ["large", "x".repeat(18000) + passage],
+      ["linked", "A structural link carries no excerpt."],
+    ] as const)
+      insertDocument({ id, sourceId: "files:test", title: "Current " + id, content });
+    const search = vi.fn(async () => ({
+      timing: { totalMs: 1 },
+      results: ["changed", "match", "large"].map((documentId) => ({
+        documentId,
+        sourceId: "files:test",
+        sourceCreatedAt: "2021-01-01",
+        documentType: "old-type",
+        title: "Outdated",
+        chunkText: documentId === "changed" ? "Outdated details." : passage,
+        score: 1,
+      })),
+    }));
+    const port = createGatewaySearchPort({ search } as unknown as SearchPipeline, undefined, db);
+    const fetch = vi.fn();
+    const tool = recallTool(
+      port,
+      { name: "fetch_many", description: "", schema: {} as never, invoke: fetch },
+      () => true,
+      async () => [
+        {
+          from: "changed",
+          edge: "replies-to",
+          ref: {
+            documentId: "linked",
+            sourceId: "sample:previous",
+            sourceType: "sample",
+            title: "Outdated",
+          },
+        },
+      ],
+    );
+    const result = await tool.invoke(
+      { question: "meeting", survey: true },
+      { sessionId: "session", messageId: "turn", caller: { kind: "operator" } },
+    );
+    if (result.kind !== "search.results") throw Error("missing survey");
+    expect(result.results).toHaveLength(4);
+    const hits = new Map(result.results.map((hit) => [hit.documentId, hit]));
+    for (const [id, hit] of hits) {
+      expect(hit).toMatchObject({
+        title: "Current " + id,
+        sourceId: "files:test",
+        sourceType: "files",
+        documentType: "file",
+        ts: Date.parse("2026-03-01"),
+      });
+    }
+    expect(hits.get("changed")?.snippet).toBe("New meeting details.");
+    expect(hits.get("match")?.snippet).toBe(passage);
+    expect(hits.get("large")?.snippet).toBeUndefined();
+    expect(hits.get("linked")?.snippet).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("Outdated");
+    expect(JSON.stringify(result)).not.toContain("sample:previous");
+    expect(fetch).not.toHaveBeenCalled();
+    db.prepare("INSERT INTO removed_sources(id,removed_at) VALUES(?,1)").run("files:test");
+    expect(port.originalPreviews?.(result.results)).toBeNull();
   });
 
   test("search excludes projections before ranking and withholds loop overlays", async () => {

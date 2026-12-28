@@ -53,7 +53,10 @@ export function recordRouteOutcomes(
   }
   // Drive lookups by this fingerprint's source keys. Each target has at
   // most four matched claims for a given source generation. Never visit
-  // all earlier generations of a popular page.
+  // all earlier generations of a popular page. An alternative that was
+  // never the selected witness does not settle a challenge on its own.
+  // Use the pre-edit claim revision: a sibling edit can advance the
+  // page between intake and this frontier without changing this claim.
   const rows = db
     .prepare<[string, string, string, number], Pair>(
       `
@@ -61,7 +64,10 @@ export function recordRouteOutcomes(
       c.id IS NOT NULL present,c.epistemic_status='disputed' disputed,
       EXISTS(SELECT 1 FROM knowledge_dependencies d
         WHERE d.node_id=h.node_id AND d.claim_id=h.claim_id AND d.target_kind='source'
-          AND d.target_id=h.source_id AND d.relation='supports') cited
+          AND d.target_id=h.source_id AND d.relation='supports'
+          AND json_extract(d.input_version_json,'$')=h.source_revision
+          AND (c.support_logic='all' OR EXISTS (
+            SELECT 1 FROM json_each(c.witness_refs_json) w WHERE w.value=d.ref))) cited
     FROM knowledge_frontier f
     CROSS JOIN json_each(f.input_versions_json) v
     CROSS JOIN knowledge_routing_hints h ON h.source_id=substr(v.key,8)
@@ -70,7 +76,7 @@ export function recordRouteOutcomes(
       AND o.input_fingerprint=f.input_fingerprint AND o.claim_id=h.claim_id
     LEFT JOIN knowledge_claims c ON c.node_id=f.node_id AND c.id=h.claim_id
     WHERE f.batch_id=? AND f.node_id=? AND f.input_fingerprint=? AND substr(v.key,1,7)='source:'
-      AND h.node_revision=? AND h.disposition IS NULL`,
+      AND h.node_revision BETWEEN o.input_claim_revision AND ? AND h.disposition IS NULL`,
     )
     .all(maintenance.batchId, input.id, maintenance.inputFingerprint, input.expectedRevision);
   const update = db.prepare(`UPDATE knowledge_routing_hints

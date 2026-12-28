@@ -398,10 +398,11 @@ export function buildSystemPrompt(input: SystemPromptInput = {}): string {
   // behind the experimental gate on every client.
   const recallBullet =
     input.brainEnabled && input.knowledgeReads !== false && input.memoryWrites
-      ? "\n- **`knowledge_recall({ question, subjects?, limit?, alreadyRead? })`** — for a focused question or comparison, search and read likely originals in one call. Supply up to two short phrases. " +
+      ? "\n- **`knowledge_recall({ question, subjects?, limit?, alreadyRead?, survey? })`** — for a focused question or comparison, search and read likely originals in one call. Supply up to two short phrases. " +
         planRecall +
         " " +
         reconcileRecall +
+        " If several identities, conditions or exceptions could change the answer, use survey=true to compare short hits, then fetch_many the decisive originals together. Include any record that could reverse the result. A preview alone is insufficient. For a simple lookup read directly." +
         " On a targeted follow-up, pass the document ids you have already read in `alreadyRead` and request only the missing evidence."
       : "";
   const loopToolsBullets =

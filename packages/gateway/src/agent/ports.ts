@@ -77,6 +77,7 @@ import { parseQuery, type ParsedFilterToken } from "../search/query-parser.js";
 import { withActivity } from "../observability/main-activity.js";
 import { runWithPriority } from "../priority.js";
 import { hydrateBrowserRecord } from "./record-browser-urls.js";
+import { MAX_PREVIEW_BODY_BYTES, MAX_SURVEY_HITS, surveyPassage } from "./knowledge-recall.js";
 import {
   KNOWLEDGE_READ_SOURCE_IDS,
   isKnowledgeReadDocument,
@@ -140,6 +141,47 @@ function unitNameFor(
 
 // ─── SearchPort ────────────────────────────────────────────────────────────
 
+// SQLite can read octet_length from the record header. Exclude large
+// bodies before materializing any text, bounding even a whole survey to
+// 384 KiB. Structural leads and large documents keep their current titles.
+function originalPreviews(db: Db, hits: readonly DocRef[]): DocRef[] | null {
+  if (hits.length > MAX_SURVEY_HITS) return null;
+  return db.transaction(() => {
+    const ids = hits.map((hit) => hit.documentId);
+    if (liveOriginalIds(db, ids).size !== ids.length) return null;
+    const read = db.prepare<
+      [number, number, string],
+      {
+        sourceId: string;
+        documentType: unknown;
+        title: string | null;
+        created: string;
+        body: string | null;
+      }
+    >(
+      `SELECT source_id AS sourceId, json_extract(metadata,'$.documentType') AS documentType,
+              substr(title,1,128) AS title, source_created_at AS created,
+              CASE WHEN ? AND octet_length(content) <= ? THEN content END AS body
+         FROM documents WHERE id=?`,
+    );
+    const result: DocRef[] = [];
+    for (const { documentId, snippet } of hits) {
+      const row = read.get(snippet ? 1 : 0, MAX_PREVIEW_BODY_BYTES, documentId);
+      if (!row) return null;
+      result.push({
+        documentId,
+        sourceId: row.sourceId,
+        sourceType: row.sourceId.split(":", 1)[0]!,
+        documentType: typeof row.documentType === "string" ? row.documentType : undefined,
+        title: row.title ?? undefined,
+        ts: parseEpochMillis(row.created),
+        snippet: surveyPassage(row.body, snippet),
+      });
+    }
+    return result;
+  })();
+}
+
 /**
  * An authorization narrows the search to the sources its grant permits, and
  * resolving that set reads the database, so the two arrive together: a port
@@ -164,7 +206,10 @@ export function createGatewaySearchPort(
   }
   return {
     ...(db && !authorization
-      ? { originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids) }
+      ? {
+          originalSnapshot: (ids: readonly string[]) => originalSnapshot(db, ids),
+          originalPreviews: (hits: readonly DocRef[]) => originalPreviews(db, hits),
+        }
       : {}),
     async search(input: SearchPortInput, signal?: AbortSignal): Promise<SearchPortResult> {
       signal?.throwIfAborted();

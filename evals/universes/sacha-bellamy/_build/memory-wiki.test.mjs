@@ -2,8 +2,23 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { expect, it, vi, onTestFinished } from "vitest";
+import {
+  applyWindow,
+  windows,
+  scopeWindow,
+  missedContributions,
+} from "../../../brain-life/wiki-windows.mts";
+import {
+  snapshotDigest,
+  runWriter,
+  verifiedHistory,
+} from "../../../brain-life/wiki-checkpoint.mts";
 import * as storage from "../../../../packages/gateway/src/brain/knowledge/storage.ts";
+import * as routing from "../../../../packages/gateway/src/brain/knowledge/world-routing.ts";
 import { streamDocuments, streamQuestions } from "../../../brain-life/stream/index.ts";
 import { checkpoints } from "../../../brain-life/synthesis/index.ts";
 import {
@@ -798,4 +813,387 @@ it("applies independent replacements without losing old facts to a bad split or 
   pool.add(a);
   expect(() => applyPaired(view, { review, write, remove: ["c1"] }, pool)).toThrow();
   expect(() => applyPaired(view, { review: {}, write }, pool)).toThrow();
+});
+
+function smallWindow() {
+  const records = new Map(
+    ["r1", "r2", "r3", "r4"].map((id, i) => [
+      id,
+      {
+        id: "native-" + id,
+        at: dates[0],
+        channel: "paper",
+        title: id,
+        body: "entry " + i,
+        ...(id === "r3" ? { replyTo: "native-r1" } : {}),
+      },
+    ]),
+  );
+  const claims = [
+    { id: "c1", page: "Track", text: "Old length.", sources: ["r1"] },
+    { id: "c2", page: "Seats", text: "Old capacity.", sources: ["r2"] },
+  ];
+  const prior = {
+    asOf: dates[0],
+    counter: 4,
+    claims: [
+      ...claims,
+      { id: "c3", page: "Dropped", text: "Withdrawn wording.", sources: ["lost", "r4"] },
+      { id: "c4", page: "Dropped", text: "Withdrawn too.", sources: ["lost", "r4", "r2"] },
+    ],
+  };
+  const base = {
+    asOf: dates[1],
+    counter: 4,
+    records,
+    incoming: new Set(["r1", "r2", "r3"]),
+    routes: { r1: ["Track"] },
+    withdrawn: 2,
+    claims,
+  };
+  const library = { asOf: base.asOf, counter: base.counter, claims };
+  return { base, library, prior };
+}
+
+it("schedules every arrival and surviving recheck once, with local replies first and no withdrawn prose", () => {
+  const { base, library, prior } = smallWindow();
+  const groups = windows(base, prior, 2);
+  expect(groups).toEqual([
+    ["r1", "r3"],
+    ["r2", "r4"],
+  ]);
+  expect(windows(structuredClone(base), structuredClone(prior), 2)).toEqual(groups);
+  expect(windows(base, prior, 1).flat()).toEqual(["r1", "r2", "r3", "r4"]);
+  expect(base.incoming.size).toBe(3);
+  for (const cap of [0, 1.5, 17]) expect(() => windows(base, prior, cap)).toThrow();
+  for (const invalid of [[], ["lost"], ["r1", "r1"]])
+    expect(() => scopeWindow(base, library, invalid)).toThrow();
+  const first = scopeWindow(base, library, groups[0]);
+  const second = scopeWindow(base, library, groups[1]);
+  expect(first.recheck).toEqual([]);
+  expect(second.recheck).toEqual(["r4"]);
+  for (const { focus, delta, directory } of [first, second]) {
+    const visible = packet(focus, delta.selected);
+    expect(JSON.stringify([visible, directory])).not.toMatch(/lost|Withdrawn|Dropped/);
+    expect(visible.originals.every(([id]) => base.records.has(id))).toBe(true);
+  }
+  expect(() => scopeWindow(base, { ...prior, asOf: base.asOf }, groups[0])).toThrow(/Stale/);
+  expect(() => scopeWindow(base, { ...library, asOf: dates[0] }, groups[0])).toThrow(/Stale/);
+});
+
+it("enforces retirement scope independently from the offered schema and preserves other pages", () => {
+  const { base, library } = smallWindow();
+  const section = scopeWindow(base, library, ["r1"]);
+  expect(section.directory).toEqual(["Seats"]);
+  expect(section.focus.claims.map((c) => c.id)).toEqual(["c1"]);
+  expect(section.delta.selected.has("r2")).toBe(false);
+  const review = { r1: "use" };
+  const edit = { page: "Track", text: "New length.", sources: ["r1"], replaces: "c1" };
+  for (const id of ["c2", "invented"])
+    expect(() => applyWindow(section, { review, write: [{ ...edit, replaces: id }] })).toThrow(
+      /Unoffered/,
+    );
+  const next = applyWindow(section, {
+    review,
+    write: [edit, { ...edit, replaces: null, sources: ["r2"] }],
+  });
+  expect(next.stats).toMatchObject({ added: 1, removed: 1, rejected: 1 });
+  expect(next.library.claims).toEqual([
+    library.claims[1],
+    { id: "c5", page: "Track", text: "New length.", sources: ["r1"] },
+  ]);
+  expect(library.claims[0].id).toBe("c1");
+});
+
+it("binds each cutoff to source identity, labels, unselected body and metadata, and its predecessor", () => {
+  const { base } = smallWindow();
+  const stamp = snapshotDigest(base, "previous");
+  expect(snapshotDigest(structuredClone(base), "previous")).toBe(stamp);
+  expect(snapshotDigest(base, "different")).not.toBe(stamp);
+  for (const patch of [
+    { id: "other" },
+    { title: "Changed" },
+    { body: "Edited" },
+    { arrived: dates[1] },
+    { thread: "other" },
+  ]) {
+    const changed = structuredClone(base);
+    Object.assign(changed.records.get("r4"), patch);
+    expect(snapshotDigest(changed, "previous")).not.toBe(stamp);
+  }
+  const moved = structuredClone(base);
+  moved.records.set("r9", moved.records.get("r4"));
+  moved.records.delete("r4");
+  expect(snapshotDigest(moved, "previous")).not.toBe(stamp);
+});
+
+function scratch() {
+  const root = mkdtempSync(join(tmpdir(), "wiki-replay-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+const readJson = (dir, name) => JSON.parse(readFileSync(join(dir, name + ".json"), "utf8"));
+function scriptedAnswer(dir, prompt, omitted = false) {
+  // Exercise the native artifact checks with a scripted turn. No subprocess.
+  expect(readJson(dir, "attempt")).toEqual(readJson(dir, "dry"));
+  const { arrivals } = payload(prompt);
+  const edit = { page: "Trial", text: "A test record.", sources: [arrivals[0]] };
+  const answer = {
+    review: Object.fromEntries(arrivals.map((id, i) => [id, omitted && i === 1 ? "use" : "wait"])),
+    ...(readJson(dir, "dry").variant === "review"
+      ? { remove: [], write: [edit] }
+      : { write: [{ ...edit, replaces: null }] }),
+  };
+  const text = JSON.stringify(answer);
+  const usage = { input_tokens: 120, cached_input_tokens: 30, output_tokens: 25 };
+  const events = [
+    { type: "item.completed", item: { type: "agent_message", text } },
+    { type: "turn.completed", usage },
+  ];
+  writeFileSync(join(dir, "events.jsonl"), events.map((e) => JSON.stringify(e)).join("\n") + "\n", {
+    flag: "wx",
+  });
+  writeFileSync(join(dir, "answer.json"), text + "\n", { flag: "wx" });
+}
+const partArgs = (root, step = 1, n = 1) => [root, String(step), "windows", String(n)];
+function writeDay(root, step, run) {
+  let count = 1;
+  for (let n = 1; n <= count; n++) {
+    const args = partArgs(root, step, n);
+    runWriter(["dry", ...args], run, (meta) => {
+      count = meta.parts;
+    });
+    runWriter(["live", ...args], run);
+  }
+  return count;
+}
+
+it("replays every window and cutoff before trusting a day, including earlier and aggregate edits", () => {
+  const root = scratch();
+  const run = vi.fn(scriptedAnswer);
+  const first = writeDay(root, 1, run);
+  expect(first).toBeGreaterThan(1);
+  const second = writeDay(root, 2, run);
+  const library = verifiedHistory(root, 2);
+  expect(library.map((l) => l.asOf)).toEqual(dates.slice(0, 2));
+  for (const [index, count] of [first, second].entries()) {
+    const day = readJson(join(root, String(index + 1)), "result");
+    expect(day.parts.length).toBe(count);
+    expect(day.usage.length).toBe(count);
+    expect(day.stats.added).toBe(count);
+    expect(Object.keys(day.review)).toHaveLength(day.stats.arrivals + day.stats.rechecked);
+    expect(day.library).toEqual(library[index]);
+  }
+  runWriter(["rescore", ...partArgs(root, 1)], run);
+  expect(run).toHaveBeenCalledTimes(first + second);
+  const change = (dir, name, edit, assert) => {
+    const path = join(dir, name + ".json");
+    const original = readFileSync(path, "utf8");
+    const row = JSON.parse(original);
+    edit(row);
+    writeFileSync(path, JSON.stringify(row));
+    try {
+      assert();
+    } finally {
+      writeFileSync(path, original);
+    }
+  };
+  const part = join(root, "1", "part1");
+  change(
+    part,
+    "result",
+    (row) => {
+      row.library.claims[0].sources = ["lost"];
+    },
+    () => {
+      expect(() => verifiedHistory(root, 2)).toThrow(/Stale writer result/);
+      expect(() => runWriter(["dry", ...partArgs(root, 3)], run)).toThrow(/Stale writer result/);
+    },
+  );
+  change(
+    part,
+    "answer",
+    (row) => {
+      row.write[0].text = "Changed after capture.";
+    },
+    () => {
+      expect(() => verifiedHistory(root, 2)).toThrow(/Mismatched writer answer/);
+    },
+  );
+  change(
+    part,
+    "attempt",
+    (row) => {
+      row.checkpoint = "stale";
+    },
+    () => {
+      expect(() => verifiedHistory(root, 1)).toThrow(/Stale writer attempt/);
+    },
+  );
+  change(
+    join(root, "1"),
+    "result",
+    (row) => {
+      row.parts.reverse();
+    },
+    () => {
+      expect(() => runWriter(["rescore", ...partArgs(root, 1, first)], run)).toThrow(
+        /Stale writer result/,
+      );
+    },
+  );
+  expect(run).toHaveBeenCalledTimes(first + second);
+  expect(() => verifiedHistory(root, 1, "successor")).toThrow();
+  expect(() => verifiedHistory(root, dates.length + 1)).toThrow();
+});
+
+it("reserves before a call, never writes through stale output and recovers an interrupted result once", () => {
+  const root = scratch();
+  const args = partArgs(root);
+  const dir = join(root, "1", "part1");
+  const run = vi.fn((...invocation) => {
+    scriptedAnswer(...invocation);
+    throw Error("interrupted");
+  });
+  expect(() => runWriter(["live", ...args], run)).toThrow();
+  expect(() => runWriter(["dry", ...partArgs(root, 1, 2)], run)).toThrow();
+  expect(() => runWriter(["dry", ...partArgs(root, 1, 0)], run)).toThrow();
+  runWriter(["dry", ...args], run);
+  expect(() => runWriter(["dry", ...args], run)).toThrow();
+  const schemaPath = join(dir, "response-schema.json");
+  const schema = readFileSync(schemaPath, "utf8");
+  writeFileSync(schemaPath, "{}");
+  expect(() => runWriter(["live", ...args], run)).toThrow(/Stale writer response-schema/);
+  writeFileSync(schemaPath, schema);
+  const output = join(dir, "answer.json");
+  symlinkSync(join(dir, "dry.json"), output);
+  expect(() => runWriter(["live", ...args], run)).toThrow(/stale output/);
+  expect(existsSync(join(dir, "attempt.json"))).toBe(false);
+  rmSync(output);
+  expect(() => runWriter(["live", ...args], run)).toThrow(/interrupted/);
+  const attempt = readFileSync(join(dir, "attempt.json"), "utf8");
+  expect(() => runWriter(["live", ...args], run)).toThrow(/reserved/);
+  expect(() => runWriter(["dry", ...partArgs(root, 1, 2)], run)).toThrow();
+  expect(existsSync(join(dir, "result.json"))).toBe(false);
+  const events = readFileSync(join(dir, "events.jsonl"), "utf8");
+  writeFileSync(join(dir, "events.jsonl"), JSON.stringify({ type: "turn.failed" }));
+  expect(() => runWriter(["rescore", ...args], run)).toThrow();
+  expect(existsSync(join(dir, "result.json"))).toBe(false);
+  writeFileSync(join(dir, "events.jsonl"), events);
+  const progress = [];
+  runWriter(["rescore", ...args], run, (info) => progress.push(info));
+  expect(progress).toEqual([
+    JSON.parse(attempt),
+    expect.objectContaining({ stats: expect.any(Object) }),
+  ]);
+  expect(readJson(dir, "result").stats.added).toBe(1);
+  runWriter(["dry", ...partArgs(root, 1, 2)], run);
+  runWriter(["rescore", ...args], run);
+  expect(readFileSync(join(dir, "attempt.json"), "utf8")).toBe(attempt);
+  expect(run).toHaveBeenCalledOnce();
+});
+
+it("rechecks an earlier part if it changes during a scripted call, keeping the reservation", () => {
+  const root = scratch();
+  const first = partArgs(root),
+    second = partArgs(root, 1, 2);
+  runWriter(["dry", ...first], scriptedAnswer);
+  runWriter(["live", ...first], scriptedAnswer);
+  runWriter(["dry", ...second], scriptedAnswer);
+  const prior = join(root, "1", "part1");
+  const path = join(prior, "result.json");
+  const original = readFileSync(path, "utf8");
+  const run = vi.fn((...invocation) => {
+    scriptedAnswer(...invocation);
+    writeFileSync(path, JSON.stringify({ ...readJson(prior, "result"), part: 9 }));
+  });
+  expect(() => runWriter(["live", ...second], run)).toThrow(/Stale writer result/);
+  expect(existsSync(join(root, "1", "part2", "result.json"))).toBe(false);
+  writeFileSync(path, original);
+  expect(() => runWriter(["live", ...second], run)).toThrow(/reserved/);
+  runWriter(["rescore", ...second], run);
+  expect(run).toHaveBeenCalledOnce();
+});
+
+it("verifies legacy per-page leads with their exact original preflight and refuses a changed prompt hash", () => {
+  const root = scratch();
+  const page = "w" + createHash("sha256").update("Trial").digest("hex").slice(0, 14);
+  let hits = 1;
+  const router = vi
+    .spyOn(routing, "matchWorldChanges")
+    .mockImplementation((db) =>
+      db.prepare("SELECT 1 FROM knowledge_nodes WHERE id=?").get(page)
+        ? Array.from({ length: hits }, () => ({ nodeId: page }))
+        : [],
+    );
+  onTestFinished(() => router.mockRestore());
+  for (const step of ["1", "2"]) {
+    const args = [root, step, "review"];
+    runWriter(["dry", ...args], scriptedAnswer);
+    runWriter(["live", ...args], scriptedAnswer);
+    const dir = join(root, step);
+    for (const name of ["dry", "attempt", "result"]) {
+      const archived = readJson(dir, name);
+      delete archived.checkpoint;
+      delete archived.answerDigest;
+      writeFileSync(join(dir, name + ".json"), JSON.stringify(archived));
+    }
+  }
+  hits = 2;
+  expect(verifiedHistory(root, 2)).toHaveLength(2);
+  const path = join(root, "2", "dry.json");
+  const dry = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, JSON.stringify({ ...dry, fingerprint: "foreign" }));
+  expect(() => verifiedHistory(root, 2)).toThrow(/Stale writer dry/);
+});
+
+it("reopens only missing useful arrivals or survivors of a withdrawal with a single bounded review", () => {
+  const root = scratch();
+  const first = [root, "1", "recover", "1"];
+  const second = [root, "1", "recover", "2"];
+  const input = snapshot(start, dates[0]);
+  const [, missing] = input.incoming;
+  const lost = { ...start, claims: [{ sources: ["gone", "r1"] }] };
+  expect(missedContributions(input, lost, start, { [missing]: "use" })).toEqual([missing, "r1"]);
+  const extra = Object.fromEntries([...input.incoming].map((id) => [id, "use"]));
+  expect(missedContributions(input, lost, start, extra)).toHaveLength(16);
+  runWriter(["dry", ...first], scriptedAnswer);
+  runWriter(["live", ...first], (dir, prompt) => scriptedAnswer(dir, prompt, true));
+  expect(() => verifiedHistory(root, 1, "recover")).toThrow();
+  runWriter(["dry", ...second], scriptedAnswer);
+  runWriter(["live", ...second], (dir, prompt) => {
+    expect(payload(prompt).arrivals).toEqual([missing]);
+    scriptedAnswer(dir, prompt);
+  });
+  const [result] = verifiedHistory(root, 1, "recover");
+  expect(result.claims.map((c) => c.sources)).toEqual([["r1"], [missing]]);
+  expect(readJson(join(root, "1"), "result").stats.rechecked).toBe(1);
+  expect(() => runWriter(["dry", root, "1", "recover", "3"], scriptedAnswer)).toThrow();
+});
+
+it("closes the day in one round when there is no missing evidence to reconsider", () => {
+  const root = scratch();
+  for (const mode of ["dry", "live"]) runWriter([mode, root, "1", "recover", "1"], scriptedAnswer);
+  expect(verifiedHistory(root, 1, "recover")[0].claims).toHaveLength(1);
+  expect(() => runWriter(["dry", root, "1", "recover", "2"], scriptedAnswer)).toThrow();
+});
+
+it("binds a premise-first edit to the same visible clock and replacement checks as the paired editor", () => {
+  const root = scratch();
+  const args = [root, "1", "premises"];
+  runWriter(["dry", ...args], scriptedAnswer);
+  const schema = readJson(join(root, "1"), "response-schema");
+  expect(Object.keys(schema.properties.write.items.properties)).toEqual([
+    "replaces",
+    "page",
+    "sources",
+    "text",
+  ]);
+  runWriter(["live", ...args], (dir, prompt) => {
+    expect(prompt).toContain("reconstruct the decision");
+    scriptedAnswer(dir, prompt);
+  });
+  const [published] = verifiedHistory(root, 1, "premises");
+  expect(published.claims).toHaveLength(1);
+  expect(() => verifiedHistory(root, 1, "paired")).toThrow();
 });

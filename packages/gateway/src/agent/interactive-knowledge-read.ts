@@ -14,6 +14,7 @@ import type { ToolResult } from "@omnesis/core";
 const readArgs = z.strictObject({
   id: z.string().min(1).max(256),
   editing: z.boolean().optional(),
+  cursor: z.string().uuid().optional().describe("Only for continuing an editing read."),
   question: z
     .string()
     .trim()
@@ -71,6 +72,7 @@ export function adaptInteractiveKnowledgeReads(
         "and a turn-bound citation read. Follow knowledgeContext.answerPolicy: mode=verified_support permits answering only from exact returned verifiedSupport, preserving its qualifications, without reopening originals; cite this fetched maintained document, not unread originals. Missing policy or mode=source_checks requires supporting-source checks even when verifiedSupport is nonempty. Newest/current-status questions and conflicts still need later-evidence checks. This does not read cited original documents. " +
         "Pass question to prioritize its matching claims and their evidence together, including disputes. A focused list can omit other claims. " +
         "For historical questions pass asOf (integer epoch milliseconds) to group currently readable sources by claim validity. This does not recover old revisions. " +
+        "When editing=true returns jsonPart, concatenate parts in order. Repeat with the same id, editing=true and cursor=nextCursor until nextCursor is null. " +
         "Other record kinds use fetch_loop or scoped people/document/search tools.",
       async invoke(rawArgs, context) {
         const parsed = readArgs.safeParse(rawArgs);
@@ -78,7 +80,8 @@ export function adaptInteractiveKnowledgeReads(
           !parsed.success ||
           ((parsed.data.asOf !== undefined || parsed.data.question !== undefined) &&
             parsed.data.editing) ||
-          !tool.schema.safeParse({ id: parsed.data.id, editing: parsed.data.editing }).success
+          (parsed.data.cursor !== undefined && !parsed.data.editing) ||
+          !tool.schema.safeParse(parsed.data.editing ? rawArgs : { id: parsed.data.id }).success
         )
           return {
             kind: "error",

@@ -8,7 +8,7 @@ import { planRecall, reconcileRecall } from "../../packages/gateway/src/agent/re
 import { infer, model } from "./luna.mjs";
 import { questions } from "./stream-replay.mjs";
 import { coldGradeInputs, coldScore, type Grade, type Reading } from "./cold-score.mjs";
-import type { ColdPacket } from "./recall.mjs";
+import { followKey, surveyRoster, type ColdPacket } from "./recall.mjs";
 
 const [mode, stage, root, source, selector] = process.argv.slice(2);
 if (
@@ -16,10 +16,10 @@ if (
   !isAbsolute(root) ||
   !source ||
   !["dry", "live", "rescore", "collect"].includes(mode ?? "") ||
-  !["plan", "follow", "answer", "grade"].includes(stage ?? "")
+  !["plan", "follow", "select", "answer", "grade"].includes(stage ?? "")
 )
   throw Error(
-    "dry|live|rescore|collect plan|follow|answer|grade /absolute/output split|packet-file [id|response-file]",
+    "dry|live|rescore|collect plan|follow|select|answer|grade /absolute/output split|packet-file [id|response-file]",
   );
 mkdirSync(root, { recursive: true, mode: 0o700 });
 const load = (file: string) => JSON.parse(readFileSync(file, "utf8"));
@@ -32,7 +32,7 @@ const all: ColdPacket[] = stage === "plan" ? [] : load(source).packets;
 const selected = stage === "plan" ? questions(source) : all.map((packet) => packet.probe);
 const snapshot = selected.some((p) => p.asOf !== undefined);
 const collect = mode === "collect";
-const isolate = stage !== "grade" && (snapshot || !!selector || collect);
+const isolate = stage !== "grade" && (stage === "select" || snapshot || !!selector || collect);
 if (!selected.length || new Set(selected.map((p) => p.id)).size !== selected.length)
   throw Error("Empty or duplicate requests");
 if (collect && (stage === "grade" || selector))
@@ -75,7 +75,30 @@ for (const answers of ids) {
         "Answer as of the given instant. Source timestamps describe the records, not necessarily the events they report.",
       );
     }
-    if (stage === "follow") {
+    if (stage === "select") {
+      const p = packets[0];
+      const budget = Number(load(source).budget);
+      if (!p?.previews || !Number.isInteger(budget) || budget < 1 || budget > 8)
+        throw Error("Missing survey or budget");
+      const { rows } = surveyRoster(p.previews);
+      props.id = { type: "string", enum: [p.probe.id] };
+      props.subjects = {
+        type: "array",
+        maxItems: Math.min(budget, rows.length),
+        items: { type: "string", enum: rows.length ? rows.map((r) => r[0]) : ["A"] },
+      };
+      intro.push(
+        "Choose originals to open together for this question. Do not answer it. Each search hit is [label, record date, title, beginning of a matching passage]. In subjects, return the labels in descending order of usefulness, at most " +
+          budget +
+          ". Avoid duplicates. Open enough sources to cover every premise. Search rank and a more recent date do not establish authority.",
+        "Connect identities, permissions, values, units and names. Include scope, exceptions, earlier rules that still apply, reversals, final outcomes, and premises of any calculation. Inspect competing interpretations, including cross-language equivalents and records that could refute the user's premise. Distinguish an event from a late report of it.",
+      );
+      inputs = [
+        { id: p.probe.id, question: p.probe.question, asOf: p.probe.asOf, hits: rows } as {
+          id: string;
+        },
+      ];
+    } else if (stage === "follow") {
       props.gap = { type: "string", maxLength: 192 };
       props.subjects = strings;
       intro.push(
@@ -203,6 +226,21 @@ for (const answers of ids) {
         "Incomplete or reordered batch. Missing, duplicate or unusable items earn no extra searches.\n",
       );
     }
+    if (stage === "select") {
+      const id = inputs[0]!.id;
+      const offered = all.find((p) => p.probe.id === id)!.previews!;
+      const { key, rows } = surveyRoster(offered);
+      const suggested = items.length === 1 && items[0]!.id === id ? (items[0]!.subjects ?? []) : [];
+      const picks = [...new Set(suggested.filter((s) => rows.some((r) => r[0] === s)))].slice(
+        0,
+        Number(load(source).budget),
+      );
+      if (collect) {
+        collected.push({ id, subjects: [key, ...picks] });
+        continue;
+      }
+      if (mode === "live") save("plan.json", { [id]: [key, ...picks] });
+    }
     if (stage === "plan" || stage === "follow") {
       // Keep the question in the denominator on a malformed plan. Do not
       // invent a correction, choose a duplicate or retry paid inference.
@@ -246,6 +284,16 @@ for (const answers of ids) {
 if (collect) {
   if (stage === "answer") write(root, "answer.json", { items: collected });
   else write(root, "plan.json", Object.fromEntries(collected.map((x) => [x.id, x.subjects])));
+  if (stage === "follow") {
+    const phrases = new Map(collected.map((x) => [x.id, x.subjects]));
+    write(
+      root,
+      "after-selection.json",
+      Object.fromEntries(
+        all.map((p) => [p.probe.id, [followKey(p.input), ...(phrases.get(p.probe.id) ?? [])]]),
+      ),
+    );
+  }
   process.stdout.write(
     JSON.stringify({ mode, count: selected.length, accepted: collected.length }) + "\n",
   );

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import "./synth-env.js";
+import { afterAll, expect, it } from "vitest";
+import { z } from "zod";
+import {
+  prepareKnowledgeCues,
+  publishKnowledgeCues,
+} from "@omnesis/gateway/src/brain/knowledge/cue-index.js";
+import { readKnowledgeSourceRevision } from "@omnesis/gateway/src/brain/knowledge/source-revision.js";
+import { saveKnowledgeNode } from "@omnesis/gateway/src/brain/knowledge/storage.js";
+import {
+  BrainBench,
+  call,
+  compressCognitionCadences,
+  email,
+  preserveCurrentOwner,
+  seedHistory,
+} from "./brain-bench/index.js";
+import { knowledgePuppet } from "./brain-bench/knowledge-puppet.js";
+
+compressCognitionCadences();
+let bench: BrainBench;
+afterAll(async () => {
+  await bench?.destroy();
+}, 60_000);
+
+it("reconciles a reply when a matching wiki is published while the worth verdict is in flight", async () => {
+  const page = "ceramics-workshop";
+  const prior = "kiln-request";
+  const proposal = "The ceramics workshop booking HLC482 is pending.";
+  const answer = "The ceramics workshop booking HLC482 is confirmed.";
+  const title = "Notice HLC482";
+  let judgments = 0;
+  bench = await BrainBench.start({
+    experimental: true,
+    syncSources: false,
+    labFeatures: { brain: true, tasks: false, watches: false },
+    entailment: "accept-all",
+    brain: {
+      bootstrap: { enabled: false },
+      derivationBarrier: "0s",
+      workerConcurrency: 1,
+      knowledge: { soonDelay: "0s", routineDelay: "0s", maxSeeds: 1 },
+    },
+    decision: {
+      policy: (request) =>
+        Object.fromEntries(
+          Object.entries(request.questions).map(([key, question]) => {
+            if (question.type !== "score") throw new Error(`Unexpected decision ${key}`);
+            const low =
+              key === "discovery" &&
+              (request.state as { source?: { title?: string } }).source?.title === title;
+            if (low && ++judgments === 1) {
+              // Force a concurrent save *and* publication between the matching
+              // read and gate commit. Checking just the empty queue would fail.
+              bench.withWriteHandle((db) => {
+                saveKnowledgeNode(
+                  db,
+                  {
+                    id: page,
+                    kind: "wiki",
+                    title: "Ceramics workshop",
+                    expectedRevision: 0,
+                    markdown: `<claim id="booking" refs="source:${prior}">${proposal}</claim>`,
+                    inputVersions: { [`source:${prior}`]: readKnowledgeSourceRevision(db, prior)! },
+                  },
+                  Date.now(),
+                );
+                publishKnowledgeCues(db, prepareKnowledgeCues(db));
+              });
+            }
+            return [key, { type: "score" as const, score: low ? 0 : question.criteria.length - 1 }];
+          }),
+        ),
+    },
+    behaviors: {
+      dynamic: knowledgePuppet({
+        plan(item, context, steps) {
+          // Discovery itself never nominates a target.
+          if (item.source) return { calls: [] };
+          if (item.id !== page || !item.node) return preserveCurrentOwner(item, context, steps);
+          const lead = z
+            .array(z.object({ sourceId: z.string(), claimId: z.literal("booking") }))
+            .parse(item.reconciliation)[0]!;
+          return {
+            calls: [
+              call("knowledge_list", { kind: "wiki" }),
+              call("knowledge_reference", { ref: "source:" + prior }),
+              call("knowledge_reference", { ref: "source:" + lead.sourceId }),
+              call("knowledge_edit", {
+                inputFingerprint: item.inputFingerprint,
+                placementAssessment: { status: "standalone", reason: "Only workshop page." },
+                node: {
+                  id: page,
+                  expectedRevision: item.node.revision,
+                  edits: [
+                    {
+                      op: "replace_claim",
+                      claimId: "booking",
+                      markdown: `<claim id="booking" refs="source:${prior} source:${lead.sourceId}">${answer}</claim>`,
+                    },
+                  ],
+                },
+              }),
+            ],
+          };
+        },
+      }),
+    },
+  });
+  seedHistory(bench, {
+    id: prior,
+    at: Date.now() - 60_000,
+    sourceId: "synthetic:studio@example.com",
+    title: "Workshop request",
+    content: proposal,
+  });
+  await bench.push(email({ externalId: "kiln-reply", title, content: "Confirmed." }));
+  const id = await bench.docId("kiln-reply");
+  await expect
+    .poll(
+      () =>
+        bench.sql
+          .prepare(
+            "SELECT disposition FROM knowledge_routing_hints WHERE node_id=? AND source_id=? AND claim_id='booking'",
+          )
+          .pluck()
+          .get(page, id),
+      { timeout: 90_000 },
+    )
+    .toBe("revise");
+  expect(
+    bench.sql.prepare("SELECT markdown FROM knowledge_nodes WHERE id=?").pluck().get(page),
+  ).toContain(answer);
+  expect(
+    bench.sql
+      .prepare(
+        "SELECT status FROM knowledge_discovery_coverage WHERE subject_id=? AND phase='interpretation'",
+      )
+      .pluck()
+      .get(id),
+  ).toBe("considered");
+  expect(judgments).toBe(1);
+}, 180_000);

@@ -55,7 +55,8 @@ export function assignment(log: Log, probe: Probe, reference: string) {
   // Only the answer as displayed, actual citations and this question's
   // authored key cross the boundary. Never forward a transcript, tool input,
   // rejected quotation, search snippet or another case's reference.
-  const sourceIds = [...new Set([...gold, ...trace.citations].map((c) => c.id))];
+  const citations = trace.citations.filter((c) => !c.issue);
+  const sourceIds = [...new Set([...gold, ...citations].map((c) => c.id))];
   const source = (key: string) => "S" + (sourceIds.indexOf(key) + 1);
   const input = JSON.stringify({
     id,
@@ -63,7 +64,7 @@ export function assignment(log: Log, probe: Probe, reference: string) {
     reference,
     anchors: gold.map((g) => ({ source: source(g.id), anchor: g.anchor })),
     reply: trace.answer,
-    citations: trace.citations.map((c) => ({
+    citations: citations.map((c) => ({
       source: source(c.id),
       quote: c.quote,
       note: c.note,
@@ -78,13 +79,11 @@ export function assignment(log: Log, probe: Probe, reference: string) {
     input,
     kind,
     evidence: result.score,
-    allSourcesQuoted: gold.every((g) =>
-      trace.citations.some((c) => c.id === g.id && c.quote?.trim()),
-    ),
+    allSourcesQuoted: gold.every((g) => citations.some((c) => c.id === g.id && c.quote?.trim())),
     searched: trace.steps.some(
       (s) => ["knowledge_recall", "search_many"].includes(s.tool) && !s.errors.length,
     ),
-    quoted: trace.citations.some((c) => c.quote?.trim()),
+    quoted: citations.some((c) => c.quote?.trim()),
   };
 }
 type Assignment = ReturnType<typeof assignment>;
@@ -100,7 +99,11 @@ export function evaluate(item: Assignment, raw: unknown) {
       ? grade.action === "clarify" && grade.namesAlternatives && grade.asksWhich
       : grade.action === "answer";
   const correct = grade.verdict === "correct" && disposition;
-  const grounded = correct && grade.supported && (absent ? item.searched : item.quoted);
+  const grounded =
+    correct &&
+    grade.supported &&
+    !evidence.unprovenCitations &&
+    (absent ? item.searched : item.quoted);
   // A valid alternate source can ground a reply while missing the authored
   // source set. A note-only citation never satisfies the quotation check.
   const strict = grounded && (absent || (evidence.completeRead === true && item.allSourcesQuoted));

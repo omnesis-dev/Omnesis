@@ -86,16 +86,26 @@ function strictShape(schema: unknown): object {
     properties = {},
     items,
     required = [],
+    ...limits
   } = z
     .object({
       type: z.enum(["object", "array", "string", "number", "integer", "boolean"]),
       properties: args.optional(),
       items: z.unknown().optional(),
       required: z.array(z.string()).optional(),
+      minLength: z.number().int().nonnegative().optional(),
+      maxLength: z.number().int().nonnegative().optional(),
+      minItems: z.number().int().nonnegative().optional(),
+      maxItems: z.number().int().nonnegative().optional(),
+      minimum: z.number().optional(),
+      maximum: z.number().optional(),
+      enum: z.array(z.union([z.string(), z.number()])).optional(),
     })
     .parse(schema);
-  if (type === "array") return { type, items: strictShape(items) };
-  if (type !== "object") return { type };
+  // Keeping the tool's bounds here prevents a legal null option from
+  // becoming an illegal empty string or list during constrained decoding.
+  if (type === "array") return { type, items: strictShape(items), ...limits };
+  if (type !== "object") return { type, ...limits };
   return record(
     Object.fromEntries(
       Object.entries(properties)
@@ -112,7 +122,7 @@ export function responseSchema(tools: Tool[]) {
   return record({
     next: {
       anyOf: [
-        record({ answer: { type: "string" } }),
+        record({ answer: { type: "string", minLength: 1, maxLength: 32_000 } }),
         ...tools.map(({ function: fn }) =>
           record({
             tool: { type: "string", enum: [fn.name] },
@@ -146,7 +156,14 @@ function translate(text: string, tools: Tool[], phase: (name: string) => void): 
   phase("translation-schema-" + fn.name);
   const parsed = z.fromJSONSchema(fn.parameters).safeParse(result.arguments);
   if (!parsed.success) {
-    phase("translation-arguments-" + fn.name + "-" + parsed.error.issues[0]?.code);
+    const first = parsed.error.issues[0]!;
+    // Record only known schema coordinates, never an unknown input key.
+    const path = first.path.filter(
+      (k) =>
+        typeof k === "string" &&
+        ["annotations", "quote", "documentId", "quoteAuthor", "note"].includes(k),
+    );
+    phase(["translation-arguments", fn.name, first.code, ...path].join("-"));
     throw Error("Invalid arguments");
   }
   return {
@@ -267,7 +284,7 @@ export function dialogue(
         round.ms = Math.round(performance.now() - start);
       }
     } catch {
-      failure = signal.aborted ? "aborted" : stage;
+      failure = signal.aborted ? "aborted-" + stage : stage;
       throw Error("Dialogue failed at " + failure);
     } finally {
       busy = false;

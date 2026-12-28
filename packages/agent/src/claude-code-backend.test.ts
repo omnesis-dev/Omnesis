@@ -1443,7 +1443,7 @@ describe("Claude Code tool results within the CLI's output limits", () => {
 
   it("commits only delivered recall positions, even with repeated ids and a second authorization gate", async () => {
     const { reads, fetch, context, cite } = documents();
-    const { recorded } = await deliverCall(
+    const { recorded, delivered } = await deliverCall(
       asyncTool("knowledge_recall", async (_, ctx) => {
         const allowed: Array<() => void> = [];
         const result = await fetch.invoke(
@@ -1468,9 +1468,28 @@ describe("Claude Code tool results within the CLI's output limits", () => {
     expect(recorded).toMatchObject({
       items: [{ kind: "document" }, { code: "result_too_large" }, { code: "result_too_large" }],
     });
+    expect(delivered).toContain("knowledge_recall");
+    expect(delivered).toContain("alreadyRead");
+    expect(delivered).not.toContain("documents from position");
     expect(await cite("original", "Opening line.")).toMatchObject({ kind: "annotate.recorded" });
     expect(await cite("original", "Final line.")).toMatchObject({ code: "citation_read_required" });
     expect(await cite("other", "Opening")).toMatchObject({ code: "citation_read_required" });
+  });
+
+  it("recovers a cut recall through a survey when even the first item did not fit", async () => {
+    const { reads, fetch, context } = documents();
+    const { delivered } = await deliverCall(
+      asyncTool("knowledge_recall", (_, ctx) =>
+        fetch.invoke(
+          { documents: [{ documentId: "original" }] },
+          { ...ctx, recallSnippets: new Map() },
+        ),
+      ),
+    );
+    expect(delivered).toContain("knowledge_recall");
+    expect(delivered).toContain("survey=true");
+    expect(delivered).not.toContain("fewer documents per call");
+    expect(reads.snapshot(context)).toEqual([]);
   });
 
   it.each([false, true])(

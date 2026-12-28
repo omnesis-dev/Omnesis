@@ -255,8 +255,16 @@ function latestRetrieval(record: ConversationRecord): RenderedConversation["last
         )
           return;
         if (completed.size + pending.size >= MAX_RETRIEVAL_CALLS) return;
+        // A recall survey is a single search, with no document reads. Resolve
+        // that choice at call time so a mismatched result cannot supply hits.
+        const survey =
+          part.tool === "knowledge_recall" &&
+          typeof part.args === "object" &&
+          part.args !== null &&
+          "survey" in part.args &&
+          part.args.survey === true;
         pending.set(part.toolCallId, {
-          tool: part.tool,
+          tool: survey ? "search_documents" : part.tool,
           issued: i,
           attempts: attemptedHits(part.tool, part.args, hits),
         });

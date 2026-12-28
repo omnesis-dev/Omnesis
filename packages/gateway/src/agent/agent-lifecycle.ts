@@ -508,14 +508,8 @@ export function createAgentService(
       ? (ids) => knowledgeContextReads.knowledgeRelatedOriginals(ids)
       : undefined,
     namedPagesNote: knowledgeReads
-      ? async (message, owner) => {
-          const suggest = owner && labFeatureEnabled(db, "brain");
-          const note = await knowledgeContextReads.knowledgePageNote(
-            message.slice(0, 8192),
-            suggest,
-          );
-          return suggest && !labFeatureEnabled(db, "brain") ? "" : note;
-        }
+      ? (message, suggest) =>
+          knowledgeContextReads.knowledgePageNote(message.slice(0, 8192), suggest)
       : undefined,
     ports: createGatewayAgentPorts(deps),
     // Function form so today's date, the live analytics catalog, and the

@@ -18,8 +18,13 @@ import { z } from "zod";
 
 import { assertNever, isSelfQuoteAuthor, type ToolResult } from "@omnesis/core";
 
+import {
+  MAX_CITATION_QUOTE_CHARS,
+  matchDocumentQuote,
+  type CitationReadResolution,
+  type CitationReads,
+} from "./citation-reads.js";
 import type { ToolContext, ToolHandle } from "../backend.js";
-import type { CitationReadResolution, CitationReads } from "./citation-reads.js";
 import type { DocumentPort } from "./types.js";
 
 export const annotateArgsSchema = z.object({
@@ -34,7 +39,7 @@ export const annotateArgsSchema = z.object({
   quote: z
     .string()
     .min(1)
-    .max(1024)
+    .max(MAX_CITATION_QUOTE_CHARS)
     .optional()
     .describe(
       "Short excerpt from the document body that supports the cited fact. " +
@@ -69,6 +74,7 @@ export type AnnotateArgs = z.infer<typeof annotateArgsSchema>;
 export interface AnnotateToolDeps {
   port: DocumentPort;
   citationReads?: CitationReads;
+  checkOwnerQuotes?: () => boolean;
 }
 
 export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
@@ -126,18 +132,26 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
           // A turn that ended during the fetch lost its receipt, not its
           // requirement to recheck the proof that started this citation.
           focusedReferences?.(fetched.ref.documentId) !== undefined;
-        const observed = needsRead
-          ? (deps.citationReads?.resolveDetailed(ctx, fetched, args.quote) ?? {
-              ok: false as const,
-              reason: "unread" as const,
-              full: false,
-            })
-          : { ok: true as const, quote: args.quote };
-        if (!observed.ok) {
+        const checkQuote =
+          !!args.quote && ctx.caller?.kind === "operator" && deps.checkOwnerQuotes?.();
+        const observed =
+          needsRead || checkQuote
+            ? (deps.citationReads?.resolveDetailed(ctx, fetched, args.quote) ?? {
+                ok: false as const,
+                reason: "unread" as const,
+                full: false,
+              })
+            : { ok: true as const, quote: args.quote };
+        const direct = !needsRead && !observed.ok && observed.reason === "unread";
+        const checked =
+          direct && args.quote ? matchDocumentQuote(fetched.document, args.quote) : observed;
+        if (!checked.ok) {
           return {
             kind: "error",
             code: "citation_read_required",
-            message: citationRecovery(observed),
+            message: direct
+              ? "No citation recorded. The quote cannot be confirmed in the current document. Read the source with fetch_many and copy an exact passage."
+              : citationRecovery(checked),
           };
         }
         const quoteAuthor = args.quote ? args.quoteAuthor : undefined;
@@ -145,7 +159,7 @@ export function createAnnotateTool(deps: AnnotateToolDeps): ToolHandle {
           kind: "annotate.recorded",
           documentId: fetched.ref.documentId,
           ref: fetched.ref,
-          quote: observed.quote,
+          quote: checked.quote,
           quoteAuthor,
           // Resolve the agent's "You" convention to a boolean here so the
           // wire carries the orientation hint and renderers never re-derive

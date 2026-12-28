@@ -48,6 +48,7 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     const text = buildSystemPrompt(owner);
     expect(text).toContain("knowledge_recall");
     expect(text).toContain("alreadyRead");
+    expect(text).toContain("survey=true");
     expect(text).toContain(planRecall);
     expect(text).toContain(reconcileRecall);
     for (const partial of [
@@ -58,6 +59,7 @@ describe("buildSystemPrompt — canonical retrieval composition", () => {
     ]) {
       const prompt = buildSystemPrompt({ ...owner, ...partial });
       expect(prompt).not.toContain("knowledge_recall");
+      expect(prompt).not.toContain("survey=true");
       expect(prompt).not.toContain(planRecall);
       expect(prompt).not.toContain(reconcileRecall);
     }

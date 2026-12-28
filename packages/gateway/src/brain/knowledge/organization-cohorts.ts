@@ -11,6 +11,7 @@ import { KNOWLEDGE_SOURCE_ID, KNOWLEDGE_DOCUMENT_TYPE } from "./source-meta.js";
 import { KNOWLEDGE_DISCOVERY_POLICY } from "./discovery-policy.js";
 import { isKnowledgeEvidenceReadable } from "./storage-source-fence.js";
 import { knowledgeSourceRevisionSql } from "./source-revision.js";
+import { discoveryGateCurrent, type KnowledgeDiscoveryGate } from "./work.js";
 import { knowledgeWorkParkedSql } from "./work-retry.js";
 import type Database from "better-sqlite3";
 
@@ -953,14 +954,15 @@ export function readOrganizationCohortSummary(db: Database.Database): Array<{
  */
 export function gateOrganizationSources(
   db: Database.Database,
-  input: { sourceVersions: Record<string, string> },
+  input: { sourceVersions: Record<string, string> } & KnowledgeDiscoveryGate,
   now: number,
-): number {
+): number | null {
   const update = db.prepare(
     `UPDATE knowledge_discovery_coverage SET status='gated',reviewed_at=?
     WHERE subject_id=? AND input_revision=? AND phase='organization' AND policy_version=? AND status='considered'`,
   );
   return db.transaction(() => {
+    if (!discoveryGateCurrent(db, input)) return null;
     let changed = 0;
     for (const [id, revision] of Object.entries(input.sourceVersions))
       changed += update.run(now, id, revision, KNOWLEDGE_DISCOVERY_POLICY).changes;

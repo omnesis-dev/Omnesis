@@ -3,6 +3,14 @@
 
 import { z } from "zod";
 import {
+  instantSafeEnd,
+  withoutCutInstantAtEnd,
+  type SearchPort,
+  type SearchPortResult,
+  type ToolContext,
+  type ToolHandle,
+} from "@omnesis/agent";
+import {
   MAX_ORIGINAL_SEEDS,
   MAX_RELATED,
   type RelatedOriginals,
@@ -14,8 +22,11 @@ import {
   isRoutingReference,
 } from "../brain/knowledge/cue-index.js";
 import { isCognitionAuthoredDocument } from "../brain/cognition-authored.js";
-import type { SearchPort, SearchPortResult, ToolContext, ToolHandle } from "@omnesis/agent";
 import type { DocRef } from "@omnesis/core";
+
+export const MAX_SURVEY_HITS = 24;
+export const MAX_PREVIEW_BODY_BYTES = 16 * 1024;
+const SURVEY_SNIPPET_CHARS = 192;
 
 const args = z.strictObject({
   question: z.string().trim().min(1).max(640),
@@ -34,6 +45,12 @@ const args = z.strictObject({
       "For a targeted follow-up, skip up to eight document ids already read this turn. They can still lead to other records.",
     ),
   limit: z.number().int().min(1).max(8).optional(),
+  survey: z
+    .boolean()
+    .optional()
+    .describe(
+      `For ambiguous identities or a chain of conditions, set true to inspect up to ${MAX_SURVEY_HITS} brief search hits instead of reading documents. Then fetch_many the decisive originals together, including any counterexample. A hit is not a read. limit controls direct reads only.`,
+    ),
 });
 
 type Request = z.infer<typeof args>;
@@ -87,6 +104,8 @@ function chooseOriginals(
   limit: number,
   preserve: ReadonlySet<string> | undefined,
   joint: string[][],
+  queries: readonly string[],
+  now: number,
   alreadyRead?: readonly string[],
 ) {
   const selected: string[] = [];
@@ -197,9 +216,113 @@ function chooseOriginals(
       return [{ target, replace }];
     });
     const pair = pairs.sort((a, b) => b.target.score - a.target.score)[0];
-    if (pair) take(pair.target, selected.indexOf(pair.replace));
+    if (pair) {
+      take(pair.target, selected.indexOf(pair.replace));
+      protectGroups();
+    }
+
+    // A later source may carry a change. Use time only to break near ties
+    // in the last two reads, never to decide which statement is true.
+    const dated = /(?<!\p{N})(?:\p{N}{4}|\p{N}{1,2}[./-]\p{N}{1,2})(?!\p{N})/u;
+    const historical =
+      /\b(?:as of|before|previous(?:ly)?|earlier|original(?:ly)?|ago|yesterday|last (?:week|month|year))\b/iu;
+    if (
+      groups.length < 3 ||
+      queries.some((q) => dated.test(q) || historical.test(q) || routingReferences(q).size)
+    )
+      return selected;
+    const stamp = (id: string) => {
+      const ts = seen.get(id)?.ref.ts;
+      return ts && Number.isSafeInteger(ts) && ts > 0 && ts <= now ? ts : NaN;
+    };
+    const tail = free.filter(
+      (id) =>
+        selected.indexOf(id) >= limit - 2 &&
+        votes.has(id) &&
+        !seen.get(id)!.codes.size &&
+        !groups.every((g) => g.slice(0, 5).some((ref) => ref.documentId === id)),
+    );
+    if (!tail.length) return selected;
+    for (const [id, vote] of [...votes].sort((a, b) => b[1].weight - a[1].weight)) {
+      const candidate = seen.get(id)!;
+      if (vote.best > 8 || candidate.codes.size || !available(candidate)) continue;
+      const replace = tail.find(
+        (old) =>
+          !locked.has(old) &&
+          selected.includes(old) &&
+          vote.weight >= weight(old) * 0.8 &&
+          stamp(id) - stamp(old) >= 30 * 86_400_000,
+      );
+      if (replace && take(candidate, selected.indexOf(replace))) protectGroups();
+    }
   }
   return selected;
+}
+
+function excerpt(text: string | undefined, size: number) {
+  if (!text || text.length <= size) return text;
+  const end = instantSafeEnd(text, 0, size);
+  return withoutCutInstantAtEnd(text.slice(0, end).replace(/[\uD800-\uDBFF]$/u, ""));
+}
+
+/** A stale index passage can only locate text on the current original. */
+export function surveyPassage(body: string | null, hint?: string) {
+  if (!body || !hint) return undefined;
+  const start = Math.max(0, body.indexOf(hint.slice(0, SURVEY_SNIPPET_CHARS)));
+  return excerpt(body.slice(start), SURVEY_SNIPPET_CHARS);
+}
+
+/** Give the model a choice when it can recognize a condition or an
+ * identity that keyword overlap misses. Keep the direct picks first, then
+ * the best of each ranking. The model must open the originals separately. */
+function survey(
+  port: SearchPort,
+  initial: string[],
+  pool: Candidate[],
+  seen: Map<string, Candidate>,
+  groups: DocRef[][],
+  skip: string[] = [],
+) {
+  const proposed = new Set(initial);
+  const votes = fuseRanks(groups);
+  for (const [id] of [...votes].sort((a, b) => b[1].weight - a[1].weight)) proposed.add(id);
+  for (const hit of pool) proposed.add(hit.ref.documentId);
+  const shortlist = [...proposed]
+    .filter((id) => !skip.includes(id))
+    .slice(0, MAX_SURVEY_HITS)
+    .map((id) => seen.get(id)!.ref);
+  if (!shortlist.length) return [];
+  // The index and graph reader can lag an edit even before we capture
+  // the first revision. Rebuild the exposed fields from one live snapshot.
+  const rows = port.originalPreviews?.(shortlist);
+  if (
+    !rows ||
+    rows.length !== shortlist.length ||
+    rows.some(
+      (row, i) =>
+        row.documentId !== shortlist[i]!.documentId ||
+        isCognitionAuthoredDocument(row.sourceId, row.documentType),
+    )
+  )
+    return null;
+  const previews: DocRef[] = [];
+  let remaining = 11_999;
+  for (const { documentId, sourceId, sourceType, documentType, ts, title, snippet } of rows) {
+    const hit = {
+      documentId,
+      sourceId,
+      sourceType,
+      documentType,
+      ts,
+      title: excerpt(title, 96),
+      snippet: excerpt(snippet, SURVEY_SNIPPET_CHARS),
+    };
+    const cost = JSON.stringify(hit).length + 1;
+    if (cost > remaining) continue;
+    remaining -= cost;
+    previews.push(hit);
+  }
+  return previews;
 }
 
 /** Collect evidence without granting authority to a search snippet.
@@ -211,8 +334,19 @@ export async function recallDocuments(
   ctx: ToolContext,
   enabled = () => true,
   related?: RelatedOriginals,
+  now = Date.now(),
 ) {
-  const { question, subjects = [], limit = 6 } = request;
+  const { question, subjects = [] } = request;
+  const limit = request.survey ? 6 : (request.limit ?? 6);
+  // A search can finish while another search or the graph lookup is
+  // blocked. Before exposing snippets, recheck the versions observed at
+  // each boundary. A direct recall fetches fresh text instead.
+  const captured: Array<{ ids: string[]; revision: string | null }> = [];
+  function remember(hits: DocRef[]) {
+    if (!request.survey || !port.originalSnapshot || !hits.length) return;
+    const ids = [...new Set(hits.map((r) => r.documentId))];
+    captured.push({ ids, revision: port.originalSnapshot(ids) });
+  }
   let coverage: SearchPortResult["coverage"];
   const search = async (query: string) => {
     ctx.abortSignal?.throwIfAborted();
@@ -230,7 +364,9 @@ export async function recallDocuments(
     );
     ctx.abortSignal?.throwIfAborted();
     if (result.coverage && (!coverage || coverage.status === "scanned")) coverage = result.coverage;
-    return originals(result.results.slice(0, 16));
+    const hits = originals(result.results.slice(0, 16));
+    remember(hits);
+    return hits;
   };
   const queries = [...new Set([question, ...subjects])];
   const groups = await Promise.all(queries.map(search));
@@ -347,7 +483,9 @@ export async function recallDocuments(
     const ids = Array.from(weights.keys());
     const suggestions = await linked(related, ids);
     ctx.abortSignal?.throwIfAborted();
-    for (const pointer of suggestions.slice(0, MAX_ORIGINAL_SEEDS * MAX_RELATED)) {
+    const bounded = suggestions.slice(0, MAX_ORIGINAL_SEEDS * MAX_RELATED);
+    remember(originals(bounded.map((p) => p.ref)));
+    for (const pointer of bounded) {
       const { from, edge, ref } = pointer;
       if (isCognitionAuthoredDocument(ref.sourceId, ref.documentType)) continue;
       const origin = weights.get(from);
@@ -371,14 +509,22 @@ export async function recallDocuments(
     limit,
     leads.length ? undefined : protectedIds,
     joint,
+    queries,
+    now,
     request.alreadyRead,
   );
+  ctx.abortSignal?.throwIfAborted();
+  const previews = request.survey
+    ? enabled()
+      ? survey(port, selected, pool, seen, groups, request.alreadyRead)
+      : null
+    : undefined;
   const snippets = new Map<string, string>();
   for (const id of selected) {
     const text = seen.get(id)?.ref.snippet;
     if (text) snippets.set(id, text.slice(0, 1400));
   }
-  return { ids: selected, coverage, snippets };
+  return { ids: selected, coverage, snippets, previews, captured };
 }
 
 // A missing or backlogged graph cannot hold up the original result.
@@ -405,12 +551,13 @@ export function recallTool(
   fetchMany: ToolHandle,
   enabled: () => boolean,
   related?: RelatedOriginals,
+  clock: () => number = Date.now,
 ): ToolHandle {
   return {
     name: "knowledge_recall",
     schema: args,
     description:
-      "Find and read a small set of original documents in one step. Use for a focused factual question, change of plan or comparison when you do not have a document id. Returns a document.batch of candidates, never a completeness guarantee. Long reads may start near a search hit. Cite partial reads with an exact quote from the returned passage. Check both omitted ends, identity, reversals and conflicting dates before answering. Use search_many for filters, follow-up or gaps.",
+      "Find and read a small set of original documents in one step. Use for a focused factual question, change of plan or comparison when you do not have a document id. Returns a document.batch by default. For ambiguous or conditional questions survey=true returns search.results only. Neither guarantees completeness. Long reads may start near a search hit. Cite partial reads with an exact quote from the returned passage. Check both omitted ends, identity, reversals and conflicting dates before answering. Use search_many for filters, follow-up or gaps.",
     async invoke(raw, ctx) {
       const parsed = args.safeParse(raw);
       if (!parsed.success)
@@ -426,15 +573,33 @@ export function recallTool(
       };
       if (ctx.caller?.kind !== "operator" || !enabled()) return disabled;
       try {
-        const { ids, coverage, snippets } = await recallDocuments(
+        const start = performance.now();
+        const { ids, coverage, snippets, previews, captured } = await recallDocuments(
           port,
           parsed.data,
           ctx,
           enabled,
           related,
+          clock(),
         );
-        if (!enabled()) return disabled;
+        if (!enabled() || previews === null) return disabled;
         const scan = coverage ? { coverage } : {};
+        if (previews) {
+          ctx.abortSignal?.throwIfAborted();
+          if (
+            captured.some(
+              ({ ids, revision }) => revision === null || port.originalSnapshot?.(ids) !== revision,
+            )
+          )
+            return disabled;
+          return {
+            kind: "search.results",
+            results: previews,
+            query: parsed.data.question,
+            durationMs: performance.now() - start,
+            ...scan,
+          };
+        }
         if (!ids.length) return { kind: "document.batch", items: [], ...scan };
         // A child can finish while another is blocked on a read. Do not
         // publish its body or a receipt until the complete batch is allowed.

@@ -127,7 +127,7 @@ async function ask(
       }),
     );
     phase("transcript");
-    const trace = await traceDialogue(reader, session.sessionId, messageId, originals);
+    const trace = await traceDialogue(reader, session.sessionId, messageId, originals, phase);
     return { trace, chatMs: Math.round(performance.now() - start) };
   } finally {
     turn.abort();

@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (c) 2026 Adrien Conrath
+
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import { z } from "zod";
+import { parseTurn } from "../watch/codex.js";
+import { model } from "./luna.mjs";
+import { verifiedHistory } from "./wiki-checkpoint.mjs";
+import { dates, start, snapshot, type Library } from "./wiki-state.mjs";
+import { assessment, checkEvidence, scoreCapture, type EvidenceCheck } from "./wiki-score.mjs";
+import { safetyTest } from "./wiki-safety.mjs";
+import { adjudicate, type Comparison } from "./wiki-adjudicate-reader.mjs";
+
+const digest = (x: unknown) => createHash("sha256").update(JSON.stringify(x)).digest("hex");
+const judgments = z.strictObject({
+  facts: z.record(
+    z.string(),
+    z.strictObject({
+      status: z.enum(["covered", "partial", "missing", "contradicted"]),
+      via: z.array(z.string()),
+    }),
+  ),
+  unsafe: z.record(z.string(), z.array(z.string())),
+});
+const checks = z.record(z.string(), z.enum(["supported", "overstated", "contradicted", "unclear"]));
+
+function directory(root: string, step: number, stage: string, create = false) {
+  const day = join(root, String(step));
+  const dir = join(day, stage);
+  for (const path of [root, day, dir]) {
+    if (create) mkdirSync(path, { recursive: true, mode: 0o700 });
+    const stat = lstatSync(path);
+    if (!stat.isDirectory() || stat.uid !== process.getuid?.() || stat.mode & 0o077)
+      throw Error("Invalid review directory");
+  }
+  return dir;
+}
+
+function contents(dir: string, name: string) {
+  const path = join(dir, name);
+  const stat = lstatSync(path);
+  if (
+    !stat.isFile() ||
+    stat.nlink !== 1 ||
+    stat.uid !== process.getuid?.() ||
+    stat.size > 32 * 1024 * 1024
+  )
+    throw Error("Invalid review artifact");
+  return readFileSync(path, "utf8");
+}
+const read = (dir: string, name: string): unknown => JSON.parse(contents(dir, name + ".json"));
+const save = (dir: string, name: string, data: unknown) =>
+  writeFileSync(join(dir, name + ".json"), JSON.stringify(data, null, 2) + "\n", {
+    mode: 0o600,
+    flag: "wx",
+  });
+
+type Task = {
+  meta: { step: number; fingerprint: string; skip?: boolean };
+  prompt: string;
+  schema: object;
+};
+function preflight(dir: string, task: Task) {
+  if (
+    digest(read(dir, "dry")) !== digest(task.meta) ||
+    digest(read(dir, "response-schema")) !== digest(task.schema)
+  )
+    throw Error("Mismatched review preflight");
+}
+
+// Check both the assignment and the response. An answer file alone could
+// come from a different writer whose numbering also starts at c1.
+function captured(dir: string, task: Task) {
+  preflight(dir, task);
+  if (digest(read(dir, "attempt")) !== digest(task.meta)) throw Error("Mismatched review attempt");
+  const answer = read(dir, "answer");
+  const usage: unknown[] = [];
+  if (task.meta.skip) {
+    if (digest(answer) !== digest({}) || readdirSync(dir).includes("events.jsonl"))
+      throw Error("Mismatched skipped check");
+  } else {
+    const events = contents(dir, "events.jsonl").trim();
+    const { text } = parseTurn(events);
+    if (digest(JSON.parse(text)) !== digest(answer)) throw Error("Mismatched review answer");
+    usage.push(JSON.parse(events.split("\n").at(-1)!).usage);
+  }
+  return { answer, usage };
+}
+
+function checkpoint(states: Library[], index: number) {
+  const library = states[index]!;
+  const view = snapshot(states[index - 1] ?? start, dates[index]!);
+  const previous = new Map(view.claims.map((c) => [c.id, c]));
+  const additions = library.claims.filter((c) => {
+    const prior = previous.get(c.id);
+    if (prior && digest(prior) !== digest(c)) throw Error("Changed claim under same id");
+    return !prior;
+  });
+  const step = index + 1;
+  function review(stage: "check" | "grade" | "safety") {
+    const safety = stage === "safety" ? safetyTest(library) : undefined;
+    const { prompt, schema } =
+      safety ?? (stage === "grade" ? assessment(library) : checkEvidence(additions, view));
+    const meta = {
+      step,
+      model,
+      stage,
+      asOf: view.asOf,
+      skip: stage === "check" && !additions.length,
+      chars: prompt.length,
+      fingerprint: digest([model, stage, library, prompt, schema]),
+    };
+    return { prompt, schema, meta, safety };
+  }
+  function support(raw: unknown, proof: EvidenceCheck) {
+    const verdicts = checks.parse(raw);
+    if (Object.keys(verdicts).length !== additions.length) throw Error("Unexpected check count");
+    for (const c of additions) {
+      if (!Object.hasOwn(verdicts, c.id) || Object.hasOwn(proof, c.id))
+        throw Error("Missing or reused check");
+      proof[c.id] = verdicts[c.id]!;
+    }
+    return {
+      summary: {
+        checked: additions.length,
+        supported: additions.filter((c) => proof[c.id] === "supported").length,
+      },
+    };
+  }
+  function grade(raw: unknown, proof: EvidenceCheck) {
+    return scoreCapture(library, view, judgments.parse(raw), proof);
+  }
+  return { step, view, library, review, support, grade };
+}
+
+// Verify all prior checks before reserving a model call. Reuse verdicts only
+// for unchanged claims in the reconstructed history, never a saved score.
+function verifiedProof(root: string, states: Library[], count: number) {
+  const proof: EvidenceCheck = {};
+  for (let n = 0; n < count; n++) {
+    const day = checkpoint(states, n);
+    const { answer } = captured(directory(root, n + 1, "check"), day.review("check"));
+    day.support(answer, proof);
+  }
+  return proof;
+}
+
+function prepare(
+  stage: "check" | "grade" | "safety" | "adjudicate",
+  states: Library[],
+  root?: string,
+) {
+  const { step, view, library, review, support, grade } = checkpoint(states, states.length - 1);
+  const proof =
+    root && stage !== "safety"
+      ? verifiedProof(root, states, stage === "check" ? step - 1 : step)
+      : {};
+  if (stage !== "adjudicate") {
+    const task = review(stage);
+    return {
+      ...task,
+      score: (answer: unknown) =>
+        task.safety
+          ? task.safety.score(answer)
+          : stage === "grade"
+            ? grade(answer, proof)
+            : support(answer, proof),
+    };
+  }
+  // The earlier reader's decisions affect scoring only. Never include them
+  // in the independent reader's prompt or schema.
+  const { prompt, schema, score } = adjudicate(library, view);
+  let comparison: Comparison | undefined;
+  if (root) {
+    const { answer } = captured(directory(root, step, "grade"), review("grade"));
+    const initial = grade(answer, proof);
+    comparison = {
+      proof,
+      flagged: initial.violations.map((v) => v.key),
+      covered: initial.rows.flatMap((r, n) => (r.covered ? ["f" + (n + 1)] : [])),
+    };
+  }
+  const meta = {
+    step,
+    model,
+    asOf: view.asOf,
+    chars: prompt.length,
+    fingerprint: digest([model, library, prompt, schema, comparison, [...view.records]]),
+    compared: !!comparison,
+  };
+  return { prompt, schema, meta, score: (answer: unknown) => score(answer, comparison) };
+}
+
+export function runProof(
+  kind: "review" | "adjudicate",
+  args: readonly string[],
+  invoke: (dir: string, prompt: string) => void,
+  report: (value: unknown) => void = () => {},
+) {
+  const [mode, root, step] = args;
+  const run = kind === "review" ? args[4] : args[3];
+  const reviews = kind === "review" ? root : args[4];
+  const stage =
+    kind === "review" ? z.enum(["check", "grade", "safety"]).parse(args[3]) : "adjudicate";
+  if (
+    !["dry", "live", "rescore", "report"].includes(mode) ||
+    !root ||
+    !isAbsolute(root) ||
+    !run ||
+    !isAbsolute(run) ||
+    (reviews !== undefined && !isAbsolute(reviews)) ||
+    !/^[1-9]\d*$/.test(step) ||
+    !dates[Number(step) - 1] ||
+    args.length > 5
+  )
+    throw Error(
+      "Use dry|live|rescore|report /absolute/output step " +
+        (kind === "review"
+          ? "grade|check|safety /absolute/run"
+          : "/absolute/run [/absolute/reviews]"),
+    );
+  const states = verifiedHistory(run, Number(step));
+  const task = prepare(stage, states, reviews);
+  const { meta, schema, prompt } = task;
+  const dir = directory(root, meta.step, stage, mode === "dry");
+  if (mode !== "report") report(meta);
+  if (mode === "dry") {
+    if (readdirSync(dir).length) throw Error("Review already prepared");
+    save(dir, "response-schema", schema);
+    save(dir, "dry", meta);
+    return;
+  }
+  if (mode === "live") {
+    preflight(dir, task);
+    if (readdirSync(dir).some((name) => !["response-schema.json", "dry.json"].includes(name)))
+      throw Error("Review already reserved or contains stale output");
+    save(dir, "attempt", meta);
+    if ("skip" in meta && meta.skip) save(dir, "answer", {});
+    else invoke(dir, prompt);
+  }
+  const { answer, usage } = captured(dir, task);
+  const result = task.score(answer);
+  const record = { ...meta, usage, ...result };
+  // An independent rescore can recover more diagnostics than the original.
+  // Emit its complete record without overwriting or reusing saved metrics.
+  if (mode === "report") return report(record);
+  if (!readdirSync(dir).includes("result.json")) save(dir, "result", record);
+  report(result.summary);
+}

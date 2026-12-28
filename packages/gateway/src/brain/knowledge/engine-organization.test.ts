@@ -157,6 +157,51 @@ function releaseForRetry() {
 }
 
 describe("source opt-out during organization", () => {
+  it("keeps a member whose target was hidden only during its own judgement", async () => {
+    outcome("routine", 0.1, ["a", "b"]);
+    worth.set("a", 0);
+    const record = deps.decisions.record!;
+    deps.decisions.record = async (entry) => {
+      await record(entry);
+      if (entry.nodeId === "source:a")
+        deps.getSettings = () => ({ ...settings, excludedSources: ["archive"] });
+    };
+    const reads = deps.selectionReads!;
+    const capture = reads.knowledgeDecisionPayloadSubjects;
+    vi.spyOn(reads, "knowledgeDecisionPayloadSubjects").mockImplementation(async (...args) => {
+      if (args[0].sourceIds?.includes("b")) deps.getSettings = () => settings;
+      return capture(...args);
+    });
+    const match = vi.spyOn(reads, "knowledgeMatchChanges");
+    expect(await organization.plan()).toBe(1);
+    expect(deps.getSettings().excludedSources).toEqual([]);
+    expect(match).not.toHaveBeenCalledWith(expect.objectContaining({ excluded: ["archive"] }));
+    expect(cohorts()).toEqual([{ subject: null, members: ["a", "b"] }]);
+  });
+
+  it("reselects when a hidden target becomes visible during a low-worth lookup", async () => {
+    outcome("routine", 0.1, ["a", "b"]);
+    worth.set("a", 0);
+    deps.getSettings = () => ({ ...settings, excludedSources: ["archive"] });
+    const match = vi
+      .spyOn(deps.selectionReads!, "knowledgeMatchChanges")
+      .mockImplementation(async (input) => {
+        if (input.excluded.includes("archive")) {
+          deps.getSettings = () => settings;
+          return [];
+        }
+        return [
+          { nodeId: "page", claimId: "fact", revision: 1, kind: "wiki", reason: "subject_update" },
+        ];
+      });
+    expect(await organization.plan()).toBe(1);
+    expect(match).toHaveBeenCalledTimes(2);
+    expect(cohorts()).toEqual([{ subject: null, members: ["a", "b"] }]);
+    expect(
+      db.prepare("SELECT status FROM knowledge_discovery_coverage WHERE subject_id='a'").get(),
+    ).toEqual({ status: "considered" });
+  });
+
   it.each(["selection", "payload"])(
     "reselects after a settings change during %s without judging the excluded member",
     async (phase) => {

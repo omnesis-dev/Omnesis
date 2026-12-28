@@ -18,6 +18,7 @@ const ref = (id: string, title: string, sourceId = "sample") => ({
   sourceType: "sample",
 });
 const fixture = (query: (q: string) => ReturnType<typeof ref>[]): SearchPort => ({
+  originalPreviews: (hits) => hits,
   search: vi.fn(async ({ query: q }) => ({ query: q, durationMs: 1, results: query(q) })),
 });
 const batch = () =>
@@ -446,4 +447,181 @@ it("limits weak follow-up reads but can still reach the first new item after fou
   expect((await follow(["a", "b", "c"])).ids).toEqual(["d"]);
   expect((await follow(["a", "b", "c", "d"])).ids).toEqual(["e"]);
   expect((await follow(["a", "b", "c", "d", "e", "f"])).ids).toEqual([]);
+});
+
+const issueDate = Date.parse("2021-02-11T10:00:00Z");
+const thirtyDays = 30 * 86_400_000;
+
+async function datedTail(
+  changeAt: number | undefined,
+  opts: {
+    heldAt?: number;
+    question?: string;
+    title?: string;
+    joint?: boolean;
+    weak?: boolean;
+    now?: number;
+  } = {},
+) {
+  const title = "Cedar workshop loading notes";
+  const rows = Array.from({ length: 6 }, (_, i) => ({
+    ...ref("note" + i, title),
+    ts: i === 5 && "heldAt" in opts ? opts.heldAt : issueDate,
+  }));
+  const change = { ...ref("change", opts.title ?? "Notice"), ts: changeAt };
+  const port = fixture((q) => (opts.weak && q === "loading" ? rows : [...rows, change]));
+  const result = await recallDocuments(
+    port,
+    { question: opts.question ?? title, subjects: ["Cedar workshop", "loading"] },
+    ctx,
+    undefined,
+    opts.joint
+      ? async () => [
+          {
+            from: "note0",
+            edge: "co-support" as const,
+            ref: rows[5]!,
+            joint: [["note0", "note5"]],
+          },
+        ]
+      : undefined,
+    opts.now,
+  );
+  expect(result.ids.slice(0, 5)).toEqual(["note0", "note1", "note2", "note3", "note4"]);
+  expect(result.ids).toHaveLength(6);
+  return result.ids[5];
+}
+
+it("offers a comparably ranked later original in the last slot but leaves a weaker one out", async () => {
+  expect(await datedTail(issueDate + thirtyDays)).toBe("change");
+  expect(await datedTail(issueDate + thirtyDays, { now: issueDate })).toBe("note5");
+  expect(await datedTail(issueDate + thirtyDays, { weak: true })).toBe("note5");
+});
+
+it("protects a dated question, a distinct reference and a jointly required original", async () => {
+  const later = issueDate + thirtyDays;
+  expect(await datedTail(later, { question: "Cedar workshop loading on 2021-02-11?" })).toBe(
+    "note5",
+  );
+  expect(await datedTail(later, { question: "Cedar workshop loading as of February?" })).toBe(
+    "note5",
+  );
+  expect(await datedTail(later, { title: "Notice PV-716" })).toBe("note5");
+  expect(
+    await datedTail(later, { question: "Cedar workshop PV-715", title: "Notice PV-716" }),
+  ).toBe("note5");
+  expect(await datedTail(later, { joint: true })).toBe("note5");
+});
+
+it("needs a meaningful gap between two valid source timestamps", async () => {
+  for (const ts of [
+    undefined,
+    NaN,
+    Infinity,
+    Number.MAX_SAFE_INTEGER,
+    issueDate - thirtyDays,
+    issueDate + thirtyDays - 1,
+  ])
+    expect(await datedTail(ts)).toBe("note5");
+  for (const heldAt of [undefined, NaN, -Infinity, 0])
+    expect(await datedTail(issueDate + thirtyDays, { heldAt })).toBe("note5");
+});
+
+it("offers a bounded shortlist of distinct originals without giving search hits read receipts", async () => {
+  const badCut = "k".repeat(95) + "🪁";
+  const notice = "n".repeat(180) + "2025-12-12T10:20:00Z";
+  const port = fixture((q) => [
+    ref("wiki", "Index", "brain-knowledge"),
+    ref("log", "First discussion", "omnesis-chat"),
+    { ...ref("shared", badCut), snippet: notice, extra: "internal notes" },
+    ...Array.from({ length: 13 }, (_, i) => ({ ...ref(q + "-" + i, badCut), snippet: notice })),
+  ]);
+  const fetch = batch();
+  const onRead = vi.fn();
+  const tool = recallTool(port, fetch, () => true);
+  const result = await tool.invoke(
+    {
+      question: "amendment",
+      subjects: ["outside", "inside"],
+      alreadyRead: ["outside-0"],
+      survey: true,
+    },
+    { ...ctx, deliverRecallRead: onRead },
+  );
+  if (result.kind !== "search.results") throw Error("missing hits");
+  expect(result.results.length).toBe(24);
+  expect(JSON.stringify(result.results).length).toBeLessThanOrEqual(12000);
+  expect(new Set(result.results.map((r) => r.documentId)).size).toBe(24);
+  const ids = result.results.map((r) => r.documentId);
+  for (const id of ["wiki", "log", "outside-0"]) expect(ids).not.toContain(id);
+  expect(result.results.find((r) => r.documentId === "shared")).toEqual({
+    ...ref("shared", "k".repeat(95)),
+    snippet: "n".repeat(180),
+  });
+  expect(onRead).not.toHaveBeenCalled();
+  expect(fetch.invoke).not.toHaveBeenCalled();
+});
+
+it.each([null, "r2"])(
+  "withdraws the entire survey when an original changes during a lookup (%s)",
+  async (after) => {
+    const port = fixture(() => [ref("alpha", "River notebook")]);
+    let revision: string | null = "r1";
+    port.originalSnapshot = () => revision;
+    const fetch = batch();
+    const tool = recallTool(
+      port,
+      fetch,
+      () => true,
+      async () => {
+        revision = after;
+        return [];
+      },
+    );
+    const output = await tool.invoke({ question: "River", survey: true }, ctx);
+    expect(output).toMatchObject({ kind: "error", code: "recall_unavailable" });
+    expect(JSON.stringify(output)).not.toContain("notebook");
+    expect(fetch.invoke).not.toHaveBeenCalled();
+  },
+);
+
+it("hydrates only the survey shortlist, then applies the exposure budget to current data", async () => {
+  const port = fixture((q) => Array.from({ length: 16 }, (_, i) => ref(q + i, "Outdated")));
+  const hydrate = vi.fn<NonNullable<SearchPort["originalPreviews"]>>((hits) =>
+    hits.map((h) => ({
+      ...h,
+      title: "A".repeat(256),
+      snippet: '"'.repeat(400),
+      url: "https://example.org/excluded",
+    })),
+  );
+  port.originalPreviews = hydrate;
+  const tool = recallTool(port, batch(), () => true);
+  const request = { question: "races", subjects: ["harbour"] };
+  await tool.invoke(request, ctx);
+  expect(hydrate).not.toHaveBeenCalled();
+  const result = await tool.invoke({ ...request, survey: true }, ctx);
+  if (result.kind !== "search.results") throw Error("missing survey");
+  expect(hydrate).toHaveBeenCalledTimes(1);
+  expect(hydrate.mock.calls[0]![0]).toHaveLength(24);
+  expect(result.results[0]).toMatchObject({ title: "A".repeat(96), snippet: '"'.repeat(192) });
+  expect(result.results.length).toBeLessThan(24);
+  expect(JSON.stringify(result.results).length).toBeLessThanOrEqual(12000);
+  expect(JSON.stringify(result.results)).not.toMatch(/Outdated|excluded/);
+});
+
+it("never falls back to cached previews when the live batch is missing, partial or mismatched", async () => {
+  const port = fixture(() => [ref("first", "Cached title"), ref("second", "Cached title")]);
+  const tool = recallTool(port, batch(), () => true);
+  for (const read of [
+    undefined,
+    () => null,
+    () => [],
+    () => [ref("first", "X"), ref("third", "Y")],
+  ]) {
+    port.originalPreviews = read;
+    const result = await tool.invoke({ question: "harbour", survey: true }, ctx);
+    expect(result).toMatchObject({ kind: "error", code: "recall_unavailable" });
+    expect(JSON.stringify(result)).not.toContain("Cached");
+  }
 });

@@ -20,8 +20,10 @@ const [
   links = "on",
   cacheRoot,
   vectorLimit = "all",
-  wiki,
+  writerPath,
+  afterSelection,
 ] = process.argv.slice(2);
+const wiki = writerPath === "-" ? undefined : writerPath;
 if (!root || !isAbsolute(root))
   throw Error("Pass absolute private scratch path, question set and optional plan");
 if (!["fts", "records", "gateway", "hybrid", "vectors"].includes(engine) || !/^[1-8]$/.test(budget))
@@ -40,18 +42,52 @@ const vectors =
   engine === "vectors" && cacheRoot
     ? { cacheRoot, ...(vectorLimit === "all" ? {} : { documentLimit: Number(vectorLimit) }) }
     : undefined;
-if (wiki && (split !== "stream-dev" || links !== "on" || !isAbsolute(wiki)))
-  throw Error("A saved wiki needs stream-dev, links and an absolute writer path");
+const transfer = split === "stream-transfer-dev";
+if (wiki && ((!transfer && split !== "stream-dev") || links !== "on" || !isAbsolute(wiki)))
+  throw Error("A saved wiki needs a development stream, links and an absolute writer path");
 const history = wiki
-  ? (await import("./wiki-state.mjs")).dates.map(
-      (_, i) => JSON.parse(readFileSync(join(wiki, String(i + 1), "result.json"), "utf8")).library,
+  ? (await import("./wiki-checkpoint.mjs")).verifiedHistory(
+      wiki,
+      transfer ? (await import("./wiki-transfer.mjs")).transferDates.length : undefined,
+      transfer ? "transfer" : undefined,
     )
   : undefined;
 const selected = questions(split);
 const load = (file: string | undefined): Plan =>
   file && file !== "-" ? JSON.parse(readFileSync(file, "utf8")) : {};
+if (followFile?.startsWith("survey:") && !isAbsolute(followFile.slice(7)))
+  throw Error("Survey selections require an absolute path");
 const plan = load(planFile),
-  follow = load(followFile);
+  survey =
+    followFile === "survey"
+      ? {}
+      : followFile?.startsWith("survey:/")
+        ? load(followFile.slice(7))
+        : undefined,
+  follow = survey ? load(afterSelection) : load(followFile);
+if (
+  afterSelection &&
+  (!survey ||
+    !isAbsolute(afterSelection) ||
+    !followFile?.startsWith("survey:/") ||
+    Object.keys(follow).length !== selected.length ||
+    selected.some(({ id }) => !Object.hasOwn(follow, id)))
+)
+  throw Error("Follow-up requires a survey and a complete bound plan");
+if (
+  followFile?.startsWith("survey:") &&
+  (!survey ||
+    !selected.length ||
+    Object.keys(survey).length !== selected.length ||
+    selected.some(
+      ({ id }) =>
+        !Object.hasOwn(survey, id) ||
+        !Array.isArray(survey[id]) ||
+        !survey[id]?.length ||
+        survey[id]?.some((s) => typeof s !== "string"),
+    ))
+)
+  throw Error("Missing or invalid survey selections");
 const strategies = ["direct", "recall"] as const;
 mkdirSync(root, { mode: 0o700, recursive: true });
 const save = (
@@ -89,6 +125,7 @@ if (split.startsWith("stream-")) {
       vectors,
       history,
       transferPool(split),
+      survey,
     );
     if (direct) save("direct", { ...run, packets: direct });
     save(strategy === "direct" ? "direct" : "recall", run);
@@ -108,6 +145,8 @@ if (split.startsWith("stream-")) {
           Number(budget),
           port,
           follow,
+          undefined,
+          survey,
         );
         save(strategy, { corpus: replay.fingerprint, packets });
       }

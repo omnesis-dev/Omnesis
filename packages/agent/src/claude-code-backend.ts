@@ -1157,7 +1157,7 @@ class ClaudeCodeTurn {
         this.armIdleTimer();
       }
     }
-    const delivered = deliverToolResult(result, this.opts.input.timeZone);
+    const delivered = deliverToolResult(result, this.opts.input.timeZone, tool);
     // A text cut retains the full structured result for the timeline. Its
     // contents are not proof of what the model saw. For whole-item omissions
     // the delivered batch is position-preserving, including error entries.
@@ -1701,8 +1701,15 @@ export function claudeCodeUserContent(input: TurnInput): Array<Record<string, un
 }
 
 /** The text a tool result reaches the model as, within the CLI's tool-output limits. */
-function deliverToolResult(result: ToolResult, timeZone?: string): BudgetedToolResult {
-  return fitToolResultForModel(result, CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS, { timeZone });
+function deliverToolResult(
+  result: ToolResult,
+  timeZone?: string,
+  toolName?: string,
+): BudgetedToolResult {
+  return fitToolResultForModel(result, CLAUDE_CODE_TOOL_RESULT_BUDGET_CHARS, {
+    timeZone,
+    toolName,
+  });
 }
 
 /**

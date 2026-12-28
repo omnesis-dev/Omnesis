@@ -19,6 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
+import { createRequire } from "node:module";
 import Database from "better-sqlite3";
 
 // Source checkouts and compiled package consumers use the same native ACL contract.
@@ -65,7 +66,6 @@ const REBUILT_TABLES = new Set([
   // its own index, with fresh tickets and no imported source-to-claim hints.
   "knowledge_cue_pending",
   "knowledge_cues",
-  "knowledge_routing_hints",
   "chunks_fts",
   "chunks_fts_changes",
   "chunks_fts_config",
@@ -338,6 +338,7 @@ const SAFE_TABLES = new Set([
   "knowledge_links",
   "knowledge_node_tombstones",
   "knowledge_nodes",
+  "knowledge_routing_hints",
   "knowledge_operational_arcs",
   "knowledge_organization_cohorts",
   "knowledge_organization_members",
@@ -490,8 +491,11 @@ const SAFE_ROW_FILTERS = new Map([
   // migrations outstanding so the gateway queues them on first boot.
   [
     "applied_migrations",
-    `"key" NOT IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes')`,
+    `"key" NOT IN ('2026-12-27-knowledge-reconciliation-cues','2026-12-27-knowledge-claim-routes','2026-12-27-knowledge-answer-routes','2026-12-28-knowledge-answer-witnesses')`,
   ],
+  // Keep an empty schema. Recreate pending challenges over locally
+  // retained pairs only, without ever exporting a routing decision.
+  ["knowledge_routing_hints", "0"],
   // A clone must assess outcomes under its own active decision policy.
   ["knowledge_outcome_assessments", "0"],
   ["knowledge_outcome_assessment_sources", "0"],
@@ -680,6 +684,17 @@ function normalizeTableSpecs(rawTables) {
   return tables;
 }
 
+// Only the exporter needs gateway code. Keep installation standalone, and
+// run the same answer guard as desktop restore in a checkout or built tree.
+function invalidateDiscardedRoutes(source, destination) {
+  const require = createRequire(import.meta.url);
+  const entry = "../../packages/gateway/src/restore/knowledge-routes.ts";
+  const routes = existsSync(new URL(entry, import.meta.url))
+    ? require("tsx/cjs/api").require(entry, import.meta.url)
+    : require("../../packages/gateway/dist/restore/knowledge-routes.js");
+  routes.invalidateDiscardedRoutes(source, destination);
+}
+
 function copyDatabase(spec, outputDirectory) {
   if (!existsSync(spec.source)) throw new Error(`source database does not exist: ${spec.source}`);
   assertSafeTarget(spec.target);
@@ -701,6 +716,7 @@ function copyDatabase(spec, outputDirectory) {
     destination.pragma("foreign_keys = OFF");
     destination.pragma("journal_mode = DELETE");
     destination.exec("ATTACH DATABASE '" + spec.source.replaceAll("'", "''") + "' AS seed_source");
+    const version = source.pragma("data_version", { simple: true });
     const schema = source
       .prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema WHERE sql IS NOT NULL")
       .all();
@@ -764,7 +780,17 @@ function copyDatabase(spec, outputDirectory) {
             carriedTables.includes(row.tbl_name),
         )
         .sort((a, b) => a.name.localeCompare(b.name));
-      for (const row of supportingObjects) destination.exec(row.sql);
+      for (const row of supportingObjects) if (row.type === "index") destination.exec(row.sql);
+      if (tableNames.includes("knowledge_claims") && byName.has("table:knowledge_routing_hints")) {
+        if (!tableNames.includes("knowledge_routing_hints"))
+          throw Error("A seed with claims requires the empty routing schema");
+        invalidateDiscardedRoutes(source, destination);
+        // The guard reads the source through a second, read-only connection.
+        // Reject any intervening commits rather than mixing two snapshots.
+        if (source.pragma("data_version", { simple: true }) !== version)
+          throw new Error("Source changed while checking seeded knowledge claims");
+      }
+      for (const row of supportingObjects) if (row.type === "trigger") destination.exec(row.sql);
 
       destination.pragma(`user_version = ${source.pragma("user_version", { simple: true })}`);
     })();

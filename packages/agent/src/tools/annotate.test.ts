@@ -206,3 +206,64 @@ it("records the authorized fetched canonical identity rather than its lookup ali
     await createAnnotateTool({ port: port(null) }).invoke({ documentId: "alias:private" }, CTX),
   ).toMatchObject({ kind: "error", code: "document_not_found" });
 });
+
+it("checks a search-only owner quotation against the current body without turning a note into a read", async () => {
+  let enabled = true;
+  const tool = createAnnotateTool({ port: port(FIXTURE), checkOwnerQuotes: () => enabled });
+  const cite = (quote?: string) =>
+    tool.invoke(
+      { documentId: "doc1", quote, note: "Change" },
+      { ...CTX, caller: { kind: "operator" } },
+    );
+  expect(await cite("The deploy went green at 14:32 UTC")).toMatchObject({
+    kind: "annotate.recorded",
+  });
+  expect(await cite("Hello team, The deploy went green")).toMatchObject({
+    kind: "annotate.recorded",
+    quote: "Hello team,\n\nThe deploy went green",
+  });
+  expect(await cite("The deploy went green at 14:20 UTC")).toMatchObject({
+    kind: "error",
+    code: "citation_read_required",
+  });
+  expect(await cite("  ")).toMatchObject({ kind: "error" });
+  expect(await cite()).toMatchObject({ kind: "annotate.recorded" });
+  enabled = false;
+  expect(await cite("Unchecked outside the feature gate.")).toMatchObject({
+    kind: "annotate.recorded",
+  });
+});
+
+it("keeps direct quote matching out of strict and unrelated turns", async () => {
+  const cite = (strict: boolean) =>
+    createAnnotateTool({
+      port: { ...port(FIXTURE), requiresCitationRead: strict },
+      checkOwnerQuotes: () => true,
+    });
+  expect(
+    await cite(true).invoke(
+      { documentId: "doc1", quote: "Hello team" },
+      { ...CTX, caller: { kind: "operator" } },
+    ),
+  ).toMatchObject({ kind: "error", code: "citation_read_required" });
+  expect(await cite(false).invoke({ documentId: "doc1", quote: "Other use" }, CTX)).toMatchObject({
+    kind: "annotate.recorded",
+  });
+});
+
+it("keeps search-only quotations unambiguous and bounded after matching whitespace", async () => {
+  const cite = (content: string, quote = "Stage lamps") =>
+    createAnnotateTool({
+      port: port({ ref: REF, document: { id: "doc1", content } }),
+      checkOwnerQuotes: () => true,
+    }).invoke({ documentId: "doc1", quote }, { ...CTX, caller: { kind: "operator" } });
+  for (const content of [
+    "Stage\nlamps. Stage  lamps.",
+    "Stage" + " ".repeat(1024) + "lamps",
+    "🦢".repeat(33_000) + "Stage\nlamps",
+  ]) {
+    expect(await cite(content)).toMatchObject({ kind: "error", code: "citation_read_required" });
+  }
+  const large = "🦢".repeat(33_000) + "Stage lamps";
+  expect(await cite(large)).toMatchObject({ kind: "annotate.recorded", quote: "Stage lamps" });
+});

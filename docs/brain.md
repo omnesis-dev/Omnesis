@@ -64,8 +64,13 @@ If lookup fails, ordinary search remains available.
 
 A backup retains pages and their citations. Desktop restore queues fresh lookup
 entries from these records. Seeded clones regenerate the index on first boot.
-Neither path imports hashed terms, pending tickets or source-to-claim hints.
-Suggestions can be incomplete until the Brain processes the local queue.
+Neither path imports hashed terms, pending tickets or earlier routing verdicts.
+For a still-current challenge to an assertion, the copied claim loses its
+verification. The destination reconstructs a pending check from the surviving
+source and page, so rechecking old evidence during an unrelated edit cannot
+clear the challenge. The page becomes due for review. With the
+Brain enabled, unconsidered changes can enter intake again. Suggestions can
+be incomplete until the Brain processes the local queue.
 
 With the Brain enabled and knowledge reads allowed, the owner's chat can call
 `knowledge_recall` with a question, up to two short search phrases and a read
@@ -89,14 +94,29 @@ For multiple searches, each distinct subject gets a witness if available.
 The selector gives repeated high rankings more weight, protects matching
 reference numbers and can recover leading results for the entire question
 if the individual phrases crowd them out. Follow-ups can return fewer
-documents when the only new matches are weak.
+documents when the only new matches are weak. With three independent searches,
+a much later record can break a near tie in the last two reads. A timestamp
+never establishes that a statement is correct. The selector skips this
+adjustment for explicit dates, historical phrasing and reference numbers.
+
+For uncertain identities or chains of conditions, `survey: true` returns
+up to 24 short search hits within 12,000 serialized characters. The order
+starts with the default picks and fills from the separate rankings. This
+mode grants no citation receipts. The gateway renews the metadata and
+takes the passage from the current original after checking its visibility.
+Structural leads and bodies over 16 KiB can return only metadata. The agent chooses which originals to open together
+with `fetch_many`. The extra round can save full reads and adds latency.
+
 The batch omits generated memory overlays. If a selected record changes version
 or becomes unavailable during the read, the batch withholds both text and
 citation receipts. This preserves the session's citation checks, including
 the exact-quote requirement for partial reads. A quotation from a recalled
 record must match the version and passage read in this turn. Follow-up reads
 can extend that coverage. If the source changed, open it again. A search hit alone never counts
-as a citation. If any lookup sees an incomplete scan, the batch keeps that
+as a citation. On these owner turns, a quoted citation from ordinary search
+is also checked against the current original. If the agent has already read
+just part of that original, only the delivered text can support its quotation.
+If any lookup sees an incomplete scan, the batch keeps that
 warning even when another lookup finishes later. A targeted follow-up can
 supply up to eight original IDs in `alreadyRead` so a missing link gets
 space in the next read. The first read defaults to six originals and each
@@ -110,6 +130,10 @@ enclosing context and contrary evidence together. A complete selection can
 qualify current claims beyond the first 16. The gateway evaluates each claim
 and its dependencies again before offering it as verified support. A dispute,
 missing premise or incomplete selection requires checking the originals.
+For a claim with alternative sources, listing a possible correction among
+the alternatives cannot resolve a challenge. Its exact revision has to
+participate in the proof or receive an explicit assessment. Dropping the
+witness from the proof reopens the check even if the text stays the same.
 The gateway retains proof digests for up to 16 focused claims per page and
 64 per turn. It rechecks them together at citation time, even after an
 ordinary reread. These digests grant no read of a supporting document.
@@ -118,7 +142,8 @@ The historical lens always requires source checks.
 ### Which facts reach a turn
 
 Local chat refreshes a selection from the owner's profile for each message,
-including after a conversation resumes. This section stays outside the message
+including after a conversation resumes. Spoken turns replace the opening
+profile when that selection changes. This section stays outside the message
 history. Background runs can also match the documents that prompted the run
 and the labels in the morning calendar. A focused read considers up to 100 live
 annotations. An unfocused summary examines the newest 40. Ranking can use
@@ -463,6 +488,14 @@ title and unsettled claims. A queue ticket prevents an older computation from
 replacing newer work. Common terms matching more than 32 nodes are skipped.
 The index can lag and does not guarantee that every connection will be found.
 
+Before applying a low discovery score, the writer checks that the cue queue
+was empty when matching began, is still empty and has issued no new ticket.
+This catches even a page published in full while the score was being computed.
+Discovery can publish one batch before matching, then match once more with
+the same score if a concurrent edit made the first lookup unsafe. If the
+index is still changing, the source goes to the agent. A similar check keeps
+members of an organization group available when its lookup is incomplete.
+
 An open question with a reference code can also match a code-free reply
 by its subject and language suggesting a response. In that case the model can
 see a `possibleReplies` hint on an admitted source. This weaker match does
@@ -509,7 +542,10 @@ same run. Earlier events, different scopes and information already on the
 page are distinct reasons to preserve a claim. Insufficient support leaves
 a deferred decision. A change without attribution to this source does not
 establish that the source resolved anything. A partial save carries pending
-pairs to the new revision. These notes remain separate from factual evidence.
+pairs to the new revision. A separate edit to a sibling can also advance
+the page while a claim is pending. The engine compares the claim revision,
+so the next review can still consider its original lead. These notes remain
+separate from factual evidence.
 
 A live, unresolved challenge to a claim can block the agent from using it
 directly as verified support, including through another claim. A deferral

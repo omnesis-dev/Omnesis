@@ -16,12 +16,14 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { inspectWindowsPrivatePathSync } from "@omnesis/core";
 import { afterEach, describe, expect, it } from "vitest";
+import { CONTEXTUAL_VERIFIER } from "../../packages/gateway/src/brain/knowledge/claim-context.js";
 import {
   cueKey,
   prepareKnowledgeCues,
   publishKnowledgeCues,
 } from "../../packages/gateway/src/brain/knowledge/cue-index.js";
 import { saveKnowledgeNode } from "../../packages/gateway/src/brain/knowledge/storage.js";
+import { readQualifiedKnowledgeSupport } from "../../packages/gateway/src/brain/knowledge/qualified-support.js";
 import { createBriefsStorageTables } from "../../packages/gateway/src/brain/storage/schema.js";
 import { runSchemaSetup } from "../../packages/gateway/src/data/schema.js";
 import { createDatabase, upsertDocuments } from "../../packages/gateway/src/db.js";
@@ -680,7 +682,7 @@ describe("seeded-state artifacts", () => {
     }
   });
 
-  it("regenerates wiki cues on first boot without exporting word hashes, queue tickets or routing hints", () => {
+  it("regenerates wiki cues and preserves challenged claims without exporting routing hints", () => {
     const paths = fixture();
     const sourcePath = join(paths.root, "wiki.db");
     const source = createDatabase(sourcePath);
@@ -688,26 +690,51 @@ describe("seeded-state artifacts", () => {
       "2026-12-27-knowledge-reconciliation-cues",
       "2026-12-27-knowledge-claim-routes",
       "2026-12-27-knowledge-answer-routes",
+      "2026-12-28-knowledge-answer-witnesses",
     ];
-    const excluded = ["knowledge_cues", "knowledge_cue_pending", "knowledge_routing_hints"];
+    const excluded = ["knowledge_cues", "knowledge_cue_pending"];
     try {
+      const device = createDevice(source, { name: "Fictional seed reader", kind: "collector" });
+      const account = createSource(source, {
+        type: "fictional-notes",
+        accountId: "seed",
+        deviceId: device.id,
+      });
+      const insert =
+        source.prepare(`INSERT INTO documents(id,provider_id,source_id,external_id,title,content,content_hash,source_created_at,source_updated_at,ingested_at,updated_at)
+        VALUES(?, 'fictional', ?, ?, 'Garden', ?, ?, '2026-01-01','2026-01-01','2026-01-01','2026-01-01')`);
+      insert.run("letter", account.id, "letter", "Yellow gate with a bolt.", "first");
+      insert.run("receipt", account.id, "receipt", "The gate is now green.", "last");
       saveKnowledgeNode(
         source,
         {
           id: "garden",
           kind: "wiki",
           title: "Walled garden",
-          markdown: '<claim id="open" refs="">When is the gate delivery?</claim>',
+          markdown:
+            '<claim id="colour" refs="source:letter">Yellow gate.</claim>\n<claim id="bolt" refs="source:letter">With a bolt.</claim>\n<claim id="open" refs="">When is the gate delivery?</claim>',
           expectedRevision: 0,
-          inputVersions: {},
+          inputVersions: { "source:letter": "first" },
           claims: [{ id: "open", modality: "question", epistemicStatus: "unsupported" }],
         },
         100,
       );
+      source
+        .prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE id IN ('colour','bolt')",
+        )
+        .run(CONTEXTUAL_VERIFIER);
+      expect(readQualifiedKnowledgeSupport(source, "garden").verifiedSupport).toHaveLength(2);
       source.exec(`
+        INSERT INTO knowledge_discovery_targets VALUES('receipt','last','garden',50);
+        INSERT INTO knowledge_routing_hints(source_id,source_revision,node_id,node_revision,claim_id,reason,disposition,result_revision)
+          VALUES('receipt','last','garden',1,'colour','linked_evidence','defer',1);
         UPDATE knowledge_cue_pending SET ticket=9000;
         INSERT INTO knowledge_cues VALUES('foreign-hash','garden');
       `);
+      expect(
+        readQualifiedKnowledgeSupport(source, "garden").verifiedSupport.map((v) => v.ref),
+      ).toEqual(["wiki:garden#claim:bolt"]);
       const tables = currentSeedTables(source);
       for (const name of excluded) {
         expect(tables).not.toContain(name);
@@ -755,7 +782,32 @@ describe("seeded-state artifacts", () => {
           .get(),
       ).toBeDefined();
       expect(installed.prepare("SELECT * FROM knowledge_cues").all()).toEqual([]);
-      expect(installed.prepare("SELECT * FROM knowledge_routing_hints").all()).toEqual([]);
+      expect(
+        installed
+          .prepare(
+            "SELECT source_id, claim_id, node_revision, reason, disposition, basis FROM knowledge_routing_hints",
+          )
+          .all(),
+      ).toEqual([
+        {
+          source_id: "receipt",
+          claim_id: "colour",
+          node_revision: 1,
+          reason: "subject_update",
+          disposition: null,
+          basis: null,
+        },
+      ]);
+      expect(
+        readQualifiedKnowledgeSupport(installed, "garden").verifiedSupport.map((v) => v.ref),
+      ).toEqual(["wiki:garden#claim:bolt"]);
+      expect(
+        installed
+          .prepare(
+            "SELECT validity,json_extract(metadata_json,'$.nextReviewAt') due FROM knowledge_nodes WHERE id='garden'",
+          )
+          .get(),
+      ).toEqual({ validity: "stale", due: 0 });
       const tickets = prepareKnowledgeCues(installed);
       expect(tickets.map((row) => row.id)).toEqual(["garden"]);
       expect(tickets[0].ticket).not.toBe(9000);
@@ -766,6 +818,28 @@ describe("seeded-state artifacts", () => {
           .pluck()
           .get(cueKey("delivery")),
       ).toBe("garden");
+      saveKnowledgeNode(
+        installed,
+        {
+          id: "garden",
+          kind: "wiki",
+          expectedRevision: 1,
+          title: "Walled garden",
+          markdown:
+            '<claim id="colour" refs="source:letter">Yellow gate.</claim>\n<claim id="bolt" refs="source:letter">The gate has a bolt.</claim>\n<claim id="open" refs="">When is the gate delivery?</claim>',
+          inputVersions: { "source:letter": "first" },
+          claims: [{ id: "open", modality: "question", epistemicStatus: "unsupported" }],
+        },
+        200,
+      );
+      installed
+        .prepare(
+          "UPDATE knowledge_claims SET verification='verified',verifier=? WHERE id IN ('colour','bolt')",
+        )
+        .run(CONTEXTUAL_VERIFIER);
+      expect(
+        readQualifiedKnowledgeSupport(installed, "garden").verifiedSupport.map((v) => v.ref),
+      ).toEqual(["wiki:garden#claim:bolt"]);
     } finally {
       installed.close();
     }

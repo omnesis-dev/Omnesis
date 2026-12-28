@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash } from "node:crypto";
+import { labFeatureEnabled } from "../../lab/store.js";
 import { brainSourceInclusionSql } from "../source-exclusion.js";
 import { cognitionSpendDay } from "../storage/spend.js";
 import { hasSourceInventoryTables } from "../../data/repositories/SourceInventoryRepository.js";
@@ -19,6 +20,7 @@ import {
   type KnowledgeCoverageInput,
 } from "./discovery.js";
 import { sourceHasDiscoveryObligation } from "./discovery-gate.js";
+import { knowledgeCueTicket } from "./cue-index.js";
 import { assertKnowledgeDiscoveryComplete } from "./discovery-completion.js";
 import { KnowledgeStorageError } from "./types.js";
 import { KNOWLEDGE_WORK_PARKED } from "./work-retry.js";
@@ -772,12 +774,28 @@ export function setKnowledgeFrontierOutcome(
   })();
 }
 
+/** The writer can verify both the lookup generation and the persisted Tasks opt-in.
+ * Source exclusions live in host configuration and are rechecked before dispatch. */
+export interface KnowledgeDiscoveryGate {
+  cueTicket: string;
+  tasksEnabled: boolean;
+}
+
+export function discoveryGateCurrent(db: Database.Database, gate: KnowledgeDiscoveryGate): boolean {
+  return (
+    gate.tasksEnabled === labFeatureEnabled(db, "tasks") &&
+    gate.cueTicket === knowledgeCueTicket(db)
+  );
+}
+
 export interface SettleKnowledgeFrontierInput {
   outcome: SetKnowledgeFrontierOutcome;
   append: readonly KnowledgeFrontierInput[];
   coverage?: readonly KnowledgeCoverageInput[];
   /** Trusted source-completion obligation; checked against coverage in this commit. */
   requiredDiscovery?: { subjectId: string; inputRevision: string };
+  /** Required for negative discovery coverage only. */
+  gate?: KnowledgeDiscoveryGate;
   regionNodeIds?: readonly string[];
   /** Trusted engine-only retirement observation, rechecked in the settlement commit. */
   historicalOwnerRevision?: number;
@@ -788,8 +806,8 @@ export function settleKnowledgeFrontier(
   db: Database.Database,
   input: SettleKnowledgeFrontierInput,
   now: number,
-): void {
-  db.transaction(() => {
+): void | "reroute" {
+  return db.transaction(() => {
     if (input.historicalOwnerRevision !== undefined) {
       const node = getKnowledgeNode(db, input.outcome.nodeId);
       if (
@@ -803,6 +821,11 @@ export function settleKnowledgeFrontier(
           "Canonical owner lifecycle changed before historical settlement",
         );
     }
+    if (
+      input.coverage?.some((c) => c.status === "gated") &&
+      (!input.gate || !discoveryGateCurrent(db, input.gate))
+    )
+      return "reroute" as const;
     for (const coverage of input.coverage ?? []) {
       if (coverage.status !== "gated") continue;
       if (
@@ -853,6 +876,7 @@ export function settleKnowledgeFrontier(
           AND w.subject_id=knowledge_nodes.id AND w.reason='review' AND w.status='batched')`,
       ).run(now, now, input.outcome.nodeId, input.outcome.resultRevision, input.outcome.batchId);
     }
+    return;
   })();
 }
 

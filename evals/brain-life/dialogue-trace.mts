@@ -30,6 +30,7 @@ interface Citation {
   note?: string;
   quoteAuthor?: string;
   quoteIsSelf?: boolean;
+  issue?: "search-only" | "unread" | "unmatched-quote";
 }
 export interface Trace {
   answer: string;
@@ -49,15 +50,22 @@ export async function traceDialogue(
   sessionId: string,
   messageId: string,
   originals: ReadonlyMap<string, Original>,
+  phase?: (name: string) => void,
 ): Promise<Trace> {
+  // Record a content-free stage before cancellation can race the next turn.
+  function fail(code: string): never {
+    phase?.("transcript-" + code);
+    throw Error("Invalid dialogue: " + code);
+  }
   const lookup = (id: string) => {
     const row = originals.get(id);
-    if (!row) throw Error("Unexpected document");
+    if (!row) fail("unknown-document");
     return row;
   };
   const opened = new Map<string, Step>();
   const steps: Step[] = [];
   const citations: Citation[] = [];
+  const issues = new Map<number, NonNullable<Citation["issue"]>>();
   const panel = new Set<string>();
   let answer = "";
   const accepted: Citation[] = [];
@@ -65,9 +73,9 @@ export async function traceDialogue(
   let buffer = "";
   for (;;) {
     const chunk = await reader.read();
-    if (chunk.done) throw Error("Incomplete dialogue");
+    if (chunk.done) fail("incomplete");
     buffer += decoder.decode(chunk.value, { stream: true });
-    if (buffer.length > 8 * 1024 * 1024) throw Error("Oversized event");
+    if (buffer.length > 8 * 1024 * 1024) fail("oversize");
     let cut;
     while ((cut = buffer.indexOf("\n\n")) !== -1) {
       const line = buffer
@@ -89,13 +97,13 @@ export async function traceDialogue(
       if (type === "agent.text.delta") answer += agentTextDeltaEvent.parse(payload).delta;
       if (type === "agent.tool.start") {
         const { toolCallId, tool, args } = agentToolStartEvent.parse(payload);
-        if (opened.has(toolCallId)) throw Error("Duplicate tool");
+        if (opened.has(toolCallId)) fail("duplicate-tool");
         opened.set(toolCallId, { tool, args, ms: 0, hits: [], reads: [], errors: [] });
       }
       if (type === "agent.tool.result") {
         const { toolCallId, result, durationMs } = agentToolResultEvent.parse(payload);
         const step = opened.get(toolCallId);
-        if (!step) throw Error("Orphan result");
+        if (!step) fail("orphan-result");
         opened.delete(toolCallId);
         step.ms = durationMs;
         const items =
@@ -111,10 +119,16 @@ export async function traceDialogue(
           if (item.kind === "document") {
             const { id, content } = lookup(item.ref.documentId);
             const body = item.document.content;
-            if (body === undefined || !content.includes(body)) throw Error("Unmapped read");
+            if (
+              item.document.id !== item.ref.documentId ||
+              body === undefined ||
+              !content.includes(body)
+            )
+              fail("read-body");
             step.reads.push({ id, body });
           }
-          if (item.kind === "annotate.recorded")
+          if (item.kind === "annotate.recorded") {
+            if (item.documentId !== item.ref.documentId) fail("annotation-reference");
             accepted.push({
               id: lookup(item.documentId).id,
               quote: item.quote,
@@ -122,33 +136,53 @@ export async function traceDialogue(
               quoteAuthor: item.quoteAuthor,
               quoteIsSelf: item.quoteIsSelf,
             });
+          }
         }
         steps.push(step);
       }
       if (type === "agent.citation") {
-        const { documentId, quote, note, quoteAuthor, quoteIsSelf } =
+        const { documentId, ref, quote, note, quoteAuthor, quoteIsSelf } =
           agentCitationEvent.parse(payload);
-        const id = lookup(documentId).id;
-        if (
-          !steps.some((step) =>
-            step.reads.some((read) => read.id === id && (!quote || read.body.includes(quote))),
-          )
-        )
-          throw Error("Citation without matching prior read");
+        if (documentId !== ref.documentId) fail("citation-reference");
+        const { id, content } = lookup(documentId);
+        // Owner search hits can be cited directly. Record that behavior now,
+        // never upgrading a citation on the strength of a later read.
+        const prior = steps.filter((s) => s.reads.some((r) => r.id === id));
+        const recalled = prior.some((s) => s.tool === "knowledge_recall");
+        const matched = prior.some((s) =>
+          s.reads.some(
+            (r) =>
+              r.id === id &&
+              (quote === undefined
+                ? !recalled || r.body === content
+                : quote.trim() && r.body.includes(quote)),
+          ),
+        );
+        if (!matched) {
+          // Recalled originals require a real receipt in production. Such a
+          // mismatch is a contract failure even when the UI shows a citation.
+          if (recalled) fail("recall-receipt");
+          const issue = prior.length
+            ? "unmatched-quote"
+            : steps.some((s) => s.hits.includes(id))
+              ? "search-only"
+              : "unread";
+          issues.set(citations.length, issue);
+        }
         citations.push({ id, quote, note, quoteAuthor, quoteIsSelf });
       }
       if (type === "agent.message.end") {
         const { stopReason } = agentMessageEndEvent.parse(payload);
         if (stopReason === "tool_use") continue;
+        if (stopReason !== "end_turn" || !answer.trim() || opened.size) fail("unfinished");
+        if (!isDeepStrictEqual(accepted, citations)) fail("annotation-mismatch");
         if (
-          stopReason !== "end_turn" ||
-          !answer.trim() ||
-          opened.size ||
-          !isDeepStrictEqual(accepted, citations) ||
           panel.size !== new Set(citations.map((c) => c.id)).size ||
           citations.some((c) => !panel.has(c.id))
         )
-          throw Error("Unfinished dialogue or citation mismatch");
+          fail("panel-mismatch");
+        // Compare the exact tool and display payloads before attaching diagnostics.
+        for (const [index, issue] of issues) citations[index].issue = issue;
         return { answer, steps, citations };
       }
     }
@@ -157,13 +191,14 @@ export async function traceDialogue(
 
 export function score(trace: Trace, gold: { id: string; anchor: string }[]) {
   const reads = trace.steps.flatMap((s) => s.reads);
-  const cited = new Set(trace.citations.map((c) => c.id));
+  const eligible = trace.citations.filter((c) => !c.issue);
+  const cited = new Set(eligible.map((c) => c.id));
   const needed = new Set(gold.map((g) => g.id));
   const found = gold.filter((g) =>
     reads.some((r) => r.id === g.id && r.body.includes(g.anchor)),
   ).length;
   const quoted = gold.filter((g) =>
-    trace.citations.some((c) => c.id === g.id && c.quote?.includes(g.anchor)),
+    eligible.some((c) => c.id === g.id && c.quote?.includes(g.anchor)),
   ).length;
   return {
     tools: trace.steps.length,
@@ -181,5 +216,14 @@ export function score(trace: Trace, gold: { id: string; anchor: string }[]) {
     completeQuotes: gold.length ? quoted === gold.length : null,
     // Literal coverage alone cannot judge correctness, intent or abstention.
     answerGrade: null,
+    // Clean captures keep the exact field order and digest of earlier runs.
+    ...(eligible.length < trace.citations.length
+      ? {
+          unprovenCitations: trace.citations.length - eligible.length,
+          searchOnlyCitations: trace.citations.filter((c) => c.issue === "search-only").length,
+          unreadCitations: trace.citations.filter((c) => c.issue === "unread").length,
+          unmatchedQuotes: trace.citations.filter((c) => c.issue === "unmatched-quote").length,
+        }
+      : {}),
   };
 }

@@ -4,7 +4,13 @@
 import { CitationReads } from "@omnesis/agent";
 import { expect, it, vi } from "vitest";
 import { coldGradeInputs, coldScore } from "../../../brain-life/cold-score.mts";
-import { counts, retrieve } from "../../../brain-life/recall.mts";
+import {
+  counts,
+  retrieve,
+  surveyRoster,
+  pickSurvey,
+  followKey,
+} from "../../../brain-life/recall.mts";
 import { database, populate } from "../../../brain-life/replay.mts";
 
 const at = "2026-01-21T15:40:00.000Z";
@@ -21,7 +27,7 @@ const probe = {
 
 // Substitute search candidates only. Both arms still use the agent's real
 // batch reader, excerpt selection and per-message citation receipts.
-async function readProgramme(strategy) {
+async function readProgramme(strategy, survey, text = longBody) {
   const db = database();
   try {
     const replay = populate(db, [], false);
@@ -29,7 +35,7 @@ async function readProgramme(strategy) {
       "programme",
       "events",
       "first",
-      longBody,
+      text,
       "Theatre",
       at,
       at,
@@ -51,7 +57,18 @@ async function readProgramme(strategy) {
         };
       },
     };
-    const [result] = await retrieve(db, replay, [probe], strategy, {}, 1, port);
+    const [result] = await retrieve(
+      db,
+      replay,
+      [probe],
+      strategy,
+      {},
+      1,
+      port,
+      {},
+      undefined,
+      survey,
+    );
     return result;
   } finally {
     db.close();
@@ -124,6 +141,22 @@ it("limits follow-ups to three fresh reads and never exceeds eight per question"
       },
     };
     const follow = { venue: ["later programme", "revised performance"] };
+    const selection = async (choices, stage, question = probe) =>
+      retrieve(db, replay, [question], "recall", {}, 6, port, stage, undefined, choices);
+    const [list] = await selection({}, {});
+    const choices = { venue: [surveyRoster(list.previews).key, "D", "A"] };
+    const [picked] = await selection(choices, {});
+    const bound = { venue: [followKey(picked.input), ...follow.venue] };
+    const [more] = await selection(choices, bound);
+    expect(more.initialReads).toBe(2);
+    expect(more.ids).toHaveLength(5);
+    expect(new Set(more.ids)).toHaveLength(5);
+    await expect(
+      selection(choices, bound, { ...probe, asOf: "2027-02-02T00:00:00Z" }),
+    ).rejects.toThrow(/Changed follow-up evidence/);
+    await expect(selection({ venue: [choices.venue[0], "D", "B"] }, bound)).rejects.toThrow(
+      /Changed follow-up evidence/,
+    );
     for (const [strategy, limit, extra] of [
       ["direct", 4, 0],
       ["recall", 1, 3],
@@ -340,4 +373,43 @@ it("does not let a correct verdict excuse a forged or mislabelled quote, missing
   });
   packet.ranks[1] = 0;
   expect(score(reading.quotes)).toMatchObject({ complete: false, strict: false });
+});
+
+it("binds every selection to the exact search hits offered and never invents missing reads", () => {
+  const a = { documentId: "n", title: "Deck", snippet: "Work starts next month." };
+  const b = { documentId: "d", title: "Weekends", snippet: "Access suspended." };
+  const { key, rows } = surveyRoster([a, b]);
+  expect(rows[1]).toEqual(["B", null, b.title, b.snippet]);
+  expect(pickSurvey([a, b], 2, [key, "B"])).toEqual([b]);
+  expect(pickSurvey([a, b], 2, [key])).toEqual([]);
+  for (const invalid of [
+    [key, "A", "B"],
+    [key, "B", "B"],
+    [key, "C"],
+    [key, "a"],
+    ["other", "B"],
+  ])
+    expect(() => pickSurvey([a, b], 1, invalid)).toThrow();
+  for (const changed of [
+    [b, a],
+    [a, { ...b, documentId: "other" }],
+    [a, { ...b, snippet: "Changed" }],
+  ])
+    expect(() => pickSurvey(changed, 2, [key, "B"])).toThrow();
+});
+
+it("rebuilds each survey from the visible original and withholds stale or oversized excerpts", async () => {
+  const [short, stale, large] = await Promise.all([
+    readProgramme("recall", {}),
+    readProgramme("recall", {}, "Courtyard closed."),
+    readProgramme("recall", {}, "🕯".repeat(5_000) + snippet),
+  ]);
+  expect(short.previews[0]).toMatchObject({
+    title: "Theatre",
+    ts: Date.parse(at),
+    sourceId: "events",
+    snippet: expect.stringContaining(snippet),
+  });
+  expect(stale.previews[0].snippet).toBe("Courtyard closed.");
+  expect(large.previews[0].snippet).toBeUndefined();
 });

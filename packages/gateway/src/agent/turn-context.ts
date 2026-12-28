@@ -22,6 +22,7 @@ export function prepareTurnContext(
   reads: TurnContextReads,
   caller: ToolCaller | undefined,
   text: string,
+  maySuggest: () => boolean = () => false,
 ): SendOptions["prepareContext"] {
   const owner = caller?.kind === "operator";
   const profile = owner ? reads.profileSection : undefined;
@@ -44,12 +45,15 @@ export function prepareTurnContext(
       }
     };
     try {
+      const suggest = !!pages && owner && maySuggest();
       const [systemPromptSection, modelNote] = await Promise.all([
         profile ? read(() => profile(text.slice(0, 4096), stop)) : "",
-        pages ? read(() => pages(text, owner)) : "",
+        pages ? read(() => pages(text, suggest)) : "",
       ]);
       signal.throwIfAborted();
-      return { systemPromptSection, modelNote };
+      // A page read can finish before the profile. Do the final scope
+      // check after both settle, including when the slower read times out.
+      return { systemPromptSection, modelNote: suggest && !maySuggest() ? "" : modelNote };
     } finally {
       clearTimeout(timer);
     }

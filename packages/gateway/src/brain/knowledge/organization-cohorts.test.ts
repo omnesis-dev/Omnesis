@@ -2,7 +2,8 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createLabTable, setLabFlag } from "../../lab/store.js";
 import { createBriefsStorageTables } from "../storage/schema.js";
 import { ledgerScans, queryPlan, recordStatements } from "./test-utils.js";
 import { reconsiderPublishedRetrieval } from "./retrieval-reconsideration.js";
@@ -10,6 +11,7 @@ import { completeOrganizationBatch } from "./organization-writer.js";
 import { recordKnowledgeSourceDeletion, advanceKnowledgeCascade } from "./storage-invalidation.js";
 import { createKnowledgeTables, getKnowledgeNode, saveKnowledgeNode } from "./storage.js";
 import { createKnowledgeWorkTables } from "./work-schema.js";
+import { knowledgeCueTicket, prepareKnowledgeCues, publishKnowledgeCues } from "./cue-index.js";
 import {
   KNOWLEDGE_DISCOVERY_POLICY,
   recordKnowledgeCoverage,
@@ -33,6 +35,7 @@ let db: Database.Database;
 beforeEach(() => {
   db = new Database(":memory:");
   db.pragma("foreign_keys=ON");
+  createLabTable(db);
   db.exec(
     "CREATE TABLE documents(id TEXT PRIMARY KEY,source_id TEXT,content_hash TEXT,metadata TEXT)",
   );
@@ -40,7 +43,10 @@ beforeEach(() => {
   createKnowledgeTables(db);
   createKnowledgeWorkTables(db);
 });
-afterEach(() => db.close());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  db.close();
+});
 function evidence(id: string, policy = KNOWLEDGE_DISCOVERY_POLICY) {
   db.prepare("INSERT INTO documents VALUES(?,?,?,'{}')").run(id, `source-${id}`, "v1");
   recordKnowledgeCoverage(
@@ -90,6 +96,50 @@ function finish(now = 110) {
   return completed;
 }
 describe("withdrawing low-worth evidence from organization", () => {
+  it("keeps members eligible if Tasks changed since the lookup", () => {
+    vi.stubEnv("OMNESIS_EXPERIMENTAL", "1");
+    setLabFlag(db, "tasks", false);
+    evidence("a");
+    const lookup = {
+      sourceVersions: { a: "v1" },
+      cueTicket: knowledgeCueTicket(db)!,
+      tasksEnabled: false,
+    };
+    setLabFlag(db, "tasks", true);
+    expect(gateOrganizationSources(db, lookup, 50)).toBeNull();
+    expect(
+      db.prepare("SELECT status FROM knowledge_discovery_coverage WHERE subject_id='a'").get(),
+    ).toEqual({ status: "considered" });
+    expect(gateOrganizationSources(db, { ...lookup, tasksEnabled: true }, 51)).toBe(1);
+  });
+
+  it("cannot withdraw evidence after a page was added, even after its cues finished publishing", () => {
+    evidence("a");
+    const old = {
+      sourceVersions: { a: "v1" },
+      cueTicket: knowledgeCueTicket(db)!,
+      tasksEnabled: false,
+    };
+    saveKnowledgeNode(
+      db,
+      {
+        id: "workshop",
+        kind: "wiki",
+        title: "Workshop",
+        markdown: '<claim id="plan" refs="">Is the workshop confirmed?</claim>',
+        expectedRevision: 0,
+        inputVersions: {},
+        claims: [{ id: "plan", modality: "question", epistemicStatus: "unsupported" }],
+      },
+      42,
+    );
+    expect(knowledgeCueTicket(db)).toBeNull();
+    expect(gateOrganizationSources(db, old, 50)).toBeNull();
+    publishKnowledgeCues(db, prepareKnowledgeCues(db));
+    expect(gateOrganizationSources(db, old, 51)).toBeNull();
+    expect(gateOrganizationSources(db, { ...old, cueTicket: knowledgeCueTicket(db)! }, 52)).toBe(1);
+  });
+
   it("gates only the organization coverage of the named revisions, so no cohort selects them", () => {
     for (const id of ["a", "b", "c"]) evidence(id);
     recordKnowledgeCoverage(
@@ -103,7 +153,14 @@ describe("withdrawing low-worth evidence from organization", () => {
       },
       1,
     );
-    expect(gateOrganizationSources(db, { sourceVersions: { a: "v1", b: "older" } }, 50)).toBe(1);
+    const cueTicket = knowledgeCueTicket(db)!;
+    expect(
+      gateOrganizationSources(
+        db,
+        { sourceVersions: { a: "v1", b: "older" }, cueTicket, tasksEnabled: false },
+        50,
+      ),
+    ).toBe(1);
     const coverage = db
       .prepare(
         "SELECT subject_id AS id,phase,status FROM knowledge_discovery_coverage ORDER BY subject_id,phase",
@@ -117,7 +174,13 @@ describe("withdrawing low-worth evidence from organization", () => {
     ]);
     expect(Object.keys(select()!.sourceVersions).sort()).toEqual(["b", "c"]);
     // Gating again changes nothing.
-    expect(gateOrganizationSources(db, { sourceVersions: { a: "v1" } }, 60)).toBe(0);
+    expect(
+      gateOrganizationSources(
+        db,
+        { sourceVersions: { a: "v1" }, cueTicket, tasksEnabled: false },
+        60,
+      ),
+    ).toBe(0);
   });
 });
 

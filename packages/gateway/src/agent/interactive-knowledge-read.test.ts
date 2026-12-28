@@ -23,7 +23,11 @@ function setup(available = true, aliases = true) {
     name: "knowledge_fetch",
     description: "Canonical read",
     mutates: false,
-    schema: z.object({ id: z.string(), editing: z.boolean().default(false) }).strict(),
+    schema: z.strictObject({
+      id: z.string(),
+      editing: z.boolean().default(false),
+      cursor: z.string().uuid().optional(),
+    }),
     invoke: raw,
   };
   const document: DocumentPort = {
@@ -101,6 +105,18 @@ it.each(["page", "wiki:page"])(
   },
 );
 
+const cursor = "f636d638-6ae7-4a74-a880-d81a83657430";
+
+it("forwards the next editing cursor through the advertised schema and canonical reader", async () => {
+  const f = setup();
+  const args = { id: "page", editing: true, cursor };
+  const result = await f.tool.invoke(f.tool.schema.parse(args), identity);
+  expect(result).toMatchObject({ kind: "structured", resultType: "knowledge_fetch" });
+  expect(f.raw).toHaveBeenCalledWith(args, identity);
+  expect(f.document.fetch).not.toHaveBeenCalled();
+  expect(f.reads.snapshot(identity)).toEqual([]);
+});
+
 it.each([
   "wiki:wiki:page",
   "wiki:page#claim:color",
@@ -167,6 +183,10 @@ it("describes the qualified-support exception without granting original-source c
 });
 
 it.each([
+  { cursor },
+  { cursor, editing: false },
+  { cursor: "invalid", editing: true },
+  { cursor, question: "delivery", editing: true },
   { asOf: 42, editing: true },
   { question: "planning", editing: true },
   { question: "  " },

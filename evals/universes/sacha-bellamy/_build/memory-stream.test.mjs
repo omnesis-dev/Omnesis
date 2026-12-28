@@ -231,3 +231,80 @@ it("searches only the then-visible corpus, including unselected hits and exact a
     wrapper.mockRestore();
   }
 }, 30000);
+
+it("resolves threads at arrival regardless of omitted or repeated replay cutoffs", async () => {
+  const start = "2001-01-01T12:00:00.000Z";
+  const middle = "2001-01-02T12:00:00.000Z";
+  const cutoff = "2001-01-03T12:00:00.000Z";
+  const later = "2001-01-04T12:00:00.000Z";
+  const shared = { channel: "craft", title: "Paper flowers", body: "Cut the petals." };
+  function thread(tag, arrival) {
+    const d = { ...shared, thread: tag };
+    return [
+      { ...d, id: tag + "-parent", at: start, deleted: cutoff },
+      { ...d, id: tag + "-survivor", at: middle },
+      // Sorted before the new reply, but never visible. Even a temporary
+      // insertion could take the surviving record's unresolved thread edge.
+      { ...d, id: tag + "-empty", at: arrival, deleted: arrival },
+      {
+        ...d,
+        id: tag + "-reply",
+        at: middle,
+        arrived: arrival,
+        replyTo: tag + "-parent",
+        body: tag,
+      },
+    ];
+  }
+  const same = "goldfoilpetal";
+  const after = "silverfoilpetal";
+  const docs = [...thread(same, cutoff), ...thread(after, later)];
+  const wrapper = vi.spyOn(stream, "streamDocuments", "get").mockReturnValue(docs);
+  try {
+    const probe = (asOf, question) => ({ id: question + asOf, asOf, question, evidence: [] });
+    const final = [probe(later, same), probe(later, after)];
+    const sparse = await replayTimeline(final, "recall", {}, 3);
+    const dense = await replayTimeline(
+      [probe(middle, same), probe(cutoff, same), probe(cutoff, same), ...final],
+      "recall",
+      {},
+      3,
+    );
+    expect(dense.added).toBe(sparse.added);
+    expect(dense.removed).toBe(sparse.removed);
+    expect(dense.removed).toBe(4);
+    expect(dense.packets[0].ids).toEqual([]);
+    for (const packet of [...dense.packets.slice(1), ...sparse.packets]) {
+      const tag = packet.probe.question;
+      expect(packet.hits).toEqual([[tag + "-reply"]]);
+      expect(packet.connections).toEqual([[tag + "-survivor"]]);
+      expect(packet.ids).toEqual([tag + "-reply", tag + "-survivor"]);
+    }
+  } finally {
+    wrapper.mockRestore();
+  }
+}, 30000);
+
+it.each([
+  ["unknown", "visible"],
+  ["note", "typo"],
+  ["note", ""],
+])("detects an unavailable gold anchor before crediting a miss (%s, %s)", async (key, anchor) => {
+  const at = "2001-05-19T12:00:00.000Z";
+  const entry = {
+    id: "note",
+    channel: "study",
+    at,
+    title: "Schedule",
+    body: "Only this date is visible.",
+  };
+  const input = {
+    id: "availability",
+    asOf: at,
+    question: "different query",
+    evidence: [{ part: "native", key, anchor }],
+  };
+  await expect(
+    replayTimeline([input], "recall", {}, 3, {}, true, undefined, undefined, [entry]),
+  ).rejects.toThrow("Snapshot visibility failed");
+});

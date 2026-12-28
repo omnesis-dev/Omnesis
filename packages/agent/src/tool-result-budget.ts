@@ -64,14 +64,17 @@ const CUT_NOTE_RESERVE = 600;
 export function fitToolResultForModel(
   result: ToolResult,
   budgetCharacters: number,
-  options: ToolResultSerializationOptions = {},
+  options: ToolResultSerializationOptions & { toolName?: string } = {},
 ): BudgetedToolResult {
   const text = serializeToolResultForModel(result, options);
   if (text.length <= budgetCharacters) return { text, result };
 
+  // Recall chooses its own documents. The caller has no list of omitted
+  // document ids from which it could repeat a positional fetch_many.
+  const recall = options.toolName === "knowledge_recall" && result.kind === "document.batch";
   if (isBatch(result) && result.items.length > 1) {
     for (let kept = result.items.length - 1; kept >= 1; kept--) {
-      const shrunk = withTrailingItemsOmitted(result, kept);
+      const shrunk = withTrailingItemsOmitted(result, kept, recall);
       const shrunkText = serializeToolResultForModel(shrunk, options);
       if (shrunkText.length <= budgetCharacters) {
         return {
@@ -88,7 +91,10 @@ export function fitToolResultForModel(
     }
   }
 
-  const cutText = cutWithNote(text, budgetCharacters, cutAdvice(result));
+  const advice = recall
+    ? "Retry knowledge_recall with survey=true, then use fetch_many with maxContentChars and contentOffset to read the relevant documents in parts."
+    : cutAdvice(result);
+  const cutText = cutWithNote(text, budgetCharacters, advice);
   return {
     text: cutText,
     result,
@@ -109,16 +115,17 @@ function isBatch(result: ToolResult): result is BatchResult {
   );
 }
 
-function withTrailingItemsOmitted(result: BatchResult, kept: number): ToolResult {
+function withTrailingItemsOmitted(result: BatchResult, kept: number, recall: boolean): ToolResult {
   const { tool, entries } = BATCH_CALLS[result.kind];
   const total = result.items.length;
   const omitted = Array.from({ length: total - kept }, () => ({
     kind: "error" as const,
     code: "result_too_large",
-    message:
-      `Not returned: the ${tool} result was too large to deliver whole, so only the first ` +
-      `${kept} of ${total} ${entries} came back. Call ${tool} again with only the ${entries} ` +
-      `from position ${kept + 1} on, fewer per call, or with smaller limits.`,
+    message: recall
+      ? `Only the first ${kept} of ${total} documents fit. Retry knowledge_recall with a smaller limit and the returned document ids in alreadyRead.`
+      : `Not returned: the ${tool} result was too large to deliver whole, so only the first ` +
+        `${kept} of ${total} ${entries} came back. Call ${tool} again with only the ${entries} ` +
+        `from position ${kept + 1} on, fewer per call, or with smaller limits.`,
   }));
   return { ...result, items: [...result.items.slice(0, kept), ...omitted] } as ToolResult;
 }

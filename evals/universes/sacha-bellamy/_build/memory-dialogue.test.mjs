@@ -14,8 +14,19 @@ import { createFetchManyTool } from "@omnesis/agent/src/tools/fetch-many.js";
 import { createSearchManyTool } from "@omnesis/agent/src/tools/search-many.js";
 import { recallTool } from "@omnesis/gateway/src/agent/knowledge-recall.js";
 import { openBridge, quotaGuard } from "../../../brain-life/dialogue-bridge.mts";
-import { dialogue, MAX_ROUNDS, MODEL, puppet } from "../../../brain-life/dialogue-protocol.mts";
-import { journal, settings, readPrivate } from "../../../brain-life/dialogue-run.mts";
+import {
+  dialogue,
+  MAX_ROUNDS,
+  MODEL,
+  puppet,
+  responseSchema,
+} from "../../../brain-life/dialogue-protocol.mts";
+import {
+  failureDetails,
+  journal,
+  settings,
+  readPrivate,
+} from "../../../brain-life/dialogue-run.mts";
 import {
   assignment,
   dryGrade,
@@ -53,6 +64,24 @@ const tools = convertToolsToOpenAI([
   recallTool({}, fetchMany, () => true),
   createAnnotateManyTool(deps),
 ]);
+it("preserves read and quotation bounds in the strict response schema", () => {
+  const alternatives = responseSchema(tools).properties.next.anyOf;
+  const args = (name) =>
+    alternatives.find((arm) => arm.properties.tool?.enum[0] === name).properties.arguments
+      .properties;
+  const { annotations } = args("annotate_many");
+  expect(annotations.minItems).toBe(1);
+  expect(annotations.items.properties.quoteAuthor.anyOf).toEqual([
+    { type: "string", minLength: 1, maxLength: 100 },
+    { type: "null" },
+  ]);
+  expect(annotations.items.properties.quote.anyOf[0]).toMatchObject({
+    minLength: 1,
+    maxLength: 1024,
+  });
+  expect(args("knowledge_recall").limit.anyOf[0]).toMatchObject({ minimum: 1, maximum: 8 });
+});
+
 const tool = (name, parameters = { type: "object" }) => ({
   type: "function",
   function: { name, description: name, parameters },
@@ -259,16 +288,30 @@ const hits = toolEvents("search_many", {
   items: [{ kind: "search.results", durationMs: 2, query: "costumes", results: [ref] }],
 });
 const reads = toolEvents("knowledge_recall", read);
-const citations = [
-  event("citation", { toolCallId: "annotate_many", ref, ...annotation }),
-  ...toolEvents("annotate_many", annotated),
-  event("citations.update", { added: [ref], removed: [] }),
-];
+function cite(...entries) {
+  const [begin, result] = toolEvents("annotate_many", {
+    kind: "annotate.batch",
+    items: entries.map((entry) => ({ kind: "annotate.recorded", ref, ...entry })),
+  });
+  return [
+    begin,
+    ...entries.map((entry, index) =>
+      event("citation", {
+        toolCallId: "annotate_many" + (entries.length > 1 ? "#" + index : ""),
+        ref,
+        ...entry,
+      }),
+    ),
+    result,
+    event("citations.update", { added: [ref], removed: [] }),
+  ];
+}
+const citations = cite(annotation);
 const end = [
   event("text.delta", { delta: "Check completed." }),
   event("message.end", { stopReason: "end_turn" }),
 ];
-function transcript(events) {
+function transcript(events, phase) {
   const encoded = new TextEncoder().encode(
     events.map((e) => "id: 1\ndata: " + JSON.stringify(e) + "\n\n").join(""),
   );
@@ -282,7 +325,11 @@ function transcript(events) {
     stream.getReader(),
     "s",
     "m",
-    new Map([["opaque", { id: "doc", content: passage + " Later message." }]]),
+    new Map([
+      ["opaque", { id: "doc", content: passage + " Later message." }],
+      ["sibling", { id: "other", content: passage }],
+    ]),
+    phase,
   );
 }
 
@@ -310,25 +357,162 @@ it("separates search hits from delivered reads, accepted citations and literal c
   expect(score(trace, [])).toMatchObject({ completeRead: null, completeQuotes: null });
 });
 
-it("refuses a citation without a read, a missing panel receipt, an unobserved quote and a broken stream", async () => {
-  await expect(transcript([...hits, ...citations, ...end])).rejects.toThrow();
-  await expect(transcript([...reads, ...citations.slice(0, -1), ...end])).rejects.toThrow();
+it("keeps owner search-only and unread citations visible without credit, even after a later read", async () => {
+  const gold = [{ id: "doc", anchor: "Félix" }];
+  const sibling = toolEvents("knowledge_recall", {
+    ...doc,
+    ref: { ...ref, documentId: "sibling" },
+    document: { ...doc.document, id: "sibling" },
+  });
+  // The same words on another record do not substantiate this citation.
+  const trace = await transcript([...hits, ...sibling, ...hits, ...citations, ...reads, ...end]);
+  expect(trace.citations[0]).toMatchObject({ quote: passage, issue: "search-only" });
+  expect(score(trace, gold)).toMatchObject({
+    completeRead: true,
+    quoted: 0,
+    cited: 0,
+    requiredCited: 0,
+    completeQuotes: false,
+    unprovenCitations: 1,
+    searchOnlyCitations: 1,
+    unreadCitations: 0,
+    unmatchedQuotes: 0,
+  });
+  const unseen = await transcript([...citations, ...end]);
+  expect(score(unseen, gold)).toMatchObject({
+    unreadCitations: 1,
+    searchOnlyCitations: 0,
+    quoted: 0,
+  });
+});
+
+it("scores an ordinary out-of-passage quote as a miss but rejects a missing recall receipt", async () => {
+  const offscreen = cite({ ...annotation, quote: "Later message." });
+  const ordinary = toolEvents("fetch_many", read);
+  const trace = await transcript([...ordinary, ...offscreen, ...end]);
+  expect(score(trace, [{ id: "doc", anchor: "Later message." }])).toMatchObject({
+    unmatchedQuotes: 1,
+    unprovenCitations: 1,
+    quoted: 0,
+    found: 0,
+  });
+  for (const quote of ["Later message.", "Invented text.", undefined])
+    await expect(transcript([...reads, ...cite({ ...annotation, quote }), ...end])).rejects.toThrow(
+      "recall-receipt",
+    );
+  const nextPage = toolEvents("fetch_many", {
+    kind: "document.batch",
+    items: [{ ...doc, document: { ...doc.document, content: "Later message." } }],
+  });
+  const recovered = await transcript([...reads, ...nextPage, ...offscreen, ...end]);
+  expect(score(recovered, [{ id: "doc", anchor: "Later message." }])).toMatchObject({ quoted: 1 });
+});
+
+it("still requires exact panel, document, displayed text and attribution receipts", async () => {
+  await expect(transcript([...reads, ...citations.slice(0, -1), ...end])).rejects.toThrow(
+    "panel-mismatch",
+  );
+  for (const changed of [
+    { quote: "kept" },
+    { quoteAuthor: "Other" },
+    { quoteIsSelf: true },
+    { note: "changed" },
+  ]) {
+    const altered = cite({ ...annotation, ...changed });
+    for (const source of [hits, reads])
+      await expect(
+        transcript([...source, citations[0], altered[1], ...citations.slice(2), ...end]),
+      ).rejects.toThrow("annotation-mismatch");
+  }
+  for (const changed of [{ id: "another" }, { content: "Not the original." }])
+    await expect(
+      transcript([
+        ...toolEvents("knowledge_recall", { ...doc, document: { ...doc.document, ...changed } }),
+        ...end,
+      ]),
+    ).rejects.toThrow("read-body");
+  await expect(transcript([...reads])).rejects.toThrow("incomplete");
+});
+
+it("keeps the SSE failure and paid round evidence if teardown cancels the next bridge request", async () => {
+  const session = dialogue(question, async () => reply(recall));
+  const next = follow(initial(), await session.complete(initial(), signal));
+  let phase;
   await expect(
-    transcript([
-      ...reads,
-      event("citation", { toolCallId: "annotate_many", ref, ...annotation, quote: "kept" }),
-      ...citations.slice(1),
-      ...end,
-    ]),
-  ).rejects.toThrow();
-  await expect(
-    transcript([
-      ...reads,
-      event("citation", { toolCallId: "fake", ref, ...annotation, quote: "Later message." }),
-      ...end,
-    ]),
-  ).rejects.toThrow();
-  await expect(transcript([...reads])).rejects.toThrow();
+    transcript([...reads, ...citations.slice(0, -1), ...end], (name) => {
+      phase = name;
+    }),
+  ).rejects.toThrow("panel-mismatch");
+  await expect(session.complete(next, AbortSignal.abort())).rejects.toThrow("aborted");
+  expect(failureDetails(phase, session.failure)).toEqual({
+    failure: "transcript-panel-mismatch",
+    gatewayPhase: "transcript-panel-mismatch",
+    bridgeFailure: "aborted-request",
+  });
+  expect(session.rounds).toMatchObject([
+    { started: true, outcome: "knowledge_recall", usage: { inputTokens: 7 } },
+  ]);
+  expect(failureDetails("transcript-incomplete", "guard")).toMatchObject({
+    failure: "guard",
+    gatewayPhase: "transcript-incomplete",
+  });
+});
+
+it("keeps a legacy clean score gradeable and a paid abort ungraded and reserved", async () => {
+  const root = mkdtempSync(join(tmpdir(), "dialogue-legacy-"));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const old = { id: "case", kind: "history", question, gold: [{ id: "doc", anchor: "Félix" }] };
+  const aborted = { ...old, id: "interrupted" };
+  const probes = [old, aborted];
+  const log = journal(root, "live", [], probes);
+  const trace = await transcript([...reads, ...citations, ...end]);
+  const rounds = ["knowledge_recall", "annotate_many", "answer"].map((outcome, index) => ({
+    number: index + 1,
+    started: true,
+    outcome,
+  }));
+  for (const { number } of rounds) log.reserve(old.id, number);
+  log.finish({
+    ...old,
+    mode: "live",
+    rounds,
+    trace,
+    elapsedMs: 2500,
+    score: {
+      tools: 2,
+      toolMs: 4,
+      errors: 0,
+      reads: 1,
+      documents: 1,
+      required: 1,
+      found: 1,
+      quoted: 1,
+      cited: 1,
+      requiredCited: 1,
+      requiredDocuments: 1,
+      completeRead: true,
+      completeQuotes: true,
+      answerGrade: null,
+    },
+  });
+  log.reserve(aborted.id, 1);
+  log.finish({
+    ...aborted,
+    mode: "live",
+    rounds: rounds.slice(0, 1),
+    elapsedMs: 350,
+    failure: "aborted",
+  });
+  const resumed = journal(root, "existing", [], probes);
+  expect(resumed.select("next", 2)).toEqual([]);
+  expect(resumed.report()).toMatchObject({
+    finished: 1,
+    calls: 4,
+    failures: [aborted.id],
+    unprovenCitations: 0,
+  });
+  expect(assignment(resumed, old, passage).evidence.completeQuotes).toBe(true);
+  expect(() => assignment(resumed, aborted, passage)).toThrow("Incomplete");
 });
 
 it("translates the host's search and paging schemas only when offered", async () => {
@@ -470,12 +654,12 @@ const verdict = {
   reason: "Matches the statement.",
 };
 
-async function sealed(mode = "live") {
+async function sealed(mode = "live", events = [...reads, ...citations, ...end]) {
   const root = mkdtempSync(join(tmpdir(), "dialogue-judge-"));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const probe = { id: "case", kind: "history", question, gold: [{ id: "doc", anchor: "Félix" }] };
   const log = journal(root, mode, [], [probe]);
-  const trace = await transcript([...reads, ...citations, ...end]);
+  const trace = await transcript(events);
   trace.steps[0].args = { unrelated: "Unrelated tool instructions" };
   trace.steps[0].reads.push({ id: "other", body: "Unrelated evidence" });
   trace.answer = "Félix.\nThe handoff is still open.";
@@ -498,6 +682,34 @@ async function sealed(mode = "live") {
   const packet = assignment(resumed, probe, "Félix kept them. No handoff confirmed.");
   return { log: resumed, packet, probe };
 }
+
+it("grades the answer but sends no unproven citation to the judge and withholds even mixed proof", async () => {
+  const bad = { ...annotation, quote: "Félix invented this.", note: "Do not forward." };
+  for (const mix of [false, true]) {
+    const events = mix
+      ? [...toolEvents("fetch_many", read), ...cite(annotation, bad), ...end]
+      : [...hits, ...cite(bad), ...end];
+    const { log, packet } = await sealed("live", events);
+    expect(JSON.parse(packet.input).citations).toEqual(
+      mix ? [{ source: "S1", quote: passage }] : [],
+    );
+    expect(packet.evidence.completeQuotes).toBe(mix);
+    expect(evaluate(packet, verdict)).toMatchObject({
+      correct: true,
+      grounded: false,
+      strict: false,
+      acceptedProof: false,
+    });
+    expect(log.report()).toMatchObject({
+      finished: 1,
+      failures: [],
+      citations: mix ? 2 : 1,
+      unprovenCitations: 1,
+      searchOnlyCitations: mix ? 0 : 1,
+      unmatchedQuotes: mix ? 1 : 0,
+    });
+  }
+});
 
 it("grades a sealed submission once with only the visible answer, accepted quote and same-case key", async () => {
   const { log, packet } = await sealed();

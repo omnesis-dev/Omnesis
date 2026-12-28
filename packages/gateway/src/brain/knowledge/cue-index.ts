@@ -50,8 +50,9 @@ export function createKnowledgeCueIndex(db: Db): void {
   migrateKnowledgeAnswerRoutes(db);
 }
 
-// Keep the predicate identical on the bounded answer lookup and its partial index.
-export const unresolvedAnswerRoute = `(disposition IS NULL OR disposition='defer')
+// Keep this predicate identical in the bounded lookup and its partial index.
+// A source-cited outcome is conditional on the source staying a witness.
+export const unresolvedAnswerRoute = `(disposition IS NULL OR disposition='defer' OR basis='source_cited')
   AND reason IN ('linked_evidence','open_question','subject_update')`;
 
 export function migrateKnowledgeAnswerRoutes(db: Db): void {
@@ -230,6 +231,19 @@ interface CueUpdate {
 }
 const PER_NODE = 48;
 const PER_BATCH = 12;
+
+/** The last issued ticket survives publication and withdrawal. A negative
+ * discovery decision is safe to commit only if the queue was empty before
+ * matching and remains empty at the same ticket inside the writer. */
+export function knowledgeCueTicket(db: Db): string | null {
+  return db
+    .prepare<[], { ticket: string | null }>(
+      `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM knowledge_cue_pending)
+      THEN COALESCE((SELECT CAST(seq AS TEXT) FROM sqlite_sequence WHERE name='knowledge_cue_pending'),'0')
+      END AS ticket`,
+    )
+    .get()!.ticket;
+}
 
 /** Read worker. Prioritize the page subject and open questions on long pages. */
 export function prepareKnowledgeCues(db: Db): CueUpdate[] {

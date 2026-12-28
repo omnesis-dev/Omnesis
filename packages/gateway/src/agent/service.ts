@@ -1146,6 +1146,7 @@ export class AgentService {
     };
     const tools = buildBuiltinTools({
       citationReads: this.citationReads,
+      checkOwnerQuotes: () => this.knowledgeReads && this.labEnabled("brain"),
       ports: { ...deps.ports, ...(subagentPort ? { subagent: subagentPort } : {}) },
       planStore: this.planStore,
       experimental: experimentalVisible(),
@@ -3429,7 +3430,9 @@ export class AgentService {
         ...(opts.backend ? { backend: opts.backend } : {}),
         submissionIds: opts.submissionIds,
         modelNote: opts.modelNote,
-        prepareContext: prepareTurnContext(this.turnReads, entry.session.caller, text),
+        prepareContext: prepareTurnContext(this.turnReads, entry.session.caller, text, () =>
+          this.labEnabled("brain"),
+        ),
       });
     } catch (err) {
       if (this.activeTurnReplays.get(sessionId)?.generation === replayGeneration) {
