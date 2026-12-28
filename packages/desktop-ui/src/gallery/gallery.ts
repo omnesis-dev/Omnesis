@@ -812,6 +812,7 @@ export class Gallery {
           }),
           ui.quotation({ text: "See you there.", author: "You", own: true, spoken: true }),
           ui.quotation({
+            name: "gallery-quotation",
             text: "The race starts at nine: https://example.com/race",
             spans: [
               { text: "The race starts at nine: " },
