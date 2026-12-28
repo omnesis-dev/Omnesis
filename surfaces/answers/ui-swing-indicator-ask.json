@@ -1,0 +1,6 @@
+{
+  "journeys": ["ask"],
+  "notNeeded": {
+    "linux-windows": "The shared Ask page in turns-view.ts already sends thinking for a waiting answer. Both native AnswerView controls now draw Swing in ConversationViews.cs. The page needs no change to when it signals a wait."
+  }
+}

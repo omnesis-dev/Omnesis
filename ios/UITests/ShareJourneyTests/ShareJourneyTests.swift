@@ -16,6 +16,10 @@ final class ShareJourneyTests: XCTestCase {
         let send = sender.buttons["Share sample " + sample]
         XCTAssertTrue(send.waitForExistence(timeout: 20))
         send.tap()
+        // A busy simulator can take a long time to open the system chooser. Look for the
+        // app only once its cells can be there, so a late chooser is not taken for a missing app.
+        let chooser = sender.collectionViews["activityCollectionView"]
+        XCTAssertTrue(chooser.waitForExistence(timeout: 60), sender.debugDescription)
         let choice = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'NotesQA'")).firstMatch
         if !choice.waitForExistence(timeout: 4) || !choice.isHittable {
             let more = sender.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'")).firstMatch
@@ -23,7 +27,7 @@ final class ShareJourneyTests: XCTestCase {
                 more.tap()
             } else {
                 for _ in 0 ..< 3 where !choice.isHittable {
-                    sender.collectionViews.firstMatch.swipeLeft()
+                    chooser.swipeLeft()
                 }
             }
         }
@@ -41,6 +45,18 @@ final class ShareJourneyTests: XCTestCase {
         let warning = sender.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Only the items shown'"))
         XCTAssertFalse(warning.firstMatch.exists, sender.debugDescription)
         return field
+    }
+
+    private func save(in sender: XCUIApplication) {
+        let composer = sender.navigationBars["Save to Omnesis"]
+        let save = composer.buttons["Save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5), sender.debugDescription)
+        save.tap()
+        // A missed tap must still fail promptly. Never submit the share twice.
+        XCTAssertTrue(save.waitForNonExistence(timeout: 20), sender.debugDescription)
+        // Like the live sign-in journey, allow a busy simulator and gateway up to two minutes.
+        // The annotation also disappears on “Queued”, so require the whole composer to close.
+        XCTAssertTrue(composer.waitForNonExistence(timeout: 120), sender.debugDescription)
     }
 
     func testShareFromAnotherApp() async throws {
@@ -89,8 +105,7 @@ final class ShareJourneyTests: XCTestCase {
         linkOnly.tap()
         field.tap()
         field.typeText(annotation)
-        sender.buttons["Save"].firstMatch.tap()
-        XCTAssertTrue(field.waitForNonExistence(timeout: 20), sender.debugDescription)
+        save(in: sender)
         let link = try await receipt(for: annotation)
         XCTAssertEqual(link["url"] as? String, "https://example.invalid/simulator-share")
         XCTAssertEqual(link["status"] as? String, "ready")
@@ -99,8 +114,7 @@ final class ShareJourneyTests: XCTestCase {
         let document = openComposer(in: sender, sample: "PDF")
         document.tap()
         document.typeText("Workshop notes")
-        sender.buttons["Save"].firstMatch.tap()
-        XCTAssertTrue(document.waitForNonExistence(timeout: 20), sender.debugDescription)
+        save(in: sender)
         let pdf = try await receipt(for: "Workshop notes")
         XCTAssertEqual(pdf["mimeType"] as? String, "application/pdf")
         XCTAssertTrue((pdf["text"] as? String)?.contains("Ultramarinepalette") == true)
@@ -112,8 +126,7 @@ final class ShareJourneyTests: XCTestCase {
         XCTAssertFalse(sender.switches["Keep original on gateway"].exists)
         photo.tap()
         photo.typeText("Paint sample")
-        sender.buttons["Save"].firstMatch.tap()
-        XCTAssertTrue(photo.waitForNonExistence(timeout: 20), sender.debugDescription)
+        save(in: sender)
         let image = try await receipt(for: "Paint sample")
         XCTAssertEqual(image["mimeType"] as? String, "image/jpeg")
         XCTAssertEqual(image["hasOriginal"] as? Bool, false)

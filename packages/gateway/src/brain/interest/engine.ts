@@ -310,4 +310,5 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /** The lookup seam the gates depend on, so tests can substitute a stub. */
-export type InterestLookup = Pick<InterestEngine, "lookup">;
+export type InterestLookup = Pick<InterestEngine, "lookup"> &
+  Partial<Pick<InterestEngine, "enabled">>;

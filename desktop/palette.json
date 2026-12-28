@@ -18,6 +18,7 @@
   "border": { "light": "#DEE1E6", "dark": "#303B49" },
   "strongBorder": { "light": "#7B8594", "dark": "#818C9C" },
   "separator": { "light": "#E2E5E9", "dark": "#242E3B" },
+  "brandLogo": { "light": "#1F6FEB", "dark": "#58A6FF" },
   "accent": { "light": "#075FC4", "dark": "#75B5FF" },
   "accentHover": { "light": "#285CAD", "dark": "#A1CEFF" },
   "accentPressed": { "light": "#204D96", "dark": "#75A3E4" },

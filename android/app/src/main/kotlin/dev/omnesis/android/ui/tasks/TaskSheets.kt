@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -59,6 +60,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.omnesis.android.R
 import dev.omnesis.android.designsystem.components.LoadingRows
 import dev.omnesis.android.designsystem.components.LoadingStyle
 import dev.omnesis.android.designsystem.components.SourceIcon
@@ -369,6 +371,7 @@ fun TaskHistoryContent(
     history: TaskHistoryState,
     zone: ZoneId = ZoneId.systemDefault(),
     onUndo: (() -> Unit)? = null,
+    onOpenEvidence: ((String) -> Unit)? = null,
 ) {
     val c = OmTheme.colors
     Column(
@@ -406,10 +409,27 @@ fun TaskHistoryContent(
             events.isEmpty() -> Text("No changes recorded yet.", style = MaterialTheme.typography.bodyMedium, color = c.textSecondary)
             else -> events.forEachIndexed { index, event ->
                 HistoryRow(event, zone, onUndo?.takeIf { event.seq == history.autoAppliedUndoSeq })
+                if (onOpenEvidence != null) {
+                    event.evidence.distinct().forEachIndexed { position, id ->
+                        val title = history.task.documents.firstOrNull { it.id == id }?.title
+                        TextButton(onClick = { onOpenEvidence(id) }) {
+                            Text(title?.takeIf(String::isNotBlank) ?: stringResource(R.string.tasks_changes_source, position + 1), color = c.accent)
+                        }
+                    }
+                }
                 if (index < events.lastIndex) HorizontalDivider(color = c.borderLight)
             }
         }
     }
+}
+
+@Composable
+internal fun localizedTaskEventTitle(event: TaskEventDto): String {
+    if (event.kind != "auto_applied") return taskEventTitle(event)
+    val label = stringResource(
+        if (event.change == "complete") R.string.tasks_changes_completed else R.string.tasks_changes_updated,
+    )
+    return event.note?.takeIf(String::isNotBlank)?.let { "$label — $it" } ?: label
 }
 
 @Composable
@@ -425,7 +445,7 @@ private fun HistoryRow(event: TaskEventDto, zone: ZoneId, onUndo: (() -> Unit)?)
         )
         Spacer(Modifier.width(OmSpacing.md))
         Column(Modifier.weight(1f)) {
-            Text(taskEventTitle(event), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
+            Text(localizedTaskEventTitle(event), style = MaterialTheme.typography.bodyMedium, color = c.textPrimary)
             val time = event.at?.let { runCatching { EVENT_TIME.format(Instant.parse(it).atZone(zone)) }.getOrNull() }
             Text(
                 listOfNotNull(time, taskEventAttribution(event)).joinToString(" · "),

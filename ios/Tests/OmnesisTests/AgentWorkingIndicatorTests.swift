@@ -48,6 +48,15 @@ final class AgentWorkingIndicatorTests: XCTestCase {
         AgentCoordinator.workingIndicatorActive(busy: busy, turns: turns)
     }
 
+    func testSwingUsesAllFiveSecondsAndSkipsTheUnusedTiles() {
+        for index in 0 ..< 125 {
+            XCTAssertEqual(AgentSwing.frameIndex(elapsed: Double(index) / 25), index)
+        }
+        XCTAssertEqual(AgentSwing.frameIndex(elapsed: 5), 0)
+        XCTAssertEqual(AgentSwing.frameIndex(elapsed: 10.04), 1)
+        XCTAssertEqual(AgentSwing.frameIndex(elapsed: -0.01), 0)
+    }
+
     func testIdleTurnIsNeverActive() {
         XCTAssertFalse(active(assistant([.text("done")]), busy: false))
     }

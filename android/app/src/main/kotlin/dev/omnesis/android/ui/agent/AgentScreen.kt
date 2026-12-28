@@ -1061,7 +1061,7 @@ private fun Transcript(
             // The item is added only once the dots have actually revealed (a genuine quiet gap),
             // so a hidden/debouncing indicator never leaves an empty inter-item slot.
             if (workingRevealed) {
-                item(key = "working") { WorkingDots() }
+                item(key = "working") { AgentSwing() }
             }
         }
 
