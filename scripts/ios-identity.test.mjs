@@ -1047,6 +1047,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     discoveryFailsAt,
     xcodebuild,
     screens = 0,
+    share = 0,
   } = {}) {
     const fixture = mkdtempSync(join(tmpdir(), "ios-e2e-startup-"));
     try {
@@ -1082,8 +1083,13 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
           exit 0
         fi
         if [[ "$1" == */xcodebuild-ui-tests.mjs ]]; then
+          if [[ "$*" == *" -scheme ShareSender "* ]]; then
+            [[ "$*" == *" -- test-without-building "* ]]
+            [[ "$*" == *"-only-testing:ShareJourneyTests/ShareJourneyTests"* ]]
+          fi
           while [[ "$1" != -scheme ]]; do shift; done
           echo "screens:$2" >> "$TEST_CALLS"
+          if [[ "$2" == ShareSender ]]; then exit "\${TEST_SHARE_STATUS:-0}"; fi
           exit "\${TEST_SCREENS_STATUS:-0}"
         fi
         echo "prepare:$*" >> "$TEST_CALLS"
@@ -1147,10 +1153,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
             echo "sender:build" >> "$TEST_CALLS"
             exit 0
           fi
-          [[ "$1" == test-without-building ]]
-          [[ "$*" == *"-only-testing:ShareJourneyTests/ShareJourneyTests"* ]]
-          echo "sender" >> "$TEST_CALLS"
-          exit 0
+          exit 1
         fi
         [[ "$1" == test ]]
         [[ "$*" == *"OMNESIS_BUNDLE_ID=dev.omnesis.sharefixture"* ]]
@@ -1187,6 +1190,11 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
           exit 0
         fi
         if [[ "$1 $2" == "simctl getenv" ]]; then echo "/simulator"; exit 0; fi
+        if [[ "$1 $2" == "simctl spawn" ]]; then
+          [[ "$*" == *"category == \\"share\\""* ]]
+          echo "share-log:$3" >> "$TEST_CALLS"
+          exit 0
+        fi
         [[ "$1 $2" == "xcresulttool get" ]]
         echo "results" >> "$TEST_CALLS"
         echo '{"testNodes":[]}'
@@ -1199,6 +1207,7 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
         OMNESIS_SYNTH_READY_TIMEOUT: "300",
         TEST_CALLS: calls,
         TEST_SCREENS_STATUS: String(screens),
+        TEST_SHARE_STATUS: String(share),
       };
       delete env.OMNESIS_E2E_DEST;
       delete env.OMNESIS_E2E_DISABLE_ICON_FETCH;
@@ -1308,7 +1317,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "watches:off",
       "sender:build",
       "history",
-      "sender",
+      "screens:ShareSender",
+      "share-log:00000000-0000-0000-0000-000000000017",
       "results",
       "verify",
       "screens:OmnesisLiveUITests",
@@ -1334,7 +1344,8 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
       "watches:off",
       "sender:build",
       "history",
-      "sender",
+      "screens:ShareSender",
+      "share-log:00000000-0000-0000-0000-000000000017",
       "results",
       "verify",
       "screens:OmnesisLiveUITests",
@@ -1364,6 +1375,17 @@ describe.skipIf(process.platform === "win32")("iOS live gateway wrapper", () => 
     const result = runWrapper({ xcodebuild: ["failed", "passed"] });
     expect(result.status).toBe(65);
     expect(result.calls).toEqual([...beforeTests, "test:failed", "stop:300", "fixture:stop"]);
+  });
+
+  it("prints the share extension's log and fails when the share journey fails", () => {
+    const result = runWrapper({ xcodebuild: ["passed"], share: 65 });
+    expect(result.status).toBe(65);
+    expect(result.calls.slice(-4)).toEqual([
+      "screens:ShareSender",
+      "share-log:00000000-0000-0000-0000-000000000017",
+      "stop:300",
+      "fixture:stop",
+    ]);
   });
 
   it("fails when the app's screens fail", () => {

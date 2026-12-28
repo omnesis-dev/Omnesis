@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 Adrien Conrath
 
+import OSLog
 import SwiftUI
 import UIKit
 
 @MainActor
 final class ShareViewController: UIViewController {
+    /// One notice per save step, so a slow save shows whether the time went to preparing
+    /// the share, to the request, or to closing the composer (#2355).
+    private static let log = Logger(subsystem: "dev.omnesis.ios", category: "share")
     private let draft = ShareDraft()
     private var owner: NotePairingOwner?
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -62,6 +66,11 @@ final class ShareViewController: UIViewController {
         let items = draft.parts
         let annotation = draft.annotation
         let choices = draft.rememberedChoices
+        let started = ContinuousClock.now
+        func elapsed() -> Int {
+            Int(started.duration(to: .now) / .milliseconds(1))
+        }
+        Self.log.notice("Save: preparing \(items.count, privacy: .public) item(s)")
         operation = Task {
             do {
                 let (outbox, entry) = try await Task.detached(priority: .userInitiated) {
@@ -80,16 +89,24 @@ final class ShareViewController: UIViewController {
                     }
                     return (outbox, entry)
                 }.value
+                Self.log.notice("Save: share \(entry.noteId, privacy: .public) prepared after \(elapsed(), privacy: .public) ms, sending")
                 try? FileManager.default.removeItem(at: folder)
                 do {
                     try await ShareTransport(access: access).deliver(entry, in: outbox, timeout: 6)
+                    Self.log.notice("Save: share \(entry.noteId, privacy: .public) delivered after \(elapsed(), privacy: .public) ms")
                     draft.phase = .sent
                     try? await Task.sleep(for: .milliseconds(750))
+                    Self.log.notice("Save: closing after \(elapsed(), privacy: .public) ms")
                     finish()
                 } catch {
+                    let failure = error as NSError
+                    let reason = "\(failure.domain) \(failure.code)"
+                    let after = elapsed()
+                    Self.log.notice("Save: queued after \(after, privacy: .public) ms: \(reason, privacy: .public)")
                     draft.phase = .queued
                 }
             } catch {
+                Self.log.notice("Save: not prepared after \(elapsed(), privacy: .public) ms")
                 draft.phase = .editing
                 switch error as? ShareError {
                 case .tooLarge: draft.problem = "The selected files exceed 32 MB. Remove an item and try again."
