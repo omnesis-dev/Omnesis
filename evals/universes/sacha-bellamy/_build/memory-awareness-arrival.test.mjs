@@ -18,7 +18,12 @@ import {
   neutral,
   restoreQuestion,
 } from "../../../brain-life/awareness/arrival-opening.mts";
-import { command, manual, orders } from "../../../brain-life/awareness/arrival-ledger.mts";
+import {
+  command,
+  manual,
+  orders,
+  verifyRehearsal,
+} from "../../../brain-life/awareness/arrival-ledger.mts";
 import {
   annotationErrors,
   materialize,
@@ -478,6 +483,55 @@ it("counts annotation item error codes without recording evidence, argument text
   });
   expect(blank.proof.annotationErrors).toEqual({});
 });
+it("isolates opening wins and read regressions while retaining failed and interrupted exchanges", () => {
+  const call = { info: { inputBytes: 120, highlightBytes: 5 } };
+  const entries = snapshots.flatMap((id, i) =>
+    ["originals", "blank", "focused", "direct"].map((arm) => {
+      const pending = { id, arm, calls: [] };
+      if (arm === "originals" || arm === "blank") return pending;
+      const next = arm === "direct";
+      const started = { ...pending, exposures: ["ready"], calls: [call] };
+      if (id === "s3a" && !next)
+        return { ...started, result: { state: "failed", issued: ["fetch_many"], phase: "limit" } };
+      if (id === "s3b" && next) return started;
+      if (id === "s2a" && next) return { ...answer(id, { unknown: true }), ...started };
+      if (!["s1a", "s1b", "s3a", "s3b"].includes(id)) return pending;
+      const keys = id.startsWith("s1") ? ["q18", "f53"] : ["a73", "b29"];
+      const { events } = history(id);
+      const reads = next && id === "s1a" ? 0 : next && id === "s1b" ? 2 : 1;
+      const proof = keys.map((key, index) =>
+        known(key, events.find((e) => e.id === key).label, Math.min(reads, index + 1)),
+      );
+      const row = answer(id, { values: expectedArrivalValues[i] }, proof);
+      row.result.receipt.actions = [...Array(reads).fill("fetch_many"), "annotate_many", "answer"];
+      row.result.receipt.accepted = proof.map((q) => ({ ...q, acceptedAt: reads + 1 }));
+      if (!reads) started.exposures = ["missing-highlights", "ready"];
+      return { ...row, ...started };
+    }),
+  );
+  const { comparisons } = report(entries);
+  expect(comparisons.focusedToDirect).toMatchObject({
+    baseline: "focused",
+    variant: "direct",
+    assigned: 12,
+    paired: 4,
+    unpaired: 1,
+    unstarted: 7,
+    completed: 2,
+    metered: 0,
+    baselineFailures: { failed: 1, interrupted: 0 },
+    variantFailures: { failed: 0, interrupted: 1 },
+    proven: { baselineWins: 1, variantWins: 1, both: 2, neither: 0 },
+    firstPassProven: { baselineWins: 2, variantWins: 1, both: 1, neither: 0 },
+    fewerReads: 1,
+    moreReads: 1,
+    sameReads: 0,
+    retrievalDelta: 0,
+  });
+  expect(comparisons.blankToFocused).toMatchObject({ paired: 0, unpaired: 4 });
+  expect(comparisons.originalsToBlank).toMatchObject({ paired: 0, unstarted: 12 });
+});
+
 it("separates prompt growth from changing cache hits across completed pairs", () => {
   const entries = snapshots.flatMap((id) =>
     ["blank", "direct", "originals", "focused"].map((arm) => {
@@ -497,6 +551,25 @@ it("separates prompt growth from changing cache hits across completed pairs", ()
   );
   const output = report(entries);
   expect(output.pairs).toMatchObject({ completed: 1, inputDelta: 0, uncachedInputDelta: -90 });
+  expect(output.comparisons.focusedToDirect).toMatchObject({
+    paired: 1,
+    unpaired: 0,
+    unstarted: 11,
+    completed: 1,
+    metered: 1,
+    inputDelta: 0,
+    uncachedInputDelta: -90,
+    outputDelta: 0,
+  });
+  expect(output.comparisons.blankToFocused).toMatchObject({ metered: 1, uncachedInputDelta: 0 });
+  expect(output.comparisons.originalsToBlank).toMatchObject({ unpaired: 1, metered: 0 });
+  entries.find((e) => e.id === "s1a" && e.arm === "focused").calls[0].usage = undefined;
+  expect(report(entries).comparisons.focusedToDirect).toMatchObject({
+    completed: 1,
+    metered: 0,
+    inputDelta: 0,
+    uncachedInputDelta: 0,
+  });
   expect(output.direct.costs).toMatchObject({ input: 10, cached: 90, totalInput: 100 });
 });
 
@@ -661,6 +734,20 @@ it("offers the same originals in the control, with no stored views or injected c
   }
 }, 30_000);
 
+it("requires a scripted first-response citation for an eligible arrival", () => {
+  const check = (accepted) => verifyRehearsal("s1a", "direct", { accepted });
+  const cite = { key: "q18", step: 0, acceptedAt: 1 };
+  expect(() => check([cite])).not.toThrow();
+  for (const accepted of [
+    [],
+    [{ ...cite, key: "other" }],
+    [{ ...cite, step: 1 }],
+    [{ ...cite, acceptedAt: 2 }],
+  ]) {
+    expect(() => check(accepted)).toThrow(/scripted/);
+    expect(() => verifyRehearsal("s1a", "focused", { accepted })).not.toThrow();
+  }
+});
 it("balances every presentation position and every transition in the four-way trial", () => {
   for (let i = 0; i < 4; i++) expect(new Set(orders.map((o) => o[i])).size).toBe(4);
   const edges = orders.flatMap((o) => o.slice(1).map((x, i) => o[i] + "->" + x));

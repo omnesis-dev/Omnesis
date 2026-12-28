@@ -345,6 +345,61 @@ function summary(rows: Row[]) {
   };
 }
 
+type Arm = Case["arm"];
+
+function compare(worlds: Record<Arm, Row>[], baseline: Arm, variant: Arm) {
+  const all = worlds.map((world) => ({ base: world[baseline], next: world[variant] }));
+  // A failed or interrupted exchange is a quality miss. A pending one is
+  // still schedulable, so its counterpart cannot win by running first.
+  const paired = all.filter(
+    ({ base, next }) => base.state !== "pending" && next.state !== "pending",
+  );
+  const unpaired = all.filter(
+    ({ base, next }) => (base.state === "pending") !== (next.state === "pending"),
+  ).length;
+  const failures = (arm: Arm) => ({
+    failed: worlds.filter((w) => w[arm].state === "failed").length,
+    interrupted: worlds.filter((w) => w[arm].state === "interrupted").length,
+  });
+  const outcomes = (key: "strong" | "firstPassProven") => ({
+    baselineWins: paired.filter(({ base, next }) => base[key] && !next[key]).length,
+    variantWins: paired.filter(({ base, next }) => !base[key] && next[key]).length,
+    both: paired.filter(({ base, next }) => base[key] && next[key]).length,
+    neither: paired.filter(({ base, next }) => !base[key] && !next[key]).length,
+  });
+  const completed = paired.filter(
+    ({ base, next }) => base.state === "complete" && next.state === "complete",
+  );
+  const proven = completed.filter(({ base, next }) => base.strong && next.strong);
+  const metered = completed.filter(
+    ({ base, next }) =>
+      base.starts > 0 && next.starts > 0 && !base.unknownUsage && !next.unknownUsage,
+  );
+  const delta = (tokens: (r: Row) => number) =>
+    metered.reduce((n, { base, next }) => n + tokens(next) - tokens(base), 0);
+  return {
+    baseline,
+    variant,
+    assigned: all.length,
+    paired: paired.length,
+    unpaired,
+    unstarted: all.length - paired.length - unpaired,
+    baselineFailures: failures(baseline),
+    variantFailures: failures(variant),
+    proven: outcomes("strong"),
+    firstPassProven: outcomes("firstPassProven"),
+    fewerReads: proven.filter(({ base, next }) => next.retrievals < base.retrievals).length,
+    moreReads: proven.filter(({ base, next }) => next.retrievals > base.retrievals).length,
+    sameReads: proven.filter(({ base, next }) => next.retrievals === base.retrievals).length,
+    retrievalDelta: proven.reduce((n, { base, next }) => n + next.retrievals - base.retrievals, 0),
+    completed: completed.length,
+    metered: metered.length,
+    inputDelta: delta((r) => r.input + r.cached),
+    uncachedInputDelta: delta((r) => r.input),
+    outputDelta: delta((r) => r.output),
+  };
+}
+
 export function report(entries: Case[]) {
   const rows = entries.map(assess);
   const pair = snapshots.map((id) => {
@@ -380,6 +435,11 @@ export function report(entries: Case[]) {
     blank: summary(pair.map((p) => p.blank)),
     direct: summary(pair.map((p) => p.direct)),
     focused: summary(pair.map((p) => p.focused)),
+    comparisons: {
+      originalsToBlank: compare(pair, "originals", "blank"),
+      blankToFocused: compare(pair, "blank", "focused"),
+      focusedToDirect: compare(pair, "focused", "direct"),
+    },
     pairs: {
       assigned: pair.length,
       completed: both.length,

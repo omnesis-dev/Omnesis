@@ -121,6 +121,18 @@ function pin(config: Config) {
     : null;
 }
 
+// A completely missing opening would otherwise be indistinguishable
+// from a legitimate link-only turn in the scripted rehearsal. Verify a
+// known short, eligible source after delivery. No key enters the chat.
+export function verifyRehearsal(id: string, arm: string, result: z.infer<typeof receipt>) {
+  if (
+    id === "s1a" &&
+    arm === "direct" &&
+    !result.accepted.some((a) => a.key === "q18" && a.step === 0 && a.acceptedAt === 1)
+  )
+    throw Error("Missing scripted first-response citation");
+}
+
 /** One writer. Seal every private image, admission, model meter and terminal
  * receipt independently. An unfinished exchange consumes its own place,
  * including a launch without an observed usage result. */
@@ -368,6 +380,7 @@ export async function manual(config: Config, drive = withModel, perform = exchan
                 },
               },
             );
+            if (stage === "dry") verifyRehearsal(entry.id, entry.arm, received);
             if (!calls.length || hash(issued) !== hash(received.actions))
               throw Error("Unconfirmed actions");
             result = { state: "complete", receipt: receipt.parse(received) };
