@@ -58,11 +58,24 @@ jobs:
     name: Dry-run deploy
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -101,22 +114,36 @@ jobs:
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     # One deploy at a time; a newer push replaces a deploy still waiting to run,
     # so the site always ends on the latest commit.
     concurrency:
       group: site-deploy
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
           # Whatever started the run, the deploy builds main: a release tag only
           # changes which release the docs and installer are taken from, and a
           # manual run republishes main.
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
           ref: refs/heads/main
           persist-credentials: false
 

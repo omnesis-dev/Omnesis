@@ -88,9 +88,24 @@ jobs:
     steps:
       # A pull request's revision is its merge commit, whose first parent is the
       # base branch it merges into: the plan diffs the two.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
@@ -250,11 +265,26 @@ jobs:
   # Cheap and independent of the plan, so it runs every time.
   surfaces:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        # A stalled fetch can hang where git's low-speed check never fires, so
+        # each attempt is bounded and the next step retries it once (#2368).
+        timeout-minutes: 5
+        continue-on-error: true
         env:
-          # A fetch that stalls fails after a minute and checkout retries it (#2368).
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "60"
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Retry the checkout
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        env:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
         with:
