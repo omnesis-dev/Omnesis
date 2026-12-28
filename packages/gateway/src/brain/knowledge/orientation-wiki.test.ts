@@ -84,6 +84,27 @@ function page(
 const read = (excludedSources: string[] = []) =>
   db.transaction(() => wikiCandidates(db, { ...window, excludedSources }, () => {}))();
 
+it("omits the empty bootstrap overview until it can orient the reader", () => {
+  const root = {
+    id: "overview",
+    kind: "root",
+    title: "Current context",
+    markdown: "",
+    expectedRevision: 0,
+    inputVersions: {},
+  } as const;
+  saveKnowledgeNode(db, root, now);
+  const overview = () => ownerLifeOverview(db, now, 8000, () => {}).text;
+  expect(overview()).toBe("");
+  saveKnowledgeNode(
+    db,
+    { ...root, expectedRevision: 1, markdown: "A new ceramics studio." },
+    now + 1,
+  );
+  expect(overview()).toContain("A new ceramics studio.");
+  expect(overview()).toContain('"unchecked":true');
+});
+
 it("keeps a historical page available to deliberate search but out of automatic context", () => {
   original("meeting", recent);
   page("old_studio", ["source:meeting"]);

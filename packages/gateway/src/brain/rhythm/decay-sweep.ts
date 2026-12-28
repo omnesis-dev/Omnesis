@@ -154,7 +154,8 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
     cfg.datedFloorMs,
     cfg.datedFraction,
   ]);
-  const policyChanged = policy !== getCognitionEngineState(deps.db, DECAY_POLICY_KEY);
+  const priorPolicy = getCognitionEngineState(deps.db, DECAY_POLICY_KEY);
+  const policyChanged = policy !== priorPolicy;
   if (!policyChanged && dirtyVersion === readCognitionDecaySweptVersion(deps.db)) {
     return { swept: false, scheduled: 0, cancelled: 0 };
   }
@@ -165,6 +166,7 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
   const loops = listDecayCandidateLoops(deps.db);
 
   let scheduled = 0;
+  let deferred = false;
   for (const loop of loops) {
     // A global dirty tick is not evidence of a change to this loop. Folding an
     // unchanged row would push dated work forward and erase its retry count.
@@ -180,7 +182,7 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
     pending.delete(dedupeKey);
     if (existing === scheduleKey) continue;
     const payload: CognitionDecayCheckRunPayload = { decayCheckLoopId: loop.id, scheduleKey };
-    await deps.writeGate.enqueueCognitionRun(
+    const result = await deps.writeGate.enqueueCognitionRun(
       {
         id: `run_${idGen()}`,
         kind: "time_based",
@@ -190,7 +192,8 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
       },
       now,
     );
-    scheduled += 1;
+    if (result.outcome === "deferred") deferred = true;
+    else scheduled += 1;
   }
 
   // Retract pending checks for loops that are no longer open (closed or
@@ -201,11 +204,19 @@ export async function runDecaySweepPass(deps: DecaySweepDeps): Promise<DecaySwee
   const cancelled =
     staleKeys.length > 0 ? await deps.writeGate.retractUnclaimedCognitionRuns(staleKeys) : 0;
 
-  if (policyChanged) await deps.writeGate.setCognitionEngineState(DECAY_POLICY_KEY, policy);
-  await deps.writeGate.setCognitionEngineState(
-    COGNITION_DECAY_SWEPT_VERSION_KEY,
-    String(dirtyVersion),
-  );
+  // Leave this generation outstanding across restarts until the claim
+  // settles. A partial policy pass must be revisited even if its setting
+  // changes back before the next tick. Other loops already match by key.
+  if (deferred) {
+    if (policyChanged && priorPolicy)
+      await deps.writeGate.setCognitionEngineState(DECAY_POLICY_KEY, "");
+  } else {
+    if (policyChanged) await deps.writeGate.setCognitionEngineState(DECAY_POLICY_KEY, policy);
+    await deps.writeGate.setCognitionEngineState(
+      COGNITION_DECAY_SWEPT_VERSION_KEY,
+      String(dirtyVersion),
+    );
+  }
   if (scheduled > 0 || cancelled > 0) {
     deps.log.info(`decay sweep: ${scheduled} check(s) scheduled, ${cancelled} retracted`);
   }

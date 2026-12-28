@@ -27,7 +27,10 @@ export function ownerLifeOverview(
 ) {
   const linked = new Set<string>();
   const root = listKnowledgeNodes(db, { kind: "root", limit: 1 })[0];
-  if (!root || root.canonicalFields.withdrawn) return { text: "", linked };
+  // Startup creates an empty root before any facts or routes exist.
+  // It adds no context and its temporary pointer can disappear on refresh.
+  if (!root || root.canonicalFields.withdrawn || !root.plainText.trim())
+    return { text: "", linked };
   const rootRef = "wiki:" + root.id;
   const routed = canOpen(rootRef);
   const route = routed ? { ref: rootRef, revision: root.revision } : {};

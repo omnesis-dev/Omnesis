@@ -353,6 +353,98 @@ describe("decay sweep", () => {
     expect(pendingCheck(loopId)).toBeNull();
   });
 
+  test("a sweep between the ledger note and KEEP preserves the claimed check and schedules its successor once", async () => {
+    const loopId = seedLoop(clockNow);
+    await sweep();
+    clockNow += 100;
+    const claimed = claimDueCognitionRuns(db, { now: clockNow })[0]!;
+    const key = decayCheckRunDedupeKey(loopId);
+    const before = pendingCheck(loopId);
+    appendOpenLoopLedger(
+      db,
+      loopId,
+      { runId: claimed.id, note: "Checking the original" },
+      ++clockNow,
+    );
+    expect((await sweep()).scheduled).toBe(0);
+    updateOpenLoop(db, loopId, { lastDecayCheck: ++clockNow }, clockNow);
+    expect((await sweep()).scheduled).toBe(0);
+    expect(pendingCheck(loopId)).toEqual(before);
+    const usage = { promptTokens: 214, completionTokens: 25 };
+    finalizeCognitionRun(db, {
+      runId: claimed.id,
+      now: clockNow + 1,
+      day: "2026-01-01",
+      mechanism: cognitiveWorkflowIdForRun(claimed.kind, claimed.payload),
+      modelId: null,
+      usage,
+      claimedPayloadJson: claimed.payloadJson,
+      outcome: { kind: "completed" },
+    });
+    expect(getCognitionRun(db, claimed.id)).toMatchObject({
+      status: "completed",
+      attempts: 1,
+      payload: claimed.payload,
+      dedupeKey: key,
+      usage,
+    });
+    expect((await sweep()).scheduled).toBe(1);
+    expect((await sweep()).swept).toBe(false);
+    expect(pendingCheck(loopId)?.next_attempt_at).toBe(clockNow + 200);
+    expect(claimDueCognitionRuns(db, { now: clockNow + 199 })).toEqual([]);
+    const next = claimDueCognitionRuns(db, { now: clockNow + 200 });
+    expect(next).toHaveLength(1);
+    expect(next[0]!.id).not.toBe(claimed.id);
+  });
+
+  test("protects a retry claimed between the schedule read and write, even with a prior error", async () => {
+    const loopId = seedLoop(clockNow);
+    await sweep();
+    clockNow += 100;
+    const check = claimDueCognitionRuns(db, { now: clockNow })[0]!;
+    const finish = (terminal: boolean) =>
+      finalizeCognitionRun(db, {
+        runId: check.id,
+        now: clockNow,
+        day: "2026-01-01",
+        mechanism: cognitiveWorkflowIdForRun(check.kind, check.payload),
+        modelId: null,
+        usage: null,
+        claimedPayloadJson: check.payloadJson,
+        outcome: { kind: "failed", terminal, errorMessage: "retry", nextAttemptAt: clockNow + 50 },
+      });
+    finish(false);
+    clockNow += 50;
+    const changed = () =>
+      runDecaySweepPass({
+        db,
+        clock: () => clockNow,
+        getBackoff: () => ({ ...cfg, backoffBaseMs: 400 }),
+        log,
+        writeGate: {
+          ...writeOps(),
+          enqueueCognitionRun: async (input, now) => {
+            expect(claimDueCognitionRuns(db, { now })[0]?.id).toBe(check.id);
+            return enqueueCognitionRun(db, input, now);
+          },
+        },
+      });
+    expect((await changed()).scheduled).toBe(0);
+    expect(getCognitionRun(db, check.id)).toMatchObject({ attempts: 2, lastError: "retry" });
+    finish(false);
+    // Once parked in back-off, changed input is free to move the retry again.
+    const result = await runDecaySweepPass({
+      db,
+      clock: () => clockNow,
+      getBackoff: () => ({ ...cfg, backoffBaseMs: 400 }),
+      log,
+      writeGate: writeOps(),
+    });
+    expect(result.scheduled).toBe(1);
+    expect(pendingCheck(loopId)?.next_attempt_at).toBe(10400);
+    expect(getCognitionRun(db, check.id)).toMatchObject({ attempts: 0, lastError: null });
+  });
+
   test("a check that closes its own loop is never retracted from under it", async () => {
     const loopId = seedLoop(10_000);
     await sweep();

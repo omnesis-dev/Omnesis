@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { createHash, randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import {
   existsSync,
   readdirSync,
@@ -107,8 +108,8 @@ export function deliveredCitedAnswer(rounds: Round[], trace: Trace) {
     rounds.length === trace.steps.length &&
     step?.tool === "annotate_many" &&
     step.errors.length === 0 &&
-    step.args !== null &&
     !!step.citations &&
+    isDeepStrictEqual(step.args, { citationCount: step.citations }) &&
     trace.citations.length >= step.citations &&
     trace.citations.slice(-step.citations).every((c) => !!c.quote?.trim() && !c.issue)
   );

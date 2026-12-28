@@ -1208,6 +1208,7 @@ In attended owner conversations the gateway refreshes orientation on each turn,
 including replies in a resumed conversation. With the Brain and knowledge
 reads enabled, the agent gets the life overview, a short directory of other
 recent pages, and two highlights lists when there is evidence to display.
+An empty initial overview takes no space in the prompt.
 Use the overview to recognize people and subjects before searching. The
 directory avoids repeating linked titles and fits in 1,800 characters.
 An older untagged overview is marked unchecked. A stale, qualified, partially
@@ -2633,7 +2634,11 @@ settle the pair. With Tasks off, the prompt asks only for the verdict.
 For automatic decay checks on eligible loops, the engine compares each
 pending schedule against its last update, check count, importance, deadline
 day and scheduling settings. An unrelated loop change leaves the due time
-and retry count intact. User tasks remain exempt.
+and retry count intact. A review can change its own schedule. If a sweep
+arrives while that review is running, it leaves the current attempt intact
+and checks again after settlement. The completed review keeps its history
+and token usage. The next appointment gets a separate run. User tasks
+remain exempt.
 
 ### Empty morning briefs
 

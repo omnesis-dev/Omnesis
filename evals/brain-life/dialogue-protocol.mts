@@ -208,8 +208,16 @@ function resumedCall(
 ) {
   const name = original.function.name;
   const parsed = parseModelCall(name, original.function.arguments, true);
-  if (!parsed.ok || !isDeepStrictEqual(parsed.args, JSON.parse(saved.function.arguments)))
-    return false;
+  if (!parsed.ok) return false;
+  // The enabled owner session records only the pending citation count, for
+  // accepted and rejected proposals alike. Reconstruct it from the original
+  // call, never from the saved receipt or a claim in the next request.
+  const input = parsed.args as { annotations?: unknown } | null;
+  const expected =
+    name === "annotate_many"
+      ? { citationCount: Array.isArray(input?.annotations) ? input.annotations.length : 0 }
+      : parsed.args;
+  if (!isDeepStrictEqual(expected, JSON.parse(saved.function.arguments))) return false;
   if (!prior) {
     // A fused reply has no next model request to compare. The owner's
     // delivered annotation batch is the only acceptable replacement.

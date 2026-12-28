@@ -794,11 +794,12 @@ describe("Brain Bench — open loops", () => {
     expect(pendingKeys.filter((k) => k === `decay:loop:${gone.id}`)).toHaveLength(1);
 
     const scheduled = await bench.obs.scheduled();
-    const scheduledForKeep = (
-      scheduled.items as unknown as Array<{ kind: string; loopId: string | null }>
-    ).filter((r) => r.loopId === keep.id);
-    expect(scheduledForKeep).toHaveLength(1);
-    expect(scheduledForKeep[0]!.kind).toBe("time_based");
+    const firstVisits = [keep.id, gone.id].map((loopId) => {
+      const visits = scheduled.items.filter((r) => r.loopId === loopId);
+      expect(visits).toHaveLength(1);
+      expect(visits[0]!.kind).toBe("time_based");
+      return { id: visits[0]!.id, dedupeKey: `decay:loop:${loopId}` };
+    });
 
     // ── first cycle: both loops are KEPT ────────────────────────────────
     await bench.clock.advance(2 * HOUR);
@@ -816,8 +817,13 @@ describe("Brain Bench — open loops", () => {
     expect(keptGone!.decayCheckCount).toBe(1);
 
     const decayRuns = await bench.obs.settledRuns("time_based");
-    expect(decayRuns.some((r) => r.dedupeKey === `decay:loop:${keep.id}`)).toBe(true);
-    expect(decayRuns.some((r) => r.dedupeKey === `decay:loop:${gone.id}`)).toBe(true);
+    // Both original checks must have settled once. Reusing a running row
+    // for the next visit erases its completion even if the KEEP landed.
+    for (const visit of firstVisits) {
+      expect(decayRuns.filter((r) => r.dedupeKey === visit.dedupeKey)).toMatchObject([
+        { ...visit, attempts: 1, status: "completed" },
+      ]);
+    }
     expect(decayRuns.every((r) => r.status === "completed")).toBe(true);
 
     // ── second cycle: the loop nothing came back on is reaped ───────────

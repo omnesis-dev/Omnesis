@@ -10,7 +10,7 @@ import { wikiCandidates } from "./orientation-wiki.js";
 import { liveOriginals } from "./related-originals.js";
 import { ownerLifeOverview } from "./orientation-root.js";
 import { ownerRouteLookup } from "./page-directory.js";
-import type { OwnerOrientationRequest } from "./orientation-types.js";
+import type { HighlightContext, OwnerOrientationRequest } from "./orientation-types.js";
 import type Database from "better-sqlite3";
 
 /** Read-only views over the Brain, refreshed even when no question mentions
@@ -20,7 +20,12 @@ export function captureOwnerOrientation(
   db: Database.Database,
   request: OwnerOrientationRequest,
   check: () => void = () => {},
-) {
+): {
+  overview: string;
+  briefs: ReturnType<typeof renderOrientationBriefs>["briefs"];
+  text: string;
+  excerpts?: HighlightContext;
+} {
   return db.transaction(() =>
     withKnowledgeLookups(db, () => {
       check();

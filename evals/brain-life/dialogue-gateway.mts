@@ -7,10 +7,6 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import Database from "better-sqlite3";
 import { agentMessageSendResponse, agentSessionCreateResponse } from "@omnesis/core";
-import {
-  KNOWLEDGE_PROVIDER_ID,
-  KNOWLEDGE_SOURCE_ID,
-} from "@omnesis/gateway/src/brain/knowledge/source-meta.js";
 import { SOURCE, isolate, pushRows, type selectPool } from "./gateway.mjs";
 import { MODEL, type dialogue, type FinalAnnotation } from "./dialogue-protocol.mjs";
 import { openBridge } from "./dialogue-bridge.mjs";
@@ -26,10 +22,14 @@ async function ingest(
   signal: AbortSignal,
   phase: (name: string) => void,
 ) {
-  const status = await h.gatewayJson<{ lab: { brain: boolean; tasks: boolean } }>("/status", {
+  const status = await h.gatewayJson<{
+    lab: { brain: boolean; tasks: boolean };
+    brain: { active: boolean };
+  }>("/status", {
     signal,
   });
-  if (!status.lab.brain || status.lab.tasks) throw Error("Unexpected Lab features");
+  if (!status.lab.brain || status.lab.tasks || status.brain.active !== false)
+    throw Error("Expected a reader with background work parked");
   phase("collectors");
   const drained = await h.stopSyncLoopsAndDrain();
   if (drained.timedOut || drained.inflight) throw Error("Collectors did not drain");
@@ -42,11 +42,9 @@ async function ingest(
       totalIndexErrors?: number;
       totalDegraded?: number;
     }>("/index/stats", { signal });
-    // Enabling the Brain publishes its own root document even with the
-    // background model unassigned. Check that exact projection below.
-    if (totalIndexErrors || totalDegraded || totalIndexed > rows.length + 1)
+    if (totalIndexErrors || totalDegraded || totalIndexed > rows.length)
       throw Error("Unexpected index");
-    if (totalIndexed === rows.length + 1) break;
+    if (totalIndexed === rows.length) break;
     await delay(500, undefined, { signal });
   }
   phase("snapshot");
@@ -62,22 +60,19 @@ async function ingest(
     return db.transaction(() => {
       const byId = new Map(rows.map((row) => [row.id, row]));
       const originals = new Map<string, Pool[number]>();
-      const root = db
-        .prepare<[string, string], { id: string; nodeId: string }>(
-          `SELECT d.id,n.id AS nodeId FROM documents d JOIN knowledge_nodes n ON n.id=d.external_id WHERE d.provider_id=? AND d.source_id=? AND n.kind='root'`,
-        )
-        .all(KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_SOURCE_ID);
-      if (root.length !== 1) throw Error("Expected isolated root");
+      // This is a first import with no maintenance. Do not grant a
+      // navigation exception to an unexpected page or an indexed chat.
+      if (
+        db.prepare("SELECT 1 FROM knowledge_nodes LIMIT 1").get() ||
+        db.prepare("SELECT 1 FROM cognition_runs LIMIT 1").get()
+      )
+        throw Error("Background work before chat");
       const docs = db
         .prepare<[], { id: string; key: string; body: string; source: string }>(
           "SELECT id,json_extract(metadata,'$.sourceUrl') AS key,content AS body,source_id AS source FROM documents",
         )
         .all();
-      const projection = docs.find((doc) => doc.id === root[0]!.id);
-      if (!projection || projection.source !== KNOWLEDGE_SOURCE_ID)
-        throw Error("Missing root projection");
       for (const doc of docs) {
-        if (doc === projection) continue;
         phase("identity");
         const row = byId.get(byUrl.get(doc.key) ?? "");
         if (!row || doc.source !== SOURCE) throw Error("Unknown document");
@@ -88,12 +83,7 @@ async function ingest(
       }
       phase("coverage");
       if (byId.size || originals.size !== rows.length) throw Error("Missing document");
-      return dialogueDocuments(originals, SOURCE, {
-        documentId: projection.id,
-        nodeId: root[0]!.nodeId,
-        sourceId: projection.source,
-        content: projection.body,
-      });
+      return dialogueDocuments(originals, SOURCE, null);
     })();
   } finally {
     db.close();
@@ -203,7 +193,9 @@ export async function runConversation(
       extraGatewayEnv: { OMNESIS_CHAT_DEBOUNCE_MS: "0", TZ: "UTC" },
       extraInference: {
         backends: { dialogue: bridge.backend },
-        assignments: { agent: "dialogue/" + MODEL },
+        // An omitted background role inherits the reader and could dispatch
+        // an unrelated discovery call while a long conversation is armed.
+        assignments: { agent: "dialogue/" + MODEL, "background-agent": "missing/parked" },
         allowRemoteInference: false,
       },
     });

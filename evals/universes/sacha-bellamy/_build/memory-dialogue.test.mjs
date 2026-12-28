@@ -305,9 +305,7 @@ it("admits the final annotation only when it matches the receipt delivered to th
   const call = await session.complete(reads, signal, documents);
   const next = structuredClone(follow(reads, call, annotated));
   const id = next.messages.at(-1).tool_call_id;
-  next.messages.at(-2).tool_calls[0].function.arguments = JSON.stringify({
-    annotations: draft.annotations,
-  });
+  next.messages.at(-2).tool_calls[0].function.arguments = JSON.stringify({ citationCount: 1 });
   const ask = "And the hats?";
   next.messages.push({ role: "assistant", content: passage }, { role: "user", content: ask });
   const reserve = vi.fn(),
@@ -316,6 +314,16 @@ it("admits the final annotation only when it matches the receipt delivered to th
   const followup = (request, ctx) =>
     dialogue(ask, run, async () => 0, { reserve, prior: ctx }).complete(request, signal, documents);
   const context = session.context(passage, receipt);
+  for (const args of [
+    { annotations: draft.annotations },
+    { citationCount: 2 },
+    { citationCount: 1, finalAnswer: passage },
+    { citationCount: 1, annotations: draft.annotations },
+  ]) {
+    const bad = structuredClone(next);
+    bad.messages[4].tool_calls[0].function.arguments = JSON.stringify(args);
+    await expect(followup(bad, context)).rejects.toThrow(/prior-history/);
+  }
   for (const value of [
     { ...annotated, items: [] },
     { ...annotated, items: [{ kind: "error", code: "bad", message: "refused" }] },
@@ -364,15 +372,14 @@ it("binds a failed cited draft to its saved result, excluding only the private d
   const final = await session.complete(continuation, signal, documents);
   const ctx = session.context(answer);
   const next = structuredClone(follow(readRequest, attempted, denied));
-  next.messages.at(-2).tool_calls[0].function.arguments = JSON.stringify({
-    annotations: draft.annotations,
-  });
+  next.messages.at(-2).tool_calls[0].function.arguments = JSON.stringify({ citationCount: 1 });
   const ask = "What about the other costumes?";
   next.messages.push(final.choices[0].message, { role: "user", content: ask });
   const reserve = vi.fn(),
     invoke = vi.fn(async () => reply({ answer: "I will check." }));
   for (const change of [
     (m) => (m[4].tool_calls[0].function.arguments = JSON.stringify(draft)),
+    (m) => (m[4].tool_calls[0].function.arguments = JSON.stringify({ citationCount: 0 })),
     (m) => (m[5].content = JSON.stringify({ ...denied, replyStatus: "Approved" })),
     (m) => (m[5].content = JSON.stringify(annotated)),
     (m) => (m[5].tool_call_id = "other"),
@@ -676,10 +683,14 @@ const hits = toolEvents("search_many", {
 });
 const reads = toolEvents("knowledge_recall", read);
 function cite(...entries) {
-  const [begin, result] = toolEvents("annotate_many", {
-    kind: "annotate.batch",
-    items: entries.map((entry) => ({ kind: "annotate.recorded", ref, ...entry })),
-  });
+  const [begin, result] = toolEvents(
+    "annotate_many",
+    {
+      kind: "annotate.batch",
+      items: entries.map((entry) => ({ kind: "annotate.recorded", ref, ...entry })),
+    },
+    { citationCount: entries.length },
+  );
   return [
     begin,
     ...entries.map((entry, index) =>
@@ -1105,6 +1116,16 @@ it("requires a matching, delivered, fully cited reply to end on a tool round", a
     { outcome: "knowledge_recall" },
     { outcome: "annotate_many", citedAnswerHash: digest(trace.answer) },
   ];
+  expect(deliveredCitedAnswer(rounds, trace)).toBe(true);
+  for (const args of [
+    { citationCount: 2 },
+    { citationCount: 1, extra: "unexpected" },
+    { citationCount: "1" },
+  ]) {
+    trace.steps[1].args = args;
+    expect(deliveredCitedAnswer(rounds, trace)).toBe(false);
+  }
+  trace.steps[1].args = { citationCount: 1 };
   expect(deliveredCitedAnswer(rounds, trace)).toBe(true);
   expect(deliveredCitedAnswer(rounds, { ...trace, answer: "A different answer." })).toBe(false);
   expect(deliveredCitedAnswer(rounds, { ...trace, citations: [] })).toBe(false);
@@ -1748,6 +1769,13 @@ it("refuses a late or relabeled document, even with a trusted source name, alias
       content: navigationText,
     }),
   ).toThrow("Ambiguous");
+});
+
+it("admits no navigation exception on a parked reader without a root", () => {
+  const parked = dialogueDocuments(originals, "stage", null);
+  expect(parked.lookup("opaque")?.id).toBe("doc");
+  expect(() => parked.lookup(navigationRef.documentId)).toThrow("unknown-document");
+  expect(() => parked.lookup("in-progress")).toThrow("unknown-document");
 });
 
 it("blocks an unexpected result before the next guard, reservation or model turn", async () => {

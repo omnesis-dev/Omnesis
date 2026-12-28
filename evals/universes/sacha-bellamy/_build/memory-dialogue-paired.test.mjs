@@ -163,7 +163,7 @@ async function capture({ log, data }, n = 1, options = {}) {
     for (let i = 0; i < 6; i++) {
       trace.steps.push({
         tool: "annotate_many",
-        args: { annotations: Array(16).fill({ documentId: citation.id, quote: citation.quote }) },
+        args: { citationCount: 16 },
         ms: 1,
         hits: [],
         reads: [],
@@ -175,7 +175,7 @@ async function capture({ log, data }, n = 1, options = {}) {
   } else if (cite) {
     trace.steps.push({
       tool: "annotate_many",
-      args: {},
+      args: { citationCount: 1 },
       ms: 1,
       hits: [],
       reads: [],

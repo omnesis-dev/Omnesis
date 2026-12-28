@@ -22,7 +22,9 @@ const action = "knowledge_discovery_complete";
 
 function setup() {
   const db = new Database(":memory:");
-  onTestFinished(() => db.close());
+  onTestFinished(() => {
+    db.close();
+  });
   db.exec("CREATE TABLE documents(id TEXT PRIMARY KEY,content TEXT,content_hash TEXT)");
   createKnowledgeTables(db);
   const items = ["one", "two", "three"].map((id) => {

@@ -123,14 +123,14 @@ export type Projection = {
 export function dialogueDocuments(
   rows: ReadonlyMap<string, Original>,
   originalSource: string,
-  root: { documentId: string; nodeId: string; sourceId: string; content: string },
+  root: { documentId: string; nodeId: string; sourceId: string; content: string } | null,
 ) {
-  if (!originalSource || root.sourceId === originalSource)
+  if (!originalSource || root?.sourceId === originalSource)
     throw Error("Ambiguous dialogue documents");
   return buildRoster(
     rows,
     () => originalSource,
-    new Map([[root.documentId, { ...root, kind: "root" }]]),
+    new Map(root ? [[root.documentId, { ...root, kind: "root" }]] : []),
   );
 }
 

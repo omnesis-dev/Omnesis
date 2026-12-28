@@ -18,14 +18,14 @@ const REF = {
   title: "Re: status",
 } as const;
 
-const FIXTURE: DocumentPortResult = {
+const FIXTURE = {
   ref: REF,
   document: {
     id: "doc1",
     content:
       "Hello team,\n\nThe deploy went green at 14:32 UTC and traffic is steady.\nWill follow up tomorrow.\n\nA.",
   },
-};
+} satisfies DocumentPortResult;
 
 const CTX = { sessionId: "S", messageId: "M" } as const;
 

@@ -36,6 +36,8 @@
 import { cognitiveWorkflowVersion } from "../cognition/workflows.js";
 import {
   DIGEST_DEDUPE_PREFIX,
+  decayCheckRunDedupeKey,
+  parseCognitionDecayCheckRunPayload,
   mergedInstructionSeparator,
   PROVENANCE_RECHECK_DEDUPE_PREFIX,
   SCHEDULED_INSTRUCTION_MAX_CHARS,
@@ -171,7 +173,10 @@ export type ScheduleConflictPolicy = "refuse" | "merge" | "add";
 /**
  * `inserted` — a new row was created. `folded` — a pending row with the
  * same dedupe key existed; its payload (and schedule) were replaced and its
- * id is returned instead of the input's. `merged` — a loop-scoped
+ * id is returned instead of the input's. `deferred` — a decay sweep
+ * reached a check during its claim. Its current schedule stays intact,
+ * and the next sweep must reconcile the successor after settlement.
+ * `merged` — a loop-scoped
  * `time_based` check joined the pending same-loop, same-day check: that
  * row's instruction now carries both, and its id and schedule are returned.
  * `refused` — the same collision, but nothing was written: either no policy
@@ -181,7 +186,7 @@ export type ScheduleConflictPolicy = "refuse" | "merge" | "add";
  * with) will actually be claimable, never an echo of the request.
  */
 export type EnqueueCognitionRunResult =
-  | { outcome: "inserted" | "folded" | "merged"; runId: string; nextAttemptAt: number }
+  | { outcome: "inserted" | "folded" | "merged" | "deferred"; runId: string; nextAttemptAt: number }
   | {
       outcome: "refused";
       reason: "pending_check" | "instruction_full";
@@ -261,6 +266,30 @@ export function enqueueCognitionRun(
   if (input.dedupeKey !== undefined) {
     const existing = getPendingRunByDedupeKey(db, input.dedupeKey);
     if (existing) {
+      // A decay check can update its own loop before finalization. Don't
+      // let a sweep fold the *next* appointment into the running one: the
+      // generic fold would reset attempts, erase its completion and make
+      // the next visit due immediately. Decide on the writer, since the
+      // claim can land after the sweep read. A retry waiting in back-off
+      // has nextAttemptAt > lastAttemptAt. A claimed retry may still carry
+      // the previous error.
+      if (
+        input.kind === "time_based" &&
+        existing.kind === "time_based" &&
+        existing.attempts > 0 &&
+        existing.lastAttemptAt !== null &&
+        existing.lastAttemptAt >= existing.nextAttemptAt
+      ) {
+        const decay = parseCognitionDecayCheckRunPayload(input.payload);
+        if (
+          decay &&
+          input.dedupeKey === decayCheckRunDedupeKey(decay.decayCheckLoopId) &&
+          parseCognitionDecayCheckRunPayload(existing.payload)?.decayCheckLoopId ===
+            decay.decayCheckLoopId
+        ) {
+          return { outcome: "deferred", runId: existing.id, nextAttemptAt: existing.nextAttemptAt };
+        }
+      }
       // A fold replaces the pending payload. The waker computes it from a read
       // of the row, so the newest one is the one that describes the document
       // as it now is.
