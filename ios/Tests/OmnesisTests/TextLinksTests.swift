@@ -6,21 +6,19 @@ import XCTest
 
 final class TextLinksTests: XCTestCase {
     func testFindsTheWebAddressesInPlainText() {
-        let cases: [(String, [String], [String])] = [
-            ("https://example.com/a?s=12", ["https://example.com/a?s=12"], ["https://example.com/a?s=12"]),
-            (
-                "See https://example.com/a. Then (www.example.org/b_(c)).",
-                ["https://example.com/a", "www.example.org/b_(c)"],
-                ["https://example.com/a", "https://www.example.org/b_(c)"]
-            ),
-            ("notes.md, maya@example.com, javascript:alert(1), www., https://", [], []),
-            ("https://example.com@example.org/login", [], []),
-            ("", [], []),
+        let cases: [String: [String]] = [
+            "https://example.com/a?s=12": ["https://example.com/a?s=12 -> https://example.com/a?s=12"],
+            "See https://example.com/a. Then (www.example.org/b_(c)).": [
+                "https://example.com/a -> https://example.com/a",
+                "www.example.org/b_(c) -> https://www.example.org/b_(c)",
+            ],
+            "notes.md, maya@example.com, javascript:alert(1), www., https://": [],
+            "https://example.com@example.org/login": [],
+            "": [],
         ]
-        for (text, shown, opened) in cases {
-            let links = TextLinks.links(in: text)
-            XCTAssertEqual(links.map { String(text[$0.range]) }, shown, text)
-            XCTAssertEqual(links.map(\.url.absoluteString), opened, text)
+        for (text, expected) in cases {
+            let found = TextLinks.links(in: text).map { "\(text[$0.range]) -> \($0.url.absoluteString)" }
+            XCTAssertEqual(found, expected, text)
         }
     }
 

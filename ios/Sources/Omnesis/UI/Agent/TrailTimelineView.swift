@@ -842,8 +842,7 @@ struct TrailTimelineEventBody: View {
                 quoteBlock(entry)
             }
         }
-        .tint(Theme.accent)
-        .padding(.top, 2)
+        .tint(Theme.accent).padding(.top, 2)
     }
 
     /// Document types that represent chat conversations — quotes from
@@ -1084,8 +1083,7 @@ struct TrailTimelineRecordKeyFields: View {
                         Text(field.label)
                             .scaledFont(size: 11, weight: .medium)
                             .foregroundStyle(Theme.textMuted)
-                        Text(TextLinks.attributed(field.value ?? "—"))
-                            .tint(Theme.accent)
+                        Text(TextLinks.attributed(field.value ?? "—")).tint(Theme.accent)
                             .scaledFont(size: 11)
                             .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
