@@ -242,6 +242,8 @@ export class RestoreFlow extends Model {
     await this.#run(async () => {
       const slot = await this.#place();
       const selection = await selectFile(path, slot.maxBytes).catch((error: unknown) => {
+        // How much fits is measured again next time: space may have been freed by then.
+        this.#keptAt = 0;
         throw new Error(backupFileProblem(error));
       });
       this.#file = { name: basename(path), bytes: selection.bytes };

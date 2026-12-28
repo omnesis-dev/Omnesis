@@ -123,7 +123,7 @@ export async function applyDesktopRestoreTransaction(
       if (await readDesktopRetirement(profile)) throw new Error("The library has retired");
     } else await assertDesktopMutationAllowed(profile);
     await validateStagingRoot(profile, plan.stagingRoot);
-    await assertDesktopConfigSecretsProtected(profile, signal);
+    await assertDesktopConfigSecretsProtected(profile, signal, { damagedAllowed: true });
     const protection = await deps.capture(profile, signal);
     let leases: DesktopRuntimeLeases | undefined,
       snapshot: DesktopUpdateSnapshot | null = null,
@@ -183,7 +183,7 @@ export async function applyDesktopRestoreTransaction(
         runtimeWaitMs: stopped ? 5000 : 0,
       });
       await assertDesktopRuntimeLeases(profile, leases);
-      await assertDesktopConfigSecretsProtected(profile, signal);
+      await assertDesktopConfigSecretsProtected(profile, signal, { damagedAllowed: true });
       const inventory = await deps.measure(profile, signal);
       await deps.capacity(profile, {
         expandedBytes: plan.expandedBytes,

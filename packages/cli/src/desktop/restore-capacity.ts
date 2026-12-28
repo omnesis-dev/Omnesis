@@ -3,7 +3,7 @@
 
 import { statfs } from "node:fs/promises";
 import { join } from "node:path";
-import { omnesisConfigSchema } from "@omnesis/config";
+import { readableDesktopConfig } from "./config-protection.js";
 import { readDesktopRestoreFile } from "./restore-files.js";
 import { DesktopRestoreFailure } from "./restore-errors.js";
 import type { DesktopProfile } from "./environment.js";
@@ -31,11 +31,8 @@ export function desktopRestoreExpandedBytes(
 export async function desktopRestoreReserveBytes(profile: DesktopProfile): Promise<bigint> {
   const raw = await readDesktopRestoreFile(join(profile.configDir, "omnesis.json"), 1024 * 1024);
   try {
-    const config = omnesisConfigSchema.parse(
-      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw)),
-    );
-    // Keep the existing storage-pressure default when the owner has not set it.
-    return BigInt(config.gateway?.minFreeDiskMb ?? 500) * 1024n * 1024n;
+    // The storage-pressure default stands when the owner set none, or the file can't be read.
+    return BigInt(readableDesktopConfig(raw)?.gateway?.minFreeDiskMb ?? 500) * 1024n * 1024n;
   } finally {
     raw.fill(0);
   }

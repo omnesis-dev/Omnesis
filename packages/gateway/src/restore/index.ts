@@ -12,6 +12,7 @@ import type {
   RestoredMainInspection,
 } from "./main-database.js";
 export type {
+  RestoreAuthority,
   RestoredMainDatabase,
   RestoredMainDatabaseOptions,
   RestoredMainInspection,

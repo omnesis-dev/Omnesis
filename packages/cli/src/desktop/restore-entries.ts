@@ -31,6 +31,7 @@ import {
   type RestoredMainEntryOptions,
   type RestoredMainDatabase,
 } from "@omnesis/gateway/restore";
+import { DesktopRestoreFailure } from "./restore-errors.js";
 import type { DesktopBackupArchive } from "./restore-archive.js";
 
 export class DesktopRestoreRecoveryRequiredError extends Error {
@@ -111,6 +112,11 @@ export class DesktopRestoreEntries {
     return { needsRecoveryCode: false };
   }
 
+  /** Whether the backup is one of this library's own: the key on this computer opened it. */
+  get fromThisLibrary(): boolean {
+    return this.#unlocked && this.#sourceRootKey === this.#targetRootKey;
+  }
+
   has(name: string): boolean {
     return this.#archive.sealedFiles.has(name);
   }
@@ -177,7 +183,7 @@ export class DesktopRestoreEntries {
     const file = this.#archive.sealedFiles.get(name),
       bytes = this.#archive.files.get(name);
     if (!file || bytes === undefined) throw new Error("The backup main database is unavailable");
-    return reconcileDesktopMainEntry(
+    const restored = reconcileDesktopMainEntry(
       {
         ...options,
         entry: {
@@ -193,6 +199,11 @@ export class DesktopRestoreEntries {
       this.#signal,
       this.#dataScope,
     );
+    return restored.catch((error: unknown) => {
+      if ((error as { failureCode?: unknown } | null)?.failureCode === "library-damaged")
+        throw new DesktopRestoreFailure("RESTORE_LIBRARY_DAMAGED");
+      throw error;
+    });
   }
 
   async prepareAuxiliary(

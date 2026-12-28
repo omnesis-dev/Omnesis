@@ -1031,7 +1031,7 @@ describe("restoring a backup", () => {
     });
     lifecycle.state = { phase: "waiting", mode: "home", pending: "restore" };
     await ui.act("restore-later");
-    expect(ui.page.props.title).toBe("Omnesis is finishing a restore");
+    expect(ui.page.props.title).toBe("Your restore isn’t finished");
     expect(lifecycle.requests.map(({ command }) => command)).not.toContain("restoreImportCancel");
     await ui.act("pending-restore");
     expect(ui.get("restore-interrupted")).toBeDefined();
@@ -1245,6 +1245,23 @@ describe("restoring a backup", () => {
     expect(
       lifecycle.requests.find(({ command }) => command === "restoreImportCancel")?.params,
     ).toEqual({ importId: id });
+  });
+
+  it("measures the free space again after a file did not fit", async () => {
+    let places = 0;
+    const { archive, answers } = backup({
+      restorePrepareImport: () => ({
+        kind: "desktopRestoreImport",
+        importId: id,
+        maxBytes: places++ === 0 ? 1 : 1e9,
+      }),
+    });
+    const { ui } = await open(home, restoreScreen, answers);
+    ui.results.set("pickFiles", [archive]);
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-error")).toBeDefined());
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-apply")).toBeDefined());
   });
 
   it("makes room for another file when the wrong one was read", async () => {

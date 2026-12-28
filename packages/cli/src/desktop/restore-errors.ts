@@ -19,6 +19,12 @@ const messages = {
   ),
   RESTORE_SELECTION_REFUSED:
     "That file is not a complete Omnesis backup, or it changed while it was read. Choose the backup you saved.",
+  RESTORE_LIBRARY_DAMAGED: desktopText(
+    "The library on this Mac is damaged. Choose the backup again to see what restoring it changes.",
+  ),
+  RESTORE_LIBRARY_DAMAGED_ELSEWHERE: desktopText(
+    "The library on this Mac is damaged, and this backup comes from another one. Remove Omnesis and its data in Settings, set it up again, then restore this backup.",
+  ),
   RESTORE_BACKUP_DAMAGED:
     "Omnesis cannot read that file as a backup. It may be damaged, incomplete or made by a newer version. Choose another copy.",
   RESTORE_PREVIEW_REFUSED:

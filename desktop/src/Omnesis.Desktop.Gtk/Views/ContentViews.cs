@@ -539,6 +539,8 @@ internal sealed class ChipsView : GtkView<ChipsProps>
 
 internal sealed class EmptyView : GtkView<EmptyProps>
 {
+    // A card that hugs this would otherwise grow to the length of the message on one line.
+    private readonly Adw.Clamp clamp = Adw.Clamp.New();
     private readonly Gtk.Box box = Gtk.Box.New(Gtk.Orientation.Vertical, 12);
     private readonly Gtk.Image symbol = Gtk.Image.New();
     private readonly Gtk.Box circle = Gtk.Box.New(Gtk.Orientation.Horizontal, 0);
@@ -577,14 +579,17 @@ internal sealed class EmptyView : GtkView<EmptyProps>
         children.Box.SetHalign(Gtk.Align.Center);
         children.Box.SetMarginTop(6);
         box.AddCssClass("omn-empty");
-        box.SetValign(Gtk.Align.Center);
+        clamp.SetMaximumSize(460);
+        clamp.SetTighteningThreshold(460);
+        clamp.SetChild(box);
+        clamp.SetValign(Gtk.Align.Center);
         box.Append(circle);
         box.Append(title);
         box.Append(message);
         box.Append(children.Box);
     }
 
-    public override Gtk.Widget Widget => box;
+    public override Gtk.Widget Widget => clamp;
 
     public override bool FillsPage => true;
 

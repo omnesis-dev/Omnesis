@@ -270,8 +270,8 @@ class SetupScreen extends Screen {
           };
         return state?.pending === "restore"
           ? {
-              title: "Omnesis is finishing a restore",
-              subtitle: "Your library is safe. Finish the restore to keep collecting.",
+              title: "Your restore isn’t finished",
+              subtitle: "Your library is safe. Review the restore to open it again.",
               body: this.#inlineFailure(),
               buttons: this.#primary("pending-restore", "Review Restore", () =>
                 this.#app.nav.push(restoreScreen(this.#app)),
