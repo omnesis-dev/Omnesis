@@ -601,3 +601,23 @@ test("the deny note fits a passkey sign-in too, and Done puts it away", async ()
   await act(async () => button("Done").click());
   expect(host.textContent).toBe("");
 });
+
+test("a computer that also collects is approved as one on a page that asks for the passkey", async () => {
+  const collecting = { ...request, companion: { kind: "collector", name: "Fictional laptop" } };
+  await show(collecting, vi.fn(), { stepUpRequired: true });
+  await act(async () => button("Yes, approve with passkey").click());
+  expect(api.decideCloudPairing).toHaveBeenLastCalledWith(request.requestId, true, undefined, {
+    stepUpAnnounced: true,
+    companion: true,
+  });
+  const approve = vi.fn().mockResolvedValue(undefined);
+  await show({ ...collecting, requestId: "00000000-0000-4000-8000-000000000005" }, vi.fn(), {
+    passkey: true,
+    approve,
+  });
+  await act(async () => button("Approve with passkey").click());
+  expect(approve).toHaveBeenLastCalledWith({
+    requestId: "00000000-0000-4000-8000-000000000005",
+    companion: true,
+  });
+});
