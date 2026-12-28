@@ -531,7 +531,8 @@ export class Transcript extends Model {
     this.#release(true);
     const turn =
       this.#turns.find((candidate) => candidate.id === messageId) ??
-      (failure ? this.#open() : this.#turns.at(-1));
+      // An answer stopped before its first word has no turn of its own yet.
+      (failure || stopReason === "canceled" ? this.#open() : this.#turns.at(-1));
     if (turn?.role === "assistant") {
       if (failure) turn.failure = turnFailure(failure);
       if (stopReason === "canceled") turn.ending = "stopped";

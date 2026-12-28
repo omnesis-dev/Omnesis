@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import type { Duplex } from "node:stream";
+import type { Words } from "./words.js";
 
 /** The library's own address and what proves that the library answers there. */
 const libraryRoute = z.object({
@@ -46,6 +47,7 @@ export const lifecycleState = z.object({
   ]),
   mode: z.enum(["home", "joined"]).optional(),
   message: z.string().optional(),
+  startFailure: z.string().optional(),
   connection: connection.optional(),
   pairingRepairRequired: z.boolean().optional(),
   encrypted: z.boolean().optional(),
@@ -129,6 +131,42 @@ export const canOpenLibrary = (state: LifecycleState): boolean =>
 
 export const waitsForLocalLibrary = (state: LifecycleState): boolean =>
   state.phase === "waiting" && state.mode === "home" && !state.retired && !state.stopped;
+
+/** Why the library here does not start, and what its owner can do. It starts by itself after that. */
+export function libraryStartFailure(
+  state: LifecycleState,
+  words: Words,
+): { readonly title: string; readonly message: string; readonly restores?: true } | undefined {
+  switch (state.startFailure) {
+    case "damaged":
+      return {
+        title: "Your library is damaged",
+        message:
+          "Omnesis can’t read its database. Nothing was changed. Restore a backup to use your library again.",
+        restores: true,
+      };
+    case "settings":
+      return {
+        title: "Your library’s settings are damaged",
+        message:
+          "Omnesis can’t read the file omnesis.json in your library’s folder, so it doesn’t start with the wrong settings. Repair that file, or restore a backup.",
+        restores: true,
+      };
+    case "forbidden":
+      return {
+        title: "Omnesis can’t save in your library’s folder",
+        message:
+          "Check that you may change the folder and that its disk isn’t read-only. Your library then starts by itself.",
+      };
+    case "full":
+      return {
+        title: `There isn’t enough free space on ${words.thisComputer}`,
+        message: "Free up some space. Your library then starts by itself.",
+      };
+    default:
+      return undefined;
+  }
+}
 
 export const usesLibraryOnly = (state: LifecycleState): boolean =>
   state.mode === "joined" && state.collecting === false;

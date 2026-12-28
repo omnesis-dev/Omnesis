@@ -437,6 +437,91 @@ describe("a source that needs its owner", () => {
     expect(ui.text()).not.toContain("NSURLErrorDomain");
   });
 
+  it.each([
+    [
+      507,
+      { error: "Storage limit reached. Open Settings → Storage.", code: "INSUFFICIENT_STORAGE" },
+      "There isn’t enough free space for new items. Collection continues by itself once there is room.",
+    ],
+    [
+      409,
+      { error: "Another computer is collecting this source." },
+      "Another computer is collecting this source. Omnesis keeps trying.",
+    ],
+    [
+      500,
+      { error: "SQLITE_IOERR at /home/example/omnesis.db" },
+      "Your library couldn’t take in the new items. Omnesis keeps trying.",
+    ],
+  ])("says why the library refused new items with HTTP %i", async (status, body, message) => {
+    library.sources = [source("notes")];
+    const detail = `Gateway error ${status}: ${JSON.stringify(body)}`;
+    library.health = [
+      {
+        sourceId: "notes:local",
+        state: "error",
+        deviceId: HERE,
+        errorMessage: detail,
+        notices: [
+          {
+            kind: "error",
+            severity: "error",
+            title: "Sync failed",
+            detail,
+            steps: ["It is retried on the next sync."],
+          },
+        ],
+      },
+    ];
+    await open();
+    expect(ui.get(`source-problem-notes:local-${HERE}`).props).toMatchObject({
+      title: "Notes can’t be collected on this computer",
+      message,
+    });
+    expect(ui.text()).not.toContain("Gateway error");
+  });
+
+  it.each([
+    [
+      "Cannot read the folder at /home/maya/Notes: ENOENT: no such file or directory, lstat '/home/maya/Notes'",
+      "Cannot read the folder at /home/maya/Notes: it isn’t there any more. It may have been moved, or its disk disconnected.",
+    ],
+    [
+      "EACCES: permission denied, scandir '/home/maya/Notes'",
+      "Omnesis can’t read a file or folder: this computer doesn’t allow Omnesis to read it.",
+    ],
+    ["EIO: i/o error, read", "Omnesis can’t read a file or folder: its disk doesn’t answer."],
+  ])("puts a system’s words for a file into the owner’s: %s", async (errorMessage, message) => {
+    library.sources = [source("notes")];
+    library.health = [{ sourceId: "notes:local", state: "error", deviceId: HERE, errorMessage }];
+    await open();
+    expect(ui.get(`source-problem-notes:local-${HERE}`).props.message).toBe(
+      `${message} Omnesis keeps trying.`,
+    );
+  });
+
+  it.each([
+    "fetch failed",
+    "TypeError: fetch failed",
+    "getaddrinfo EAI_AGAIN mail.example.com",
+    "Mail: getaddrinfo ENOTFOUND mail.example.com",
+    "connect ENETUNREACH 203.0.113.7:443 - Local (0.0.0.0:0)",
+  ])("waits for a computer that is only offline: %s", async (errorMessage) => {
+    library.sources = [source("mail")];
+    library.health = [
+      {
+        sourceId: "mail:local",
+        state: "error",
+        deviceId: HERE,
+        errorMessage,
+        erroredAt: new Date().toISOString(),
+      },
+    ];
+    await open();
+    expect(ui.find(`source-problem-mail:local-${HERE}`)).toBeUndefined();
+    expect(ui.text()).toContain("Retrying soon");
+  });
+
   it("says once that a source is tried again", async () => {
     library.sources = [source("steps")];
     library.health = [

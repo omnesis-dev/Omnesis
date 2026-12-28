@@ -6,6 +6,7 @@ import { Screen } from "../../app/navigator.js";
 import {
   needsPairingRepair,
   termsUrl,
+  libraryStartFailure,
   waitsForLocalLibrary,
   type LibraryLocation,
   type LifecycleState,
@@ -902,6 +903,27 @@ class SetupScreen extends Screen {
       };
     }
     if (waitsForLocalLibrary(state)) {
+      const failure = libraryStartFailure(state, words);
+      if (failure) {
+        return {
+          title: "Your library can’t start",
+          body: ui.statusCard({
+            name: "library-start-failure",
+            kind: "failed",
+            title: failure.title,
+            message: failure.message,
+          }),
+          buttons:
+            failure.restores &&
+            ui.button({
+              name: "library-start-restore",
+              title: "Restore from a Backup",
+              style: "suggested",
+              onActivate: () => this.#app.nav.push(restoreScreen(this.#app)),
+            }),
+          leave: this.#settings(),
+        };
+      }
       return this.#starting(
         `Starting your library on ${words.thisComputer}…`,
         this.#prolonged && [

@@ -41,6 +41,7 @@ import { prepareDesktopBackgroundHandoff } from "./background-rebind.js";
 import { discoverDesktopHomes } from "./discovery.js";
 import { enrollDesktopRole, type DesktopPairing } from "./enrollment.js";
 import { connectDesktopAccount } from "./account-connect.js";
+import { desktopLibraryStartFailure } from "./library-start-failure.js";
 import { withDesktopPublication, publishDesktopHint } from "./publication.js";
 import { desktopRuntimeReplaced } from "./installed-runtime.js";
 import { desktopUpdateBlocked } from "./update-admission.js";
@@ -119,6 +120,7 @@ export interface CoordinatorDependencies {
     signal?: AbortSignal,
   ): Promise<void>;
   daemonListening: typeof desktopDaemonListening;
+  libraryStartFailure: typeof desktopLibraryStartFailure;
   stopDaemon: typeof stopDesktopBackgroundDaemon;
   restartCollector: typeof restartDesktopCollector;
   readRetirement: typeof readDesktopRetirement;
@@ -202,6 +204,7 @@ export const desktopCoordinatorDefaults: CoordinatorDependencies = {
       defaultCollectorName: () => `${deviceNameHost()}-collector`,
     }),
   daemonListening: desktopDaemonListening,
+  libraryStartFailure: desktopLibraryStartFailure,
   stopDaemon: stopDesktopBackgroundDaemon,
   restartCollector: restartDesktopCollector,
   readRetirement: readDesktopRetirement,

@@ -129,6 +129,9 @@ export class ClosedSettingsScreen extends Screen {
         if (state.pendingSignIn) {
           return { kind: "attention", title: `Finish connecting ${words.thisComputer}` };
         }
+        if (state.startFailure && waitsForLocalLibrary(state)) {
+          return { kind: "attention", title: "Your library can’t start" };
+        }
         return {
           kind: "working",
           title: waitsForLocalLibrary(state) ? "Starting your library" : "Looking for your library",

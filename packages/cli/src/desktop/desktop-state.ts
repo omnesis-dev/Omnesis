@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { z } from "zod";
+import type { StartFailure } from "@omnesis/core";
 import type { DesktopCollectorRestartResult } from "./collector-restart.js";
 import type { DesktopRetentionCommand } from "./coordinator-retention.js";
 import type { DesktopRecoveryCleanupResult } from "./coordinator-retention-cleanup.js";
@@ -95,6 +96,8 @@ export interface DesktopState {
   phase: "welcome" | "accountRequired" | "chooseHome" | "preparing" | "ready" | "waiting" | "error";
   mode?: "home" | "joined";
   message?: string;
+  /** Why the library on this Mac does not start, while that keeps it from starting. */
+  startFailure?: StartFailure;
   connection?: DesktopConnection & {
     deviceId?: string;
     collectorDeviceId?: string;

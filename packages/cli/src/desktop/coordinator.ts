@@ -7,10 +7,12 @@ import {
   SecretStoreUnavailableError,
   assertNever,
   createLogger,
+  type StartFailure,
 } from "@omnesis/core";
 import { desktopNearbyCleanupRetry } from "./nearby-hints.js";
 import { readDesktopRolePair, persistDesktopRolePair } from "./coordinator-credentials.js";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
+import { desktopFailureReason } from "./failure-reason.js";
 import { DesktopFreshInstallFailure } from "./fresh-install-errors.js";
 import { DesktopFreshInstallService } from "./fresh-install.js";
 import {
@@ -102,6 +104,13 @@ const APP_DEVICE_COLLECTOR_WAIT_MS = 10_000;
 const APP_DEVICE_FIRST_BACKOFF_MS = 30_000;
 const APP_DEVICE_MAX_BACKOFF_MS = 30 * 60_000;
 /** A home library the owner stopped from Settings. */
+/** What an app that does not know `startFailure` shows. */
+const startFailureMessages: Readonly<Record<StartFailure, string>> = {
+  damaged: "Your library's database is damaged. Restore a backup to use your library again.",
+  settings: "Your library's settings file is damaged. Repair omnesis.json, or restore a backup.",
+  forbidden: "Omnesis is not allowed to save in your library's folder. Check its permissions.",
+  full: "There is not enough free space to start your library. Free up some space.",
+};
 const desktopStoppedState = (install: DesktopInstall): DesktopState => ({
   phase: "waiting",
   mode: install.mode,
@@ -426,7 +435,9 @@ export class DesktopCoordinator {
         };
       return {
         phase: "error",
-        message: "Omnesis could not finish this step. Try again to check the current status.",
+        message:
+          desktopFailureReason(error) ??
+          "Omnesis could not finish this step. Try again to check the current status.",
       };
     }
   }
@@ -551,11 +562,15 @@ export class DesktopCoordinator {
         this.wasReady = false;
         log.warn(`The open library did not answer as expected: ${(error as Error).message}`);
       }
-      await this.startOnce(signal);
+      const startFailure = await this.deps.libraryStartFailure(this.profile, signal);
+      if (startFailure !== "forbidden") await this.startOnce(signal);
       return {
         phase: "waiting",
         mode: "home",
-        message: "Your private library is starting. Try again in a moment.",
+        ...(startFailure ? { startFailure } : {}),
+        message: startFailure
+          ? startFailureMessages[startFailure]
+          : "Your private library is starting. Try again in a moment.",
       };
     }
   }

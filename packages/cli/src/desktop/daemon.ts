@@ -15,6 +15,8 @@ import {
   storageEncryptionRequired,
   readSecretJsonFile,
   readSecretTextFile,
+  startFailureFromExitCode,
+  type StartFailure,
 } from "@omnesis/core";
 import { desktopInstallCollects, readDesktopInstall } from "./bootstrap.js";
 import { desktopComponentLog, desktopEnvironment, type DesktopProfile } from "./environment.js";
@@ -250,6 +252,7 @@ export async function runDesktopDaemon(
     drained = resolve;
   });
   let control: Awaited<ReturnType<typeof startDesktopDaemonControl>> | undefined;
+  let startFailure: StartFailure | undefined;
   // A joined Mac that only uses its library runs no collector; the service stays up without one.
   const collects = desktopInstallCollects(install);
   const collectorRestart = new DesktopCollectorRestart(async () => {
@@ -276,6 +279,7 @@ export async function runDesktopDaemon(
     control = await deps.control(profile, {
       stop: () => stop.abort(),
       drained: stopped,
+      startFailure: () => startFailure,
       restartCollector: (requestSignal) =>
         collectorRestart.request(AbortSignal.any([signal, requestSignal])),
     });
@@ -314,6 +318,7 @@ export async function runDesktopDaemon(
             deps,
             emit,
             collectorRestart,
+            (failure) => (startFailure = failure),
             options.restoreActivation,
           );
         } catch {
@@ -348,6 +353,7 @@ async function superviseHome(
   deps: DaemonDependencies,
   emit: (component: DesktopComponent, state: DesktopDaemonEvent["state"]) => void,
   collectorRestart: DesktopCollectorRestart,
+  started: (failure?: StartFailure) => void,
   restoreActivation?: DesktopRestoreActivation,
 ): Promise<void> {
   emit("gateway", "starting");
@@ -363,8 +369,12 @@ async function superviseHome(
   );
   const lifetime = new AbortController();
   const epoch = AbortSignal.any([signal, lifetime.signal]);
+  let ready = false;
   void gateway.exited.then(
-    () => lifetime.abort(),
+    ({ code }) => {
+      if (!ready) started(startFailureFromExitCode(code));
+      lifetime.abort();
+    },
     () => lifetime.abort(),
   );
   let collector: DesktopOwnedChild | undefined;
@@ -385,6 +395,8 @@ async function superviseHome(
         await deps.sleep(RETRY_MIN_MS, epoch);
       }
     }
+    ready = true;
+    started();
     emit("gateway", "ready");
     for (;;) {
       epoch.throwIfAborted();

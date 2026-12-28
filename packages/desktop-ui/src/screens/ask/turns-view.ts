@@ -321,7 +321,7 @@ export class TurnsView {
     );
   }
 
-  #ending(key: string, { ending, failure }: Turn, again: string | undefined): Children {
+  #ending(key: string, { ending, failure, parts }: Turn, again: string | undefined): Children {
     if (failure) {
       return ui.statusCard({
         key: "failure",
@@ -334,18 +334,23 @@ export class TurnsView {
           this.#changed();
         },
         details: failure.details && ui.code({ text: failure.details, wrap: true }),
-        actions: failure.needsModel
-          ? ui.button({
-              key: "model",
-              title: "Choose a Model",
-              onActivate: () => showSettings(this.#app, "ai"),
-            })
-          : again !== undefined &&
+        actions: [
+          failure.remedy &&
             ui.button({
+              key: "remedy",
+              name: "chat-failure-remedy",
+              title: failure.remedy === "model" ? "Choose a Model" : "Open AI Settings",
+              onActivate: () => showSettings(this.#app, "ai"),
+            }),
+          failure.remedy !== "model" &&
+            again !== undefined &&
+            ui.button({
+              key: "again",
               name: "chat-ask-again",
               title: "Ask Again",
               onActivate: () => this.#actions.askAgain(again),
             }),
+        ],
       });
     }
     return (
@@ -360,7 +365,9 @@ export class TurnsView {
           tone: "secondary",
           text:
             ending === "stopped"
-              ? "Response stopped. This answer is incomplete."
+              ? parts.length > 0
+                ? "Response stopped. This answer is incomplete."
+                : "Response stopped."
               : "This answer reached its length limit and may be incomplete.",
         }),
       )

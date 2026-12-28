@@ -194,6 +194,9 @@ function fixture(mode?: "home" | "joined", options: { collect?: false } = {}) {
       return { encrypted: true };
     }),
     daemonListening: vi.fn(async () => true),
+    libraryStartFailure: vi.fn<DesktopCoordinatorDependencies["libraryStartFailure"]>(
+      async () => undefined,
+    ),
     stopDaemon: vi.fn(async () => true),
     startDaemon: vi.fn(async () => {
       calls.push("daemon");
@@ -946,6 +949,35 @@ test("a home library the owner stopped stays stopped until they start it", async
   expect(f.deps.startDaemon).not.toHaveBeenCalled();
 });
 
+test("a library that cannot start says why, until it does", async () => {
+  const f = fixture("home");
+  f.setLinked(true);
+  const answers = f.deps.request.getMockImplementation()!;
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  f.deps.libraryStartFailure.mockResolvedValue("damaged");
+  expect(await f.run("status")).toMatchObject({
+    phase: "waiting",
+    mode: "home",
+    startFailure: "damaged",
+    message: expect.stringContaining("damaged"),
+  });
+  f.deps.request.mockImplementation(answers);
+  const ready = await f.run("status");
+  expect(ready).toMatchObject({ phase: "ready" });
+  expect(ready).not.toHaveProperty("startFailure");
+});
+
+test("a service that could not save anything is not started, and is once it can", async () => {
+  const f = fixture("home");
+  f.deps.request.mockRejectedValue(new Error("fictional connection refused"));
+  f.deps.libraryStartFailure.mockResolvedValue("forbidden");
+  expect(await f.run("status")).toMatchObject({ startFailure: "forbidden" });
+  expect(f.deps.startDaemon).not.toHaveBeenCalled();
+  f.deps.libraryStartFailure.mockResolvedValue(undefined);
+  expect(await f.run("status")).toMatchObject({ phase: "waiting" });
+  expect(f.deps.startDaemon).toHaveBeenCalledOnce();
+});
+
 test("Start brings a stopped home library back", async () => {
   const f = fixture("home");
   f.setLinked(true);
@@ -1573,6 +1605,18 @@ test("unknown failures give neutral status guidance without inventing a Keychain
   });
   expect(f.deps.startTransport).not.toHaveBeenCalled();
   expect(f.transport.close).not.toHaveBeenCalled();
+  await f.coordinator.close(false);
+});
+
+test("a step that failed for want of space says so", async () => {
+  const f = fixture("joined");
+  f.deps.readInstall.mockRejectedValueOnce(
+    Object.assign(new Error("fictional-private-diagnostic"), { code: "ENOSPC" }),
+  );
+  expect(await f.run("status")).toEqual({
+    phase: "error",
+    message: "There is not enough free space on this computer. Free up some space, then try again.",
+  });
   await f.coordinator.close(false);
 });
 

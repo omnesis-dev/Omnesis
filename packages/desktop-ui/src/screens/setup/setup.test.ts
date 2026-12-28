@@ -420,6 +420,18 @@ describe("setup", () => {
     expect(ui.get("waiting-local-prolonged").props.message).toContain("restart this computer");
   });
 
+  it.each([
+    ["damaged", "Your library is damaged", true],
+    ["settings", "Your library’s settings are damaged", true],
+    ["forbidden", "Omnesis can’t save in your library’s folder", false],
+    ["full", "There isn’t enough free space on this computer", false],
+  ])("says why the library can’t start: %s", async (startFailure, title, restores) => {
+    const { ui } = await open({ phase: "waiting", mode: "home", startFailure });
+    expect(ui.get("library-start-failure").props).toMatchObject({ kind: "failed", title });
+    expect(ui.find("library-start-restore") !== undefined).toBe(restores);
+    expect(ui.get("setup-settings")).toBeDefined();
+  });
+
   it("installs search when it is missing, and says why that failed", async () => {
     const missing: LifecycleState = {
       phase: "error",

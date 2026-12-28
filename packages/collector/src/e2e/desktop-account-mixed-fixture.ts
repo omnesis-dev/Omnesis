@@ -92,6 +92,8 @@ export function desktopAccountFailureCode(message: unknown): string {
   switch (message) {
     case "Your account could not connect. Check your internet connection and try again.":
       return "account-connect-failed";
+    case "Omnesis could not connect. Check your internet connection and try again.":
+      return "service-unreachable";
     case "Omnesis could not finish this step. Unlock your Mac and try again.":
     case "Omnesis could not finish this step. Try again to check the current status.":
       return "coordinator-step-failed";

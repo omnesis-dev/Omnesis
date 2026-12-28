@@ -36,7 +36,7 @@ const stubSearch: SearchPort = {
 };
 const stubDocument: DocumentPort = { fetch: async () => null };
 
-function makeServiceWithFixture(events: AgentEvent[]) {
+function makeServiceWithFixture(events: AgentEvent[], options: { store?: ConversationStore } = {}) {
   const captured: WsEvent[] = [];
   const service = new AgentService({
     backendFactory: () =>
@@ -48,6 +48,7 @@ function makeServiceWithFixture(events: AgentEvent[]) {
     broadcastEvent: (event) => captured.push(event),
     sessionIdGen: () => "S_test",
     idleTimeoutMs: 60_000,
+    ...options,
   });
   return { service, captured };
 }
@@ -271,6 +272,83 @@ describe("AgentService", () => {
     expect(messageId).toBeDefined();
     expect(captured.map((c) => c.type)).toContain("agent.message.start");
     expect(captured.map((c) => c.type)).toContain("agent.message.end");
+  });
+
+  describe("a transcript the disk refuses", () => {
+    const answer: AgentEvent[] = [
+      {
+        type: "agent.text.delta",
+        payload: {
+          sessionId: "$SESSION",
+          messageId: "$MSG",
+          delta: "The boathouse opens at nine.",
+        },
+      },
+      {
+        type: "agent.message.end",
+        payload: { sessionId: "$SESSION", messageId: "$MSG", stopReason: "end_turn" },
+      },
+    ];
+
+    async function askWithoutSpace() {
+      const dir = mkdtempSync(join(tmpdir(), "omnesis-svc-unsaved-"));
+      tempDirs.push(dir);
+      const base = new FsConversationStore(dir);
+      const disk = { full: true };
+      const store: ConversationStore = {
+        save: async (record) => {
+          if (disk.full) throw Object.assign(new Error("no space left"), { code: "ENOSPC" });
+          await base.save(record);
+        },
+        load: (id) => base.load(id),
+        list: () => base.list(),
+        delete: (id) => base.delete(id),
+        setPinned: (id, pinned) => base.setPinned(id, pinned),
+      };
+      const { service } = makeServiceWithFixture(answer, { store });
+      const { sessionId } = await service.createSession(callerA);
+      await service.sendMessage(callerA, sessionId, "When does it open?").completion;
+      expect(await base.load(sessionId)).toBeNull();
+      return { service, sessionId, base, disk };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("is written again once there is room", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      const { sessionId, base, disk } = await askWithoutSpace();
+      await vi.advanceTimersByTimeAsync(15_000);
+      expect(await base.load(sessionId)).toBeNull();
+      disk.full = false;
+      vi.advanceTimersByTime(15_000);
+      vi.useRealTimers();
+      await vi.waitFor(async () =>
+        expect(JSON.stringify(await base.load(sessionId))).toContain(
+          "The boathouse opens at nine.",
+        ),
+      );
+    });
+
+    it("is written when the gateway stops, if there is room by then", async () => {
+      const { service, sessionId, base, disk } = await askWithoutSpace();
+      disk.full = false;
+      await service.dispose();
+      expect(await base.load(sessionId)).not.toBeNull();
+    });
+
+    it("stays in memory when its caller goes, and can still be deleted", async () => {
+      const { service, sessionId, base, disk } = await askWithoutSpace();
+      service.evictForCaller(callerA);
+      await new Promise((r) => setImmediate(r));
+      expect(service.sessionCount()).toBe(1);
+      expect(await service.deleteConversation(sessionId)).toBe(true);
+      expect(service.sessionCount()).toBe(0);
+      disk.full = false;
+      await service.dispose();
+      expect(await base.load(sessionId)).toBeNull();
+    });
   });
 
   it("persists a synchronous cancel-terminal follow-up after the canceled snapshot", async () => {

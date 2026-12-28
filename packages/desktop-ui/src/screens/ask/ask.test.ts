@@ -517,6 +517,43 @@ describe("a failed answer", () => {
     expect(ui.find("chat-ask-again")).toBeUndefined();
   });
 
+  it.each([
+    [401, "didn’t accept its key"],
+    [403, "didn’t accept its key"],
+    [402, "out of credit"],
+  ])("sends the owner to the service's settings after HTTP %i", async (status, words) => {
+    await begin();
+    await finish({
+      stopReason: "error",
+      failure: { code: "http_api_error", message: "refused", provider: { status } },
+    });
+    expect(kinds("statusCard").find((node) => node.props.kind === "failed")!.props.title).toContain(
+      words,
+    );
+    expect(ui.get("chat-failure-remedy").props.title).toBe("Open AI Settings");
+    expect(ui.find("chat-ask-again")).toBeDefined();
+  });
+
+  it.each([
+    [{ code: "http_api_error", provider: { status: 429 } }, "too many requests"],
+    [{ code: "http_request_error" }, "Check your internet connection"],
+    [{ code: "http_request_timeout" }, "took too long"],
+    [{ code: "http_stream_error" }, "was cut off"],
+    [{ code: "codex_usage_limited" }, "usage limit"],
+  ])("says what stopped the answer: %o", async (failure, words) => {
+    await begin();
+    await finish({ stopReason: "error", failure });
+    expect(ui.text()).toContain(words);
+    expect(ui.find("chat-ask-again")).toBeDefined();
+  });
+
+  it("says that an answer was stopped before its first word", async () => {
+    await begin();
+    await finish({ stopReason: "canceled" });
+    expect(ui.text()).toContain("Response stopped.");
+    expect(ui.text()).not.toContain("incomplete");
+  });
+
   it("ends a conversation that became too long", async () => {
     await begin();
     await finish({ stopReason: "error", failure: { code: "context_window_exceeded" } });
