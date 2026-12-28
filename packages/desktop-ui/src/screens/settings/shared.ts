@@ -69,7 +69,7 @@ export class Work extends Model {
   /** Runs a change once at a time. Resolves to whether it succeeded. */
   async run(
     key: string,
-    failure: string,
+    failure: string | ((error: unknown) => string),
     work: () => Promise<unknown>,
     options: WorkOptions = {},
   ): Promise<boolean> {
@@ -82,7 +82,9 @@ export class Work extends Model {
       return !this.disposed;
     } catch (error) {
       const stopped = error instanceof Error && error.name === "AbortError";
-      if (!stopped && !this.disposed) this.fail(failure, error, options);
+      if (!stopped && !this.disposed) {
+        this.fail(typeof failure === "string" ? failure : failure(error), error, options);
+      }
       return false;
     } finally {
       this.#running.delete(key);
@@ -91,7 +93,8 @@ export class Work extends Model {
   }
 
   fail(title: string, error?: unknown, options: WorkOptions = {}): void {
-    const details = error === undefined || options.secret ? undefined : explain(error);
+    const reason = error === undefined || options.secret ? undefined : explain(error);
+    const details = reason !== undefined && title.includes(reason) ? undefined : reason;
     this.#problem = { title, details };
     this.#expanded = false;
     this.changed();
