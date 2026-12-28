@@ -13,6 +13,14 @@ import { historyHorizonFloor } from "./history-horizon.js";
 import { readLegacyConversionStatus } from "./owner-conversion.js";
 import type Database from "better-sqlite3";
 
+// Keep this predicate aligned with the partial knowledge_work_admission index.
+// A lookup by subject_kind alone visits every source item in subject-id order.
+export const DISCOVERY_WORK_COUNTS_SQL = `
+  SELECT COALESCE(SUM(status='pending'),0) AS pending,COALESCE(SUM(status='batched'),0) AS batched,
+  COALESCE(SUM(status='completed'),0) AS completed,COALESCE(SUM(status='deferred'),0) AS deferred,
+  COALESCE(SUM(status='deferred' AND last_error=?),0) AS parked
+  FROM knowledge_work WHERE subject_kind='source' AND reason IN ('discovery','upgrade')`;
+
 /** Admission depends on daily counters, not work history or corpus coverage. */
 export function readKnowledgeDiscoveryState(
   db: Database.Database,
@@ -76,13 +84,7 @@ export function readKnowledgeBootstrapStatus(
       .prepare<
         [string],
         { pending: number; batched: number; completed: number; deferred: number; parked: number }
-      >(
-        `
-      SELECT COALESCE(SUM(status='pending'),0) AS pending,COALESCE(SUM(status='batched'),0) AS batched,
-      COALESCE(SUM(status='completed'),0) AS completed,COALESCE(SUM(status='deferred'),0) AS deferred,
-      COALESCE(SUM(status='deferred' AND last_error=?),0) AS parked
-      FROM knowledge_work WHERE subject_kind='source' AND reason IN ('discovery','upgrade')`,
-      )
+      >(DISCOVERY_WORK_COUNTS_SQL)
       .get(KNOWLEDGE_WORK_PARKED)!,
   };
   const notBefore = historyHorizonFloor(now, settings.horizonMs);

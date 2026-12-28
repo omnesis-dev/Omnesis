@@ -15,6 +15,7 @@ import { join as fixtureJoin } from "node:path";
 import { tmpdir as fixtureTmpdir } from "node:os";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createFreshTestDatabase } from "../../testing/fresh-database.js";
+import { DISCOVERY_WORK_COUNTS_SQL } from "./bootstrap-status.js";
 import { knowledgeDiscoveryByMonth } from "./discovery-timeline.js";
 import { readKnowledgeInventoryStatus } from "./inventory-status.js";
 import { listKnowledgeDiscoveryBacklog } from "./discovery.js";
@@ -176,4 +177,26 @@ it("returns the backlog in date order with id as the tie-break", () => {
     ["mail-d", "hash-mail-d"],
   ]);
   expect(listed[0]).toMatchObject({ title: "Survey mail-b", sourceUpdatedAt: at(3) });
+});
+
+it("counts discovery and upgrade work directly from the admission index", () => {
+  db.exec(`INSERT INTO knowledge_work
+    (id,subject_id,subject_kind,reason,input_revision,input_changed_at,tier,due_at,created_at,updated_at,status,last_error)
+    VALUES ('a','one','source','discovery','v1',1,'soon',1,1,1,'completed',NULL),
+           ('b','two','source','upgrade','v1',2,'soon',2,2,2,'deferred','parked'),
+           ('c','three','node','upgrade','v1',3,'soon',3,3,3,'completed',NULL),
+           ('d','four','source','change','v1',4,'soon',4,4,4,'completed',NULL)`);
+  const plan = db
+    .prepare<[string], { detail: string }>(`EXPLAIN QUERY PLAN ${DISCOVERY_WORK_COUNTS_SQL}`)
+    .all("parked");
+  expect(plan.map((row) => row.detail).join(" ")).toContain(
+    "COVERING INDEX knowledge_work_admission",
+  );
+  expect(db.prepare(DISCOVERY_WORK_COUNTS_SQL).get("parked")).toEqual({
+    pending: 0,
+    batched: 0,
+    completed: 1,
+    deferred: 1,
+    parked: 1,
+  });
 });
