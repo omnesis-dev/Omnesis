@@ -697,7 +697,7 @@ final class DesktopSourceFlow {
         if browserRefusal == .declined { return Self.nothingConnected }
         if browserRefusal == .ended { return Self.notConnected }
         let remedy = ended.errorDetail?.remedy
-        if wasCancelled, ended.errorMessage?.isEmpty != false { return Self.nothingConnected }
+        if wasCancelled, ended.errorMessage?.isEmpty != false, remedy?.isEmpty != false { return Self.nothingConnected }
         guard accessKeyWasRefused || wasCancelled else { return remedy ?? "The sign-in didn’t finish. Try again." }
         // The source names what was refused, which its remedy may leave out. It
         // also says "denied" when a platform turns the account down.

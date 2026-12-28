@@ -333,10 +333,12 @@ extension SourceSignIn.Problem {
             // A source also reports this when a platform turns the account
             // down, so its own words are kept wherever it gave any.
             self = .declined
-            let said = record.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !said.isEmpty, said != AddSourceCopy.declinedText {
+            let said = record.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let given = [said == AddSourceCopy.declinedText ? nil : said, record.errorDetail?.remedy]
+                .compactMap { $0 }.filter { !$0.isEmpty }
+            if !given.isEmpty {
                 message = AddSourceCopy.declinedText
-                remedy = [said, record.errorDetail?.remedy].compactMap { $0 }.joined(separator: "\n")
+                remedy = given.joined(separator: "\n")
             }
             return
         }
