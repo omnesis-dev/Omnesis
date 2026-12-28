@@ -981,6 +981,14 @@ it("retains only independent current claims in a readable stale page and root", 
     },
   });
   expect(await port.fetch("partial-mirror")).toEqual(lagged);
+  const reads = new CitationReads();
+  expect(reads.record(context, lagged!, true)).toBe(true);
+  const publish = await pendingPageCitation(reads, "partial-mirror", true);
+  expect(publish()).toMatchObject({ items: [{ kind: "annotate.recorded" }] });
+  const revoked = await pendingPageCitation(reads, "partial-mirror", true);
+  db.exec("UPDATE knowledge_claims SET verification='unverified' WHERE id='steady'");
+  expect(revoked()).toMatchObject({ items: [{ code: "citation_read_required" }] });
+  db.exec("UPDATE knowledge_claims SET verification='verified' WHERE id='steady'");
   const stale = buildKnowledgeDocumentInput(getKnowledgeNode(db, node.id)!);
   db.prepare(
     "UPDATE documents SET title=?,content=?,content_hash=?,metadata=? WHERE id='partial-mirror'",
@@ -1719,6 +1727,37 @@ it("treats a matching phrase as a lead when a requested reference was not found"
   });
 });
 
+async function pendingPageCitation(reads: CitationReads, documentId: string, historical = false) {
+  const publication: NonNullable<ToolContext["citationPublication"]> = {};
+  const scope: ToolContext = {
+    ...context,
+    caller: { kind: "operator" },
+    ...(historical ? { priorRecallIds: new Set([documentId]) } : {}),
+    citationPublication: publication,
+  };
+  const tools = buildBuiltinTools({
+    experimental: true,
+    checkOwnerQuotes: () => true,
+    citationReads: reads,
+    ports: {
+      document: createGatewayDocumentPort(db),
+      search: createGatewaySearchPort(
+        {} as Parameters<typeof createGatewaySearchPort>[0],
+        undefined,
+        db,
+      ),
+    },
+  });
+  const result = await tools
+    .find((t) => t.name === "annotate_many")!
+    .invoke({ annotations: [{ documentId }] }, scope);
+  expect(result).toMatchObject({ items: [{ kind: "annotate.recorded" }] });
+  return () => {
+    publication.check?.();
+    return result;
+  };
+}
+
 function interactivePageReader(documentReadChars?: number) {
   const port = createGatewayDocumentPort(db);
   const reads = new CitationReads();
@@ -1969,6 +2008,9 @@ it.each(["challenge", "expired", "revoked", "changed"] as const)(
     expect(await cite("wiki:admission")).toMatchObject({
       items: [{ kind: "annotate.recorded", documentId: "projection-admission" }],
     });
+    const publish = await pendingPageCitation(reads, "projection-admission");
+    expect(publish()).toMatchObject({ items: [{ kind: "annotate.recorded" }] });
+    const pending = await pendingPageCitation(reads, "projection-admission");
     if (change === "challenge") {
       document("correction", "notes", "New entrance rules are awaiting review.");
       recordKnowledgeDiscoveryTargets(
@@ -2000,6 +2042,7 @@ it.each(["challenge", "expired", "revoked", "changed"] as const)(
     expect((await port.fetch("wiki:admission"))?.readSnapshot?.version).toBe(
       original?.readSnapshot?.version,
     );
+    expect(pending()).toMatchObject({ items: [{ code: "citation_read_required" }] });
     const refused = await cite("projection-admission");
     expect(refused).toMatchObject({ items: [{ code: "citation_read_required" }] });
     expect(JSON.stringify(refused)).not.toMatch(/correction|planetarium|claim:/u);

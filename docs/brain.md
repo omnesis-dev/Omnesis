@@ -245,7 +245,11 @@ participate in the proof or receive an explicit assessment. Dropping the
 witness from the proof reopens the check even if the text stays the same.
 The gateway retains proof digests for up to 16 focused claims per page and
 64 per turn. It rechecks them together at citation time, even after an
-ordinary reread. These digests grant no read of a supporting document.
+ordinary reread. Before returning owner citations, the gateway checks the
+same page view and focused proofs again. A follow-up may still cite a
+current passage while its search mirror catches up, if the gateway can
+reconstruct exactly the view the agent read. A new version or a revoked
+proof requires a new read. These digests grant no read of a supporting document.
 The historical lens always requires source checks.
 
 When a question asks for one answer, owner chat first uses earlier turns

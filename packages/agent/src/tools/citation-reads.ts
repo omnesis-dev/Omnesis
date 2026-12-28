@@ -44,7 +44,7 @@ export class CitationReads {
       valid?: () => boolean;
       sourceRevision?: string;
       projection?: true;
-      projectionTasks?: boolean;
+      projectionScope?: Snapshot["projectionScope"];
       fullPageAuthorityVersion?: string;
       full: boolean;
       spans: Span[];
@@ -92,17 +92,34 @@ export class CitationReads {
     if (!historical && !this.required.size) return;
     const turn = this.turn(ctx);
     const ids = this.required.get(turn);
-    if ((!historical && !ids?.has(documentId)) || ids?.get(documentId)) return;
+    if (!historical && !ids?.has(documentId)) return;
     const key = this.key(ctx, documentId);
     const receipt = this.reads.get(key);
     if (!receipt) return;
     const explicitFollowUp = !!historical && !ids?.has(documentId);
-    // A projection has its own proof. If the host also supplied the live
-    // Tasks setting, recheck its visibility without granting a recall.
-    if (receipt.projection && (!explicitFollowUp || receipt.projectionTasks === undefined)) return;
+    // A focus can qualify a statement outside the ordinary document view.
+    // Pin only the delivered digests, including those retained across rereads.
+    // Neither the focused proof nor a historical read authorizes recall.
+    const focused = ids?.get(documentId);
+    if (
+      (focused || receipt.projection) &&
+      (!receipt.projectionScope || (!explicitFollowUp && !focused))
+    )
+      return;
+    const projection = receipt.projectionScope && {
+      ...receipt.projectionScope,
+      version: receipt.version,
+      ...(focused
+        ? {
+            focusedAuthorities: new Map(
+              [...focused].filter((entry): entry is [string, string] => entry[1] !== undefined),
+            ),
+          }
+        : {}),
+    };
     return {
       explicitFollowUp,
-      projectionTasks: receipt.projectionTasks,
+      projection,
       revision: receipt.sourceRevision,
       current: () =>
         (!ids || this.required.get(turn) === ids) &&
@@ -294,9 +311,7 @@ export class CitationReads {
       ...(valid ? { valid } : {}),
       ...(snapshot.sourceRevision ? { sourceRevision: snapshot.sourceRevision } : {}),
       ...(snapshot.projection ? { projection: true } : {}),
-      ...(snapshot.projectionTasks !== undefined
-        ? { projectionTasks: snapshot.projectionTasks }
-        : {}),
+      ...(snapshot.projectionScope ? { projectionScope: snapshot.projectionScope } : {}),
       ...(full && snapshot.fullPageAuthorityVersion
         ? { fullPageAuthorityVersion: snapshot.fullPageAuthorityVersion }
         : same && prior?.fullPageAuthorityVersion

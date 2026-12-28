@@ -37,7 +37,6 @@ import { listDocumentSourceIds } from "../indexer/indexable-documents.js";
 import { taskDocumentHidden } from "../lab/document-policy.js";
 import { labFeatureEnabled } from "../lab/store.js";
 import { readSourceEvidenceAuthority } from "../sources/evidence-authority.js";
-import { isKnowledgeDocumentReadable } from "../brain/knowledge/retrieval-fence.js";
 import { readFreshKnowledgeProjection } from "../brain/knowledge/projection-read.js";
 import {
   focusKnowledgeDocumentContext,
@@ -156,9 +155,9 @@ function citationSourcesCurrent(
   const check = () => {
     const automatic = liveOriginals(
       db,
-      reads.filter((row) => !row.explicitFollowUp).map((row) => row.documentId),
+      reads.filter((row) => !row.explicitFollowUp && !row.projection).map((row) => row.documentId),
     );
-    const ordinary = reads.some((row) => row.explicitFollowUp)
+    const ordinary = reads.some((row) => row.explicitFollowUp || row.projection)
       ? db.prepare<[string], { source: string; revision: string }>(
           `SELECT d.source_id source, ${joinedKnowledgeSourceRevisionSql()} revision
        FROM documents d LEFT JOIN knowledge_source_revisions r ON r.document_id=d.id
@@ -167,23 +166,27 @@ function citationSourcesCurrent(
        AND ${unsuppressedOriginalSql}`,
         )
       : undefined;
-    return reads.every(({ documentId, sourceId, revision, explicitFollowUp, projectionTasks }) => {
+    return reads.every(({ documentId, sourceId, revision, explicitFollowUp, projection }) => {
+      const direct = explicitFollowUp || projection;
       if (
-        projectionTasks !== undefined &&
-        (!explicitFollowUp ||
-          !knowledgeReads ||
-          projectionTasks !== labFeatureEnabled(db, "tasks") ||
-          !isKnowledgeDocumentReadable(db, documentId, sourceId))
-      )
-        return false;
-      if (
-        explicitFollowUp &&
+        direct &&
         (taskDocumentHidden(db, documentId) ||
           (!knowledgeReads && isKnowledgeReadDocument(db, documentId)))
       )
         return false;
-      const row = explicitFollowUp ? ordinary?.get(documentId) : automatic.get(documentId);
-      return !!revision && row?.source === sourceId && row.revision === revision;
+      const row = direct ? ordinary?.get(documentId) : automatic.get(documentId);
+      if (!revision || row?.source !== sourceId || row.revision !== revision) return false;
+      if (!projection) return true;
+      if (!knowledgeReads || projection.tasks !== labFeatureEnabled(db, "tasks")) return false;
+      const current = documentView(db, documentId, projection);
+      if (!current?.knowledgeContext || current.version !== projection.version) return false;
+      const focused = projection.focusedAuthorities;
+      if (!focused?.size) return true;
+      if (!projection.allowVerifiedAnswers) return false;
+      const live = revalidateFocusedAuthorities(db, current.knowledgeContext.nodeId, [
+        ...focused.keys(),
+      ]);
+      return !!live && [...focused].every(([ref, digest]) => live.get(ref) === digest);
     });
   };
   return db.inTransaction ? check() : db.transaction(check)();
@@ -627,6 +630,82 @@ function extraMimeType(metadata: Record<string, unknown> | undefined): string | 
 // An explicit read can page a larger file using its ordinary permissions.
 const MAX_AUTO_READ_BYTES = 128 * 1024;
 
+/** The same authorized view supplies the original receipt and the publication
+ * check. In particular an exact effective view may precede its search mirror.
+ * Keep both the assembled view and any selected proofs in the caller's snapshot. */
+function documentView(
+  db: Db,
+  documentId: string,
+  options: Parameters<typeof createGatewayDocumentPort>[2],
+  permitted: ReadonlySet<string> | null = null,
+  originalsOnly = false,
+  restricted = false,
+) {
+  const maxBytes = options?.maxStoredDocumentBytes;
+  // The outer read transaction holds authorization, size, full text and
+  // receipt in one snapshot. SQLite can check the lengths from its record
+  // header, before loading a large text column into memory.
+  if (originalsOnly || maxBytes !== undefined || permitted) {
+    const size = db
+      .prepare<[string], { source_id: string; stored_bytes: number }>(
+        `SELECT source_id,
+                    octet_length(content) + octet_length(metadata) + octet_length(title) AS stored_bytes
+               FROM documents WHERE id=?`,
+      )
+      .get(documentId);
+    if (size && permitted && !permitted.has(size.source_id)) return null;
+    if (size && maxBytes !== undefined && size.stored_bytes > maxBytes)
+      throw new Error("Document exceeds the configured read-size limit");
+    if (size && originalsOnly && size.stored_bytes > MAX_AUTO_READ_BYTES)
+      throw new Error(
+        "Large document. Use fetch_many with retryDocumentId as documentId and set maxContentChars.",
+      );
+  }
+  const rows = listDocumentsByIds(db, [documentId]);
+  const freshProjection =
+    rows[0] || options?.knowledgeReads === false
+      ? null
+      : readFreshKnowledgeProjection(db, documentId, permitted, options?.maxStoredDocumentBytes);
+  const row = rows[0] ?? freshProjection?.row;
+  if (!row) return null;
+  const sourceType = row.sourceId.split(":", 1)[0] ?? row.sourceId;
+  let metadata: Record<string, unknown> | undefined;
+  try {
+    metadata = JSON.parse(row.metadata) as Record<string, unknown>;
+  } catch {
+    metadata = undefined;
+  }
+  const knowledgeContext =
+    !originalsOnly && !restricted && options?.knowledgeReads !== false
+      ? freshProjection
+        ? readFreshKnowledgeDocumentContext(db, freshProjection, {
+            allowVerifiedAnswers: options?.allowVerifiedAnswers,
+          })
+        : readKnowledgeDocumentContext(db, row.id, {
+            allowVerifiedAnswers: options?.allowVerifiedAnswers,
+          })
+      : undefined;
+  const document = {
+    id: row.id,
+    sourceId: row.sourceId,
+    title: row.title,
+    content: row.content,
+    sourceEvidenceAuthority: readSourceEvidenceAuthority(db, row.id, row.content),
+    metadata,
+    sourceCreatedAt: row.sourceCreatedAt,
+    updatedAt: row.updatedAt,
+    ...(!originalsOnly && !restricted && options?.knowledgeReads !== false
+      ? { knowledgeContext }
+      : {}),
+  };
+
+  const sourceRevision = readKnowledgeSourceRevision(db, row.id);
+  const version = createHash("sha256")
+    .update(JSON.stringify([sourceRevision, document]))
+    .digest("hex");
+  return { document, row, metadata, knowledgeContext, sourceRevision, version, sourceType };
+}
+
 export function createGatewayDocumentPort(
   db: Db,
   syncStatus?: SyncStatusRegistry,
@@ -672,45 +751,17 @@ export function createGatewayDocumentPort(
           !decideDocumentAccess(db, documentAccessGrant(db, authorization), documentId).readable
         )
           return null;
-        const maxBytes = options?.maxStoredDocumentBytes;
-        // The outer read transaction holds authorization, size, full text and
-        // receipt in one snapshot. SQLite can check the lengths from its record
-        // header, before loading a large text column into memory.
-        if (opts?.originalsOnly || maxBytes !== undefined || permitted) {
-          const size = db
-            .prepare<[string], { source_id: string; stored_bytes: number }>(
-              `SELECT source_id,
-                    octet_length(content) + octet_length(metadata) + octet_length(title) AS stored_bytes
-               FROM documents WHERE id=?`,
-            )
-            .get(documentId);
-          if (size && permitted && !permitted.has(size.source_id)) return null;
-          if (size && maxBytes !== undefined && size.stored_bytes > maxBytes)
-            throw new Error("Document exceeds the configured read-size limit");
-          if (size && opts?.originalsOnly && size.stored_bytes > MAX_AUTO_READ_BYTES)
-            throw new Error(
-              "Large document. Use fetch_many with retryDocumentId as documentId and set maxContentChars.",
-            );
-        }
-        const rows = listDocumentsByIds(db, [documentId]);
-        const freshProjection =
-          rows[0] || options?.knowledgeReads === false
-            ? null
-            : readFreshKnowledgeProjection(
-                db,
-                documentId,
-                permitted,
-                options?.maxStoredDocumentBytes,
-              );
-        const row = rows[0] ?? freshProjection?.row;
-        if (!row) return null;
-        const sourceType = row.sourceId.split(":", 1)[0] ?? row.sourceId;
-        let metadata: Record<string, unknown> | undefined;
-        try {
-          metadata = JSON.parse(row.metadata) as Record<string, unknown>;
-        } catch {
-          metadata = undefined;
-        }
+        const view = documentView(
+          db,
+          documentId,
+          options,
+          permitted,
+          opts?.originalsOnly,
+          authorization?.restricted,
+        );
+        if (!view) return null;
+        const { document, row, metadata, knowledgeContext, sourceRevision, version, sourceType } =
+          view;
         const url = typeof metadata?.sourceUrl === "string" ? metadata.sourceUrl : undefined;
         const appUrl = typeof metadata?.appUrl === "string" ? metadata.appUrl : undefined;
         const documentType =
@@ -749,31 +800,6 @@ export function createGatewayDocumentPort(
             ref.temporalAnnotations = conn.temporalAnnotations;
           }
         }
-        const knowledgeContext =
-          !opts?.originalsOnly && !authorization?.restricted && options?.knowledgeReads !== false
-            ? freshProjection
-              ? readFreshKnowledgeDocumentContext(db, freshProjection, {
-                  allowVerifiedAnswers: options?.allowVerifiedAnswers,
-                })
-              : readKnowledgeDocumentContext(db, row.id, {
-                  allowVerifiedAnswers: options?.allowVerifiedAnswers,
-                })
-            : undefined;
-        const document = {
-          id: row.id,
-          sourceId: row.sourceId,
-          title: row.title,
-          content: row.content,
-          sourceEvidenceAuthority: readSourceEvidenceAuthority(db, row.id, row.content),
-          metadata,
-          sourceCreatedAt: row.sourceCreatedAt,
-          updatedAt: row.updatedAt,
-          ...(!opts?.originalsOnly &&
-          !authorization?.restricted &&
-          options?.knowledgeReads !== false
-            ? { knowledgeContext }
-            : {}),
-        };
         const result: DocumentPortResult = { ref, document };
         const pageAuthority = knowledgePageReadAuthority(db, knowledgeContext, {
           title: row.title,
@@ -781,17 +807,20 @@ export function createGatewayDocumentPort(
           metadata,
           sourceCreatedAt: row.sourceCreatedAt,
         });
-        const sourceRevision = readKnowledgeSourceRevision(db, row.id);
         result.readSnapshot = {
           ...(knowledgeContext && !authorization
-            ? { projectionTasks: labFeatureEnabled(db, "tasks") }
+            ? {
+                projectionScope: {
+                  tasks: labFeatureEnabled(db, "tasks"),
+                  allowVerifiedAnswers: options?.allowVerifiedAnswers !== false,
+                  maxStoredDocumentBytes: options?.maxStoredDocumentBytes,
+                },
+              }
             : {}),
           ...(sourceRevision ? { sourceRevision } : {}),
           ...(pageAuthority ? { fullPageAuthorityVersion: pageAuthority } : {}),
           documentId: row.id,
-          version: createHash("sha256")
-            .update(JSON.stringify([sourceRevision, result.document]))
-            .digest("hex"),
+          version,
         };
         // Preserve the ordinary authorized page receipt. A focused claim can
         // fall outside it, so bind its proof separately without issuing any

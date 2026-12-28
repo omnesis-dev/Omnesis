@@ -96,6 +96,13 @@ export class UnsupportedSearchFilterError extends Error {
   }
 }
 
+/** Private read policy of a gateway projection. Never serialized to the model. */
+interface ProjectionScope {
+  tasks: boolean;
+  allowVerifiedAnswers: boolean;
+  maxStoredDocumentBytes?: number;
+}
+
 /** Host receipt only. An ordinary read can satisfy a previous turn's
  * citation check without making the document a candidate for automatic recall. */
 export interface CitationSourceRead {
@@ -103,7 +110,10 @@ export interface CitationSourceRead {
   sourceId: string;
   revision?: string;
   explicitFollowUp?: true;
-  projectionTasks?: boolean;
+  projection?: ProjectionScope & {
+    version: string;
+    focusedAuthorities?: ReadonlyMap<string, string>;
+  };
 }
 
 export interface SearchPort {
@@ -111,8 +121,8 @@ export interface SearchPort {
   originalSnapshot?(ids: readonly string[]): string | null;
   /** Cheap comparison for an original already delivered in this turn. */
   originalRevision?(documentId: string): string | null;
-  /** One fresh, synchronous visibility and revision check for every
-   * original in an owner citation batch just before returning a reply. */
+  /** Check visibility, revisions and focused proofs together in one live snapshot
+   * just before publishing the owner citation batch. */
   originalsCurrent?(reads: readonly CitationSourceRead[]): boolean;
   /** Rehydrate a survey shortlist in one authorized snapshot, in request
    * order. For selected originals without a search passage, include a
@@ -140,8 +150,8 @@ export interface DocumentPortResult {
     version: string;
     /** Optional source version for avoiding a repeated read. Never grants a citation. */
     sourceRevision?: string;
-    /** Host-only Tasks visibility when an owner read a maintained document. */
-    projectionTasks?: boolean;
+    /** Host-only visibility and proof settings used for a maintained document. */
+    projectionScope?: ProjectionScope;
     /** Server-bound qualified page authority, usable only after a complete page read. */
     fullPageAuthorityVersion?: string;
     /** Host-only digests of current statements explicitly qualified in a focused read. */
