@@ -17,6 +17,10 @@ const OFFLINE = new Set([
 const FULL = new Set(["ENOSPC", "EDQUOT", "SQLITE_FULL"]);
 const FORBIDDEN = new Set(["EACCES", "EPERM", "EROFS"]);
 
+/** How the library's own computer reads when it is off, asleep or out of reach. */
+const UNANSWERED = new Set(["ABORT_ERR", "ECONNREFUSED", "ECONNRESET", "EPIPE"]);
+const UNANSWERED_NAMES = new Set(["TimeoutError", "AbortError"]);
+
 /** A certificate that is good reads so when this computer's date is wrong. */
 const WRONG_DATE = new Set(["CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED"]);
 
@@ -34,21 +38,33 @@ const reasons: Readonly<Record<DesktopObstacle, string>> = {
   denied: "The request was declined on another device, so nothing was changed.",
 };
 
+const LIBRARY_AWAY =
+  "Omnesis could not reach your library. Check your internet connection, and that the computer that keeps your library is on.";
+
 /** How far a failure is followed through the errors that caused it. */
 const MAX_DEPTH = 8;
 
-export function desktopObstacle(failure: unknown): DesktopObstacle | undefined {
+/** The errors behind a failure, the failure first. */
+function* causes(failure: unknown): Generator<Error> {
   const seen = new Set<unknown>();
   const queue: unknown[] = [failure];
   while (queue.length > 0 && seen.size < MAX_DEPTH) {
     const error = queue.shift();
     if (!(error instanceof Error) || seen.has(error)) continue;
     seen.add(error);
+    yield error;
+    queue.push(error.cause);
+    if (error instanceof AggregateError) queue.push(...error.errors.slice(0, MAX_DEPTH));
+  }
+}
+
+export function desktopObstacle(failure: unknown): DesktopObstacle | undefined {
+  for (const error of causes(failure)) {
     if (error instanceof DeviceSignInEnded) return error.reason;
     if (error instanceof DesktopGatewayRefusal) {
       if (error.code === "relay-unreachable") return "offline";
       if (error.status === 507) return "full";
-      continue;
+      return undefined;
     }
     const code = (error as NodeJS.ErrnoException).code;
     if (typeof code === "string") {
@@ -57,8 +73,6 @@ export function desktopObstacle(failure: unknown): DesktopObstacle | undefined {
       if (WRONG_DATE.has(code)) return "clock";
       if (OFFLINE.has(code)) return "offline";
     }
-    queue.push(error.cause);
-    if (error instanceof AggregateError) queue.push(...error.errors.slice(0, MAX_DEPTH));
   }
   return undefined;
 }
@@ -67,4 +81,19 @@ export function desktopObstacle(failure: unknown): DesktopObstacle | undefined {
 export function desktopFailureReason(failure: unknown): string | undefined {
   const obstacle = desktopObstacle(failure);
   return obstacle && reasons[obstacle];
+}
+
+/**
+ * The same for a step that needs a library on another computer. A refused or silent connection names
+ * that computer there, and nothing the owner knows of anywhere else. Ask only once the owner's own
+ * cancellation is ruled out: it reads like silence.
+ */
+export function desktopLibraryFailureReason(failure: unknown): string | undefined {
+  const obstacle = desktopObstacle(failure);
+  if (obstacle !== undefined && obstacle !== "offline") return reasons[obstacle];
+  if (obstacle === "offline") return LIBRARY_AWAY;
+  for (const { name, code } of causes(failure) as Iterable<NodeJS.ErrnoException>)
+    if (UNANSWERED_NAMES.has(name) || (code !== undefined && UNANSWERED.has(code)))
+      return LIBRARY_AWAY;
+  return undefined;
 }

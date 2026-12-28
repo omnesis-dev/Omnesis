@@ -1993,6 +1993,23 @@ test("a refused change of collecting says why when the owner can do something ab
   });
 });
 
+test("a library that does not answer is named, not left at an unfinished step", async () => {
+  const away = Object.assign(new Error("Destination connection aborted"), { code: "ABORT_ERR" });
+  const joined = fixture("joined");
+  joined.deps.enroll.mockRejectedValue(away);
+  expect(await joined.run("connect", { intent: "existing" })).toMatchObject({
+    phase: "error",
+    message: expect.stringContaining("could not reach your library"),
+  });
+  const useOnly = fixture("joined", { collect: false });
+  useOnly.save("cli");
+  useOnly.deps.enroll.mockRejectedValue(away);
+  await expect(useOnly.run("setCollecting", { collect: true })).rejects.toMatchObject({
+    code: "EXPLAINED",
+    message: expect.stringContaining("could not reach your library"),
+  });
+});
+
 test("collecting starts again once the library elsewhere is encrypted, not before", async () => {
   const f = fixture("joined");
   f.save("cli");

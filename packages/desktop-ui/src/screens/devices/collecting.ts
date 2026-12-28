@@ -16,7 +16,7 @@ import {
   type Keep,
   type LeavingImpact,
 } from "./history.js";
-import { needsReconnecting } from "./kinds.js";
+import { collectorRefused } from "./kinds.js";
 import type { App } from "../../app/app.js";
 import type { AccountProgress } from "../../app/progress.js";
 
@@ -59,7 +59,7 @@ export class CollectingScreen extends Screen {
     const { state } = session;
     // The library lives here, so there is nothing to switch off.
     const home = state?.mode === "home";
-    if (!home && this.#disconnected()) return this.#reconnecting();
+    if (collectorRefused(this.#app)) return this.#reconnecting();
     // The library settles what happens to the sources, so it has to answer first.
     const reachable = session.library !== undefined;
     return ui.statusCard({
@@ -84,15 +84,6 @@ export class CollectingScreen extends Screen {
     });
   }
 
-  /** The library no longer accepts what this computer collects. */
-  #disconnected(): boolean {
-    const { library } = this.#app.session;
-    if (!library) return false;
-    const { devices, api } = library;
-    const id = api.connection.collectorDeviceId;
-    return devices?.some((device) => device.id === id && needsReconnecting(device)) === true;
-  }
-
   #reconnecting(): Children {
     const { words, session } = this.#app;
     const { account } = session;
@@ -101,9 +92,9 @@ export class CollectingScreen extends Screen {
         name: "collecting-disconnected",
         kind: "attention",
         title: `${words.ThisComputer} needs to reconnect`,
-        message: "Sign in again to go on collecting. Its sources and what they collected stay.",
-        actions:
-          !account &&
+        message:
+          "Your library no longer accepts what it collects. Sign in again to go on collecting, or stop to only use your library here.",
+        actions: !account && [
           ui.button({
             name: "collecting-reconnect",
             title: "Reconnect",
@@ -112,6 +103,13 @@ export class CollectingScreen extends Screen {
             disabled: this.#working || session.busy,
             onActivate: () => void this.#start(true),
           }),
+          ui.button({
+            name: "collecting-stop",
+            title: "Stop Collecting…",
+            disabled: this.#working || session.busy,
+            onActivate: () => void this.#ask(),
+          }),
+        ],
       }),
       account && this.#approval(account),
     ];

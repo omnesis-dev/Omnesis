@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Adrien Conrath
 
 import { expect, test } from "vitest";
-import { desktopFailureReason } from "./failure-reason.js";
+import { desktopFailureReason, desktopLibraryFailureReason } from "./failure-reason.js";
 import { DesktopGatewayRefusal } from "./gateway-access.js";
 
 const coded = (code: string, options?: ErrorOptions): Error =>
@@ -34,6 +34,21 @@ test.each(["CERT_NOT_YET_VALID", "CERT_HAS_EXPIRED"])("a wrong date is named: %s
   expect(desktopFailureReason(new TypeError("fetch failed", { cause: coded(code) }))).toMatch(
     /date and time/,
   );
+});
+
+test.each([
+  [coded("ECONNREFUSED")],
+  [coded("ABORT_ERR")],
+  [new TypeError("fetch failed", { cause: coded("ECONNRESET") })],
+  [new DOMException("fictional", "TimeoutError")],
+  [coded("ENOTFOUND")],
+])("a library elsewhere that does not answer is named: %s", (error) => {
+  expect(desktopLibraryFailureReason(error)).toMatch(/could not reach your library/);
+});
+
+test("a library elsewhere is not blamed for anything else", () => {
+  expect(desktopLibraryFailureReason(coded("ENOSPC"))).toMatch(/free space/);
+  expect(desktopLibraryFailureReason(new Error("fictional"))).toBeUndefined();
 });
 
 test("anything else stays unexplained, also when an error causes itself", () => {

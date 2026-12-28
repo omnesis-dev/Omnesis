@@ -223,6 +223,17 @@ describe("whether this computer is ready", () => {
     expect(app.readiness.title).toBe("Check remote access");
   });
 
+  it("leads back from a removal on another device, even before the first source", async () => {
+    library.sources = [];
+    library.devices = [computer(HERE, "Desk", { online: false, revokedAt: 5 })];
+    await open(joinedState);
+    expect(app.readiness.title).toBe("This computer needs to reconnect");
+    app.show("setup");
+    await ui.settle();
+    await ui.act("setup-reconnect");
+    expect(ui.find("collecting-reconnect")).toBeDefined();
+  });
+
   it("gives a collector a minute to come back before it needs its owner", async () => {
     library.devices = [computer(HERE, "Desk")];
     library.sources = [source("notes")];

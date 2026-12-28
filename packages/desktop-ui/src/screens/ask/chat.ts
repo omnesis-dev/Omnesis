@@ -499,7 +499,10 @@ export class Chat extends Model {
   #refused(error: unknown): void {
     if (error instanceof LibraryRefusal && error.status === 503) void this.#checkModel();
     if (this.#session === undefined) {
-      this.#failure = "Omnesis couldn’t start the conversation. Send your message again to retry.";
+      this.#failure =
+        error instanceof LibraryRefusal
+          ? "Omnesis couldn’t start the conversation. Send your message again to retry."
+          : "Omnesis can’t reach your library right now. Your question is still here, so send it again once the library is back.";
     } else if (error instanceof LibraryRefusal) {
       if (error.code?.toLowerCase() === "context_window_exceeded") this.#terminal = "tooLong";
       this.#failure =

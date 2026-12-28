@@ -12,7 +12,7 @@ import {
 import { desktopNearbyCleanupRetry } from "./nearby-hints.js";
 import { readDesktopRolePair, persistDesktopRolePair } from "./coordinator-credentials.js";
 import { DesktopProcessAuthorityFailure } from "./process-authority-errors.js";
-import { desktopFailureReason } from "./failure-reason.js";
+import { desktopFailureReason, desktopLibraryFailureReason } from "./failure-reason.js";
 import { DesktopFreshInstallFailure } from "./fresh-install-errors.js";
 import { DesktopFreshInstallService } from "./fresh-install.js";
 import {
@@ -438,7 +438,8 @@ export class DesktopCoordinator {
       if (error instanceof ProtocolFailure && error.code === "CANCELLED") throw error;
       if (request.command === "setCollecting") {
         // The app reports a failed change where it was asked for; the library stays usable as it was.
-        const reason = desktopFailureReason(error);
+        const reason =
+          error instanceof DesktopAccountFailure ? error.message : desktopFailureReason(error);
         throw reason === undefined ? error : new ProtocolFailure("EXPLAINED", reason);
       }
       const protectionFailure = desktopStorageProtectionFailure(error);
@@ -812,21 +813,37 @@ export class DesktopCoordinator {
     if (!interactive && collect !== undefined && desktopInstallCollects(install) !== collect)
       install = await this.deps.setCollecting(this.profile, collect, context.signal);
     if (!interactive)
-      interactive = await this.enrollInteractive(
-        relayUrl,
-        ui,
+      interactive = await this.reachingLibrary(
         context,
-        desktopInstallCollects(install) && !(await this.savedPair("collector")),
-        selectedHome,
-        signIn,
+        this.enrollInteractive(
+          relayUrl,
+          ui,
+          context,
+          desktopInstallCollects(install) && !(await this.savedPair("collector")),
+          selectedHome,
+          signIn,
+        ),
       );
     if (desktopInstallCollects(install))
-      await this.pairCollector(interactive, relayUrl, ui, context);
+      await this.reachingLibrary(context, this.pairCollector(interactive, relayUrl, ui, context));
     else await this.persist("interactive", interactive, context.signal);
     const admitted = await this.joinedState(context.signal);
     if (admitted.phase !== "ready") return admitted;
     await this.deps.startDaemon(this.profile, undefined, context.signal);
     return this.joinedState(context.signal);
+  }
+
+  /** Names what stood in the way of a step that needs the library elsewhere, when it is known. */
+  private async reachingLibrary<T>(context: DesktopProtocolContext, step: Promise<T>): Promise<T> {
+    try {
+      return await step;
+    } catch (error) {
+      context.signal.throwIfAborted();
+      const reason = desktopLibraryFailureReason(error);
+      if (reason === undefined) throw error;
+      log.warn(`Joining the library failed: ${error instanceof Error ? error.message : "unknown"}`);
+      throw new DesktopAccountFailure(undefined, reason);
+    }
   }
 
   /**
@@ -902,7 +919,10 @@ export class DesktopCoordinator {
       if (!relayUrl) throw new Error("Account sign-in is not configured");
       const ui = desktopEnrollmentUI(context);
       try {
-        await this.pairCollector(interactive, relayUrl, ui, context, again);
+        await this.reachingLibrary(
+          context,
+          this.pairCollector(interactive, relayUrl, ui, context, again),
+        );
       } finally {
         ui.finish();
       }

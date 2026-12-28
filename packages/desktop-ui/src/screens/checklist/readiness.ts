@@ -3,6 +3,7 @@
 
 import { usesLibraryOnly } from "../../app/lifecycle.js";
 import { Model } from "../../runtime/model.js";
+import { collectorRefused } from "../devices/kinds.js";
 import { needsAttention, problemKind, reports } from "../sources/health.js";
 import { policyOf } from "../sources/actions.js";
 import type { App } from "../../app/app.js";
@@ -274,7 +275,7 @@ export class ChecklistReadiness extends Model implements Readiness {
         if (state.mode === "joined") {
           return {
             state: "attention",
-            title: `Check ${state.homeName ?? "the computer that keeps your library"}`,
+            title: `Can’t reach ${state.homeName ?? "the computer that keeps your library"}`,
             detail: "Make sure it’s on, awake and online. Omnesis keeps trying.",
           };
         }
@@ -340,7 +341,9 @@ export class ChecklistReadiness extends Model implements Readiness {
     if (usesLibraryOnly(state)) return READY;
     if (!sources || !devices) return CHECKING;
     const local = api.connection.collectorDeviceId;
-    if (local !== undefined && this.#own(local).length === 0) {
+    const removed = collectorRefused(this.#app);
+    const idle = local !== undefined && this.#own(local).length === 0;
+    if (idle && !removed) {
       this.#offlineSince = undefined;
       return READY;
     }
@@ -359,7 +362,9 @@ export class ChecklistReadiness extends Model implements Readiness {
     return {
       state: "attention",
       title: `${this.#app.words.ThisComputer} needs to reconnect`,
-      detail: "Its sources stay as they are until it does.",
+      detail: idle
+        ? "Your library no longer accepts what it collects."
+        : "Its sources stay as they are until it does.",
     };
   }
 

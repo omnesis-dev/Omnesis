@@ -917,8 +917,6 @@ class SetupScreen extends Screen {
               name: "library-sign-in-failure",
               kind: "attention",
               title: session.failure,
-              message:
-                "Make sure the computer that keeps your library is on and online, then continue.",
             }),
           ui.text({
             text:

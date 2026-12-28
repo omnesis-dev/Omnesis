@@ -167,6 +167,14 @@ describe("a new conversation", () => {
     expect(library.to("POST", "/agent/sessions/c1/messages")).toHaveLength(1);
   });
 
+  it("says that the library is out of reach when that keeps a conversation from starting", async () => {
+    library.on("POST", "/agent/sessions", () => Promise.reject(new TypeError("fetch failed")));
+    await open();
+    await ask("When is the spring concert?");
+    expect(ui.get("chat-input").props.value).toBe("When is the spring concert?");
+    expect(ui.get("chat-notice").props.title).toContain("can’t reach your library");
+  });
+
   it("starts again from the toolbar and keeps what was typed", async () => {
     await begin();
     await ui.act("chat-input", "change", "And the");
