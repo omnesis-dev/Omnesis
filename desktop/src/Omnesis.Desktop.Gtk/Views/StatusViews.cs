@@ -120,10 +120,10 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         PlaceActions();
     }
 
-    /// <summary>One thing to do stands beside the words, with the menu of the rest. More than one stand below them.</summary>
+    /// <summary>One thing to do stands beside the words, with the menu of the rest. More than one stand below them, as does one inside another card, which can be narrow.</summary>
     private void PlaceActions()
     {
-        bool wanted = strip || (!floating && !kit.Narrow && actions.Children.Count(action => action is not MenuButtonView { ShownTitle: null }) == 1 && !toggle.GetVisible() && !children.Children.Any());
+        bool wanted = strip || (!floating && !kit.Narrow && !InsideCard() && actions.Children.Count(action => action is not MenuButtonView { ShownTitle: null }) == 1 && !toggle.GetVisible() && !children.Children.Any());
         // The sign stands beside the middle of words alone, and at the top of a card with more in it.
         bool wordsOnly = strip || (!toggle.GetVisible() && !children.Children.Any() && (wanted || actions.Children.Count == 0));
         tile.SetValign(wordsOnly ? Gtk.Align.Center : Gtk.Align.Start);
@@ -133,6 +133,16 @@ internal sealed class StatusCardView : GtkView<StatusCardProps>
         actions.Box.SetValign(wanted ? Gtk.Align.Center : Gtk.Align.Fill);
         if (wanted) box.InsertChildAfter(actions.Box, body);
         else body.Append(actions.Box);
+    }
+
+    private bool InsideCard()
+    {
+        for (Gtk.Widget? above = box.GetParent(); above is not null; above = above.GetParent())
+        {
+            if (above.HasCssClass("card")) return true;
+        }
+
+        return false;
     }
 
     /// <summary>Lies over a page, apart from what is on it.</summary>

@@ -110,10 +110,10 @@ internal sealed class StatusCardView : WinView<StatusCardProps>
         PlaceActions();
     }
 
-    /// <summary>One thing to do stands beside the words, with the menu of the rest. More than one stand below them.</summary>
+    /// <summary>One thing to do stands beside the words, with the menu of the rest. More than one stand below them, as does one inside another card, which can be narrow.</summary>
     private void PlaceActions()
     {
-        bool wanted = strip || (!floats && !kit.Narrow && actions.Children.Count(action => action is not MenuButtonView { ShowsOnlyIcon: true }) == 1 && children.Children.Count == 0 && toggle.Visibility != Visibility.Visible);
+        bool wanted = strip || (!floats && !kit.Narrow && Ancestor<CardView>() is null && actions.Children.Count(action => action is not MenuButtonView { ShowsOnlyIcon: true }) == 1 && children.Children.Count == 0 && toggle.Visibility != Visibility.Visible);
         // The sign stands beside the middle of words alone, and at the top of a card with more in it.
         bool wordsOnly = strip || (toggle.Visibility != Visibility.Visible && children.Children.Count == 0 && (wanted || actions.Children.Count == 0));
         tile.VerticalAlignment = wordsOnly ? VerticalAlignment.Center : VerticalAlignment.Top;
