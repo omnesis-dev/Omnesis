@@ -95,8 +95,16 @@ export async function handleDesktopRestore(
             : command === "restoreImport"
               ? "RESTORE_SELECTION_REFUSED"
               : command === "restorePreview"
-                ? "RESTORE_PREVIEW_REFUSED"
+                ? unlocking(params)
+                  ? "RESTORE_PREVIEW_REFUSED"
+                  : "RESTORE_BACKUP_DAMAGED"
                 : "RESTORE_OPERATION_REFUSED",
     );
   }
+}
+
+/** Whether the owner gave something to open the backup with, which may be what is wrong. */
+function unlocking(params: unknown): boolean {
+  const { recoveryCode, recoveryEnvelope } = (params ?? {}) as Record<string, unknown>;
+  return Boolean(recoveryCode) || recoveryEnvelope !== undefined;
 }

@@ -7,7 +7,13 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { failureText } from "./failures.js";
-import { readRecoveryFile, recoveryFileProblem, selectFile, writeProblem } from "./files.js";
+import {
+  backupFileProblem,
+  readRecoveryFile,
+  recoveryFileProblem,
+  selectFile,
+  writeProblem,
+} from "./files.js";
 import { Preferences } from "./preferences.js";
 
 let folder: string;
@@ -95,6 +101,18 @@ describe("chosen files", () => {
     writeFileSync(join(folder, "real"), "x");
     symlinkSync(join(folder, "real"), join(folder, "link"));
     await expect(selectFile(join(folder, "link"), 1e9)).rejects.toThrow();
+  });
+
+  it("says why a chosen backup was not taken", async () => {
+    const path = join(folder, "backup.tar");
+    const problem = (limit: number) => selectFile(path, limit).then(String, backupFileProblem);
+    writeFileSync(path, "");
+    expect(await problem(10)).toContain("is empty");
+    writeFileSync(path, "abc");
+    expect(await problem(2)).toContain("enough free space");
+    expect(backupFileProblem({ code: "EACCES" })).toContain("isn’t allowed");
+    expect(backupFileProblem({ code: "ENOENT" })).toContain("disk is connected");
+    expect(backupFileProblem(new Error("fictional"))).toContain("can’t be used");
   });
 
   it("reads only one small object as a recovery file", async () => {

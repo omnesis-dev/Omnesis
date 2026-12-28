@@ -1215,6 +1215,38 @@ describe("restoring a backup", () => {
     expect(commands()).not.toContain("restoreImport");
   });
 
+  it("reads a good backup after a damaged one, to a new place", async () => {
+    const second = "00000000-0000-4000-8000-0000000000b2";
+    let places = 0;
+    const { archive, answers } = backup({
+      restorePrepareImport: () => ({
+        kind: "desktopRestoreImport",
+        importId: places++ === 0 ? id : second,
+        maxBytes: 1e9,
+      }),
+      restoreImport: (params) => ({
+        kind: "desktopRestoreImport",
+        importId: params!.importId,
+        imported: true,
+        bytes: 6,
+      }),
+      restorePreview: (params) => {
+        if (params!.importId === id) throw new Error("This backup is damaged.");
+        return { ...ready, importId: second };
+      },
+    });
+    const { ui, lifecycle } = await open(home, restoreScreen, answers);
+    ui.results.set("pickFiles", [archive]);
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-error")).toBeDefined());
+    await ui.act("restore-choose");
+    await vi.waitFor(() => expect(ui.find("restore-apply")).toBeDefined());
+    expect(ui.find("restore-error")).toBeUndefined();
+    expect(
+      lifecycle.requests.find(({ command }) => command === "restoreImportCancel")?.params,
+    ).toEqual({ importId: id });
+  });
+
   it("makes room for another file when the wrong one was read", async () => {
     const { archive, answers } = backup();
     const { ui, commands } = await open(home, restoreScreen, answers);

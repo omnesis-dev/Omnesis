@@ -18,9 +18,11 @@ const messages = {
     "Unlock this Mac's Keychain and prepare its managed library before importing a backup.",
   ),
   RESTORE_SELECTION_REFUSED:
-    "The selected backup could not be read safely. Select the original completed backup again.",
+    "That file is not a complete Omnesis backup, or it changed while it was read. Choose the backup you saved.",
+  RESTORE_BACKUP_DAMAGED:
+    "Omnesis cannot read that file as a backup. It may be damaged, incomplete or made by a newer version. Choose another copy.",
   RESTORE_PREVIEW_REFUSED:
-    "The backup could not be verified. Check its recovery code and supported backup format, then preview it again.",
+    "The backup could not be opened with that recovery code. Check that the code was saved with this backup, then try again.",
   RESTORE_ROLLED_BACK: "The backup was not applied. Your previous library was kept.",
   RESTORE_RECOVERY_REQUIRED:
     "This library needs recovery before it can start. Keep the recovery copy and recover the previous library in the app.",
