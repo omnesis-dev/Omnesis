@@ -1,6 +1,0 @@
-{
-  "journeys": ["wording"],
-  "notNeeded": {
-    "macos": "The sentence about the 30-minute notice for an app that checks for firings itself is only on a watch's own delivery page, which the Mac app does not have."
-  }
-}
