@@ -11,8 +11,9 @@ import type { Db } from "../data/types.js";
 /**
  * Tells the owner about watch firings no agent handled: one that had no
  * route, one Omnesis gave up delivering, one that waited 10 minutes on a
- * push stream whose app was away, and one nobody asked about within half an
- * hour. Each firing is taken off the worklist before its
+ * push stream whose app was away, and one sent to an agent that did not ask
+ * about it within half an hour. A firing an app collects by polling is never
+ * among them. Each firing is taken off the worklist before its
  * notification is sent, so the owner hears about it at most once, and is
  * recorded as told only once the notification went out.
  *

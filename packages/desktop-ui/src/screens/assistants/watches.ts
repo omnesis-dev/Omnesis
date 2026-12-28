@@ -193,7 +193,7 @@ export function routeText(value: WatchRoute | null | undefined, app: string): st
         ? `Matches go to ${app}, which is connected now.`
         : `Matches go to ${app}. It is not connected now, so they wait until it is.`;
     case "poll":
-      return `Matches wait until ${app} next checks for them. Omnesis tells you about one nobody asks about within 30 minutes.`;
+      return `Matches wait until ${app} next checks for them.`;
     default:
       return `Nothing receives this watch’s matches: ${app} has not checked for them lately. Omnesis tells you each time it fires.`;
   }
