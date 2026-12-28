@@ -1977,6 +1977,8 @@
     <string name="source_detail_remove_footer">Удалит всё, что Omnesis проиндексировал из этого источника, со всех устройств. Оригиналы останутся на месте.</string>
     <string name="source_detail_about">Об этом источнике</string>
     <string name="source_detail_gone">Этого источника больше нет</string>
+    <string name="source_detail_removed">Источник «%1$s» удалён</string>
+    <string name="source_detail_removed_body">Omnesis в фоновом режиме удаляет всё, что было проиндексировано из этого источника. Оригиналы остаются на месте.</string>
     <string name="source_detail_searchable">%1$d %% готово к поиску</string>
     <string name="source_detail_synced">Синхронизировано %1$s</string>
     <string name="source_detail_last_synced">последняя синхронизация %1$s</string>

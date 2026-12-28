@@ -1926,6 +1926,8 @@
     <string name="source_detail_remove_footer">このソースからOmnesisが索引に登録したデータを、すべてのデバイス分まとめて削除します。元のデータはそのまま残ります。</string>
     <string name="source_detail_about">このソースについて</string>
     <string name="source_detail_gone">このソースはもうありません</string>
+    <string name="source_detail_removed">%1$sを削除しました</string>
+    <string name="source_detail_removed_body">このソースからインデックスした内容を、Omnesisがバックグラウンドで削除しています。元のデータはそのまま残ります。</string>
     <string name="source_detail_searchable">%1$d%%が検索可能</string>
     <string name="source_detail_synced">%1$sに同期</string>
     <string name="source_detail_last_synced">最終同期 %1$s</string>

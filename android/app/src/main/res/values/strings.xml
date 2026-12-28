@@ -1943,6 +1943,8 @@
     <string name="source_detail_remove_footer">Deletes everything Omnesis indexed from this source, on every device. The originals stay where they are.</string>
     <string name="source_detail_about">About this source</string>
     <string name="source_detail_gone">This source no longer exists</string>
+    <string name="source_detail_removed">%1$s was removed</string>
+    <string name="source_detail_removed_body">Omnesis is deleting what it indexed from this source in the background. The originals stay where they are.</string>
     <string name="source_detail_searchable">%1$d%% ready to search</string>
     <string name="source_detail_synced">Synced %1$s</string>
     <string name="source_detail_last_synced">last synced %1$s</string>
