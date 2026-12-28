@@ -1,6 +1,0 @@
-{
-  "journeys": ["shell/window", "connection"],
-  "notNeeded": {
-    "macos": "The Mac app closes the open library at the first status that is not ready (DesktopStore.swift, canOpenLibrary), so it never shows a connected library while a request to it hangs."
-  }
-}
